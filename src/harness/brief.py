@@ -72,6 +72,16 @@ def dod_line(project, task: dict) -> str:
     return text
 
 
+def acceptance_line(task: dict, limit: int = 5) -> str:
+    """What "done" means for this task, in its own words: the items still open."""
+    still_open = [item for item in task["dod"] if item["status"] == "open"]
+    if not still_open:
+        return "" if task["dod"] else "No acceptance stated yet: `harness dod add \"<what must be true>\"`."
+    shown = "; ".join("%s %s" % (item["id"], util.truncate(item["text"], 70)) for item in still_open[:limit])
+    more = " (+%d more)" % (len(still_open) - limit) if len(still_open) > limit else ""
+    return "Still to prove: %s%s" % (shown, more)
+
+
 def _task_tag(task: dict, moment: dt.datetime) -> str:
     return "%s [%s %s]" % (task["id"], task["state"], tasks.priority(task, moment))
 
@@ -108,6 +118,9 @@ def session_brief(project, source: str = "") -> str:
         if task.get("goal"):
             body.append("  Goal: %s" % util.one_line(task["goal"], 240))
         body.append("  %s" % dod_line(project, task))
+        accept = acceptance_line(task)
+        if accept:
+            body.append("  %s" % accept)
         step = next_step(project, task)
         if step:
             body.append("  Next: %s" % step)

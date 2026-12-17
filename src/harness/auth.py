@@ -390,8 +390,30 @@ def _use_grant(grant_id: str) -> None:
     with _state() as state:
         for grant in state["grants"]:
             if grant["id"] == grant_id:
-                grant["uses"] = int(grant.get("uses") or 0) + 1
-                grant["last_used"] = util.iso(util.now())
+                _count_use(state, grant)
+
+
+def _count_use(state: dict, grant: dict) -> None:
+    """A standing grant let an action through: count it, and spend the approvals it replaces.
+
+    The approval that completed the streak is still waiting to be used; left alone
+    it would outlive the grant and let one more action through after a revoke.
+    """
+    grant["uses"] = int(grant.get("uses") or 0) + 1
+    grant["last_used"] = util.iso(util.now())
+    _spend_covered(state, grant, "used")
+
+
+def _spend_covered(state: dict, grant: dict, to_state: str) -> None:
+    for request in state["requests"].values():
+        if request["state"] != "approved" or request["scenario"] != grant["scenario"]:
+            continue
+        if grant.get("scope", WILDCARD) not in (WILDCARD, request["scope"]):
+            continue
+        if grant.get("project", WILDCARD) not in (WILDCARD, request["project"]):
+            continue
+        request["state"] = to_state
+        request["used"] = util.iso(util.now())
 
 
 def file_request(project, scenario: str, scope: str, what: str, command: str = "", rule: str = "",
@@ -414,8 +436,7 @@ def file_request(project, scenario: str, scope: str, what: str, command: str = "
         _normalise(state)
         grant = _find_grant(state, scenario, scope, project_id)
         if grant is not None:
-            grant["uses"] = int(grant.get("uses") or 0) + 1
-            grant["last_used"] = util.iso(util.now())
+            _count_use(state, grant)
         else:
             for request in state["requests"].values():
                 same = (request["scenario"], request["scope"], request["project"]) == (scenario, scope, project_id)
@@ -645,6 +666,8 @@ def revoke(grant_id: str) -> dict:
             raise util.HarnessError("no grant %s (see `harness auth grants`)" % grant_id)
         state["grants"].remove(removed)
         state["streaks"][_key(removed["scenario"], removed["project"], removed["scope"])] = 0
+        # "Ask me again" covers an approval that was given under the grant and never used.
+        _spend_covered(state, removed, "expired")
     journal.log("auth.revoke", grant=grant_id, scenario=removed["scenario"], scope=removed["scope"])
     return removed
 

@@ -65,7 +65,7 @@ id = "data-loss.git-delete-protected-branch"
 scenario = "data-loss"
 scope = "protected-branch"
 reason = "Deleting a protected remote branch."
-command = '\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:--delete\s+|\s-d\s+|\s:)(?:refs/heads/)?(?:main|master|trunk|prod(?:uction)?)(?:\s|$)'
+command = '\bgit\b[^;&|\n]*\bpush\b(?=[^;&|\n]*\s(?:--delete|-d)\b)(?=[^;&|\n]*\s(?:refs/heads/)?(?:main|master|trunk|prod(?:uction)?)(?:\s|$))|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s:(?:refs/heads/)?(?:main|master|trunk|prod(?:uction)?)(?:\s|$)'
 
 [[rule]]
 id = "data-loss.rm-root"
@@ -102,7 +102,7 @@ id = "data-loss.infra-destroy"
 scenario = "data-loss"
 scope = "infrastructure"
 reason = "Destroying provisioned infrastructure or persistent volumes."
-command = '\bterraform\b[^;&|\n]*\b(?:destroy\b|apply\b[^;&|\n]*-destroy\b)|\bpulumi\s+destroy\b|\bkubectl\b[^;&|\n]*\bdelete\s+(?:namespaces?|ns|pvc?|persistentvolume(?:claim)?s?)\b'
+command = '\bterraform\s+(?:-[\w=./-]+\s+)*(?:destroy\b|apply\b[^;&|\n]*-destroy\b)|\bpulumi\s+destroy\b|\bkubectl\b[^;&|\n]*\bdelete\s+(?:namespaces?|ns|pvc?|persistentvolume(?:claim)?s?)\b'
 
 [[rule]]
 id = "data-loss.cloud-delete"

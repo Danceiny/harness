@@ -36,7 +36,7 @@ def setup(identity: dict, force: bool = False) -> list:
     if engineer_file.is_file() and not force:
         done.append("kept %s (edit it, or pass --force to rewrite it)" % engineer_file)
     else:
-        merged = {"id": identity.get("id") or config.default_engineer_id()}
+        merged = {"id": identity.get("id") or config.default_engineer_id(identity.get("name") or "")}
         merged["name"] = identity.get("name") or merged["id"]
         for key in ("role", "focus", "language", "bio"):
             merged[key] = identity.get(key) or ("" if key != "focus" else [])

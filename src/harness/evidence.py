@@ -146,6 +146,10 @@ def _pump(proc, log, deadline, stream: bool):
         except subprocess.TimeoutExpired:
             _kill_group(proc)
             code = proc.wait()
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
     if timed_out:
         log.write(b"\nharness: timed out; the process group was terminated\n")
         return 124, True

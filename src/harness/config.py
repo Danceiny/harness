@@ -100,13 +100,16 @@ def deep_merge(base: dict, overlay: dict) -> dict:
     return out
 
 
-def default_engineer_id() -> str:
-    try:
-        user = getpass.getuser()
-    except Exception:  # pragma: no cover - no login name available
-        user = "engineer"
+def default_engineer_id(name: str = "") -> str:
+    """``<name or login>-<host>``: two engineers on one machine, or one name on two machines, stay apart."""
+    who = util.slugify(name, 24) if name.strip() else ""
+    if not who:
+        try:
+            who = getpass.getuser()
+        except Exception:  # pragma: no cover - no login name available
+            who = "engineer"
     host = socket.gethostname().split(".")[0] or "host"
-    return util.slugify("%s-%s" % (user, host), 48)
+    return util.slugify("%s-%s" % (who, host), 48)
 
 
 _engineer_cache: dict = {}

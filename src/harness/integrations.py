@@ -776,6 +776,17 @@ def tool(name: str) -> Tool:
     raise util.HarnessError("unknown tool %r (known: %s)" % (name, ", ".join(item.name for item in TOOLS)))
 
 
+def claude_plugin_installed() -> bool:
+    """Is this repository installed in Claude Code as a plugin (which brings the same hooks)?"""
+    record = Claude().home() / "plugins" / "installed_plugins.json"
+    try:
+        data = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    return isinstance(plugins, dict) and any(str(name).split("@", 1)[0] == SKILL for name in plugins)
+
+
 def _count_commands(path: Path, needle: str) -> int:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

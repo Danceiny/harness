@@ -31,13 +31,20 @@ def _load() -> dict:
 
 
 def _process_start(pid: int) -> str:
-    """When a pid started, as `ps` tells it: tells a live lease from a reused pid."""
+    """When a live pid started, as `ps` tells it: tells a live lease from a reused pid.
+
+    '' when the process is gone. A zombie is gone too: it holds no CPU, memory or
+    port, only a table entry its parent has not collected yet.
+    """
     try:
-        proc = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], stdout=subprocess.PIPE,
+        proc = subprocess.run(["ps", "-o", "stat=,lstart=", "-p", str(pid)], stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return ""
-    return proc.stdout.decode("utf-8", "replace").strip()
+    state, _, started = proc.stdout.decode("utf-8", "replace").strip().partition(" ")
+    if not state or state.startswith("Z"):
+        return ""
+    return started.strip()
 
 
 def add(project, kind: str, ref: str, ttl: str = "", task: str = "", cleanup: str = "", note: str = "") -> dict:

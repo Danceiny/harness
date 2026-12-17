@@ -17,10 +17,10 @@ Hold code to the translator's standard (xin-da-ya): faithful to the requirement 
    - Nothing blocking on hot paths: no synchronous call to a non-essential service, no lock held across I/O, no sleeps.
    - Every network call has an explicit timeout and propagates cancellation.
    - Allocate and copy deliberately: a builder for strings assembled in loops, pre-sized collections when the size is known, large structures passed by reference.
-6. **Measure before optimizing.** Profile or benchmark first, then report before and after numbers (p50/p99 latency, allocations, queries per request) with the input size. No numbers, no performance claim. Produces: measurement table.
+6. **Measure before optimizing.** Profile or benchmark first, through `harness prove --label bench -- <command>` so both runs are kept, then report before and after numbers (p50/p99 latency, allocations, queries per request) with the input size and the two evidence ids. No numbers, no performance claim. Produces: measurement table.
 7. **Make errors explicit**: wrap with context; keep not-found, invalid-input and dependency-failure distinguishable; log once at the boundary; never swallow. Produces: error paths a test can assert.
 8. **Keep the diff small and reversible**: one concern per commit, no drive-by reformatting or renames; every changed line traces to the request or to a defect found on the way. Produces: focused commits.
-9. **Fix what you find on the way**: a defect, dead code, a stale test or a misleading comment in code you touched is fixed in the same delivery (its own commit), or filed if it needs an owner's decision. Do not widen into unrelated refactors. Produces: fix commits or filed tasks.
+9. **Fix what you find on the way**: a defect, dead code, a stale test or a misleading comment in code you touched is fixed in the same delivery (its own commit), or filed if it needs an owner's decision (`harness task new "<title>" --no-focus`). Do not widen into unrelated refactors. Produces: fix commits or filed tasks.
 10. **Self-review**: read the whole diff as a reviewer; for each hunk ask "does the requirement need this?"; delete what fails. Produces: final diff.
 
 ## Checks

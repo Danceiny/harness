@@ -420,9 +420,30 @@ def cmd_dod_attest(args) -> int:
     return EXIT_OK
 
 
+def _closed_verdict(args, task: dict) -> int:
+    """A closed task is answered from its record: the tree has moved on since, the verdict has not."""
+    done = task["state"] == "done"
+    result = task.get("result") or {}
+    if args.json:
+        say(json.dumps({"task": task["id"], "done": done, "state": task["state"], "closed": task.get("closed"),
+                        "head": result.get("head", ""), "results": result.get("items", [])},
+                       indent=2, ensure_ascii=False))
+    elif done:
+        say("%s was closed at %s (%s): %s" % (task["id"], (result.get("head") or "?")[:12], task.get("closed") or "?",
+                                             task.get("summary") or ""))
+        for item in result.get("items", []):
+            say("  %-6s %s%s" % (item["status"].upper(), item["id"],
+                                 (" [%s]" % item["evidence"]) if item.get("evidence") else ""))
+    else:
+        say("%s was cancelled, not done." % task["id"])
+    return EXIT_OK if done else EXIT_NOT_DONE
+
+
 def cmd_dod_check(args) -> int:
     project = _project()
     task = _task(project, args)
+    if task["state"] in ("done", "cancelled"):
+        return _closed_verdict(args, task)
     results = tasks.evaluate(project, task, run=not args.no_run)
     open_items = tasks.gaps(results)
     journal.log("dod.check", project=project, task=task["id"], failing=[item["id"] for item in open_items])
@@ -837,12 +858,17 @@ def cmd_evidence_show(args) -> int:
     if meta.get("artifacts"):
         say("artifacts: %s" % ", ".join(meta["artifacts"]))
     say("kept in: %s" % meta["path"])
+    log = Path(meta["path"], "output.log")
+    say("")
     if args.log:
-        say("")
         try:
-            say(Path(meta["path"], "output.log").read_text(encoding="utf-8", errors="replace").rstrip("\n"))
+            say(log.read_text(encoding="utf-8", errors="replace").rstrip("\n"))
         except OSError as exc:
             say("(no log: %s)" % exc)
+    else:
+        shown = evidence.tail(log, evidence.TAIL_LINES_FAIL)
+        say(shown if shown else "(the command printed nothing)")
+        say("(the end of the output; `harness evidence show %s --log` prints all of it)" % meta["id"])
     return EXIT_OK
 
 

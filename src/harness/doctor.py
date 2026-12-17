@@ -92,7 +92,12 @@ def run(project=None) -> Report:
         report.add(OK, "%d scenarios, %d rules; standing grant after %s approvals in a row" % (
             len(policy.scenarios), len(policy.rules), policy.auto_after or "no number of"))
         for problem in policy.problems:
-            report.add(WARN, problem, "fix the policy file")
+            # The human's own policy not applying is a failure: a scenario they forbade may be open.
+            # A project rule that was ignored is only worth knowing: ignoring it is the safe side.
+            mine = not problem.startswith("project.toml")
+            report.add(FAIL if mine else WARN, problem,
+                       "fix %s (`harness auth policy` shows what is in force)" % paths.policy_file() if mine
+                       else "fix [[auth.rule]] in .harness/project.toml")
         report.add(OK, "%d standing grant(s), %d request(s) waiting" % (len(auth.grants()), len(auth.pending())))
         mode = _mode(paths.auth_state())
         if mode not in (-1,) and mode & 0o077:
@@ -156,6 +161,9 @@ def run(project=None) -> Report:
                 others = action.others()
                 if others:
                     report.note("%d hook(s) of other tools in %s are left untouched" % (others, action.title[9:]))
+        if item.name == "claude" and installed and integrations.claude_plugin_installed():
+            report.add(WARN, "Claude Code has harness both as a plugin and as hooks in its settings: every hook runs twice",
+                       "keep one — `harness integrate claude --remove`, or uninstall the plugin")
         for fact in item.facts():
             report.note(fact)
 

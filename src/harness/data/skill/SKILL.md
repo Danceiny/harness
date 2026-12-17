@@ -10,7 +10,8 @@ Everything goes through one CLI, `harness`. State lives in files, so another age
 machine can continue exactly where you stopped.
 
 Run `harness brief` first. It tells you who you are, the task in hand, the time left, what is still open,
-and what waits for the human.
+and what waits for the human. A repository joins with `harness init` (it finds the project's verification
+command); until then harness stays silent there.
 
 ## The loop
 

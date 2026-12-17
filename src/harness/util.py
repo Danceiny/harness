@@ -34,8 +34,14 @@ def now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
 
-def local_tz() -> dt.tzinfo:
-    return dt.datetime.now().astimezone().tzinfo or UTC
+def local_tz(moment: dt.datetime | None = None) -> dt.tzinfo:
+    """The machine's UTC offset as it is at ``moment`` (now, by default): it changes with daylight saving."""
+    return (moment or dt.datetime.now(UTC)).astimezone().tzinfo or UTC
+
+
+def _from_wall_clock(naive: dt.datetime) -> dt.datetime:
+    """A wall-clock reading on this machine, as UTC — with the offset in force on that day, not today's."""
+    return naive.astimezone(UTC)
 
 
 def iso(moment: dt.datetime) -> str:
@@ -51,13 +57,13 @@ def parse_iso(text: str) -> dt.datetime:
     except ValueError:
         raise HarnessError("not an ISO 8601 time: %r" % text) from None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=local_tz())
+        moment = _from_wall_clock(moment)
     return moment.astimezone(UTC).replace(microsecond=0)
 
 
 def local_stamp(moment: dt.datetime) -> str:
     """``2026-12-17 21:40 +08 Thu`` — what a person reads off a wall clock."""
-    local = moment.astimezone(local_tz())
+    local = moment.astimezone()  # the offset in force at that moment
     offset = local.strftime("%z")  # +0800
     short = offset[:3] if offset.endswith("00") else offset[:3] + ":" + offset[3:]
     return "%s %s %s" % (local.strftime("%Y-%m-%d %H:%M"), short, local.strftime("%a"))
@@ -89,10 +95,13 @@ def parse_when(text: str, base: dt.datetime | None = None) -> dt.datetime:
         hour, minute = (int(part) for part in raw.split(":"))
         if hour > 23 or minute > 59:
             raise HarnessError("not a time of day: %r" % text)
-        local = base.astimezone(local_tz()).replace(hour=hour, minute=minute, second=0)
-        if local <= base.astimezone(local_tz()):
-            local += dt.timedelta(days=1)
-        return local.astimezone(UTC)
+        # Wall-clock arithmetic: "09:00" tomorrow is 09:00 on the clock even when the
+        # clocks change tonight.
+        wall = base.astimezone().replace(tzinfo=None)
+        target = wall.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if target <= wall:
+            target += dt.timedelta(days=1)
+        return _from_wall_clock(target).replace(microsecond=0)
     if re.fullmatch(r"(\d+(?:\.\d+)?\s*[wdhmsWDHMS]\s*)+", raw):
         return base + parse_duration(raw)
     return parse_iso(raw)
@@ -135,9 +144,12 @@ def new_id(prefix: str) -> str:
 
 
 def truncate(text: str, limit: int) -> str:
+    """At most ``limit`` characters, the last one an ellipsis when something was cut."""
+    if limit <= 0:
+        return ""
     if len(text) <= limit:
         return text
-    return text[:max(0, limit - 1)].rstrip() + "…"
+    return text[:limit - 1].rstrip() + "…"
 
 
 def one_line(text: str, limit: int = 200) -> str:
@@ -174,7 +186,7 @@ def atomic_write(path: Path, text: str, mode: int = 0o644) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temp = tempfile.mkstemp(dir=str(path.parent), prefix="." + path.name + ".", suffix=".tmp")
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:  # line endings exactly as given
             out.write(text)
         os.chmod(temp, mode)
         os.replace(temp, str(path))

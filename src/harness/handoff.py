@@ -102,27 +102,35 @@ def refresh(project, task: dict) -> Path:
     if not path.is_file():
         util.atomic_write(path, render_new(task))
         return path
-    text = path.read_text(encoding="utf-8")
-    block = render_meta(task)
+    text, eol = _read(path)
+    block = render_meta(task).replace("\n", eol)
     if _META_BLOCK.search(text):
         updated = _META_BLOCK.sub(lambda _match: block, text, count=1)
     else:  # someone deleted the block: put it back under the title
-        lines = text.split("\n")
+        lines = text.split(eol)
         insert_at = 1 if lines and lines[0].startswith("# ") else 0
-        updated = "\n".join(lines[:insert_at] + ["", block, ""] + lines[insert_at:])
+        updated = eol.join(lines[:insert_at] + ["", block, ""] + lines[insert_at:])
     if updated != text:
         util.atomic_write(path, updated)
     return path
 
 
+def _read(path: Path) -> tuple:
+    """(text exactly as saved, its line ending): what a person wrote is kept byte for byte."""
+    with open(path, "r", encoding="utf-8", newline="") as handle:
+        text = handle.read()
+    return text, "\r\n" if "\r\n" in text else "\n"
+
+
 def checkpoint(project, task: dict, message: str) -> Path:
     """Append one dated line to the log: the cheapest way to keep a handoff current."""
     path = refresh(project, task)
-    text = path.read_text(encoding="utf-8").rstrip("\n")
+    text, eol = _read(path)
+    text = text.rstrip("\r\n")
     if LOG_HEADING not in text:
-        text += "\n\n" + LOG_HEADING
+        text += eol * 2 + LOG_HEADING
     entry = "- %s %s" % (util.iso(util.now()), " ".join(message.split()))
-    util.atomic_write(path, text + "\n" + entry + "\n")
+    util.atomic_write(path, text + eol + entry + eol)
     return path
 
 
@@ -147,7 +155,8 @@ def check(project, task: dict) -> list:
     if not path.is_file():
         return ["%s is missing (run `harness checkpoint -m ...`)" % project.relative(path)]
     text = path.read_text(encoding="utf-8")
-    body = _META_BLOCK.sub("", text)
+    # The managed block is blanked, not removed: line numbers stay those of the file.
+    body = _META_BLOCK.sub(lambda match: "\n" * match.group(0).count("\n"), text)
     problems = []
     root = str(project.root.resolve())
     home = str(Path.home())

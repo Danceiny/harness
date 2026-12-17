@@ -318,6 +318,81 @@ class RequestLifecycleTest(support.Sandbox):
             self.assertEqual(self.ask("late").code, 2, "an approval is for now, not for whenever")
 
 
+class WithdrawTest(support.Sandbox):
+    """The agent took a route that can be undone: the question it asked must not block the task forever."""
+
+    project = True
+    FORCE_PUSH = {"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}}
+
+    def ask(self) -> str:
+        self.hook("pre-tool", self.FORCE_PUSH, agent="codex")
+        return auth.pending(self.project_object())[0]["id"]
+
+    def approvals_item(self) -> dict:
+        results = json.loads(self.run_cli("dod", "check", "--json").out)["results"]
+        return [item for item in results if item["id"] == "approvals"][0]
+
+    def test_a_pending_request_holds_the_task_open_and_says_how_to_let_go(self):
+        self.new_task("Publish the branch", "--dod", "x")
+        request = self.ask()
+        item = self.approvals_item()
+        self.assertEqual(item["status"], "fail")
+        self.assertIn(request, item["detail"])
+        self.assertIn("harness auth withdraw", item["detail"])
+
+    def test_the_agent_can_take_its_own_request_back_with_a_reason(self):
+        self.new_task("Publish the branch", "--dod", "x")
+        request = self.ask()
+        self.assertEqual(self.run_cli("auth", "withdraw", request, "--why", "short").code, 1, "a reason is required")
+        out = self.ok("auth", "withdraw", request, "--why", "Pushed a new branch instead of rewriting main").out
+        self.assertIn("Withdrawn %s" % request, out)
+        self.assertEqual(auth.pending(self.project_object()), [])
+        self.assertEqual(self.approvals_item()["status"], "pass")
+        shown = self.run_cli("auth", "show", request)
+        self.assertEqual(shown.code, 4, "a withdrawn request is not a yes")
+        self.assertIn("Pushed a new branch instead", shown.out)
+
+    def test_a_withdrawn_request_cannot_be_approved_and_authorises_nothing(self):
+        request = self.ask()
+        self.ok("auth", "withdraw", request, "--why", "Pushed a new branch instead of rewriting main")
+        self.assertNotEqual(self.human("auth", "approve", request).code, 0)
+        refused = self.hook("pre-tool", self.FORCE_PUSH, agent="codex")
+        self.assertEqual(refused.code, 2, "the same action asks again, with a new request")
+        self.assertNotEqual(auth.pending(self.project_object())[0]["id"], request)
+
+    def test_withdrawing_does_not_touch_the_count_towards_a_standing_grant(self):
+        for _ in range(2):
+            request = self.ask()
+            self.human("auth", "approve", request)
+            self.hook("pre-tool", self.FORCE_PUSH, agent="codex")
+        before = dict(auth.streaks())
+        request = self.ask()
+        self.ok("auth", "withdraw", request, "--why", "Pushed a new branch instead of rewriting main")
+        self.assertEqual(auth.streaks(), before)
+        self.assertEqual(auth.grants(), [])
+
+    def test_an_approval_that_was_never_used_can_be_given_back(self):
+        request = self.ask()
+        self.human("auth", "approve", request)
+        self.ok("auth", "withdraw", request, "--why", "No longer needed: the release was cancelled")
+        self.assertEqual(self.hook("pre-tool", self.FORCE_PUSH, agent="codex").code, 2)
+
+    def test_an_answered_request_has_nothing_to_withdraw(self):
+        request = self.ask()
+        self.human("auth", "deny", request)
+        result = self.run_cli("auth", "withdraw", request, "--why", "Pushed a new branch instead of rewriting main")
+        self.assertEqual(result.code, 1)
+        self.assertIn("denied", result.err)
+
+    def test_an_expired_request_is_not_reported_as_still_waiting(self):
+        with self.at("2026-03-01T09:00:00Z"):
+            request = self.ask()
+        with self.at("2026-03-03T09:00:00Z"):
+            shown = self.run_cli("auth", "show", request)
+            self.assertEqual(shown.code, 4)
+            self.assertIn("Nobody answered in time", shown.out)
+
+
 class PolicyOverlayTest(support.Sandbox):
     project = True
 
@@ -369,6 +444,25 @@ class PolicyOverlayTest(support.Sandbox):
         self.assertEqual(self.check("npm publish"), auth.ASK, "a project rule must not be able to allow")
         problems = auth.load_policy(self.project_object(), refresh=True).problems
         self.assertTrue(any("cannot allow" in problem for problem in problems), problems)
+
+    def test_the_template_with_its_examples_switched_on_is_in_force_as_written(self):
+        from tests.test_toml_compat import uncomment_examples
+
+        self.policy(uncomment_examples(auth.POLICY_TEMPLATE))
+        policy = auth.load_policy(self.project_object(), refresh=True)
+        self.assertEqual(policy.problems, [])
+        self.assertNotIn("external-message.chat-webhook", [rule.id for rule in policy.rules])
+        self.assertEqual(policy.threshold("money"), 0)
+        self.assertEqual(self.check("npm publish"), auth.DENY)
+        self.assertEqual(self.check("mysqldump shop customers"), auth.ASK)
+
+    def test_a_key_written_under_the_wrong_table_is_called_out_not_silently_ignored(self):
+        self.policy('[[rule]]\nid = "sandbox-db"\ndecision = "allow"\ncommand = \'-h sandbox-db\'\n\n'
+                    'disable = ["publish.registry"]\n')
+        problems = auth.load_policy(self.project_object(), refresh=True).problems
+        self.assertTrue(any("`disable`" in problem and "rule sandbox-db" in problem for problem in problems), problems)
+        self.assertEqual(self.check("npm publish"), auth.ASK, "the misplaced line switches nothing off")
+        self.assertEqual(self.run_cli("doctor").code, 1, "and doctor fails on it")
 
     def test_a_broken_policy_file_is_reported_and_the_built_ins_still_hold(self):
         self.policy("this is not toml = = =\n")

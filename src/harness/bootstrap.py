@@ -53,15 +53,19 @@ def setup(identity: dict, force: bool = False) -> list:
 
 # --- finding the project's own verification command ----------------------------------------
 
+# `name: deps`, `a b: deps` and `name:: deps` are rules; `name := x`, `name ::= x` and `name :::= x` are variables.
+_MAKE_RULE = re.compile(r"(?m)^([A-Za-z0-9][A-Za-z0-9_./-]*(?:[ \t]+[A-Za-z0-9][A-Za-z0-9_./-]*)*)[ \t]*:{1,2}(?![:=])")
+
+
 def _make_targets(root: Path) -> list:
-    for name in ("Makefile", "makefile", "GNUmakefile"):
+    for name in ("GNUmakefile", "makefile", "Makefile"):  # the order make itself looks in
         path = root / name
         if path.is_file():
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 return []
-            return re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9_.-]*)\s*:(?!=)", text)
+            return [target for group in _MAKE_RULE.findall(text) for target in group.split()]
     return []
 
 

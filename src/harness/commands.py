@@ -652,6 +652,10 @@ def cmd_auth_show(args) -> int:
     say("Asked: %s  (%s)" % (request["created"], request.get("origin", "")))
     if request.get("decided"):
         say("Answered: %s via %s%s" % (request["decided"], request.get("via") or "?", " (once)" if request.get("once") else ""))
+    if request.get("note"):
+        say("Note: %s" % request["note"])
+    if request["state"] == "expired":
+        say("Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.")
     return auth.exit_code(request["state"])
 
 
@@ -687,6 +691,8 @@ def _report_wait(request: dict) -> int:
         say("Approved: %s. Do it now." % request["id"])
     elif request["state"] in ("denied", "unconfirmed"):
         say("Denied: %s. Do not do it; take another route." % request["id"])
+    elif request["state"] != "pending":
+        say("%s is %s: there is no approval to act on. Ask again if it is still needed." % (request["id"], request["state"]))
     else:
         say("Still waiting: %s. Continue with other work or take the route that can be undone." % request["id"])
     return auth.exit_code(request["state"])
@@ -720,6 +726,13 @@ def cmd_auth_deny(args) -> int:
     via = _human("Denying")
     outcome = auth.decide(args.id, False, via, note=args.note or "")
     say("Denied %s — %s" % (args.id, util.one_line(outcome["request"]["what"], 100)))
+    return EXIT_OK
+
+
+def cmd_auth_withdraw(args) -> int:
+    request = auth.withdraw(args.id, args.why)
+    say("Withdrawn %s — %s" % (args.id, util.one_line(request["what"], 100)))
+    say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.")
     return EXIT_OK
 
 

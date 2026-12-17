@@ -170,6 +170,12 @@ def load_policy(project=None, refresh: bool = False) -> Policy:
             policy.problems.append("policy.toml: [defaults] auto_after must be a number")
 
     disabled = set(str(item) for item in (user.get("disable") or []))
+    for misplaced in [raw for raw in list(user.get("rule") or []) + list((user.get("scenario") or {}).values())
+                      + [user.get("defaults") or {}] if isinstance(raw, dict) and "disable" in raw]:
+        # The easy mistake: `disable = [...]` written under a [table], where TOML gives it to that table.
+        policy.problems.append("policy.toml: `disable` is written inside %s and is ignored there; move the line "
+                               "above the first [table]" % ("rule %s" % misplaced["id"] if misplaced.get("id")
+                                                             else "a table"))
     user_rules, project_rules, builtin_rules = [], [], []
     _add_rules(policy, user.get("rule"), "policy.toml", user_rules)
     if project is not None and project.initialized:
@@ -542,6 +548,36 @@ def decide(request_id: str, approve: bool, via: str, once: bool = False, note: s
     return outcome
 
 
+def withdraw(request_id: str, why: str) -> dict:
+    """The asker no longer needs the answer: it took a route that can be undone.
+
+    Anyone may withdraw: it gives authority up, it never takes any. Counts
+    towards a standing grant are left as they were.
+    """
+    why = util.one_line(why or "", 300)
+    if len(why) < 8:
+        raise util.HarnessError("say what you did instead: --why \"<the route taken, in a sentence>\"")
+    with _state() as state:
+        _normalise(state)
+        request = state["requests"].get(request_id)
+        if request is None:
+            raise util.HarnessError("no request %s (see `harness auth list --all`)" % request_id)
+        if request["state"] not in ("pending", "approved"):
+            raise util.HarnessError("request %s is %s: there is nothing to withdraw" % (request_id, request["state"]))
+        asked = request["state"] == "pending" and request.get("origin") != "native"
+        request["state"] = "withdrawn"
+        request["decided"] = util.iso(util.now())
+        request["via"] = "asker"
+        request["note"] = why
+        request = dict(request)
+    journal.log("auth.withdraw", request=request_id, scenario=request["scenario"], scope=request["scope"],
+                project_id=request["project"], task=request.get("task", ""), why=why)
+    if asked:  # the human was asked: tell them the question is gone, so nobody approves a stale one
+        notify.send("approval", "No longer needed: %s" % request_id,
+                    "%s\n\nWithdrawn — %s" % (request["what"], why), task=request.get("task", ""), request=request_id)
+    return request
+
+
 def confirm_native(tool_use_id: str) -> dict | None:
     """The tool ran after a native prompt: the human said yes there."""
     if not tool_use_id:
@@ -619,9 +655,9 @@ def wait(request_id: str, timeout: dt.timedelta, poll: float = 2.0) -> dict:
 def exit_code(request_state: str) -> int:
     if request_state in ("approved", "used", "granted"):
         return EXIT_ALLOW
-    if request_state in ("denied", "unconfirmed"):
-        return EXIT_DENY
-    return EXIT_ASK
+    if request_state == "pending":
+        return EXIT_ASK
+    return EXIT_DENY  # denied, unconfirmed, withdrawn, expired: there is no yes to act on
 
 
 # --- standing grants ------------------------------------------------------------------------------
@@ -716,6 +752,10 @@ POLICY_TEMPLATE = """\
 #
 # What can be undone is never asked about. Everything below tunes what cannot.
 
+# Switch a built-in rule off. Keep this line above every [table]: in TOML a key
+# belongs to the table written before it.
+# disable = ["external-message.chat-webhook"]
+
 # [defaults]
 # auto_after = 3            # approvals in a row before a standing grant; 0 = always ask
 
@@ -743,7 +783,4 @@ POLICY_TEMPLATE = """\
 # id = "staging-webhook-ok"
 # decision = "allow"
 # command = 'hooks\\.slack\\.com/services/T000/B000/'
-
-# Switch a built-in rule off.
-# disable = ["external-message.chat-webhook"]
 """

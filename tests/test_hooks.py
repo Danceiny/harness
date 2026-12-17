@@ -102,6 +102,15 @@ class PromptTest(support.Sandbox):
         self.assertIn("harness inbox triage", out)
         self.assertIn("harness task new", out)
 
+    def test_the_line_says_which_message_this_is_and_which_are_still_open_from_before(self):
+        first = self.hook("prompt", {"prompt": "Please add retries to the payment client"}).out
+        self.assertIn("This message is M-1.", first)
+        self.assertIn("Say what it is", first)
+        second = self.hook("prompt", {"prompt": "Also log every attempt"}).out
+        self.assertIn("This message is M-2; still untriaged from before: M-1.", second)
+        self.assertIn("Say what each is", second)
+        self.assertIn("harness inbox triage M-1 M-2 --kind", second)
+
     def test_the_line_carries_the_time_and_the_task(self):
         task = self.new_task("Add retry", "--due", "30m")
         out = self.hook("prompt", {"prompt": "how is it going?"}).out

@@ -465,7 +465,9 @@ def evaluate(project, task: dict, run: bool = True) -> list:
             pending = [r for r in auth.pending(project) if r.get("task") in ("", task["id"])]
             results.append(_result(item_id, text, "generic", "pass") if not pending else _result(
                 item_id, text, "generic", "fail",
-                "pending: %s — wait for the human, or `harness task block`" % ", ".join(r["id"] for r in pending[:8])))
+                "waiting for the human: %s — took a route that does not need it? `harness auth withdraw <id> "
+                "--why \"<what you did instead>\"`; cannot finish without it? `harness task block --reason "
+                "\"<fact>\" --need \"approve <id>\"`" % ", ".join(r["id"] for r in pending[:8])))
         elif item_id == "handoff":
             problems = handoff.check(project, task)
             results.append(_result(item_id, text, "generic", "pass") if not problems else _result(

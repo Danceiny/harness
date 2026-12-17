@@ -193,11 +193,18 @@ def prompt_line(project, message: dict | None = None, notes=(), announce_mode: b
         lines.append("%s %s" % (MARK, note))
     waiting = inbox.untriaged(project)
     if waiting:
-        ids = " ".join(item["id"] for item in waiting[:6])
+        ids = [item["id"] for item in waiting[:6]]
+        current = message["id"] if message and message.get("id") in ids else ""
+        earlier = [ident for ident in ids if ident != current]
+        if current:
+            lead = "This message is %s%s." % (current, ("; still untriaged from before: %s" % ", ".join(earlier))
+                                              if earlier else "")
+        else:
+            lead = "Untriaged from the human: %s." % ", ".join(ids)
         lines.append(
-            "%s This message is %s. Say what it is before you finish: `harness inbox triage %s --kind "
+            "%s %s Say what %s before you finish: `harness inbox triage %s --kind "
             "task|change|question|decision|feedback|stop|other [--task <id>] [--note \"<their intent>\"]`%s" % (
-                MARK, ", ".join(item["id"] for item in waiting[:6]), ids,
+                MARK, lead, "it is" if len(ids) == 1 else "each is", " ".join(ids),
                 "" if task is not None else " — new work: `harness task new \"<title>\" --from %s --due <when> "
                                             "--dod \"<acceptance>\"`" % waiting[-1]["id"]))
     if task is not None and task["state"] == "blocked" and task.get("blocked"):

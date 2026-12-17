@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import getpass
 import os
+import re
 import socket
 
 from . import paths, toml_compat, util
@@ -129,7 +130,7 @@ def load_engineer(refresh: bool = False) -> dict:
     merged = deep_merge(ENGINEER_DEFAULTS, raw)
     engineer = merged["engineer"]
     if not engineer.get("id"):
-        engineer["id"] = default_engineer_id()
+        engineer["id"] = default_engineer_id(str(engineer.get("name") or ""))
     if not engineer.get("name"):
         engineer["name"] = engineer["id"]
     retention = merged["retention"]
@@ -163,35 +164,106 @@ def load_project(project) -> dict:
     return merged
 
 
-def set_value(path, table: str, key: str, value) -> None:
-    """Set ``key`` in ``[table]`` of a TOML file, keeping every other line as the human wrote it."""
-    import re
+_TABLE_HEADER = re.compile(r"\s*(\[\[?)\s*([^\[\]#]*?)\s*\]\]?\s*(?:#.*)?$")
 
+
+def _statement_starts(lines: list) -> list:
+    """For each line: does a new statement start here (True), or is it inside a multi-line value (False)?
+
+    Enough of TOML to tell: strings in all four forms, comments, and the brackets
+    of arrays and inline tables. A ``[`` at the start of a statement is a table
+    header; anywhere inside a value it is an array.
+    """
+    starts, depth, string = [], 0, ""
+    for line in lines:
+        starts.append(depth == 0 and not string)
+        index = 0
+        if starts[-1] and line.lstrip().startswith("["):
+            continue  # a table header: its brackets open nothing
+        while index < len(line):
+            char = line[index]
+            if string:
+                if len(string) == 3:
+                    if line.startswith(string, index):
+                        index += 3
+                        string = ""
+                        continue
+                    if string[0] == '"' and char == "\\":
+                        index += 1
+                elif char == "\\" and string == '"':
+                    index += 1
+                elif char == string:
+                    string = ""
+            elif char in "\"'":
+                string = char * 3 if line.startswith(char * 3, index) else char
+                index += len(string) - 1
+            elif char == "#":
+                break
+            elif char in "[{":
+                depth += 1
+            elif char in "]}":
+                depth = max(0, depth - 1)
+            index += 1
+        if len(string) == 1:
+            string = ""  # a one-line string cannot run on: the file is broken there, do not make it worse
+    return starts
+
+
+def set_value(path, table: str, key: str, value) -> None:
+    """Set ``key`` in ``[table]`` of a TOML file, keeping every other line as the human wrote it.
+
+    The result is parsed before it is written: a file harness cannot edit safely
+    is left exactly as it was, and the human is told what to add by hand.
+    """
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
         text = ""
     lines = text.split("\n")
-    header = "[%s]" % table
-    line = "%s = %s" % (key, toml_compat.format_value(value))
-    start = next((index for index, existing in enumerate(lines) if existing.strip() == header), None)
+    starts = _statement_starts(lines)
+    line = "%s = %s" % (toml_compat.format_key(key), toml_compat.format_value(value))
+
+    def header_of(index: int) -> str:
+        """The table a header line opens ('' when the line is not a plain ``[table]`` header)."""
+        match = _TABLE_HEADER.match(lines[index]) if starts[index] else None
+        if not match:
+            return ""
+        return ("[[%s]]" if match.group(1) == "[[" else "%s") % re.sub(r"\s*\.\s*", ".", match.group(2))
+
+    start = next((index for index in range(len(lines)) if header_of(index) == table), None)
     if start is None:
         prefix = text.rstrip("\n")
-        text = (prefix + "\n\n" if prefix else "") + header + "\n" + line + "\n"
+        updated = (prefix + "\n\n" if prefix else "") + "[%s]\n" % table + line + "\n"
     else:
-        end = next((index for index in range(start + 1, len(lines)) if lines[index].lstrip().startswith("[")),
-                   len(lines))
+        end = next((index for index in range(start + 1, len(lines))
+                    if starts[index] and lines[index].lstrip().startswith("[")), len(lines))
+        pattern = re.compile(r"\s*(?:%s|\"%s\"|'%s')\s*=" % ((re.escape(key),) * 3))
         for index in range(start + 1, end):
-            if re.match(r"\s*%s\s*=" % re.escape(key), lines[index]):
-                lines[index] = line
+            if starts[index] and pattern.match(lines[index]):
+                stop = index + 1
+                while stop < end and not starts[stop]:  # the rest of a value written over several lines
+                    stop += 1
+                lines[index:stop] = [line]
                 break
         else:
             insert_at = end
             while insert_at > start + 1 and not lines[insert_at - 1].strip():
                 insert_at -= 1
             lines.insert(insert_at, line)
-        text = "\n".join(lines)
-    util.atomic_write(path, text, mode=0o600)
+        updated = "\n".join(lines)
+
+    by_hand = "add `%s` under `[%s]` by hand" % (line, table)
+    try:
+        parsed = toml_compat.loads(updated)
+    except toml_compat.TomlError as exc:
+        raise util.HarnessError("%s: could not set [%s] %s without breaking the file (%s); it is unchanged — %s"
+                                % (path, table, key, exc, by_hand)) from None
+    found = parsed
+    for part in table.split(".") + [key]:
+        found = found.get(part) if isinstance(found, dict) else None
+    if found != value or isinstance(found, bool) != isinstance(value, bool):
+        raise util.HarnessError("%s: could not set [%s] %s; the file is unchanged — %s" % (path, table, key, by_hand))
+    util.atomic_write(path, updated, mode=0o600)
     _engineer_cache.clear()
 
 

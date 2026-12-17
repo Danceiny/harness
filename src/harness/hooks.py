@@ -236,9 +236,11 @@ def _pre_tool(run: _Run) -> None:
         % (request.get("id", "?"), decision.scenario, decision.scope),
         "They approve by typing `approve %s` in this chat or `harness auth approve %s` in a terminal. "
         "Once approved, run the same command again." % (request.get("id", "?"), request.get("id", "?")),
-        "Meanwhile continue with work that does not need it, or take a route that can be undone. "
+        "Meanwhile continue with work that does not need it. "
         + ("Do not wait for the answer." if not wait else
            "`harness auth wait %s --timeout %s` blocks until they answer." % (request.get("id", "?"), util.human_delta(wait))),
+        "If a route that can be undone gets the task done, take it and take the request back: "
+        "`harness auth withdraw %s --why \"<what you did instead>\"`." % request.get("id", "?"),
         "Do not rephrase the command to get around this.",
     ]))
 

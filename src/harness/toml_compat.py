@@ -1,12 +1,14 @@
 """Read TOML with the standard library only.
 
 Python 3.11+ ships ``tomllib``. On 3.9 and 3.10 a small parser below reads the
-subset this project writes: tables, arrays of tables, dotted keys, basic and
-literal strings (single and multi-line), integers, floats, booleans, arrays and
-inline tables. Dates are not supported; write them as strings.
+TOML 1.0 a configuration file needs: tables, arrays of tables, dotted keys,
+basic and literal strings (single and multi-line), integers in every base,
+floats, booleans, arrays and inline tables. Dates and times are the one thing
+it does not read; write them as strings.
 
-``HARNESS_FORCE_MINITOML=1`` forces the small parser, so the test suite can
-hold it to the same answers as ``tomllib`` on every shipped file.
+It is as strict as ``tomllib``: a file that loads on 3.9 must load on 3.13, and
+the other way round. ``HARNESS_FORCE_MINITOML=1`` forces the small parser, so
+the test suite can hold it to the same answers as ``tomllib``.
 """
 from __future__ import annotations
 
@@ -51,22 +53,39 @@ def format_value(value) -> str:
     raise TypeError("cannot write %r as TOML" % type(value).__name__)
 
 
-def format_table(header: str, values: dict, array: bool = False) -> str:
-    """One ``[header]`` (or ``[[header]]``) block with scalar/list values."""
+def format_key(key: str) -> str:
+    """A key as TOML writes it: bare when it can be, quoted when it holds a dot, a space or anything else."""
+    return key if _BARE_KEY.fullmatch(key) else _quote(key)
+
+
+def format_table(header, values: dict, array: bool = False) -> str:
+    """One ``[header]`` (or ``[[header]]``) block with scalar/list values.
+
+    ``header`` is a dotted path of plain keys (``"dod.item"``), or a list of parts
+    when a part may itself hold a dot or a space (``["tools", "db.migrate"]``).
+    """
+    if isinstance(header, (list, tuple)):
+        header = ".".join(format_key(str(part)) for part in header)
     opening = "[[%s]]" % header if array else "[%s]" % header
     lines = [opening]
     for key, value in values.items():
         if value is None:
             continue
-        lines.append("%s = %s" % (key, format_value(value)))
+        lines.append("%s = %s" % (format_key(str(key)), format_value(value)))
     return "\n".join(lines) + "\n"
+
+
+def _is_control(char: str) -> bool:
+    """A character TOML does not allow raw inside a string or a comment (the tab aside)."""
+    code = ord(char)
+    return code < 0x20 or code == 0x7F
 
 
 def _quote(text: str) -> str:
     # Plain text gets ordinary double quotes. A literal string keeps regexes and
     # Windows paths readable, so it is used when the text has a backslash or a
     # double quote and nothing a literal string cannot hold.
-    plain = not any(char in text for char in "'\n\r\t") and all(ord(char) >= 0x20 for char in text)
+    plain = "'" not in text and not any(_is_control(char) for char in text)
     if plain and ("\\" in text or '"' in text):
         return "'" + text + "'"
     out = ['"']
@@ -81,7 +100,7 @@ def _quote(text: str) -> str:
             out.append("\\r")
         elif char == "\t":
             out.append("\\t")
-        elif ord(char) < 0x20:
+        elif _is_control(char):
             out.append("\\u%04x" % ord(char))
         else:
             out.append(char)
@@ -92,8 +111,16 @@ def _quote(text: str) -> str:
 # --- the small parser --------------------------------------------------------
 
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
-_NUMBER = re.compile(r"[+-]?(?:\d[\d_]*)(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?")
+_NUMBER = re.compile(r"""
+      (?P<hex>0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*)
+    | (?P<oct>0o[0-7](?:_?[0-7])*)
+    | (?P<bin>0b[01](?:_?[01])*)
+    | (?P<special>[+-]?(?:inf|nan))
+    | (?P<dec>[+-]?(?:0|[1-9](?:_?\d)*)(?P<frac>\.\d(?:_?\d)*)?(?P<exp>[eE][+-]?\d(?:_?\d)*)?)
+""", re.VERBOSE)
 _ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+_AFTER_VALUE = " \t\n,]}#"
+_DOUBLE, _SINGLE = '"', "'"
 
 
 class _MiniParser:
@@ -101,6 +128,11 @@ class _MiniParser:
         self.s = text.replace("\r\n", "\n")
         self.i = 0
         self.n = len(self.s)
+        # What a later line may not do to a table, by identity of the table:
+        self._declared = set()      # opened with a [header]: not opened again, not extended by a dotted key
+        self._dotted = set()        # made by a dotted key: a [header] may not open it
+        self._inline = set()        # written as { ... }: complete as written
+        self._table_arrays = set()  # lists made by [[header]]; any other array is a plain value
 
     # -- errors and cursor helpers
     def _fail(self, message: str):
@@ -117,7 +149,12 @@ class _MiniParser:
     def _skip_comment(self):
         if self._peek() == "#":
             end = self.s.find("\n", self.i)
-            self.i = self.n if end < 0 else end
+            end = self.n if end < 0 else end
+            for offset in range(self.i, end):
+                if _is_control(self.s[offset]) and self.s[offset] != "\t":
+                    self.i = offset
+                    self._fail("control character in a comment")
+            self.i = end
 
     def _skip_blank(self):
         """Whitespace, newlines and comments between statements or array items."""
@@ -149,13 +186,15 @@ class _MiniParser:
             if self.s.startswith("[[", self.i):
                 self.i += 2
                 keys = self._key_path()
-                self._skip_inline_ws()
                 if not self.s.startswith("]]", self.i):
                     self._fail("expected ]]")
                 self.i += 2
                 parent = self._descend(root, keys[:-1])
-                bucket = parent.setdefault(keys[-1], [])
-                if not isinstance(bucket, list):
+                bucket = parent.get(keys[-1])
+                if bucket is None:
+                    bucket = parent[keys[-1]] = []
+                    self._table_arrays.add(id(bucket))
+                elif not isinstance(bucket, list) or id(bucket) not in self._table_arrays:
                     self._fail("%s is not an array of tables" % keys[-1])
                 current = {}
                 bucket.append(current)
@@ -163,38 +202,57 @@ class _MiniParser:
             elif self._peek() == "[":
                 self.i += 1
                 keys = self._key_path()
-                self._skip_inline_ws()
                 if self._peek() != "]":
                     self._fail("expected ]")
                 self.i += 1
-                current = self._descend(root, keys)
+                parent = self._descend(root, keys[:-1])
+                current = parent.get(keys[-1])
+                if current is None:
+                    current = parent[keys[-1]] = {}
+                elif not isinstance(current, dict):
+                    self._fail("%s is already defined, and is not a table" % keys[-1])
+                elif id(current) in self._declared:
+                    self._fail("table [%s] is declared twice" % ".".join(keys))
+                elif id(current) in self._dotted or id(current) in self._inline:
+                    self._fail("table [%s] is already defined by a dotted key or an inline table" % ".".join(keys))
+                self._declared.add(id(current))
                 self._end_of_line()
             else:
                 keys = self._key_path()
-                self._skip_inline_ws()
                 if self._peek() != "=":
                     self._fail("expected =")
                 self.i += 1
                 self._skip_inline_ws()
                 value = self._value()
-                target = self._descend(current, keys[:-1])
+                target = self._descend(current, keys[:-1], dotted=True)
                 if keys[-1] in target:
                     self._fail("duplicate key %s" % keys[-1])
                 target[keys[-1]] = value
                 self._end_of_line()
 
-    def _descend(self, table: dict, keys) -> dict:
+    def _descend(self, table: dict, keys, dotted: bool = False) -> dict:
+        """Walk (and create) the tables on the way to a key.
+
+        ``dotted`` is the walk of ``a.b.c = 1``; otherwise it is the walk of a
+        ``[a.b.c]`` header, which may pass through the last element of an array
+        of tables.
+        """
         for key in keys:
             nxt = table.get(key)
             if nxt is None:
-                nxt = {}
-                table[key] = nxt
+                nxt = table[key] = {}
+                if dotted:
+                    self._dotted.add(id(nxt))
             elif isinstance(nxt, list):
-                if not nxt or not isinstance(nxt[-1], dict):
+                if dotted or id(nxt) not in self._table_arrays:
                     self._fail("%s is not a table" % key)
                 nxt = nxt[-1]
             elif not isinstance(nxt, dict):
                 self._fail("%s is not a table" % key)
+            elif id(nxt) in self._inline:
+                self._fail("%s is an inline table: it is complete as written" % key)
+            elif dotted and id(nxt) in self._declared:
+                self._fail("%s is already defined as a [table]" % key)
             table = nxt
         return table
 
@@ -203,9 +261,9 @@ class _MiniParser:
         while True:
             self._skip_inline_ws()
             char = self._peek()
-            if char == '"':
+            if char == _DOUBLE:
                 keys.append(self._basic_string())
-            elif char == "'":
+            elif char == _SINGLE:
                 keys.append(self._literal_string())
             else:
                 match = _BARE_KEY.match(self.s, self.i)
@@ -222,37 +280,46 @@ class _MiniParser:
     # -- values
     def _value(self):
         char = self._peek()
-        if char == '"':
-            if self.s.startswith('"""', self.i):
-                return self._multiline('"""', basic=True)
+        if char == _DOUBLE:
+            if self.s.startswith(_DOUBLE * 3, self.i):
+                return self._multiline(_DOUBLE)
             return self._basic_string()
-        if char == "'":
-            if self.s.startswith("'''", self.i):
-                return self._multiline("'''", basic=False)
+        if char == _SINGLE:
+            if self.s.startswith(_SINGLE * 3, self.i):
+                return self._multiline(_SINGLE)
             return self._literal_string()
         if char == "[":
             return self._array()
         if char == "{":
             return self._inline_table()
-        if self.s.startswith("true", self.i):
-            self.i += 4
-            return True
-        if self.s.startswith("false", self.i):
-            self.i += 5
-            return False
+        for word, value in (("true", True), ("false", False)):
+            if self.s.startswith(word, self.i):
+                self.i += len(word)
+                self._require_end_of_value("unsupported value")
+                return value
         match = _NUMBER.match(self.s, self.i)
-        if match and match.group(0):
-            text = match.group(0)
-            self.i = match.end()
-            # A date such as 2026-01-01 starts like a number: refuse it rather
-            # than return 2026.
-            if self._peek() and self._peek() not in " \t\n,]}#":
-                self._fail("unsupported value (write dates as strings)")
-            clean = text.replace("_", "")
-            if any(mark in clean for mark in ".eE"):
-                return float(clean)
-            return int(clean)
-        self._fail("unsupported value")
+        if not match:
+            self._fail("unsupported value")
+        text = match.group(0)
+        self.i = match.end()
+        if self._peek().isdigit() and text.lstrip("+-") == "0":
+            self._fail("a number cannot have leading zeros")
+        # A date such as 2026-01-01 starts like a number: refuse it rather than return 2026.
+        self._require_end_of_value("unsupported value (write dates and times as strings)")
+        clean = text.replace("_", "")
+        if match.group("hex"):
+            return int(clean, 16)
+        if match.group("oct"):
+            return int(clean, 8)
+        if match.group("bin"):
+            return int(clean, 2)
+        if match.group("special") or match.group("frac") or match.group("exp"):
+            return float(clean)
+        return int(clean)
+
+    def _require_end_of_value(self, message: str):
+        if self._peek() and self._peek() not in _AFTER_VALUE:
+            self._fail(message)
 
     def _basic_string(self) -> str:
         self.i += 1  # opening quote
@@ -261,11 +328,13 @@ class _MiniParser:
             if self.i >= self.n or self.s[self.i] == "\n":
                 self._fail("unterminated string")
             char = self.s[self.i]
-            if char == '"':
+            if char == _DOUBLE:
                 self.i += 1
                 return "".join(out)
             if char == "\\":
                 out.append(self._escape())
+            elif _is_control(char) and char != "\t":
+                self._fail("control character in a string (write it as an escape)")
             else:
                 out.append(char)
                 self.i += 1
@@ -281,20 +350,26 @@ class _MiniParser:
             digits = self.s[self.i + 1:self.i + 1 + width]
             if len(digits) != width or not re.fullmatch(r"[0-9A-Fa-f]+", digits):
                 self._fail("bad unicode escape")
+            code = int(digits, 16)
+            if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+                self._fail("escape \\%s%s is not a character" % (char, digits))
             self.i += 1 + width
-            return chr(int(digits, 16))
+            return chr(code)
         self._fail("bad escape \\%s" % char)
 
     def _literal_string(self) -> str:
-        end = self.s.find("'", self.i + 1)
+        end = self.s.find(_SINGLE, self.i + 1)
         newline = self.s.find("\n", self.i + 1)
         if end < 0 or (0 <= newline < end):
             self._fail("unterminated string")
         text = self.s[self.i + 1:end]
+        if any(_is_control(char) and char != "\t" for char in text):
+            self._fail("control character in a string")
         self.i = end + 1
         return text
 
-    def _multiline(self, quote: str, basic: bool) -> str:
+    def _multiline(self, quote: str) -> str:
+        basic = quote == _DOUBLE
         self.i += 3
         if self._peek() == "\n":  # a newline right after the opening is trimmed
             self.i += 1
@@ -302,17 +377,30 @@ class _MiniParser:
         while True:
             if self.i >= self.n:
                 self._fail("unterminated multi-line string")
-            if self.s.startswith(quote, self.i):
-                self.i += 3
-                return "".join(out)
             char = self.s[self.i]
-            if basic and char == "\\":
-                if self.s[self.i + 1:self.i + 2] == "\n":  # line-ending backslash
-                    self.i += 2
+            if char == quote:
+                run = 1
+                while run < 5 and self.s[self.i + run:self.i + run + 1] == quote:
+                    run += 1
+                self.i += run
+                if run >= 3:
+                    # One or two quotes right before the closing delimiter belong to the string.
+                    out.append(quote * (run - 3))
+                    return "".join(out)
+                out.append(quote * run)
+            elif basic and char == "\\":
+                rest = self.i + 1
+                while rest < self.n and self.s[rest] in " \t":
+                    rest += 1
+                if rest < self.n and self.s[rest] == "\n":
+                    # A line-ending backslash: the text continues at the next visible character.
+                    self.i = rest
                     while self.i < self.n and self.s[self.i] in " \t\n":
                         self.i += 1
                 else:
                     out.append(self._escape())
+            elif _is_control(char) and char not in "\t\n":
+                self._fail("control character in a string")
             else:
                 out.append(char)
                 self.i += 1
@@ -338,6 +426,7 @@ class _MiniParser:
         self._skip_inline_ws()
         if self._peek() == "}":
             self.i += 1
+            self._inline.add(id(table))
             return table
         while True:
             keys = self._key_path()
@@ -346,7 +435,9 @@ class _MiniParser:
             self.i += 1
             self._skip_inline_ws()
             value = self._value()
-            target = self._descend(table, keys[:-1])
+            target = self._descend(table, keys[:-1], dotted=True)
+            if keys[-1] in target:
+                self._fail("duplicate key %s" % keys[-1])
             target[keys[-1]] = value
             self._skip_inline_ws()
             if self._peek() == ",":
@@ -354,5 +445,12 @@ class _MiniParser:
                 continue
             if self._peek() == "}":
                 self.i += 1
+                self._seal(table)
                 return table
             self._fail("expected , or } in inline table")
+
+    def _seal(self, table: dict):
+        self._inline.add(id(table))
+        for value in table.values():
+            if isinstance(value, dict):
+                self._seal(value)

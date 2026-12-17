@@ -50,22 +50,31 @@ def _render(meta: dict) -> str:
     head = ["---"]
     for key in ("name", "type", "project", "created", "updated", "source"):
         if meta.get(key):
-            head.append("%s: %s" % (key, meta[key]))
+            head.append("%s: %s" % (key, " ".join(str(meta[key]).split())))  # one line each, whatever came in
     head.append("---")
     return "\n".join(head) + "\n\n" + meta["text"].strip() + "\n"
 
 
 def remember(text: str, kind: str = "project", name: str = "", project_id: str = EVERYWHERE,
              source: str = "") -> dict:
-    """Add a memory, or replace the one with the same name."""
+    """Add a memory. A name that is given replaces the memory of that name; a name
+    harness makes up never replaces a different fact."""
     text = (text or "").strip()
     if not text:
         raise util.HarnessError("a memory needs text: the fact, and for feedback the why and when to apply it")
     if kind not in TYPES:
         raise util.HarnessError("type must be one of: %s" % ", ".join(TYPES))
-    name = util.slugify(name or util.one_line(text, 48), 60)
+    given = bool(name.strip())
+    name = base = util.slugify(name or util.one_line(text, 48), 60)
     path = _memory_path(name)
     existing = _parse(path) if path.is_file() else None
+    serial = 1
+    while not given and existing is not None and existing["text"] != text:
+        # Two facts that begin alike: keep both.
+        serial += 1
+        name = "%s-%d" % (base, serial)
+        path = _memory_path(name)
+        existing = _parse(path) if path.is_file() else None
     moment = util.iso(util.now())
     meta = {
         "name": name, "type": kind, "project": project_id or EVERYWHERE,

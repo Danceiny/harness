@@ -60,7 +60,8 @@ def add(project, text: str, session: str = "", source: str = "prompt") -> dict |
                 age = (util.now() - util.parse_iso(last["at"])).total_seconds()
                 if age < 5:
                     return None
-        number = len(messages) + 1
+        # One past the highest id seen, not a count: a damaged line must not make two messages share an id.
+        number = 1 + max((int(ident[2:]) for ident in messages if ident[2:].isdigit()), default=0)
         record = {
             "ev": "msg", "id": "M-%d" % number, "at": util.iso(util.now()),
             "text": util.truncate(text, limit), "digest": fingerprint,

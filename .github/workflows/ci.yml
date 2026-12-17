@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (Linux, Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: make verify
+        run: make verify PYTHON=python
+
+  install:
+    name: install.sh (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, check, uninstall — in a throwaway home
+        run: |
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          ./install.sh --name "CI" --role "release engineer"
+          "$HOME/.local/bin/harness" doctor
+          "$HOME/.local/bin/harness" whoami
+          ./install.sh --uninstall
+          test ! -e "$HOME/.local/bin/harness"
+
+  # macOS minutes are billed at ten times the Linux rate on a private repository,
+  # so this job runs only where it is free: once the repository is public.
+  macos:
+    name: verify and install (macOS)
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: make verify
+        run: make verify PYTHON=python
+      - name: Install, check, uninstall — in a throwaway home
+        run: |
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          ./install.sh --name "CI" --role "release engineer"
+          "$HOME/.local/bin/harness" doctor
+          ./install.sh --uninstall
+          test ! -e "$HOME/.local/bin/harness"

@@ -47,7 +47,7 @@ you rename a command, the suite tells you where it is mentioned.
 - Open an issue first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
-- `make verify` must pass on your interpreter.
+- `make verify` must pass on your interpreter; CI runs it on Linux with Python 3.9 through 3.13.
 - Add a line to `CHANGELOG.md` under "Unreleased".
 
 ## Adding an integration

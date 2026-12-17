@@ -1,0 +1,292 @@
+"""Configuration: built-in defaults, overlaid by the engineer's and the project's files.
+
+Everything a person may want to tune is a key in one of two TOML files:
+
+* ``$HARNESS_HOME/engineer.toml`` — who this engineer is and how it works.
+* ``<repo>/.harness/project.toml`` — what "verified" and "done" mean here.
+
+A project file can make this engineer stricter but never more permissive: it is
+content from a repository, and opening a repository must not grant authority.
+"""
+from __future__ import annotations
+
+import copy
+import getpass
+import os
+import socket
+
+from . import paths, toml_compat, util
+
+# Model tiers and roles. Names are aliases the agent CLI resolves; pin exact
+# model ids in engineer.toml when you need to.
+ENGINEER_DEFAULTS = {
+    "engineer": {
+        "id": "",
+        "name": "",
+        "role": "fullstack",
+        "focus": [],
+        "level": "",
+        "language": "",
+        "bio": "",
+    },
+    "tiers": {
+        "flagship": {"agent": "claude", "model": "opus"},
+        "flash": {"agent": "claude", "model": "haiku"},
+    },
+    "roles": {
+        "architect": "flagship",
+        "planner": "flagship",
+        "reviewer": "flagship",
+        "debugger": "flagship",
+        "coder": "flash",
+        "tester": "flash",
+        "runner": "flash",
+        "scribe": "flash",
+    },
+    "runners": {
+        "claude": {
+            "command": ["claude", "-p", "{prompt}", "--model", "{model}"],
+            "extra": [],
+        },
+        "codex": {
+            "command": ["codex", "exec", "-m", "{model}", "-s", "workspace-write", "{prompt}"],
+            "extra": [],
+        },
+    },
+    "notify": {"command": "", "timeout_seconds": 15},
+    "retention": {"evidence_days": 90},
+    "auth": {"auto_after": 3, "request_ttl_hours": 24, "approval_ttl_hours": 4, "native_prompt": "auto"},
+    "stop": {"enforce": True, "max_blocks_without_progress": 3, "max_blocks_same_gaps": 10},
+    "memory": {
+        "backend": "auto",
+        "recall_in_brief": True,
+        "recall_limit": 3,
+        "openviking": {"url": "", "api_key_env": "OPENVIKING_API_KEY", "config_file": "", "timeout_seconds": 4},
+    },
+    "loopx": {"mirror": True},
+    "inbox": {"require_triage": True, "max_chars": 4000},
+    "report": {
+        "enforce_on_stop": True,
+        "lint_over_chars": 800,
+        "lead_max_chars": 240,
+        "max_chars": 6000,
+        "max_highlights": 7,
+    },
+    "brief": {"max_chars": 1500},
+    "run": {"max_iterations": 6, "time_limit": "2h"},
+}
+
+EVIDENCE_FLOOR_DAYS = 90  # verification trails are kept at least three months
+
+PROJECT_DEFAULTS = {
+    "project": {"id": "", "name": "", "base": ""},
+    "gates": {"verify": "", "timeout_minutes": 30},
+    "dod": {"disable": [], "item": []},
+    "tools": {},
+    "auth": {"rule": []},
+    "state": {"dir": ".harness/tasks"},
+    "sync": {"auto_commit": True, "auto_push": True,
+             "message": "chore(harness): {action} {task} — {summary}"},
+}
+
+
+def deep_merge(base: dict, overlay: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in (overlay or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def default_engineer_id() -> str:
+    try:
+        user = getpass.getuser()
+    except Exception:  # pragma: no cover - no login name available
+        user = "engineer"
+    host = socket.gethostname().split(".")[0] or "host"
+    return util.slugify("%s-%s" % (user, host), 48)
+
+
+_engineer_cache: dict = {}
+
+
+def load_engineer(refresh: bool = False) -> dict:
+    path = paths.engineer_config()
+    key = str(path)
+    if not refresh and key in _engineer_cache:
+        return _engineer_cache[key]
+    raw = {}
+    if path.is_file():
+        try:
+            raw = toml_compat.load(path)
+        except toml_compat.TomlError as exc:
+            raise util.HarnessError("%s: %s" % (path, exc)) from None
+    merged = deep_merge(ENGINEER_DEFAULTS, raw)
+    engineer = merged["engineer"]
+    if not engineer.get("id"):
+        engineer["id"] = default_engineer_id()
+    if not engineer.get("name"):
+        engineer["name"] = engineer["id"]
+    retention = merged["retention"]
+    try:
+        days = int(retention.get("evidence_days", EVIDENCE_FLOOR_DAYS))
+    except (TypeError, ValueError):
+        days = EVIDENCE_FLOOR_DAYS
+    retention["evidence_days"] = max(days, EVIDENCE_FLOOR_DAYS)
+    _engineer_cache[key] = merged
+    return merged
+
+
+def engineer_exists() -> bool:
+    return paths.engineer_config().is_file()
+
+
+def load_project(project) -> dict:
+    raw = {}
+    if project.config_path.is_file():
+        try:
+            raw = toml_compat.load(project.config_path)
+        except toml_compat.TomlError as exc:
+            raise util.HarnessError("%s: %s" % (project.config_path, exc)) from None
+    merged = deep_merge(PROJECT_DEFAULTS, raw)
+    state_dir = str(merged["state"].get("dir") or ".harness/tasks")
+    # State must stay inside the workspace: a handoff is only portable if its
+    # location is.
+    if os.path.isabs(state_dir) or ".." in state_dir.replace("\\", "/").split("/"):
+        raise util.HarnessError("%s: [state] dir must be a path inside the workspace" % project.config_path)
+    merged["state"]["dir"] = state_dir.strip("/")
+    return merged
+
+
+def set_value(path, table: str, key: str, value) -> None:
+    """Set ``key`` in ``[table]`` of a TOML file, keeping every other line as the human wrote it."""
+    import re
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    lines = text.split("\n")
+    header = "[%s]" % table
+    line = "%s = %s" % (key, toml_compat.format_value(value))
+    start = next((index for index, existing in enumerate(lines) if existing.strip() == header), None)
+    if start is None:
+        prefix = text.rstrip("\n")
+        text = (prefix + "\n\n" if prefix else "") + header + "\n" + line + "\n"
+    else:
+        end = next((index for index in range(start + 1, len(lines)) if lines[index].lstrip().startswith("[")),
+                   len(lines))
+        for index in range(start + 1, end):
+            if re.match(r"\s*%s\s*=" % re.escape(key), lines[index]):
+                lines[index] = line
+                break
+        else:
+            insert_at = end
+            while insert_at > start + 1 and not lines[insert_at - 1].strip():
+                insert_at -= 1
+            lines.insert(insert_at, line)
+        text = "\n".join(lines)
+    util.atomic_write(path, text, mode=0o600)
+    _engineer_cache.clear()
+
+
+# --- file templates ---------------------------------------------------------------
+
+def engineer_toml(identity: dict) -> str:
+    focus = identity.get("focus") or []
+    lines = [
+        "# Who this engineer is. One harness home is one engineer.",
+        "# Edit freely; `harness whoami` shows the result, `harness doctor` checks it.",
+        "",
+        "[engineer]",
+        "id = %s" % toml_compat.format_value(identity["id"]),
+        "name = %s" % toml_compat.format_value(identity["name"]),
+        "# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name",
+        "role = %s" % toml_compat.format_value(identity.get("role") or "fullstack"),
+        "# what this engineer is strongest at",
+        "focus = %s" % toml_compat.format_value(list(focus)),
+        "# language for reports to people; empty follows the person",
+        "language = %s" % toml_compat.format_value(identity.get("language") or ""),
+        "# one line on how this engineer works",
+        "bio = %s" % toml_compat.format_value(identity.get("bio") or ""),
+        "",
+        "# Model tiers: the flagship thinks (design, review, hard debugging); the flash",
+        "# tier does (most execution). `harness route <role>` resolves a role to a tier.",
+        "[tiers.flagship]",
+        'agent = "claude"',
+        'model = "opus"',
+        "",
+        "[tiers.flash]",
+        'agent = "claude"',
+        'model = "haiku"',
+        "",
+        "# How to reach the human when the engineer is not in a foreground chat:",
+        "# the command receives one JSON event on stdin (see docs/configuration.md).",
+        "[notify]",
+        'command = ""',
+        "",
+        "# Verification evidence is kept at least 90 days; raise it if you need more.",
+        "[retention]",
+        "evidence_days = 90",
+        "",
+        "# Long-term memory: the files under memory/ always; an OpenViking server too when",
+        "# one is configured (backend = \"auto\" finds the `ov` CLI's config by itself).",
+        "[memory]",
+        "# auto | files | openviking",
+        'backend = "auto"',
+        "",
+        "# Headless runners used by `harness delegate` and `harness drive`. The defaults start",
+        "# Claude Code and Codex in their own safe modes; add flags you have decided on, e.g.",
+        '# [runners.claude]',
+        '# extra = ["--permission-mode", "acceptEdits"]',
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def project_toml(project_id: str, name: str, verify: str, verify_reason: str) -> str:
+    verify_line = "verify = %s" % toml_compat.format_value(verify)
+    lines = [
+        "# The project contract: what \"verified\" and \"done\" mean in this repository.",
+        "# Loaded by every engineer that works here; it can make an engineer stricter,",
+        "# never more permissive.",
+        "",
+        "[project]",
+        "id = %s" % toml_compat.format_value(project_id),
+        "name = %s" % toml_compat.format_value(name),
+        "",
+        "[gates]",
+        "# The one command that says this tree is good. " + verify_reason,
+        verify_line,
+        "timeout_minutes = 30",
+        "",
+        "# Extra Definition-of-Done items for every task in this repository.",
+        "# `when` limits an item to changes that touch matching paths.",
+        "# [[dod.item]]",
+        '# id = "api-tests"',
+        '# text = "Backend API tests pass"',
+        '# run = "make test-api"',
+        '# when = ["api/**", "server/**"]',
+        "",
+        "# The project's operations, one discoverable entry each: `harness tools`,",
+        "# `harness x <name>`. Name the scenario when an operation cannot be undone.",
+        "# [tools.deploy-staging]",
+        '# run = "make deploy-staging"',
+        '# about = "Deploy the current commit to staging"',
+        "#",
+        "# [tools.prod-migrate]",
+        '# run = "make migrate-prod"',
+        '# about = "Apply pending migrations to production"',
+        '# scenario = "data-loss"',
+        "",
+        "# Project-specific irreversible actions (added to the built-in scenarios).",
+        "# [[auth.rule]]",
+        '# id = "prod-ssh"',
+        '# scenario = "data-loss"',
+        "# command = '\\bssh\\s+prod-'",
+        '# scope = "prod"',
+        "",
+    ]
+    return "\n".join(lines)

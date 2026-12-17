@@ -1,0 +1,19 @@
+{
+  "name": "harness",
+  "version": "0.1.0",
+  "description": "An engineer that finishes the job: Definition of Done, evidence, authorization for irreversible actions, a clock and a handoff.",
+  "author": {
+    "name": "Danceiny",
+    "url": "https://github.com/Danceiny"
+  },
+  "homepage": "https://github.com/Danceiny/harness",
+  "repository": "https://github.com/Danceiny/harness",
+  "license": "MIT",
+  "keywords": [
+    "harness",
+    "definition-of-done",
+    "authorization",
+    "handoff",
+    "agents"
+  ]
+}

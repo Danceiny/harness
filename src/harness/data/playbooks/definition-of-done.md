@@ -1,0 +1,40 @@
+---
+name: definition-of-done
+title: Definition of Done
+load_when: creating a task, changing its scope, ending a turn, claiming anything is done, fixed or verified, or catching yourself about to end with a to-do list
+---
+# Definition of Done
+
+Done means every acceptance item is proven on the final SHA and no unknown is left undeclared; a summary followed by a to-do list is not done. Drive to done without waiting: never end a turn announcing a next step; do it, or block the task with facts. TODO and blocked are honest outcomes; a false "done" is the only offense.
+
+## Method
+1. **Define the DoD at creation**: `harness task new "<title>" --goal "<observable outcome>" --due <when> --dod "<acceptance item>" --check "<item> :: <command>"`. Cover the task's own acceptance (what a user or caller can observe) and the generic items (tests at the right level pass, nothing regresses in touched areas, the handoff is current). Give every item a check command when one can exist. Produces: DoD list in `harness task show`.
+2. **Amend in the open**: new scope → `harness dod add "<item>" --check "<command>"`; an item that no longer applies → `harness dod waive <id> --why "<reason>"`, and tell the human. Never reword an item into something weaker. Produces: visible amendments.
+3. **Drive by gaps**: after each step run `harness dod check`, take the first failing item and work it. Do not ask the human what to do next when the DoD already says. Produces: a shrinking gap list.
+4. **Attest what no command can check**: `harness dod attest <id> --evidence "<what was done; where the proof is: evidence id, URL, file>"`. Produces: attested items.
+5. **Bind evidence to the SHA**: a commit after a verification invalidates it; re-run with `harness verify` on the final SHA. Produces: evidence ids at the final SHA.
+6. **Run the pre-claim ritual** and record the answers with `harness checkpoint -m`. Produces: ritual record.
+   - What exactly was asked? Quote it.
+   - What is this task's DoD? (`harness task show`)
+   - What did I execute, on which SHA, with what exit code? Cite evidence ids.
+   - What would prove me wrong, and did I run it? (negative probe, failure path, real environment)
+   - What remains, and is each item declared as waived, blocked or follow-up?
+7. **Close only with** `harness done --summary "<one-line conclusion>"`. It runs every DoD item; if one fails, fix the first failure and re-run. Never reword the summary around a failure. Produces: a closed task, or the list of failing items.
+8. **Block with facts when stuck**: `harness task block --reason "<observed fact>" --need "<what only the human can provide>"`, then move to the next task. Produces: a blocked task the human can unblock in one action.
+
+## Checks
+- Is each DoD item an observable outcome, with a check command where one can exist?
+- Is every scope change recorded with `harness dod add` or `harness dod waive` and a reason?
+- Is every passing claim backed by evidence from the current SHA?
+- Did I run something that could have proven me wrong?
+- Does this turn end with work done or a recorded block, not an announced next step?
+- Is every remaining unknown written down?
+
+## Anti-patterns
+- Ending a turn with "next I will run the tests" → run them now.
+- "Done" followed by a to-do list → it is TODO; finish the items or say TODO.
+- Quietly downgrading "the API returns the refund" to "the code compiles" → `harness dod waive` with a reason, and tell the human.
+- "Tests pass" from a run before the last commit → re-run on the final SHA.
+- Waiting for the human on something the DoD already decides → proceed.
+- Closing a task any way other than `harness done` → only `harness done` closes.
+- "Blocked: waiting on human" with no facts → a reason that is a fact and a need only the human can meet.

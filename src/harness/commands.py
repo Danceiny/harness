@@ -463,8 +463,9 @@ def cmd_done(args) -> int:
     tasks.close(project, task, summary, results)
     synced = [] if args.no_sync or not project.config["sync"].get("auto_commit", True) else \
         tasks.commit_state(project, task, "close")
-    head = util.git_head(project.root)
-    say("DONE %s%s — %s" % (task["id"], (" @" + head[:10]) if head else "", summary))
+    # The commit the checks ran on: the same one the task record and the handoff name.
+    head = (task.get("result") or {}).get("head") or ""
+    say("DONE %s%s — %s" % (task["id"], (" @" + head[:12]) if head else "", summary))
     proof = [result["evidence"] for result in results if result["evidence"]]
     if proof:
         say("  evidence: %s" % ", ".join(dict.fromkeys(proof)))

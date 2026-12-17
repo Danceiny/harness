@@ -42,6 +42,21 @@ _GIT_ENV = {
 }
 
 
+_TEMPLATE: dict = {}
+
+
+def _template(make) -> Path:
+    """One adopted repository with a bare remote, built once per process and copied per test."""
+    if "dir" not in _TEMPLATE:
+        import atexit
+
+        base = Path(tempfile.mkdtemp(prefix="harness-template-")).resolve()
+        atexit.register(shutil.rmtree, str(base), True)
+        make(base)
+        _TEMPLATE["dir"] = base
+    return _TEMPLATE["dir"]
+
+
 def reset_caches() -> None:
     """Forget everything the package memoises between commands of one process."""
     config._engineer_cache.clear()
@@ -99,7 +114,32 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout.decode("utf-8", "replace"))
         return proc.stdout.decode("utf-8", "replace").strip()
 
-    def make_repo(self, verify: str = "test -f app.txt", adopt: bool = True, remote: bool = True) -> Path:
+    DEFAULT_VERIFY = "test -f app.txt"
+
+    def make_repo(self, verify: str = DEFAULT_VERIFY, adopt: bool = True, remote: bool = True) -> Path:
+        """A repository on ``main`` with one commit, a bare remote, and (by default) harness adopted."""
+        if verify == self.DEFAULT_VERIFY and adopt and remote and not self.repo.exists():
+            return self._copy_template()
+        return self._build_repo(verify, adopt, remote)
+
+    def _copy_template(self) -> Path:
+        def make(base: Path) -> None:
+            saved_repo, saved_tmp = self.repo, self.tmp
+            self.repo, self.tmp = base / "repo", base
+            try:
+                self._build_repo(self.DEFAULT_VERIFY, True, True)
+            finally:
+                self.repo, self.tmp = saved_repo, saved_tmp
+
+        base = _template(make)
+        shutil.copytree(str(base / "repo"), str(self.repo), symlinks=True)
+        shutil.copytree(str(base / "remote.git"), str(self.tmp / "remote.git"), symlinks=True)
+        git_config = self.repo / ".git" / "config"
+        git_config.write_text(git_config.read_text(encoding="utf-8").replace(str(base), str(self.tmp)), encoding="utf-8")
+        os.chdir(str(self.repo))
+        return self.repo
+
+    def _build_repo(self, verify: str, adopt: bool, remote: bool) -> Path:
         self.repo.mkdir(parents=True, exist_ok=True)
         self.git("init", "-q", "-b", "main", ".")
         (self.repo / "app.txt").write_text("hello\n", encoding="utf-8")

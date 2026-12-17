@@ -309,12 +309,40 @@ def git_branch(root) -> str:
     return out if code == 0 else ""
 
 
-def git_status_lines(root) -> list | None:
-    """Porcelain status lines, or None when git could not look (never 'clean')."""
-    code, out, _ = git(root, "status", "--porcelain", "--untracked-files=all")
-    if code != 0:
+def git_status(root) -> list | None:
+    """[(XY, path)] for every changed or untracked path, or None when git could not look (never 'clean').
+
+    Read from ``--porcelain -z``: paths arrive unquoted, a rename names its new
+    path, and the leading blank of a status code is not lost to trimming.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
         return None
-    return [line for line in out.splitlines() if line.strip()]
+    if proc.returncode != 0:
+        return None
+    parts = proc.stdout.decode("utf-8", "replace").split("\0")
+    entries, index = [], 0
+    while index < len(parts):
+        part = parts[index]
+        index += 1
+        if len(part) < 4:
+            continue
+        code, path = part[:2], part[3:]
+        entries.append((code, path))
+        if "R" in code or "C" in code:
+            index += 1  # the next field is the path it was renamed or copied from
+    return entries
+
+
+def git_status_lines(root) -> list | None:
+    """One line per changed path (``XY path``), or None when git could not look."""
+    entries = git_status(root)
+    if entries is None:
+        return None
+    return ["%s %s" % entry for entry in entries]
 
 
 def git_has_remote(root) -> bool:
@@ -346,18 +374,14 @@ def git_changed_files(root, base: str) -> list | None:
     if not base:
         return None
     files = set()
-    code, out, _ = git(root, "diff", "--name-only", base + "...HEAD")
+    code, out, _ = git(root, "diff", "--name-only", "-z", base + "...HEAD")
     if code != 0:
         return None
-    files.update(line for line in out.splitlines() if line)
-    status = git_status_lines(root)
+    files.update(path for path in out.split("\0") if path)
+    status = git_status(root)
     if status is None:
         return None
-    for line in status:
-        path = line[3:]
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        files.add(path.strip('"'))
+    files.update(path for _code, path in status)
     return sorted(files)
 
 

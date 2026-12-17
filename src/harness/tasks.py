@@ -538,15 +538,12 @@ def run_verify(project, task: dict | None = None) -> dict:
 def _committed(project, text: str, is_git: bool) -> dict:
     if not is_git:
         return _result("committed", text, "generic", "skip", "not a git repository")
-    lines = util.git_status_lines(project.root)
-    if lines is None:
+    entries = util.git_status(project.root)
+    if entries is None:
         return _result("committed", text, "generic", "fail", "cannot read git status (run `git status`)")
     state_dir = project.config["state"]["dir"].rstrip("/") + "/"
     stray = []
-    for line in lines:
-        path = line[3:].strip('"')
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1].strip('"')
+    for _code, path in entries:
         # harness commits its own bookkeeping when the task closes
         if path.startswith(state_dir) or path.startswith(".harness/local/"):
             continue

@@ -108,6 +108,14 @@ class Action:
         raise NotImplementedError
 
 
+def _indent_of(text: str):
+    """The indentation a JSON file already uses, so a rewrite changes only what it must."""
+    match = re.search(r'^([ \t]+)"', text, re.MULTILINE)
+    if not match:
+        return 2
+    return "\t" if "\t" in match.group(1) else len(match.group(1))
+
+
 def _short(path: Path) -> str:
     text = str(path)
     home = str(Path.home())
@@ -117,9 +125,11 @@ def _short(path: Path) -> str:
 class HooksFile(Action):
     """Our hook commands inside a tool's JSON hooks file, next to everyone else's."""
 
-    def __init__(self, path: Path, agent: str, scope: str, events):
+    def __init__(self, path: Path, agent: str, scope: str, events, backup_dir: Path | None = None):
         self.path, self.agent, self.scope = Path(path), agent, scope
         self.events = events  # native event -> (harness event, matcher or None, timeout seconds)
+        # Inside a repository the backup goes to harness's ignored directory, not next to a tracked file.
+        self.backup_dir = backup_dir
         self.title = "hooks in %s" % _short(self.path)
 
     def _desired(self) -> dict:
@@ -202,12 +212,44 @@ class HooksFile(Action):
         if not hooks:
             del data["hooks"]
 
-    def _write(self, data: dict) -> None:
-        if self.path.is_file():
-            shutil.copy2(str(self.path), str(self.path) + ".harness-backup")
+    def _backup_path(self) -> Path:
+        if self.backup_dir is None:
+            return Path(str(self.path) + ".harness-backup")
+        return self.backup_dir / (self.path.name + ".harness-backup")
+
+    def _backup(self) -> None:
+        """Keep the file as it was before harness first touched it (never a copy that already has our hooks)."""
+        if not self.path.is_file():
+            return
+        try:
+            if self._ours(self._load()):
+                return
+        except util.HarnessError:
+            return
+        backup = self._backup_path()
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(self.path), str(backup))
+
+    def _write(self, data: dict, text: str | None = None) -> None:
+        self._backup()
         target = self.path.resolve() if self.path.is_symlink() else self.path
-        util.atomic_write(target, json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                          mode=(target.stat().st_mode & 0o777) if target.is_file() else 0o644)
+        if text is None:
+            try:
+                current = target.read_text(encoding="utf-8")
+            except OSError:
+                current = ""
+            text = json.dumps(data, indent=_indent_of(current), ensure_ascii=False)
+            if not current or current.endswith("\n"):
+                text += "\n"
+        util.atomic_write(target, text, mode=(target.stat().st_mode & 0o777) if target.is_file() else 0o644)
+
+    def _original(self, data: dict) -> str | None:
+        """The backup's exact text, when taking our hooks out leaves precisely what it held."""
+        try:
+            text = self._backup_path().read_text(encoding="utf-8")
+            return text if json.loads(text or "{}") == data else None
+        except (OSError, ValueError):
+            return None
 
     def apply(self) -> str:
         if self.state() == "ok":
@@ -225,8 +267,17 @@ class HooksFile(Action):
             return ""
         data = self._load()
         self._strip(data)
-        self._write(data)
-        return "removed harness hooks from %s" % _short(self.path)
+        if data or self.path.is_symlink():
+            self._write(data, self._original(data))
+            return "removed harness hooks from %s" % _short(self.path)
+        # Nothing but our hooks was in it: an empty file would be the only trace left.
+        self.path.unlink()
+        if self.scope != "user":
+            try:
+                self.path.parent.rmdir()
+            except OSError:
+                pass  # the directory holds other things
+        return "removed %s (it held only harness hooks)" % _short(self.path)
 
 
 class InstructionBlock(Action):
@@ -325,7 +376,16 @@ class ImportLine(Action):
         return "added %s to %s" % (self.LINE, _short(self.path))
 
     def remove(self) -> str:
-        return ""  # an import line is harmless and may be the project's own
+        """Leave an import the project may rely on; take back a file that is only our line, pointing at nothing."""
+        if self.path.is_symlink() or self.agents_file.exists():
+            return ""
+        try:
+            if self.path.read_text(encoding="utf-8").strip() != self.LINE:
+                return ""
+            self.path.unlink()
+        except OSError:
+            return ""
+        return "removed %s (it only imported AGENTS.md, which is gone)" % _short(self.path)
 
 
 class SkillLink(Action):
@@ -473,9 +533,10 @@ class Claude(Tool):
             return [HooksFile(self.home() / "settings.json", "claude", scope, CLAUDE_EVENTS),
                     InstructionBlock(self.home() / "CLAUDE.md"),
                     SkillLink(self.home() / "skills")]
+        backups = project.local_dir / "backups"
         if scope == "local":
-            return [HooksFile(project.root / ".claude" / "settings.local.json", "claude", scope, CLAUDE_EVENTS)]
-        return [HooksFile(project.root / ".claude" / "settings.json", "claude", scope, CLAUDE_EVENTS),
+            return [HooksFile(project.root / ".claude" / "settings.local.json", "claude", scope, CLAUDE_EVENTS, backups)]
+        return [HooksFile(project.root / ".claude" / "settings.json", "claude", scope, CLAUDE_EVENTS, backups),
                 InstructionBlock(_agents_md(project)),
                 ImportLine(project.root / "CLAUDE.md", _agents_md(project))]
 
@@ -506,7 +567,8 @@ class Codex(Tool):
             return [HooksFile(self.home() / "hooks.json", "codex", scope, CODEX_EVENTS),
                     InstructionBlock(self.home() / "AGENTS.md"),
                     SkillLink(self.home() / "skills")]
-        return [HooksFile(project.root / ".codex" / "hooks.json", "codex", scope, CODEX_EVENTS),
+        return [HooksFile(project.root / ".codex" / "hooks.json", "codex", scope, CODEX_EVENTS,
+                          project.local_dir / "backups"),
                 InstructionBlock(_agents_md(project))]
 
     def notes(self, scope: str) -> list:

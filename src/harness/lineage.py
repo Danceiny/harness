@@ -15,6 +15,8 @@ import os
 import subprocess
 
 MAX_DEPTH = 25
+PROC = "/proc"   # where Linux describes its processes
+COMM_LENGTH = 15  # all Linux keeps of a process name
 
 # Between a hook and the agent tool that ran it there is at most a shell or a wrapper.
 _SHELLS = {"sh", "bash", "zsh", "dash", "ash", "fish", "ksh", "mksh", "tcsh", "csh", "env", "nice", "timeout",
@@ -37,19 +39,25 @@ def _name(command: str) -> str:
     return base.lstrip("-").split(":")[0].strip()
 
 
-def _from_proc(pid: int):
-    """(parent pid, start time, name) from Linux's /proc, or None."""
+def proc_stat(pid: int):
+    """(state, parent pid, start time, name) as Linux's /proc records them, or None where it does not."""
     try:
-        with open("/proc/%d/stat" % pid, "r", encoding="utf-8", errors="replace") as handle:
+        with open(os.path.join(PROC, str(int(pid)), "stat"), "r", encoding="utf-8", errors="replace") as handle:
             text = handle.read()
-    except OSError:
+    except (OSError, ValueError):
         return None
     try:
         name = text[text.index("(") + 1:text.rindex(")")]  # the name may hold spaces and brackets
-        fields = text[text.rindex(")") + 2:].split()
-        return int(fields[1]), fields[19], _name(name)
+        fields = text[text.rindex(")") + 2:].split()       # from the third field on: state, parent, ...
+        return fields[0], int(fields[1]), fields[19], name
     except (ValueError, IndexError):
         return None
+
+
+def _from_proc(pid: int):
+    """(parent pid, start time, name) from Linux's /proc, or None."""
+    record = proc_stat(pid)
+    return None if record is None else (record[1], record[2], _name(record[3]))
 
 
 def _from_ps(pid: int):
@@ -92,6 +100,12 @@ def ancestors(pid: int | None = None, lookup=describe) -> list:
     return out
 
 
+def _is_host(name: str) -> bool:
+    """A terminal, a multiplexer or the system. ``gnome-terminal-`` is ``gnome-terminal-server`` as Linux keeps it."""
+    return (name in _HOSTS or any(name.startswith(host + " ") for host in _HOSTS)
+            or (len(name) == COMM_LENGTH and any(host.startswith(name) for host in _HOSTS)))
+
+
 def runner(pid: int | None = None, lookup=describe):
     """The agent tool that ran this hook: (pid, start time, name), or None.
 
@@ -102,7 +116,7 @@ def runner(pid: int | None = None, lookup=describe):
         name = _name(candidate[2]).lower()
         if name in _SHELLS:
             continue
-        if candidate[0] <= 1 or name in _HOSTS or any(name.startswith(host + " ") for host in _HOSTS):
+        if candidate[0] <= 1 or _is_host(name):
             return None
         return candidate
     return None

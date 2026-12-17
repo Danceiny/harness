@@ -53,6 +53,13 @@ All notable changes to this project are recorded here. The format follows
   `--dod "text :: command"` is an error pointing to `--check`; a generic item cannot be removed for one task.
 - A failed `pushed` item says which `git push` fixes it; `harness verify` no longer repeats its first line.
 - `install.sh --uninstall` removes nothing when harness refuses to unwire.
+- `install.sh` run from an unpacked archive installs by copying the files instead of failing in `git clone`;
+  a newer archive, a checkout or the one-line install then takes that copy's place.
+- The code is fetched beside the install directory and moved in whole: a clone or copy that fails leaves
+  what was installed as it was, and nothing half-fetched behind.
+- On Linux a lease on a process reads `/proc`: it no longer needs a `ps` that prints start times (a slim
+  container has none; BusyBox's cannot).
+- A terminal whose name Linux cut to fifteen characters (`gnome-terminal-server`) is not taken for an agent tool.
 - `integrate --remove` restores every file byte for byte, mode included, and takes away what harness made.
 - A file harness cannot read or write is named and left as it is; its tool is wired whole or not at all.
 - One such file no longer stops the other tools; `integrate` exits 1 and says how many files were left.

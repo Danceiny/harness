@@ -48,6 +48,10 @@ engineer, wires the agent tools it finds, and runs `harness doctor`. `install.sh
 touched are restored, byte for byte when nothing else changed them — and removes the `harness` command it
 installed; the engineer home and the code stay. Requirements: `git` and Python 3.9 or newer.
 
+A downloaded archive works as well: unpack it and run its `install.sh`. That copy has no history to pull, so
+to update it unpack a newer archive and run its `install.sh` (or run the one-line install, which puts a clone
+in its place).
+
 Claude Code can also take it as a plugin, which brings the hooks and the skill (you still need the `harness`
 command on `PATH`, so run the installer with `--no-integrate` first):
 

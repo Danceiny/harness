@@ -226,6 +226,151 @@ class InstallerTest(support.Sandbox):
         self.assertIn("Ada", self.harness("whoami").out)
         self.assertIn("Linus", self.harness("whoami", env={"HARNESS_HOME": second}).out)
 
+    # --- from an unpacked archive: files without history ------------------------------------------
+
+    def archive(self, name: str = "unpacked", mark: str = "") -> Path:
+        """This code the way a downloaded archive unpacks: the same files, and no repository."""
+        directory = self.tmp / name
+        shutil.copytree(str(self.checkout), str(directory), symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        if mark:
+            (directory / "MARK").write_text(mark, encoding="utf-8")
+        return directory
+
+    def test_an_unpacked_archive_installs_by_copying_its_files(self):
+        unpacked = self.archive()
+        result = self.install("--name", "Ada", installer=unpacked / "install.sh")
+        self.assertEqual(result.code, 0, result)
+        self.assertIn("Copying these files", result.out)
+        self.assertNotIn("fatal:", result.err)
+        self.assertFalse((self.code / ".git").exists())
+        self.assertFalse((unpacked / ".install").exists(), "the receipt belongs to the installed copy")
+        self.assertEqual(self.receipt(self.code)["bin"], str(self.command.parent))
+        self.assertTrue(all(str(self.code) in command for command in self.our_hooks()), self.our_hooks())
+        shutil.rmtree(str(unpacked))  # what was downloaded can be thrown away
+        self.assertEqual(self.harness("version").out.strip(), "harness %s" % harness.__version__)
+        self.assertIn("Ada", self.harness("whoami").out)
+        refused = self.harness("self", "update")
+        self.assertEqual(refused.code, 1)
+        self.assertIn("not a git checkout", refused.err)
+
+    def test_a_newer_archive_replaces_the_copy_and_keeps_the_engineer(self):
+        self.assertEqual(self.install("--name", "Ada", installer=self.archive("first", "one") / "install.sh").code, 0)
+        self.assertEqual((self.code / "MARK").read_text(encoding="utf-8"), "one")
+        result = self.install(installer=self.archive("second", "two") / "install.sh")
+        self.assertEqual(result.code, 0, result)
+        self.assertIn("Replacing the copy", result.out)
+        self.assertEqual((self.code / "MARK").read_text(encoding="utf-8"), "two")
+        self.assertEqual(self.beside_the_code(), ["harness"], "nothing left aside")
+        self.assertIn("Ada", self.harness("whoami").out)
+        self.assertTrue(self.our_hooks())
+        again = self.install(installer=self.code / "install.sh")
+        self.assertEqual(again.code, 0, again)
+        self.assertIn("Using the copy", again.out)
+
+    def test_a_checkout_replaces_an_archive_copy_and_brings_its_history(self):
+        self.assertEqual(self.install("--no-setup", "--no-integrate", installer=self.archive() / "install.sh").code, 0)
+        self.assertFalse((self.code / ".git").exists())
+        self.assertEqual(self.install("--no-setup", "--no-integrate").code, 0)
+        self.assertTrue((self.code / ".git").is_dir(), "from now on `harness self update` can pull")
+
+    def test_an_archive_does_not_overwrite_a_git_installation(self):
+        self.assertEqual(self.install("--no-setup", "--no-integrate").code, 0)
+        head = subprocess.run(["git", "-C", str(self.code), "rev-parse", "HEAD"], stdout=subprocess.PIPE).stdout
+        result = self.install("--no-setup", "--no-integrate", installer=self.archive(mark="x") / "install.sh")
+        self.assertEqual(result.code, 1)
+        self.assertIn("is a git checkout and these files are not", result.err)
+        self.assertFalse((self.code / "MARK").exists())
+        self.assertEqual(subprocess.run(["git", "-C", str(self.code), "rev-parse", "HEAD"],
+                                        stdout=subprocess.PIPE).stdout, head)
+
+    def test_uninstall_after_an_archive_install_takes_everything_back_out(self):
+        unpacked = self.archive()
+        self.assertEqual(self.install("--name", "Ada", installer=unpacked / "install.sh").code, 0)
+        result = self.install("--uninstall", installer=unpacked / "install.sh")
+        self.assertEqual(result.code, 0, result)
+        self.assertEqual(self.our_hooks(), [])
+        self.assertFalse(self.command.exists())
+
+    def test_a_copy_is_replaced_only_where_the_installer_left_its_receipt(self):
+        """The same files without the receipt may be anything: somebody's work on harness, say."""
+        self.assertEqual(self.install("--no-setup", "--no-integrate", installer=self.archive("first", "one") / "install.sh").code, 0)
+        (self.code / ".install").unlink()
+        result = self.install("--no-setup", "--no-integrate", installer=self.archive("second", "two") / "install.sh")
+        self.assertEqual(result.code, 1)
+        self.assertIn("not a harness checkout", result.err)
+        self.assertEqual((self.code / "MARK").read_text(encoding="utf-8"), "one")
+        self.assertEqual(self.beside_the_code(), ["harness"])
+
+    def test_a_worktree_or_submodule_checkout_is_never_replaced(self):
+        """Its `.git` is a file: the directory is somebody's checkout, whatever receipt lies in it."""
+        self.assertEqual(self.install("--no-setup", "--no-integrate", installer=self.archive("first", "one") / "install.sh").code, 0)
+        (self.code / ".git").write_text("gitdir: ../elsewhere\n", encoding="utf-8")
+        result = self.install("--no-setup", "--no-integrate", installer=self.archive("second", "two") / "install.sh")
+        self.assertEqual(result.code, 1)
+        self.assertIn("not a harness checkout", result.err)
+        self.assertEqual((self.code / "MARK").read_text(encoding="utf-8"), "one")
+        self.assertEqual(self.beside_the_code(), ["harness"])
+
+    def test_a_copy_that_cannot_be_fetched_leaves_the_installed_one_whole(self):
+        self.assertEqual(self.install("--name", "Ada", installer=self.archive("first", "one") / "install.sh").code, 0)
+        result = self.piped("--no-setup", "--no-integrate", repo=self.tmp / "no-such-repository")
+        self.assertEqual(result.code, 1)
+        self.assertIn("could not fetch the code", result.err)
+        self.assertIn("is as it was", result.err)
+        self.assertEqual((self.code / "MARK").read_text(encoding="utf-8"), "one")
+        self.assertEqual(self.beside_the_code(), ["harness"], "no half-fetched copy left beside it")
+        self.assertIn("Ada", self.harness("whoami").out)
+
+    # --- piped into a shell: the one-line install ----------------------------------------------------
+
+    def piped(self, *args: str, repo: Path | None = None) -> support.Result:
+        """`curl ... | sh -s -- ARGS`, cloning a repository on this machine in place of the one on GitHub."""
+        return self.shell("-s", "--", "--repo", str(repo or self.checkout), *args, stdin=self.installer.read_bytes())
+
+    def beside_the_code(self) -> list:
+        return sorted(path.name for path in self.code.parent.iterdir())
+
+    def test_piped_into_a_shell_it_clones_the_repository_and_makes_a_working_engineer(self):
+        result = self.piped("--name", "Ada")
+        self.assertEqual(result.code, 0, result)
+        self.assertIn("Cloning %s (main)" % self.checkout, result.out)
+        self.assertTrue((self.code / ".git").is_dir())
+        self.assertEqual(self.beside_the_code(), ["harness"])
+        self.assertEqual(self.harness("version").out.strip(), "harness %s" % harness.__version__)
+        self.assertIn("Ada", self.harness("whoami").out)
+        self.assertTrue(all(str(self.code) in command for command in self.our_hooks()), self.our_hooks())
+        self.assertFalse((self.checkout / ".install").exists())
+
+    def test_piped_again_it_brings_the_clone_up_to_date_and_keeps_the_engineer(self):
+        self.assertEqual(self.piped("--name", "Ada").code, 0)
+        (self.checkout / "NEWER").write_text("x\n", encoding="utf-8")
+        self.git("add", "NEWER", cwd=self.checkout)
+        self.git("commit", "-q", "-m", "newer", cwd=self.checkout)
+        result = self.piped()
+        self.assertEqual(result.code, 0, result)
+        self.assertIn("Updating %s" % self.code, result.out)
+        self.assertTrue((self.code / "NEWER").exists())
+        self.assertIn("Ada", self.harness("whoami").out)
+        self.assertEqual(self.harness("self", "update").code, 0, "and from now on harness can update itself")
+
+    def test_piped_it_replaces_an_archive_copy_with_a_clone(self):
+        self.assertEqual(self.install("--name", "Ada", installer=self.archive(mark="x") / "install.sh").code, 0)
+        result = self.piped()
+        self.assertEqual(result.code, 0, result)
+        self.assertIn("Replacing the copy", result.out)
+        self.assertTrue((self.code / ".git").is_dir())
+        self.assertFalse((self.code / "MARK").exists())
+        self.assertEqual(self.beside_the_code(), ["harness"])
+        self.assertIn("Ada", self.harness("whoami").out)
+
+    def test_a_repository_that_cannot_be_cloned_leaves_nothing_behind(self):
+        result = self.piped("--no-setup", "--no-integrate", repo=self.tmp / "no-such-repository")
+        self.assertEqual(result.code, 1)
+        self.assertIn("could not fetch the code", result.err)
+        self.assertFalse(self.code.exists())
+        self.assertFalse(self.command.exists())
+        self.assertEqual(self.beside_the_code(), [])
+
     def test_a_directory_that_is_not_harness_is_never_overwritten(self):
         occupied = self.tmp / "occupied"
         occupied.mkdir()

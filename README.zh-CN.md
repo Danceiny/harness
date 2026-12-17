@@ -45,6 +45,9 @@ git clone https://github.com/Danceiny/harness.git && ./harness/install.sh --name
 `~/.local/share/harness/install.sh --uninstall`）把 harness 从 agent 工具里撤出来——动过的文件都还原，期间没被别的改动碰过的，
 逐字节还原——并删掉它装的 `harness` 命令；工程师目录和代码留着。只需要 `git` 和 Python 3.9 以上。
 
+下载的压缩包也能装：解压后运行里面的 `install.sh`。这样装的那份没有 git 历史可拉，要更新就解压一份新的再运行它的
+`install.sh`（或者跑上面那条一行安装命令，它会换成一份克隆）。
+
 Claude Code 也可以把它装成插件，插件自带 hook 和 skill（`harness` 命令仍需在 `PATH` 上，所以先用
 `--no-integrate` 跑一次安装脚本）：
 

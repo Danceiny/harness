@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -11,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import support
-from harness import evidence, leases, paths, tasks, util
+from harness import evidence, leases, lineage, paths, tasks, util
 
 
 class DeletionAttempted(AssertionError):
@@ -97,6 +98,33 @@ class LeaseTest(support.Sandbox):
         with self.at("2026-01-01T00:00:00Z"):
             lease = leases.add(self.project, "path", "tmp-out")
         self.assertEqual(lease["expires"], "2026-01-01T08:00:00Z")
+
+    def test_on_linux_a_process_lease_needs_no_ps(self):
+        """A slim container has no `ps`, and BusyBox's cannot print a start time: /proc tells both things."""
+        root = self.tmp / "proc"
+        nothing_on_path = self.tmp / "empty-bin"
+        nothing_on_path.mkdir()
+
+        def record(pid: int, state: str, started: int) -> None:
+            (root / str(pid)).mkdir(parents=True, exist_ok=True)
+            (root / str(pid) / "stat").write_text(
+                "%d (dev server) %s 1 %s %d %s\n" % (pid, state, " ".join(["0"] * 17), started, " ".join(["0"] * 30)),
+                encoding="utf-8")
+
+        record(4321, "S", 777)
+        with mock.patch.object(lineage, "PROC", str(root)), mock.patch.dict(os.environ, {"PATH": str(nothing_on_path)}):
+            lease = leases.add(self.project, "process", "4321", task="T-1")
+            self.assertEqual(lease["started"], "tick 777")
+            self.assertEqual(leases.describe(lease)["detail"], "running")
+            record(4321, "S", 999)
+            self.assertFalse(leases.describe(lease)["alive"], "the number now belongs to a later process")
+            self.assertEqual(leases._stop_process(lease), (True, "pid 4321 now belongs to another process; left alone"))
+            record(4321, "Z", 777)
+            self.assertFalse(leases.describe(lease)["alive"], "a zombie holds nothing")
+            shutil.rmtree(str(root / "4321"))
+            self.assertEqual(leases.describe(lease)["detail"], "gone")
+            with self.assertRaises(util.HarnessError):
+                leases.add(self.project, "process", "4321")
 
     def test_a_lease_that_cannot_hold_anything_is_refused(self):
         dead = subprocess.Popen(["true"])

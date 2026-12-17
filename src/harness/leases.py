@@ -20,7 +20,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import config, evidence, journal, paths, util
+from . import config, evidence, journal, lineage, paths, util
 
 KINDS = ("process", "path", "container", "worktree", "other")
 DEFAULT_TTL = "8h"
@@ -31,11 +31,17 @@ def _load() -> dict:
 
 
 def _process_start(pid: int) -> str:
-    """When a live pid started, as `ps` tells it: tells a live lease from a reused pid.
+    """When a live pid started: tells a live lease from a reused pid.
 
     '' when the process is gone. A zombie is gone too: it holds no CPU, memory or
     port, only a table entry its parent has not collected yet.
+
+    Linux's /proc is read where there is one: a slim container has no `ps`, and
+    BusyBox's cannot print a start time. Elsewhere `ps` tells.
     """
+    record = lineage.proc_stat(pid)
+    if record is not None:
+        return "" if record[0] in ("Z", "X") else "tick %s" % record[2]
     try:
         proc = subprocess.run(["ps", "-o", "stat=,lstart=", "-p", str(pid)], stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, timeout=5)

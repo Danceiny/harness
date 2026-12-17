@@ -9,7 +9,7 @@ usage() {
 harness installer — https://github.com/Danceiny/harness
 
   curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
-  ./install.sh                      # from a checkout (a clone, or a submodule)
+  ./install.sh                      # from a checkout (a clone or a submodule), or an unpacked archive
 
 It puts the code in one place, links the `harness` command, creates this
 machine's engineer, wires the agent tools it finds, and runs `harness doctor`.
@@ -169,31 +169,70 @@ done
 [ -n "$PYTHON" ] || die "Python 3.9 or newer is required (set HARNESS_PYTHON to one)"
 
 # --- the code -------------------------------------------------------------------------------------
+# Where it comes from: the repository named (piped into a shell), this checkout (a clone, a worktree or
+# a submodule: history to clone from), or these files (an unpacked archive: nothing but the files).
+is_checkout() { [ -e "$1/.git" ] && git -C "$1" rev-parse --git-dir >/dev/null 2>&1; }
+if [ -z "$SELF" ]; then KIND=remote; elif is_checkout "$SELF"; then KIND=checkout; else KIND=files; fi
+
+bring() {  # bring TO: the code, with its history where there is one
+  case "$KIND" in
+    remote)
+      git clone --quiet --branch "$REF" "$REPO" "$1" || return 1 ;;
+    checkout)
+      git clone --quiet "$SELF" "$1" || return 1
+      origin="$(git -C "$SELF" config --get remote.origin.url 2>/dev/null || true)"
+      if [ -n "$origin" ]; then git -C "$1" remote set-url origin "$origin"; fi ;;
+    files)
+      mkdir -p "$1" && cp -R "$SELF/." "$1/" || return 1
+      # Not part of the code: the source's own receipt, a repository git cannot read, compiled caches.
+      rm -rf "$1/.install" "$1/.git"
+      find "$1" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true ;;
+  esac
+}
+
+stage() {  # fetch the code next to $DIR, so that $DIR changes only once all of it is there
+  bring "$DIR.new.$$" || { rm -rf "$DIR.new.$$"; die "could not fetch the code; $DIR is as it was"; }
+}
+
+HERE=""   # $DIR resolved, when it exists
+if [ -d "$DIR" ]; then HERE="$(cd "$DIR" 2>/dev/null && pwd -P || true)"; fi
+
 if [ "$IN_PLACE" -eq 1 ]; then
   [ -n "$SELF" ] || die "--in-place only works when install.sh is run from a checkout"
   DIR="$SELF"
   step "Using this checkout in place: $DIR"
 elif [ -d "$DIR/.git" ]; then
   step "Updating $DIR"
-  if [ -n "$SELF" ] && [ "$SELF" != "$(cd "$DIR" && pwd -P)" ]; then
+  if [ "$KIND" = remote ] || [ "$SELF" = "$HERE" ]; then
+    git -C "$DIR" pull --quiet --ff-only || die "could not update $DIR; update it by hand"
+  elif [ "$KIND" = checkout ]; then
     git -C "$DIR" fetch --quiet "$SELF" HEAD
     git -C "$DIR" merge --quiet --ff-only FETCH_HEAD || die "$DIR has diverged from this checkout; update it by hand"
   else
-    git -C "$DIR" pull --quiet --ff-only || die "could not update $DIR; update it by hand"
+    die "$DIR is a git checkout and these files are not: update it with \`git -C $DIR pull\`, or pass another --dir"
   fi
+elif [ -n "$SELF" ] && [ "$SELF" = "$HERE" ]; then
+  step "Using the copy in $DIR"   # install.sh run from inside the installed copy: nothing to fetch
+elif [ ! -e "$DIR/.git" ] && [ -f "$DIR/.install" ] && [ -f "$DIR/src/harness/__init__.py" ]; then
+  # An earlier copy without history (made from an unpacked archive), known by the receipt this script
+  # left in it: the code brought now takes its place.
+  step "Replacing the copy in $DIR"
+  stage
+  mv "$DIR" "$DIR.old.$$"
+  mv "$DIR.new.$$" "$DIR" || { mv "$DIR.old.$$" "$DIR"; die "could not put the new copy in place; $DIR is as it was"; }
+  rm -rf "$DIR.old.$$"
 elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
   die "$DIR exists and is not a harness checkout"
 else
   mkdir -p "$(dirname "$DIR")"
-  if [ -n "$SELF" ]; then
-    step "Copying this checkout to $DIR"
-    git clone --quiet "$SELF" "$DIR"
-    origin="$(git -C "$SELF" config --get remote.origin.url 2>/dev/null || true)"
-    if [ -n "$origin" ]; then git -C "$DIR" remote set-url origin "$origin"; fi
-  else
-    step "Cloning $REPO ($REF) to $DIR"
-    git clone --quiet --branch "$REF" "$REPO" "$DIR"
-  fi
+  case "$KIND" in
+    remote) step "Cloning $REPO ($REF) to $DIR" ;;
+    checkout) step "Copying this checkout to $DIR" ;;
+    files) step "Copying these files to $DIR (no git history here: to update, unpack a newer copy and run its install.sh)" ;;
+  esac
+  stage
+  if [ -d "$DIR" ]; then rmdir "$DIR"; fi   # empty, or the branch above would have stopped
+  mv "$DIR.new.$$" "$DIR"
 fi
 [ -f "$DIR/bin/harness" ] || die "$DIR does not look like harness (no bin/harness)"
 printf 'python=%s\nbin=%s\n' "$PYTHON" "$BIN" > "$DIR/.install"

@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from harness import auth, lineage, paths
 from tests import support
@@ -57,6 +61,20 @@ class LineageTest(unittest.TestCase):
         orphan = {30: (1, "d", "python3"), 1: (0, "a", "init")}
         self.assertIsNone(lineage.runner(30, orphan.get))
 
+    def test_a_terminal_whose_name_linux_cut_short_is_still_a_terminal(self):
+        """Linux keeps fifteen characters of a process name: `gnome-terminal-server` reads `gnome-terminal-`."""
+        gnome = {1: (0, "a", "systemd"), 10: (1, "b", "gnome-terminal-"), 20: (10, "c", "bash"), 30: (20, "d", "python3")}
+        self.assertIsNone(lineage.runner(30, gnome.get))
+        shim = {1: (0, "a", "systemd"), 10: (1, "b", "containerd-shim"), 20: (10, "c", "sh"), 30: (20, "d", "python3")}
+        self.assertIsNone(lineage.runner(30, shim.get))
+
+    def test_an_agent_tool_with_a_fifteen_character_name_is_still_an_agent_tool(self):
+        tool = {1: (0, "a", "systemd"), 5: (1, "b", "sshd"), 10: (5, "c", "my-agent-tool-x"), 20: (10, "d", "sh"),
+                30: (20, "e", "python3")}
+        self.assertEqual(lineage.runner(30, tool.get), (10, "c", "my-agent-tool-x"))
+        short = {1: (0, "a", "systemd"), 5: (1, "b", "sshd"), 10: (5, "c", "gnome"), 20: (10, "d", "python3")}
+        self.assertEqual(lineage.runner(20, short.get), (10, "c", "gnome"), "only a name of full length was cut")
+
     def test_a_table_that_loops_or_never_ends_is_walked_once(self):
         loop = {1: (2, "a", "x"), 2: (1, "b", "y")}
         self.assertLessEqual(len(lineage.ancestors(1, loop.get)), 2)
@@ -79,6 +97,58 @@ class LineageTest(unittest.TestCase):
         self.assertIsNone(lineage.describe(0))
         self.assertTrue(lineage.alive(os.getpid()))
         self.assertFalse(lineage.alive(None))
+
+
+class ProcTest(unittest.TestCase):
+    """Linux's /proc, from records laid out as proc(5) says — wherever this suite happens to run."""
+
+    # pid (comm) state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime cutime
+    # cstime priority nice num_threads itrealvalue starttime vsize rss ...
+    BASH = ("4218 (bash) S 4214 4218 4218 34817 4250 4194304 2578 12187 0 3 6 2 22 14 20 0 1 0 1047923 11517952 "
+            "1407 18446744073709551615 1 1 0 0 0 0 65536 3670020 1266777851 0 0 0 17 2 0 0 0 0 0 0 0 0 0 0 0 0 0\n")
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="harness-proc-")).resolve()
+        self.addCleanup(shutil.rmtree, str(self.root), True)
+        patcher = mock.patch.object(lineage, "PROC", str(self.root))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def record(self, pid: int, text: str) -> None:
+        (self.root / str(pid)).mkdir()
+        (self.root / str(pid) / "stat").write_text(text, encoding="utf-8")
+
+    def process(self, pid: int, name: str, parent: int, state: str = "S", started: int = 100) -> None:
+        self.record(pid, "%d (%s) %s %d %s %d %s\n" % (pid, name, state, parent, " ".join(["0"] * 17), started,
+                                                      " ".join(["0"] * 30)))
+
+    def test_a_record_is_read_the_way_proc_lays_it_out(self):
+        self.record(4218, self.BASH)
+        self.assertEqual(lineage.proc_stat(4218), ("S", 4214, "1047923", "bash"))
+        self.assertEqual(lineage.describe(4218), (4214, "1047923", "bash"))
+
+    def test_a_name_with_spaces_and_brackets_is_read_whole(self):
+        self.process(11, "tmux: server", 1, started=5)
+        self.process(12, "Web Content (x)", 11, state="R", started=6)
+        self.assertEqual(lineage.proc_stat(11), ("S", 1, "5", "tmux: server"))
+        self.assertEqual(lineage.describe(11), (1, "5", "tmux"))
+        self.assertEqual(lineage.proc_stat(12), ("R", 11, "6", "Web Content (x)"))
+
+    def test_a_missing_or_torn_record_is_unknown_not_an_error(self):
+        self.assertIsNone(lineage.proc_stat(4242))
+        for pid, text in ((21, ""), (22, "garbage"), (23, "23 (x) S 1 2 3\n"), (24, "24 (x) S one " + "0 " * 40)):
+            with self.subTest(text=text[:20]):
+                self.record(pid, text)
+                self.assertIsNone(lineage.proc_stat(pid))
+        self.assertIsNone(lineage.proc_stat("not a number"))
+
+    def test_the_agent_tool_is_found_through_proc(self):
+        for pid, name, parent in ((1, "systemd", 0), (100, "sshd", 1), (200, "bash", 100), (300, "claude", 200),
+                                  (400, "sh", 300), (500, "python3", 400)):
+            self.process(pid, name, parent, started=pid * 7)
+        self.assertEqual(lineage.runner(500), (300, "2100", "claude"))
+        self.assertEqual([pid for pid, _started, _name in lineage.ancestors(500)], [400, 300, 200, 100, 1])
+        self.assertIsNone(lineage.runner(200), "typed by the human over ssh")
 
 
 @unittest.skipIf(pty is None or lineage.describe(os.getpid()) is None, "needs a pty and a readable process table")

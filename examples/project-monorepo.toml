@@ -72,13 +72,13 @@ scope = "prod-database"
 [[auth.rule]]
 id = "prod-shell"
 scenario = "data-loss"
-command = '\bssh\s+(?:\S+@)?prod-[\w.-]+'
+command = '^ssh\s+(?:\S+@)?prod-[\w.-]+'
 scope = "prod-hosts"
 reason = "A shell on a production host can change anything."
 
 [[auth.rule]]
 id = "customer-mail"
 scenario = "external-message"
-command = '\bmake\s+send-campaign\b'
+command = '^make\s+send-campaign\b'
 scope = "customers"
 reason = "Sends mail to real customers."

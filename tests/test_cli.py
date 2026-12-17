@@ -146,7 +146,7 @@ class SetupAndInitTest(support.Sandbox):
         self.repo = self.tmp / "plain"
         self._build_repo("", adopt=False, remote=False)
         out = self.ok("init").out
-        self.assertIn("Nothing detected", out)
+        self.assertIn("Nothing detected: set `verify` under `[gates]` in `.harness/project.toml`", out)
         self.new_task("Work", "--dod", "x")
         verdicts = {item["id"]: item for item in json.loads(self.run_cli("dod", "check", "--json").out)["results"]}
         self.assertEqual(verdicts["verify"]["status"], "skip")
@@ -168,6 +168,86 @@ class SetupAndInitTest(support.Sandbox):
         self.assertIn("harness setup", self.run_cli("doctor").out)
 
 
+class EngineerHomeIsNoProjectTest(support.Sandbox):
+    """`cd ~ && harness init` would put a project's files among the engineer's own, in ~/.harness."""
+
+    engineer = False
+
+    def setUp(self):
+        super().setUp()
+        self.user = Path(os.environ["HOME"])
+        os.environ.pop("HARNESS_HOME")  # the default home: ~/.harness
+        self.ok("setup", "--name", "Grace")
+        self.default = self.user / ".harness"
+
+    def files(self) -> dict:
+        return {path.relative_to(self.user).as_posix(): (path.read_bytes() if path.is_file() else None)
+                for path in self.user.rglob("*")}
+
+    def refuses_init(self, env: dict | None = None) -> None:
+        before = self.files()
+        result = self.run_cli("init", env=env)
+        self.assertEqual(result.code, 1, result)
+        self.assertIn("is the engineer home (identity, policy, memory), not a project: cd into a repository and run "
+                      "`harness init` there", result.err)
+        self.assertEqual(self.files(), before, "nothing is written")
+
+    def test_init_in_the_home_directory_refuses_and_writes_nothing(self):
+        os.chdir(str(self.user))
+        self.refuses_init()
+        self.assertFalse((self.default / "project.toml").exists())
+
+    def test_a_home_directory_kept_in_git_is_refused_too(self):
+        self.git("init", "-q", "-b", "main", ".", cwd=self.user)  # dotfiles
+        os.chdir(str(self.user))
+        self.refuses_init()
+        self.assertIsNone(paths.find_project(self.user))
+
+    def test_an_engineer_home_set_inside_a_repository_is_refused(self):
+        self.repo = self.tmp / "repo"
+        self._build_repo("", adopt=False, remote=False)
+        env = {"HARNESS_HOME": str(self.repo / ".harness")}
+        self.ok("setup", "--name", "Linus", env=env)
+        before = (self.repo / ".harness" / "engineer.toml").read_bytes()
+        result = self.run_cli("init", env=env)
+        self.assertEqual(result.code, 1, result)
+        self.assertIn("is the engineer home", result.err)
+        self.assertFalse((self.repo / ".harness" / "project.toml").exists())
+        self.assertEqual((self.repo / ".harness" / "engineer.toml").read_bytes(), before)
+
+    def test_the_engineer_home_is_never_found_as_a_project(self):
+        # What an older harness left after `cd ~ && harness init`.
+        (self.default / "project.toml").write_text('[project]\nid = "home"\n', encoding="utf-8")
+        notes = self.user / "notes"
+        notes.mkdir()
+        self.assertIsNone(paths.find_project(notes), "walking up from a directory outside any repository")
+        self.assertIsNone(paths.find_project(self.user))
+        os.chdir(str(notes))
+        result = self.run_cli("task", "list")
+        self.assertEqual(result.code, 1)
+        self.assertIn("not inside a project", result.err)
+
+    def test_the_comparison_is_between_real_paths(self):
+        (self.default / "project.toml").write_text('[project]\nid = "home"\n', encoding="utf-8")
+        link = self.tmp / "link-to-home"
+        link.symlink_to(self.user)
+        self.assertIsNone(paths.find_project(link))
+        self.assertIsNone(paths.find_project(link / "notes"))
+        os.environ["HARNESS_PROJECT"] = str(link)
+        self.assertIsNone(paths.find_project())
+        os.environ.pop("HARNESS_PROJECT")
+        os.environ["HARNESS_HOME"] = str(link / ".harness")  # the same home, spelled through the link
+        os.chdir(str(self.user))
+        self.refuses_init()
+
+    def test_init_still_works_in_a_directory_below_the_home(self):
+        self.repo = self.user / "src" / "shop"
+        self._build_repo("", adopt=False, remote=False)
+        self.ok("init", "--verify", "true")
+        self.assertTrue((self.repo / ".harness" / "project.toml").is_file())
+        self.assertEqual(paths.find_project(self.repo).root, self.repo)
+
+
 class DoctorTest(support.Sandbox):
     project = True
 
@@ -187,6 +267,44 @@ class DoctorTest(support.Sandbox):
         result = self.run_cli("doctor")
         self.assertEqual(result.code, 1)
         self.assertIn("project.toml", result.out)
+
+    def test_an_unreadable_record_of_approvals_is_a_failure_that_says_what_it_costs(self):
+        paths.auth_state().write_text("{not json", encoding="utf-8")
+        result = self.run_cli("doctor")
+        self.assertEqual(result.code, 1)
+        self.assertIn("FAIL the record of approvals cannot be read", result.out)
+        self.assertIn("every action that needs one is refused", result.out)
+        self.assertIn("auth.json", result.out)
+
+    def test_a_grant_that_holds_in_every_project_is_pointed_out(self):
+        self.assertNotIn("hold in every project", self.run_cli("doctor").out)
+        self.assertEqual(self.human("auth", "grant", "external-message", "--scope", "email").code, 0)
+        self.assertNotIn("hold in every project", self.run_cli("doctor").out, "a grant for this project is ordinary")
+        granted = self.human("auth", "grant", "publish", "--scope", "package-registry", "--all-projects")
+        self.assertEqual(granted.code, 0, granted)
+        out = self.run_cli("doctor").out
+        self.assertIn("WARN 1 standing grant(s) hold in every project", out)
+        self.assertIn("harness auth revoke", out)
+
+    def test_a_damaged_task_record_is_a_failure_that_names_the_record(self):
+        task = self.new_task("Add retry", "--dod", "x")
+        record = self.repo / ".harness" / "tasks" / task / "task.json"
+        for damage, said in (("{broken", "task.json"), (json.dumps({"id": task}), "is not a task record")):
+            with self.subTest(damage=damage):
+                record.write_text(damage, encoding="utf-8")
+                result = self.run_cli("doctor")
+                self.assertEqual(result.code, 1, result)
+                (line,) = [text for text in result.out.splitlines() if "FAIL" in text]
+                self.assertIn(said, line)
+                self.assertIn("from git", line, "the fix is the record, not the project file")
+                self.assertNotIn("fix .harness/project.toml", line)
+
+    def test_it_says_where_the_human_answers(self):
+        self.assertIn("the human answers at their own terminal, in the chat", self.run_cli("doctor").out)
+        config.set_value(paths.engineer_config(), "auth", "chat_approval", False)
+        out = self.run_cli("doctor").out
+        self.assertIn("chat approval is off", out)
+        self.assertIn("or through: test", out, "the bridge the sandbox registers")
 
     def test_both_the_plugin_and_the_user_hooks_installed_is_called_out(self):
         claude = Path(os.environ["HOME"]) / ".claude"
@@ -233,7 +351,7 @@ class OperationsTest(support.Sandbox):
         self.assertEqual(waiting.code, 3)
         self.assertNotIn("wiping", waiting.out)
         request = auth.pending(self.project_object())[0]
-        self.assertEqual((request["scenario"], request["scope"]), ("data-loss", "shared-cache"))
+        self.assertEqual((request["scenario"], request["scope"].split("#")[0]), ("data-loss", "shared-cache"))
         self.human("auth", "approve", request["id"])
         approved = self.launch("x", "wipe-cache")
         self.assertEqual(approved.code, 0)

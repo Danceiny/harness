@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 from pathlib import Path
 
-from . import (__version__, auth, bootstrap, brief, clock, config, doctor, evidence, handoff, hooks, inbox,
-               integrations, journal, leases, loopx, memory, notify, openviking, paths, report, retro, route, tasks,
-               util)
+from . import (__version__, auth, bootstrap, brief, clock, config, contract, doctor, evidence, handoff, hooks, inbox,
+               integrations, journal, leases, loopx, memory, notify, openviking, paths, report, retro, route, shell,
+               tasks, util)
 
 EXIT_OK, EXIT_ERROR, EXIT_NOT_DONE = 0, 1, 2
 
@@ -35,18 +36,71 @@ def _task(project, args):
 def _human(action: str) -> str:
     """Who is answering. Raises when this process cannot be the human."""
     if os.environ.get("HARNESS_DELEGATED") == "1" or os.environ.get("HARNESS_DRIVEN") == "1":
-        raise util.HarnessError("%s is the human's decision; an agent session cannot make it" % action)
+        raise util.Refused("%s is the human's decision; an agent session cannot make it" % action)
     channel = auth.human_channel()
     if not channel:
-        raise util.HarnessError(
-            "%s is the human's decision: run it in your own terminal (this process has no terminal). "
-            "In a chat, type `approve <request id>` or `deny <request id>` instead." % action)
+        origin = auth.agent_origin()
+        raise util.Refused(
+            "%s is the human's decision: run it in your own terminal (%s). "
+            "In a chat, send `approve <request id>` or `deny <request id>` as a message of its own instead."
+            % (action, origin or "this process has no terminal"))
     return channel
+
+
+def _is_agent() -> bool:
+    return os.environ.get("HARNESS_DELEGATED") == "1" or os.environ.get("HARNESS_DRIVEN") == "1"
+
+
+def _not_an_agent(action: str) -> None:
+    """What an agent session may not do to harness itself. An installer without a terminal may: it is not an agent."""
+    origin = "this is a delegated or driven session" if _is_agent() else auth.agent_origin()
+    if origin:
+        raise util.Refused("%s is the human's to do, in a terminal of their own (%s)." % (action, origin))
+
+
+def _release(project, task: dict, args, action: str, own: bool = True) -> dict:
+    """On whose word a task leaves the engineer's hands (or, cancelled, comes back into them).
+
+    The stop gate holds an agent to the task in hand; a way to put the task down
+    that needed nobody's word would be a way around the gate. So an agent names
+    the human message that said so — a claim on the record, and the human is told.
+    ``own`` lets an agent decide alone about a task that was its own idea and is not in hand.
+    """
+    cited = getattr(args, "said", "") or ""
+    if cited:
+        message = inbox.get(project, cited)
+        if util.parse_iso(message["at"]) < util.parse_iso(task["created"]):
+            raise util.HarnessError("%s was said before %s existed: it cannot be the reason the task stops now"
+                                    % (cited, task["id"]))
+        return {"by": "human", "from": cited, "text": util.one_line(message["text"], 120)}
+    channel = "" if _is_agent() else auth.human_channel()
+    if channel:
+        return {"by": "human", "via": channel}
+    if own and task["state"] != "active" and not task.get("origin"):
+        return {"by": "agent"}  # its own idea, not in hand: its own to drop
+    raise util.HarnessError(
+        "%s is the human's call. If they said so, name their message: add `--from <message id>` (`harness inbox "
+        "list --all`). Stuck on something only they can give? `harness task block --reason \"...\" --need "
+        "\"...\"`. Finished? `harness done`. Other work meanwhile needs no switch: do it and close it with "
+        "`harness done --task <id>`." % action)
+
+
+def _tell_parked(project, task: dict, word: dict, verb: str, why: str) -> None:
+    """A task was put down on the agent's reading of a message: show the human that reading."""
+    journal.log("task.parked", project=project, task=task["id"], action=verb, by=word.get("by", ""),
+                message=word.get("from", ""), why=why)
+    if word.get("from"):
+        notify.send("parked", "%s: %s" % (verb, task["title"]),
+                    "The agent read your message %s (\"%s\") as the word to do this: %s\n"
+                    "Not what you meant? `harness task focus %s` takes it up again."
+                    % (word["from"], word.get("text", ""), why, task["id"]), project=project, task=task["id"])
 
 
 # --- engineer and project -------------------------------------------------------------------
 
 def cmd_setup(args) -> int:
+    if args.force:
+        _not_an_agent("Rewriting this engineer's settings")
     identity = {"id": args.id, "name": args.name, "role": args.role, "language": args.language, "bio": args.bio,
                 "focus": [part.strip() for part in (args.focus or "").split(",") if part.strip()]}
     for line in bootstrap.setup(identity, force=args.force):
@@ -56,19 +110,44 @@ def cmd_setup(args) -> int:
     say("Engineer: %s" % brief.identity_line())
     say("Next: `harness integrate` wires it into the agent tools on this machine; "
         "`harness init` adopts a repository; `harness doctor` checks everything.")
+    if _in_another_home():
+        say(_OTHER_HOME_NOTE % {"home": paths.home()})
     journal.log("setup", engineer_id=engineer["id"])
     return EXIT_OK
 
 
 def cmd_init(args) -> int:
     project = paths.find_project()
+    if args.accept:
+        return _accept_contract(project)
     root = project.root if project is not None else Path.cwd()
     for line in bootstrap.init(root, verify=args.verify or "", name=args.name or "", project_id=args.id or "",
                                local_state=args.local_state, force=args.force):
         say(line)
+    # The engineer takes the contract as written now; from here on, loosening it is the human's call.
+    verdict = contract.review(paths.require_project(root))
+    if verdict["state"] in ("pending", "refused"):
+        say("")
+        say("Project contract: %s." % contract.describe(verdict))
     say("")
     say("Next: review .harness/project.toml, commit it, and start work with "
         "`harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.")
+    return EXIT_OK
+
+
+def _accept_contract(project) -> int:
+    """`harness init --accept`: the human takes .harness/project.toml as it stands."""
+    if project is None or not project.initialized:
+        raise util.HarnessError("this directory is not an adopted repository: there is no contract to accept")
+    channel = _human("Accepting a change to the project contract")
+    changes = contract.accept(project, channel)
+    contract.review(project)  # the question that was open, if any, is taken back
+    if changes:
+        say("Accepted. What this loosens:")
+        for change in changes:
+            say("  - %s" % change)
+    else:
+        say("Accepted: .harness/project.toml as it stands is the contract. Nothing was loosened.")
     return EXIT_OK
 
 
@@ -84,35 +163,103 @@ def cmd_integrate(args) -> int:
         for level, meaning in integrations.LEVELS.items():
             say("  %-12s %s" % (level, meaning))
         return EXIT_OK
+    if args.remove and not args.dry_run:
+        _not_an_agent("Unwiring harness from the agent tools")
     plans = integrations.plan(args.tools, args.scope or "", project)
     if not plans:
         say("No known agent tool was found on this machine. `harness integrate --list` shows what harness can wire in.")
         return EXIT_OK
+    problems = 0
     for item, scope, actions in plans:
         say("%s [%s]%s" % (item.title, item.level, (" — scope: " + scope) if item.scopes else ""))
         if item.scopes and scope not in item.scopes:
-            say("  nothing at --scope %s: inside a repository, run `harness integrate %s --scope %s`"
-                % (scope, item.name, item.scopes[0]))
-        for action in actions:
-            state = action.state()
-            if args.dry_run:
-                say("  %s: %s" % (action.title, {"ok": "up to date", "missing": "would be written",
-                                                  "outdated": "would be updated", "foreign": "left alone (not ours)",
-                                                  "n/a": "not applicable"}.get(state, state)))
-                continue
-            result = action.remove() if args.remove else action.apply()
-            say("  %s" % (result or ("%s: %s" % (action.title, "nothing to remove" if args.remove else "up to date"))))
+            say("  nothing at --scope %s. %s is wired with: %s" % (scope, item.title, " or ".join(
+                "`harness integrate %s --scope %s`" % (item.name, known) for known in item.scopes)))
+        provided = "" if args.remove else item.provided(scope)
+        if provided:
+            say("  %s" % provided)
+            actions = []
+        states = [_state_for(action, args.remove) for action in actions]
+        blocked = [action for action, state in zip(actions, states) if state == "blocked"]
+        if args.dry_run:
+            for action, state in zip(actions, states):
+                if state == "blocked":
+                    say("  %s: would be left alone — %s" % (action.title, action.problem))
+                elif args.remove and state not in ("foreign", "n/a"):
+                    say("  %s: %s" % (action.title, "would be removed" if action.removable() else "nothing to remove"))
+                else:
+                    say("  %s: %s" % (action.title, (_DRY_REMOVE if args.remove else _DRY_APPLY).get(state, state)))
+        elif blocked and not args.remove:
+            # Whole or not at all: a tool with its hooks in and its contract out looks wired and is not.
+            for action in blocked:
+                _problem(action.problem)
+            say("  nothing was written for %s" % item.title)
+            problems += len(blocked)
+            continue
+        else:
+            for action, state in zip(actions, states):
+                if state == "n/a":
+                    continue  # e.g. no git exclusion outside git: "up to date" would claim one is there
+                try:
+                    if state == "blocked":
+                        raise util.HarnessError(action.problem)
+                    result = action.remove() if args.remove else action.apply()
+                except (util.HarnessError, OSError) as exc:
+                    _problem(str(exc))
+                    problems += 1
+                    continue
+                say("  %s" % (result or ("%s: %s" % (action.title, "nothing to remove" if args.remove else "up to date"))))
         if not actions and not item.scopes:
             say("  %s" % item.summary)
         for fact in item.facts():
             say("  · %s" % fact)
-        if not args.remove:
+        if not args.remove and not provided:
             for note in item.notes(scope):
                 say("  note: %s" % note)
+    if not args.remove and _in_another_home():
+        say("")
+        say(_OTHER_HOME_NOTE % {"home": paths.home()})
     if not args.dry_run:
         journal.log("integrate", tools=[item.name for item, _scope, _actions in plans], scope=args.scope or "default",
-                    removed=bool(args.remove))
+                    removed=bool(args.remove), problems=problems)
+    if problems:
+        sys.stderr.write("harness: %d file(s) were left as they are. Fix what is named above, then run `%s` again.\n"
+                         % (problems, "harness integrate --remove" if args.remove else "harness integrate"))
+        return EXIT_ERROR
     return EXIT_OK
+
+
+_DRY_APPLY = {"ok": "up to date", "missing": "would be written", "outdated": "would be updated",
+              "foreign": "left alone (not ours)", "n/a": "not applicable"}
+_DRY_REMOVE = {"foreign": "left alone (not ours)", "n/a": "not applicable"}
+
+
+def _state_for(action, removing: bool) -> str:
+    """The action's state, or ``blocked`` (the reason in ``action.problem``) when its file cannot be read or written."""
+    try:
+        state = action.state()
+        writes = action.removable() if removing else state in ("missing", "outdated")
+        problem = action.obstacle() if writes else ""
+    except util.HarnessError as exc:
+        problem = str(exc)
+    if problem:
+        action.problem = problem
+        return "blocked"
+    return state
+
+
+# Hooks name no engineer: the home in the agent's environment decides who a session is.
+_OTHER_HOME_NOTE = ("This engineer lives at %(home)s, not in the default home. An agent session works as this "
+                    "engineer only when the agent is started with HARNESS_HOME=%(home)s in its environment; "
+                    "without it, sessions belong to the engineer in ~/.harness.")
+
+
+def _in_another_home() -> bool:
+    return paths.home().resolve() != (Path.home() / ".harness").resolve()
+
+
+def _problem(text: str) -> None:
+    sys.stderr.write("harness: %s\n" % text)
 
 
 def cmd_doctor(args) -> int:
@@ -266,7 +413,18 @@ def cmd_task_show(args) -> int:
 
 def cmd_task_focus(args) -> int:
     project = _project()
-    task = tasks.focus(project, tasks.resolve(project, args.task))
+    target = tasks.resolve(project, args.task)
+    current = tasks.focused(project)
+    reopen = ""
+    if target["state"] == "cancelled":
+        # Whoever cancelled it, bringing it back is the human's word: what they cancelled stays cancelled
+        # unless they say otherwise, and what was cancelled on a misreading of them they can take back.
+        word = _release(project, target, args, "Taking up %s again after it was cancelled" % target["id"], own=False)
+        reopen = "the human said so in %s" % word["from"] if word.get("from") else "the human, at %s" % word["via"]
+    if current is not None and current["id"] != target["id"] and current["state"] == "active":
+        word = _release(project, current, args, "Putting %s down to take up another task" % current["id"])
+        _tell_parked(project, current, word, "Set aside", "focus moved to %s" % target["id"])
+    task = tasks.focus(project, target, reopen=reopen)
     say("In hand: %s — %s (%s)" % (task["id"], task["title"], clock.line(task)))
     say("Read the handoff first: %s" % project.relative(handoff.path_for(project, task)))
     return EXIT_OK
@@ -275,7 +433,11 @@ def cmd_task_focus(args) -> int:
 def cmd_task_pause(args) -> int:
     project = _project()
     task = _task(project, args)
-    tasks.set_state(project, task, "paused", args.why)
+    if task["state"] in ("done", "cancelled"):
+        raise util.HarnessError("%s is already %s" % (task["id"], task["state"]))
+    word = _release(project, task, args, "Pausing a task")
+    tasks.set_state(project, task, "paused", args.why, hold={"by": word["by"], "from": word.get("from", "")})
+    _tell_parked(project, task, word, "Paused", args.why)
     say("Paused %s: %s" % (task["id"], args.why))
     return EXIT_OK
 
@@ -284,11 +446,16 @@ def cmd_task_block(args) -> int:
     project = _project()
     task = _task(project, args)
     tasks.block(project, task, args.reason, args.need)
-    notify.send("blocked", "Blocked: %s" % task["title"], "%s\nNeeds: %s" % (args.reason, args.need),
-                project=project, task=task["id"], urgent=clock.status(task)["mode"] in ("blitz", "overdue", "sprint"))
+    told = notify.send("blocked", "Blocked: %s" % task["title"], "%s\nNeeds: %s" % (args.reason, args.need),
+                       project=project, task=task["id"],
+                       urgent=clock.status(task)["mode"] in ("blitz", "overdue", "sprint"))
     for line in tasks.commit_state(project, task, "block"):
         say(line)
-    say("Blocked %s. The human has been told what is needed: %s" % (task["id"], args.need))
+    if told:
+        say("Blocked %s. The human has been told what is needed: %s" % (task["id"], args.need))
+    else:
+        say("Blocked %s. Nobody was notified (no notification channel is set up): say in your reply what is "
+            "needed — %s" % (task["id"], args.need))
     say("Take up other open work (`harness board`), or stop.")
     return EXIT_OK
 
@@ -298,6 +465,11 @@ def cmd_task_unblock(args) -> int:
     task = _task(project, args)
     if task["state"] != "blocked":
         raise util.HarnessError("%s is %s, not blocked" % (task["id"], task["state"]))
+    current = tasks.focused(project)
+    if current is not None and current["id"] != task["id"] and current["state"] == "active":
+        tasks.set_state(project, task, "queued", args.note or "unblocked")
+        say("Unblocked %s — queued behind %s, which is in hand." % (task["id"], current["id"]))
+        return EXIT_OK
     tasks.set_state(project, task, "active", args.note or "unblocked")
     tasks.set_focus(project, task["id"])
     say("Unblocked %s — in hand again (%s)." % (task["id"], clock.line(task)))
@@ -307,7 +479,11 @@ def cmd_task_unblock(args) -> int:
 def cmd_task_cancel(args) -> int:
     project = _project()
     task = tasks.resolve(project, args.task)
+    if task["state"] in ("done", "cancelled"):
+        raise util.HarnessError("%s is already %s" % (task["id"], task["state"]))
+    word = _release(project, task, args, "Cancelling a task")
     tasks.set_state(project, task, "cancelled", args.why)
+    _tell_parked(project, task, word, "Cancelled", args.why)
     for line in tasks.commit_state(project, task, "cancel"):
         say(line)
     say("Cancelled %s: %s" % (task["id"], args.why))
@@ -373,9 +549,10 @@ def _print_dod(task: dict, results: list) -> None:
 def cmd_dod_list(args) -> int:
     project = _project()
     task = _task(project, args)
+    terms = contract.in_force(project)
     say("Generic (every task): %s" % ", ".join(
-        item_id for item_id, _text in tasks.BUILTIN_ITEMS if item_id not in (project.config["dod"].get("disable") or [])))
-    extra = [str(item.get("id")) for item in project.config["dod"].get("item") or []]
+        item_id for item_id, _text in tasks.BUILTIN_ITEMS if item_id not in terms["disable"]))
+    extra = [item_id for item_id in terms["items"] if item_id not in terms["disable"]]
     if extra:
         say("Project: %s" % ", ".join(extra))
     say("Task %s:" % task["id"])
@@ -399,8 +576,9 @@ def cmd_dod_add(args) -> int:
 def cmd_dod_rm(args) -> int:
     project = _project()
     task = _task(project, args)
-    tasks.dod_remove(project, task, args.item, args.why)
-    say("Removed %s from %s (%s)." % (args.item, task["id"], args.why))
+    gone = tasks.dod_remove(project, task, args.item, args.why)
+    say("Removed %s \"%s\" from %s: %s. The removal is on record and belongs in your final report."
+        % (gone["id"], gone["text"], task["id"], gone["why"]))
     return EXIT_OK
 
 
@@ -495,6 +673,9 @@ def cmd_done(args) -> int:
             say("  waived: %s %s — %s" % (result["id"], result["text"], result["detail"]))
         elif result["status"] == "skip":
             say("  skipped: %s — %s" % (result["id"], result["detail"]))
+    removed = ["%s %s — %s" % (gone["id"], gone["text"], gone["why"]) for gone in task.get("removed") or []]
+    for line in removed:
+        say("  removed: %s" % line)
     for line in synced:
         say("  %s" % line)
     if not synced and tasks.state_is_tracked(project):
@@ -512,7 +693,9 @@ def cmd_done(args) -> int:
     waived = ["%s %s" % (result["id"], result["text"]) for result in results if result["status"] == "waived"]
     notify.send("done", "Done: %s" % task["title"], "\n".join(
         [summary, "Verified at %s; evidence: %s" % (head[:12] or "no commit", ", ".join(dict.fromkeys(proof)) or "none")]
-        + (["Waived: %s" % "; ".join(waived)] if waived else [])), project=project, task=task["id"])
+        + (["Waived: %s" % "; ".join(waived)] if waived else [])
+        + (["Removed from the acceptance: %s" % "; ".join(removed)] if removed else [])),
+        project=project, task=task["id"])
     following = [other for other in tasks.all_tasks(project) if other["state"] in ("queued", "paused")]
     following.sort(key=tasks.sort_key)
     if following:
@@ -614,7 +797,11 @@ def cmd_inbox_triage(args) -> int:
     if args.kind == "stop":
         focus = tasks.focused(project)
         if focus is not None and focus["state"] == "active":
-            tasks.set_state(project, focus, "paused", "the human said to stop (%s)" % ", ".join(args.ids))
+            cited = args.ids[-1]
+            why = "the human said to stop (%s)" % ", ".join(args.ids)
+            tasks.set_state(project, focus, "paused", why, hold={"by": "human", "from": cited})
+            _tell_parked(project, focus, {"by": "human", "from": cited,
+                                          "text": util.one_line(inbox.get(project, cited)["text"], 120)}, "Paused", why)
             say("Paused %s. It stays on the board; `harness task focus %s` takes it up again." % (focus["id"], focus["id"]))
     elif args.kind == "task" and not args.task:
         say("A task needs a record: `harness task new \"<title>\" --from %s --due <when> --dod \"<acceptance>\"`"
@@ -648,7 +835,8 @@ def cmd_auth_list(args) -> int:
 def cmd_auth_show(args) -> int:
     request = auth.get_request(args.id)
     say(_request_line(request))
-    say("Project: %s%s" % (request["project"], ("  task: " + request["task"]) if request.get("task") else ""))
+    say("Project: %s%s" % (auth.project_name(request["project"]),
+                           ("  task: " + request["task"]) if request.get("task") else ""))
     if request.get("reason"):
         say("Why it asks: %s" % request["reason"])
     if request.get("command"):
@@ -665,16 +853,24 @@ def cmd_auth_show(args) -> int:
 
 def _approval_help(request: dict) -> None:
     say("Waiting for the human: %s" % _request_line(request))
-    say("  approve: type `approve %s` in the chat, or run `harness auth approve %s` in a terminal" % (request["id"], request["id"]))
-    say("  then run the action; until then continue with work that does not need it")
+    if not request.get("notified") and request.get("origin") != "native":
+        say("  nobody was notified (no notification channel is set up): say in your reply that it is waiting")
+    say("  approve: they send `approve %s` as a message of its own in the chat, or run `harness auth approve %s` "
+        "in a terminal" % (request["id"], request["id"]))
+    say("  then do exactly what was asked about; until then continue with work that does not need it")
     say("  `harness auth wait %s --timeout 15m` blocks until they answer" % request["id"])
 
 
 def cmd_auth_request(args) -> int:
     project = _maybe_project()
     focus = tasks.focused(project) if project is not None else None
+    label = (args.scope or "").strip()
+    if label and (set(label) & set("*#") or len(label) > 80 or not re.search(r"\w", label)):
+        raise util.HarnessError("--scope is a short name for what is targeted (a host, a recipient, a package), "
+                                "without `*` or `#`. How wide an approval reaches is the human's to say.")
     request, status = auth.file_request(
-        project, args.scenario, args.scope or "", util.one_line(args.what, 300), command=args.command or "",
+        project, args.scenario, re.sub(r"\s+", "-", label), util.one_line(args.what, 300),
+        command=args.command or "",
         origin="declared", task=args.task or (focus["id"] if focus else ""),
         session=os.environ.get("HARNESS_SESSION", ""))
     if status == "granted":
@@ -709,18 +905,21 @@ def cmd_auth_wait(args) -> int:
 def _announce(outcome: dict) -> None:
     request, grant = outcome["request"], outcome["grant"]
     if grant:
-        say("Standing grant %s: %s / %s in project %s no longer asks (after %d approvals in a row). "
-            "Revoke: `harness auth revoke %s`." % (grant["id"], grant["scenario"], grant["scope"], grant["project"],
-                                                   grant["after"], grant["id"]))
+        say("Standing grant %s: %s / %s in project %s no longer asks (%s). It covers exactly this, nothing wider:"
+            % (grant["id"], grant["scenario"], grant["scope"], auth.project_name(grant["project"]), grant["note"]))
+        say("  %s" % util.one_line(grant.get("what", ""), 160))
+        say("Revoke: `harness auth revoke %s`." % grant["id"])
     elif outcome["threshold"] and not request.get("once"):
-        say("%d of %d approvals in a row for %s / %s; at %d it becomes a standing grant (approve with --once to "
-            "keep it out of the count)." % (outcome["streak"], outcome["threshold"], request["scenario"],
-                                            request["scope"], outcome["threshold"]))
+        say("%d of %d approvals in a row of exactly this (%s / %s); at %d it becomes a standing grant (approve "
+            "with --once to keep it out of the count)." % (outcome["streak"], outcome["threshold"],
+                                                         request["scenario"], request["scope"], outcome["threshold"]))
 
 
 def cmd_auth_approve(args) -> int:
     via = _human("Approving")
-    outcome = auth.decide(args.id, True, via, once=args.once, note=args.note or "")
+    if args.once and args.always:
+        raise util.HarnessError("--once and --always contradict each other")
+    outcome = auth.decide(args.id, True, via, once=args.once, note=args.note or "", always=args.always)
     say("Approved %s — %s" % (args.id, util.one_line(outcome["request"]["what"], 100)))
     _announce(outcome)
     return EXIT_OK
@@ -743,28 +942,54 @@ def cmd_auth_withdraw(args) -> int:
 def cmd_auth_grants(args) -> int:
     listed = auth.grants()
     if not listed:
-        say("No standing grants. They appear after %s approvals in a row, or with `harness auth grant`." % (
-            auth.load_policy(None).auto_after or "no number of"))
+        say("No standing grants. They appear after %s approvals in a row of exactly the same thing, or with "
+            "`harness auth grant`." % (auth.load_policy(None).auto_after or "no number of"))
     for grant in listed:
-        say("%s %s/%s project=%s [%s] used %s time(s)%s%s" % (
-            grant["id"], grant["scenario"], grant.get("scope", "*"), grant.get("project", "*"), grant.get("source"),
-            grant.get("uses") or 0, (" — " + grant["note"]) if grant.get("note") else "",
+        reach = {"manual": "everything under this scope", "auto": "exactly this", "human": "exactly this"}.get(
+            grant.get("source"), "exactly this")
+        say("%s %s/%s project=%s [%s: %s] used %s time(s)%s%s" % (
+            grant["id"], grant["scenario"], grant.get("scope", "*"), auth.project_name(grant.get("project", "*")),
+            grant.get("source"), reach, grant.get("uses") or 0, (" — " + grant["note"]) if grant.get("note") else "",
             (" — expires " + grant["expires"]) if grant.get("expires") else ""))
+        if grant.get("what"):
+            say("      %s" % util.one_line(grant["what"], 160))
     pending = auth.streaks()
     for key, count in sorted(pending.items()):
         scenario, project_id, scope = key.split("|", 2)
-        say("   in progress: %s/%s project=%s — %d approval(s) in a row" % (scenario, scope, project_id, count))
+        say("   in progress: %s/%s project=%s — %d approval(s) in a row" % (
+            scenario, scope, auth.project_name(project_id), count))
     return EXIT_OK
 
 
 def cmd_auth_grant(args) -> int:
     _human("Granting")
     project = _maybe_project()
-    project_id = auth.WILDCARD if args.all_projects else (args.project or (project.id if project else auth.WILDCARD))
     expires = util.iso(util.parse_when(args.expires)) if args.expires else ""
-    grant = auth.add_grant(args.scenario, args.scope or auth.WILDCARD, project_id, note=args.note or "", expires=expires)
-    say("Standing grant %s: %s/%s project=%s%s" % (grant["id"], grant["scenario"], grant["scope"], grant["project"],
+    if args.like:
+        if args.scenario or args.scope or args.project or args.all_projects:
+            raise util.HarnessError("--like copies what one request asked for; it takes no scenario, --scope or "
+                                    "--project")
+        grant = auth.add_grant("", "", "", note=args.note or "", expires=expires, like=args.like)
+    else:
+        if not args.scenario:
+            raise util.HarnessError("name the scenario (`harness auth policy` lists them), or copy a request "
+                                    "with --like <request id>")
+        if args.all_projects:
+            where = auth.WILDCARD
+        elif args.project:
+            where = args.project  # a project by name: every checkout that calls itself that
+        elif project is not None:
+            where = auth.project_key(project)
+        else:
+            raise util.HarnessError("this directory is not an adopted repository: say where the grant holds with "
+                                    "--project <id> or --all-projects")
+        grant = auth.add_grant(args.scenario, args.scope or auth.WILDCARD, where, note=args.note or "",
+                               expires=expires)
+    say("Standing grant %s: %s/%s project=%s%s" % (grant["id"], grant["scenario"], grant["scope"],
+                                                   auth.project_name(grant["project"]),
                                                    (" until " + expires) if expires else ""))
+    if grant.get("source") == "manual":
+        say("It covers everything filed under that scope — `harness auth grants` shows what has used it.")
     return EXIT_OK
 
 
@@ -795,10 +1020,11 @@ def cmd_auth_policy(args) -> int:
         outcome = {auth.DENY: "never allowed", auth.ALLOW: "never asked"}.get(
             mode, ("standing after %d approvals" % threshold) if threshold else "always asks")
         say("  %-17s %-5s %s — %s" % (name, mode, scenario.get("title", ""), outcome))
-    say("Tripwires (first match wins):")
+    say("Tripwires (a command must be covered for every one it trips; a standing grant made by counting covers "
+        "the same command, the same target or the whole rule, as marked):")
     for rule in policy.rules:
         effect = auth.effect_of(policy, rule)
-        scope = "" if rule.decision == auth.ALLOW else "scope=%s" % rule.scope
+        scope = "" if rule.decision == auth.ALLOW else "scope=%s per %s" % (rule.scope, rule.standing)
         say("  %-38s %-17s %-6s %s  [%s]" % (rule.id, rule.scenario or "-", effect, scope, rule.source))
     for problem in policy.problems:
         say("problem: %s" % problem)
@@ -807,10 +1033,21 @@ def cmd_auth_policy(args) -> int:
 
 
 def cmd_auth_check(args) -> int:
-    command = " ".join(args.command or [])
+    words = list(args.command or [])
+    if words[:1] == ["--"]:
+        words = words[1:]
+    # One argument is a command line as it would be typed; several are the words of one command.
+    command = words[0] if len(words) == 1 else " ".join(shell.quote(word) for word in words)
     if not command and not args.path and not args.tool:
         raise util.HarnessError("give a command after `--`, or --tool / --path")
-    decision = auth.inspect(_maybe_project(), args.tool or "", command, args.path or "")
+    project = _maybe_project()
+    config.lenient(True)  # a settings file that does not parse must not turn "would this ask?" into an error
+    if project is not None:
+        project.lenient = True
+    decision = auth.inspect(project, args.tool or "", command, args.path or "", cwd=os.getcwd())
+    for trouble in ([project.problem] if project is not None and project.problem else []) + [config.problem()]:
+        if trouble:
+            sys.stderr.write("harness: cannot read %s — the accepted contract or the defaults were used\n" % trouble)
     if args.json:
         say(json.dumps(decision.as_dict(), indent=2))
     elif decision.action == auth.ALLOW:
@@ -835,7 +1072,9 @@ def cmd_verify(args) -> int:
     result = tasks.run_verify(project, task)
     say("%s verify [%s] %s" % (_MARKS[result["status"]].strip(), result["evidence"], result["detail"].split("\n")[0]))
     if result["status"] != "pass":
-        say(result["detail"])
+        rest = result["detail"].split("\n", 1)[1:]  # the first line is already on the line above
+        if rest and rest[0].strip():
+            say(rest[0])
         return EXIT_NOT_DONE
     return EXIT_OK
 

@@ -18,19 +18,22 @@ Scripts, hooks and other tools branch on these.
 | `1` | Error: something is wrong with the request or the setup |
 | `2` | Not done: the Definition of Done has open items (`dod check`, `done`) — or, from a hook, a refusal |
 | `3` | Waiting for the human's approval |
-| `4` | Denied, withdrawn or expired: there is no yes to act on |
+| `4` | No: denied, withdrawn or expired — or the command is the human's to run and an agent ran it |
 | `64` | Usage error |
 
 `harness prove -- <command>` returns the exit code of the command it ran. So does `harness x <operation>` —
 or `3` / `4` when the operation needs an approval it does not have.
 
+Some commands are **the human's**: they change who may do what, so they refuse (exit `4`) when the shell they
+run in belongs to an agent tool. They are marked *human* below. → [authorization](authorization.md#what-an-agent-cannot-do)
+
 ## Start
 
 | Command | What it does |
 |---|---|
-| `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists |
-| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml` |
-| `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--remove`, `--scope` |
+| `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists; `--force` (*human*) rewrites the identity |
+| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`. `--accept` (*human*) takes a loosened project contract as it stands |
+| `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired |
 | `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Exit 1 on a failure |
 | `harness whoami` | Who this engineer is |
 | `harness version` | The version |
@@ -47,16 +50,16 @@ or `3` / `4` when the operation needs an approval it does not have.
 | `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n` |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
-| `harness task focus` | Take a task in hand (the one in hand is paused) |
-| `harness task pause` | Put the task down; it stays on the board |
+| `harness task focus` | Take a task in hand. Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
+| `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
 | `harness task block` | Say the task cannot move, and exactly what is needed from the human |
-| `harness task unblock` | Take a blocked task up again |
-| `harness task cancel` | Cancel a task |
+| `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
+| `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline |
 | `harness task edit` | Change title, goal, urgency or importance |
 | `harness dod list` | What done means for the task |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
-| `harness dod rm` | Remove an item: the scope changed |
+| `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
 | `harness dod attest` | Attest an item no command can prove, with `--evidence` |
 | `harness dod waive` | Waive an item, on the record, with `--why` |
 | `harness dod check` | Evaluate every item. Exit 0 only when all pass; `--json` for tools |
@@ -83,17 +86,17 @@ or `3` / `4` when the operation needs an approval it does not have.
 
 | Command | Who | What it does |
 |---|---|---|
-| `harness auth check` | anyone | Would this action need approval? Changes nothing |
+| `harness auth check` | anyone | Would this action need approval? Changes nothing. One argument is read as a command line (`'cd pkg && npm publish'`); several are the words of one command |
 | `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
 | `harness auth wait` | agent | Block until a request is answered |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
 | `harness auth list` | anyone | Requests waiting for the human |
 | `harness auth show` | anyone | One request. Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
-| `harness auth approve` | human | Approve a request; `--once` keeps it out of the count |
+| `harness auth approve` | human | Approve a request; `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
-| `harness auth grant` | human | Create a standing grant directly |
+| `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |
 
 ## Think and delegate
@@ -154,7 +157,7 @@ harness task new "Rate-limit the export endpoint" --due 4h \
 harness checkpoint -m "Token bucket per account; 429 with Retry-After; next: wire the config flag"
 harness dod attest D1 --evidence "API owner agreed 60/min in the design thread"
 harness dod check
-git commit -am "Rate-limit the export endpoint" && git push
+git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too
 harness done --summary "Export endpoint is limited to 60 requests a minute per account"
 ```
 
@@ -162,6 +165,7 @@ harness done --summary "Export endpoint is limited to 60 requests a minute per a
 
 ```sh
 harness auth check -- npm publish                 # would this ask?
+harness auth check -- 'cd sdk && npm publish'     # a whole command line: quote it
 harness auth request publish --what "Publish payments-sdk 2.4.0 to the public registry" --scope npm
 harness auth wait R-20260301-a1b2c3 --timeout 15m # exit 0: go · 3: still waiting · 4: no
 ```

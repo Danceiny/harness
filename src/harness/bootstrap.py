@@ -121,7 +121,8 @@ def detect_gate(root: Path) -> tuple:
         return "./gradlew test", "Detected: the Gradle wrapper."
     if any((root / name).is_file() for name in ("build.gradle", "build.gradle.kts")):
         return "gradle test", "Detected: a Gradle build."
-    return "", "Nothing detected: set this, or tasks close without a verification run."
+    return "", ("Nothing detected: set `verify` under `[gates]` in `.harness/project.toml`, or tasks close "
+                "without a verification run.")
 
 
 def init(root: Path, verify: str = "", name: str = "", project_id: str = "", local_state: bool = False,
@@ -129,6 +130,10 @@ def init(root: Path, verify: str = "", name: str = "", project_id: str = "", loc
     """Adopt a repository. Returns what was done."""
     project = paths.Project(Path(root))
     done = []
+    if paths.holds_engineer_home(project.root):
+        # Typically `cd ~ && harness init`: the project files would land among the engineer's own.
+        raise util.HarnessError("%s is the engineer home (identity, policy, memory), not a project: cd into a "
+                                "repository and run `harness init` there" % project.dir)
     if project.config_path.is_file() and not force:
         raise util.HarnessError("%s already exists (edit it, or pass --force to rewrite it)"
                                 % project.relative(project.config_path))

@@ -23,14 +23,41 @@ harness integrate --remove     # take it all back out
 ```
 
 **What `integrate` never does:** it does not replace a file it did not write. Hooks are merged into the
-tool's own settings file next to whatever is there; the contract goes into a marked block; skills are links.
-Before the first change a backup is kept, and `--remove` restores the file byte for byte when nothing else
-changed in the meantime. Secrets in those settings files are never printed.
+tool's own settings file next to whatever is there; the contract goes into a marked block
+(`<!-- harness:begin -->` … `<!-- harness:end -->`), and so does the `@AGENTS.md` import harness adds to a
+repository's `CLAUDE.md` (a `CLAUDE.md` that already imports `AGENTS.md` gets nothing); skills are links, and a
+`skills/harness` that harness did not make is left alone. Before a settings file is first changed a copy is
+kept (next to it, or in `.harness/local/backups` inside a repository). Secrets in those files are never
+printed.
+
+**What `--remove` gives back:** when nothing else changed in between, every file harness touched is byte for
+byte what it was — line endings, final newline, an empty file, file mode. A file that held only what harness
+wrote is deleted, with the directories harness made for it once they are empty; a tool's own directory
+(`~/.claude`, `~/.codex`, …) stays. The backup goes too. `--remove --dry-run` says what would be removed.
+
+**A file harness cannot use** — not UTF-8, unreadable, read-only, or in a directory it cannot write — is named
+and left exactly as it is. The tool it belongs to is then not wired at all (hooks without the contract would
+look wired and not be); the other tools still are, and the command exits 1 saying how many files were left.
+`--remove` takes out everything else it can.
 
 **Scopes.** `--scope user` (the default) wires the tool for this engineer on this machine and writes nothing
 into any repository. `--scope project` writes the shared, committed wiring of one repository (an `AGENTS.md`
 block and portable hooks that stay silent where harness is not installed). `--scope local` wires one checkout
-only, in files that are not committed.
+only, in `.claude/settings.local.json`. Unless git already ignores or tracks that file, harness lists it in the
+repository's own exclude file (`git rev-parse --git-path info/exclude`, between `# harness:begin` and
+`# harness:end`), so the checkout does not look uncommitted to the Definition of Done; `--remove` takes exactly
+those lines out. Linked worktrees share that exclude file: the lines stay while another of them still has
+harness hooks in its `settings.local.json`. Outside git there is nothing to exclude.
+
+**One engineer per OS user** works with no setting: hooks name no engineer home, so a hook belongs to whoever
+`HARNESS_HOME` names in the environment the agent tool runs in, and `~/.harness` when it names none. A second
+engineer under the same OS user needs `HARNESS_HOME` set in the environment their agent tools are started
+from; the hooks inherit it from there. `harness setup` and `harness integrate` say so when the home in use is
+not `~/.harness`.
+
+**Doctor's view.** A tool counts as wired at a scope only when its own piece is there (its hooks, for Claude
+Code and Codex; the shared `AGENTS.md` block alone wires nothing). A wiring with a piece missing is reported
+as incomplete, naming the piece; a file harness cannot read is a warning of its own.
 
 ## The hook dialect
 
@@ -55,6 +82,13 @@ every hook is silent. `HARNESS_HOOKS=off` silences them everywhere.
 | before compaction | Says what must survive the summary (Claude Code) |
 | session end | Keeps the transcript with the evidence |
 
+A hook written at user or local scope starts the launcher of the checkout that wrote it, by absolute path
+(`<checkout>/bin/harness`), never whichever `harness` comes first on a PATH. The agent tool's PATH is often
+not your shell's: when the `python3` found there is older than 3.9, the launcher moves to the Python that
+`install.sh` recorded in `<checkout>/.install`, then to a `python3.N` it finds by name. With none, a hook does
+nothing, records `PythonTooOld` in the journal and exits 0. `harness doctor` starts the launcher with
+`PATH=/usr/bin:/bin` and warns when it does not start.
+
 ## Claude Code — `enforced`
 
 **Installs** (user scope): seven hooks merged into `~/.claude/settings.json`, the contract in a marked block
@@ -66,7 +100,9 @@ of `~/.claude/CLAUDE.md`, the skill at `~/.claude/skills/harness`.
 /plugin install harness --marketplace Danceiny/harness
 ```
 
-Choose one. With both installed every hook runs twice; `harness doctor` warns about it.
+Choose one. With both installed every hook runs twice; `harness doctor` warns about it. While the plugin is
+installed and enabled, `harness integrate claude` writes nothing at user scope and says why, and `harness doctor`
+reports Claude Code as wired in as a plugin.
 
 **Verified:**
 

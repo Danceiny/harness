@@ -127,7 +127,7 @@ class ShippedFilesTest(ReadsAs):
         self.assertEqual(parsed["dod"]["item"], [{"id": "api-tests", "text": "Backend API tests pass",
                                                   "run": "make test-api", "when": ["api/**", "server/**"]}])
         self.assertEqual(sorted(parsed["tools"]), ["deploy-staging", "prod-migrate"])
-        self.assertEqual(parsed["auth"]["rule"][0]["command"], r"\bssh\s+prod-")
+        self.assertEqual(parsed["auth"]["rule"][0]["command"], r"^ssh\s+(?:\S+@)?prod-")
 
     def test_the_policy_template_as_shipped_is_empty_for_both_parsers(self):
         self.assertReadsAs(auth.POLICY_TEMPLATE, {})
@@ -138,7 +138,7 @@ class ShippedFilesTest(ReadsAs):
         self.assertEqual(parsed["defaults"], {"auto_after": 3})
         self.assertEqual(parsed["scenario"]["money"], {"auto_after": 0})
         self.assertEqual(parsed["scenario"]["publish"], {"mode": "deny"})
-        self.assertEqual(parsed["rule"][0]["command"], r"\bmysqldump\b.*\bcustomers\b")
+        self.assertEqual(parsed["rule"][0]["command"], r"^mysqldump\b.*\bcustomers\b")
         self.assertEqual(parsed["rule"][1]["command"], r"hooks\.slack\.com/services/T000/B000/")
 
 

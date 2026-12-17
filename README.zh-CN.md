@@ -21,7 +21,7 @@ harness 是补上这些缺口的那一层，不挑 agent。装到一台机器上
 |---|---|
 | “完成了”只是一句话 | 完成是 `harness done`：每条验收项都在这个提交上通过，并带证据编号 |
 | agent 停下来等人推一把 | 任务还有未完成项时，stop hook 拒绝结束这一轮 |
-| 要么不停弹授权，要么完全不管 | 能撤销的直接做；不可撤销的按场景问一次，连续批准三次后自动放行 |
+| 要么不停弹授权，要么完全不管 | 能撤销的直接做；不可撤销的按场景问你，同一件事连续批准三次后自动放行 |
 | 重启或上下文压缩后全忘了 | 每个任务一份交接文档，随代码提交，引用全部用工作区相对路径 |
 | 旗舰模型包办一切 | 旗舰模型负责想；便宜的快模型按工单做有边界的活 |
 | 你说过的话被刷走了 | 每条消息都入档并必须归类：新任务、需求变更、决定、反馈 |
@@ -41,8 +41,9 @@ git clone https://github.com/Danceiny/harness.git && ./harness/install.sh --name
 ```
 
 安装脚本把代码放到 `~/.local/share/harness`，把命令链接到 `~/.local/bin/harness`，创建这台机器上的工程师，
-接入它找到的 agent 工具，最后跑一遍 `harness doctor`。`install.sh --uninstall` 把这些全部撤掉，并把动过的文件还原。
-只需要 `git` 和 Python 3.9 以上。
+接入它找到的 agent 工具，最后跑一遍 `harness doctor`。`install.sh --uninstall`（或
+`~/.local/share/harness/install.sh --uninstall`）把 harness 从 agent 工具里撤出来——动过的文件都还原，期间没被别的改动碰过的，
+逐字节还原——并删掉它装的 `harness` 命令；工程师目录和代码留着。只需要 `git` 和 Python 3.9 以上。
 
 Claude Code 也可以把它装成插件，插件自带 hook 和 skill（`harness` 命令仍需在 `PATH` 上，所以先用
 `--no-integrate` 跑一次安装脚本）：
@@ -80,7 +81,7 @@ harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three time
 ```text
 agent   git push --force origin main
 harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch) is waiting for the human.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
 你       approve R-20260301-a1b2c3
 ```
 
@@ -93,8 +94,9 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
 
 **授权。** 只问一个问题：*这一步能撤销吗？* 能，就做。不能，它就属于某个场景——
 `money`（动真钱）、`external-message`（消息发给真人）、`data-loss`（删数据或改写历史）、`exposure`（暴露数据或凭据）、
-`publish`（发布后收不回）、`owner-decision`（该由负责人拍板）——需要你点头。你在对话里或终端里回答，agent 不能替你回答。
-同一场景、同一目标、同一项目连续批准三次，就成为可撤回的长期授权。场景、阈值、识别规则都在一个文件里由你调整。
+`publish`（发布后收不回）、`owner-decision`（该由负责人拍板）——需要你点头。你在对话里或终端里回答，agent 不能替你回答，
+它自己造一个终端也不行。同一个项目里同一件事——同一条命令；对消息来说是同一个收件人——连续批准三次，
+就成为可撤回的长期授权；“同一件事”放多宽，每条规则由你定。场景、阈值、识别规则都在一个文件里调整。
 → [docs/authorization.md](docs/authorization.md)
 
 **时钟。** 每个任务有截止时间，剩余时间决定模式——blitz（≤1 小时）、sprint（≤4 小时）、standard（≤24 小时）、
@@ -110,6 +112,7 @@ deep（更长）——模式告诉 agent 并行开多少、验证做多深、等
 
 **前台。** 你只在一个会话里说话，背后是许多任务。你的每条消息都入档并归类——新活变成任务，
 改主意就改任务定义，反馈变成记忆——`harness board` 按优先级（紧急 × 重要）列出所有未完成的任务。
+任务只有你发话才能放下：agent 不能靠暂停或取消从任务里脱身。
 
 **证据与环境。** `harness verify` 和 `harness prove -- <命令>` 记录命令、退出码、完整输出和提交。
 `harness x <操作>` 以同样方式运行你们组织的运维操作，并受授权约束。
@@ -142,21 +145,26 @@ deep（更长）——模式告诉 agent 并行开多少、验证做多深、等
 ## 一个目录就是一位工程师
 
 工程师就是一个目录（默认 `~/.harness`）：身份、策略、长期授权、记忆、教训、证据。
-在两台服务器上各装一次，就是两位工程师，各有自己的角色和记忆。同一台机器上要第二位工程师，把 `HARNESS_HOME` 指到别处：
+在两台服务器上各装一次，就是两位工程师，各有自己的角色和记忆。
+
+一个系统用户一位工程师，什么都不用设。同一个系统用户下的第二位工程师，要有自己的 `HARNESS_HOME`，
+并且设在启动它的 agent 工具的那个环境里：hook 里不写是哪位工程师，agent 工具的环境里 `HARNESS_HOME` 是谁就算谁，
+没设就算 `~/.harness` 那位。
 
 ```sh
 HARNESS_HOME=~/.harness-sre harness setup --name "Grace" --role "SRE" --focus "linux,observability"
+HARNESS_HOME=~/.harness-sre claude      # 这是 Grace 的会话；不带它启动，就算 ~/.harness 那位的
 ```
 
 仓库的约定在 `.harness/project.toml` 里——这里“验证通过”指什么、额外的完成标准、运维操作、项目自己的识别规则。
-项目可以让工程师更严格，但永远不能给自己授权。→ [docs/configuration.md](docs/configuration.md)
+项目可以让工程师更严格，但永远不能给自己授权；把约定改松的改动要等你点头才生效。→ [docs/configuration.md](docs/configuration.md)
 
 ## 设计原则
 
 1. **文件，不是服务。** 一切可读、可比对、可搬走。没有东西需要一直开着。
 2. **默认放行，关键处强制。** hook 永远不会把 agent 搞坏；没跑过 `harness init` 的仓库完全感觉不到 harness。
    强制只发生在两个要紧的时刻：停下来的时候，和不可撤销的调用之前。
-3. **人的权限 agent 够不着。** 批准、长期授权、策略文件，对 agent 会话从设计上就是拒绝的。
+3. **人的权限 agent 够不着。** 批准、长期授权、策略文件、已接受的项目约定，对 agent 会话从设计上就是拒绝的。
 4. **验证要适度。** 干活时跑最窄的检查，完整门禁只跑一次；代码没变就复用结果。
 5. **验证了什么就说什么。** 集成级别、豁免、跳过项都摆在明面上。
 6. **常驻文本要短。** 每个会话都加载的内容有预算并有测试守着；其余按需加载。
@@ -166,7 +174,7 @@ HARNESS_HOME=~/.harness-sre harness setup --name "Grace" --role "SRE" --focus "l
 
 ## 状态
 
-0.1 —— 内核已完成，有 600 多项测试，在 macOS 的 Python 3.9、3.11、3.12 上全部通过。Linux 上还没有跑过全量；
+0.1 —— 内核已完成，有 900 多项测试，在 macOS 的 Python 3.9、3.11、3.12 上全部通过。Linux 上还没有跑过全量；
 为 Linux 做过的检查是：安装脚本在 `dash` 下跑通，全量测试在大小写敏感的文件系统上跑通。
 各集成的级别见上表；不支持 Windows。
 威胁模型见 [SECURITY.md](SECURITY.md)：harness 约束的是过于积极的 agent，不是防恶意 agent 的沙箱。

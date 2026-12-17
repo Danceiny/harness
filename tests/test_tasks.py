@@ -42,9 +42,10 @@ class TaskRecordTest(support.Sandbox):
     def test_taking_another_task_in_hand_pauses_the_first(self):
         first = self.new_task("First")
         second = self.new_task("Second")
-        self.ok("task", "focus", second)
+        self.assertEqual(self.human("task", "focus", second).code, 0)
         self.assertEqual((self.task(first)["state"], self.task(second)["state"]), ("paused", "active"))
         self.assertEqual(tasks.focused(self.project_object())["id"], second)
+        self.assertNotIn("hold", self.task(first), "set aside for now, not parked: the queue offers it again")
 
     def test_priority_is_urgent_times_important(self):
         with self.at("2026-03-01T09:00:00Z"):
@@ -91,7 +92,7 @@ class TaskRecordTest(support.Sandbox):
         task = self.new_task("Spike")
         self.assertEqual(self.run_cli("task", "cancel", task).code, 64)
         self.assertEqual(self.run_cli("task", "pause").code, 64)
-        self.ok("task", "cancel", task, "--why", "superseded by the vendor fix")
+        self.assertEqual(self.human("task", "cancel", task, "--why", "superseded by the vendor fix").code, 0)
         self.assertEqual(self.task(task)["state"], "cancelled")
         self.assertIsNone(tasks.focused(self.project_object()))
 
@@ -396,8 +397,100 @@ class ClosingTest(support.Sandbox):
         self.assertEqual(tasks.load(self.project_object(), task)["state"], "done")
 
 
+class ScopeChangeTest(support.Sandbox):
+    """What done means for a task can change — in the open, never quietly."""
+
+    project = True
+
+    def test_removing_an_item_is_kept_and_reported_at_the_close(self):
+        sink = self.tmp / "notified.jsonl"
+        config.set_value(paths.engineer_config(), "notify", "command", "cat >> %s; echo >> %s" % (sink, sink))
+        task = self.new_task("Add retry", "--dod", "Retries proven", "--dod", "Metrics emitted")
+        self.assertEqual(self.run_cli("dod", "rm", "D2").code, 64, "no reason, no removal")
+        out = self.ok("dod", "rm", "D2", "--why", "the metrics moved to the observability task").out
+        self.assertIn("on record", out)
+        gone = tasks.load(self.project_object(), task)["removed"]
+        self.assertEqual([(item["id"], item["text"]) for item in gone], [("D2", "Metrics emitted")])
+        self.ok("checkpoint", "-m", "three attempts with jitter")
+        self.ok("dod", "attest", "D1", "--evidence", "integration test in tests/test_retry.py")
+        self.commit("work")
+        closed = self.ok("done", "--summary", "Retries in").out
+        self.assertIn("removed: D2 Metrics emitted — the metrics moved to the observability task", closed)
+        events = [json.loads(line) for line in sink.read_text(encoding="utf-8").splitlines() if line.strip()]
+        (done,) = [event for event in events if event["kind"] == "done"]
+        self.assertIn("Removed from the acceptance: D2 Metrics emitted", done["body"])
+
+    def test_a_generic_item_cannot_be_removed_or_waived_for_one_task(self):
+        self.new_task("Add retry", "--dod", "Retries proven")
+        for command in (("dod", "rm", "verify", "--why", "it is slow today"),
+                        ("dod", "waive", "pushed", "--why", "will push tomorrow")):
+            with self.subTest(command=command):
+                refused = self.run_cli(*command)
+                self.assertEqual(refused.code, 1, refused)
+                self.assertIn("[dod] disable", refused.err)
+
+    def test_a_command_written_into_a_plain_item_is_caught_not_swallowed(self):
+        """`--dod "tests pass :: make test"` used to become an item nobody could ever prove."""
+        refused = self.run_cli("task", "new", "Add retry", "--dod", "Tests pass :: make test")
+        self.assertEqual(refused.code, 1, refused)
+        self.assertIn("--check", refused.err)
+        self.assertEqual(tasks.all_tasks(self.project_object()), [])
+        self.assertEqual(self.run_cli("task", "new", "Add retry", "--check", "Tests pass :: true").code, 0)
+
+    def test_a_cancelled_task_comes_back_only_on_the_humans_word(self):
+        """A cancellation must be something its owner can take back — and nobody else."""
+        task = self.new_task("Spike", "--dod", "x")
+        self.human("task", "cancel", task, "--why", "dropped")
+        refused = self.run_cli("task", "focus", task)
+        self.assertEqual(refused.code, 1)
+        self.assertIn("human's call", refused.err)
+        self.assertEqual(tasks.load(self.project_object(), task)["state"], "cancelled")
+        self.assertEqual(self.human("task", "focus", task).code, 0)
+        record = tasks.load(self.project_object(), task)
+        self.assertEqual(record["state"], "active")
+        self.assertNotIn("closed", record)
+        self.assertIn("taken up again", " | ".join(entry["what"] for entry in record["history"]))
+        self.assertEqual(tasks.focused(self.project_object())["id"], task)
+
+    def test_a_task_closed_as_done_stays_closed(self):
+        task = self.new_task("Spike", "--dod", "x")
+        self.ok("checkpoint", "-m", "did it")
+        self.ok("dod", "attest", "D1", "--evidence", "ran it")
+        self.commit("work")
+        self.ok("done", "--summary", "Spike finished")
+        refused = self.human("task", "focus", task)
+        self.assertEqual(refused.code, 1)
+        self.assertIn("new task", refused.err)
+
+    def test_a_branch_without_an_upstream_is_told_how_to_get_one(self):
+        self.new_task("Add retry", "--dod", "x")
+        self.git("checkout", "-q", "-b", "topic")
+        self.write("retry.py", "x = 1\n")
+        self.commit("work", push=False)
+        results = json.loads(self.run_cli("dod", "check", "--json").out)["results"]
+        (pushed,) = [item for item in results if item["id"] == "pushed"]
+        self.assertEqual(pushed["status"], "fail")
+        self.assertIn("git push -u", pushed["detail"])
+        self.assertIn("topic", pushed["detail"])
+
+    def test_the_task_record_that_cannot_be_read_is_named(self):
+        task = self.new_task("Add retry", "--dod", "x")
+        record = self.repo / ".harness" / "tasks" / task / "task.json"
+        record.write_text("{broken", encoding="utf-8")
+        project = self.project_object()
+        self.assertIsNone(tasks.focused(project))
+        self.assertIn("task.json", tasks.focus_problem(project))
+        record.write_text(json.dumps({"id": task}), encoding="utf-8")
+        self.assertIn("task.json", tasks.focus_problem(project), "half a record is no record")
+
+
 class VerifyAndProveTest(support.Sandbox):
     project = True
+
+    def test_a_failing_gate_is_reported_once(self):
+        self.git("rm", "-q", "app.txt")
+        out = self.run_cli("verify").out
+        self.assertEqual(out.count("test -f app.txt"), 1, out)
 
     def test_verify_returns_the_gates_exit_code_and_keeps_the_output(self):
         self.assertEqual(self.run_cli("verify").code, 0)

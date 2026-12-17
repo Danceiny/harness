@@ -35,10 +35,10 @@ matters and what may not be undone.
 | Every verification trace and artifact is persisted, for at least three months | The evidence store: command, output, exit code, commit, artifacts, session transcripts; a 90-day floor that configuration cannot lower | enforces |
 | Environments are reclaimed: no leaked CPU, memory or storage | Leases for processes, paths, containers and worktrees; `harness gc`; the `leases` item keeps a task open until it has given back what it took | enforces |
 | Reversible actions are allowed by default | Nothing undoable is ever asked about or recorded as a request | enforces |
-| Irreversible actions are authorized per scenario | Six scenarios with tripwires; `harness auth request` for what no pattern can see | enforces |
+| Irreversible actions are authorized per scenario | Six scenarios with tripwires that read a command line the way a shell runs it; `harness auth request` for what no tripwire can see | enforces |
 | …remembered permanently | Standing grants persist in the engineer home across sessions, models and tools | enforces |
-| …and the human can tune the scenario definitions | `policy.toml`: thresholds, modes, new scenarios, new tripwires, exemptions (`harness auth policy --edit`) | supports |
-| Continuous authorization: the same kind of ask approved three times in a row becomes automatic | The streak per scenario × scope × project; `auto_after = 3`; a denial resets it; grants are listed and revocable | enforces |
+| …and the human can tune the scenario definitions | `policy.toml`: thresholds, modes, new scenarios, new tripwires, exemptions, and per rule how wide "the same kind" is (`standing`) (`harness auth policy --edit`) | supports |
+| Continuous authorization: the same kind of ask approved three times in a row becomes automatic | The streak per scenario × project × what was asked — the same command, or for a message the same recipient; `auto_after = 3`; a denial resets it; `approve … always` skips the count; grants are listed and revocable | enforces |
 
 ## 3. How to express
 
@@ -54,8 +54,8 @@ matters and what may not be undone.
 | Requirement | Mechanism | Kind |
 |---|---|---|
 | A Definition of Done: generic, plus per task | Eight generic items, the project's items, the task's own | enforces |
-| …defined when the task is created, and changeable | `harness task new --dod … --check …`; `harness dod add`, `harness dod rm`; a task without acceptance of its own cannot close | enforces |
-| …driven by hooks, not by a person pushing | The stop gate; `harness drive` where there is no hook | enforces |
+| …defined when the task is created, and changeable | `harness task new --dod … --check …`; `harness dod add`, `harness dod rm --why` (kept on record, shown at the close); a task without acceptance of its own cannot close; a repository cannot loosen its own contract without the human | enforces |
+| …driven by hooks, not by a person pushing | The stop gate; a task is put down only on the human's word; `harness drive` where there is no hook | enforces |
 | Token efficiency: flagship as architect, lead and troubleshooter; a fast model as the programmer | Roles → tiers → runners; `harness delegate` with work orders; `harness route` | supports |
 | Model-agnostic, agent-agnostic, local and cloud interchangeable | Tiers are any CLI and model; state is files in the repository; one hook dialect; `harness drive` for anything headless | supports |
 | A handoff per task, persisted and kept current | `HANDOFF.md` next to the task record; `harness checkpoint`; the `handoff` item | enforces |
@@ -74,7 +74,9 @@ CC Switch and Key — each at the level that was actually verified. See [Integra
 Stated so nobody assumes otherwise:
 
 - **Windows.** POSIX only for now.
-- **Isolation.** Tripwires restrain an agent acting in good faith; they are not a sandbox.
+- **Isolation.** Tripwires restrain an agent acting in good faith; they are not a sandbox. What they do not
+  see — commands built at run time, scripts run by name — is listed in
+  [Authorization](authorization.md#what-it-does-not-catch).
 - **A live Codex session and a live OpenViking server** were not available when the integrations were built;
   both follow the published contracts and are tested against stand-ins.
 - **Method that cannot be checked** — architecture, call-chain reasoning, coding taste — is advice. harness

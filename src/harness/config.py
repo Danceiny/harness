@@ -56,8 +56,24 @@ ENGINEER_DEFAULTS = {
     },
     "notify": {"command": "", "timeout_seconds": 15},
     "retention": {"evidence_days": 90},
-    "auth": {"auto_after": 3, "request_ttl_hours": 24, "approval_ttl_hours": 4, "native_prompt": "auto"},
-    "stop": {"enforce": True, "max_blocks_without_progress": 3, "max_blocks_same_gaps": 10},
+    "auth": {
+        "auto_after": 3, "request_ttl_hours": 24, "approval_ttl_hours": 4, "native_prompt": "auto",
+        # Chat bridges allowed to relay the human's decisions (HARNESS_HUMAN_CHANNEL=<name>). None by default.
+        "channels": [],
+        # `approve R-...` typed in the agent's chat counts as the human's answer.
+        "chat_approval": True,
+        # Branches a force-push or a delete must be approved for; the remote's default branch always is.
+        "protected_branches": ["main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod",
+                               "production"],
+    },
+    "stop": {
+        "enforce": True,
+        # The way out of a wall the agent cannot get past: after this many refusals the task is marked
+        # stalled, the human is told, and the session may stop.
+        "max_blocks_without_progress": 3, "max_blocks_same_gaps": 10,
+        # With nothing in hand and tasks waiting, a stop is refused once with the next task named.
+        "advance_queue": True,
+    },
     "memory": {
         "backend": "auto",
         "recall_in_brief": True,
@@ -84,7 +100,7 @@ PROJECT_DEFAULTS = {
     "gates": {"verify": "", "timeout_minutes": 30},
     "dod": {"disable": [], "item": []},
     "tools": {},
-    "auth": {"rule": []},
+    "auth": {"rule": [], "protected_branches": []},
     "state": {"dir": ".harness/tasks"},
     "sync": {"auto_commit": True, "auto_push": True,
              "message": "chore(harness): {action} {task} — {summary}"},
@@ -118,6 +134,26 @@ def default_engineer_id(name: str = "") -> str:
 
 
 _engineer_cache: dict = {}
+_lenient = False
+_problems: dict = {}
+
+
+def lenient(on: bool) -> bool:
+    """Hooks read engineer.toml leniently: a broken file means the defaults and a `problem()`, not a dead gate.
+
+    Returns the previous setting. Whatever was loaded under the other setting is forgotten.
+    """
+    global _lenient
+    previous, _lenient = _lenient, bool(on)
+    if previous != _lenient:
+        _engineer_cache.clear()
+    return previous
+
+
+def problem() -> str:
+    """Why engineer.toml could not be read the last time it was loaded leniently, or ''."""
+    load_engineer()
+    return _problems.get(str(paths.engineer_config()), "")
 
 
 def load_engineer(refresh: bool = False) -> dict:
@@ -126,11 +162,16 @@ def load_engineer(refresh: bool = False) -> dict:
     if not refresh and key in _engineer_cache:
         return _engineer_cache[key]
     raw = {}
+    _problems.pop(key, None)
     if path.is_file():
         try:
             raw = toml_compat.load(path)
-        except toml_compat.TomlError as exc:
-            raise util.HarnessError("%s: %s" % (path, exc)) from None
+            if any(not isinstance(raw.get(name, {}), dict) for name in ENGINEER_DEFAULTS):
+                raise toml_compat.TomlError("a settings table is written as a plain value")
+        except (toml_compat.TomlError, OSError) as exc:
+            if not _lenient:
+                raise util.HarnessError("%s: %s" % (path, exc)) from None
+            raw, _problems[key] = {}, "%s: %s" % (path, exc)
     merged = deep_merge(ENGINEER_DEFAULTS, raw)
     engineer = merged["engineer"]
     if not engineer.get("id"):
@@ -156,7 +197,9 @@ def load_project(project) -> dict:
     if project.config_path.is_file():
         try:
             raw = toml_compat.load(project.config_path)
-        except toml_compat.TomlError as exc:
+            if any(not isinstance(raw.get(name, {}), dict) for name in PROJECT_DEFAULTS):
+                raise toml_compat.TomlError("a settings table is written as a plain value")
+        except (toml_compat.TomlError, OSError) as exc:
             raise util.HarnessError("%s: %s" % (project.config_path, exc)) from None
     merged = deep_merge(PROJECT_DEFAULTS, raw)
     state_dir = str(merged["state"].get("dir") or ".harness/tasks")
@@ -330,7 +373,9 @@ def project_toml(project_id: str, name: str, verify: str, verify_reason: str) ->
     lines = [
         "# The project contract: what \"verified\" and \"done\" mean in this repository.",
         "# Loaded by every engineer that works here; it can make an engineer stricter,",
-        "# never more permissive.",
+        "# never more permissive. An engineer remembers the contract it accepted: an edit",
+        "# that loosens it (another verify command, a check removed or switched off) is",
+        "# not in force until the human approves it.",
         "",
         "[project]",
         "id = %s" % toml_compat.format_value(project_id),
@@ -361,10 +406,11 @@ def project_toml(project_id: str, name: str, verify: str, verify_reason: str) ->
         '# scenario = "data-loss"',
         "",
         "# Project-specific irreversible actions (added to the built-in scenarios).",
+        "# `command` is tried on each simple command of a line; `^` is its first word.",
         "# [[auth.rule]]",
         '# id = "prod-ssh"',
         '# scenario = "data-loss"',
-        "# command = '\\bssh\\s+prod-'",
+        "# command = '^ssh\\s+(?:\\S+@)?prod-'",
         '# scope = "prod"',
         "",
     ]

@@ -6,6 +6,68 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Tripwires read a command line the way a shell runs it** — split into simple commands, looked into
+  `bash -c`, `$(…)`, `ssh host '…'`, `xargs` and `find -exec` — instead of matching the text. `npm publish`
+  behind `cd`, `sudo` or an option asks; the words in a commit message do not. Seven rules are detectors
+  (`detect = "…"`): which branches a push rewrites, where a `DROP` goes, what a recursive delete reaches.
+- **Every tripwire a line trips counts.** A standing grant for one no longer lets the rest of the line
+  through; one question is asked, naming them all.
+- **A standing grant made by counting is narrow**: the same command from the same directory, or for a message
+  the same recipient. A rule widens that with `standing = "target"` or `"rule"`; a grant the human writes
+  (`harness auth grant <scenario> --scope <label>`) covers the label. Grants counted by an earlier build no
+  longer match anything: revoke them, and the next occurrence asks again.
+- **A project is a repository where it lives.** Grants and approvals follow the checkout and its worktrees,
+  not the name in `project.toml`; outside any repository is its own place, never "everywhere".
+- **The human's commands refuse an agent's shell, terminal or not** (exit code 4): `auth approve|deny|grant|
+  revoke`, `auth policy --edit`, `setup --force`, `integrate --remove`, `init --accept`. The gate also refuses
+  them when handed to `script`, `expect`, `tmux`, `at`, an interpreter and the like. A chat bridge that
+  relays decisions must be listed under `[auth] channels`.
+- **An approval in the chat is a message of its own**, in the project it was asked in, in a session a person
+  types into. "approve R-… and then deploy" is reported as not counting.
+- **A task is put down on the human's word**: `task pause`, `task cancel` and switching away with
+  `task focus` need the human's terminal or `--from <message id>`; the human is shown what was read as their
+  word (notify event `parked`) and can take a cancelled task up again.
+- **Loosening `.harness/project.toml` waits for the human**: a changed `verify`, a removed check or tripwire,
+  a generic item switched off is an `owner-decision` request, and the accepted terms stay in force until it
+  is approved. `harness init --accept` takes the file as it stands.
+- `harness auth check` reads one argument as a whole command line.
+
+### Added
+
+- `harness auth approve --always` and `approve R-… always` in the chat; `harness auth grant --like R-…`.
+- Tripwire `publish.release` (a non-draft `gh release create`); `git push --mirror` and `+branch` refspecs.
+- `[auth] protected_branches`, `chat_approval`, `channels`; `[stop] advance_queue`; rule keys `detect`,
+  `standing`, `target`, `target_input`.
+- `harness doctor` reports an unreadable record of approvals, grants that hold in every project, a damaged
+  task record and a project contract in dispute.
+
+### Fixed
+
+- A crash in the authorization gate no longer lets a built-in tripwire through; a crash in the stop gate no
+  longer lets the agent go. An unreadable record of approvals refuses what needs one instead of allowing it.
+- A project file or task record that cannot be read is a reason to refuse the stop, not a reason to open.
+- Only this session's messages hold a stop; an unblocked task queues behind the one in hand.
+- `harness dod rm` keeps the removed item and its reason on record and the closing report lists it;
+  `--dod "text :: command"` is an error pointing to `--check`; a generic item cannot be removed for one task.
+- A failed `pushed` item says which `git push` fixes it; `harness verify` no longer repeats its first line.
+- `install.sh --uninstall` removes nothing when harness refuses to unwire.
+- `integrate --remove` restores every file byte for byte, mode included, and takes away what harness made.
+- A file harness cannot read or write is named and left as it is; its tool is wired whole or not at all.
+- One such file no longer stops the other tools; `integrate` exits 1 and says how many files were left.
+- A `skills/harness` that harness did not make is left alone.
+- The `@AGENTS.md` import harness adds to `CLAUDE.md` sits between its markers; the project's own is never touched.
+- `--scope local` excludes `.claude/settings.local.json` in git, so the DoD item `committed` can pass.
+- Hooks name this checkout's launcher by absolute path; `doctor`'s "out of date" no longer depends on PATH.
+- Under a Python older than 3.9 the launcher moves to the recorded or a newer one; a dead hook is journaled.
+- `doctor` checks the launcher starts with a bare PATH, counts the plugin as wiring, and names missing pieces.
+- `integrate --remove --dry-run` says what would be removed.
+- `harness init` refuses the engineer home, and the engineer home is never taken for a project.
+- `install.sh --uninstall` finds the installation through its `.install` receipt; no `--dir`/`--bin` needed.
+- `install.sh` works as `sh install.sh`, prints `--help` when piped, and finishes before reporting a wiring failure.
+- Docs: a second engineer under one OS user sets `HARNESS_HOME` where its agent tools start.
+
 ## [0.1.0]
 
 The first release: the engineer kernel.

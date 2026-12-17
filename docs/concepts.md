@@ -28,6 +28,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `engineer.toml` | Identity (name, role, focus, language), model tiers, notify channel, retention |
 | `policy.toml` | The authorization policy: scenarios, thresholds, tripwires |
 | `auth.json` | Requests, the counts towards standing grants, and the grants |
+| `contracts/` | The project contract this engineer accepted, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
@@ -37,7 +38,8 @@ belongs to *who is working* rather than *what is being worked on*:
 
 One home is one engineer. Two servers are two engineers; a second `HARNESS_HOME` on the same machine is a
 second engineer there. They share nothing unless you copy it. `harness setup` creates one, `harness whoami`
-shows it, `harness doctor` checks it.
+shows it, `harness doctor` checks it. Hooks name no home — they inherit `HARNESS_HOME` from the environment
+the agent tool was started in — so the second engineer's sessions are the ones started with it set.
 
 The role matters: it is in every session brief, so a "release engineer" and a "frontend engineer" on the same
 repository start from different instincts.
@@ -55,7 +57,10 @@ A repository joins with `harness init`, which writes `.harness/project.toml` —
 Until a repository has this file, harness is silent there: no hook says or blocks anything.
 
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
-is ignored and reported.
+is ignored and reported. And it cannot quietly loosen itself: the engineer remembers the contract it accepted
+for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, a
+generic item switched off — is a question for the human, not in force until they say yes
+(→ [the project contract](authorization.md#the-project-contract)).
 
 ## Task
 
@@ -73,8 +78,22 @@ you say `--not-urgent`. `harness board` lists everything open in that order.
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
 says exactly what is needed), `stalled` (the agent stopped making progress; a human was notified) and
-`cancelled`. One task is in hand at a time; `harness task focus <id>` switches, and a new task created while
-another is in hand waits in the queue.
+`cancelled`. One task is in hand at a time, and a new task created while another is in hand waits in the
+queue.
+
+**A task is put down on the human's word.** The stop gate holds an agent to the task in hand, so pausing it,
+cancelling it or switching to another must not be a way out. Each needs the human — at their own terminal,
+or by the agent naming the message in which they said so:
+
+```sh
+harness task pause --why "the vendor moved the date" --from M-12
+```
+
+The message must exist and be newer than the task; the human is shown what was read as their word (notify
+event `parked`) and takes the task up again with `harness task focus <id>` if that was a misreading — which
+works for a cancelled task too, on their word only. An agent decides alone only about a task that was its own
+idea and never started. Work on the side needs no switch at all: do it, and close it with
+`harness done --task <id>`.
 
 Task records live in `.harness/tasks/<id>/` and are committed with the code, so the board is the same on
 every machine. (`harness init --local-state` keeps them out of git for repositories that prefer that.)
@@ -98,7 +117,10 @@ Every task gets the **generic items**:
 | `leases` | Nothing the task started is still running or lying around |
 
 plus the project's `[[dod.item]]` entries, plus the **task's own items** (`D1`, `D2`, …), defined at creation
-and changed when the scope changes (`harness dod add`, `harness dod rm`).
+and changed when the scope changes (`harness dod add`, `harness dod rm --why`). Changing what done means is
+allowed and never silent: a removed item stays on the record with its reason and is listed, like a waiver, in
+the closing report the human gets. The generic items cannot be removed or waived for one task; the human
+switches one off for the project under `[dod] disable`.
 
 An item is decided in one of three ways:
 
@@ -119,7 +141,10 @@ both failure modes — skipping verification, and running the whole gate after e
 **It is enforced, not suggested.** Where the agent tool has a stop hook, ending a turn with open items is
 refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An
 agent that keeps trying to stop without doing any work in between (three refusals, by default) is not looped
-forever: the task becomes `stalled` and the human is notified.
+forever: the task becomes `stalled` and the human is notified. With nothing in hand but tasks waiting, a stop
+is refused once, naming the next one (`[stop] advance_queue`). A project file or task record that cannot be
+read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
+still holds, then hands the task to the human.
 
 ## Evidence
 

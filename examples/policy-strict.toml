@@ -24,7 +24,7 @@ auto_after = 0
 [[rule]]
 id = "customer-export"
 scenario = "customer-data"
-command = '(?i)\b(?:mysqldump|pg_dump)\b[^\n]*\bcustomers?\b'
+command = '(?i)^(?:mysqldump|pg_dump)\b[^\n]*\bcustomers?\b'
 scope = "export"
 reason = "A dump of customer records is a copy nobody can take back."
 

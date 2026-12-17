@@ -67,12 +67,17 @@ auto_after = 3               # approvals in a row before a standing grant; polic
 request_ttl_hours = 24       # an unanswered request expires
 approval_ttl_hours = 4       # an unused approval expires
 native_prompt = "auto"       # Claude Code's own prompt: "auto" (only when you are there) | "always" | "never"
+chat_approval = true         # `approve R-…` sent as a message of its own in the agent's chat is your answer
+channels = []                # chat bridges allowed to relay your decisions; see "Notify" below
+protected_branches = ["main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod", "production"]
+                             # a force-push or a delete of these asks; the remote's default branch always does
 
 # --- the stop gate ---------------------------------------------------------------------------
 [stop]
 enforce = true               # false: the stop hook only reports
 max_blocks_without_progress = 3    # refusals in a row with no tool call in between, then the task stalls
 max_blocks_same_gaps = 10          # refusals against the same open items even with work in between
+advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
 
 # --- the human's messages --------------------------------------------------------------------
 [inbox]
@@ -161,7 +166,7 @@ scope = "prod-database"
 [[auth.rule]]
 id = "prod-ssh"
 scenario = "data-loss"
-command = '\bssh\s+prod-'
+command = '^ssh\s+(?:\S+@)?prod-'    # `^`: the program ssh, not the word in a commit message
 scope = "prod"
 
 [state]
@@ -182,6 +187,15 @@ and on the default branch alike. Without `when`, an item applies to every task.
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.
 
+### The contract is accepted, not just read
+
+This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` and `[[auth.rule]]` — and
+treats a change that **loosens** them (another `verify` command, a check or tripwire removed or changed, a
+generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
+`harness init --accept`. → [Authorization](authorization.md#the-project-contract)
+
 ## policy.toml
 
 See [Authorization](authorization.md#tuning-it). `harness auth policy` prints the policy in force;
@@ -195,7 +209,7 @@ as `HARNESS_EVENT_<FIELD>` environment variables:
 ```json
 {
   "kind": "approval",
-  "title": "Approval needed: Data or history is destroyed (protected-branch)",
+  "title": "Approval needed: Data or history is destroyed (protected-branch:main#baadb3a010)",
   "body": "git push --force origin main\n\nApprove: harness auth approve R-20260301-a1b2c3 ...",
   "urgent": true,
   "engineer": "ada-buildbox",
@@ -213,6 +227,7 @@ as `HARNESS_EVENT_<FIELD>` environment variables:
 | `blocked` | A task cannot move without you, with exactly what is needed |
 | `stalled` | An agent stopped making progress on a task |
 | `grant` | A standing grant was created |
+| `parked` | The agent paused, cancelled or set aside a task on its reading of one of your messages — quoted, with the command that takes the task up again |
 | `done` | A task was closed: the outcome, the commit it was verified at, the evidence, anything waived |
 
 `urgent` is true for what waits on you: approvals, stalls, and a block on a task that is short of time. In the
@@ -231,17 +246,20 @@ command = "osascript -e 'display notification (system attribute \"HARNESS_EVENT_
 ```
 
 With no command configured, events are only journaled, and you see approval requests in the conversation.
-A channel that relays your decisions back by running `harness auth approve` itself must set
-`HARNESS_HUMAN_CHANNEL` to its own name.
+
+A chat bridge that also relays your decisions **back** — it runs `harness auth approve` when you answer from
+your phone — must be one you registered: list its name under `[auth] channels`, and have the bridge set
+`HARNESS_HUMAN_CHANNEL` to that name. An unregistered name is ignored, and so is a registered one when the
+command comes out of an agent's shell.
 
 ## Environment variables
 
 | Variable | Meaning |
 |---|---|
-| `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer |
+| `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer. Hooks name no home: they inherit this from the environment the agent tool was started from, so a second engineer under the same OS user sets it there |
 | `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
-| `HARNESS_HUMAN_CHANNEL` | Set by a channel that relays the human's decisions |
+| `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
 | `HARNESS_PYTHON` | The interpreter the launcher should use |
 | `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |
 | `HARNESS_FORCE_MINITOML=1` | Use the built-in TOML parser even where `tomllib` exists — for tests |
@@ -255,6 +273,7 @@ The installer reads `HARNESS_INSTALL_DIR`, `HARNESS_BIN_DIR`, `HARNESS_REPO` and
 ```text
 $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   engineer.toml  policy.toml  auth.json
+  contracts/<checkout>.json       the project contract this engineer accepted, per checkout
   memory/<name>.md
   lessons.jsonl
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts

@@ -9,23 +9,34 @@ money, publishes a package — or that reports work as done when it is not.
 Against that it provides:
 
 - tripwires that stop recognisable irreversible actions before they run, and file a request to the human;
-- an authority (approvals, standing grants, the policy file) that agent sessions are refused access to;
-- a Definition of Done decided by commands and recorded evidence rather than by the agent's own account;
+- an authority (approvals, standing grants, the policy file, the accepted project contract) that agent
+  sessions are refused access to — at the command line, in the gate, and when the command is handed to
+  something that would run or type it elsewhere;
+- a Definition of Done decided by commands and recorded evidence rather than by the agent's own account,
+  which a repository cannot weaken without the human's yes;
+- a task that leaves the agent's hands only on the human's word;
 - a record: every request, approval, grant, verification and stop-gate refusal is journaled.
 
 ## What it does not protect against
 
 **harness is not a sandbox, and it is not a defence against a hostile agent or hostile input.**
 
-- Tripwires are patterns over commands, paths and tool names. A model that sets out to evade them —
-  through an interpreter, an encoded command, a script it writes and then runs — can.
+- Tripwires read the command as it is written. A command built at run time (`$(echo npm publish)`, `eval`
+  of a variable), a script file run by name, or a program that calls an API itself is not seen. A model that
+  sets out to evade them can.
 - harness runs as the same operating-system user as the agent. Anything that user can read or write, the
   agent can read or write, including the engineer home. The refusal to let agent sessions approve requests
   is a gate at the hook and at the command line, not an operating-system boundary.
+- Telling the human's shell from an agent's rests on the agent tools' environment markers and on process
+  ancestry. It stops an agent that tries the obvious; it is not proof of who is at the keyboard.
+- The first time harness sees a repository it accepts the project contract it finds there. Review
+  `.harness/project.toml` before you adopt a repository you did not write.
 - Where an integration is at the `contract` level, nothing is enforced at all: the agent is only told.
 - Prompt injection in files, web pages or tool output can steer an agent. harness narrows one consequence
-  (an approval counts only as a line typed by the human in the chat, never as text the agent read), and
-  cannot prevent the steering itself.
+  (an approval counts only as a message of its own typed by the human in the chat, never as text the agent
+  read), and cannot prevent the steering itself.
+
+[docs/authorization.md](docs/authorization.md#what-it-does-not-catch) lists the limits one by one.
 
 For real isolation, combine harness with:
 

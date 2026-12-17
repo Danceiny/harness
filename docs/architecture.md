@@ -59,7 +59,10 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `paths`, `config` | Where things live; the three TOML files and their defaults |
 | `tasks` | Task records, states, priority, the Definition of Done and its evaluation |
 | `clock` | Time modes, wait budgets, presence |
-| `auth` | Policy, tripwires, requests, streaks, standing grants, self-protection |
+| `auth` | Policy, requests, streaks, standing grants, who is answering, self-protection |
+| `shell`, `tripwires` | Reading a command line as the simple commands it runs; the detectors a pattern cannot express |
+| `contract` | The project contract an engineer accepted, and what counts as loosening it |
+| `lineage` | Process ancestry: is this shell an agent tool's? |
 | `evidence` | Recorded runs, retention |
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
@@ -115,18 +118,48 @@ scope, and a streak of approvals becomes a standing grant.
 
 **Why.** Permission systems fail in one of two directions: people stop reading the prompts, or the agent
 cannot work. Asking only about what cannot be undone makes each question worth reading; promoting a streak
-removes the questions that have become ritual, at the granularity (scenario × scope × project) the human has
-actually been approving.
+removes the questions that have become ritual.
 
-**Cost.** Tripwires are patterns. They catch the mechanical cases and an agent acting in good faith; they are
-not a sandbox. See [SECURITY.md](../SECURITY.md).
+**What a streak promotes** is the hard part. Too wide — "any mail", "any publish" — and three careful
+approvals become a blank cheque nobody wrote. Too narrow and nothing is ever promoted. So the default is the
+narrowest thing that still repeats: the same command from the same directory, or, for messages, the same
+recipient. Anything wider is the human's sentence, written as a grant or as `standing` on a rule.
+
+**Cost.** Tripwires read what is written. They catch the mechanical cases and an agent acting in good faith;
+a command assembled at run time or hidden in a script is not seen, and they are not a sandbox. See
+[SECURITY.md](../SECURITY.md).
 
 ### The agent cannot approve
 
-**Decision.** `approve`, `deny`, `grant`, `revoke` and editing the policy require a terminal or a configured
-human channel, and the pre-tool hook refuses agent commands that invoke them or write the authority files.
+**Decision.** `approve`, `deny`, `grant`, `revoke` and editing the policy require a terminal or a registered
+human channel — and are refused there too when the shell descends from an agent tool. The pre-tool hook
+refuses agent commands that invoke them, hand them to something that would run them elsewhere, or write the
+authority files.
 
-**Why.** An approval system the approved party can operate is not one.
+**Why.** An approval system the approved party can operate is not one. A terminal alone proves nothing: an
+agent can make one. What an agent cannot easily change is what it descends from, so each session's first hook
+records the agent tool's process and the human's commands look for it among their ancestors.
+
+**Cost.** It is the same operating-system user, so this is a gate and not a boundary; and an IDE whose
+integrated terminal descends from the process that runs the hooks is taken for the agent.
+
+### The contract is remembered by the engineer
+
+**Decision.** What a repository's `project.toml` demands is accepted once per checkout and remembered in the
+engineer home. A later change that demands less is a question for the human; one that demands more applies.
+
+**Why.** The file that defines "done" sits in the repository the agent edits. Without a memory outside the
+repository, the cheapest way to pass a gate is to rewrite it.
+
+**Cost.** The first contract seen is trusted. Review it before adopting a repository you did not write.
+
+### A task is put down on the human's word
+
+**Decision.** Pausing, cancelling or switching away from the task in hand needs the human's terminal or the
+message in which they said so; the human is shown what was read as their word.
+
+**Why.** The stop gate holds an agent to a task. Any way of putting the task down that needed nobody's word
+would be a way around the gate — the polite one.
 
 ### Enforce at the stop, not at every step
 
@@ -141,13 +174,16 @@ which ends in a notification instead of a loop.
 
 ### Fail open
 
-**Decision.** A hook that crashes, receives malformed input or meets an unknown event exits 0 and logs.
+**Decision.** A hook that crashes, receives malformed input or meets an unknown event exits 0 and logs —
+except the two gates. A crash while weighing an action falls back to the built-in tripwires and refuses what
+trips one; a crash in the stop gate refuses the stop, up to the stall limit, then hands the task to the human.
 
 **Why.** harness runs inside someone else's tool. Breaking the agent because harness has a bug would cost
-more than the bug. The error is journaled and `harness doctor` shows it.
+more than the bug. The error is journaled and `harness doctor` shows it. But a broken state file must not be
+a switch that turns the gates off — least of all one the agent can reach by damaging a file.
 
-**Cost.** A bug in the gate could let something through silently — which is why the gates have the densest
-tests in the suite.
+**Cost.** While harness is broken, an action that trips a built-in tripwire cannot be approved at all; the
+human repairs first.
 
 ### Verification results are cached against the tree
 

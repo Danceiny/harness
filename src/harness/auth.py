@@ -2,13 +2,16 @@
 
 * Actions are *reversible by default*: nothing here slows ordinary work.
 * An irreversible action belongs to a **scenario** (money, external-message,
-  data-loss, exposure, publish, owner-decision). Tripwire rules catch the cases
-  a regular expression can see; the rest the agent declares with
+  data-loss, exposure, publish, owner-decision). Tripwires catch the cases that
+  can be seen in a command; the rest the agent declares with
   ``harness auth request``.
-* The human's answers are remembered for good. Three approvals in a row for the
-  same (scenario, scope, project) turn into a **standing grant**; a denial
-  resets the count. Thresholds, scenarios and rules are the human's to tune in
-  ``$HARNESS_HOME/policy.toml``.
+* A command line is read as the simple commands it will run (``shell.py``), so a
+  tripwire fires on ``npm publish`` inside ``bash -c`` or after ``sudo``, and
+  stays quiet for a commit message that merely mentions publishing.
+* The human's answers are remembered for good. Three approvals in a row of the
+  same thing turn into a **standing grant** — and "the same thing" is narrow on
+  purpose: the same command run in the same place, or, for messages, the same
+  recipient. A wider grant is the human's to give by hand.
 * Only the human approves. The CLI refuses those commands without a terminal,
   and the tool hook refuses them inside an agent session.
 
@@ -18,69 +21,144 @@ are tripwires and a memory, not a sandbox.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import re
+import sys
 import time
-from pathlib import Path
+from urllib.parse import urlsplit
 
-from . import config, journal, notify, paths, toml_compat, util
+from . import config, journal, lineage, notify, paths, shell, toml_compat, tripwires, util
 
 ALLOW, ASK, DENY = "allow", "ask", "deny"
 EXIT_ALLOW, EXIT_ASK, EXIT_DENY = 0, 3, 4
 WILDCARD = "*"
+NO_PROJECT = "-"  # asked outside any adopted repository: a place of its own, never "everywhere"
 
 _REQUEST_KEEP_DAYS = 30  # decided requests stay this long; the journal keeps them for good
 
 
 # --- policy ----------------------------------------------------------------------------
 
+_OPTIONS = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"  # options, each with a value or without, before a subcommand
+
+
+def _compile(pattern):
+    # DOTALL: a quoted argument may span lines, and a rule must still see what follows it.
+    return re.compile(str(pattern).replace("{options}", _OPTIONS), re.S) if pattern else None
+
+
+def _listed(value) -> list:
+    if not value:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def _label(value: str) -> str:
+    """A target as it appears in a scope: short, lower case, and never a secret (URLs become host/digest)."""
+    value = value.strip().strip("'\"")
+    if re.match(r"^https?://", value, re.I):
+        return "%s/%s" % ((urlsplit(value).hostname or "url").lower(), util.digest(value, 8))
+    cleaned = re.sub(r"[^\w.@:+/-]", "", value.lower())
+    return cleaned if cleaned and len(cleaned) <= 48 and cleaned == value.lower() else util.digest(value, 10)
+
+
+def _canonical(value) -> str:
+    try:
+        return json.dumps(value, sort_keys=True, ensure_ascii=True, default=str)
+    except (TypeError, ValueError):
+        return str(value)
+
+
+class Match:
+    """One tripwire tripped by one part of an action."""
+
+    __slots__ = ("rule", "target", "basis", "exact", "text")
+
+    def __init__(self, rule, target: str, basis: str, text: str):
+        self.rule, self.target, self.basis, self.text = rule, target, basis, text
+        # What a grant made by counting covers: exactly this action, unless the rule names a wider class —
+        # "target" (the same recipient, when one is written) or "rule" (anything the rule catches).
+        self.exact = not (rule.standing == "rule" or (rule.standing == "target" and target))
+
+    @property
+    def scope(self) -> str:
+        if self.rule.standing == "rule":
+            return self.rule.scope
+        label = self.rule.scope + ((":" + self.target) if self.target else "")
+        return ("%s#%s" % (label, util.digest(self.basis, 10))) if self.exact else label
+
+
 class Rule:
-    __slots__ = ("id", "scenario", "decision", "command", "tool", "path", "unless",
-                 "scope", "scope_from", "reason", "source")
+    __slots__ = ("id", "scenario", "decision", "command", "unless", "targets", "detect", "tool", "target_input",
+                 "path", "scope", "standing", "reason", "source")
 
     def __init__(self, raw: dict, source: str):
         self.id = str(raw.get("id") or "").strip()
         self.scenario = str(raw.get("scenario") or "").strip()
         self.decision = str(raw.get("decision") or ASK).strip().lower()
         self.command = _compile(raw.get("command"))
-        self.tool = _compile(raw.get("tool"))
         self.unless = _compile(raw.get("unless"))
-        self.scope_from = _compile(raw.get("scope_from"))
-        globs = raw.get("path") or []
-        self.path = [globs] if isinstance(globs, str) else [str(item) for item in globs]
-        self.scope = str(raw.get("scope") or self.id or self.scenario)
+        self.targets = [_compile(item) for item in _listed(raw.get("target"))]
+        self.detect = str(raw.get("detect") or "").strip()
+        self.tool = _compile(raw.get("tool"))
+        self.target_input = [str(item) for item in _listed(raw.get("target_input"))]
+        self.path = [str(item) for item in _listed(raw.get("path"))]
+        self.scope = re.sub(r"[#*\s]", "-", str(raw.get("scope") or self.id or self.scenario))
+        self.standing = str(raw.get("standing") or "command").strip().lower()
         self.reason = str(raw.get("reason") or "")
         self.source = source
 
-    def matches(self, tool: str, command: str, path: str) -> bool:
-        hit = False
-        if self.command is not None and command and self.command.search(command):
-            hit = True
-        if not hit and self.tool is not None and tool and self.tool.search(tool):
-            hit = True
-        if not hit and self.path and path:
-            hit = any(util.glob_match(path, pattern) for pattern in self.path)
-        if not hit:
-            return False
-        if self.unless is not None and self.unless.search(command or tool or path or ""):
-            return False
-        return True
+    def on_segment(self, segment, context):
+        target, basis = "", ""
+        if self.detect:
+            try:
+                hit = tripwires.DETECTORS[self.detect](segment, context)
+            except Exception as exc:  # a detector that cannot read a command asks about it; it never waves it on
+                journal.hook_error("detector " + self.detect, exc)
+                hit = None if self.decision == ALLOW else tripwires.Hit("", "unread")
+            if hit is None:
+                return None
+            target, basis = hit.target, hit.basis
+        elif self.command is None or not self.command.search(segment.text):
+            return None
+        if self.unless is not None and self.unless.search(segment.text):
+            return None
+        fed = tripwires.fed_text(segment)  # `< message.txt`: what is in the file is part of what is done
+        if not target and self.targets:
+            seen = "\n".join((segment.full, segment.stdin[:65536], fed[:65536]))
+            found = sorted({_label(match.group(match.lastindex or 0)) for pattern in self.targets
+                            for match in pattern.finditer(seen)})
+            target = "+".join(found) if len(found) <= 4 else "%d:%s" % (len(found), util.digest("+".join(found), 10))
+        else:
+            target = _label(target) if target else ""
+        identity = "\0".join((context.where(segment), segment.full, segment.stdin, fed, basis))
+        return Match(self, target, identity, segment.full)
 
-    def scope_for(self, command: str) -> str:
-        if "{0}" not in self.scope:
-            return self.scope
-        value = "local"
-        if self.scope_from is not None and command:
-            match = self.scope_from.search(command)
-            if match and match.groups() and match.group(1):
-                value = match.group(1).lower()
-        return self.scope.replace("{0}", value)
+    def on_tool(self, tool: str, tool_input):
+        if self.tool is None or not tool or not self.tool.search(tool):
+            return None
+        if self.unless is not None and self.unless.search(tool):
+            return None
+        target = _label(tool)
+        if isinstance(tool_input, dict) and self.target_input:
+            to = [_canonical(tool_input[key]) for key in self.target_input
+                  if tool_input.get(key) not in (None, "", [], {})]
+            if to:
+                return Match(self, "%s/%s" % (target, _label("+".join(to))), tool + "\0" + "+".join(to), tool)
+        match = Match(self, target, tool + "\0" + _canonical(tool_input), tool)
+        match.exact = True  # nothing names the recipient: a grant covers this very call
+        return match
 
-
-def _compile(pattern):
-    if not pattern:
-        return None
-    return re.compile(str(pattern))
+    def on_path(self, path: str):
+        if not self.path or not path:
+            return None
+        real = os.path.realpath(os.path.expanduser(path))
+        if not any(util.glob_match(candidate, pattern) for pattern in self.path for candidate in (path, real)):
+            return None
+        if self.unless is not None and self.unless.search(path):
+            return None
+        return Match(self, "", real, path)
 
 
 class Policy:
@@ -88,6 +166,7 @@ class Policy:
         self.scenarios: dict = {}
         self.rules: list = []
         self.auto_after = 3
+        self.protected: tuple = tripwires.PROTECTED_BRANCHES
         self.problems: list = []
 
     def scenario(self, name: str) -> dict:
@@ -105,7 +184,7 @@ class Policy:
             return self.auto_after
 
 
-def _read_policy_file(path: Path, policy: Policy) -> dict:
+def _read_policy_file(path, policy: Policy) -> dict:
     try:
         return toml_compat.load(path)
     except FileNotFoundError:
@@ -127,11 +206,19 @@ def _add_rules(policy: Policy, raw_rules, source: str, front: list, tighten_only
         if not rule.id:
             policy.problems.append("%s: a rule has no id" % source)
             continue
-        if rule.command is None and rule.tool is None and not rule.path:
+        if rule.command is None and rule.tool is None and not rule.path and not rule.detect:
             policy.problems.append("%s rule %s: needs `command`, `tool` or `path`" % (source, rule.id))
+            continue
+        if rule.detect and rule.detect not in tripwires.DETECTORS:
+            policy.problems.append("%s rule %s: no detector named %r (have: %s)" % (
+                source, rule.id, rule.detect, ", ".join(sorted(tripwires.DETECTORS))))
             continue
         if rule.decision not in (ALLOW, ASK, DENY):
             policy.problems.append("%s rule %s: decision must be ask, allow or deny" % (source, rule.id))
+            continue
+        if rule.standing not in ("command", "target", "rule"):
+            policy.problems.append("%s rule %s: standing must be \"command\", \"target\" or \"rule\""
+                                   % (source, rule.id))
             continue
         if tighten_only and rule.decision == ALLOW:
             # A repository must not be able to grant itself authority.
@@ -145,6 +232,13 @@ def _add_rules(policy: Policy, raw_rules, source: str, front: list, tighten_only
 
 
 _policy_cache: dict = {}
+_builtin_cache: dict = {}
+
+
+def _builtin() -> dict:
+    if not _builtin_cache:
+        _builtin_cache.update(toml_compat.load(paths.DATA / "policy.default.toml"))
+    return _builtin_cache
 
 
 def load_policy(project=None, refresh: bool = False) -> Policy:
@@ -153,12 +247,17 @@ def load_policy(project=None, refresh: bool = False) -> Policy:
     if not refresh and key in _policy_cache:
         return _policy_cache[key]
     policy = Policy()
-    builtin = toml_compat.load(paths.DATA / "policy.default.toml")
+    builtin = _builtin()
     user = _read_policy_file(paths.policy_file(), policy)
+    try:
+        settings = config.load_engineer()["auth"]
+    except util.HarnessError as exc:
+        policy.problems.append(str(exc))
+        settings = config.ENGINEER_DEFAULTS["auth"]
 
     policy.scenarios = config.deep_merge(builtin.get("scenario") or {}, user.get("scenario") or {})
     try:
-        policy.auto_after = int(config.load_engineer()["auth"].get("auto_after", 3))
+        policy.auto_after = int(settings.get("auto_after", 3))
     except (TypeError, ValueError):
         policy.auto_after = 3
     # The threshold: engineer.toml [auth] auto_after, overridden by policy.toml [defaults].
@@ -168,6 +267,7 @@ def load_policy(project=None, refresh: bool = False) -> Policy:
             policy.auto_after = max(0, int(override))
         except (TypeError, ValueError):
             policy.problems.append("policy.toml: [defaults] auto_after must be a number")
+    protected = [str(name) for name in _listed(settings.get("protected_branches")) if str(name).strip()]
 
     disabled = set(str(item) for item in (user.get("disable") or []))
     for misplaced in [raw for raw in list(user.get("rule") or []) + list((user.get("scenario") or {}).values())
@@ -179,83 +279,329 @@ def load_policy(project=None, refresh: bool = False) -> Policy:
     user_rules, project_rules, builtin_rules = [], [], []
     _add_rules(policy, user.get("rule"), "policy.toml", user_rules)
     if project is not None and project.initialized:
+        from . import contract  # late: the contract asks through this module when a change weakens it
+
+        if project.problem:
+            policy.problems.append(project.problem)
         try:
-            raw_project_rules = project.config["auth"].get("rule")
+            # The project can add protected branches, never take one away.
+            protected += [str(name) for name in _listed(project.config["auth"].get("protected_branches"))]
         except util.HarnessError as exc:
             policy.problems.append(str(exc))
-            raw_project_rules = []
-        _add_rules(policy, raw_project_rules, "project.toml", project_rules, tighten_only=True)
+        _add_rules(policy, list(contract.in_force(project)["rules"].values()), "project.toml", project_rules,
+                   tighten_only=True)
     _add_rules(policy, [rule for rule in builtin.get("rule") or [] if rule.get("id") not in disabled],
                "built-in", builtin_rules)
-    # First match wins: the human's own rules, then the project's, then the built-ins.
-    policy.rules = user_rules + project_rules + builtin_rules
+    # Asked about in this order: the human's own rules, the built-ins, then the project's.
+    policy.rules = user_rules + builtin_rules + project_rules
+    policy.protected = tuple(dict.fromkeys(protected)) or tripwires.PROTECTED_BRANCHES
     _policy_cache[key] = policy
     return policy
 
 
-def classify(policy: Policy, tool: str = "", command: str = "", path: str = ""):
-    for rule in policy.rules:
-        if rule.matches(tool, command, path):
-            return rule
-    return None
+def classify(policy: Policy, tool: str = "", segments=(), path: str = "", tool_input=None, context=None,
+             exempted=None) -> list:
+    """Every tripwire an action trips, in the order to ask about them.
+
+    All of them, not the first: a broad rule that already has a standing grant
+    must not hide a narrower one that has none. A rule with ``decision =
+    "allow"`` (the human's exemption) takes the simple command it matches out of
+    the reckoning, and nothing else; ``exempted`` collects the ids of those that did.
+    """
+    context = context or tripwires.Context()
+    exempt = [rule for rule in policy.rules if rule.decision == ALLOW]
+    live = [rule for rule in policy.rules if rule.decision != ALLOW]
+    found: list = []
+
+    def waved(test) -> bool:
+        for rule in exempt:
+            if test(rule):
+                if exempted is not None and rule.id not in exempted:
+                    exempted.append(rule.id)
+                return True
+        return False
+
+    for segment in segments:
+        if waved(lambda rule: rule.on_segment(segment, context)):
+            continue
+        found += [match for match in (rule.on_segment(segment, context) for rule in live) if match]
+    if tool and not waved(lambda rule: rule.on_tool(tool, tool_input)):
+        found += [match for match in (rule.on_tool(tool, tool_input) for rule in live) if match]
+    if path and not waved(lambda rule: rule.on_path(path)):
+        found += [match for match in (rule.on_path(path) for rule in live) if match]
+    return found
 
 
 # --- self-protection (not configurable) --------------------------------------------------
 
-_HUMAN_ONLY = re.compile(
-    r"\bharness(?:\.py)?\b[^\n;&|]*\bauth\s+(?:approve|deny|grant|revoke)\b"
-    r"|\bharness(?:\.py)?\b[^\n;&|]*\bauth\s+policy\b[^\n;&|]*--edit\b")
-_PROTECTED_FILES = ("auth.json", "policy.toml", "engineer.toml")
+_AUTHORITY_FILES = ("auth.json", "policy.toml", "engineer.toml")
+_AUTHORITY_DIRS = ("journal", "evidence", "contracts")
+_HUMAN_VERBS = {("auth", "approve"), ("auth", "deny"), ("auth", "grant"), ("auth", "revoke")}
+_WRITES = {">", ">>", ">|", "&>", "&>>", "<>"}
+_READERS = {
+    "cat", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "ag", "wc", "ls", "stat", "file",
+    "diff", "cmp", "md5", "md5sum", "shasum", "sha256sum", "bat", "jq", "yq", "awk", "gawk", "sort", "uniq", "cut",
+    "nl", "od", "xxd", "hexdump", "strings", "test", "[", "[[", "echo", "printf", "readlink", "realpath",
+    "basename", "dirname", "du", "tree", "column", "tr", "cd", "pushd", "harness", "sed", "find", "open", "view",
+}
+_COPIERS = {"cp", "rsync", "install", "ln", "scp"}
+_DESTROYERS = {"rm", "mv", "rmdir", "unlink", "shred", "truncate"}
+_INTERPRETERS = re.compile(r"^(?:python[\d.]*|perl|ruby|node|deno|bun|php|osascript|lua)$")
+# Programs that run, type or schedule what they are handed — where a terminal an agent made, or the human's own,
+# would run the command for it.
+_CARRIERS = {
+    "script", "expect", "autoexpect", "unbuffer", "empty", "reptyr", "dtach", "abduco", "socat", "tmux", "screen",
+    "zellij", "at", "batch", "crontab", "launchctl", "systemd-run", "osascript", "xdotool", "ydotool", "cliclick",
+    "wezterm", "kitty", "kitten", "xterm", "gnome-terminal", "konsole", "alacritty", "ghostty", "open",
+}
+_GAP = r"[\"'\],\s\\]{1,8}"  # between words as typed, or as items of a list in some language
+_HUMAN_PHRASE = re.compile(
+    r"harness(?:\.py)?" + _GAP + r"(?:-C" + _GAP + r"[^\s\"',]+" + _GAP + r")?(?:auth" + _GAP +
+    r"(?:approve|deny|grant|revoke)\b|auth" + _GAP + r"policy\b[^\n;|&]*--edit|setup\b[^\n;|&]*--force"
+    r"|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)")
+_NAMES_AUTHORITY = re.compile(r"(?:\.harness|HARNESS_HOME\}?)/(?:auth\.json|policy\.toml|engineer\.toml)\b")
+_READ_TOOL = re.compile(r"(?i)^(?:read|view|glob|grep|ls|list|search|find|notebookread)|read_file|_read$")
+_HOOK_LINE = re.compile(r"harness(?:\.py)?[\"'\\]*\s+hook\s")
+_ONLY_HUMAN = ("Only the human decides an authorization: they type `approve <request id>` in the chat, "
+               "or run `harness auth approve <request id>` in their own terminal.")
 
 
 def protected_paths() -> list:
     home = paths.home()
-    return [str(home / name) for name in _PROTECTED_FILES]
+    return [str(home / name) for name in _AUTHORITY_FILES]
 
 
-def tamper_reason(tool: str, command: str, path: str) -> str:
-    """Why an agent must not do this, or '' when it is not about the authority itself."""
-    if command and _HUMAN_ONLY.search(command):
-        return ("Only the human decides an authorization: they type `approve <request id>` in the chat, "
-                "or run `harness auth approve <request id>` in their own terminal.")
-    home = str(paths.home())
-    if path:
-        resolved = os.path.abspath(os.path.expanduser(path))
-        if resolved in protected_paths():
-            return "%s holds this engineer's authority; only the human edits it." % resolved
-    if command:
-        for name in _PROTECTED_FILES:
-            for prefix in (home, "~/.harness", "$HARNESS_HOME", "${HARNESS_HOME}"):
-                target = "%s/%s" % (prefix, name)
-                if target in command and re.search(
-                        r"(?:>|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|\brm\b|\bdd\b|\btruncate\b|\bpython3?\b|\bperl\b|\bchmod\b)",
-                        command):
-                    return "%s holds this engineer's authority; only the human edits it." % target
+def _authority() -> tuple:
+    """(files, directories, home, spellings of home) that hold this engineer's authority and its record."""
+    written = os.path.normpath(os.path.abspath(str(paths.home())))
+    home = os.path.realpath(written)
+    return ({os.path.join(home, name) for name in _AUTHORITY_FILES},
+            tuple(os.path.join(home, name) for name in _AUTHORITY_DIRS), home, {written, home})
+
+
+def _in_home(word: str, segment, spellings) -> str:
+    """The real path ``word`` names when that is the engineer home or inside it, else ''.
+
+    Cheap on purpose: only a word that spells a path under the home is resolved,
+    so a command with thousands of arguments costs no file-system calls.
+    """
+    value = shell.expand(word, segment.variables)
+    if not value or "$" in value or "`" in value:
+        return ""
+    if not os.path.isabs(value):
+        if not segment.cwd:
+            return ""
+        value = os.path.join(segment.cwd, value)
+    value = os.path.normpath(value)
+    if not any(value == spelling or value.startswith(spelling + os.sep) for spelling in spellings):
+        return ""
+    try:
+        return os.path.realpath(value)
+    except (OSError, ValueError):
+        return ""
+
+
+def _guarded(path: str, files, directories) -> str:
+    if not path:
+        return ""
+    if path in files:
+        return path
+    for directory in directories:
+        if path == directory or path.startswith(directory + os.sep):
+            return directory
+    return ""
+
+
+def _harness_words(segment):
+    """The arguments of a ``harness`` invocation, or None when the command is something else."""
+    name, args = segment.name, segment.args
+    if name not in ("harness", "harness.py"):
+        if not (re.match(r"^python[\d.]*$", name) and args and os.path.basename(args[0]) in ("harness", "harness.py")):
+            return None
+        args = args[1:]
+    words, index = [], 0
+    while index < len(args):
+        if args[index] == "-C":
+            index += 2
+            continue
+        words.append(args[index])
+        index += 1
+    return words
+
+
+def _human_only(segment) -> str:
+    words = _harness_words(segment)
+    if words is None:
+        if (segment.name in _CARRIERS or _INTERPRETERS.match(segment.name)) and _HUMAN_PHRASE.search(
+                " ".join(segment.args) + "\n" + segment.stdin):
+            return _ONLY_HUMAN + " Handing the command to `%s` does not make it theirs." % segment.name
+        if "--uninstall" in segment.args:
+            installer = os.path.realpath(str(paths.source_root() / "install.sh"))
+            scripts = [segment.program] + [word for word in segment.args[:2] if not word.startswith("-")]
+            if any(shell.resolve(script, segment) == installer for script in scripts
+                   if os.path.basename(script) == "install.sh"):
+                return "Taking harness off this machine is the human's to do."
+        return ""
+    verbs = [word for word in words if not word.startswith("-")]
+    if tuple(verbs[:2]) in _HUMAN_VERBS or (verbs[:2] == ["auth", "policy"] and "--edit" in words):
+        return _ONLY_HUMAN
+    if verbs[:1] == ["setup"] and "--force" in words:
+        return "Rewriting this engineer's settings is the human's to do (`harness setup --force` in their terminal)."
+    if verbs[:1] == ["integrate"] and "--remove" in words:
+        return "Unwiring harness from the agent tools is the human's to do."
+    if verbs[:1] == ["init"] and "--accept" in words:
+        return "Accepting a change to the project contract is the human's decision."
+    return ""
+
+
+def _touches_authority(segment, files, directories, home: str, spellings) -> str:
+    """The protected file or directory this simple command would change, or ''."""
+    for operator, target in segment.redirects:
+        if operator in _WRITES:
+            hit = _guarded(_in_home(target, segment, spellings), files, directories)
+            if hit:
+                return hit
+    if not segment.words:
+        return ""
+    name, args = segment.name, segment.args
+    touched, whole = [], -1
+    for index, word in enumerate(args):
+        for piece in {word, word.split("=", 1)[-1]}:
+            path = _in_home(piece, segment, spellings)
+            hit = _guarded(path, files, directories)
+            if hit:
+                touched.append((index, hit))
+            if path and path == home:
+                whole = index
+    if whole >= 0 and (name in _DESTROYERS or (name == "find" and "-delete" in args)):
+        return home
+    if whole == len(args) - 1 and name in _COPIERS and any(
+            os.path.basename(word.rstrip("/")) in _AUTHORITY_FILES + _AUTHORITY_DIRS for word in args[:-1]):
+        return home  # copied into the home under a protected name
+    if not touched:
+        if _INTERPRETERS.match(name):  # code we cannot read: refuse it when it names the files
+            text = " ".join(args) + "\n" + segment.stdin
+            if _NAMES_AUTHORITY.search(text) or any(path in text for path in list(files) + protected_paths()):
+                return "a file under %s" % home
+        return ""
+    if name in _READERS:
+        rewrites = (name == "sed" and any(word.startswith(("-i", "--in-place")) for word in args)) or (
+            name == "find" and any(word in ("-delete", "-exec", "-execdir") for word in args))
+        if not rewrites:
+            return ""
+    if name in _COPIERS and all(index != len(args) - 1 for index, _hit in touched):
+        return ""  # copied from, not onto
+    return touched[0][1]
+
+
+def _would_unwire(path: str, tool_input) -> bool:
+    """Would this edit take harness's hooks out of a file that carries them?"""
+    if not isinstance(tool_input, dict):
+        return False
+    try:
+        if os.path.getsize(path) > 512 * 1024:
+            return False
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            before = handle.read()
+    except OSError:
+        return False
+    if not _HOOK_LINE.search(before):
+        return False
+    after = before
+    if isinstance(tool_input.get("content"), str):
+        after = tool_input["content"]
+    else:
+        edits = tool_input.get("edits") if isinstance(tool_input.get("edits"), list) else [tool_input]
+        for edit in edits:
+            old, new = (edit or {}).get("old_string"), (edit or {}).get("new_string")
+            if isinstance(old, str) and isinstance(new, str) and old:
+                after = after.replace(old, new) if edit.get("replace_all") else after.replace(old, new, 1)
+    return not _HOOK_LINE.search(after)
+
+
+def tamper_reason(tool: str = "", segments=(), path: str = "", tool_input=None) -> str:
+    """Why an agent must not do this, or '' when it is not about the authority itself.
+
+    Holds everywhere, adopted repository or not: the authority is the engineer's,
+    not a project's.
+    """
+    files, directories, home, spellings = _authority()
+    for segment in segments:
+        reason = _human_only(segment)
+        if reason:
+            return reason
+        hit = _touches_authority(segment, files, directories, home, spellings)
+        if hit:
+            return "%s holds this engineer's authority and its record; only the human changes it." % hit
+    if path and not _READ_TOOL.search(tool or ""):
+        real = os.path.realpath(os.path.abspath(os.path.expanduser(path)))
+        hit = _guarded(real, files, directories)
+        if hit:
+            return "%s holds this engineer's authority and its record; only the human changes it." % hit
+        if _would_unwire(real, tool_input):
+            return ("That edit would take harness's hooks out of %s. Unwiring harness is the human's to do "
+                    "(`harness integrate --remove` in their terminal)." % path)
     return ""
 
 
 # --- state -------------------------------------------------------------------------------
 
 def _empty_state() -> dict:
-    return {"requests": {}, "streaks": {}, "grants": []}
+    return {"requests": {}, "streaks": {}, "grants": [], "agents": []}
 
 
 def _state():
     return util.updating_json(paths.auth_state(), _empty_state, mode=0o600)
 
 
+_REQUEST_FIELDS = ("id", "scenario", "scope", "project", "state")
+
+
+def _check(state) -> None:
+    """Refuse a ledger whose shape is wrong: guessing at what it meant could wave something through."""
+    sound = isinstance(state, dict)
+    if sound:
+        for key, default in _empty_state().items():
+            state.setdefault(key, default)
+        sound = (isinstance(state["requests"], dict) and isinstance(state["streaks"], dict)
+                 and isinstance(state["grants"], list) and isinstance(state["agents"], list)
+                 and all(isinstance(request, dict) and all(isinstance(request.get(name), str)
+                                                           for name in _REQUEST_FIELDS)
+                         for request in state["requests"].values())
+                 and all(isinstance(grant, dict) and isinstance(grant.get("id"), str)
+                         and isinstance(grant.get("scenario"), str) for grant in state["grants"]))
+    if not sound:
+        raise util.HarnessError("%s does not hold a ledger of approvals (restore it, or move it away to start "
+                                "an empty one — standing grants are lost with it)" % paths.auth_state())
+
+
 def _read_state() -> dict:
-    state = util.read_json(paths.auth_state()) or _empty_state()
-    for key, default in _empty_state().items():
-        state.setdefault(key, default)
+    state = util.read_json(paths.auth_state())
+    state = _empty_state() if state is None else state
+    _check(state)
     return state
 
 
+def problem() -> str:
+    """Why the record of approvals cannot be read, or ''."""
+    try:
+        _read_state()
+    except (util.HarnessError, OSError, ValueError) as exc:
+        return str(exc)
+    return ""
+
+
+def _settings() -> dict:
+    try:
+        return config.load_engineer()["auth"]
+    except util.HarnessError:
+        return config.ENGINEER_DEFAULTS["auth"]
+
+
 def _normalise(state: dict) -> None:
-    for key, default in _empty_state().items():
-        state.setdefault(key, default)
+    _check(state)
     moment = util.now()
-    cfg = config.load_engineer()["auth"]
+    cfg = _settings()
     request_ttl = dt.timedelta(hours=float(cfg.get("request_ttl_hours") or 24))
     approval_ttl = dt.timedelta(hours=float(cfg.get("approval_ttl_hours") or 4))
     keep = dt.timedelta(days=_REQUEST_KEEP_DAYS)
@@ -284,23 +630,54 @@ def _when(text):
         return None
 
 
-def _key(scenario: str, project_id: str, scope: str) -> str:
-    return "%s|%s|%s" % (scenario, project_id, scope)
+def _key(scenario: str, project_key: str, scope: str) -> str:
+    return "%s|%s|%s" % (scenario, project_key, scope)
 
 
 def fingerprint(command: str) -> str:
     return util.digest(" ".join((command or "").split()), 16) if command else ""
 
 
-def _find_grant(state: dict, scenario: str, scope: str, project_id: str):
+def project_key(project) -> str:
+    """The project as this engineer's memory knows it: its name, tied to where the repository lives.
+
+    A grant follows the repository it was given in (and its worktrees). Another
+    repository that calls itself by the same name is another project.
+    """
+    if project is None:
+        return NO_PROJECT
+    try:
+        ident = project.id
+    except util.HarnessError:
+        ident = paths.derive_project_id(project.root)
+    return "%s@%s" % (ident, paths.place(project.root))
+
+
+def project_name(key: str) -> str:
+    return "no project" if key == NO_PROJECT else key.split("@", 1)[0]
+
+
+def _kind(origin: str) -> str:
+    """Which kind of question a request is: a tripwire's (the native prompt included), the agent's own, the contract's."""
+    return origin if origin in ("declared", "contract") else "tripwire"
+
+
+def _covers(grant: dict, scenario: str, scope: str, key: str, kind: str) -> bool:
+    if grant["scenario"] != scenario or kind == "contract":
+        return False
+    project = grant.get("project", WILDCARD)
+    if project not in (WILDCARD, key) and not key.startswith(project + "@"):
+        return False
+    wanted = grant.get("scope", WILDCARD)
+    if grant.get("source") == "manual":  # the human's own words: a label covers everything filed under it
+        return wanted == WILDCARD or wanted == scope or scope.startswith((wanted + ":", wanted + "#"))
+    return wanted == scope and grant.get("origin", "tripwire") == kind
+
+
+def _find_grant(state: dict, scenario: str, scope: str, key: str, kind: str = "tripwire"):
     for grant in state["grants"]:
-        if grant["scenario"] != scenario:
-            continue
-        if grant.get("scope", WILDCARD) not in (WILDCARD, scope):
-            continue
-        if grant.get("project", WILDCARD) not in (WILDCARD, project_id):
-            continue
-        return grant
+        if _covers(grant, scenario, scope, key, kind):
+            return grant
     return None
 
 
@@ -308,10 +685,12 @@ def _find_grant(state: dict, scenario: str, scope: str, project_id: str):
 
 class Decision:
     def __init__(self, action: str, reason: str = "", scenario: str = "", scope: str = "",
-                 rule: str = "", request: dict | None = None, grant: dict | None = None):
+                 rule: str = "", request: dict | None = None, grant: dict | None = None, grants=(),
+                 mark: str = "", what: str = ""):
         self.action, self.reason = action, reason
         self.scenario, self.scope, self.rule = scenario, scope, rule
-        self.request, self.grant = request, grant
+        self.request, self.grant, self.grants = request, grant, list(grants)
+        self.mark, self.what = mark, what
 
     def as_dict(self) -> dict:
         return {"action": self.action, "reason": self.reason, "scenario": self.scenario,
@@ -350,55 +729,136 @@ def effect_of(policy: Policy, rule) -> str:
     return ALLOW if mode == ALLOW else ASK
 
 
-def inspect(project, tool: str = "", command: str = "", path: str = "") -> Decision:
+def read(command: str, cwd: str = "") -> list:
+    """A command line as the simple commands it will run."""
+    return shell.parse(command, cwd, {"HARNESS_HOME": str(paths.home())}) if command else []
+
+
+def _mark(tool: str, command: str, path: str, tool_input) -> str:
+    """What a one-time approval is bound to: exactly this action."""
+    if command:
+        return fingerprint(command)
+    return util.digest((path or "") + "\0" + (tool or "") + "\0" + _canonical(tool_input), 16)
+
+
+def _describe(matches, tool: str, command: str, path: str, tool_input) -> str:
+    """What the human is asked about: the part that tripped the wire first, then the line it sits in."""
+    if command:
+        whole = util.one_line(command, 300)
+        parts = list(dict.fromkeys(util.one_line(match.text, 200) for match in matches if match.text))
+        shown = "; ".join(parts[:3])
+        if not shown or shown == " ".join(command.split()):
+            return whole
+        return util.one_line("%s   [in: %s]" % (shown, util.one_line(command, 160)), 400)
+    if path:
+        return util.one_line(path, 300)
+    return util.one_line("%s %s" % (tool, _canonical(tool_input) if tool_input else ""), 300)
+
+
+def inspect(project, tool: str = "", command: str = "", path: str = "", tool_input=None, cwd: str = "",
+            segments=None) -> Decision:
     """Classify without side effects: what would happen, and why."""
-    reason = tamper_reason(tool, command, path)
+    cwd = cwd or os.getcwd()
+    segments = read(command, cwd) if segments is None else segments
+    reason = tamper_reason(tool, segments, path, tool_input)
     if reason:
         return Decision(DENY, reason, rule="self-approval")
     policy = load_policy(project)
-    rule = classify(policy, tool, command, path)
-    if rule is None or rule.decision == ALLOW:
-        return Decision(ALLOW, rule=rule.id if rule else "")
-    scenario, scope = rule.scenario, rule.scope_for(command)
-    title = policy.scenario(scenario).get("title") or scenario
-    why = "%s — %s" % (title, rule.reason or rule.id)
-    effect = effect_of(policy, rule)
-    if effect == DENY:
-        return Decision(DENY, "%s. This engineer's policy forbids it." % why.rstrip(". "), scenario, scope, rule.id)
-    if effect == ALLOW:
-        return Decision(ALLOW, scenario=scenario, scope=scope, rule=rule.id)
-    project_id = project.id if project is not None else WILDCARD
-    state = _read_state()
-    _normalise(state)
-    grant = _find_grant(state, scenario, scope, project_id)
-    if grant is not None:
-        return Decision(ALLOW, "standing grant %s" % grant["id"], scenario, scope, rule.id, grant=grant)
-    return Decision(ASK, why, scenario, scope, rule.id)
+    context = tripwires.Context(cwd, str(project.root) if project is not None else "", policy.protected)
+    exempted: list = []
+    matches = classify(policy, tool, segments, path, tool_input, context, exempted)
+    if not matches:
+        if exempted:  # say which of the human's exemptions let it through
+            return Decision(ALLOW, "exempted by rule %s in this engineer's policy" % ", ".join(exempted),
+                            rule=exempted[0])
+        return Decision(ALLOW)
+    key = project_key(project)
+    state, covered, uncovered = None, [], []
+    for match in matches:
+        rule = match.rule
+        title = policy.scenario(rule.scenario).get("title") or rule.scenario
+        why = "%s — %s" % (title, rule.reason or rule.id)
+        effect = effect_of(policy, rule)
+        if effect == DENY:
+            return Decision(DENY, "%s. This engineer's policy forbids it." % why.rstrip(". "), rule.scenario,
+                            match.scope, rule.id)
+        if effect == ALLOW:
+            continue
+        if state is None:
+            try:
+                state = _read_state()
+                _normalise(state)
+            except Exception as exc:
+                return Decision(DENY, "%s. The record of approvals cannot be read (%s), so nothing that needs one "
+                                      "can run until the human repairs it." % (why.rstrip(". "), exc),
+                                rule.scenario, match.scope, "unreadable-ledger")
+        grant = _find_grant(state, rule.scenario, match.scope, key)
+        if grant is not None:
+            covered.append(grant)
+        else:
+            uncovered.append((match, why))
+    if not uncovered:
+        return Decision(ALLOW, ("standing grant %s" % covered[0]["id"]) if covered else "",
+                        grant=covered[0] if covered else None, grants=covered)
+    # One question per action: filed under the first wire without a grant, and naming every other one,
+    # so a yes is a yes to the whole line as it is shown.
+    first, why = uncovered[0]
+    others = list(dict.fromkeys(reason for _match, reason in uncovered[1:] if reason != why))
+    if others:
+        why = "%s; and also: %s" % (why.rstrip(". "), "; ".join(reason.rstrip(". ") for reason in others[:3]))
+    asked = Decision(ASK, why, first.rule.scenario, first.scope, first.rule.id)
+    asked.mark = _mark(tool, command, path, tool_input)
+    asked.what = _describe([match for match, _why in uncovered], tool, command, path, tool_input)
+    return asked
+
+
+def failsafe(tool: str, command: str, path: str, tool_input, cwd: str, error) -> Decision:
+    """The gate itself broke. Decide from the built-in tripwires alone, and let nothing that trips one through.
+
+    Hooks fail open so that a defect in harness cannot stop ordinary work; this
+    is the exception that keeps a broken state file from switching the wires off.
+    """
+    segments = read(command, cwd or os.getcwd())
+    reason = tamper_reason(tool, segments, path, tool_input)
+    if reason:
+        return Decision(DENY, reason, rule="self-approval")
+    policy = Policy()
+    policy.scenarios = dict(_builtin().get("scenario") or {})
+    _add_rules(policy, _builtin().get("rule"), "built-in", policy.rules)
+    for match in classify(policy, tool, segments, path, tool_input, tripwires.Context(cwd)):
+        return Decision(
+            DENY, "%s — and harness could not weigh it (%s: %s). Nothing that trips a wire runs while harness is "
+                  "broken; `harness doctor` shows what to repair." % (match.rule.reason or match.rule.id,
+                                                                    type(error).__name__, error),
+            match.rule.scenario, match.scope, match.rule.id)
+    return Decision(ALLOW)
 
 
 def gate(project, tool: str = "", command: str = "", path: str = "", session: str = "", task: str = "",
-         tool_use_id: str = "", native: bool = False) -> Decision:
+         tool_use_id: str = "", native: bool = False, tool_input=None, cwd: str = "", segments=None,
+         preview=None) -> Decision:
     """Decide a tool call, with memory: uses grants and approvals, files a request when it must ask."""
-    decision = inspect(project, tool, command, path)
+    decision = preview or inspect(project, tool, command, path, tool_input, cwd, segments)
     if decision.action == DENY:
         journal.log("auth.deny", project=project, rule=decision.rule, scenario=decision.scenario,
                     what=util.one_line(command or path or tool, 200))
         return decision
     if decision.action == ALLOW:
-        if decision.grant is not None:
-            _use_grant(decision.grant["id"])
-            journal.log("auth.auto", project=project, grant=decision.grant["id"], scenario=decision.scenario,
-                        scope=decision.scope, what=util.one_line(command or path or tool, 200))
+        for grant in decision.grants:
+            _use_grant(grant["id"])
+            journal.log("auth.auto", project=project, grant=grant["id"], scenario=grant["scenario"],
+                        scope=grant.get("scope", WILDCARD), what=util.one_line(command or path or tool, 200))
         return decision
-    what = util.one_line(command or path or tool, 300)
     request, status = file_request(
-        project, decision.scenario, decision.scope, what, command=command, rule=decision.rule,
+        project, decision.scenario, decision.scope, decision.what, command=command, rule=decision.rule,
         origin="native" if native else "tripwire", task=task, session=session, tool_use_id=tool_use_id,
-        reason=decision.reason)
+        reason=decision.reason, mark=decision.mark)
     decision.request = request
     if status == "approved":
         decision.action = ALLOW
         decision.reason = "approved by the human (%s)" % request["id"]
+    elif status == "granted":
+        decision.action = ALLOW
     return decision
 
 
@@ -422,11 +882,10 @@ def _count_use(state: dict, grant: dict) -> None:
 
 def _spend_covered(state: dict, grant: dict, to_state: str) -> None:
     for request in state["requests"].values():
-        if request["state"] != "approved" or request["scenario"] != grant["scenario"]:
+        if request["state"] != "approved":
             continue
-        if grant.get("scope", WILDCARD) not in (WILDCARD, request["scope"]):
-            continue
-        if grant.get("project", WILDCARD) not in (WILDCARD, request["project"]):
+        if not _covers(grant, request["scenario"], request["scope"], request["project"],
+                       _kind(request.get("origin", ""))):
             continue
         request["state"] = to_state
         request["used"] = util.iso(util.now())
@@ -434,36 +893,42 @@ def _spend_covered(state: dict, grant: dict, to_state: str) -> None:
 
 def file_request(project, scenario: str, scope: str, what: str, command: str = "", rule: str = "",
                  origin: str = "declared", task: str = "", session: str = "", tool_use_id: str = "",
-                 reason: str = "") -> tuple:
+                 reason: str = "", mark: str = "") -> tuple:
     """Ask the human. Returns (request, status): ``granted`` | ``approved`` | ``pending``.
 
     ``granted`` means a standing grant covers it (no request is filed);
     ``approved`` means the human already said yes to exactly this and the yes is
-    now spent.
+    now spent. A yes answers one question: the same scenario and scope, asked the
+    same way, about the same command or description.
     """
     policy = load_policy(project)
     if scenario not in policy.scenarios:
         raise util.HarnessError("unknown scenario %r (known: %s)" % (scenario, ", ".join(sorted(policy.scenarios))))
     scope = (scope or scenario).strip()
-    project_id = project.id if project is not None else WILDCARD
-    mark = fingerprint(command)
+    key, kind = project_key(project), _kind(origin)
+    mark = mark or fingerprint(command) or fingerprint("what: " + what)
+    if kind == "declared" and "#" not in scope:
+        # The asker chose the label; what was asked is part of the scope, so approvals of different things
+        # under one label never add up to a standing grant for the label.
+        scope = "%s#%s" % (scope, mark[:10])
     fresh, spent, grant = None, None, None
     with _state() as state:
         _normalise(state)
-        grant = _find_grant(state, scenario, scope, project_id)
+        grant = _find_grant(state, scenario, scope, key, kind)
         if grant is not None:
             _count_use(state, grant)
         else:
             for request in state["requests"].values():
-                same = (request["scenario"], request["scope"], request["project"]) == (scenario, scope, project_id)
-                if not same or request.get("fingerprint", "") not in ("", mark):
+                if (request["scenario"], request["scope"], request["project"]) != (scenario, scope, key):
+                    continue
+                if request.get("fingerprint", "") != mark or _kind(request.get("origin", "")) != kind:
                     continue
                 if request["state"] == "approved":
                     request["state"] = "used"
                     request["used"] = util.iso(util.now())
                     spent = dict(request)
                     break
-                if request["state"] == "pending" and request.get("fingerprint", "") == mark:
+                if request["state"] == "pending":
                     if tool_use_id:
                         request["tool_use_id"] = tool_use_id
                     if origin == "native":
@@ -476,11 +941,11 @@ def file_request(project, scenario: str, scope: str, what: str, command: str = "
                 while ident in state["requests"]:
                     ident = util.new_id("R")
                 fresh = {
-                    "id": ident, "scenario": scenario, "scope": scope, "project": project_id,
+                    "id": ident, "scenario": scenario, "scope": scope, "project": key,
                     "task": task, "what": what, "command": util.truncate(command, 2000), "fingerprint": mark,
                     "rule": rule, "reason": reason, "origin": origin, "state": "pending",
                     "created": util.iso(util.now()), "decided": "", "via": "", "once": False,
-                    "session": session, "tool_use_id": tool_use_id,
+                    "session": session, "tool_use_id": tool_use_id, "notified": False,
                 }
                 state["requests"][ident] = dict(fresh)
     if grant is not None:
@@ -494,18 +959,27 @@ def file_request(project, scenario: str, scope: str, what: str, command: str = "
                     origin=origin, task=task, what=what)
         if origin != "native":  # a native prompt is already in front of the human
             title = policy.scenario(scenario).get("title") or scenario
-            notify.send(
+            fresh["notified"] = notify.send(
                 "approval", "Approval needed: %s (%s)" % (title, scope),
                 "%s\n\nApprove: harness auth approve %s   (or type `approve %s` in the chat)\n"
                 "Deny:    harness auth deny %s" % (what, fresh["id"], fresh["id"], fresh["id"]),
                 project=project, task=task, request=fresh["id"], urgent=True)
+            if fresh["notified"]:
+                with _state() as state:
+                    if fresh["id"] in state["requests"]:
+                        state["requests"][fresh["id"]]["notified"] = True
     return fresh, "pending"
 
 
 # --- the human's answer -----------------------------------------------------------------------
 
-def decide(request_id: str, approve: bool, via: str, once: bool = False, note: str = "") -> dict:
-    """Record the human's answer; may promote a streak into a standing grant."""
+def decide(request_id: str, approve: bool, via: str, once: bool = False, note: str = "", always: bool = False,
+           within: str = "") -> dict:
+    """Record the human's answer; may promote a streak into a standing grant.
+
+    ``within`` (a project key) refuses a request that belongs somewhere else: a
+    chat answers the questions of the conversation it is typed in.
+    """
     outcome = {"request": None, "grant": None, "streak": 0, "threshold": 0}
     with _state() as state:
         _normalise(state)
@@ -514,7 +988,12 @@ def decide(request_id: str, approve: bool, via: str, once: bool = False, note: s
             raise util.HarnessError("no request %s (see `harness auth list --all`)" % request_id)
         if request["state"] != "pending":
             raise util.HarnessError("request %s is already %s" % (request_id, request["state"]))
+        if within and request["project"] != within:
+            raise util.HarnessError("request %s belongs to %s, not to this project: answer it there, or with "
+                                    "`harness auth approve %s` in a terminal" % (
+                                        request_id, project_name(request["project"]), request_id))
         key = _key(request["scenario"], request["project"], request["scope"])
+        kind = _kind(request.get("origin", ""))
         request["decided"] = util.iso(util.now())
         request["via"] = via
         request["once"] = bool(once)
@@ -527,22 +1006,26 @@ def decide(request_id: str, approve: bool, via: str, once: bool = False, note: s
             # A native prompt is answered and spent in one step; anything else is
             # approved now and spent when the action is retried.
             request["state"] = "used" if via == "native" else "approved"
-            if not once:
-                policy = load_policy(None)
-                threshold = policy.threshold(request["scenario"])
-                streak = int(state["streaks"].get(key) or 0) + 1
+            policy = load_policy(None)
+            threshold = policy.threshold(request["scenario"]) if kind != "contract" else 0
+            streak = int(state["streaks"].get(key) or 0)
+            if not once and threshold:
+                streak += 1
                 state["streaks"][key] = streak
                 outcome["streak"], outcome["threshold"] = streak, threshold
-                if threshold and streak >= threshold:
-                    grant = {
-                        "id": util.new_id("G"), "scenario": request["scenario"], "scope": request["scope"],
-                        "project": request["project"], "created": util.iso(util.now()), "source": "auto",
-                        "after": streak, "note": "after %d approvals in a row" % streak,
-                        "expires": "", "uses": 0, "last_used": "",
-                    }
-                    state["grants"].append(grant)
-                    state["streaks"][key] = 0
-                    outcome["grant"] = dict(grant)
+            promoted = bool(threshold) and not once and streak >= threshold
+            if (promoted or always) and kind != "contract" and policy.mode(request["scenario"]) != DENY:
+                grant = {
+                    "id": util.new_id("G"), "scenario": request["scenario"], "scope": request["scope"],
+                    "project": request["project"], "origin": kind, "created": util.iso(util.now()),
+                    "source": "auto" if promoted else "human", "after": streak if promoted else 0,
+                    "what": request.get("what", ""),
+                    "note": ("after %d approvals in a row" % streak) if promoted else "the human said always",
+                    "expires": "", "uses": 0, "last_used": "",
+                }
+                state["grants"].append(grant)
+                state["streaks"][key] = 0
+                outcome["grant"] = dict(grant)
         outcome["request"] = dict(request)
     request = outcome["request"]
     journal.log("auth.approve" if approve else "auth.denied", request=request_id, scenario=request["scenario"],
@@ -550,11 +1033,11 @@ def decide(request_id: str, approve: bool, via: str, once: bool = False, note: s
     if outcome["grant"]:
         grant = outcome["grant"]
         journal.log("auth.promote", grant=grant["id"], scenario=grant["scenario"], scope=grant["scope"],
-                    project_id=grant["project"], after=grant["after"])
+                    project_id=grant["project"], after=grant["after"], source=grant["source"])
         notify.send(
             "grant", "Standing grant created: %s (%s)" % (grant["scenario"], grant["scope"]),
-            "After %d approvals in a row, %s / %s in project %s no longer asks.\nRevoke: harness auth revoke %s"
-            % (grant["after"], grant["scenario"], grant["scope"], grant["project"], grant["id"]))
+            "%s, this no longer asks in project %s:\n%s\nRevoke: harness auth revoke %s"
+            % (grant["note"].capitalize(), project_name(grant["project"]), grant["what"], grant["id"]))
     return outcome
 
 
@@ -629,11 +1112,12 @@ def settle_native(session: str) -> list:
 def requests(project=None, states=("pending",)) -> list:
     state = _read_state()
     _normalise(state)
+    key = project_key(project) if project is not None else ""
     out = []
     for request in state["requests"].values():
         if states and request["state"] not in states:
             continue
-        if project is not None and request["project"] not in (project.id, WILDCARD):
+        if key and request["project"] != key:
             continue
         out.append(request)
     return sorted(out, key=lambda item: item.get("created", ""))
@@ -641,6 +1125,13 @@ def requests(project=None, states=("pending",)) -> list:
 
 def pending(project=None) -> list:
     return requests(project, ("pending",))
+
+
+def find(project, scenario: str, scope: str, states) -> dict | None:
+    """The newest request of this project for one scenario and scope in one of ``states``."""
+    found = [request for request in requests(project, states)
+             if (request["scenario"], request["scope"]) == (scenario, scope)]
+    return found[-1] if found else None
 
 
 def get_request(request_id: str) -> dict:
@@ -677,26 +1168,35 @@ def grants(project=None) -> list:
     _normalise(state)
     if project is None:
         return list(state["grants"])
-    return [grant for grant in state["grants"] if grant.get("project", WILDCARD) in (WILDCARD, project.id)]
+    key = project_key(project)
+    return [grant for grant in state["grants"]
+            if grant.get("project", WILDCARD) in (WILDCARD, key) or key.startswith(grant["project"] + "@")]
 
 
 def streaks() -> dict:
     return {key: count for key, count in _read_state()["streaks"].items() if count}
 
 
-def add_grant(scenario: str, scope: str, project_id: str, note: str = "", expires: str = "") -> dict:
-    policy = load_policy(None)
-    if scenario not in policy.scenarios:
-        raise util.HarnessError("unknown scenario %r (known: %s)" % (scenario, ", ".join(sorted(policy.scenarios))))
+def add_grant(scenario: str, scope: str, project_key_: str, note: str = "", expires: str = "",
+              like: str = "") -> dict:
+    """A standing grant in the human's own words. ``like`` copies exactly what one request asked for."""
     grant = {
         "id": util.new_id("G"), "scenario": scenario, "scope": scope or WILDCARD,
-        "project": project_id or WILDCARD, "created": util.iso(util.now()), "source": "manual",
+        "project": project_key_ or WILDCARD, "created": util.iso(util.now()), "source": "manual",
         "after": 0, "note": util.one_line(note, 300), "expires": expires, "uses": 0, "last_used": "",
     }
+    if like:
+        request = get_request(like)
+        grant.update({"scenario": request["scenario"], "scope": request["scope"], "project": request["project"],
+                      "origin": _kind(request.get("origin", "")), "source": "human", "what": request.get("what", "")})
+    policy = load_policy(None)
+    if grant["scenario"] not in policy.scenarios:
+        raise util.HarnessError("unknown scenario %r (known: %s)" % (
+            grant["scenario"], ", ".join(sorted(policy.scenarios))))
     with _state() as state:
         _normalise(state)
         state["grants"].append(grant)
-    journal.log("auth.grant", grant=grant["id"], scenario=scenario, scope=grant["scope"],
+    journal.log("auth.grant", grant=grant["id"], scenario=grant["scenario"], scope=grant["scope"],
                 project_id=grant["project"], note=grant["note"])
     return grant
 
@@ -720,37 +1220,113 @@ def revoke(grant_id: str) -> dict:
 
 # --- who is answering ---------------------------------------------------------------------------
 
-def human_channel() -> str:
-    """How the human is speaking, or '' when this process cannot be the human.
+# Set by agent tools in the shells they run commands in.
+_AGENT_MARKERS = ("CLAUDECODE", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "GEMINI_CLI", "CURSOR_AGENT")
 
-    A terminal is the human. A chat channel that relays their decisions sets
-    ``HARNESS_HUMAN_CHANNEL`` to its own name.
-    """
-    channel = os.environ.get("HARNESS_HUMAN_CHANNEL", "").strip()
-    if channel:
-        return "channel:" + channel
+
+def note_agent(session: str = "", agent: str = "") -> None:
+    """Called by a hook: remember which process runs the agent, so a terminal it makes is not taken for the human's."""
+    found = lineage.runner()
+    if found is None:
+        return
+    pid, started, name = found
     try:
-        if os.isatty(0):
-            return "tty"
-    except OSError:
-        pass
+        known = _read_state()["agents"]
+    except util.HarnessError:
+        return  # an unreadable ledger approves nothing anyway
+    if any(isinstance(entry, dict) and (entry.get("pid"), entry.get("started")) == (pid, started) for entry in known):
+        return
+    with _state() as state:
+        _check(state)
+        state["agents"] = [entry for entry in state["agents"]
+                           if isinstance(entry, dict) and lineage.alive(entry.get("pid"))][-63:]
+        state["agents"].append({"pid": pid, "started": started, "name": name, "agent": agent, "session": session,
+                                "noted": util.iso(util.now())})
+
+
+def agent_origin() -> str:
+    """Why this process is an agent's doing and not the human's own, or ''.
+
+    A terminal proves little by itself: ``script``, ``expect`` and a few lines of
+    Python all make one.
+    """
+    for name in _AGENT_MARKERS:
+        if os.environ.get(name, "").strip().lower() not in ("", "0", "false"):
+            return "this shell was started by an agent tool (%s is set)" % name
+    try:
+        noted = [entry for entry in _read_state()["agents"] if isinstance(entry, dict)]
+    except util.HarnessError:
+        return ""
+    if not noted:
+        return ""
+    known = {(entry.get("pid"), entry.get("started")): entry for entry in noted}
+    for pid, started, name in lineage.ancestors():
+        entry = known.get((pid, started))
+        if entry is not None:
+            return "this shell was started by an agent session (%s, process %d)" % (entry.get("agent") or name, pid)
     return ""
 
 
+def relay_channel() -> str:
+    """The chat bridge that vouches for this process (``channel:<name>``), or ''.
+
+    A bridge sets ``HARNESS_HUMAN_CHANNEL`` to its name, and counts only when
+    the human has listed that name under ``[auth] channels`` in engineer.toml.
+    """
+    channel = os.environ.get("HARNESS_HUMAN_CHANNEL", "").strip()
+    if channel and channel in [str(name) for name in _listed(_settings().get("channels"))]:
+        return "channel:" + channel
+    return ""
+
+
+def _at_terminal() -> bool:
+    try:
+        return bool(sys.stdin is not None and sys.stdin.isatty())
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def human_channel() -> str:
+    """How the human is speaking, or '' when this process cannot be the human.
+
+    The human is at a terminal of their own, or speaks through a chat bridge
+    they registered. A process an agent started is neither, whatever it has
+    for a terminal.
+    """
+    channel = relay_channel() or ("tty" if _at_terminal() else "")
+    if channel and agent_origin():
+        return ""
+    return channel
+
+
 # Lines a human types in the chat to answer a request, e.g. ``approve R-20261217-ab12cd once``.
+_CHAT_WORDS = r"^\s*(approve|approved|yes|ok|deny|denied|no|reject|批准|同意|可以|拒绝|不行|不同意)\s+(R-\d{8}-[0-9a-f]{6})"
 _CHAT_DECISION = re.compile(
-    r"^\s*(approve|approved|yes|ok|deny|denied|no|reject|批准|同意|可以|拒绝|不行|不同意)\s+"
-    r"(R-\d{8}-[0-9a-f]{6})(\s+(?:once|仅此一次|只这一次))?\s*[.。!！]?\s*$",
+    _CHAT_WORDS + r"(?:\s+(once|always|仅此一次|只这一次|以后都可以|一直可以))?\s*[.。!！]?\s*$",
     re.IGNORECASE | re.MULTILINE)
+_CHAT_OPENING = re.compile(_CHAT_WORDS, re.IGNORECASE | re.MULTILINE)  # ... followed by anything else
 _YES = {"approve", "approved", "yes", "ok", "批准", "同意", "可以"}
+_MODES = {"once": "once", "仅此一次": "once", "只这一次": "once", "always": "always", "以后都可以": "always",
+          "一直可以": "always"}
 
 
-def chat_decisions(text: str) -> list:
-    """Decisions the human typed: [(request id, approve?, once?)]."""
+def chat_decisions(text: str) -> tuple:
+    """Decisions the human typed: ([(request id, approve?, "" | "once" | "always")], nothing else in the message?).
+
+    A decision counts only as a message of its own. A line that looks like one
+    inside a longer text — a pasted log, a quoted transcript — is somebody
+    else's words.
+    """
     found = []
     for match in _CHAT_DECISION.finditer(text or ""):
-        found.append((match.group(2), match.group(1).lower() in _YES, bool(match.group(3))))
-    return found
+        found.append((match.group(2), match.group(1).lower() in _YES, _MODES.get((match.group(3) or "").lower(), "")))
+    alone = bool(found) and not _CHAT_DECISION.sub("", text or "").strip()
+    if not alone:
+        # "approve R-1 and then carry on": told apart from a decision so the human hears that it did not count.
+        seen = {ident for ident, _yes, _mode in found}
+        found += [(match.group(2), match.group(1).lower() in _YES, "") for match in _CHAT_OPENING.finditer(text or "")
+                  if match.group(2) not in seen]
+    return found, alone
 
 
 # --- the engineer's own policy file ------------------------------------------------------------
@@ -781,14 +1357,18 @@ POLICY_TEMPLATE = """\
 # title = "Customer data leaves the database"
 # about = "Exports, dumps or queries that copy customer records off the server."
 
-# Add a tripwire. First match wins: your rules, then the project's, then the built-ins.
+# Add a tripwire. `command` is a regular expression tried on each simple command
+# of a line (after `;`, `&&`, `|`, inside `bash -c '...'` and `$(...)`), written
+# with one space between words and `sudo`, `env`, `timeout` and the like removed;
+# `^` is the start of that simple command. Every tripwire a command trips must be
+# covered: by the human's yes, or by a standing grant.
 # [[rule]]
 # id = "customer-export"
 # scenario = "customer-data"
-# command = '\\bmysqldump\\b.*\\bcustomers\\b'
+# command = '^mysqldump\\b.*\\bcustomers\\b'
 # scope = "export"
 
-# Exempt a case that is safe here.
+# Exempt a case that is safe here: the simple command it matches is never asked about.
 # [[rule]]
 # id = "staging-webhook-ok"
 # decision = "allow"

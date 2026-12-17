@@ -43,8 +43,10 @@ git clone https://github.com/Danceiny/harness.git && ./harness/install.sh --name
 ```
 
 The installer puts the code in `~/.local/share/harness`, links `~/.local/bin/harness`, creates this machine's
-engineer, wires the agent tools it finds, and runs `harness doctor`. `install.sh --uninstall` takes all of it
-back out and restores the files it touched. Requirements: `git` and Python 3.9 or newer.
+engineer, wires the agent tools it finds, and runs `harness doctor`. `install.sh --uninstall` (or
+`~/.local/share/harness/install.sh --uninstall`) takes harness back out of the agent tools — the files it
+touched are restored, byte for byte when nothing else changed them — and removes the `harness` command it
+installed; the engineer home and the code stay. Requirements: `git` and Python 3.9 or newer.
 
 Claude Code can also take it as a plugin, which brings the hooks and the skill (you still need the `harness`
 command on `PATH`, so run the installer with `--no-integrate` first):
@@ -82,7 +84,7 @@ If the agent reaches for something that cannot be undone, it is stopped and you 
 ```text
 agent   git push --force origin main
 harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch) is waiting for the human.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
 you     approve R-20260301-a1b2c3
 ```
 
@@ -96,9 +98,11 @@ checking often is cheap. → [docs/concepts.md](docs/concepts.md)
 
 **Authorization.** One question: *can this be undone?* If yes, the agent acts. If no, the action belongs to a
 scenario — `money`, `external-message`, `data-loss`, `exposure`, `publish`, `owner-decision` — and needs your
-yes. You answer in the chat or a terminal; the agent cannot answer for you. Three approvals in a row for the
-same scenario, target and project become a standing grant you can revoke. Scenarios, thresholds and tripwires
-are yours to tune in one file. → [docs/authorization.md](docs/authorization.md)
+yes. You answer in the chat or a terminal; the agent cannot answer for you, not even through a terminal it
+makes itself. Three approvals in a row for the same thing in the same project — the same command, or for a
+message the same recipient — become a standing grant you can revoke; how wide "the same" is, per rule, is
+yours to say. Scenarios, thresholds and tripwires are tuned in one file.
+→ [docs/authorization.md](docs/authorization.md)
 
 **The clock.** Each task has a deadline, and the time left selects a mode — blitz (≤ 1 h), sprint (≤ 4 h),
 standard (≤ 24 h), deep (longer) — that tells the agent how much to parallelise, how deeply to verify and how
@@ -116,7 +120,8 @@ it is done, for tools that have no stop hook.
 
 **Front desk.** You talk in one session; the work is many tasks. Each of your messages is logged and
 triaged — new work becomes a task, a change of mind changes the task's definition, feedback becomes memory —
-and `harness board` shows everything open by priority (urgent × important).
+and `harness board` shows everything open by priority (urgent × important). A task is put down only on your
+word: the agent cannot pause or cancel its way out of one.
 
 **Evidence and environment.** `harness verify` and `harness prove -- <command>` record command, exit code,
 full output and commit. `harness x <operation>` runs your organization's operations the same way, behind
@@ -150,24 +155,28 @@ is in [docs/integrations.md](docs/integrations.md). `harness integrate --list` s
 ## One home, one engineer
 
 An engineer is a directory (`~/.harness` by default): identity, policy, standing grants, memory, lessons,
-evidence. Install harness on two servers and you have two engineers with their own roles and memories. For a
-second engineer on one machine, point `HARNESS_HOME` somewhere else.
+evidence. Install harness on two servers and you have two engineers with their own roles and memories.
+
+One engineer per OS user works out of the box. A second engineer under the same OS user needs its own
+`HARNESS_HOME`, set in the environment its agent tools are started from: the hooks name no engineer, so they
+inherit whichever `HARNESS_HOME` the agent tool has, and without one they belong to `~/.harness`.
 
 ```sh
 HARNESS_HOME=~/.harness-sre harness setup --name "Grace" --role "SRE" --focus "linux,observability"
+HARNESS_HOME=~/.harness-sre claude      # Grace's sessions; started without it, they are ~/.harness's
 ```
 
 A repository's contract lives in `.harness/project.toml` — what "verified" means there, extra Definition-of-Done
 items, operations, project tripwires. A project can make an engineer stricter; it can never grant itself
-authority. → [docs/configuration.md](docs/configuration.md)
+authority, and a change that loosens the contract waits for your yes. → [docs/configuration.md](docs/configuration.md)
 
 ## Design principles
 
 1. **Files, not a service.** Everything is readable, diffable and movable. Nothing to keep running.
 2. **Fail open, enforce late.** A hook never breaks the agent; a repository that has not run `harness init`
    never notices harness. Enforcement happens at the two moments that matter: the stop and the irreversible call.
-3. **The human's authority is not reachable by the agent.** Approvals, grants and the policy file are
-   refused to agent sessions by construction.
+3. **The human's authority is not reachable by the agent.** Approvals, grants, the policy file and the
+   accepted project contract are refused to agent sessions by construction.
 4. **Proportionate verification.** Narrow checks while working, the full gate once; receipts are reused on
    an unchanged tree.
 5. **Say what was verified.** Integration levels, waivers and skips are shown, not hidden.
@@ -178,7 +187,7 @@ and where each one lives: [docs/design-brief.md](docs/design-brief.md).
 
 ## Status
 
-0.1 — the kernel is complete and covered by more than 600 tests. They pass on macOS with Python 3.9, 3.11 and
+0.1 — the kernel is complete and covered by more than 900 tests. They pass on macOS with Python 3.9, 3.11 and
 3.12. On Linux the suite has not been run yet; what was checked for it is the installer under `dash` and the
 suite on a case-sensitive file system. Integration levels are in the table above; Windows is not supported. Read [SECURITY.md](SECURITY.md) for the threat model: harness restrains an over-eager agent,
 it is not a sandbox against a hostile one.

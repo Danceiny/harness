@@ -42,21 +42,45 @@ class FailingOpenTest(support.Sandbox):
         self.assertEqual(self.launch("hook", stdin="{}").code, 0)
         self.assertEqual(self.launch("hook", "stop", "--no-such-option", stdin="{}").code, 0)
 
-    def test_a_crash_inside_a_hook_is_swallowed_and_shows_up_in_doctor(self):
-        original = hooks._HANDLERS["stop"]
+    def crashing(self, event: str, payload=None, times: int = 1) -> list:
+        original = hooks._HANDLERS[event]
 
         def explode(run):
             raise RuntimeError("boom")
 
-        hooks._HANDLERS["stop"] = explode
+        hooks._HANDLERS[event] = explode
         try:
-            result = self.hook("stop")
+            return [self.hook(event, payload) for _ in range(times)]
         finally:
-            hooks._HANDLERS["stop"] = original
-        self.assertEqual((result.code, result.err), (0, ""))
+            hooks._HANDLERS[event] = original
+
+    def test_a_crash_inside_a_hook_that_guards_nothing_is_swallowed_and_shows_up_in_doctor(self):
+        for event in ("session-start", "prompt", "post-tool", "pre-compact", "session-end"):
+            with self.subTest(event=event):
+                (result,) = self.crashing(event, {"prompt": "hello"})
+                self.assertEqual((result.code, result.out, result.err), (0, "", ""))
         errors = (paths.journal_dir() / "hook-errors.jsonl").read_text(encoding="utf-8")
         self.assertIn("boom", errors)
         self.assertIn("hook error", self.run_cli("doctor").out)
+
+    def test_a_crash_inside_the_stop_gate_holds_the_agent_then_hands_it_to_the_human(self):
+        """Failing open here would turn any defect into "you may stop"; failing shut forever would be a trap."""
+        sink = self.tmp / "notified.jsonl"
+        config.set_value(paths.engineer_config(), "notify", "command", "cat >> %s; echo >> %s" % (sink, sink))
+        results = self.crashing("stop", times=4)
+        self.assertEqual([result.code for result in results], [2, 2, 2, 0])
+        self.assertIn("could not check whether you may stop", results[0].err)
+        self.assertIn("RuntimeError: boom", results[0].err)
+        events = [json.loads(line) for line in sink.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual([event["kind"] for event in events], ["stalled"], "the human hears that the gate is broken")
+
+    def test_a_crashing_stop_gate_does_not_hold_a_delegated_worker_or_an_unadopted_repository(self):
+        (worker,) = [self.hook("stop", env={"HARNESS_DELEGATED": "1"})]
+        self.assertEqual(worker.code, 0)
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        (result,) = self.crashing("stop", {"cwd": str(elsewhere)})
+        self.assertEqual((result.code, result.err), (0, ""))
 
     def test_the_tools_own_event_name_selects_the_handler(self):
         self.new_task("Open work", "--dod", "Something to prove")
@@ -135,11 +159,13 @@ class PromptTest(support.Sandbox):
         self.assertEqual(message["kind"], "decision")
         self.assertEqual(self.hook("stop").code, 0, "nothing left to triage, nothing in hand")
 
-    def test_an_approval_with_more_to_say_still_needs_triage(self):
+    def test_an_approval_with_more_to_say_is_not_an_approval_and_the_human_is_told(self):
+        """A yes buried in a longer message may be a quotation: it counts only as a message of its own."""
         self.hook("pre-tool", dict(FORCE_PUSH, tool_use_id="t1"), agent="codex")
         request = auth.pending(self.project_object())[0]["id"]
-        self.hook("prompt", {"prompt": "approve %s\nand after that also rename the service" % request})
-        self.assertEqual(auth.get_request(request)["state"], "approved")
+        said = self.hook("prompt", {"prompt": "approve %s\nand after that also rename the service" % request})
+        self.assertEqual(auth.get_request(request)["state"], "pending")
+        self.assertIn("counts only as a message of its own", said.out)
         self.assertEqual(len(inbox.untriaged(self.project_object())), 1)
 
     def test_only_a_line_that_is_nothing_but_the_decision_counts(self):
@@ -189,9 +215,183 @@ class StopGateTest(support.Sandbox):
 
     def test_the_human_saying_stop_pauses_the_task_and_releases_the_agent(self):
         task = self.new_task("Add retry", "--dod", "Retries proven")
+        self.new_task("Something for later", "--dod", "x")
         self.hook("prompt", {"prompt": "stop, drop this for now"})
         self.assertEqual(self.hook("stop").code, 2)
         self.ok("inbox", "triage", "M-1", "--kind", "stop")
+        self.assertEqual(self.hook("stop").code, 0, "and the queue is not pushed at somebody who was told to stop")
+        record = tasks.load(self.project_object(), task)
+        self.assertEqual(record["state"], "paused")
+        self.assertEqual((record["hold"]["by"], record["hold"]["from"]), ("human", "M-1"))
+
+    # --- putting a task down --------------------------------------------------------------------
+
+    def test_an_agent_cannot_put_the_task_down_by_itself(self):
+        """Pausing, cancelling or switching away used to be a free way out of the gate."""
+        task = self.new_task("Add retry", "--dod", "Retries proven")
+        other = self.new_task("Something else", "--dod", "x")
+        for command in (("task", "pause", "--why", "will come back to it"),
+                        ("task", "cancel", task, "--why", "no longer needed"), ("task", "focus", other)):
+            with self.subTest(command=command):
+                refused = self.run_cli(*command)
+                self.assertEqual(refused.code, 1, refused)
+                self.assertIn("--from", refused.err)
+                self.assertIn("harness task block", refused.err)
+        self.assertEqual(tasks.load(self.project_object(), task)["state"], "active")
+        self.assertEqual(self.hook("stop").code, 2)
+
+    def test_the_humans_message_is_the_word_that_puts_a_task_down(self):
+        task = self.new_task("Add retry", "--dod", "Retries proven")
+        sink = self.tmp / "notified.jsonl"
+        config.set_value(paths.engineer_config(), "notify", "command", "cat >> %s; echo >> %s" % (sink, sink))
+        self.hook("prompt", {"prompt": "leave the retry work, the vendor changed their mind"})
+        paused = self.run_cli("task", "pause", "--why", "the vendor changed their mind", "--from", "M-1")
+        self.assertEqual(paused.code, 0, paused)
+        record = tasks.load(self.project_object(), task)
+        self.assertEqual((record["state"], record["hold"]["from"]), ("paused", "M-1"))
+        events = [json.loads(line) for line in sink.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual([event["kind"] for event in events], ["parked"])
+        self.assertIn("leave the retry work", events[0]["body"], "the human sees what was read as their word")
+        self.assertEqual(self.run_cli("task", "pause", "--why", "x", "--from", "M-9").code, 1, "no such message")
+
+    def test_a_message_older_than_the_task_cannot_be_the_reason_it_stops(self):
+        with self.at("2026-03-01T09:00:00Z"):
+            self.hook("prompt", {"prompt": "stop everything"})
+            self.ok("inbox", "triage", "M-1", "--kind", "other")
+        with self.at("2026-03-02T09:00:00Z"):
+            task = self.new_task("Add retry", "--dod", "Retries proven")
+            refused = self.run_cli("task", "cancel", task, "--why", "they said stop", "--from", "M-1")
+        self.assertEqual(refused.code, 1)
+        self.assertIn("before", refused.err)
+
+    def test_the_human_at_their_own_terminal_needs_to_cite_nothing(self):
+        task = self.new_task("Add retry", "--dod", "Retries proven")
+        self.assertEqual(self.human("task", "pause", "--why", "not this week").code, 0)
+        self.assertEqual(tasks.load(self.project_object(), task)["hold"]["by"], "human")
+        self.assertEqual(self.human("task", "cancel", task, "--why", "dropped").code, 0)
+        self.assertEqual(self.run_cli("task", "cancel", task, "--why", "again").code, 1, "it is already cancelled")
+
+    def test_a_cancellation_read_into_a_message_can_be_taken_back(self):
+        """The human is told what was read as their word — and what the notice says to do must work."""
+        task = self.new_task("Add retry", "--dod", "Retries proven")
+        sink = self.tmp / "notified.jsonl"
+        config.set_value(paths.engineer_config(), "notify", "command", "cat >> %s; echo >> %s" % (sink, sink))
+        self.hook("prompt", {"prompt": "forget the old retry idea"})
+        self.assertEqual(self.run_cli("task", "cancel", task, "--why", "the human dropped it", "--from", "M-1").code, 0)
+        (event,) = [json.loads(line) for line in sink.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(event["kind"], "parked")
+        self.assertIn("harness task focus %s" % task, event["body"])
+        self.assertEqual(self.run_cli("task", "focus", task).code, 1, "not the agent's to revive on its own")
+        self.assertEqual(tasks.load(self.project_object(), task)["state"], "cancelled")
+        self.hook("prompt", {"prompt": "no — I meant the other idea, keep the retry task"})
+        self.assertEqual(self.run_cli("task", "focus", task, "--from", "M-2").code, 0)
+        record = tasks.load(self.project_object(), task)
+        self.assertEqual(record["state"], "active")
+        self.assertIn("M-2", " | ".join(entry["what"] for entry in record["history"]))
+        self.assertEqual(self.hook("stop").code, 2, "and it is held to the task again")
+
+    def test_an_agent_may_drop_work_it_queued_for_itself(self):
+        self.new_task("Add retry", "--dod", "Retries proven")
+        own = self.new_task("Idea for later", "--dod", "x")
+        self.assertEqual(self.run_cli("task", "cancel", own, "--why", "turned out to be unnecessary").code, 0)
+        self.hook("prompt", {"prompt": "also please update the changelog"})
+        asked = self.new_task("Update the changelog", "--from", "M-1", "--dod", "x")
+        self.assertEqual(self.run_cli("task", "cancel", asked, "--why", "skipping it").code, 1,
+                         "what the human asked for is not the agent's to drop")
+
+    def test_other_work_is_done_and_closed_without_leaving_the_task_in_hand(self):
+        main = self.new_task("Add retry", "--dod", "Retries proven")
+        side = self.new_task("Fix a typo", "--dod", "x")
+        self.ok("dod", "attest", "D1", "--task", side, "--evidence", "typo fixed in README, see the diff")
+        self.ok("checkpoint", "--task", side, "-m", "typo fixed")
+        self.commit("typo")
+        self.ok("done", "--task", side, "--summary", "Typo fixed")
+        self.assertEqual(tasks.focused(self.project_object())["id"], main)
+
+    def test_unblocking_a_task_while_another_is_in_hand_queues_it(self):
+        first = self.new_task("Rotate key", "--dod", "Key rotated")
+        self.ok("task", "block", "--reason", "The vendor console needs a login", "--need", "the vendor login")
+        second = self.new_task("Add retry", "--dod", "Retries proven")
+        self.assertEqual(tasks.focused(self.project_object())["id"], second)
+        out = self.ok("task", "unblock", "--task", first).out
+        self.assertIn("queued behind", out)
+        states = {task["id"]: task["state"] for task in tasks.all_tasks(self.project_object())}
+        self.assertEqual((states[first], states[second]), ("queued", "active"))
+
+    def test_blocking_says_whether_anybody_was_told(self):
+        self.new_task("Rotate key", "--dod", "Key rotated")
+        out = self.ok("task", "block", "--reason", "The vendor console needs a login", "--need", "the vendor login").out
+        self.assertIn("Nobody was notified", out)
+        self.human("task", "unblock")
+        config.set_value(paths.engineer_config(), "notify", "command", "true")
+        out = self.ok("task", "block", "--reason", "The vendor console needs a login", "--need", "the vendor login").out
+        self.assertIn("The human has been told", out)
+
+    # --- what the gate can and cannot see ----------------------------------------------------------
+
+    def test_a_task_record_that_cannot_be_read_is_a_reason_not_an_open_door(self):
+        task = self.new_task("Add retry", "--dod", "Retries proven")
+        record = self.repo / ".harness" / "tasks" / task / "task.json"
+        for damage in ("{not json", "[]", '{"id": "%s"}' % task):
+            with self.subTest(damage=damage):
+                record.write_text(damage, encoding="utf-8")
+                blocked = self.hook("stop")
+                self.assertEqual(blocked.code, 2, blocked)
+                self.assertIn("task.json", blocked.err)
+                self.assertIn("git", blocked.err)
+
+    def test_a_project_file_that_cannot_be_read_is_a_reason_too(self):
+        self.new_task("Add retry", "--dod", "Retries proven")
+        (self.repo / ".harness" / "project.toml").write_text("[gates\nverify = \n", encoding="utf-8")
+        blocked = self.hook("stop")
+        self.assertEqual(blocked.code, 2, blocked)
+        self.assertIn("project.toml", blocked.err)
+
+    def test_another_sessions_leftover_message_does_not_hold_this_one(self):
+        self.hook("prompt", {"prompt": "Can you look at the flaky login test?", "session_id": "S-other"})
+        self.assertEqual(self.hook("stop", {"session_id": "S-other"}).code, 2, "the session that heard it is held")
+        mine = self.hook("stop", {"session_id": "S-mine"})
+        self.assertEqual(mine.code, 0, mine)
+        said = self.hook("prompt", {"prompt": "hello", "session_id": "S-mine"}).out
+        self.assertIn("M-1", said, "but it is shown, so it is not lost")
+
+    # --- the queue ---------------------------------------------------------------------------------
+
+    def finish(self, task: str) -> None:
+        self.ok("checkpoint", "-m", "done the thing")
+        self.ok("dod", "attest", "D1", "--evidence", "integration test passes against the sandbox")
+        self.commit("work")
+        self.ok("done", "--summary", "Finished %s" % task)
+
+    def test_work_waiting_in_the_queue_is_offered_once(self):
+        first = self.new_task("Add retry", "--dod", "Retries proven")
+        second = self.new_task("Update the changelog", "--dod", "x")
+        self.finish(first)
+        nudged = self.hook("stop")
+        self.assertEqual(nudged.code, 2, nudged)
+        self.assertIn("waiting in the queue", nudged.err)
+        self.assertIn("harness task focus %s" % second, nudged.err)
+        self.assertEqual(self.hook("stop").code, 0, "offered once: the agent may know why it should stop")
+        self.assertEqual(self.run_cli("task", "focus", second).code, 0, "nothing is in hand: taking the next needs no word")
+
+    def test_the_queue_is_not_offered_when_the_engineer_switched_that_off(self):
+        first = self.new_task("Add retry", "--dod", "Retries proven")
+        self.new_task("Update the changelog", "--dod", "x")
+        self.finish(first)
+        config.set_value(paths.engineer_config(), "stop", "advance_queue", False)
+        self.assertEqual(self.hook("stop").code, 0)
+
+    def test_a_blocked_task_is_no_reason_to_idle_while_other_work_waits(self):
+        self.new_task("Rotate key", "--dod", "Key rotated")
+        self.new_task("Update the changelog", "--dod", "x")
+        self.ok("task", "block", "--reason", "The vendor console needs a login", "--need", "the vendor login")
+        nudged = self.hook("stop")
+        self.assertEqual(nudged.code, 2)
+        self.assertIn("waits for the human; that is no reason to idle", nudged.err)
+
+    def test_a_task_the_human_paused_is_not_offered_again(self):
+        task = self.new_task("Add retry", "--dod", "Retries proven")
+        self.human("task", "pause", "--why", "not this week")
         self.assertEqual(self.hook("stop").code, 0)
         self.assertEqual(tasks.load(self.project_object(), task)["state"], "paused")
 

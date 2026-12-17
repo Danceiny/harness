@@ -32,6 +32,10 @@ Only two honest ways out exist — the task is done, or only the human can move 
 harness task block --reason "<what stops it>" --need "<the one thing the human must do or decide>"
 ```
 
+Putting a task down — pausing it, cancelling it, switching to another — is the human's call, not a third way
+out: name the message in which they said so (`harness task pause --why "…" --from M-4`). Other work in the
+meantime needs no switch: do it and close it with `harness done --task <id>`.
+
 ## Authorization: one question
 
 *Can this be undone?*
@@ -46,9 +50,10 @@ harness auth request <scenario> --what "<what happens, to what>" [--scope <targe
 Scenarios: `money`, `external-message`, `data-loss`, `exposure`, `publish`, `owner-decision`
 (`harness auth policy` lists them with their tripwires). Exit code 0 means go, 3 means wait, 4 means denied.
 While waiting, work on what does not need the approval; if nothing is left, take the route that can be undone.
-The human answers in the chat (`approve R-…`) or in a terminal. After three approvals in a row for the same
-scenario and target, harness stops asking — that is theirs to grant, never yours: do not run
-`harness auth approve` yourself and do not edit the policy.
+The human answers in the chat (`approve R-…`, as a message of its own) or in a terminal. After three
+approvals in a row for the same thing — the same command, or the same recipient of a message — harness stops
+asking. That is theirs to grant, never yours: do not run `harness auth approve` yourself, by any route, and
+do not edit the policy. Once approved, run exactly the same command again.
 
 ## The human's messages
 

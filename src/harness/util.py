@@ -23,6 +23,14 @@ UTC = dt.timezone.utc
 class HarnessError(Exception):
     """A user-facing error: the CLI prints the message and exits 1."""
 
+    exit_code = 1
+
+
+class Refused(HarnessError):
+    """Only the human may do this. Exit 4, like a denied authorization: refused, not failed."""
+
+    exit_code = 4
+
 
 # --- time ---------------------------------------------------------------------
 

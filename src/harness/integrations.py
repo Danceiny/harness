@@ -24,6 +24,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -51,22 +52,16 @@ LEVELS = {
 # --- shared pieces -----------------------------------------------------------------------
 
 def launcher() -> str:
-    """The command that starts this harness, as an absolute path when there is one.
+    """The command that starts this harness: this checkout's own launcher, by absolute path.
 
-    The entry on PATH is preferred when it is this very copy: that path survives
-    updates and moved checkouts. A different copy on PATH is not ours to point at.
+    Never the entry on PATH. Which entry that is depends on the shell that asks,
+    and a hook command that changes with the shell makes a wired tool look out
+    of date every time PATH does.
     """
     candidate = paths.source_root() / "bin" / "harness"
-    found = shutil.which("harness")
     if candidate.is_file():
-        if found:
-            try:
-                if Path(found).resolve() == candidate.resolve():
-                    return found
-            except OSError:
-                pass
         return str(candidate)
-    return found or ""
+    return shutil.which("harness") or ""
 
 
 def hook_command(event: str, agent: str, scope: str) -> str:
@@ -97,9 +92,18 @@ class Action:
     """One reversible change. ``state`` is ok | missing | outdated | foreign | n/a."""
 
     title = ""
+    problem = ""  # why the file could not be read, when `state` raised
 
     def state(self) -> str:  # pragma: no cover - interface
         raise NotImplementedError
+
+    def removable(self) -> bool:
+        """Is something of ours there for ``remove`` to take out?"""
+        return self.state() in ("ok", "outdated")
+
+    def obstacle(self) -> str:
+        """Why writing would fail part-way (a read-only file, say), known before anything is written; '' if none."""
+        return ""
 
     def apply(self) -> str:  # pragma: no cover - interface
         raise NotImplementedError
@@ -120,6 +124,94 @@ def _short(path: Path) -> str:
     text = str(path)
     home = str(Path.home())
     return "~" + text[len(home):] if text.startswith(home + os.sep) else text
+
+
+def _read_exact(path: Path) -> str | None:
+    """The file's text with its line endings as they are; None when there is no file.
+
+    A file that is there but cannot be read is never taken for an empty one:
+    writing "into" it would replace everything it holds.
+    """
+    try:
+        with open(str(path), "r", encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError:
+        raise util.HarnessError("%s is not UTF-8 text; harness will not rewrite it" % _short(path)) from None
+    except OSError as exc:
+        raise util.HarnessError("cannot read %s (%s); harness will not overwrite it"
+                                % (_short(path), exc.strerror or exc)) from None
+
+
+def _obstacle(path: Path, check_file: bool = True) -> str:
+    """Why harness could not write ``path``, found before anything is written; '' when it can.
+
+    A file that was made read-only, or belongs to someone else, was left that way
+    on purpose. A rewrite also needs the directory: the new text goes into a
+    temporary file next to the old one.
+    """
+    if check_file and path.exists() and not os.access(str(path), os.W_OK):
+        return "%s is read-only; harness leaves it as it is (make it writable, then run this again)" % _short(path)
+    directory = path.parent
+    while not directory.exists() and directory != directory.parent:
+        directory = directory.parent
+    if not os.access(str(directory), os.W_OK | os.X_OK):
+        return "harness cannot write in %s (permission denied); it leaves %s as it is" % (_short(directory),
+                                                                                        _short(path))
+    return ""
+
+
+def _require_writable(path: Path) -> None:
+    problem = _obstacle(path)
+    if problem:
+        raise util.HarnessError(problem)
+
+
+def _mode_of(path: Path, default: int = 0o644) -> int:
+    try:
+        return stat.S_IMODE(path.stat().st_mode)
+    except OSError:
+        return default
+
+
+def _newline_of(text: str) -> str:
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+def _without_last_newline(text: str) -> str:
+    if text.endswith("\r\n"):
+        return text[:-2]
+    return text[:-1] if text.endswith("\n") else text
+
+
+def _without_first_newline(text: str) -> str:
+    if text.startswith("\r\n"):
+        return text[2:]
+    return text[1:] if text.startswith("\n") else text
+
+
+def _remove_if_empty(*directories: Path) -> None:
+    """Take back directories harness may have created; one that holds anything stays."""
+    for directory in directories:
+        try:
+            directory.rmdir()
+        except OSError:
+            return
+
+
+def _remove_empty_dirs(directory: Path, keep: Path) -> None:
+    """The empty directories from ``directory`` up to ``keep``, which stays however empty.
+
+    ``keep`` is where harness stops: a repository's root, or a tool's own home,
+    which existed before harness and belongs to the tool.
+    """
+    chain = []
+    current = directory
+    while current != keep and keep in current.parents:
+        chain.append(current)
+        current = current.parent
+    _remove_if_empty(*chain)
 
 
 class HooksFile(Action):
@@ -143,11 +235,16 @@ class HooksFile(Action):
             out[native] = group
         return out
 
+    def _target(self) -> Path:
+        return self.path.resolve() if self.path.is_symlink() else self.path
+
     def _load(self) -> dict:
-        if not self.path.is_file():
-            return {}
+        text = _read_exact(self._target())
+        return {} if text is None else self._parse(text)
+
+    def _parse(self, text: str) -> dict:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8") or "{}")
+            data = json.loads(text if text.strip() else "{}")
         except json.JSONDecodeError as exc:
             raise util.HarnessError("%s is not valid JSON (%s); fix it, harness will not overwrite it"
                                     % (self.path, exc)) from None
@@ -178,6 +275,12 @@ class HooksFile(Action):
         desired = {native: [(group.get("matcher"), group["hooks"][0]["command"], group["hooks"][0]["timeout"])]
                    for native, group in self._desired().items()}
         return "ok" if ours == desired else "outdated"
+
+    def removable(self) -> bool:
+        return self.state() != "missing" or self._backup_path().is_file()
+
+    def obstacle(self) -> str:
+        return _obstacle(self._target())
 
     def others(self) -> int:
         """How many hook commands in the file belong to someone else (they are left alone)."""
@@ -219,7 +322,8 @@ class HooksFile(Action):
 
     def _backup(self) -> None:
         """Keep the file as it was before harness first touched it (never a copy that already has our hooks)."""
-        if not self.path.is_file():
+        target = self._target()
+        if not target.is_file():
             return
         try:
             if self._ours(self._load()):
@@ -228,28 +332,46 @@ class HooksFile(Action):
             return
         backup = self._backup_path()
         backup.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(self.path), str(backup))
+        shutil.copy2(str(target), str(backup))
 
-    def _write(self, data: dict, text: str | None = None) -> None:
+    def _drop_backup(self) -> None:
+        """The backup is ours, and it is a copy of a file that may hold credentials: it does not outlive the wiring."""
+        backup = self._backup_path()
+        try:
+            backup.unlink()
+        except OSError:
+            return
+        if self.backup_dir is not None:
+            # .harness/local too: the backup may be what made it, and harness makes it again when it needs it.
+            _remove_if_empty(self.backup_dir, self.backup_dir.parent)
+
+    def _write(self, data: dict) -> None:
+        target = self._target()
+        current = _read_exact(target)
+        _require_writable(target)
         self._backup()
-        target = self.path.resolve() if self.path.is_symlink() else self.path
-        if text is None:
-            try:
-                current = target.read_text(encoding="utf-8")
-            except OSError:
-                current = ""
-            text = json.dumps(data, indent=_indent_of(current), ensure_ascii=False)
-            if not current or current.endswith("\n"):
-                text += "\n"
-        util.atomic_write(target, text, mode=(target.stat().st_mode & 0o777) if target.is_file() else 0o644)
+        text = json.dumps(data, indent=_indent_of(current or ""), ensure_ascii=False)
+        if not current or current.endswith("\n"):
+            text += "\n"
+        if current and _newline_of(current) == "\r\n":
+            text = text.replace("\n", "\r\n")
+        util.atomic_write(target, text, mode=_mode_of(target))
 
     def _original(self, data: dict) -> str | None:
-        """The backup's exact text, when taking our hooks out leaves precisely what it held."""
+        """The backup's exact text, when taking our hooks out leaves what it held.
+
+        Compared after the same pruning, so an empty list or object the file had
+        before us does not count as a difference.
+        """
         try:
-            text = self._backup_path().read_text(encoding="utf-8")
-            return text if json.loads(text or "{}") == data else None
-        except (OSError, ValueError):
+            text = _read_exact(self._backup_path())
+            held = self._parse(text) if text is not None else None
+        except util.HarnessError:
             return None
+        if held is None:
+            return None
+        self._strip(held)
+        return text if held == data else None
 
     def apply(self) -> str:
         if self.state() == "ok":
@@ -264,29 +386,48 @@ class HooksFile(Action):
 
     def remove(self) -> str:
         if self.state() == "missing":
+            if self._backup_path().is_file():
+                self._drop_backup()
+                return "removed the backup harness kept of %s" % _short(self.path)
             return ""
+        target = self._target()
+        _require_writable(target)
         data = self._load()
         self._strip(data)
-        if data or self.path.is_symlink():
-            self._write(data, self._original(data))
-            return "removed harness hooks from %s" % _short(self.path)
-        # Nothing but our hooks was in it: an empty file would be the only trace left.
-        self.path.unlink()
-        if self.scope != "user":
-            try:
-                self.path.parent.rmdir()
-            except OSError:
-                pass  # the directory holds other things
-        return "removed %s (it held only harness hooks)" % _short(self.path)
+        original = self._original(data)
+        if original is not None:
+            util.atomic_write(target, original, mode=_mode_of(target))  # byte for byte what it was
+        elif data or self.path.is_symlink():
+            self._write(data)
+        else:
+            # Nothing but our hooks was in it: an empty file would be the only trace left.
+            self.path.unlink()
+            if self.scope != "user":
+                _remove_if_empty(self.path.parent)
+            self._drop_backup()
+            return "removed %s (it held only harness hooks)" % _short(self.path)
+        self._drop_backup()
+        return "removed harness hooks from %s" % _short(self.path)
 
 
 class InstructionBlock(Action):
-    """The contract, between two markers, in a Markdown file the tool always loads."""
+    """The contract, between two markers, in a Markdown file the tool always loads.
 
-    def __init__(self, path: Path, text: str | None = None, create: bool = True):
+    Putting the block in and taking it out are exact inverses: the user's own
+    text is never reflowed, and the file ends the way it ended before (with a
+    final newline or without one), which is also how ``remove`` knows what to
+    take back.
+    """
+
+    noun = "the contract"
+    pattern = _BLOCK
+
+    def __init__(self, path: Path, text: str | None = None, create: bool = True, keep: Path | None = None):
         self.path = Path(path)
         self.text = text
         self.create = create
+        # A file harness created may have needed directories too (.qoder/rules); they go with it, up to here.
+        self.keep = Path(keep) if keep is not None else self.path.parent
         self.title = "contract in %s" % _short(self.path)
 
     def _block(self) -> str:
@@ -295,106 +436,232 @@ class InstructionBlock(Action):
     def _target(self) -> Path:
         return self.path.resolve() if self.path.is_symlink() else self.path
 
-    def _read(self) -> str:
-        try:
-            return self._target().read_text(encoding="utf-8")
-        except OSError:
-            return ""
+    def _read(self) -> str | None:
+        return _read_exact(self._target())
 
     def state(self) -> str:
-        current = self._read()
-        match = _BLOCK.search(current)
+        match = self.pattern.search(self._read() or "")
         if not match:
             return "missing"
-        return "ok" if match.group(0) == self._block() else "outdated"
+        return "ok" if match.group(0).replace("\r\n", "\n") == self._block() else "outdated"
+
+    def obstacle(self) -> str:
+        return _obstacle(self._target())
 
     def apply(self) -> str:
         if self.state() == "ok":
             return ""
+        target = self._target()
         current = self._read()
-        block = self._block()
-        if _BLOCK.search(current):
-            updated = _BLOCK.sub(lambda _match: block, current, count=1)
-        elif current.strip():
-            updated = current.rstrip("\n") + "\n\n" + block + "\n"
-        else:
+        if current is None:
             if not self.create:
                 return ""
-            updated = block + "\n"
-        util.atomic_write(self._target(), updated)
-        return "wrote the contract to %s" % _short(self.path)
+            util.atomic_write(target, self._block() + "\n")
+            return "wrote %s to %s" % (self.noun, _short(self.path))
+        _require_writable(target)
+        newline = _newline_of(current)
+        block = self._block().replace("\n", newline)
+        match = self.pattern.search(current)
+        if match:
+            updated = current[:match.start()] + block + current[match.end():]
+        elif not current:
+            updated = block  # an empty file: it stays a file when the block comes out
+        elif current.endswith("\n"):
+            updated = current + newline + block + newline
+        else:
+            updated = current + newline + newline + block
+        util.atomic_write(target, updated, mode=_mode_of(target))
+        return "wrote %s to %s" % (self.noun, _short(self.path))
 
     def remove(self) -> str:
         current = self._read()
-        if not _BLOCK.search(current):
+        match = self.pattern.search(current or "")
+        if not match:
             return ""
-        updated = _BLOCK.sub("", current, count=1)
-        updated = re.sub(r"\n{3,}", "\n\n", updated).strip("\n")
-        if updated:
-            util.atomic_write(self._target(), updated + "\n")
+        target = self._target()
+        _require_writable(target)
+        before, after = current[:match.start()], current[match.end():]
+        if not before and after in ("\n", "\r\n"):
+            target.unlink()  # harness created it: nothing but our block was ever in it
+            _remove_empty_dirs(self.path.parent, self.keep)
+            return "removed %s (it held only %s)" % (_short(self.path), self.noun)
+        if after:
+            # The file ended in a newline before us: one separator before the block, one newline after it.
+            before, after = _without_last_newline(before), _without_first_newline(after)
         else:
-            self._target().unlink()  # nothing but our block was in it
-        return "removed the contract from %s" % _short(self.path)
+            # It did not: the two newlines before the block are ours, and nothing follows it.
+            before = _without_last_newline(_without_last_newline(before))
+        util.atomic_write(target, before + after, mode=_mode_of(target))
+        return "removed %s from %s" % (self.noun, _short(self.path))
 
 
-class ImportLine(Action):
-    """``@AGENTS.md`` in CLAUDE.md, for a repository whose contract lives in AGENTS.md."""
+class ImportLine(InstructionBlock):
+    """``@AGENTS.md`` in CLAUDE.md, for a repository whose contract lives in AGENTS.md.
+
+    The line sits between our markers, so harness can tell its own import from
+    one the project wrote, and take only its own back.
+    """
 
     LINE = "@AGENTS.md"
+    noun = "the AGENTS.md import"
 
     def __init__(self, path: Path, agents_file: Path):
-        self.path, self.agents_file = Path(path), Path(agents_file)
+        super().__init__(path, text="%s\n%s\n%s" % (BLOCK_BEGIN, self.LINE, BLOCK_END))
+        self.agents_file = Path(agents_file)
         self.title = "import of AGENTS.md in %s" % _short(self.path)
 
-    def _same_file(self) -> bool:
+    def _already(self) -> bool:
+        """The project's own file is AGENTS.md, or imports it by itself."""
         try:
-            return self.path.exists() and self.agents_file.exists() and self.path.samefile(self.agents_file)
+            if self.path.exists() and self.agents_file.exists() and self.path.samefile(self.agents_file):
+                return True
         except OSError:
-            return False
+            pass
+        outside = _BLOCK.sub("", self._read() or "")
+        return bool(re.search(r"(?m)^@(?:\./)?AGENTS\.md[ \t]*\r?$", outside))
 
     def state(self) -> str:
-        if self._same_file():
+        current = self._read() or ""
+        match = _BLOCK.search(current)
+        if match and self.LINE not in match.group(0):
+            return "ok"  # the contract itself is in this file: nothing to import
+        if not match and self._already():
             return "ok"
-        try:
-            text = self.path.read_text(encoding="utf-8")
-        except OSError:
-            return "missing"
-        if re.search(r"(?m)^@(?:\./)?AGENTS\.md\s*$", text) or _BLOCK.search(text):
-            return "ok"
-        return "missing"
+        return super().state()
 
-    def apply(self) -> str:
-        if self.state() == "ok":
-            return ""
-        target = self.path.resolve() if self.path.is_symlink() else self.path
-        try:
-            current = target.read_text(encoding="utf-8")
-        except OSError:
-            current = ""
-        updated = (current.rstrip("\n") + "\n\n" + self.LINE + "\n") if current.strip() else self.LINE + "\n"
-        util.atomic_write(target, updated)
-        return "added %s to %s" % (self.LINE, _short(self.path))
+    def removable(self) -> bool:
+        match = _BLOCK.search(self._read() or "")
+        return bool(match) and self.LINE in match.group(0)
 
     def remove(self) -> str:
-        """Leave an import the project may rely on; take back a file that is only our line, pointing at nothing."""
-        if self.path.is_symlink() or self.agents_file.exists():
+        if not self.removable():
+            return ""  # an import the project wrote, or the contract: not ours to take out here
+        return super().remove()
+
+
+EXCLUDE_BEGIN = "# harness:begin"
+EXCLUDE_END = "# harness:end"
+_EXCLUDE_BLOCK = re.compile(re.escape(EXCLUDE_BEGIN) + r".*?" + re.escape(EXCLUDE_END), re.DOTALL)
+
+
+def _holds_our_hooks(path: Path) -> bool:
+    try:
+        text = _read_exact(path)
+    except util.HarnessError:
+        return True  # cannot tell: it stays excluded
+    return bool(text) and bool(_OURS.search(text))
+
+
+class GitExclude(InstructionBlock):
+    """A checkout-only file harness writes, listed in the repository's own exclude file.
+
+    ``.claude/settings.local.json`` belongs to one checkout and is never committed.
+    Left untracked, it fails the Definition-of-Done item `committed` for good. The
+    exclude file (``git rev-parse --git-path info/exclude``) is not committed either,
+    and it is shared by the repository's linked worktrees: the lines stay while any
+    of them still has harness hooks in that file.
+    """
+
+    pattern = _EXCLUDE_BLOCK
+
+    def __init__(self, root: Path, relative: str):
+        self.root, self.relative = Path(root), relative
+        self.text, self.create = None, True
+        self.noun = "the exclusion of %s" % relative
+        self.title = "git exclusion of %s" % relative
+        self._found = None  # (exclude file, where the root sits in its working tree), once git was asked
+
+    def _locate(self):
+        if self._found is None:
+            code, out, _ = util.git(self.root, "rev-parse", "--git-path", "info/exclude", "--show-prefix")
+            lines = out.split("\n")  # an empty prefix was the last line, and went with the trailing whitespace
+            self._found = (self.root / lines[0], lines[1] if len(lines) > 1 else "") if code == 0 and out else ()
+        return self._found or None
+
+    @property
+    def path(self) -> Path:
+        found = self._locate()
+        return found[0] if found else self.root / self.relative
+
+    @property
+    def keep(self) -> Path:
+        return self.path.parent.parent  # the git directory: an info/ directory harness had to make goes again
+
+    def _target(self) -> Path:
+        return self.path
+
+    def _block(self) -> str:
+        # Anchored to the top of the working tree; a glob character in a directory name is matched as itself.
+        line = "/" + re.sub(r"([\\*?\[])", r"\\\1", self._locate()[1] + self.relative)
+        return "%s\n%s\n%s" % (EXCLUDE_BEGIN, line, EXCLUDE_END)
+
+    def _ignored_or_tracked(self) -> bool:
+        if util.git(self.root, "check-ignore", "-q", "--", self.relative)[0] == 0:
+            return True
+        code, out, _ = util.git(self.root, "ls-files", "--", self.relative)
+        return code == 0 and bool(out)
+
+    def _holders(self, here: bool) -> list:
+        """The checkouts of this repository whose copy of the file still holds harness hooks."""
+        code, out, _ = util.git(self.root, "worktree", "list", "--porcelain")
+        if code != 0 or self._locate() is None:
+            return []
+        prefix = self._locate()[1]
+        this = util.git_toplevel(self.root)
+        holders = []
+        for line in out.splitlines():
+            if not line.startswith("worktree "):
+                continue
+            tree = Path(line[len("worktree "):])
+            if not here and this is not None and tree.resolve() == this.resolve():
+                continue
+            if _holds_our_hooks(tree / prefix / self.relative):
+                holders.append(tree)
+        return holders
+
+    def state(self) -> str:
+        if self._locate() is None:
+            return "n/a"  # not a git repository: nothing counts the file as uncommitted
+        match = self.pattern.search(self._read() or "")
+        if match:
+            return "ok" if match.group(0).replace("\r\n", "\n") == self._block() else "outdated"
+        return "n/a" if self._ignored_or_tracked() else "missing"
+
+    def removable(self) -> bool:
+        return self.state() in ("ok", "outdated") and not self._holders(here=False)
+
+    def apply(self) -> str:
+        if self.state() in ("ok", "n/a"):
             return ""
-        try:
-            if self.path.read_text(encoding="utf-8").strip() != self.LINE:
-                return ""
-            self.path.unlink()
-        except OSError:
+        return super().apply()
+
+    def remove(self) -> str:
+        if self.state() not in ("ok", "outdated"):
             return ""
-        return "removed %s (it only imported AGENTS.md, which is gone)" % _short(self.path)
+        holders = self._holders(here=True)
+        if holders:
+            return "kept %s in %s: %s still holds harness hooks" % (
+                self.noun, _short(self.path), _short(holders[0] / self.relative))
+        return super().remove()
 
 
 class SkillLink(Action):
     """A link named ``harness`` in a tool's skills directory, pointing at this checkout's skill."""
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, keep: Path | None = None):
         self.directory = Path(directory)
         self.link = self.directory / SKILL
+        # The skills directory goes when harness's link was all it held; the tool's home above it stays.
+        self.keep = Path(keep) if keep is not None else self.directory.parent
         self.title = "skill in %s" % _short(self.link)
+
+    def _made_by_harness(self) -> bool:
+        """A link to a harness skill directory (…/harness/data/skill), in this checkout or an earlier one."""
+        try:
+            target = os.readlink(str(self.link))
+        except OSError:
+            return False
+        return Path(target).parts[-3:] == ("harness", "data", "skill")
 
     def state(self) -> str:
         source = skill_source()
@@ -402,19 +669,25 @@ class SkillLink(Action):
             return "n/a"
         if self.link.is_symlink():
             try:
-                return "ok" if self.link.resolve() == source.resolve() else "outdated"
+                if self.link.resolve() == source.resolve():
+                    return "ok"
             except OSError:
-                return "outdated"
+                pass
+            # Anyone can keep a skill called "harness" here; only a link of ours is ours to move.
+            return "outdated" if self._made_by_harness() else "foreign"
         if self.link.exists():
             return "foreign"
         return "missing"
+
+    def obstacle(self) -> str:
+        return _obstacle(self.link, check_file=False)
 
     def apply(self) -> str:
         state = self.state()
         if state in ("ok", "n/a"):
             return ""
         if state == "foreign":
-            return "left %s alone: it exists and is not a harness link" % _short(self.link)
+            return "left %s alone: it exists and harness did not put it there" % _short(self.link)
         self.directory.mkdir(parents=True, exist_ok=True)
         if self.link.is_symlink():
             self.link.unlink()
@@ -427,7 +700,11 @@ class SkillLink(Action):
 
     def remove(self) -> str:
         if self.link.is_symlink() and self.state() in ("ok", "outdated"):
+            problem = _obstacle(self.link, check_file=False)
+            if problem:
+                raise util.HarnessError(problem)
             self.link.unlink()
+            _remove_empty_dirs(self.directory, self.keep)
             return "removed %s" % _short(self.link)
         return ""
 
@@ -502,7 +779,17 @@ class Tool:
         return _short(home) if home is not None and home.is_dir() else ""
 
     def actions(self, scope: str, project) -> list:
+        """The changes that wire this tool in, its own piece first.
+
+        The first action is the one that decides whether the tool counts as
+        wired at a scope: later ones may be shared with other tools (the block
+        in AGENTS.md is), and a shared piece alone says nothing about this tool.
+        """
         return []
+
+    def provided(self, scope: str) -> str:
+        """Why nothing needs writing at this scope, when another route already brings harness in."""
+        return ""
 
     def notes(self, scope: str) -> list:
         return []
@@ -535,10 +822,23 @@ class Claude(Tool):
                     SkillLink(self.home() / "skills")]
         backups = project.local_dir / "backups"
         if scope == "local":
-            return [HooksFile(project.root / ".claude" / "settings.local.json", "claude", scope, CLAUDE_EVENTS, backups)]
+            return [HooksFile(project.root / ".claude" / "settings.local.json", "claude", scope, CLAUDE_EVENTS, backups),
+                    GitExclude(project.root, ".claude/settings.local.json")]
         return [HooksFile(project.root / ".claude" / "settings.json", "claude", scope, CLAUDE_EVENTS, backups),
                 InstructionBlock(_agents_md(project)),
                 ImportLine(project.root / "CLAUDE.md", _agents_md(project))]
+
+    def provided(self, scope: str) -> str:
+        if scope != "user" or not claude_plugin_installed():
+            return ""
+        try:
+            if HooksFile(self.home() / "settings.json", "claude", scope, CLAUDE_EVENTS).state() != "missing":
+                return ""  # both are in: `harness doctor` says so, and `--remove` takes the settings hooks out
+        except util.HarnessError:
+            pass
+        return ("Claude Code already has harness as a plugin, which brings the same hooks and the skill. "
+                "Nothing was written: with both, every hook would run twice. To use settings hooks instead, "
+                "uninstall the plugin first.")
 
     def notes(self, scope: str) -> list:
         notes = ["Alternative: install this repository as a Claude Code plugin instead "
@@ -614,7 +914,7 @@ class Qoder(_SkillTool):
     def actions(self, scope: str, project) -> list:
         actions = super().actions(scope, project)
         if scope == "project":
-            actions.append(InstructionBlock(project.root / ".qoder" / "rules" / "harness.md"))
+            actions.insert(0, InstructionBlock(project.root / ".qoder" / "rules" / "harness.md", keep=project.root))
         return actions
 
 
@@ -651,7 +951,8 @@ class Agents(Tool):
 
     def actions(self, scope: str, project) -> list:
         if scope == "user":
-            return [SkillLink(self.home() / "skills")]
+            # ~/.agents is a convention, not a tool's home: harness usually makes it, and takes it back empty.
+            return [SkillLink(self.home() / "skills", keep=Path.home())]
         return [InstructionBlock(_agents_md(project))]
 
 
@@ -710,7 +1011,8 @@ class Key(Tool):
     def notes(self, scope: str) -> list:
         if self.present():
             return ["Decisions typed in the chat (`approve <request id>`) reach harness through the agent tool's "
-                    "prompt hook; a relay that calls `harness auth approve` itself must set HARNESS_HUMAN_CHANNEL."]
+                    "prompt hook; a relay that calls `harness auth approve` itself must be listed under [auth] "
+                    "channels and set HARNESS_HUMAN_CHANNEL to that name."]
         return ["Run `harness integrate key` inside a Key workspace (it sets HAPPYCLAW_WORKSPACE_IPC and provides "
                 "`%s`). Elsewhere, point [notify] command at any program of yours." % self.TOOL]
 
@@ -778,14 +1080,26 @@ def tool(name: str) -> Tool:
 
 
 def claude_plugin_installed() -> bool:
-    """Is this repository installed in Claude Code as a plugin (which brings the same hooks)?"""
-    record = Claude().home() / "plugins" / "installed_plugins.json"
+    """Is this repository an active Claude Code plugin (which brings the same hooks)?"""
+    home = Claude().home()
     try:
-        data = json.loads(record.read_text(encoding="utf-8"))
+        data = json.loads((home / "plugins" / "installed_plugins.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     plugins = data.get("plugins") if isinstance(data, dict) else None
-    return isinstance(plugins, dict) and any(str(name).split("@", 1)[0] == SKILL for name in plugins)
+    if not isinstance(plugins, dict):
+        return False
+    names = [str(name) for name in plugins if str(name).split("@", 1)[0] == SKILL]
+    if not names:
+        return False
+    try:
+        settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        settings = {}
+    enabled = settings.get("enabledPlugins") if isinstance(settings, dict) else None
+    if not isinstance(enabled, dict):
+        return True
+    return any(enabled.get(name) is not False for name in names)  # installed and switched off is not wired
 
 
 def _count_commands(path: Path, needle: str) -> int:
@@ -839,20 +1153,46 @@ def plan(names, scope: str, project) -> list:
 
 
 def status_rows(project=None) -> list:
-    """One row per tool for `harness doctor`: (tool, present, [(scope, action, state)])."""
+    """One row per tool for `harness doctor`: (tool, present, [(scope, action, state)]).
+
+    A file harness cannot read gives that action the state ``unreadable``; the
+    reason is in ``action.problem``.
+    """
     rows = []
     for item in TOOLS:
         states = []
         for scope in item.scopes:
             if scope in ("project", "local") and project is None:
                 continue
-            try:
-                for action in item.actions(scope, project):
+            for action in item.actions(scope, project):
+                try:
                     states.append((scope, action, action.state()))
-            except util.HarnessError as exc:
-                states.append((scope, None, str(exc)))
+                except util.HarnessError as exc:
+                    action.problem = str(exc)
+                    states.append((scope, action, "unreadable"))
         rows.append((item, item.present(), states))
     return rows
+
+
+def wiring(item, states) -> dict:
+    """What `status_rows` found for one tool, as scope -> wired | stale | partial.
+
+    A scope counts only when the tool's own piece (its first action) is there.
+    """
+    out = {}
+    by_scope: dict = {}
+    for scope, action, state in states:
+        by_scope.setdefault(scope, []).append(state)
+    for scope, found in by_scope.items():
+        if found[0] not in ("ok", "outdated"):
+            continue
+        if "outdated" in found:
+            out[scope] = "stale"
+        elif any(state in ("missing", "unreadable") for state in found[1:]):
+            out[scope] = "partial"
+        else:
+            out[scope] = "wired"
+    return out
 
 
 # --- channel adapters ------------------------------------------------------------------------

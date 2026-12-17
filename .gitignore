@@ -10,3 +10,4 @@ venv/
 htmlcov/
 .DS_Store
 *.harness-backup
+/.install

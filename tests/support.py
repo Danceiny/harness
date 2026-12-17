@@ -31,6 +31,7 @@ _SCRUB = (
     "HARNESS_HOME", "HARNESS_PROJECT", "HARNESS_SESSION", "HARNESS_HUMAN_CHANNEL", "HARNESS_DELEGATED",
     "HARNESS_DRIVEN", "HARNESS_HOOKS", "HARNESS_NOW", "HARNESS_ROLE", "HARNESS_PYTHON", "HARNESS_PYTHON_ACTIVE",
     "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID",
+    "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "GEMINI_CLI", "CURSOR_AGENT",
     "CODEX_HOME", "HAPPYCLAW_WORKSPACE_IPC", "ORCA_PANE_KEY", "OPENVIKING_API_KEY", "OPENVIKING_CLI_CONFIG_FILE",
     "VISUAL", "EDITOR",
 )
@@ -57,13 +58,50 @@ def _template(make) -> Path:
     return _TEMPLATE["dir"]
 
 
+_CHECKOUT: dict = {}
+_NOT_COPIED = {".git", "__pycache__", ".install"}  # and .harness/local, .harness/tasks: one checkout's own state
+
+
+def _not_copied(directory: str, names: list) -> set:
+    skipped = _NOT_COPIED & set(names)
+    if Path(directory) == ROOT / ".harness":
+        skipped |= {"local", "tasks"} & set(names)
+    return skipped
+
+
+def checkout_copy(dest: Path) -> Path:
+    """This working tree as a repository of its own, with one commit, at ``dest``.
+
+    The installer writes a receipt into the checkout it installs and clones what is
+    committed in it. Installing from a copy keeps both out of the developer's
+    checkout and tests the code as it is on disk, committed or not. The copy is
+    made once per process and then copied, like the repository template.
+    """
+    if "dir" not in _CHECKOUT:
+        import atexit
+
+        base = Path(tempfile.mkdtemp(prefix="harness-checkout-")).resolve()
+        atexit.register(shutil.rmtree, str(base), True)
+        source = base / "harness"
+        shutil.copytree(str(ROOT), str(source), symlinks=True, ignore=_not_copied)
+        environ = dict(os.environ, **_GIT_ENV)
+        for argv in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "the working tree"]):
+            proc = subprocess.run(["git"] + argv, cwd=str(source), env=environ, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT)
+            if proc.returncode != 0:
+                raise RuntimeError("git %s: %s" % (" ".join(argv), proc.stdout.decode("utf-8", "replace")))
+        _CHECKOUT["dir"] = source
+    shutil.copytree(str(_CHECKOUT["dir"]), str(dest), symlinks=True)
+    return Path(dest)
+
+
 def reset_caches() -> None:
     """Forget everything the package memoises between commands of one process."""
     config._engineer_cache.clear()
-    for name in ("_policy_cache",):
-        cache = getattr(auth, name, None)
-        if isinstance(cache, dict):
-            cache.clear()
+    config._problems.clear()
+    config.lenient(False)
+    auth._policy_cache.clear()
+    paths._places.clear()
 
 
 class Result:
@@ -96,6 +134,10 @@ class Sandbox(unittest.TestCase):
         self.repo = self.tmp / "repo"
         if self.engineer:
             self.ok("setup", "--name", "Ada", "--role", "backend engineer", "--id", "ada-test")
+            # `self.human(...)` speaks through a chat bridge called "test"; a bridge counts only once the
+            # human has listed it.
+            config.set_value(paths.engineer_config(), "auth", "channels", ["test"])
+            reset_caches()
         if self.project:
             self.make_repo()
 

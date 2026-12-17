@@ -1,25 +1,93 @@
 #!/usr/bin/env python3
 # The harness launcher: runs the package from this checkout, with no installation step.
 # Kept to syntax every Python understands, so an old interpreter gets a message instead of a traceback.
+#
+# Agent tools run hooks through this file with their own PATH, which is often not the
+# PATH of the shell harness was installed from. When the `python3` found there is too
+# old, the launcher moves to one that works: the interpreter install.sh recorded in
+# `.install`, or a newer one it can find by name.
 import os
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-SOURCE = os.path.join(os.path.dirname(HERE), "src")
+ROOT = os.path.dirname(HERE)
+SOURCE = os.path.join(ROOT, "src")
+RECEIPT = os.path.join(ROOT, ".install")  # written by install.sh: python=<path>, bin=<directory>
+NEEDED = (3, 9)
+ACTIVE = "HARNESS_PYTHON_ACTIVE"  # set only across the launcher's own re-exec
+
+
+def recorded(key):
+    """A value install.sh left in the receipt, or ''."""
+    try:
+        with open(RECEIPT) as handle:
+            for line in handle:
+                if line.startswith(key + "="):
+                    return line[len(key) + 1:].strip()
+    except (IOError, OSError):
+        pass
+    return ""
+
+
+def newer_interpreters():
+    """Interpreters that should run harness: the installer's pick, then python3.N by name."""
+    found = [recorded("python")]
+    directories = os.environ.get("PATH", "").split(os.pathsep)
+    directories += ["/usr/local/bin", "/opt/homebrew/bin", os.path.expanduser("~/.local/bin")]
+    for minor in range(20, NEEDED[1] - 1, -1):
+        for directory in directories:
+            if directory:
+                found.append(os.path.join(directory, "python3.%d" % minor))
+    here = os.path.realpath(sys.executable)
+    return [path for path in found
+            if path and os.path.isfile(path) and os.access(path, os.X_OK) and os.path.realpath(path) != here]
+
+
+def note_dead_hook():
+    """Hooks fail open; leave the line `harness doctor` shows, so that failing open is not failing silently."""
+    import json
+    import time
+
+    home = os.environ.get("HARNESS_HOME") or os.path.join(os.path.expanduser("~"), ".harness")
+    record = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "event": " ".join(sys.argv[2:3]) or "hook",
+        "error": "PythonTooOld: the launcher ran under Python %d.%d (%s) and found no Python %d.%d or newer"
+                 % (sys.version_info[0], sys.version_info[1], sys.executable, NEEDED[0], NEEDED[1]),
+    }
+    try:
+        directory = os.path.join(home, "journal")
+        if os.path.isdir(home):
+            if not os.path.isdir(directory):
+                os.makedirs(directory)
+            with open(os.path.join(directory, "hook-errors.jsonl"), "a") as handle:
+                handle.write(json.dumps(record) + "\n")
+    except (IOError, OSError):
+        pass
 
 
 def main():
-    preferred = os.environ.get("HARNESS_PYTHON")
-    if preferred and os.path.realpath(preferred) != os.path.realpath(sys.executable) \
-            and not os.environ.get("HARNESS_PYTHON_ACTIVE"):
-        os.environ["HARNESS_PYTHON_ACTIVE"] = "1"
-        os.execv(preferred, [preferred, os.path.realpath(__file__)] + sys.argv[1:])
-    if sys.version_info < (3, 9):
+    retried = os.environ.pop(ACTIVE, "")  # popped, so that nothing harness starts inherits it
+    if not retried:
+        candidates = []
+        preferred = os.environ.get("HARNESS_PYTHON")
+        if preferred and os.path.realpath(preferred) != os.path.realpath(sys.executable):
+            candidates.append(preferred)
+        if sys.version_info < NEEDED:
+            candidates.extend(newer_interpreters())
+        for interpreter in candidates:
+            os.environ[ACTIVE] = "1"
+            try:
+                os.execv(interpreter, [interpreter, os.path.realpath(__file__)] + sys.argv[1:])
+            except OSError:
+                os.environ.pop(ACTIVE, None)
+    if sys.version_info < NEEDED:
         if sys.argv[1:2] == ["hook"]:
+            note_dead_hook()
             return 0  # an agent tool must never be taken down by its harness
-        sys.stderr.write("harness needs Python 3.9 or newer; this is %d.%d (%s).\n"
-                         "Point HARNESS_PYTHON at a newer interpreter.\n"
-                         % (sys.version_info[0], sys.version_info[1], sys.executable))
+        sys.stderr.write("harness needs Python %d.%d or newer; this is %d.%d (%s).\n"
+                         "Point HARNESS_PYTHON at a newer interpreter, or run install.sh again.\n"
+                         % (NEEDED[0], NEEDED[1], sys.version_info[0], sys.version_info[1], sys.executable))
         return 1
     sys.path.insert(0, SOURCE)
     from harness.cli import main as run

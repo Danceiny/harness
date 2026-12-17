@@ -8,9 +8,10 @@ acceptance), and only ``close`` — after every item passes — moves it to done
 from __future__ import annotations
 
 import datetime as dt
+import os
 from pathlib import Path
 
-from . import config, evidence, handoff, journal, paths, util
+from . import config, contract, evidence, handoff, journal, paths, util
 
 STATES = ("queued", "active", "paused", "blocked", "stalled", "done", "cancelled")
 OPEN_STATES = ("queued", "active", "paused", "blocked", "stalled")
@@ -113,14 +114,37 @@ def set_focus(project, task_id: str) -> None:
             pass
 
 
+_TASK_FIELDS = ("id", "title", "state", "dod")
+
+
 def focused(project) -> dict | None:
+    """The task in hand, or None: no task, or a record that cannot be used (see ``focus_problem``)."""
     task_id = get_focus(project)
     if not task_id:
         return None
     try:
-        return load(project, task_id)
+        task = load(project, task_id)
     except util.HarnessError:
         return None
+    return task if isinstance(task, dict) and all(name in task for name in _TASK_FIELDS) else None
+
+
+def focus_problem(project) -> str:
+    """Why the task in hand cannot be read, or ''. A damaged record is not the same as no task."""
+    task_id = get_focus(project)
+    if not task_id:
+        return ""
+    path = task_dir(project, task_id) / TASK_FILE
+    try:
+        data = util.read_json(path)
+    except util.HarnessError as exc:
+        return str(exc)
+    if data is None:
+        return ""  # the record is not on this branch: nothing is in hand here
+    if not isinstance(data, dict) or any(name not in data for name in _TASK_FIELDS) \
+            or data["state"] not in STATES or not isinstance(data["dod"], list):
+        return "%s is not a task record (restore it from git)" % project.relative(path)
+    return ""
 
 
 def resolve(project, ref: str = "") -> dict:
@@ -225,6 +249,9 @@ def create(project, title: str, goal: str = "", due: str = "", urgent=None, impo
         "history": [],
     }
     for text in dod:
+        if " :: " in text:
+            raise util.HarnessError("--dod states what must be true; an item proven by a command is --check "
+                                    "\"<item> :: <command>\" (got %r)" % text)
         _add_item(task, text, "")
     for spec in checks:
         text, _, command = spec.partition("::")
@@ -269,16 +296,36 @@ def _item(task: dict, item_id: str) -> dict:
     for item in task["dod"]:
         if item["id"].lower() == item_id.lower():
             return item
-    raise util.HarnessError("task %s has no DoD item %s (task items are %s; generic items are waived "
-                            "per project in [dod] disable)" % (
+    raise util.HarnessError("task %s has no item %s of its own (its items are %s). The generic items — verify, "
+                            "committed, pushed and the rest — cannot be waived or removed for one task: the human "
+                            "switches them off for the project under [dod] disable." % (
                                 task["id"], item_id, ", ".join(i["id"] for i in task["dod"]) or "none"))
 
 
-def dod_remove(project, task: dict, item_id: str, why: str) -> None:
+def _how_to_push(project) -> str:
+    """Why HEAD is on no remote branch, and the command that puts it there."""
+    code, branch, _ = util.git(project.root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if code != 0 or not branch:
+        return "HEAD is not on any remote branch, and not on a branch: check one out, then push it"
+    if util.git(project.root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")[0] == 0:
+        return "HEAD is not on any remote branch: `git push`"
+    code, remotes, _ = util.git(project.root, "remote")
+    remote = "origin" if "origin" in remotes.split() else (remotes.split() or ["<remote>"])[0]
+    return "HEAD is not on any remote branch, and %s has no upstream: `git push -u %s %s`" % (branch, remote, branch)
+
+
+def dod_remove(project, task: dict, item_id: str, why: str) -> dict:
+    """Take an acceptance item away. Like a waiver it changes what done means, so it is kept and reported."""
+    if not why.strip():
+        raise util.HarnessError("removing an acceptance item needs --why: it is shown in the final report")
     item = _item(task, item_id)
     task["dod"].remove(item)
-    _note(task, "dod.rm %s (%s): %s" % (item["id"], item["text"], why))
+    gone = {"id": item["id"], "text": item["text"], "why": util.one_line(why, 240), "at": util.iso(util.now())}
+    task.setdefault("removed", []).append(gone)
+    _note(task, "dod.rm %s (%s): %s" % (item["id"], item["text"], gone["why"]))
     save(project, task)
+    journal.log("dod.rm", project=project, task=task["id"], item=item["id"], text=item["text"], why=gone["why"])
+    return gone
 
 
 def dod_waive(project, task: dict, item_id: str, why: str) -> dict:
@@ -315,7 +362,8 @@ def amend(project, task: dict, what: str, **fields) -> dict:
     return task
 
 
-def set_state(project, task: dict, state: str, why: str = "") -> dict:
+def set_state(project, task: dict, state: str, why: str = "", hold: dict | None = None) -> dict:
+    """Move a task to ``state``. ``hold`` marks a pause as somebody's word: the queue does not offer it again."""
     if state not in STATES:
         raise util.HarnessError("unknown state %s" % state)
     previous = task["state"]
@@ -324,6 +372,10 @@ def set_state(project, task: dict, state: str, why: str = "") -> dict:
         task["started"] = util.iso(util.now())
     if state != "blocked":
         task["blocked"] = None
+    if state != "paused":
+        task.pop("hold", None)  # "the human said to leave it" lasts as long as the pause
+    elif hold:
+        task["hold"] = dict(hold, at=util.iso(util.now()))
     if state in ("done", "cancelled"):
         task["closed"] = util.iso(util.now())
         if get_focus(project) == task["id"]:
@@ -334,8 +386,19 @@ def set_state(project, task: dict, state: str, why: str = "") -> dict:
     return task
 
 
-def focus(project, task: dict) -> dict:
-    """Put ``task`` in hand; whatever was in hand is paused, not forgotten."""
+def focus(project, task: dict, reopen: str = "") -> dict:
+    """Put ``task`` in hand; whatever was in hand is paused, not forgotten.
+
+    A cancelled task comes back only with ``reopen`` — on whose word, in a few
+    words: a cancellation must be something its owner can take back. A task that
+    was closed as done stays closed; its close was verified.
+    """
+    if task["state"] == "done" or (task["state"] == "cancelled" and not reopen):
+        raise util.HarnessError("%s is %s: it cannot be taken in hand again. Follow-up work is a new task "
+                                "(`harness task new \"...\"`)." % (task["id"], task["state"]))
+    if task["state"] == "cancelled":
+        task.pop("closed", None)
+        set_state(project, task, "paused", "taken up again — %s" % reopen)
     current = focused(project)
     if current is not None and current["id"] != task["id"] and current["state"] == "active":
         set_state(project, current, "paused", "focus moved to %s" % task["id"])
@@ -453,9 +516,15 @@ def evaluate(project, task: dict, run: bool = True) -> list:
     from . import auth, inbox, leases  # late imports keep module load light for hooks
 
     cfg = project.config
-    disabled = set(cfg["dod"].get("disable") or [])
+    # What is checked is the contract the human accepted, not whatever the file says this minute.
+    dispute = contract.review(project, task["id"], os.environ.get("HARNESS_SESSION", ""))
+    terms = contract.in_force(project)
+    disabled = set(terms["disable"])
     ev = _Evaluation(project, task, run)
     results = []
+    if dispute["state"] != "ok":
+        results.append(_result("contract", "The project contract is the one the human accepted", "generic", "fail",
+                               contract.describe(dispute)))
 
     for item_id, text in BUILTIN_ITEMS:
         if item_id in disabled:
@@ -473,12 +542,20 @@ def evaluate(project, task: dict, run: bool = True) -> list:
                     ", ".join("%s %s" % (lease["kind"], util.truncate(lease["ref"], 40)) for lease in held[:4]),
                     task["id"])))
         elif item_id == "inbox":
-            waiting = inbox.untriaged(project)
+            # A session answers for the messages it was sent; what another session left shows in the brief.
+            waiting = inbox.untriaged(project, session=os.environ.get("HARNESS_SESSION") or None)
             results.append(_result(item_id, text, "generic", "pass") if not waiting else _result(
                 item_id, text, "generic", "fail",
                 "untriaged: %s — `harness inbox triage <id> --kind ...`" % ", ".join(m["id"] for m in waiting[:8])))
         elif item_id == "approvals":
-            pending = [r for r in auth.pending(project) if r.get("task") in ("", task["id"])]
+            try:
+                pending = [r for r in auth.pending(project) if r.get("task") in ("", task["id"])]
+            except util.HarnessError as exc:
+                results.append(_result(
+                    item_id, text, "generic", "fail",
+                    "%s — only the human can repair it: `harness task block --reason \"the record of approvals "
+                    "cannot be read\" --need \"repair or reset it\"`" % util.one_line(str(exc), 200)))
+                continue
             results.append(_result(item_id, text, "generic", "pass") if not pending else _result(
                 item_id, text, "generic", "fail",
                 "waiting for the human: %s — took a route that does not need it? `harness auth withdraw <id> "
@@ -489,7 +566,7 @@ def evaluate(project, task: dict, run: bool = True) -> list:
             results.append(_result(item_id, text, "generic", "pass") if not problems else _result(
                 item_id, text, "generic", "fail", "; ".join(problems[:4])))
         elif item_id == "verify":
-            command = (cfg["gates"].get("verify") or "").strip()
+            command = terms["verify"]
             if not command:
                 results.append(_result(item_id, text, "generic", "skip",
                                        "no [gates] verify command in .harness/project.toml"))
@@ -503,13 +580,12 @@ def evaluate(project, task: dict, run: bool = True) -> list:
             elif util.git_is_pushed(project.root):
                 results.append(_result(item_id, text, "generic", "pass"))
             else:
-                results.append(_result(item_id, text, "generic", "fail", "HEAD is not on any remote branch: push it"))
+                results.append(_result(item_id, text, "generic", "fail", _how_to_push(project)))
 
-    for extra in cfg["dod"].get("item") or []:
-        item_id = str(extra.get("id") or "").strip()
+    for item_id, extra in terms["items"].items():
         command = str(extra.get("run") or "").strip()
         text = str(extra.get("text") or item_id)
-        if not item_id or not command or item_id in disabled:
+        if not command or item_id in disabled:
             continue
         if not ev.applies(extra.get("when")):
             results.append(_result(item_id, text, "project", "skip", "no matching change"))
@@ -542,7 +618,7 @@ def evaluate(project, task: dict, run: bool = True) -> list:
 def run_verify(project, task: dict | None = None) -> dict:
     """Run the project's verification gate, recorded as evidence and remembered for this tree."""
     cfg = project.config
-    command = (cfg["gates"].get("verify") or "").strip()
+    command = contract.in_force(project)["verify"]
     if not command:
         raise util.HarnessError("no verification command: set [gates] verify in %s"
                                 % project.relative(project.config_path))
@@ -638,8 +714,11 @@ def commit_state(project, task: dict, action: str, push: bool | None = None) -> 
     want_push = sync.get("auto_push", True) if push is None else push
     if want_push:
         code, _, _ = util.git(project.root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-        if code != 0:
-            lines.append("not pushed: the branch has no upstream (`git push -u origin <branch>`)")
+        if code != 0 and not util.git_has_remote(project.root):
+            lines.append("not pushed: this repository has no remote")
+        elif code != 0:
+            lines.append("not pushed: the branch has no upstream (`git push -u <remote> %s`)"
+                         % (util.git_branch(project.root) or "<branch>"))
         else:
             code, _, err = util.git(project.root, "push", "-q", timeout=300)
             lines.append("pushed" if code == 0 else

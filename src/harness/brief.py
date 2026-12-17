@@ -175,7 +175,8 @@ def session_brief(project, source: str = "") -> str:
     return "\n".join(lines)
 
 
-def prompt_line(project, message: dict | None = None, notes=(), announce_mode: bool = False) -> str:
+def prompt_line(project, message: dict | None = None, notes=(), announce_mode: bool = False,
+                session: str = "") -> str:
     """The line that rides along with every human message: time, task, what is new."""
     moment = util.now()
     task = tasks.focused(project)
@@ -191,7 +192,11 @@ def prompt_line(project, message: dict | None = None, notes=(), announce_mode: b
     lines = [" · ".join(parts)]
     for note in notes:
         lines.append("%s %s" % (MARK, note))
-    waiting = inbox.untriaged(project)
+    waiting = inbox.untriaged(project, session=session or None)
+    left = [item["id"] for item in inbox.untriaged(project) if item not in waiting]
+    if left:
+        lines.append("%s Left untriaged by other sessions: %s — theirs to answer; triage one only if you know "
+                     "what it was." % (MARK, ", ".join(left[:6])))
     if waiting:
         ids = [item["id"] for item in waiting[:6]]
         current = message["id"] if message and message.get("id") in ids else ""

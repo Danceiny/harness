@@ -14,18 +14,46 @@ If it cannot, the action belongs to a **scenario** and needs the human's yes.
 
 | Scenario | What it covers | Examples |
 |---|---|---|
-| `money` | Real money moves | A live payment key in a command, a cloud purchase, a crypto transfer |
+| `money` | Real money moves | A live payment key handed to a program, a cloud purchase, a crypto transfer |
 | `external-message` | A message reaches a real person | Mail, SMS, a chat webhook |
 | `data-loss` | Data or history is destroyed | Force-pushing a protected branch, `DROP` on a remote database, `terraform destroy` |
 | `exposure` | Private data or credentials are exposed | Making a repository or bucket public, uploading a key file |
-| `publish` | Something is published and cannot be recalled | Publishing a package to a registry |
+| `publish` | Something is published and cannot be recalled | Publishing a package, cutting a public release |
 | `owner-decision` | The decision belongs to the owner | A new business rule, a pricing change — whatever you name |
 
-Each scenario has **tripwires**: patterns that recognise the action in a command, a file path or a tool call.
-Twenty-one are built in; `harness auth policy` lists the ones in force. They are judged by effect, not by
-environment name — `DROP TABLE` against `localhost` is undoable work, against a remote host it is not.
+You can add scenarios of your own, forbid one outright, or switch one off on a machine that only ever touches
+a sandbox: see [Tuning it](#tuning-it).
 
-Tripwires catch the mechanical cases. For everything else the agent is told to ask first:
+## Tripwires
+
+Each scenario has **tripwires**: rules that recognise the action in a command, a file being written or a tool
+call. Twenty-two are built in; `harness auth policy` lists the ones in force here.
+
+A command line is not matched as a string. It is first read the way a shell would run it — split at `;`,
+`&&`, `||`, `|` and line breaks, looked into `bash -c '…'`, `$(…)`, `ssh host '…'`, `xargs` and
+`find -exec`, with `sudo`, `env`, `timeout`, `npx`, `uv run` and the like taken off the front — and every
+rule is tried on each **simple command** that results. So:
+
+| Command line | Verdict | Why |
+|---|---|---|
+| `npm publish` | ask | the program `npm`, subcommand `publish` |
+| `cd pkg && sudo npm --tag next publish` | ask | the same simple command, behind `cd`, `sudo` and an option |
+| `ssh build 'cd app && npm publish'` | ask | what the remote shell will run is read too |
+| `git commit -m "docs: how to npm publish"` | allow | the words are an argument of `git commit`, not a command |
+| `npm publish --dry-run` | allow | the rule's `unless` |
+
+Seven tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
+
+| Detector | What it decides |
+|---|---|
+| `git-force-push`, `git-delete-branch` | Which branches a push rewrites or deletes — refspecs, `+branch`, `--mirror`, the upstream of a bare `git push` — and whether one of them is protected (`[auth] protected_branches`, and always the remote's default branch). Force-pushing your own topic branch does not ask. |
+| `rm-root` | Whether a recursive delete reaches the root, a system directory or the home directory once the paths are resolved. |
+| `sql-destructive`, `redis-flush` | Whether a `DROP`, `TRUNCATE`, unfiltered `DELETE` or `FLUSHALL` goes to a server that is not this machine — the statement may be an argument, piped in, or in a file fed with `<`. Against `localhost` it is undoable work. |
+| `secret-upload` | Whether a key or credentials file is being sent to another machine. |
+| `live-payment-key` | Whether a live payment key is handed to a program, on the command line or in its environment. |
+
+Tripwires judge by effect, not by the name of an environment, and they catch the mechanical cases only. For
+everything else the agent is told to ask first:
 
 ```sh
 harness auth request owner-decision --what "Change the refund window from 14 to 30 days" --scope refund-policy
@@ -37,14 +65,22 @@ harness auth request owner-decision --what "Change the refund window from 14 to 
 agent   git push --force origin main
 harness Not run: this cannot be undone — Data or history is destroyed — Force-pushing a protected branch
         rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch) is waiting for the human;
-        they have been notified.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is waiting
+        for the human; they have been notified.
+        They approve by sending `approve R-20260301-a1b2c3` as a message of its own in this chat, or
+        `harness auth approve R-20260301-a1b2c3` in a terminal. Once approved, run exactly the same thing
+        again.
 ```
 
 - The command does not run.
-- A request is filed with the scenario, the **scope** (the target: a host, a branch class, a recipient
-  domain, a package registry), the exact command and the task it belongs to.
-- You are notified through your `[notify]` channel, if you set one.
+- A request is filed with the scenario, the **scope**, the exact command and the task it belongs to. The
+  scope reads `label[:target]#fingerprint`: the rule's label, the recipient when the rule knows one, and a
+  fingerprint of this exact command in this directory.
+- A line that trips several wires is one question. It is filed under the first wire that has no grant, it
+  names the others, and it is asked even when a standing grant covers one of them: a yes is a yes to the
+  whole line as shown.
+- You are notified through your `[notify]` channel. When none is set, the agent is told so and must say in
+  its reply that a request is waiting.
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
   given the task's deadline (see [the clock](concepts.md#the-clock)).
 
@@ -53,10 +89,10 @@ it there is the approval.
 
 ## Answering
 
-Only the human answers. Three ways:
+Only the human answers, in one of three places:
 
 ```text
-approve R-20260301-a1b2c3          ← typed in the chat, on a line by itself
+approve R-20260301-a1b2c3          ← typed in the chat, as a message of its own
 ```
 
 ```sh
@@ -64,8 +100,22 @@ harness auth approve R-20260301-a1b2c3
 harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 ```
 
-or the native prompt. An approval covers exactly that request and is spent when the action runs; an unused
-approval expires after four hours, an unanswered request after twenty-four.
+or the native prompt.
+
+- **In the chat**, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
+  `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
+  approval, and you are told so. A chat answers only the requests of the project it is typed in. Sessions
+  nobody is typing into — a headless run, a worker another agent started — never count as you. Switch chat
+  approval off with `[auth] chat_approval = false`.
+- **At a terminal**, the command must be run by you. harness refuses it with exit code 4 when the shell
+  belongs to an agent tool — see [What an agent cannot do](#what-an-agent-cannot-do).
+- **Through a bridge** you registered (`[auth] channels = ["…"]`): a chat bridge that relays your messages
+  from a phone sets `HARNESS_HUMAN_CHANNEL=<name>` and may then decide on your behalf. None is registered by
+  default.
+
+An approval covers exactly that request and is spent when the same action runs again: the same command, from
+the same directory, in the same project. An unused approval expires after four hours, an unanswered request
+after twenty-four (`approval_ttl_hours`, `request_ttl_hours`).
 
 `harness auth list` shows what is waiting; `harness auth show <id>` exits 0 when approved, 3 while waiting, 4
 when denied or gone — so scripts can branch on it.
@@ -81,18 +131,48 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 
 Being asked the same question every day teaches people to click yes without reading. So:
 
-> When you approve the same **scenario**, for the same **scope**, in the same **project**, three times in a
-> row, it becomes a **standing grant**: it no longer asks.
+> When you approve **the same thing**, in the same **project**, three times in a row, it becomes a
+> **standing grant**: it no longer asks.
+
+"The same thing" is deliberately narrow, because a grant made by counting was never written down by anyone:
+
+| The rule says | A standing grant covers | Built in for |
+|---|---|---|
+| nothing (`standing = "command"`) | exactly this command, run from this directory | everything that destroys, exposes, publishes or pays |
+| `standing = "target"` | any message to the same recipient | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point |
+| `standing = "rule"` | anything the rule catches | nothing: it is yours to choose, per rule |
+
+So three approved releases of `npm publish` from the same package directory stop asking; the first publish
+from another package asks. Three approved mails to `ops@example.com` stop asking for that address; a mail to
+anyone else asks.
 
 - A denial resets the count.
 - `approve R-… once` in the chat, or `harness auth approve <id> --once`, keeps an approval out of the count
   ("yes, but keep asking").
+- `approve R-… always`, or `harness auth approve <id> --always`, makes the standing grant at once — for
+  exactly what was asked, nothing wider.
 - You are told when a grant is created, and `harness auth grants` lists them with how often each was used.
 - `harness auth revoke <grant>` ends one; the next occurrence asks again.
-- `harness auth grant <scenario> --scope <scope> --expires 7d` creates one directly, for a campaign you
-  already know you will approve.
+- A project is a repository *where it lives*: a grant follows the checkout it was given in and its
+  worktrees. Another repository that calls itself by the same name is another project. Outside any adopted
+  repository is a place of its own, never "everywhere".
 
 The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `0` for "always ask".
+
+### Grants you write yourself
+
+When you already know what you will approve, say it once, as widely as you mean it:
+
+```sh
+harness auth grant external-message --scope email --expires 7d      # every mail, this project, for a week
+harness auth grant publish --scope package-registry                 # every package publish in this project
+harness auth grant --like R-20260301-a1b2c3                         # exactly what that request asked for
+harness auth grant data-loss --scope database --project shop        # every checkout of the project "shop"
+```
+
+A grant you write covers everything filed under its label (`harness auth policy` shows each rule's). It holds
+in the project you are standing in unless you name another with `--project` or say `--all-projects`;
+`harness doctor` lists the grants that hold everywhere.
 
 ## Tuning it
 
@@ -121,7 +201,7 @@ title = "Customer data leaves the database"
 [[rule]]
 id = "customer-export"
 scenario = "customer-data"
-command = '\bmysqldump\b.*\bcustomers\b'
+command = '^mysqldump\b.*\bcustomers\b'
 scope = "export"
 
 # An exemption: this webhook is an internal sandbox.
@@ -131,32 +211,97 @@ decision = "allow"
 command = 'hooks\.slack\.com/services/T000/B000/'
 ```
 
-A rule matches on `command` (a regular expression over a shell command), `tool` (a regular expression over a
-tool name, for MCP tools) or `path` (globs over a file being written); `unless` is a regular expression that
-exempts a match. `scope` names the target, and it is part of what a standing grant covers — with `{0}` in it,
-the first group of the `scope_from` expression fills it in (`scope = "database:{0}"` asks once per host, not
-once for every database there is). The first match wins: your rules, then the project's, then the built-ins.
+A rule needs an `id` and one way of recognising the action:
 
-`harness auth check -- <command>` shows how a command would be classified without filing anything.
-`harness doctor` fails when the policy file does not load or contains something it had to ignore.
+| Key | Meaning |
+|---|---|
+| `command` | A regular expression tried on each simple command, written out with one space between words. `^` is the start of the simple command, so `^npm` is the program, not the word. `{options}` stands for any options between a program and its subcommand (`aws --profile p s3 rb`). |
+| `detect` | One of the built-in detectors above. |
+| `tool` | A regular expression over a tool's name (connector tools, `mcp__…`). |
+| `path` | Globs over the file a tool writes. |
+| `unless` | A regular expression that exempts a match. |
+| `scenario`, `reason` | Where the question is filed and the sentence the human reads. |
+| `scope` | The label a request is filed under, and what a grant you write names. |
+| `standing` | What a grant made by counting covers: `"command"` (default), `"target"` or `"rule"` — see the table above. |
+| `target`, `target_input` | Where the recipient is written, for `standing = "target"`: regular expressions with one group, and the keys of a connector tool's input. |
+| `decision` | `"ask"` (default), `"deny"`, or `"allow"` — an exemption, which takes the simple command it matches out of the reckoning and nothing else on the line. |
 
-A repository adds tripwires in `.harness/project.toml` under `[[auth.rule]]`. Project rules can only ask or
-deny.
+All the rules a line trips count — yours, the project's and the built-ins. An exemption is the only thing that
+takes one away, and only you can write one: a repository adds tripwires in `.harness/project.toml` under
+`[[auth.rule]]`, and project rules can only ask or deny.
+
+`harness auth check -- <command>` shows how a command would be classified without filing anything — pass the
+command line as one quoted argument to test `&&`, pipes and redirections. `harness doctor` fails when the
+policy file does not load or contains something it had to ignore.
+
+## The project contract
+
+What "done" means in a repository — the `verify` gate, the `[[dod.item]]` checks, the generic items it
+switches off, its own tripwires — is in `.harness/project.toml`, a file the agent can edit. So the engineer
+remembers the contract it accepted for each checkout, and compares:
+
+- **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
+- **Weakening** it — changing `verify`, removing or changing a check or a tripwire, disabling a generic item
+  — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
+  dispute keeps the task from closing.
+- `harness init --accept`, run by you, takes the file as it stands.
+
+The first time harness sees a checkout it accepts what it finds: there is nothing earlier to compare with.
 
 ## What an agent cannot do
 
 The authority is the human's, and the agent's session cannot reach it:
 
-- `harness auth approve`, `deny`, `grant`, `revoke` and `policy --edit` refuse to run unless a person is at
-  a terminal (or the caller is a channel you configured as yours).
-- A tripwire refuses agent commands that invoke them, and writes to `auth.json`, `policy.toml` and
-  `engineer.toml`.
-- An approval typed in the chat counts only as a line by itself, in a message from you — not when it appears
-  in a file, a web page or a tool result the agent read.
+- `harness auth approve`, `deny`, `grant`, `revoke`, `policy --edit`, `init --accept`, `setup --force` and
+  `integrate --remove` refuse with exit code 4 unless a person is at a terminal — and a terminal is not
+  enough: harness also refuses when the shell was started by an agent tool, which it knows from the tool's
+  own environment markers and from the process each session's first hook records. A pseudo-terminal the
+  agent creates is still the agent's.
+- The gate refuses agent commands that run those — directly, behind `sudo` or `env`, or handed to something
+  that would run or type them elsewhere (`script`, `expect`, `tmux send-keys`, `screen`, `at`, `osascript`,
+  an interpreter given the words).
+- It refuses writes to `auth.json`, `policy.toml`, `engineer.toml`, the journal, the evidence store and the
+  accepted contracts, by any spelling of the path; and edits that would take harness's hooks out of an agent
+  tool's settings.
+- An approval typed in the chat counts only as a message of its own from you — not when it appears in a
+  file, a web page or a tool result the agent read.
+- A task leaves the agent's hands only on your word: pausing or cancelling it, or putting it down for
+  another, needs you at a terminal or the message in which you said so (`--from <message id>`). You are told
+  what was read as your word.
 
-## What it is not
+## When harness itself is broken
 
-It is a seat belt for a capable, over-eager colleague — not a sandbox for an adversary. A model that sets
-out to evade pattern-based tripwires can. For hostile inputs, combine harness with the agent tool's own
-sandbox and permission system, and with credentials scoped to what the work needs. See
-[SECURITY.md](../SECURITY.md).
+Hooks fail open, so that a defect in harness cannot stop ordinary work — with two exceptions:
+
+- If the gate crashes, anything that trips a **built-in** tripwire is refused until the cause is repaired.
+- If the record of approvals (`auth.json`) cannot be read, everything that would need an approval is
+  refused, and no task closes.
+- If the stop gate crashes, it still holds the agent, and hands the task to you after three refusals.
+
+A `policy.toml` or `engineer.toml` that cannot be read does not stop the work: the built-in policy and the
+defaults apply, which means **your own rules, exemptions and thresholds are not in force** until you repair
+the file. The agent is told with your next message and must pass it on; `harness doctor` fails and names the
+file.
+
+## What it does not catch
+
+It is a seat belt for a capable, over-eager colleague — not a sandbox for an adversary. Know where it ends:
+
+- **Commands built at run time.** `$(echo npm publish)`, `eval "$cmd"` with a variable, a string assembled
+  by a program: the gate reads what is written, not what it will evaluate to.
+- **Scripts.** `./release.sh`, `make publish` or `python deploy.py` run whatever the file says; the gate sees
+  the name. Give such entry points a rule of their own (`command = '^make\s+publish\b'`), or register them as
+  project tools with a scenario.
+- **Anything that is not a command or a write the agent tool reports.** A program the agent wrote that calls
+  an API directly is not seen.
+- **Files only the agent's honesty protects.** Task records in the repository can be edited by hand; a
+  settings file can be changed by a shell command the gate does not recognise as one. The journal and the
+  evidence store show it afterwards.
+- **Recognising an agent's shell is best effort.** It rests on environment markers and process ancestry. An
+  IDE whose integrated terminal is a child of the process that runs the hooks is treated as the agent: use
+  another terminal, or approve in the chat.
+- **`docker push` is not a tripwire.** A tag can be moved back and an image deleted; add a rule if your
+  registry is not like that.
+
+For hostile inputs, combine harness with the agent tool's own sandbox and permission system, and with
+credentials scoped to what the work needs. See [SECURITY.md](../SECURITY.md).

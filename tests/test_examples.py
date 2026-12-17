@@ -78,14 +78,16 @@ class ProjectExampleTest(support.Sandbox):
         asked = self.run_cli("x", "deploy-prod")
         self.assertEqual(asked.code, auth.EXIT_ASK, asked)
         waiting = auth.pending(self.project_object())
-        self.assertEqual([(r["scenario"], r["scope"]) for r in waiting], [("owner-decision", "prod-deploy")])
+        self.assertEqual([(r["scenario"], r["scope"].split("#")[0]) for r in waiting],
+                         [("owner-decision", "prod-deploy")])
 
     def test_the_project_tripwires_catch_what_is_irreversible_here(self):
         shell = self.check("ssh", "deploy@prod-db-1", "uptime")
-        self.assertEqual((shell["action"], shell["scenario"], shell["scope"], shell["rule"]),
+        self.assertEqual((shell["action"], shell["scenario"], shell["scope"].split("#")[0], shell["rule"]),
                          ("ask", "data-loss", "prod-hosts", "prod-shell"))
         mail = self.check("make", "send-campaign")
-        self.assertEqual((mail["action"], mail["scenario"], mail["scope"]), ("ask", "external-message", "customers"))
+        self.assertEqual((mail["action"], mail["scenario"], mail["scope"].split("#")[0]),
+                         ("ask", "external-message", "customers"))
         self.assertEqual(self.check("ssh", "deploy@staging-1", "uptime")["action"], "allow")
         self.assertEqual(self.check("make", "deploy", "ENV=staging")["action"], "allow")
 
@@ -183,8 +185,10 @@ class PolicyExampleTest(support.Sandbox):
 
     def test_the_scenario_of_our_own_asks_about_customer_exports(self):
         verdict = self.check("pg_dump", "--table", "customers", "shop")
-        self.assertEqual((verdict["action"], verdict["scenario"], verdict["scope"], verdict["rule"]),
+        self.assertEqual((verdict["action"], verdict["scenario"], verdict["scope"].split("#")[0], verdict["rule"]),
                          ("ask", "customer-data", "export", "customer-export"))
+        self.assertEqual(self.check("git", "commit", "-m", "note: pg_dump of customers is restricted")["action"], "allow",
+                         "the rule is about running the dump, not about mentioning it")
         self.assertEqual(self.check("pg_dump", "--table", "products", "shop")["action"], "allow")
         self.assertEqual(self.policy.threshold("customer-data"), 0)
 

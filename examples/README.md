@@ -2,6 +2,10 @@
 
 Files to copy from. Every TOML file here is loaded by the test suite, so it stays valid.
 
+Model names in them are placeholders, not recommendations: `your-fast-model` stands for whatever the agent tool
+you configure calls its fast model, and `opus` and `haiku` are Claude Code's own aliases. Put the names your tools
+accept; `harness doctor` shows what each tier resolves to.
+
 | File | What it shows |
 |---|---|
 | [`project-monorepo.toml`](project-monorepo.toml) | A project contract for a repository with a backend and a frontend: the testing ladder as Definition-of-Done items that apply only to the paths they cover, operations behind `harness x`, and project tripwires |
@@ -17,10 +21,11 @@ Files to copy from. Every TOML file here is loaded by the test suite, so it stay
 # a project contract
 cp examples/project-monorepo.toml <your-repo>/.harness/project.toml    # then edit; `harness doctor` checks it
 
-# a second engineer on this machine
+# a second engineer under the same OS user: HARNESS_HOME must also be set where its agent tools start
 export HARNESS_HOME=~/.harness-sre
 harness setup --name "Grace" --role "SRE"
 cp examples/engineer-sre.toml "$HARNESS_HOME/engineer.toml"            # then edit the id and name
+claude                                                                 # this shell has HARNESS_HOME: Grace's session
 
 # a notify channel: in engineer.toml
 #   [notify]

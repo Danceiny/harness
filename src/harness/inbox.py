@@ -93,8 +93,15 @@ def messages(project) -> list:
     return list(_replay(project).values())
 
 
-def untriaged(project) -> list:
-    return [message for message in messages(project) if not message["kind"]]
+def untriaged(project, session: str | None = None) -> list:
+    """Messages nobody has said the meaning of yet.
+
+    With ``session``: the ones that session answers for — its own, and those logged
+    without a session. What other sessions left behind is theirs (and shows in the
+    brief), so one stuck conversation does not hold every other one up.
+    """
+    return [message for message in messages(project) if not message["kind"]
+            and (session is None or message.get("session") in ("", session))]
 
 
 def get(project, ident: str) -> dict:

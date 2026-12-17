@@ -1,0 +1,84 @@
+# .harness/project.toml for a repository with a backend (api/) and a frontend (web/).
+# It makes an engineer stricter here; it can never grant authority.
+
+[project]
+id = "shop"
+name = "Shop"
+
+[gates]
+# The one command that says this tree is good.
+verify = "make verify"
+timeout_minutes = 30
+
+# --- the testing ladder, as required checks for the paths each layer covers -----------------
+[[dod.item]]
+id = "unit-api"
+text = "Backend unit tests pass"
+run = "make -C api test-unit"
+when = ["api/**"]
+
+[[dod.item]]
+id = "integration-api"
+text = "Backend integration tests pass (database, queue)"
+run = "make -C api test-integration"
+when = ["api/**", "migrations/**"]
+
+[[dod.item]]
+id = "api-contract"
+text = "HTTP API tests pass against a running server"
+run = "make test-api"
+when = ["api/**", "openapi/**"]
+
+[[dod.item]]
+id = "unit-web"
+text = "Frontend unit tests pass"
+run = "npm --prefix web test"
+when = ["web/**"]
+
+[[dod.item]]
+id = "e2e"
+text = "End-to-end tests pass: browser against the real backend"
+run = "make test-e2e"
+when = ["web/**", "api/**", "openapi/**"]
+
+[[dod.item]]
+id = "api-docs"
+text = "API documentation is regenerated"
+run = "make docs-check"
+when = ["api/handlers/**", "openapi/**"]
+
+# --- the project's operations: `harness tools`, `harness x <name>` --------------------------
+[tools.logs]
+run = "make logs ENV=staging"
+about = "Tail the staging logs"
+
+[tools.deploy-staging]
+run = "make deploy ENV=staging"
+about = "Deploy the current commit to staging"
+
+[tools.deploy-prod]
+run = "make deploy ENV=prod"
+about = "Deploy the current commit to production"
+scenario = "owner-decision"
+scope = "prod-deploy"
+
+[tools.migrate-prod]
+run = "make migrate ENV=prod"
+about = "Apply pending migrations to the production database"
+scenario = "data-loss"
+scope = "prod-database"
+
+# --- irreversible actions that are specific to this project ----------------------------------
+[[auth.rule]]
+id = "prod-shell"
+scenario = "data-loss"
+command = '\bssh\s+(?:\S+@)?prod-[\w.-]+'
+scope = "prod-hosts"
+reason = "A shell on a production host can change anything."
+
+[[auth.rule]]
+id = "customer-mail"
+scenario = "external-message"
+command = '\bmake\s+send-campaign\b'
+scope = "customers"
+reason = "Sends mail to real customers."

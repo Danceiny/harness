@@ -5,7 +5,7 @@ PYTHON ?= python3
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 16
 
-verify: compile test ## everything a change must pass (what CI runs)
+verify: compile test ## everything a change must pass
 
 compile: ## byte-compile the sources: catches syntax errors on this interpreter
 	@$(PYTHON) -m compileall -q src tests

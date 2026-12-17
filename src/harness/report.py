@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from . import config, evidence, util
+from . import config, evidence, tasks, util
 
 # name -> (who reads it, what they need, total budget in display units, sections)
 AUDIENCES = {
@@ -132,7 +132,7 @@ def skeleton(name: str, project=None, task: dict | None = None, results=None) ->
             for entry in recent:
                 lines.append("- Evidence %s: exit %s, %s — `%s`" % (
                     entry["id"], entry.get("exit_code"), entry.get("label") or "run", util.one_line(entry.get("command", ""), 80)))
-            base = util.git_base(project.root, project.config["project"].get("base", ""))
+            base = tasks.change_base(project, task)
             if base:
                 code, stat, _ = util.git(project.root, "diff", "--shortstat", base + "...HEAD")
                 if code == 0 and stat:

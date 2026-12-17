@@ -32,6 +32,87 @@ def shipped_files() -> list:
     return found
 
 
+FENCE = re.compile(r"^```([\w-]*)[ \t]*\n(.*?)^```[ \t]*$", re.DOTALL | re.MULTILINE)
+SHELL_BLOCKS = {"sh", "bash", "shell", "zsh", "console"}
+ENV_PREFIX = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)+")
+TRANSCRIPT = re.compile(r"^(?:agent|you)\s+(harness\s.*)$")
+
+
+def _mask_quotes(line: str) -> str:
+    """The line with everything inside quotes blanked, so operators and `#` inside them are not seen."""
+    out, quote = [], ""
+    for char in line:
+        if quote:
+            out.append(char if char == quote else "X")
+            quote = "" if char == quote else quote
+        else:
+            out.append(char)
+            quote = char if char in "\"'" else ""
+    return "".join(out)
+
+
+def simple_commands(line: str) -> list:
+    """One shell line as its simple commands, without a trailing comment."""
+    masked = _mask_quotes(line)
+    comment = re.search(r"(?:^|\s)#", masked)
+    if comment:
+        line, masked = line[:comment.start()], masked[:comment.start()]
+    found, start = [], 0
+    for match in re.finditer(r"&&|\|\||;|\|", masked):
+        found.append(line[start:match.start()])
+        start = match.end()
+    found.append(line[start:])
+    return [part.strip() for part in found if part.strip()]
+
+
+def harness_call(command: str) -> str:
+    """`harness …` when this simple command runs harness (by any path, after any VAR=value), else empty."""
+    command = ENV_PREFIX.sub("", re.sub(r"^\$\s+", "", command))
+    head, _, rest = command.partition(" ")
+    head = head.strip("\"'")
+    return ("harness " + rest).strip() if head == "harness" or head.endswith("/harness") else ""
+
+
+def commands_in_blocks(text: str):
+    """(line number, `harness …`) for every harness command inside a fenced block."""
+    for match in FENCE.finditer(text):
+        language, first = match.group(1), text.count("\n", 0, match.start(2)) + 1
+        logical, pending, pending_line = [], "", 0
+        for offset, raw in enumerate(match.group(2).splitlines()):
+            if not pending:
+                pending_line = first + offset
+            if raw.rstrip().endswith("\\"):
+                pending += raw.rstrip()[:-1] + " "
+                continue
+            logical.append((pending_line, pending + raw))
+            pending = ""
+        for number, line in logical:
+            if language in SHELL_BLOCKS:
+                for command in simple_commands(line.strip()):
+                    call = harness_call(command)
+                    if call:
+                        yield number, " ".join(call.split())
+            else:
+                said = TRANSCRIPT.match(line)
+                if said:
+                    yield number, " ".join(simple_commands(said.group(1))[0].split())
+
+
+def anchors_of(text: str) -> set:
+    """The anchors GitHub gives the headings of a Markdown document."""
+    seen, found = {}, set()
+    for line in FENCE.sub("", text).splitlines():
+        heading = re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not heading:
+            continue
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.group(1))
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        found.add(slug if count == 0 else "%s-%d" % (slug, count))
+    return found
+
+
 def subcommands(parser) -> dict:
     for action in parser._actions:
         if isinstance(getattr(action, "choices", None), dict):
@@ -71,7 +152,7 @@ class CommandMentionsTest(unittest.TestCase):
             index += 1
         problems = []
         for token in tokens[index:]:
-            if token.startswith("--"):
+            if token.startswith("--") or re.fullmatch(r"-[A-Za-z]", token):
                 name = token.split("=")[0].rstrip(".,;:)")
                 if name not in current._option_string_actions:
                     problems.append("unknown option %s" % name)
@@ -90,8 +171,44 @@ class CommandMentionsTest(unittest.TestCase):
         self.assertGreater(mentions, 300, "the scan found suspiciously few mentions; did the pattern break?")
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
+    def test_every_command_in_a_code_block_exists_with_those_options(self):
+        parser = cli.build_parser()
+        problems, mentions = [], 0
+        for path in shipped_files():
+            if path.suffix != ".md":
+                continue
+            for line, call in commands_in_blocks(path.read_text(encoding="utf-8")):
+                mentions += 1
+                for problem in self.problems_in(call, parser):
+                    problems.append("%s:%d %s — %s" % (path.relative_to(ROOT), line, call, problem))
+        self.assertGreater(mentions, 40, "the scan found suspiciously few commands; did the pattern break?")
+        self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_the_block_reader_finds_commands_the_way_a_shell_would(self):
+        text = "\n".join([
+            "```sh",
+            "cd repo && harness init   # adopt it",
+            'HARNESS_HOME=~/.h2 harness setup --name "Grace; SRE" \\',
+            '    --role "SRE"',
+            'export X="$(mktemp -d)" && ./bin/harness doctor | tail -1',
+            "git commit -m 'harness done'",
+            "```",
+            "```text",
+            'agent   harness done --summary "x"',
+            "harness Do not stop here.",
+            "```",
+            "```json",
+            '{"harness": "harness verify"}',
+            "```",
+        ])
+        self.assertEqual(list(commands_in_blocks(text)), [
+            (2, "harness init"), (3, 'harness setup --name "Grace; SRE" --role "SRE"'), (5, "harness doctor"),
+            (9, 'harness done --summary "x"')])
+
     def test_the_checker_itself_catches_a_wrong_command(self):
         parser = cli.build_parser()
+        self.assertEqual(self.problems_in("harness checkpoint -m \"x\"", parser), [])
+        self.assertEqual(self.problems_in("harness checkpoint -z \"x\"", parser), ["unknown option -z"])
         self.assertEqual(self.problems_in("harness task new \"x\" --due 2h", parser), [])
         self.assertEqual(self.problems_in("harness task create \"x\"", parser), ["unknown action 'create'"])
         self.assertEqual(self.problems_in("harness finish", parser), ["unknown command 'finish'"])
@@ -170,12 +287,19 @@ class ShippedTextTest(unittest.TestCase):
                 continue
             text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
             for match in link.finditer(text):
-                target = match.group(1).split("#", 1)[0]
-                if not target or re.match(r"[a-z][a-z0-9+.-]*:", target) or "<" in target:
+                target, _, anchor = match.group(1).partition("#")
+                if re.match(r"[a-z][a-z0-9+.-]*:", target) or "<" in target:
                     continue
-                if not (path.parent / target).exists():
+                document = (path.parent / target) if target else path
+                if not document.exists():
                     problems.append("%s → %s" % (path.relative_to(ROOT), match.group(1)))
+                elif anchor and document.suffix == ".md" and anchor not in anchors_of(document.read_text(encoding="utf-8")):
+                    problems.append("%s → %s (no such heading)" % (path.relative_to(ROOT), match.group(1)))
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_anchors_are_computed_the_way_the_forge_does(self):
+        text = "# Title\n## Notify: reaching the human\n## `harness x` — operations\n## Same\n## Same\n```\n# not a heading\n```\n"
+        self.assertEqual(anchors_of(text), {"title", "notify-reaching-the-human", "harness-x--operations", "same", "same-1"})
 
 
 class PlaybooksAndTemplatesTest(support.Sandbox):

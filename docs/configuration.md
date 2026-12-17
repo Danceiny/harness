@@ -1,0 +1,275 @@
+# Configuration
+
+Three files, all TOML, all optional beyond what `harness setup` and `harness init` write:
+
+| File | Scope | Written by | Committed |
+|---|---|---|---|
+| `$HARNESS_HOME/engineer.toml` | This engineer, every project | `harness setup` | No — it is the engineer's own |
+| `$HARNESS_HOME/policy.toml` | This engineer's authorization policy | `harness setup` | No |
+| `<repo>/.harness/project.toml` | One repository, every engineer | `harness init` | Yes |
+
+`HARNESS_HOME` defaults to `~/.harness`. `harness doctor` checks all three and fails on a file that does not
+load. Every default below is what you get when the key is absent.
+
+- [engineer.toml](#engineertoml)
+- [project.toml](#projecttoml)
+- [policy.toml](#policytoml)
+- [Notify: reaching the human](#notify-reaching-the-human)
+- [Environment variables](#environment-variables)
+- [Where state lives](#where-state-lives)
+
+## engineer.toml
+
+```toml
+[engineer]
+id = "ada-buildbox"          # unique per engineer; in every journal line and evidence record
+name = "Ada"
+role = "backend engineer"    # any role you can name: frontend, SRE, QA, data, mobile, architect ...
+focus = ["go", "postgres", "payments"]
+level = ""                   # optional seniority label, shown before the role
+language = ""                # language for reports to people; empty follows the person
+bio = ""                     # one line on how this engineer works
+
+# --- model tiers: which model does which kind of work -------------------------------------
+[tiers.flagship]             # architecture, planning, review, hard debugging
+agent = "claude"
+model = "opus"
+
+[tiers.flash]                # the bulk of execution: coding, tests, running, writing
+agent = "claude"
+model = "haiku"
+
+[roles]                      # role → tier; add your own roles
+architect = "flagship"
+planner = "flagship"
+reviewer = "flagship"
+debugger = "flagship"
+coder = "flash"
+tester = "flash"
+runner = "flash"
+scribe = "flash"
+
+[runners.claude]             # how to run an agent headlessly; {prompt} and {model} are filled in
+command = ["claude", "-p", "{prompt}", "--model", "{model}"]
+extra = []                   # arguments appended to every run
+
+[runners.codex]
+command = ["codex", "exec", "-m", "{model}", "-s", "workspace-write", "{prompt}"]
+
+# --- reaching the human ---------------------------------------------------------------------
+[notify]
+command = ""                 # any program; see "Notify" below
+timeout_seconds = 15
+
+# --- authorization ---------------------------------------------------------------------------
+[auth]
+auto_after = 3               # approvals in a row before a standing grant; policy.toml can override per scenario
+request_ttl_hours = 24       # an unanswered request expires
+approval_ttl_hours = 4       # an unused approval expires
+native_prompt = "auto"       # Claude Code's own prompt: "auto" (only when you are there) | "always" | "never"
+
+# --- the stop gate ---------------------------------------------------------------------------
+[stop]
+enforce = true               # false: the stop hook only reports
+max_blocks_without_progress = 3    # refusals in a row with no tool call in between, then the task stalls
+max_blocks_same_gaps = 10          # refusals against the same open items even with work in between
+
+# --- the human's messages --------------------------------------------------------------------
+[inbox]
+require_triage = true
+max_chars = 4000             # a longer message is stored truncated
+
+# --- reports -----------------------------------------------------------------------------------
+[report]
+enforce_on_stop = true       # send back a long final message that buries its conclusion (once)
+lint_over_chars = 800        # shorter answers are never linted
+lead_max_chars = 240         # the conclusion must fit in this
+max_chars = 6000
+max_highlights = 7           # bold key points: more than this and nothing is key
+
+[brief]
+max_chars = 1500             # budget of the session brief
+
+# --- memory ------------------------------------------------------------------------------------
+[memory]
+backend = "auto"             # "auto" | "files" | "openviking"
+recall_in_brief = true
+recall_limit = 3
+
+[memory.openviking]
+url = ""                     # empty: use what the `ov` CLI is configured for
+api_key_env = "OPENVIKING_API_KEY"
+config_file = ""
+timeout_seconds = 4
+
+[loopx]
+mirror = true                # add every new task of a bound project to its LoopX goal
+
+# --- evidence ----------------------------------------------------------------------------------
+[retention]
+evidence_days = 90           # 90 is the floor: a smaller number is raised to it
+
+# --- harness drive -----------------------------------------------------------------------------
+[run]
+max_iterations = 6
+time_limit = "2h"
+
+# --- operations available in every project -----------------------------------------------------
+# [tools.vpn-up]
+# run = "sudo wg-quick up office"
+# about = "Bring the office VPN up"
+```
+
+The tiers are the token-efficiency lever. A tier is any agent CLI and any model: point `flash` at a local
+model, a cheaper provider, or a different agent tool altogether. `harness route` shows the mapping in force,
+and `harness doctor` warns when a tier's runner is not on `PATH`.
+
+## project.toml
+
+```toml
+[project]
+id = "payments"              # stable across machines; names the evidence and inbox of this project
+name = "Payments"
+base = ""                    # the branch changes are measured against; empty: the remote's default branch
+
+[gates]
+verify = "make verify"       # the one command that says this tree is good
+timeout_minutes = 30
+
+[dod]
+disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
+
+# Extra Definition-of-Done items for every task in this repository.
+[[dod.item]]
+id = "api-tests"
+text = "Backend API tests pass"
+run = "make test-api"
+when = ["api/**", "server/**"]    # only for changes that touch these paths
+
+# The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
+[tools.deploy-staging]
+run = "make deploy-staging"
+about = "Deploy the current commit to staging"
+
+[tools.prod-migrate]
+run = "make migrate-prod"
+about = "Apply pending migrations to production"
+scenario = "data-loss"       # cannot be undone: needs the human's yes
+scope = "prod-database"
+
+# Project-specific irreversible actions. A project rule can ask or deny, never allow.
+[[auth.rule]]
+id = "prod-ssh"
+scenario = "data-loss"
+command = '\bssh\s+prod-'
+scope = "prod"
+
+[state]
+dir = ".harness/tasks"       # task records and handoffs; must stay inside the workspace
+
+[sync]
+auto_commit = true           # commit the task record when it changes state
+auto_push = true
+message = "chore(harness): {action} {task} — {summary}"
+```
+
+`when` limits an item to tasks that changed a matching path. "Changed" means everything that differs —
+committed or not — from where the task began, or from where the branch left the default branch, whichever
+reaches further back. So an item keeps applying after the work is committed and pushed, on a feature branch
+and on the default branch alike. Without `when`, an item applies to every task.
+
+`[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
+queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
+operations that cannot be undone go through authorization like anything else.
+
+## policy.toml
+
+See [Authorization](authorization.md#tuning-it). `harness auth policy` prints the policy in force;
+`harness auth policy --edit` opens the file.
+
+## Notify: reaching the human
+
+`[notify] command` is any program. For each event it receives one JSON object on stdin and the same fields
+as `HARNESS_EVENT_<FIELD>` environment variables:
+
+```json
+{
+  "kind": "approval",
+  "title": "Approval needed: Data or history is destroyed (protected-branch)",
+  "body": "git push --force origin main\n\nApprove: harness auth approve R-20260301-a1b2c3 ...",
+  "urgent": true,
+  "engineer": "ada-buildbox",
+  "engineer_name": "Ada",
+  "project": "payments",
+  "task": "T-20260301-add-retry",
+  "request": "R-20260301-a1b2c3",
+  "at": "2026-03-01T09:30:00Z"
+}
+```
+
+| `kind` | When |
+|---|---|
+| `approval` | An irreversible action is waiting for your yes — or the question was withdrawn |
+| `blocked` | A task cannot move without you, with exactly what is needed |
+| `stalled` | An agent stopped making progress on a task |
+| `grant` | A standing grant was created |
+| `done` | A task was closed: the outcome, the commit it was verified at, the evidence, anything waived |
+
+`urgent` is true for what waits on you: approvals, stalls, and a block on a task that is short of time. In the
+environment it is the word `true` or `false`.
+
+One line is enough for most channels:
+
+```toml
+[notify]
+# macOS
+command = "osascript -e 'display notification (system attribute \"HARNESS_EVENT_TITLE\") with title \"harness\"'"
+# Linux desktop
+# command = 'notify-send "harness" "$HARNESS_EVENT_TITLE"'
+# any webhook that accepts JSON
+# command = 'curl -fsS -X POST -H "Content-Type: application/json" --data-binary @- "$MY_WEBHOOK_URL"'
+```
+
+With no command configured, events are only journaled, and you see approval requests in the conversation.
+A channel that relays your decisions back by running `harness auth approve` itself must set
+`HARNESS_HUMAN_CHANNEL` to its own name.
+
+## Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer |
+| `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
+| `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
+| `HARNESS_HUMAN_CHANNEL` | Set by a channel that relays the human's decisions |
+| `HARNESS_PYTHON` | The interpreter the launcher should use |
+| `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |
+| `HARNESS_FORCE_MINITOML=1` | Use the built-in TOML parser even where `tomllib` exists — for tests |
+| `HARNESS_SESSION`, `HARNESS_DELEGATED`, `HARNESS_DRIVEN`, `HARNESS_ROLE` | Set by harness for the processes it starts; not for you to set |
+
+The installer reads `HARNESS_INSTALL_DIR`, `HARNESS_BIN_DIR`, `HARNESS_REPO` and `HARNESS_REF`; see
+`install.sh --help`.
+
+## Where state lives
+
+```text
+$HARNESS_HOME/                    the engineer (mode 700; not in any repository)
+  engineer.toml  policy.toml  auth.json
+  memory/<name>.md
+  lessons.jsonl
+  evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
+  evidence/<project>/<day>/sessions/<session>.jsonl
+  inbox/<project>.jsonl
+  journal/<month>.jsonl
+  leases.json
+  projects/<project>/             per-project engineer state (e.g. the LoopX binding)
+
+<repo>/.harness/
+  project.toml                    the project contract                          committed
+  tasks/<task>/task.json          the task record                               committed
+  tasks/<task>/HANDOFF.md         the handoff                                   committed
+  local/                          session state, caches, backups                ignored
+```
+
+Code and documents — including task records and handoffs — are committed and pushed, so any machine can
+continue. Everything that can be regenerated stays local.

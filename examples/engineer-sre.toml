@@ -1,0 +1,35 @@
+# $HARNESS_HOME/engineer.toml — an SRE on the same machine, in another home:
+#   HARNESS_HOME=~/.harness-sre harness setup --name "Grace" --role "SRE"
+
+[engineer]
+id = "grace-buildbox"
+name = "Grace"
+role = "SRE"
+focus = ["linux", "kubernetes", "observability", "incident response"]
+language = "en"
+bio = "Timeline before theory. Every change has a rollback."
+
+[tiers.flagship]
+agent = "claude"
+model = "opus"
+
+# Execution on a different agent tool and model: tiers are any CLI and any model.
+[tiers.flash]
+agent = "codex"
+model = "your-fast-model"       # whatever that tool calls its fast model
+
+[roles]
+# Incident work: diagnosis stays on the flagship.
+debugger = "flagship"
+runner = "flash"
+
+[auth]
+auto_after = 5               # this engineer earns a standing grant more slowly
+approval_ttl_hours = 1       # an approval for production work does not stay valid for long
+
+[retention]
+evidence_days = 365          # incident evidence is kept a year
+
+[run]
+max_iterations = 4
+time_limit = "1h"

@@ -1,0 +1,44 @@
+# The project contract: what "verified" and "done" mean in this repository.
+# Loaded by every engineer that works here; it can make an engineer stricter,
+# never more permissive.
+
+[project]
+id = "harness"
+name = "harness"
+
+[gates]
+# The one command that says this tree is good. Set by `harness init --verify`.
+verify = "make verify"
+timeout_minutes = 30
+
+# Extra Definition-of-Done items for every task in this repository.
+# `when` limits an item to changes that touch matching paths.
+[[dod.item]]
+id = "plugin-manifest"
+text = "The Claude Code plugin manifest validates"
+run = "make plugin-check"
+when = [".claude-plugin/**", "hooks/**", "skills/**"]
+
+[[dod.item]]
+id = "installer"
+text = "install.sh is valid POSIX shell"
+run = "sh -n install.sh"
+when = ["install.sh"]
+
+# The project's operations, one discoverable entry each: `harness tools`,
+# `harness x <name>`. Name the scenario when an operation cannot be undone.
+# [tools.deploy-staging]
+# run = "make deploy-staging"
+# about = "Deploy the current commit to staging"
+#
+# [tools.prod-migrate]
+# run = "make migrate-prod"
+# about = "Apply pending migrations to production"
+# scenario = "data-loss"
+
+# Project-specific irreversible actions (added to the built-in scenarios).
+# [[auth.rule]]
+# id = "prod-ssh"
+# scenario = "data-loss"
+# command = '\bssh\s+prod-'
+# scope = "prod"

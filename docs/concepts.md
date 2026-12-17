@@ -1,0 +1,290 @@
+# Concepts
+
+harness has few moving parts. This page explains each one, why it exists, and the commands that touch it.
+
+- [Engineer](#engineer)
+- [Project](#project)
+- [Task](#task)
+- [Definition of Done](#definition-of-done)
+- [Evidence](#evidence)
+- [The clock](#the-clock)
+- [Handoff](#handoff)
+- [Inbox: the front desk](#inbox-the-front-desk)
+- [Model tiers, delegation and driving](#model-tiers-delegation-and-driving)
+- [Memory and lessons](#memory-and-lessons)
+- [Leases and reclamation](#leases-and-reclamation)
+- [Reports](#reports)
+- [The journal](#the-journal)
+
+Authorization has [its own page](authorization.md).
+
+## Engineer
+
+An engineer is a directory — `~/.harness` unless `HARNESS_HOME` says otherwise. It holds everything that
+belongs to *who is working* rather than *what is being worked on*:
+
+| File | What it is |
+|---|---|
+| `engineer.toml` | Identity (name, role, focus, language), model tiers, notify channel, retention |
+| `policy.toml` | The authorization policy: scenarios, thresholds, tripwires |
+| `auth.json` | Requests, the counts towards standing grants, and the grants |
+| `memory/*.md` | Long memory, one fact per file |
+| `lessons.jsonl` | Mistakes written down, and how often each came back |
+| `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
+| `leases.json` | What tasks started and have not yet given back |
+| `journal/` | An append-only log of what happened |
+| `inbox/<project>.jsonl` | The human's messages and how each was triaged |
+
+One home is one engineer. Two servers are two engineers; a second `HARNESS_HOME` on the same machine is a
+second engineer there. They share nothing unless you copy it. `harness setup` creates one, `harness whoami`
+shows it, `harness doctor` checks it.
+
+The role matters: it is in every session brief, so a "release engineer" and a "frontend engineer" on the same
+repository start from different instincts.
+
+## Project
+
+A repository joins with `harness init`, which writes `.harness/project.toml` — the project's contract:
+
+- `[gates] verify` — the one command that says "this tree is good". `init` finds it (`make verify`,
+  `npm run test`, `cargo test`, `go test ./...`, `pytest`, …) and you can change it.
+- `[[dod.item]]` — extra Definition-of-Done items for every task here.
+- `[tools.<name>]` — the project's operations, runnable with `harness x <name>`.
+- `[[auth.rule]]` — project-specific irreversible actions.
+
+Until a repository has this file, harness is silent there: no hook says or blocks anything.
+
+A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
+is ignored and reported.
+
+## Task
+
+A task is the unit of work: a title, a goal, a deadline, a priority and a Definition of Done.
+
+```sh
+harness task new "Add retry to the payment client" --due 3h \
+    --dod "Idempotency reviewed with the payments owner" \
+    --check "Retry tests pass :: make test-retry"
+```
+
+**Priority** is the urgent/important quadrant, not a number someone made up: urgent and important is P0,
+important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
+you say `--not-urgent`. `harness board` lists everything open in that order.
+
+**States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
+says exactly what is needed), `stalled` (the agent stopped making progress; a human was notified) and
+`cancelled`. One task is in hand at a time; `harness task focus <id>` switches, and a new task created while
+another is in hand waits in the queue.
+
+Task records live in `.harness/tasks/<id>/` and are committed with the code, so the board is the same on
+every machine. (`harness init --local-state` keeps them out of git for repositories that prefer that.)
+
+## Definition of Done
+
+"Done" is the most abused word in software. Here it is a list, and each item is decided by something other
+than the agent's confidence.
+
+Every task gets the **generic items**:
+
+| Item | Passes when |
+|---|---|
+| `acceptance` | The task states at least one acceptance item of its own |
+| `inbox` | Every message from the human is triaged |
+| `approvals` | No authorization request for this task is still waiting |
+| `handoff` | The handoff was updated and contains no machine-specific path |
+| `verify` | The project's verification command passes on this tree |
+| `committed` | Nothing is left uncommitted |
+| `pushed` | The branch is on its remote |
+| `leases` | Nothing the task started is still running or lying around |
+
+plus the project's `[[dod.item]]` entries, plus the **task's own items** (`D1`, `D2`, …), defined at creation
+and changed when the scope changes (`harness dod add`, `harness dod rm`).
+
+An item is decided in one of three ways:
+
+- **a command** — `harness dod add "Retry tests pass" --check "make test-retry"`; exit code 0 is a pass and
+  the run is kept as evidence;
+- **an attestation** — `harness dod attest D1 --evidence "reviewed with the payments owner, see PR thread"`;
+  for things no command can decide, and never without saying what the evidence is;
+- **a waiver** — `harness dod waive D2 --why "<reason>"`; visible in the handoff and in the closing record.
+
+`harness dod check` evaluates everything and exits 0 only when all of it passes. `harness done --summary
+"<one line: the outcome>"` closes the task, records the commit it was verified at and the evidence ids, and
+commits and pushes the record.
+
+**It is cheap to check often.** A command that passed is not run again while the tree has not changed: the
+result is cached against the content of the working tree. Failures are never cached. That is the answer to
+both failure modes — skipping verification, and running the whole gate after every edit.
+
+**It is enforced, not suggested.** Where the agent tool has a stop hook, ending a turn with open items is
+refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An
+agent that keeps trying to stop without doing any work in between (three refusals, by default) is not looped
+forever: the task becomes `stalled` and the human is notified.
+
+## Evidence
+
+A claim without a run is a guess. Every verification is recorded:
+
+```sh
+harness verify                                   # the project's gate
+harness prove --label bench -- make bench        # any command
+harness evidence list
+harness evidence show E-20260301-9d8892
+```
+
+Each record holds the command, working directory, exit code, duration, the full output, the commit and
+branch, and any files named with `--artifact`. Records are kept for at least 90 days — the floor cannot be
+configured away — and `harness gc` removes older ones. Session transcripts are kept alongside when the agent
+tool hands them over.
+
+The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
+
+## The clock
+
+Every task with a deadline is in a time mode, recomputed whenever it is looked at:
+
+| Mode | Time left | What changes |
+|---|---|---|
+| `blitz` | ≤ 1 h | One goal, scope cut to the must-have; fan out immediately; narrow verification; do not wait for approvals — take the route that can be undone |
+| `sprint` | ≤ 4 h | Parallelise independent parts; verify narrowly while working, the full gate once; wait up to 15 minutes for an approval |
+| `standard` | ≤ 24 h | Plan first; delegate execution; full verification; wait up to 2 hours |
+| `deep` | longer | Design before code; write decisions down; pay technical debt on the way; wait up to 8 hours |
+| `overdue` | past | Say so first, re-plan with the human, cut scope |
+
+The mode is in the session brief, and the current time rides along with every message from the human — an
+agent has no clock of its own, and "you last spoke 6 hours ago" changes what the right next step is.
+`harness clock` prints the mode and what it implies; `harness task due` changes the deadline.
+
+## Handoff
+
+`HANDOFF.md` sits next to the task record. The top block is rewritten by harness from the task (state,
+deadline, Definition of Done with what has passed); everything below belongs to whoever is doing the work:
+current state, decisions and why, next steps, references, a dated log.
+
+```sh
+harness checkpoint -m "Backoff implemented; idempotency key still missing for refunds; next: test_refund_retry"
+harness handoff            # print it
+harness handoff --check    # is it portable?
+```
+
+Two rules make it work across sessions, models, agent tools and machines:
+
+1. **It is committed and pushed with the code** (`harness sync`, and automatically at `done`).
+2. **References are workspace-relative.** `harness handoff --check` — and the `handoff` item of the
+   Definition of Done — reject absolute paths, home directories and links that do not resolve.
+
+A session that was compacted or resumed is told to trust the handoff over what it remembers.
+
+## Inbox: the front desk
+
+The human talks in one conversation; the work is many tasks. Without structure, a message is acted on, half
+acted on, or forgotten. So every message is logged (`M-1`, `M-2`, …) and has to be **triaged** before the
+agent may stop:
+
+```sh
+harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also retry on 429"
+```
+
+| Kind | Meaning | What follows |
+|---|---|---|
+| `task` | New work | `harness task new "<title>" --from M-7 …` |
+| `change` | The definition of an existing task changed | Update its Definition of Done |
+| `question` | They want an answer | Answer it |
+| `decision` | They decided something that was open | Record it in the handoff |
+| `feedback` | How they want the work done | `harness memory add --type feedback --from M-7 …` |
+| `stop` | Stop or switch | The task is paused and the agent may stop |
+| `other` | None of these | — |
+
+A message that is only an approval (`approve R-…`) is triaged by itself.
+
+## Model tiers, delegation and driving
+
+Using the most capable model for everything is slow and expensive; using the cheapest for everything fails
+on the hard parts. harness separates **roles**, **tiers** and **runners**:
+
+- roles `architect`, `planner`, `reviewer`, `debugger` → the `flagship` tier;
+- roles `coder`, `tester`, `runner`, `scribe` → the `flash` tier;
+- a tier is an agent CLI plus a model, set in `engineer.toml` — any CLI, any model, any provider.
+
+```sh
+harness route                     # who does what
+harness delegate --role coder "Implement backoff in client/retry.py per the handoff; run make test-retry"
+```
+
+`delegate` writes a **work order** — the task, the relevant part of the handoff, the instruction, the
+boundaries and the required reply shape (`RESULT / CHANGED / EVIDENCE / OPEN`) — runs it on that tier, and
+keeps the output as evidence. What comes back is a claim: the Definition of Done still decides.
+
+`harness drive` is the outer loop for agent tools without a stop hook, and for unattended runs: it starts the
+agent on the task in hand, checks the Definition of Done when the agent stops, and sends it back with the
+open items until the task is done, blocked, or the iteration and time budgets are spent — then it marks the
+task `stalled` and notifies the human.
+
+Because the task, the handoff and the Definition of Done are files in the repository, the same task can be
+started by one tool on a laptop and finished by another in the cloud.
+
+## Memory and lessons
+
+**Memory** is what should outlive a conversation: who the human is, how they want things done, constraints
+that are not in the code, where things are. One Markdown file per fact, owned by the engineer — not by a
+model or an agent tool.
+
+```sh
+harness memory add --type feedback "Reports to the owner: conclusion first, no ticket numbers in the first paragraph"
+harness memory search deploy
+```
+
+The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
+configured, recall is semantic and new facts are sent there too.
+
+**Lessons** are the engineer's own mistakes. The first time, a lesson is a note. The second time
+(`harness lesson add --same L-1 …`) it is evidence that notes do not work, and it should stop being prose:
+
+```sh
+harness lesson promote L-1 --check "make docs-check" --text "API docs regenerated"
+```
+
+turns it into a Definition-of-Done item that every later task in the project must pass. That is the
+self-improvement loop: mistakes become checks, not reminders. `harness retro` reads the journal and shows
+where time went — which items the stop gate caught most, how often tasks stalled, what was waived.
+
+## Leases and reclamation
+
+Agents start dev servers, create scratch directories, build worktrees and containers — and leave them.
+Anything a task starts is registered:
+
+```sh
+harness lease add process 48213 --note "dev server on :8080"
+harness lease add path /tmp/load-test-data --ttl 2h
+harness gc --task T-20260301-load-test      # stop and remove what that task holds
+harness gc                                  # everything expired or orphaned, plus evidence past retention
+```
+
+The `leases` item keeps a task open while it still holds something, so cleaning up is part of done rather
+than a favour. `harness gc --dry-run` shows what would go.
+
+## Reports
+
+A report is written for a reader. `harness report --for <audience>` prints a skeleton whose first line is the
+conclusion, shaped for who will read it:
+
+| Audience | Reader | What they need |
+|---|---|---|
+| `programmer` | Whoever reviews or continues the code | The micro view: what changed, where, how it was proven |
+| `architect` | Whoever owns the system's shape | The macro view: boundaries, dependencies, trade-offs, debt |
+| `quality` | Whoever answers for stability | Compatibility both ways, coverage, failure and rollback |
+| `lead` | A manager with one minute | The outcome, and the decision or support you need |
+| `product-logic` | The product manager | The rules: situation → outcome, and the defaults you chose |
+| `product-design` | The designer | The flow as the user meets it |
+| `visual` | Whoever judges how it looks | Screens and states, before and after |
+| `business` | The business owner | Impact and result, in their units |
+
+`harness report lint <file>` checks a draft: the conclusion comes first and is short, the whole fits its
+budget, and the few things the reader must not miss are marked — a few, not everything. With the stop hook
+installed, a long final message that buries its conclusion is sent back once.
+
+## The journal
+
+Everything above writes to an append-only journal: tasks opened and closed, stop-gate refusals, approvals,
+standing grants, delegations, hook errors. It is what `harness retro` reads and what you read when you want
+to know what your engineer actually did.

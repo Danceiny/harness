@@ -48,7 +48,7 @@ Prove
   x            run one of them: authorized, recorded
 
 Authorize
-  auth         for what cannot be undone: request · wait · list · show · check · policy
+  auth         for what cannot be undone: request · wait · withdraw · list · show · check · policy
                the human's: approve · deny · grant · revoke · grants
 
 Think and delegate

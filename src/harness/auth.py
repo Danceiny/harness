@@ -340,6 +340,16 @@ def tool_fields(tool: str, tool_input) -> tuple:
     return command, path
 
 
+def effect_of(policy: Policy, rule) -> str:
+    """What a match on this tripwire leads to, before grants: the rule and its scenario's mode together."""
+    if rule.decision == ALLOW:
+        return ALLOW
+    mode = policy.mode(rule.scenario)
+    if rule.decision == DENY or mode == DENY:
+        return DENY
+    return ALLOW if mode == ALLOW else ASK
+
+
 def inspect(project, tool: str = "", command: str = "", path: str = "") -> Decision:
     """Classify without side effects: what would happen, and why."""
     reason = tamper_reason(tool, command, path)
@@ -352,10 +362,10 @@ def inspect(project, tool: str = "", command: str = "", path: str = "") -> Decis
     scenario, scope = rule.scenario, rule.scope_for(command)
     title = policy.scenario(scenario).get("title") or scenario
     why = "%s — %s" % (title, rule.reason or rule.id)
-    mode = policy.mode(scenario)
-    if rule.decision == DENY or mode == DENY:
-        return Decision(DENY, "%s. This engineer's policy forbids it." % why, scenario, scope, rule.id)
-    if mode == ALLOW:
+    effect = effect_of(policy, rule)
+    if effect == DENY:
+        return Decision(DENY, "%s. This engineer's policy forbids it." % why.rstrip(". "), scenario, scope, rule.id)
+    if effect == ALLOW:
         return Decision(ALLOW, scenario=scenario, scope=scope, rule=rule.id)
     project_id = project.id if project is not None else WILDCARD
     state = _read_state()

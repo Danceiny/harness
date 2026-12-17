@@ -35,7 +35,7 @@ def send(kind: str, title: str, body: str = "", project=None, task: str = "",
     if command:
         env = dict(os.environ)
         for key, value in event.items():
-            env["HARNESS_EVENT_" + key.upper()] = str(value)
+            env["HARNESS_EVENT_" + key.upper()] = ("true" if value else "false") if isinstance(value, bool) else str(value)
         try:
             proc = subprocess.run(
                 command, shell=True, input=json.dumps(event, ensure_ascii=False).encode("utf-8"),

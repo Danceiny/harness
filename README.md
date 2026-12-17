@@ -1,0 +1,189 @@
+# harness
+
+**An engineer that finishes the job — in any repository, with any coding agent.**
+
+[简体中文](README.zh-CN.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
+
+Coding agents are capable, and unreliable in the same few ways: they stop early ("next, I would…"), they
+report success instead of proving it, they ask permission for everything or for nothing, they lose the
+thread between sessions, and they treat a one-hour fix and a one-week project the same way.
+
+harness is the layer that fixes those, for whichever agent you use. Install it on a machine and that machine
+has a named engineer: it owns each task until a **machine-checked Definition of Done** passes, keeps
+**evidence** of every verification, asks you **only about what cannot be undone**, works to a **clock**, and
+leaves a **handoff** any other agent, model or machine can continue from.
+
+- One small CLI, `harness`. Python 3.9+, standard library only. No daemon, no service, no account.
+- State is plain files: yours to read, edit, commit and move.
+- Model-agnostic and agent-agnostic. Hooks where the agent tool has them, a driving loop where it does not.
+
+## What it changes
+
+| Without it | With harness |
+|---|---|
+| "Done!" is a sentence | Done is `harness done`: every acceptance item passed on this commit, with evidence ids |
+| The agent stops and waits for a nudge | A stop hook refuses to end the turn while the task has open items |
+| Either constant permission prompts or none | Undoable actions run; irreversible ones ask once per scenario, and three approvals in a row make it standing |
+| Context is gone after a restart or a compaction | A per-task handoff, committed with the code, with workspace-relative references |
+| The flagship model does everything | The flagship thinks; a fast, cheap tier does the bounded work as work orders |
+| Your message scrolls away | Every message is logged and must be triaged: a task, a change, a decision, feedback |
+| An hour and a week are worked the same way | Time modes change parallelism, depth of verification and how long to wait for you |
+| Test runs vanish; scratch data piles up | Every verification is kept at least 90 days; what a task starts is leased and given back |
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
+```
+
+or from a checkout (a clone, or a submodule of your repository):
+
+```sh
+git clone https://github.com/Danceiny/harness.git && ./harness/install.sh --name "Ada" --role "backend engineer"
+```
+
+The installer puts the code in `~/.local/share/harness`, links `~/.local/bin/harness`, creates this machine's
+engineer, wires the agent tools it finds, and runs `harness doctor`. `install.sh --uninstall` takes all of it
+back out and restores the files it touched. Requirements: `git` and Python 3.9 or newer.
+
+Claude Code can also take it as a plugin, which brings the hooks and the skill (you still need the `harness`
+command on `PATH`, so run the installer with `--no-integrate` first):
+
+```text
+/plugin install harness --marketplace Danceiny/harness
+```
+
+## Sixty seconds
+
+```sh
+cd your-repository
+harness init                      # finds your verification command (make verify, npm test, cargo test, ...)
+git add .harness && git commit -m "adopt harness"
+```
+
+Now start your coding agent there and give it work. What happens next is harness:
+
+```text
+you     Add a retry to the payment client. Due in 3 hours.
+agent   harness task new "Add retry to the payment client" --due 3h \
+            --dod "Idempotency reviewed" --check "Retry tests pass :: make test-retry"
+        ...works...
+agent   (tries to stop)
+harness Do not stop here. Task T-…-add-retry is not done — due in 2h10m [sprint].
+        - D2 Retry tests pass — exit 1 — `make test-retry` … FAILED test_backoff
+agent   ...fixes it, commits, pushes...
+agent   harness done --summary "Payment client retries three times, idempotently"
+harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three times, idempotently
+          evidence: E-20260301-9d8892
+```
+
+If the agent reaches for something that cannot be undone, it is stopped and you are asked:
+
+```text
+agent   git push --force origin main
+harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch) is waiting for the human.
+you     approve R-20260301-a1b2c3
+```
+
+## The pieces
+
+**Definition of Done.** Every task carries generic items (acceptance stated, messages triaged, handoff
+current, verification passes, committed, pushed, nothing left running) plus its own, defined when the task is
+created and changed when the scope changes. An item is decided by a command, an attestation with evidence,
+or a waiver with a reason — never by assertion. A passed command is not re-run on an unchanged tree, so
+checking often is cheap. → [docs/concepts.md](docs/concepts.md)
+
+**Authorization.** One question: *can this be undone?* If yes, the agent acts. If no, the action belongs to a
+scenario — `money`, `external-message`, `data-loss`, `exposure`, `publish`, `owner-decision` — and needs your
+yes. You answer in the chat or a terminal; the agent cannot answer for you. Three approvals in a row for the
+same scenario, target and project become a standing grant you can revoke. Scenarios, thresholds and tripwires
+are yours to tune in one file. → [docs/authorization.md](docs/authorization.md)
+
+**The clock.** Each task has a deadline, and the time left selects a mode — blitz (≤ 1 h), sprint (≤ 4 h),
+standard (≤ 24 h), deep (longer) — that tells the agent how much to parallelise, how deeply to verify and how
+long to wait for an approval before taking the undoable route. Every message you send carries the current
+time, so the agent always knows how long it has been.
+
+**Handoff.** `harness checkpoint -m "…"` writes state, decisions and next steps into the task's handoff.
+It lives in `.harness/tasks/<id>/` and is committed with the code, so work moves between sessions, models,
+agent tools and machines without a briefing.
+
+**Model tiers.** Roles map to tiers and tiers to any agent CLI and model, all in configuration.
+`harness delegate --role coder "<instruction>"` sends one bounded work order to the fast tier and keeps what
+came back as evidence — a claim to check, not a proof. `harness drive` holds a headless agent on a task until
+it is done, for tools that have no stop hook.
+
+**Front desk.** You talk in one session; the work is many tasks. Each of your messages is logged and
+triaged — new work becomes a task, a change of mind changes the task's definition, feedback becomes memory —
+and `harness board` shows everything open by priority (urgent × important).
+
+**Evidence and environment.** `harness verify` and `harness prove -- <command>` record command, exit code,
+full output and commit. `harness x <operation>` runs your organization's operations the same way, behind
+authorization. `harness lease add` registers what a task starts; `harness gc` stops and removes it.
+
+**Memory.** Facts, feedback and references survive sessions (`harness memory add`). A mistake is a lesson; the
+second time it happens it becomes a check every task must pass (`harness lesson promote`).
+
+**Method.** Fifteen one-page playbooks — priority, business and technical architecture, call chains, timeline
+and root cause, testing, coding, long-term thinking, and more — loaded on demand with `harness playbook`.
+→ [docs/methodology.md](docs/methodology.md)
+
+Every command, with recipes: [docs/cli.md](docs/cli.md). Files to copy from: [examples/](examples/README.md).
+
+## Works with
+
+| Tool | Level | What is installed |
+|---|---|---|
+| Claude Code | enforced | Hooks (brief, message log, authorization gate, stop gate, compaction, transcript), skill, contract; also a plugin |
+| Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
+| ZCode · Qoder · MiniMax Code · dsh · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| LoopX | bridge | A task becomes a todo whose completion is validated by the task's Definition of Done |
+| OpenViking | bridge | Semantic recall in the brief and in search; facts and closed tasks are committed as sessions |
+| Orca · CC Switch | coexist | Nothing to install; their hooks and files are left untouched |
+| Key | channel | Approval requests and stalls reach you in your chat |
+
+Levels are stated, not implied: *enforced* means exercised end to end, *documented* means built to the
+tool's published contract, *contract* means instructions that nothing enforces. What was verified, and how,
+is in [docs/integrations.md](docs/integrations.md). `harness integrate --list` shows the same on your machine.
+
+## One home, one engineer
+
+An engineer is a directory (`~/.harness` by default): identity, policy, standing grants, memory, lessons,
+evidence. Install harness on two servers and you have two engineers with their own roles and memories. For a
+second engineer on one machine, point `HARNESS_HOME` somewhere else.
+
+```sh
+HARNESS_HOME=~/.harness-sre harness setup --name "Grace" --role "SRE" --focus "linux,observability"
+```
+
+A repository's contract lives in `.harness/project.toml` — what "verified" means there, extra Definition-of-Done
+items, operations, project tripwires. A project can make an engineer stricter; it can never grant itself
+authority. → [docs/configuration.md](docs/configuration.md)
+
+## Design principles
+
+1. **Files, not a service.** Everything is readable, diffable and movable. Nothing to keep running.
+2. **Fail open, enforce late.** A hook never breaks the agent; a repository that has not run `harness init`
+   never notices harness. Enforcement happens at the two moments that matter: the stop and the irreversible call.
+3. **The human's authority is not reachable by the agent.** Approvals, grants and the policy file are
+   refused to agent sessions by construction.
+4. **Proportionate verification.** Narrow checks while working, the full gate once; receipts are reused on
+   an unchanged tree.
+5. **Say what was verified.** Integration levels, waivers and skips are shown, not hidden.
+6. **Small always-on text.** What every session loads is budgeted and tested; the rest is loaded on demand.
+
+Why it is built this way: [docs/architecture.md](docs/architecture.md). The requirements it was built from,
+and where each one lives: [docs/design-brief.md](docs/design-brief.md).
+
+## Status
+
+0.1 — the kernel is complete and covered by more than 600 tests. They pass on macOS with Python 3.9, 3.11 and
+3.12. On Linux the suite has not been run yet; what was checked for it is the installer under `dash` and the
+suite on a case-sensitive file system. Integration levels are in the table above; Windows is not supported. Read [SECURITY.md](SECURITY.md) for the threat model: harness restrains an over-eager agent,
+it is not a sandbox against a hostile one.
+
+## Contributing and license
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). harness is developed with
+harness: `make verify` is the gate. Licensed under [MIT](LICENSE).

@@ -216,6 +216,7 @@ def create(project, title: str, goal: str = "", due: str = "", urgent=None, impo
         "deadline": util.iso(util.parse_when(due, moment)) if due else None,
         "owner": _me(),
         "branch": util.git_branch(project.root),
+        "base": util.git_head(project.root),  # where the work started: what "changed" is measured from
         "origin": list(origin),
         "dod": [],
         "blocked": None,
@@ -366,6 +367,22 @@ def _result(item_id: str, text: str, source: str, status: str, detail: str = "",
             "detail": detail, "evidence": evidence_id}
 
 
+def change_base(project, task: dict) -> str:
+    """The commit a task's change is measured from: where the branch left the default branch, or where
+    the task began — whichever reaches further back.
+
+    Either alone goes blind. On a feature branch the task may have begun after the first commits.
+    On the default branch, pushed work has no distance left to the remote, and only the task's own
+    starting point still shows it.
+    """
+    branch_point = util.git_base(project.root, project.config["project"].get("base", ""))
+    start = task.get("base") or ""
+    if not (start and branch_point):
+        return start or branch_point
+    older, _, _ = util.git(project.root, "merge-base", "--is-ancestor", start, branch_point)
+    return start if older == 0 else branch_point  # diverged or unknown start: the branch point still holds
+
+
 def _cache_path(project) -> Path:
     return project.local_dir / "dod-cache.json"
 
@@ -386,8 +403,7 @@ class _Evaluation:
         if not self._changed_known:
             self._changed_known = True
             if self.is_git:
-                base = util.git_base(self.project.root, self.project.config["project"].get("base", ""))
-                self._changed = util.git_changed_files(self.project.root, base)
+                self._changed = util.git_changed_files(self.project.root, change_base(self.project, self.task))
         return self._changed
 
     def applies(self, when) -> bool:

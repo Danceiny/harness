@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from harness import evidence, handoff, tasks
+from harness import config, evidence, handoff, paths, tasks
 from tests import support
 
 
@@ -213,6 +213,32 @@ class DefinitionOfDoneTest(support.Sandbox):
         self.write("docs/api.md", "# API\n")
         self.assertEqual(self.verdicts()["api-docs"]["status"], "pass")
 
+    def test_a_project_item_still_applies_after_the_work_is_pushed_to_the_default_branch(self):
+        """Trunk-based work: once pushed, nothing separates HEAD from origin/main — the task must still know."""
+        with open(str(self.repo / ".harness" / "project.toml"), "a", encoding="utf-8") as handle:
+            handle.write('\n[[dod.item]]\nid = "api-docs"\ntext = "API docs regenerated"\nrun = "test -f docs/api.md"\n'
+                         'when = ["api/**"]\n')
+        self.commit("add a project gate")
+        self.new_task("Change the orders API", "--dod", "x")
+        self.write("api/orders.py", "x = 1\n")
+        self.commit("change the orders API")  # committed and pushed on main
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
+        self.assertEqual(self.verdicts()["api-docs"]["status"], "fail")
+
+    def test_a_task_whose_starting_commit_is_gone_falls_back_to_the_branch(self):
+        with open(str(self.repo / ".harness" / "project.toml"), "a", encoding="utf-8") as handle:
+            handle.write('\n[[dod.item]]\nid = "api-docs"\ntext = "API docs regenerated"\nrun = "test -f docs/api.md"\n'
+                         'when = ["api/**"]\n')
+        self.commit("add a project gate")
+        task_id = self.new_task("Unrelated", "--dod", "x")
+        project = self.project_object()
+        task = tasks.load(project, task_id)
+        task["base"] = "0" * 40
+        tasks.save(project, task)
+        self.assertEqual(self.verdicts()["api-docs"]["status"], "skip")
+        self.write("api/orders.py", "x = 1\n")
+        self.assertEqual(self.verdicts()["api-docs"]["status"], "fail")
+
     def test_a_project_can_drop_a_generic_item_it_does_not_want(self):
         with open(str(self.repo / ".harness" / "project.toml"), "a", encoding="utf-8") as handle:
             handle.write('\n[dod]\ndisable = ["pushed"]\n')
@@ -279,6 +305,19 @@ class ClosingTest(support.Sandbox):
         self.assertIn("DONE %s @%s" % (task, head[:12]), out)
         text = handoff.path_for(self.project_object(), record).read_text(encoding="utf-8")
         self.assertIn("**Closed**", text)
+
+    def test_the_human_is_told_when_a_task_closes(self):
+        sink = self.tmp / "notified.jsonl"
+        config.set_value(paths.engineer_config(), "notify", "command", "cat >> %s; echo >> %s" % (sink, sink))
+        task = self.ready_task()
+        head = self.git("rev-parse", "HEAD")
+        self.ok("done", "--summary", "Payment client retries three times")
+        events = [json.loads(line) for line in sink.read_text(encoding="utf-8").splitlines() if line.strip()]
+        done = [event for event in events if event["kind"] == "done"]
+        self.assertEqual(len(done), 1)
+        self.assertEqual((done[0]["task"], done[0]["project"], done[0]["urgent"]), (task, "demo", False))
+        self.assertIn("Payment client retries three times", done[0]["body"])
+        self.assertIn(head[:12], done[0]["body"])
 
     def test_done_refuses_and_changes_nothing_when_an_item_is_open(self):
         task = self.new_task("Add retry", "--dod", "Retries proven")

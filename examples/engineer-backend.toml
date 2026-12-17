@@ -1,0 +1,21 @@
+# $HARNESS_HOME/engineer.toml — a backend engineer.
+
+[engineer]
+id = "ada-buildbox"
+name = "Ada"
+role = "backend engineer"
+focus = ["go", "postgres", "payments"]
+language = "en"
+bio = "Small diffs, tests first, measures before optimising."
+
+# Think with the flagship, do with the fast tier.
+[tiers.flagship]
+agent = "claude"
+model = "opus"
+
+[tiers.flash]
+agent = "claude"
+model = "haiku"
+
+[notify]
+command = ""

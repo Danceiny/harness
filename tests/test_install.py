@@ -17,6 +17,7 @@ IS_CHECKOUT = (support.ROOT / ".git").exists()
 
 class InstallerTest(support.Sandbox):
     engineer = False
+    SHELL = "sh"
 
     def setUp(self):
         super().setUp()
@@ -28,7 +29,7 @@ class InstallerTest(support.Sandbox):
     def install(self, *args: str, env: dict | None = None) -> support.Result:
         environ = dict(os.environ)
         environ.update(env or {})
-        proc = subprocess.run(["sh", str(INSTALLER)] + list(args), cwd=str(self.tmp), env=environ,
+        proc = subprocess.run([self.SHELL, str(INSTALLER)] + list(args), cwd=str(self.tmp), env=environ,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
         return support.Result(proc.returncode, proc.stdout.decode("utf-8", "replace"),
                               proc.stderr.decode("utf-8", "replace"))
@@ -146,6 +147,19 @@ class InstallerTest(support.Sandbox):
         result = self.install("--in-place", env={"PATH": str(bin_dir)})
         self.assertEqual(result.code, 1)
         self.assertIn("Python 3.9 or newer is required", result.err)
+
+
+
+def _same_program(first: str, second: str) -> bool:
+    one, two = shutil.which(first), shutil.which(second)
+    return bool(one and two) and os.path.realpath(one) == os.path.realpath(two)
+
+
+@unittest.skipUnless(shutil.which("dash") and not _same_program("sh", "dash"), "sh is already dash here, or dash is missing")
+class InstallerUnderDashTest(InstallerTest):
+    """`sh` is dash on Debian and Ubuntu: stricter than the bash or zsh that plays `sh` elsewhere."""
+
+    SHELL = shutil.which("dash") or "dash"  # by path: one test empties PATH
 
 
 if __name__ == "__main__":

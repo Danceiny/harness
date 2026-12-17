@@ -541,8 +541,9 @@ class Claude(Tool):
                 ImportLine(project.root / "CLAUDE.md", _agents_md(project))]
 
     def notes(self, scope: str) -> list:
-        notes = ["Alternative: install this repository as a Claude Code plugin "
-                 "(`/plugin marketplace add Danceiny/harness`, then `/plugin install harness@harness`)."]
+        notes = ["Alternative: install this repository as a Claude Code plugin instead "
+                 "(`/plugin install harness --marketplace Danceiny/harness`). One or the other: with both, "
+                 "every hook runs twice."]
         if scope == "project":
             notes.append("Project scope writes shared files; each engineer still needs `harness` on PATH "
                          "(the hooks are silent where it is missing).")

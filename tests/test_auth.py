@@ -417,6 +417,25 @@ class PolicyOverlayTest(support.Sandbox):
         self.policy('[scenario.money]\nmode = "deny"\n')
         decision = auth.inspect(self.project_object(), "Bash", "bitcoin-cli sendtoaddress bc1q 0.1", "")
         self.assertEqual(decision.action, auth.DENY)
+        self.assertTrue(decision.reason.endswith(". This engineer's policy forbids it."), decision.reason)
+        self.assertNotIn("..", decision.reason)
+
+    def test_the_policy_listing_says_what_each_tripwire_leads_to(self):
+        self.policy('[scenario.money]\nmode = "deny"\n\n[scenario.publish]\nmode = "allow"\n\n'
+                    '[[rule]]\nid = "never-this"\nscenario = "data-loss"\ndecision = "deny"\ncommand = \'wipe-everything\'\n\n'
+                    '[[rule]]\nid = "sandbox-db"\ndecision = "allow"\ncommand = \'-h sandbox-db\\b\'\n')
+        listing = self.ok("auth", "policy").out
+        self.assertRegex(listing, r"\n  money\s+deny\s.*— never allowed\n")
+        self.assertRegex(listing, r"\n  publish\s+allow\s.*— never asked\n")
+        self.assertRegex(listing, r"\n  data-loss\s+ask\s.*— standing after 3 approvals\n")
+        self.assertRegex(listing, r"\n  money\.crypto-send\s+money\s+deny\s+scope=")
+        self.assertRegex(listing, r"\n  publish\.registry\s+publish\s+allow\s+scope=")
+        self.assertRegex(listing, r"\n  never-this\s+data-loss\s+deny\s+scope=")
+        self.assertRegex(listing, r"\n  sandbox-db\s+-\s+allow\s+\[policy\.toml\]")
+        self.assertRegex(listing, r"\n  data-loss\.rm-root\s+data-loss\s+ask\s+scope=filesystem-root")
+        for command, action in (("bitcoin-cli sendtoaddress bc1q 0.1", auth.DENY), ("npm publish", auth.ALLOW),
+                                ("wipe-everything", auth.DENY), ("rm -rf /", auth.ASK)):
+            self.assertEqual(self.check(command), action, "the listing and the decision must agree on %r" % command)
 
     def test_the_human_can_add_a_scenario_with_its_own_tripwire(self):
         self.policy('[scenario.prod-deploy]\ntitle = "Production deploy"\nauto_after = 0\n\n'

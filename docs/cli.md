@@ -1,0 +1,188 @@
+# Command reference
+
+```text
+harness [-C <dir>] <command> [<args>]
+```
+
+`harness` with no arguments prints the overview; `harness <command> --help` explains a command and every
+option. `-C <dir>` runs as if started in that directory. This page lists every command with what it is for;
+the help text is the reference for options.
+
+## Exit codes
+
+Scripts, hooks and other tools branch on these.
+
+| Code | Meaning |
+|---|---|
+| `0` | Done, yes, allowed |
+| `1` | Error: something is wrong with the request or the setup |
+| `2` | Not done: the Definition of Done has open items (`dod check`, `done`) — or, from a hook, a refusal |
+| `3` | Waiting for the human's approval |
+| `4` | Denied, withdrawn or expired: there is no yes to act on |
+| `64` | Usage error |
+
+`harness prove -- <command>` returns the exit code of the command it ran. So does `harness x <operation>` —
+or `3` / `4` when the operation needs an approval it does not have.
+
+## Start
+
+| Command | What it does |
+|---|---|
+| `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists |
+| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml` |
+| `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--remove`, `--scope` |
+| `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Exit 1 on a failure |
+| `harness whoami` | Who this engineer is |
+| `harness version` | The version |
+| `harness self path` | Where harness is installed |
+| `harness self update` | Update the installation |
+
+## Work
+
+| Command | What it does |
+|---|---|
+| `harness brief` | Where things stand: task, clock, open items, what waits for the human |
+| `harness board` | Every open task, by priority |
+| `harness clock` | How much time is left, and what that changes |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n` |
+| `harness task list` | List tasks by priority |
+| `harness task show` | Show a task |
+| `harness task focus` | Take a task in hand (the one in hand is paused) |
+| `harness task pause` | Put the task down; it stays on the board |
+| `harness task block` | Say the task cannot move, and exactly what is needed from the human |
+| `harness task unblock` | Take a blocked task up again |
+| `harness task cancel` | Cancel a task |
+| `harness task due` | Set or remove the deadline |
+| `harness task edit` | Change title, goal, urgency or importance |
+| `harness dod list` | What done means for the task |
+| `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
+| `harness dod rm` | Remove an item: the scope changed |
+| `harness dod attest` | Attest an item no command can prove, with `--evidence` |
+| `harness dod waive` | Waive an item, on the record, with `--why` |
+| `harness dod check` | Evaluate every item. Exit 0 only when all pass; `--json` for tools |
+| `harness done` | Close the task: runs the whole Definition of Done and closes only if it passes |
+| `harness checkpoint` | Note progress in the task's handoff |
+| `harness handoff` | Print the handoff; `--check` tests that it is portable |
+| `harness sync` | Commit and push the task record and handoff |
+| `harness inbox list` | The human's messages that are not triaged yet |
+| `harness inbox show` | A message in full |
+| `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other |
+
+## Prove
+
+| Command | What it does |
+|---|---|
+| `harness verify` | Run the project's verification gate, recorded as evidence |
+| `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
+| `harness evidence list` | Recent runs |
+| `harness evidence show` | One run: what, where, on which commit, and the end of its output (`--log` for all) |
+| `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
+| `harness x` | Run a registered operation: authorized, recorded |
+
+## Authorize
+
+| Command | Who | What it does |
+|---|---|---|
+| `harness auth check` | anyone | Would this action need approval? Changes nothing |
+| `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
+| `harness auth wait` | agent | Block until a request is answered |
+| `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
+| `harness auth list` | anyone | Requests waiting for the human |
+| `harness auth show` | anyone | One request. Exit 0 approved, 3 waiting, 4 denied or gone |
+| `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
+| `harness auth approve` | human | Approve a request; `--once` keeps it out of the count |
+| `harness auth deny` | human | Deny a request |
+| `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
+| `harness auth grant` | human | Create a standing grant directly |
+| `harness auth revoke` | human | Revoke a standing grant |
+
+## Think and delegate
+
+| Command | What it does |
+|---|---|
+| `harness playbook` | Engineering method, one page each |
+| `harness template` | Task brief, design note, decision record, incident review, test plan, status |
+| `harness route` | Which model tier does what |
+| `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
+| `harness drive` | Hold a headless agent on the task until it is done, blocked or out of budget |
+| `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft |
+
+## Remember
+
+| Command | What it does |
+|---|---|
+| `harness memory add` | Remember a fact, a preference, a piece of feedback or a pointer |
+| `harness memory list` | List memories |
+| `harness memory show` | Show one |
+| `harness memory rm` | Forget one that turned out wrong |
+| `harness memory search` | Search memory (and OpenViking, when configured) |
+| `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
+| `harness lesson list` | List lessons |
+| `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
+| `harness lesson rm` | Remove a lesson |
+| `harness retro` | What the journal says about how work has gone |
+
+## Keep the machine clean
+
+| Command | What it does |
+|---|---|
+| `harness lease add` | Register a process, a path, a container or a worktree a task started |
+| `harness lease list` | What is held |
+| `harness lease release` | Give one back now |
+| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention; `--dry-run` |
+
+## Bridges
+
+| Command | What it does |
+|---|---|
+| `harness loopx bind` | Use a LoopX goal for this project |
+| `harness loopx unbind` | Stop using it |
+| `harness loopx push` | Add the task to the bound goal as a todo validated by its Definition of Done |
+| `harness loopx show` | The binding and the tasks pushed |
+| `harness channel` | Deliver one notify event (JSON on stdin) to a chat; used by `[notify] command` |
+| `harness hook` | Entry point for agent-tool hooks (reads the tool's JSON event on stdin) |
+
+## Recipes
+
+**A task from start to finish**
+
+```sh
+harness task new "Rate-limit the export endpoint" --due 4h \
+    --dod "Limit agreed with the API owner" \
+    --check "Limiter tests pass :: make test-limiter"
+# ... work ...
+harness checkpoint -m "Token bucket per account; 429 with Retry-After; next: wire the config flag"
+harness dod attest D1 --evidence "API owner agreed 60/min in the design thread"
+harness dod check
+git commit -am "Rate-limit the export endpoint" && git push
+harness done --summary "Export endpoint is limited to 60 requests a minute per account"
+```
+
+**Something that cannot be undone**
+
+```sh
+harness auth check -- npm publish                 # would this ask?
+harness auth request publish --what "Publish payments-sdk 2.4.0 to the public registry" --scope npm
+harness auth wait R-20260301-a1b2c3 --timeout 15m # exit 0: go · 3: still waiting · 4: no
+```
+
+**Bounded work to the fast tier**
+
+```sh
+harness route coder
+harness delegate --role coder "Add table-driven tests for limiter.Allow in limiter_test.go; run make test-limiter"
+```
+
+**An unattended run**
+
+```sh
+harness drive --max-iterations 8 --time-limit 3h
+```
+
+**Cleaning up**
+
+```sh
+harness lease list
+harness gc --dry-run
+harness gc
+```

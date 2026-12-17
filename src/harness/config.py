@@ -103,7 +103,11 @@ def deep_merge(base: dict, overlay: dict) -> dict:
 
 def default_engineer_id(name: str = "") -> str:
     """``<name or login>-<host>``: two engineers on one machine, or one name on two machines, stay apart."""
-    who = util.slugify(name, 24) if name.strip() else ""
+    who = ""
+    if name.strip():
+        # A short name ("Li", "Bo") is still a name; only one with no Latin letters gets a digest.
+        latin = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24].rstrip("-")
+        who = latin if len(latin) >= 2 or (latin and name.isascii()) else util.slugify(name, 24)
     if not who:
         try:
             who = getpass.getuser()

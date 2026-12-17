@@ -1,0 +1,35 @@
+# $HARNESS_HOME/policy.toml — an overlay on the built-in policy.
+# `harness auth policy` prints the result; `harness auth check -- <command>` classifies one command.
+
+# Switch a built-in tripwire off. (Top-level keys go above every [table].)
+disable = ["external-message.chat-webhook"]
+
+[defaults]
+auto_after = 3
+
+# Money is never automatic: every time, a human says yes.
+[scenario.money]
+auto_after = 0
+
+# This engineer does not publish packages at all.
+[scenario.publish]
+mode = "deny"
+
+# A scenario of our own.
+[scenario.customer-data]
+title = "Customer data leaves the database"
+about = "Exports, dumps or queries that copy customer records off the server."
+auto_after = 0
+
+[[rule]]
+id = "customer-export"
+scenario = "customer-data"
+command = '(?i)\b(?:mysqldump|pg_dump)\b[^\n]*\bcustomers?\b'
+scope = "export"
+reason = "A dump of customer records is a copy nobody can take back."
+
+# The internal sandbox webhook is safe to post to.
+[[rule]]
+id = "sandbox-webhook-ok"
+decision = "allow"
+command = 'hooks\.example\.com/services/SANDBOX/'

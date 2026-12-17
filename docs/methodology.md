@@ -1,0 +1,74 @@
+# Engineering method
+
+Process holds an agent to the job; method is how the job is done well. harness ships the method as
+**playbooks**: one page each, written as instructions, loaded when the work calls for them rather than
+carried in every session.
+
+```sh
+harness playbook                  # the list, with when to load each
+harness playbook call-chain       # one page
+```
+
+The contract every session carries is twelve short rules (about 3,000 characters, budgeted and tested). It
+ends by pointing at the playbooks, and each playbook states its own trigger — "load when…" — so an agent
+reaches for the right page at the right moment instead of reading everything up front.
+
+## The playbooks
+
+| Playbook | Load when | The idea in one line |
+|---|---|---|
+| `priority` | Choosing what to do next; a new message or deadline arrives | Urgent × important decides order; verify in proportion to risk; step back before sinking more time into one corner |
+| `business-architecture` | A change crosses teams, roles, partners or customers | Systems mirror the organisations that build them (Conway): find the owner before the code |
+| `technical-architecture` | Placing a change; adding a table, field, endpoint, flag or file | Domains, repositories, services, clusters — and no new entity without a proven need |
+| `call-chain` | Touching a request path; adding a dependency; timeouts and retries | Trace it end to end; mark each dependency strong or weak; a weak one must be able to fail |
+| `timeline-rca` | An incident, a regression, a flaky test, "why did this happen" | Build the timeline first; correlation is a lead, not a cause; stop at the cause you can prove |
+| `testing` | Planning or reviewing tests; before claiming something works | Climb the ladder: unit → integration → API → end to end, each rung proving what the one below cannot |
+| `coding` | Writing or reviewing code; optimising | Readable first — faithful, expressive, elegant; performance as habit, measured not guessed |
+| `long-term` | Tempted by a shortcut; the same correction twice; work that outlives a session | Maintain rather than support; a short-term fix is a declared exception with an expiry; learn once |
+| `authorization` | Before anything that might not be undoable | Undoable: act. Not undoable: ask, by scenario |
+| `environment` | Running operations; verifying; creating anything that stays behind | One entry point for operations; keep the evidence; give back what you took |
+| `expression` | Writing anything a person will read | Conclusion first, short, key points marked — and written for that reader |
+| `definition-of-done` | Creating a task; ending a turn; saying "done" | Done is a list decided by checks, not a feeling |
+| `token-efficiency` | Planning large work; choosing a model; delegating | Flagship thinks, flash does; a handoff any model can pick up |
+| `super-agent` | Being the human's one conversation | Model every message, keep many tasks, switch without dropping one |
+| `time-sense` | Every turn; any deadline | One hour and one day are different jobs: parallelism, depth, waiting |
+
+## Templates
+
+```sh
+harness template                  # the list
+harness template rca              # one, to stdout
+```
+
+`task-brief`, `design`, `adr`, `rca`, `test-plan`, `status` — skeletons that put the conclusion first and ask
+for evidence where a claim would otherwise go.
+
+## Where method becomes mechanism
+
+A page of advice is easy to agree with and easy to skip. Wherever a rule can be checked, harness checks it
+instead of repeating it:
+
+| The rule | The mechanism |
+|---|---|
+| Say what done means before you start | A task with no acceptance item of its own cannot close (`acceptance`) |
+| Verify before you claim | `verify` and each item's check run as commands and are kept as evidence |
+| Do not over-verify | A passed check is reused while the tree is unchanged; time modes say how deep to go |
+| Finish instead of announcing the next step | The stop gate; `harness drive` |
+| Ask only for what cannot be undone | Tripwires, scenarios, standing grants |
+| Nothing the human said gets lost | The inbox and its triage |
+| Know what time it is | The clock in the brief and on every message |
+| Leave a handoff | The `handoff` item, with its portability check |
+| Conclusion first | `harness report lint`, and the check on a long final message |
+| Clean up | The `leases` item; `harness gc` |
+| Do not make the same mistake twice | `harness lesson promote` turns it into a check |
+
+What cannot be checked stays advice, on the page where it is needed.
+
+## Writing your own
+
+A playbook is a Markdown file with three lines of front matter (`name`, `title`, `load_when`) in
+`src/harness/data/playbooks/`. The test suite holds every playbook to a size budget and requires that it
+names at least one harness command that puts it into practice — a playbook that only exhorts is not one.
+
+Project-specific method belongs in the project: `.harness/project.toml` for what can be checked, the
+repository's own `AGENTS.md` for what cannot.

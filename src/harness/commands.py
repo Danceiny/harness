@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 from . import (__version__, auth, bootstrap, brief, clock, config, doctor, evidence, handoff, hooks, inbox,
-               integrations, journal, leases, loopx, memory, openviking, paths, report, retro, route, tasks, util)
+               integrations, journal, leases, loopx, memory, notify, openviking, paths, report, retro, route, tasks,
+               util)
 
 EXIT_OK, EXIT_ERROR, EXIT_NOT_DONE = 0, 1, 2
 
@@ -283,7 +284,6 @@ def cmd_task_block(args) -> int:
     project = _project()
     task = _task(project, args)
     tasks.block(project, task, args.reason, args.need)
-    from . import notify
     notify.send("blocked", "Blocked: %s" % task["title"], "%s\nNeeds: %s" % (args.reason, args.need),
                 project=project, task=task["id"], urgent=clock.status(task)["mode"] in ("blitz", "overdue", "sprint"))
     for line in tasks.commit_state(project, task, "block"):
@@ -509,6 +509,10 @@ def cmd_done(args) -> int:
     reminder = loopx.reminder(task)
     if reminder:
         say("  %s" % reminder)
+    waived = ["%s %s" % (result["id"], result["text"]) for result in results if result["status"] == "waived"]
+    notify.send("done", "Done: %s" % task["title"], "\n".join(
+        [summary, "Verified at %s; evidence: %s" % (head[:12] or "no commit", ", ".join(dict.fromkeys(proof)) or "none")]
+        + (["Waived: %s" % "; ".join(waived)] if waived else [])), project=project, task=task["id"])
     following = [other for other in tasks.all_tasks(project) if other["state"] in ("queued", "paused")]
     following.sort(key=tasks.sort_key)
     if following:
@@ -787,12 +791,15 @@ def cmd_auth_policy(args) -> int:
     say("What can be undone is never asked about. Scenarios that are:")
     for name in sorted(policy.scenarios):
         scenario = policy.scenarios[name]
-        threshold = policy.threshold(name)
-        say("  %-17s %-5s %s — %s" % (name, policy.mode(name), scenario.get("title", ""),
-                                      ("standing after %d approvals" % threshold) if threshold else "always asks"))
+        threshold, mode = policy.threshold(name), policy.mode(name)
+        outcome = {auth.DENY: "never allowed", auth.ALLOW: "never asked"}.get(
+            mode, ("standing after %d approvals" % threshold) if threshold else "always asks")
+        say("  %-17s %-5s %s — %s" % (name, mode, scenario.get("title", ""), outcome))
     say("Tripwires (first match wins):")
     for rule in policy.rules:
-        say("  %-38s %-17s %-6s scope=%s  [%s]" % (rule.id, rule.scenario or "-", rule.decision, rule.scope, rule.source))
+        effect = auth.effect_of(policy, rule)
+        scope = "" if rule.decision == auth.ALLOW else "scope=%s" % rule.scope
+        say("  %-38s %-17s %-6s %s  [%s]" % (rule.id, rule.scenario or "-", effect, scope, rule.source))
     for problem in policy.problems:
         say("problem: %s" % problem)
     say("Tune it: `harness auth policy --edit` (%s)." % paths.policy_file())

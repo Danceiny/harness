@@ -1,0 +1,4 @@
+# Per-checkout runtime state is never committed.
+local/
+# Task records stay local here: contributors work from forks, and their task state is not part of a change.
+tasks/

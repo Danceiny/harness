@@ -429,6 +429,22 @@ class DefaultIdentityTest(support.Sandbox):
         engineer = config.load_engineer(refresh=True)["engineer"]
         self.assertTrue(engineer["id"].startswith("grace-hopper-"), engineer["id"])
 
+    def test_a_short_name_is_still_a_name(self):
+        for name, start in (("Li", "li-"), ("Bo Xu", "bo-xu-"), ("X", "x-"), ("R2", "r2-")):
+            with self.subTest(name=name):
+                self.assertTrue(config.default_engineer_id(name).startswith(start), config.default_engineer_id(name))
+
+    def test_names_without_latin_letters_get_distinct_ids(self):
+        first, second = config.default_engineer_id("工程师"), config.default_engineer_id("架构师")
+        self.assertNotEqual(first, second)
+        for ident in (first, second):
+            self.assertRegex(ident, r"^[0-9a-f]{6}-[a-z0-9-]+$")
+        mixed = config.default_engineer_id("李 A")
+        self.assertRegex(mixed, r"^[0-9a-f]{6}-", "one Latin letter out of a longer name does not identify anyone")
+
+    def test_no_name_falls_back_to_the_login(self):
+        self.assertRegex(config.default_engineer_id(""), r"^[a-z0-9-]+-[a-z0-9-]+$")
+
 
 class MakefileShapesTest(DetectGateTest):
     def test_a_rule_with_several_targets_names_each_of_them(self):

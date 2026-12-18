@@ -18,10 +18,8 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use fancy_regex::Regex as FancyRegex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -2186,147 +2184,12 @@ pub fn gate_for(root: &Path) -> Result<String> {
     Ok(command)
 }
 
-/// `name: deps`, `a b: deps` and `name:: deps` are rules; `name := x`, `name ::= x` and
-/// `name :::= x` are variables.
-fn make_rule() -> &'static FancyRegex {
-    static PATTERN: OnceLock<FancyRegex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        FancyRegex::new(
-            r"(?m)^([A-Za-z0-9][A-Za-z0-9_./-]*(?:[ \t]+[A-Za-z0-9][A-Za-z0-9_./-]*)*)[ \t]*:{1,2}(?![:=])",
-        )
-        .expect("make rule pattern")
-    })
-}
-
-fn make_targets(root: &Path) -> Vec<String> {
-    for name in ["GNUmakefile", "makefile", "Makefile"] {
-        let path = root.join(name);
-        if path.is_file() {
-            let Ok(text) = fs::read_to_string(&path) else {
-                return Vec::new();
-            };
-            let mut targets = Vec::new();
-            for found in make_rule().captures_iter(&text).flatten() {
-                targets.extend(found[1].split_whitespace().map(|target| target.to_string()));
-            }
-            return targets;
-        }
-    }
-    Vec::new()
-}
-
-fn node_command(root: &Path) -> (String, String) {
-    let path = root.join("package.json");
-    if !path.is_file() {
-        return (String::new(), String::new());
-    }
-    let scripts = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|value| value.get("scripts").cloned())
-        .unwrap_or(Value::Null);
-    let scripts = scripts.as_object().cloned().unwrap_or_default();
-    let mut runner = "npm";
-    for (lockfile, name) in [
-        ("pnpm-lock.yaml", "pnpm"),
-        ("yarn.lock", "yarn"),
-        ("bun.lockb", "bun"),
-        ("bun.lock", "bun"),
-    ] {
-        if root.join(lockfile).is_file() {
-            runner = name;
-            break;
-        }
-    }
-    for script in ["verify", "check", "test"] {
-        let body = match scripts.get(script) {
-            Some(Value::String(text)) => text.clone(),
-            Some(Value::Null) | None => String::new(),
-            Some(other) => other.to_string(),
-        };
-        if !body.is_empty() && !body.contains("no test specified") {
-            return (
-                format!("{} run {}", runner, script),
-                format!("the `{}` script in package.json", script),
-            );
-        }
-    }
-    (String::new(), String::new())
-}
-
 /// (command, why) — the one command that says this tree is good, as far as the files tell.
+///
+/// The detection itself lives in [`crate::bootstrap`], next to the repository contract that may
+/// name a gate of its own.
 pub fn detect_gate(root: &Path) -> (String, String) {
-    let targets = make_targets(root);
-    for target in ["verify", "check", "test", "ci"] {
-        if targets.iter().any(|found| found == target) {
-            return (
-                format!("make {}", target),
-                format!("Detected: the `{}` target in the Makefile.", target),
-            );
-        }
-    }
-    let (command, why) = node_command(root);
-    if !command.is_empty() {
-        return (command, format!("Detected: {}.", why));
-    }
-    if root.join("Cargo.toml").is_file() {
-        return (
-            "cargo test".to_string(),
-            "Detected: Cargo.toml.".to_string(),
-        );
-    }
-    if root.join("go.mod").is_file() {
-        return ("go test ./...".to_string(), "Detected: go.mod.".to_string());
-    }
-    if ["pytest.ini", "tox.ini", "conftest.py"]
-        .iter()
-        .any(|name| root.join(name).is_file())
-    {
-        return (
-            "python3 -m pytest -q".to_string(),
-            "Detected: pytest configuration.".to_string(),
-        );
-    }
-    let pyproject = root.join("pyproject.toml");
-    if pyproject.is_file() {
-        let text = fs::read_to_string(&pyproject).unwrap_or_default();
-        if text.contains("pytest") {
-            return (
-                "python3 -m pytest -q".to_string(),
-                "Detected: pytest in pyproject.toml.".to_string(),
-            );
-        }
-        if root.join("tests").is_dir() {
-            return (
-                "python3 -m unittest discover -s tests".to_string(),
-                "Detected: pyproject.toml and a tests/ directory.".to_string(),
-            );
-        }
-    }
-    if root.join("pom.xml").is_file() {
-        return ("mvn -q test".to_string(), "Detected: pom.xml.".to_string());
-    }
-    if root.join("gradlew").is_file() {
-        return (
-            "./gradlew test".to_string(),
-            "Detected: the Gradle wrapper.".to_string(),
-        );
-    }
-    if ["build.gradle", "build.gradle.kts"]
-        .iter()
-        .any(|name| root.join(name).is_file())
-    {
-        return (
-            "gradle test".to_string(),
-            "Detected: a Gradle build.".to_string(),
-        );
-    }
-    (
-        String::new(),
-        "Nothing detected: set `verify` under `[gates]` in `.harness/project.toml`, or tasks close \
-         without a verification run."
-            .to_string(),
-    )
+    crate::bootstrap::detect_gate(root)
 }
 
 #[cfg(test)]

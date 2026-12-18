@@ -1073,12 +1073,9 @@ pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &
 
 /// Set `key` in `[table]` of a TOML file, keeping every other line as the human wrote it.
 ///
-/// Not ported yet: the one caller (`harness integrate` wiring a notify command) is ported in the second
-/// wave. Until then this says so instead of touching the file.
-pub fn set_value(_path: &Path, _table: &str, _key: &str, _value: &Value) -> Result<()> {
-    Err(HarnessError::new(
-        "setting one key of a TOML file is not ported yet",
-    ))
+/// The editing itself lives in [`crate::toml_edit`], where the TOML text shapes live too.
+pub fn set_value(path: &Path, table: &str, key: &str, value: &Value) -> Result<()> {
+    crate::toml_edit::set_value(path, table, key, value)
 }
 
 #[cfg(test)]

@@ -1,0 +1,796 @@
+//! `harness doctor`: is this engineer set up, wired in, and healthy?
+//!
+//! Every line is OK, WARN or FAIL with the fix next to it. Only FAIL makes the command exit
+//! non-zero: a warning is something a person should know, not a reason to stop.
+//!
+//! harness is installed per machine and hosts several engineers, so the doctor asks machine-level
+//! questions the Python never did: does an engineer resolve for this invocation, can the roster be
+//! read, and does every route name an engineer who is on this machine. What it no longer asks is
+//! whether a repository has been adopted — a repository needs nothing installed to be worked in.
+use std::ffi::CString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::auth;
+use crate::config;
+use crate::contract;
+use crate::evidence;
+use crate::journal;
+use crate::leases;
+use crate::machine;
+use crate::paths::{self, Project};
+use crate::tasks;
+use crate::util;
+
+pub const OK: &str = "OK  ";
+pub const WARN: &str = "WARN";
+pub const FAIL: &str = "FAIL";
+
+/// The lines of a run, with the counts the command turns into its exit code.
+pub struct Report {
+    pub lines: Vec<String>,
+    pub failures: usize,
+    pub warnings: usize,
+}
+
+impl Report {
+    pub fn new() -> Self {
+        Self {
+            lines: Vec::new(),
+            failures: 0,
+            warnings: 0,
+        }
+    }
+
+    pub fn section(&mut self, title: &str) {
+        self.lines.push(String::new());
+        self.lines.push(title.to_string());
+    }
+
+    pub fn add(&mut self, level: &str, text: impl Into<String>, fix: impl Into<String>) {
+        let text = text.into();
+        let fix = fix.into();
+        if level == FAIL {
+            self.failures += 1;
+        } else if level == WARN {
+            self.warnings += 1;
+        }
+        self.lines.push(format!(
+            "  {} {}{}",
+            level,
+            text,
+            if fix.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", fix)
+            }
+        ));
+    }
+
+    pub fn note(&mut self, text: &str) {
+        self.lines.push(format!("       {}", text));
+    }
+}
+
+impl Default for Report {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `stat.S_IMODE`, or -1 when the path cannot be looked at.
+fn mode_of(path: &Path) -> i64 {
+    fs::metadata(path)
+        .map(|meta| (meta.permissions().mode() & 0o7777) as i64)
+        .unwrap_or(-1)
+}
+
+fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var("PATH").ok()?;
+    for dir in path.split(':') {
+        let candidate = PathBuf::from(if dir.is_empty() { "." } else { dir }).join(name);
+        if let Ok(meta) = fs::metadata(&candidate) {
+            if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Bytes still writable on the filesystem `path` sits on; a desktop's disk, not a promise.
+fn disk_free(path: &Path) -> Option<u64> {
+    let target = CString::new(path.to_string_lossy().into_owned()).ok()?;
+    #[cfg(target_os = "macos")]
+    {
+        let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statfs(target.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        Some((stat.f_bsize as u64).saturating_mul(stat.f_bavail as u64))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(target.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        Some((stat.f_frsize as u64).saturating_mul(stat.f_bavail as u64))
+    }
+}
+
+/// Two gibibytes: enough for a day of evidence, logs and build caches.
+const LOW_DISK: u64 = 2 * 1024 * 1024 * 1024;
+
+pub fn run(project: Option<&Project>) -> Report {
+    let mut report = Report::new();
+
+    report.section("Runtime");
+    let git_found = which("git").is_some();
+    report.add(
+        if git_found { OK } else { FAIL },
+        format!("git {}", if git_found { "found" } else { "missing" }),
+        if git_found { "" } else { "install git" },
+    );
+    match which("harness") {
+        Some(found) => report.add(OK, format!("`harness` on PATH: {}", found.display()), ""),
+        None => report.add(
+            WARN,
+            "`harness` is not on PATH",
+            "run install.sh, or link bin/harness into a directory on PATH",
+        ),
+    }
+
+    report.section("Machine");
+    match machine::load_roster() {
+        Err(error) => report.add(
+            FAIL,
+            format!("the machine roster cannot be read: {}", error.message),
+            "fix machine.toml",
+        ),
+        Ok(roster) => {
+            let engineers = machine::names();
+            report.add(
+                OK,
+                format!(
+                    "machine roster at {}: {} engineer(s)",
+                    machine::roster_path().display(),
+                    engineers.len()
+                ),
+                "",
+            );
+            let mut broken_routes = 0;
+            for route in &roster.route {
+                let present = machine::engineer_home(route.engineer.trim())
+                    .join("engineer.toml")
+                    .is_file();
+                if !present {
+                    broken_routes += 1;
+                    report.add(
+                        FAIL,
+                        format!(
+                            "a route sends {} to `{}`, who is not on this machine",
+                            route.prefix, route.engineer
+                        ),
+                        format!(
+                            "run `harness engineer add {}`, or fix machine.toml",
+                            route.engineer
+                        ),
+                    );
+                }
+            }
+            if broken_routes == 0 && !roster.route.is_empty() {
+                report.add(
+                    OK,
+                    format!(
+                        "every route names an engineer on this machine ({})",
+                        roster.route.len()
+                    ),
+                    "",
+                );
+            }
+        }
+    }
+
+    report.section("Engineer");
+    let home = paths::home();
+    match machine::current() {
+        Err(error) => {
+            // Several engineers and nothing that says who: the human's choice to make.
+            let several = machine::names().len() > 1
+                && machine::load_roster()
+                    .ok()
+                    .and_then(|roster| roster.default)
+                    .map(|default| default.trim().is_empty())
+                    .unwrap_or(true);
+            report.add(
+                FAIL,
+                error.message,
+                if several {
+                    "run `harness engineer default <name>`"
+                } else {
+                    "run `harness engineer add <name>`"
+                },
+            );
+        }
+        Ok(who) => {
+            let home = machine::engineer_home(&who);
+            if !paths::engineer_config_in(&home).is_file() {
+                report.add(
+                    FAIL,
+                    format!("no engineer at {}", home.display()),
+                    "run `harness engineer add <name>`",
+                );
+            } else {
+                match config::load_engineer() {
+                    Ok(engineer) => report.add(
+                        OK,
+                        format!(
+                            "{} ({}), {} — {}",
+                            engineer.engineer.name,
+                            engineer.engineer.id,
+                            engineer.engineer.role,
+                            home.display()
+                        ),
+                        "",
+                    ),
+                    Err(error) => report.add(FAIL, error.message, "fix engineer.toml"),
+                }
+                let mode = mode_of(&home);
+                if mode >= 0 && mode & 0o077 != 0 {
+                    report.add(
+                        WARN,
+                        format!(
+                            "{} is readable by other users (mode {:o})",
+                            home.display(),
+                            mode
+                        ),
+                        format!("chmod 700 {}", home.display()),
+                    );
+                }
+                if let Ok(engineer) = config::load_engineer() {
+                    if engineer.notify.command.is_empty() {
+                        report.add(
+                            WARN,
+                            "no notify channel",
+                            "approval requests and stalls reach you only in the chat; set [notify] command",
+                        );
+                    } else {
+                        report.add(OK, "notify channel configured", "");
+                    }
+                    report.add(
+                        OK,
+                        format!("evidence kept {} days", engineer.retention.evidence_days),
+                        "",
+                    );
+                }
+            }
+        }
+    }
+
+    report.section("Authorization");
+    let scoped = project.filter(|project| project.initialized());
+    let policy = auth::load_policy(scoped, true);
+    report.add(
+        OK,
+        format!(
+            "{} scenarios, {} rules; standing grant after {} approvals in a row",
+            policy.scenarios.len(),
+            policy.rules.len(),
+            if policy.auto_after == 0 {
+                "no number of".to_string()
+            } else {
+                policy.auto_after.to_string()
+            }
+        ),
+        "",
+    );
+    for problem in &policy.problems {
+        // The human's own policy not applying is a failure: a scenario they forbade may be open.
+        // A project rule that was ignored is only worth knowing: ignoring it is the safe side.
+        let mine = !problem.starts_with("project.toml");
+        report.add(
+            if mine { FAIL } else { WARN },
+            problem.clone(),
+            if mine {
+                format!(
+                    "fix {} (`harness auth policy` shows what is in force)",
+                    paths::policy_file().display()
+                )
+            } else {
+                "fix [[auth.rule]] in .harness/project.toml".to_string()
+            },
+        );
+    }
+    let unreadable = auth::problem();
+    if !unreadable.is_empty() {
+        // Nothing that needs an approval runs until this is repaired: say so where the human looks.
+        report.add(
+            FAIL,
+            format!(
+                "the record of approvals cannot be read — every action that needs one is refused: {}",
+                unreadable
+            ),
+            format!(
+                "restore {}, or move it away to start an empty one",
+                paths::auth_state().display()
+            ),
+        );
+    } else {
+        match (auth::grants(None), auth::pending(None)) {
+            (Ok(grants), Ok(pending)) => {
+                report.add(
+                    OK,
+                    format!(
+                        "{} standing grant(s), {} request(s) waiting",
+                        grants.len(),
+                        pending.len()
+                    ),
+                    "",
+                );
+                let everywhere: Vec<String> = grants
+                    .iter()
+                    .filter(|grant| {
+                        grant.get("project").and_then(Value::as_str) == Some(auth::WILDCARD)
+                    })
+                    .filter_map(|grant| grant.get("id").and_then(Value::as_str).map(String::from))
+                    .collect();
+                if !everywhere.is_empty() {
+                    report.add(
+                        WARN,
+                        format!(
+                            "{} standing grant(s) hold in every project: {}",
+                            everywhere.len(),
+                            everywhere.join(", ")
+                        ),
+                        "`harness auth grants` shows what each covers; `harness auth revoke <id>` takes one back",
+                    );
+                }
+            }
+            (Err(error), _) | (_, Err(error)) => report.add(
+                FAIL,
+                error.message,
+                format!("restore {}", paths::auth_state().display()),
+            ),
+        }
+        let mode = mode_of(&paths::auth_state());
+        if mode >= 0 && mode & 0o077 != 0 {
+            report.add(
+                WARN,
+                "auth.json is readable by other users",
+                format!("chmod 600 {}", paths::auth_state().display()),
+            );
+        }
+    }
+    if let Ok(engineer) = config::load_engineer() {
+        let chat = engineer.auth.chat_approval;
+        let channels = &engineer.auth.channels;
+        report.add(
+            OK,
+            format!(
+                "the human answers at their own terminal{}{}",
+                if chat {
+                    ", in the chat (`approve <id>` as a message of its own)"
+                } else {
+                    "; chat approval is off"
+                },
+                if channels.is_empty() {
+                    String::new()
+                } else {
+                    format!(", or through: {}", channels.join(", "))
+                }
+            ),
+            "",
+        );
+    }
+
+    report.section("Project");
+    if let Some(project) = project {
+        if project.initialized() {
+            match project.config() {
+                Ok(cfg) => {
+                    report.add(
+                        OK,
+                        format!("{} at {}", project.id(), project.root.display()),
+                        "",
+                    );
+                    if cfg.gates.verify.is_empty() {
+                        report.add(
+                            WARN,
+                            "no verification gate",
+                            "set [gates] verify in .harness/project.toml",
+                        );
+                    } else {
+                        report.add(OK, format!("verification gate: `{}`", cfg.gates.verify), "");
+                    }
+                    let (code, _, _) =
+                        util::git(&project.root, &["check-ignore", "-q", ".harness/local/x"]);
+                    if util::git_toplevel(&project.root).is_some() && code != 0 {
+                        report.add(
+                            WARN,
+                            ".harness/local is not ignored by git",
+                            "add `local/` to .harness/.gitignore",
+                        );
+                    }
+                    match tasks::all_tasks() {
+                        Err(error) => report.add(
+                            FAIL,
+                            error.message,
+                            format!(
+                                "fix or remove the broken record under {}",
+                                paths::tasks_dir().display()
+                            ),
+                        ),
+                        Ok(records) => {
+                            let open = records
+                                .iter()
+                                .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
+                                .count();
+                            report.add(OK, format!("{} open task(s)", open), "");
+                            let broken = tasks::focus_problem();
+                            if !broken.is_empty() {
+                                report.add(FAIL, broken, "");
+                            }
+                        }
+                    }
+                    let loosened = contract::dispute(project);
+                    if !loosened.is_empty() {
+                        report.add(
+                            WARN,
+                            format!(
+                                "project.toml weakens the contract this engineer accepted, and the \
+                                 accepted terms stay in force: {}",
+                                loosened.iter().take(3).cloned().collect::<Vec<_>>().join("; ")
+                            ),
+                            "revert the change, or accept it: `harness init --accept` (or approve the request)",
+                        );
+                    }
+                }
+                Err(error) => report.add(FAIL, error.message, "fix .harness/project.toml"),
+            }
+        }
+    }
+
+    report.section("Health");
+    let errors = journal::hook_errors();
+    let cutoff = util::iso(util::now() - util::time_delta(7 * 24 * 3600).expect("seven days"));
+    let recent: Vec<&Value> = errors
+        .iter()
+        .filter(|error| error.get("ts").and_then(Value::as_str).unwrap_or("") >= cutoff.as_str())
+        .collect();
+    if recent.is_empty() {
+        report.add(OK, "no hook errors in the last 7 days", "");
+    } else {
+        let last = recent[recent.len() - 1];
+        report.add(
+            WARN,
+            format!(
+                "{} hook error(s) in the last 7 days; last: {} ({})",
+                recent.len(),
+                last.get("error").and_then(Value::as_str).unwrap_or(""),
+                last.get("event").and_then(Value::as_str).unwrap_or("")
+            ),
+            "hooks fail open, so work went on; fix the cause",
+        );
+    }
+    let store = home.join("evidence");
+    if store.is_dir() {
+        match evidence::expired(None) {
+            Ok(expired) => {
+                let size: u64 = expired.iter().map(|(_, size)| *size).sum();
+                report.add(
+                    OK,
+                    format!(
+                        "evidence store: {}{}",
+                        util::human_size(util::dir_size(&store)),
+                        if expired.is_empty() {
+                            String::new()
+                        } else {
+                            format!(", {} past retention (`harness gc`)", util::human_size(size))
+                        }
+                    ),
+                    "",
+                );
+            }
+            Err(error) => report.add(
+                WARN,
+                format!("the evidence store cannot be read: {}", error.message),
+                "",
+            ),
+        }
+    }
+    match leases::due(None, "", false) {
+        Ok(due) if !due.is_empty() => report.add(
+            WARN,
+            format!("{} lease(s) to give back", due.len()),
+            "run `harness gc`",
+        ),
+        Ok(_) => {}
+        Err(error) => report.add(
+            WARN,
+            format!("the leases cannot be read: {}", error.message),
+            "",
+        ),
+    }
+    let probe = if home.is_dir() {
+        home.clone()
+    } else {
+        home.parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| home.clone())
+    };
+    if let Some(free) = disk_free(&probe) {
+        report.add(
+            if free > LOW_DISK { OK } else { WARN },
+            format!("disk free: {}", util::human_size(free)),
+            if free > LOW_DISK {
+                ""
+            } else {
+                "low: `harness gc`, then clean build caches"
+            },
+        );
+    }
+    report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Identity;
+    use crate::machine;
+    use crate::testutil::Home;
+
+    fn lines(report: &Report) -> Vec<String> {
+        report.lines.clone()
+    }
+
+    fn failing(report: &Report) -> Vec<String> {
+        lines(report)
+            .into_iter()
+            .filter(|line| line.trim_start().starts_with(FAIL.trim()))
+            .collect()
+    }
+
+    #[test]
+    fn a_machine_without_engineers_is_told_to_add_one() {
+        // Holds the environment lock and the scratch machine home for the whole test.
+        let _home = Home::new("doctor-");
+        let report = run(None);
+        let failures = failing(&report);
+        assert!(
+            failures.iter().any(|line| line.contains("no engineer at")
+                && line.contains("harness engineer add <name>")),
+            "{failures:?}"
+        );
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("machine roster at") && line.contains("0 engineer(s)")),
+            "{:?}",
+            lines(&report)
+        );
+        assert!(report.failures >= 1);
+    }
+
+    #[test]
+    fn several_engineers_and_no_default_names_them_and_their_remedy() {
+        let _home = Home::new("doctor-");
+        machine::create("a", &Identity::default(), false).unwrap();
+        machine::create("b", &Identity::default(), false).unwrap();
+        fs::remove_file(machine::roster_path()).unwrap();
+        let report = run(None);
+        let failures = failing(&report);
+        assert!(
+            failures.iter().any(|line| line.contains("`a`, `b`")
+                && line.contains("harness engineer default <name>")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_route_to_somebody_who_is_not_here_is_a_failure() {
+        let _home = Home::new("doctor-");
+        machine::create("default", &Identity::default(), false).unwrap();
+        let roster = crate::machine::Roster {
+            default: Some("default".to_string()),
+            route: vec![crate::machine::Route {
+                prefix: "/srv/hotel".to_string(),
+                engineer: "ghost".to_string(),
+            }],
+            rest: Default::default(),
+        };
+        util::atomic_write(
+            &machine::roster_path(),
+            &machine::roster_toml(&roster),
+            0o644,
+        )
+        .unwrap();
+        let report = run(None);
+        let failures = failing(&report);
+        assert!(
+            failures
+                .iter()
+                .any(|line| line.contains("/srv/hotel") && line.contains("`ghost`")),
+            "{failures:?}"
+        );
+        assert!(
+            failures
+                .iter()
+                .any(|line| line.contains("harness engineer add ghost")),
+            "{failures:?}"
+        );
+        // A route whose engineer is here is said to hold.
+        let mut roster = roster;
+        roster.route[0].engineer = "default".to_string();
+        util::atomic_write(
+            &machine::roster_path(),
+            &machine::roster_toml(&roster),
+            0o644,
+        )
+        .unwrap();
+        let report = run(None);
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("every route names an engineer on this machine")),
+            "{:?}",
+            lines(&report)
+        );
+        assert!(
+            !failing(&report).iter().any(|line| line.contains("route")),
+            "{:?}",
+            failing(&report)
+        );
+    }
+
+    #[test]
+    fn a_broken_roster_is_a_failure() {
+        let _home = Home::new("doctor-");
+        util::atomic_write(&machine::roster_path(), "default = [", 0o644).unwrap();
+        let report = run(None);
+        let failures = failing(&report);
+        assert!(
+            failures
+                .iter()
+                .any(|line| line.contains("the machine roster cannot be read")
+                    && line.contains("machine.toml")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_set_up_machine_reports_a_healthy_engineer() {
+        let home = Home::new("doctor-");
+        machine::create(
+            machine::DEFAULT_NAME,
+            &Identity {
+                name: "Zoë".to_string(),
+                ..Identity::default()
+            },
+            false,
+        )
+        .unwrap();
+        let report = run(None);
+        assert!(
+            lines(&report).iter().any(|line| line.contains("Zoë (")
+                && line.contains(home.engineer().to_string_lossy().as_ref())),
+            "{:?}",
+            lines(&report)
+        );
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("no notify channel")
+                    && line.contains("set [notify] command")),
+            "{:?}",
+            lines(&report)
+        );
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("evidence kept 90 days")),
+            "{:?}",
+            lines(&report)
+        );
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("the human answers at their own terminal")),
+            "{:?}",
+            lines(&report)
+        );
+        assert_eq!(report.failures, 0, "{:?}", failing(&report));
+        assert!(report.warnings >= 1);
+    }
+
+    #[test]
+    fn an_engineer_whose_identity_file_is_broken_is_a_failure_naming_the_fix() {
+        let home = Home::new("doctor-");
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        fs::write(home.engineer().join("engineer.toml"), "[engineer\n").unwrap();
+        let report = run(None);
+        let failures = failing(&report);
+        assert!(
+            failures
+                .iter()
+                .any(|line| line.contains("fix engineer.toml")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn an_adopted_repository_is_reported_and_an_adopted_one_is_not_demanded() {
+        let home = Home::new("doctor-");
+        let root = home.dir.path().join("repo");
+        crate::testutil::repository(&root);
+        fs::write(root.join("Makefile"), "test:\n\tcc\n").unwrap();
+        let project = Project::new(&root);
+        let report = run(Some(&project));
+        assert!(
+            !lines(&report)
+                .iter()
+                .any(|line| line.contains("adopted harness")
+                    || line.contains("not inside a repository")),
+            "no repository needs adopting: {:?}",
+            lines(&report)
+        );
+        crate::bootstrap::init(&root, "", "", "", false, false).unwrap();
+        let report = run(Some(&project));
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("verification gate: `make test`")),
+            "{:?}",
+            lines(&report)
+        );
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("0 open task(s)")),
+            "{:?}",
+            lines(&report)
+        );
+    }
+
+    #[test]
+    fn hook_errors_and_leases_due_are_reported_from_the_engineer_home() {
+        let home = Home::new("doctor-");
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        journal::hook_error("stop", "the gate refused");
+        let report = run(None);
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("1 hook error(s) in the last 7 days")
+                    && line.contains("the gate refused")),
+            "{:?}",
+            lines(&report)
+        );
+        let mut lease = leases::Lease::default();
+        lease.id = "L-1".to_string();
+        lease.kind = "path".to_string();
+        lease.reference = home.dir.path().join("gone").to_string_lossy().into_owned();
+        lease.root = home
+            .dir
+            .path()
+            .join("somewhere")
+            .to_string_lossy()
+            .into_owned();
+        lease.created = util::iso(util::now());
+        lease.expires = util::iso(util::now() - util::time_delta(3600).unwrap());
+        // leases.json is a map of id to lease, as `harness lease add` writes it.
+        let store = serde_json::json!({ "L-1": serde_json::to_value(&lease).unwrap() });
+        util::write_json(&paths::leases_file(), &store, 0o600).unwrap();
+        let report = run(None);
+        assert!(
+            lines(&report)
+                .iter()
+                .any(|line| line.contains("1 lease(s) to give back") && line.contains("harness gc")),
+            "{:?}",
+            lines(&report)
+        );
+    }
+}

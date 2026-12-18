@@ -89,3 +89,35 @@ filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on
 | 3 | setup | `bootstrap`, `integrations`, `doctor` | |
 | 4 | cli | `cli`, `commands` | |
 | 5 | lead | golden run, cutover, docs | |
+
+## Notes for later waves
+
+### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
+
+ZCode speaks the Claude Code dialect with three differences the `integrations` and `hooks` lanes must honour:
+
+- **Seven events, no more**: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`,
+  `PostToolUse`, `PostToolUseFailure`, `Stop`. There is no `PreCompact`, `SubagentStop`, `SessionEnd` or
+  `Notification`; a hook file naming one is dropped.
+- **Output is JSON with a strict schema** — an unknown key fails validation and the hook's effect is
+  discarded. Plain text on stdout (the text dialect the other tools take) does not work. Accepted:
+  - top level: `additionalContext`, `continue`, `decision` (`approve` | `block`), `reason`,
+    `systemMessage`, `hookSpecificOutput`;
+  - `hookSpecificOutput` by `hookEventName`: `PreToolUse` takes `permissionDecision`
+    (`allow` | `ask` | `deny`), `permissionDecisionReason`, `updatedInput`, `additionalContext`; the
+    other events take `additionalContext`.
+  So: context is `{"additionalContext": "…"}`, a refusal before a tool is
+  `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "…"}}`,
+  and a refused stop is `{"decision": "block", "reason": "…"}`.
+- **A stop can be refused at most three times per turn.** The stop gate's stall rule (three refusals
+  without progress, ten against the same gaps) must cap at three here and then say so in the third
+  refusal. The integration level is "enforced, up to three refusals".
+- **Where it is configured**: the `hooks` key of `~/.zcode/cli/config.json` (or the workspace's
+  `.zcode/config.json`), shaped `{"enabled": true, "events": {"<Event>": [{"matcher"?, "hooks": […]}]}}`;
+  configuration-file hooks are **off until `hooks.enabled` is true**. A hook is
+  `{"type": "process", "command": "<harness>", "args": ["hook", "pre-tool", "--agent", "zcode"], "timeoutMs": …}`
+  (`process` runs without a shell; `timeout` on a `command` hook is in seconds). Hooks always run inline.
+- **A ZCode session is not marked `CLAUDECODE`.** Its environment carries `ZCODE_SESSION_ID`,
+  `ZCODE_PROJECT_DIR`, `ZCODE_ENV`, and the Claude-compatible `CLAUDE_SESSION_ID`,
+  `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PROJECT_DIR`. `auth::agent_origin` must recognise the `ZCODE_*`
+  markers, or an agent's own shell is taken for the human's and the self-approval guard never fires.

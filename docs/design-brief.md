@@ -1,85 +1,135 @@
 # Design brief
 
-harness was built from a written brief: what an engineer who works unattended has to get right. This page
-keeps that brief next to the code — each requirement, the mechanism that answers it, and whether the
-mechanism **enforces** it (a check or a gate), **supports** it (a tool that makes it easy) or **advises** it
-(a playbook). A requirement that is only advised is said to be so.
+harness was built from a written brief: what an engineer who works unattended has to get right. This
+page keeps that brief next to the code. **Each requirement of the brief, what enforces it today, and —
+where nothing does — the mechanism that will, and when.** Nothing here is counted as covered because a
+page mentions it.
 
-The goal behind all of it: *one installation is one engineer*, able to take work of any size from a person
-of any engineering background and carry it to done — the person stays at the front desk, deciding what
-matters and what may not be undone.
+The goal behind all of it, in the owner's words: *a general harness that replaces me for 100% of the
+development work* — one installation is one engineer, able to take work of any size from a person of any
+engineering background and carry it to done, on any model and any coding agent; the person stays at the
+front desk, deciding what matters and what may not be undone.
+
+## Where it stands
+
+| Block | Requirements | Built | Partial | Advice | Fixed in |
+|---|---|---|---|---|---|
+| 1. Engineering method | 14 | 1 | 5 | 8 | 0.4 |
+| 2. Harness and authorization | 6 | 3 | 3 | 0 | 0.5 |
+| 3. How to express | 2 | 0 | 2 | 0 | 0.3 |
+| 4. What a model needs added | 9 | 5 | 4 | 0 | 0.3 |
+| **All** | **31** | **9** | **14** | **8** | |
+
+The nine that are built are all *process control*: Definition of Done, the three authorization rules,
+the handoff, synchronization, workspace-relative references, memory. What the brief says about doing the
+work *well* — method, expression, the cost of a model's attention — is mostly a page the agent may read.
+That is the gap the roadmap closes.
+
+How to read a row:
+
+- **built** — a check or a gate enforces it; an agent cannot talk its way past.
+- **partial** — the tool exists; the effect depends on the agent choosing it or on configuration.
+- **advice** — a playbook says it; nothing checks.
+- The last column names the release that closes the row, and the row says how.
+
+"Built" also says where it is enforced. Until 0.2 that is Claude Code only: the hooks that carry the
+gates are wired there and nowhere else. From 0.2 ZCode is wired too, with the limits its hook contract
+imposes ([Integrations](integrations.md)).
 
 ## 1. Engineering method
 
-| Requirement | Mechanism | Kind |
-|---|---|---|
-| Priority by urgent × important | Task priority P0–P3 from `--urgent` / `--important`; a deadline inside 24 hours makes a task urgent; `harness board` orders by it | enforces |
-| Efficiency against quality: no over-verification | A passed check is reused while the tree is unchanged; time modes set the depth of verification; the full gate runs once, at `done` | enforces / advises |
-| …and no tunnel vision | The stall rule ends repeated attempts against the same wall; the `priority` playbook: step back before sinking more time into one corner | enforces / advises |
-| Business architecture (Conway's law) | `business-architecture` playbook: find the owner before the code; report audiences per stakeholder | advises |
-| Technical architecture (domains, repositories, services, clusters) | `technical-architecture` playbook; `design` and `adr` templates | advises |
-| Call chains: end to end, strong and weak dependencies | `call-chain` playbook | advises |
-| Time-series analysis: timeline, correlation, root cause | `timeline-rca` playbook and the `rca` template; evidence and journal entries are timestamped and tied to commits | supports |
-| Testing: unit → integration → API → end to end | `testing` playbook; `test-plan` template; `[[dod.item]]` with `when` globs makes each layer a required check for the paths it covers | enforces (once configured) |
-| Coding: readable first — faithful, expressive, elegant; performance as habit | `coding` playbook; `harness prove --label bench -- <command>` keeps measurements | advises |
-| Long-term over quick wins; short-term support only as a declared exception | `long-term` playbook; waivers are on the record with a reason | advises |
-| Recursive self-improvement | A lesson that recurs is promoted into a Definition-of-Done check (`harness lesson promote`); `harness retro` shows where time goes | supports |
-| Long memory | `harness memory` — owned by the engineer, not a model or a tool; recalled in the brief; OpenViking for semantic recall | supports |
-| Long tasks | The handoff, `harness drive`, and the LoopX bridge for goals that span days | supports |
+| # | Requirement | Today | How it becomes a mechanism | Release |
+|---|---|---|---|---|
+| M1 | Priority: urgent × important | **partial** — P0–P3 is computed and the board is ordered by it, but `important` is true by default, no reason is recorded, and nothing re-ranks when a message arrives | A task states why it is urgent and why it matters when it is created; a new message, a deadline or a mode change re-ranks the board and the next prompt says what moved and why | 0.4 |
+| M2 | Efficiency against quality: no over-verification | **partial** — a passed check is reused while the tree is unchanged; the *depth* of verification is advice | Every task carries a risk class (from the paths it touches); risk × time left selects the checks and caps the minutes spent verifying; `harness retro` shows the share of time that went to verification | 0.4 |
+| M3 | … and no tunnel vision | **advice** — the stall rule stops an agent that hits the same wall ten times; "widen before you dig" is a page | A hook counts tool calls and time on one branch; past a share of what is left, or after the same command fails three times, it requires a one-line checkpoint: goal, where this branch stands, the other routes | 0.4 |
+| M4 | Business architecture (Conway) | **advice** | The project declares which team owns which directory; a change that crosses two owners needs an owner map in its design note, and the stop gate refuses without it | 0.4 |
+| M5 | Technical architecture: domains, repositories, services, clusters | **advice** | Architecture rules become project checks that fire on the paths they protect ("the domain does not import infrastructure", "no table or column without an approval") — the gates hotel-be runs by hand, declared once | 0.4 |
+| M6 | Call chains: end to end, strong and weak dependencies | **advice** | A call-chain document is a required artifact of a task that touches a request path, with a lint: every dependency marked strong or weak, every weak one with its failure behaviour, every hop with an evidence id | 0.4 |
+| M7 | Time-series analysis: timeline, correlation, root cause | **advice** — evidence and the journal are timestamped, which is raw material | `harness timeline` merges evidence, journal, git and deploy times into one timeline; hypotheses are recorded and marked proven or disproven; an RCA may cite only what was proven | 0.4 |
+| M8 | Testing: unit → integration → API → end to end | **partial** — a `[[dod.item]]` with `when` makes a layer a required check, once somebody configures it | `harness init` detects the repository's test tools and writes the four layers; the risk class sets the lowest rung a task must reach, and skipping one needs a waiver on the record | 0.4 |
+| M9 | Coding: readable first; performance as habit | **advice** | The repository's own linters and complexity gates become Definition-of-Done items by detection; a task of medium risk or more requires one independent review on the flagship tier, briefed with the coding playbook; a performance task requires a benchmark before and after | 0.4 |
+| M10 | Long term over quick wins: debt, short-term support | **advice** | A debt ledger: principal, interest, repayment trigger, owner. A short-term arrangement carries an expiry in its code label and a task to remove it; an expired one is on the board until it is paid | 0.4 |
+| M11 | Recursive self-improvement | **partial** — `harness lesson promote` turns a lesson into a check, by hand | harness proposes the lesson from its own record (the same stall, the same failure, the same correction twice); the human approves it as an owner decision and it becomes a check | 0.5 |
+| M12 | Long memory | **built** — facts, feedback and references survive sessions and are recalled in the brief; semantic recall through OpenViking | — | — |
+| M13 | Long tasks | **partial** — the handoff, `harness drive`, the LoopX bridge | A large task decomposes into subtasks with dependencies, each with its own Definition of Done; checkpoints carry it across sessions and machines | 0.5 |
 
 ## 2. Harness and authorization
 
-| Requirement | Mechanism | Kind |
-|---|---|---|
-| One command-line entry point for the organization's operations | `harness` itself, and `[tools.<name>]`: `harness tools` lists them, `harness x <name>` runs them — authorized and recorded | supports |
-| Every verification trace and artifact is persisted, for at least three months | The evidence store: command, output, exit code, commit, artifacts, session transcripts; a 90-day floor that configuration cannot lower | enforces |
-| Environments are reclaimed: no leaked CPU, memory or storage | Leases for processes, paths, containers and worktrees; `harness gc`; the `leases` item keeps a task open until it has given back what it took | enforces |
-| Reversible actions are allowed by default | Nothing undoable is ever asked about or recorded as a request | enforces |
-| Irreversible actions are authorized per scenario | Six scenarios with tripwires that read a command line the way a shell runs it; `harness auth request` for what no tripwire can see | enforces |
-| …remembered permanently | Standing grants persist in the engineer home across sessions, models and tools | enforces |
-| …and the human can tune the scenario definitions | `policy.toml`: thresholds, modes, new scenarios, new tripwires, exemptions, and per rule how wide "the same kind" is (`standing`) (`harness auth policy --edit`) | supports |
-| Continuous authorization: the same kind of ask approved three times in a row becomes automatic | The streak per scenario × project × what was asked — the same command, or for a message the same recipient; `auto_after = 3`; a denial resets it; `approve … always` skips the count; grants are listed and revocable | enforces |
+| # | Requirement | Today | How it becomes a mechanism | Release |
+|---|---|---|---|---|
+| H1 | One command line for the organization's operations (as bytedcli is) | **partial** — `harness` is one command; "operations" are a table in each project's `project.toml` | An operations catalogue in three scopes — engineer, organization, project — each entry declaring the scenario it belongs to, so authorization goes by declaration instead of by guessing from a command line; an existing organization CLI plugs in as a source | 0.5 |
+| H2 | Every verification trail and artifact kept, at least three months | **partial** — the trail (command, output, exit code, commit) is kept with a 90-day floor; artifacts are kept only when named, a failed copy and a file over 64 MB are dropped in silence, and everything stays on that machine | Artifact directories are declared per project and snapshotted automatically; anything dropped is marked dropped, never skipped; evidence can be mirrored off the machine; the floor is 100 days | 0.5 |
+| H3 | Environments are reclaimed | **partial** — leases exist and `harness gc` gives back what they hold, but an agent registers them by hand and `gc` is a command somebody runs | Hooks register what a session starts (a background process, a container, a worktree) as leases by themselves; the end of a session reclaims them and hunts for what was never registered, by process ancestry; an expired lease is reclaimed at the next hook | 0.3 |
+| H4 | Reversible actions are allowed | **built** — nothing that can be undone is asked about or recorded | — | — |
+| H5 | Irreversible actions: per scenario, remembered, tunable by the human | **built** — six scenarios, tripwires that read a command line the way a shell runs it, standing grants, `policy.toml` for the human | — | — |
+| H6 | The same ask approved three times in a row becomes automatic | **built** — a streak per scenario × scope × project; a denial resets it; grants are listed and revocable | — | — |
 
 ## 3. How to express
 
-| Requirement | Mechanism | Kind |
-|---|---|---|
-| Pyramid: conclusion first, short, forced distillation — a word limit, marked key points | `harness report` skeletons; `harness report lint` (the conclusion fits a short lead, the whole fits a budget, a few points in bold and no more); the stop gate sends back a long final message that buries its conclusion; `done --summary` is one line | enforces |
-| Engineering views: the programmer's micro view, the architect's macro view, quality (stability, compatibility both ways), the lead's short conclusion and ask | Audiences `programmer`, `architect`, `quality`, `lead` | supports |
-| Product views: business logic, product design, visual effect | Audiences `product-logic`, `product-design`, `visual` | supports |
-| Business view: impact, results | Audience `business` | supports |
+| # | Requirement | Today | How it becomes a mechanism | Release |
+|---|---|---|---|---|
+| X1 | Pyramid: conclusion first, short, key points marked | **partial** — `harness report lint` checks a short lead, a budget and a few bold points, and the stop gate sends back a long final message — **once**: the second attempt passes whatever it says | Every stop is checked; the stall rule, not a free pass, is the way out. The budget is the reader's | 0.3 |
+| X2 | Many views: for the engineer, the architect, quality, the lead; product and business | **partial** — eight audience skeletons exist, but harness does not know who it is talking to and nothing picks one | The engineer's file says who the human is and who else reads; a message is tagged with its reader and the stop gate judges it against that reader's budget; one command writes the whole set of views from one task record | 0.3 |
 
 ## 4. What a model needs added
 
-| Requirement | Mechanism | Kind |
-|---|---|---|
-| A Definition of Done: generic, plus per task | Eight generic items, the project's items, the task's own | enforces |
-| …defined when the task is created, and changeable | `harness task new --dod … --check …`; `harness dod add`, `harness dod rm --why` (kept on record, shown at the close); a task without acceptance of its own cannot close; a repository cannot loosen its own contract without the human | enforces |
-| …driven by hooks, not by a person pushing | The stop gate; a task is put down only on the human's word; `harness drive` where there is no hook | enforces |
-| Token efficiency: flagship as architect, lead and troubleshooter; a fast model as the programmer | Roles → tiers → runners; `harness delegate` with work orders; `harness route` | supports |
-| Model-agnostic, agent-agnostic, local and cloud interchangeable | Tiers are any CLI and model; state is files in the repository; one hook dialect; `harness drive` for anything headless | supports |
-| A handoff per task, persisted and kept current | `HANDOFF.md` next to the task record; `harness checkpoint`; the `handoff` item | enforces |
-| Key workspace text is synchronised: code and documents committed and pushed; regenerable text may stay local | `committed` and `pushed` items; `harness sync`; `.harness/local/` is ignored | enforces |
-| Handoff references are workspace-relative | `harness handoff --check` rejects absolute and home paths and dead links | enforces |
-| A front desk: the human talks in one session; many tasks; switching; every message modelled and archived | The inbox (`M-n`, triage kinds), the board, focus and queue, `--from M-n` on tasks and memories | enforces |
-| A strong sense of time: an hour and a day are different jobs — parallelism, waiting for approval, priority | Time modes with wait budgets; the time on every message; presence; `harness clock` | enforces / advises |
+| # | Requirement | Today | How it becomes a mechanism | Release |
+|---|---|---|---|---|
+| A1 | A Definition of Done: generic, plus per task, set at creation and changeable | **built** — eight generic items, the project's, the task's own; changes are on the record | — | — |
+| A2 | Driven by hooks, not by a person pushing | **built** (Claude Code; ZCode from 0.2) — the stop gate; a task is put down only on the human's word; `harness drive` where there is no hook | — | — |
+| A3 | Token efficiency: the flagship thinks, a fast tier does | **partial** — roles map to tiers, `harness delegate` sends a bounded work order; nothing is measured | Tokens, cost and time are accounted per task and per tier from what the agents report; a budget by time mode sits next to the clock ("42% of the time, 61% of the tokens"); in standard and deep mode mechanical work must be delegated or the waiver must say why not | 0.3 |
+| A4 | Model-agnostic, agent-agnostic, local and cloud interchangeable | **partial** — tiers are any CLI and model, state is files, one hook dialect; of eleven tools one is enforced, one documented, four carry a contract only | The same dialect wired into ZCode (0.2); an MCP server form, so a tool without hooks still calls the gates | 0.2, 0.5 |
+| A5 | A handoff per task, persisted and kept current | **built** — `HANDOFF.md` beside the task record; `harness checkpoint`; the `handoff` item | — | — |
+| A6 | Key workspace text is synchronized | **built** — the `committed` and `pushed` items, `harness sync`, `.harness/local/` ignored | — | — |
+| A7 | Handoff references are workspace-relative | **built** — `harness handoff --check` refuses absolute, home and dead references | — | — |
+| A8 | A front desk: one conversation, many tasks, every message modelled | **partial** — the inbox logs and triages every message; one task is in hand at a time | Parallel lanes: each task gets its own worktree and session, the front-desk conversation dispatches and summarizes; triage gains decisions and constraints as records; switching back to a task replays everything the human said about it | 0.3 |
+| A9 | A strong sense of time | **partial** — every prompt carries the time, what is left and a mode; parallelism, waiting and verification depth for that mode are guidance | The mode sets hard numbers: how many lanes may run, how long an approval is waited for before the reversible route is taken and the human told, how deep verification goes; the wait budget follows whether the human is at the desk | 0.3 |
 
-## 5. Tools it lives with
+## 5. The tools it lives with
 
 Claude Code, Codex, ZCode, Qoder, MiniMax Code, dsh, LoopX (long tasks), OpenViking (memory), Orca,
-CC Switch and Key — each at the level that was actually verified. See [Integrations](integrations.md).
+CC Switch and Key — each at the level that was actually verified, never the level that was hoped for.
+[Integrations](integrations.md) has the table and what each level means.
+
+## Why it is written in Rust
+
+The hooks run on every tool call of every session, on every machine, for as long as harness is used:
+their cost is paid thousands of times a day and it accumulates with the history they read. Measured on
+one machine (a minimal hook that reads its input, a small state file and three rules; median of 30):
+
+| | Rust | Go | Bun (TypeScript) | Node (TypeScript) | Python 3.12 | Python 3.9 |
+|---|---|---|---|---|---|---|
+| One invocation | **3.9 ms** | 6.0 ms | 15.6 ms | 61.6 ms | 19.9 ms | 29.9 ms |
+| Memory | 3 MB | 6 MB | 17 MB | 84 MB | 17 MB | 11 MB |
+| Binary | 1.5 MB | 2.7 MB | 62 MB | — | — | — |
+
+The Python kernel as it was took 77–132 ms per hook, and grew with the message history: 94 ms with no
+history, 433 ms with fifty thousand messages, because every hook replayed the whole log. The port moves
+the floor and, in the same move, replaces the replay with an index. One binary with no interpreter is
+also what makes "one command to install, works for years" true on a server that has no Python 3.9.
+
+## Roadmap
+
+| Release | What lands |
+|---|---|
+| **0.2 — The kernel in Rust** | Everything 0.1 did, ported with a differential test against the Python version as the oracle; ZCode wired to the enforced level; this brief as the honest record |
+| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8) |
+| **0.4 — Method as mechanism** | Priority with reasons and re-ranking (M1); verification depth by risk × time (M2); the widen-before-you-dig hook (M3); owner maps, architecture rules, call-chain artifacts, the timeline tool, the test ladder, the independent review, the debt ledger (M4–M10) |
+| **0.5 — The organization** | The operations catalogue (H1); evidence kept whole and mirrored (H2); self-improvement by proposal (M11); task decomposition (M13); the MCP server form (A4); a dashboard and other companions as separate packages that talk to the core over its command line |
 
 ## What is not covered
 
 Stated so nobody assumes otherwise:
 
-- **Windows.** POSIX only for now.
-- **Isolation.** Tripwires restrain an agent acting in good faith; they are not a sandbox. What they do not
-  see — commands built at run time, scripts run by name — is listed in
+- **Judging the work itself.** harness holds an agent to a Definition of Done; a wrong or shallow
+  definition still passes. From 0.4 a task of some risk gets an independent review, which narrows this;
+  the acceptance items remain the human's lever.
+- **Taste that cannot be checked.** Readability and elegance are reviewed, not measured. harness makes
+  the review happen and keeps what the repository's own tools can check; it cannot make the code good.
+- **Isolation.** Tripwires restrain an agent acting in good faith; they are not a sandbox. What they do
+  not see — commands built at run time, scripts run by name — is listed in
   [Authorization](authorization.md#what-it-does-not-catch).
-- **A live Codex session and a live OpenViking server** were not available when the integrations were built;
-  both follow the published contracts and are tested against stand-ins.
-- **Method that cannot be checked** — architecture, call-chain reasoning, coding taste — is advice. harness
-  puts the page in front of the agent at the right moment; it cannot make the reasoning good.
-- **Judging the work itself.** harness holds an agent to a Definition of Done; a wrong or shallow definition
-  still passes. Acceptance items are the human's lever.
+- **Windows.** POSIX only for now.
+- **A live Codex session and a live OpenViking server** were not available when those integrations were
+  built; both follow the published contracts and are tested against stand-ins.

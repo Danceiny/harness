@@ -237,6 +237,22 @@ again once the commands exist (`python3 rust/tests/golden/record.py`, with the P
 - **Tests** are the Python's, ported: `tests/test_cli.py` and the command tests of every other
   `tests/test_*.py`, one Rust test per Python test, named for it.
 
+What exists already, so a lane starts from it and not from a blank file:
+
+- `src/cli.rs` has `Args` (`path`, `values`, `positionals`) with `flag`, `opt`, `given`, `number`,
+  `list`, `first`, `set`, and `usage(program, text)`, whose exit code is argparse's 2. `parse` is a
+  stub that refuses: the grammar is the `cli` lane's to write.
+- `src/commands/mod.rs` has the shared pieces: `say` (and `capture`, which a test holds while it
+  reads what a command printed), `project`, `maybe_project`, `task_arg`, `is_agent`, `human`,
+  `not_an_agent` — ported from `commands.py`'s top and held by their tests. Do not copy them into
+  a command file; call them.
+- `src/commands/work.rs` and `src/commands/gates.rs` exist as doc comments and nothing else.
+- `tools::write(root)` is what `bootstrap --write` calls (M14); `tools::note(task, failed, passed,
+  because)` is what `tool note` calls; `asks::add|send|answer|withdraw|open|board|render` are what
+  `ask …` calls.
+- A lane that has to stop writes where it stopped in a file of its own, `rust/PORTING-<lane>.md`:
+  what is ported, what is not, what the last test run said. The lead reads that first.
+
 ## Notes for later waves
 
 Written by the lead after reviewing waves 1 and 2; each is something a later lane would otherwise

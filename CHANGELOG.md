@@ -6,6 +6,16 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Integration landscape and RSI adapter draft (`docs/integrations-landscape.md`, `docs/rsi-adapter.md`):
+  MECE planes, borrow list, peer harness coexist rules, evidence-only RSI submissions (`rust/src/rsi.rs`).
+- Experimental integrate entries for Gemini CLI, OpenCode, and GitHub Copilot (skill only until a
+  borrowed hook adapter is wired).
+- LoopX version matrix (`loopx::SUPPORTED`) and optional read-only `status_pull`.
+- OpenViking `https://` via `curl` on PATH (plain `http://` unchanged).
+- Mem0 reserved as experimental `[memory] backend` (clear refusal until implemented).
+
 ### Changed
 
 - **Tripwires read a command line the way a shell runs it** — split into simple commands, looked into

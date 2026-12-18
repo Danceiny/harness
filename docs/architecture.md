@@ -72,7 +72,8 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `memory` | Memory files, lessons and their promotion |
 | `leases` | What tasks start, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
-| `loopx`, `openviking`, `notify` | Bridges and the notify channel |
+| `loopx`, `openviking`, `notify` | Bridges and the notify channel (thin; see [landscape](integrations-landscape.md)) |
+| `rsi` | RSI candidate validation (evidence-only submissions; no search algorithms) |
 | `report`, `retro`, `journal` | Report shapes and lint; the retrospective; the append-only log |
 | `evolve`, `economics`, `rsi` | Inner keep loop; Score / ΔScore fitness; outer RSI candidate seam |
 | `toml_compat`, `util` | TOML on Python 3.9/3.10; time, text, git and file helpers |

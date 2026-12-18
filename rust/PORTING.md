@@ -92,7 +92,7 @@ do not `cargo clean`. Run `rustfmt` on the files you change.
 | 2 | `tasks`, `handoff`, `auth`, `contract`, `notify` | done |
 | 3 | `hooks`, `brief`, `route`, `loopx`, `openviking`, `bootstrap`, `doctor`, `toml_edit`, `integrations`, `asks`, `claims`, `tools` | done |
 | 4 | `cli`, `main`, `commands/*`: every command the Python had, and the ones 0.3 adds | done |
-| 5 | the hand-written wheels replaced by the maintained crate that does it: `ureq` for the HTTP client, `toml_edit` for the editor | done — the cutover is the owner's to call |
+| 5 | `ureq` + `toml_edit` borrowed; landscape / `harness-bridge` (LoopX protocol + OV HTTP) thinning the kernel — see `docs/integrations-landscape.md` | in progress |
 
 The binary serves 98 commands: the 77 the Python had, and 21 that 0.3 adds (`ask add|list|send|answer|
 withdraw|board`, `engineer list|add|default|remove`, `evolve list|order|settle|replay|revert|keep`,

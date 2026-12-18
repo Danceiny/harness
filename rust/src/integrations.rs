@@ -1812,7 +1812,7 @@ pub struct ToolDef {
     pub default_scope: &'static str,
 }
 
-pub const TOOLS: [ToolDef; 12] = [
+pub const TOOLS: [ToolDef; 15] = [
     ToolDef {
         name: "claude",
         title: "Claude Code",
@@ -1834,6 +1834,30 @@ pub const TOOLS: [ToolDef; 12] = [
         title: "ZCode",
         level: "enforced",
         summary: "session brief, message log, authorization gate and stop gate hooks (five of its seven events; a stop is refused at most three times per turn); skill; contract",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "gemini",
+        title: "Gemini CLI",
+        level: "experimental",
+        summary: "hook surface exists; wiring intended via a borrowed adapter (agent-hooks / agentseam), not a new in-kernel dialect — skill + AGENTS.md until that lands",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "opencode",
+        title: "OpenCode",
+        level: "experimental",
+        summary: "in-process plugins rather than settings-file hooks; experimental contract/skill only until a borrowed adapter covers its plugin API",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "copilot",
+        title: "GitHub Copilot (CLI / IDE hooks)",
+        level: "experimental",
+        summary: "vendor hooks documented publicly; experimental skill + AGENTS.md until a borrowed adapter is chosen and verified",
         scopes: &["user", "project"],
         default_scope: "user",
     },
@@ -1873,7 +1897,7 @@ pub const TOOLS: [ToolDef; 12] = [
         name: "loopx",
         title: "LoopX",
         level: "bridge",
-        summary: "long-running goals: a task is pushed as a LoopX todo whose completion is validated by the task's Definition of Done (verified against loopx 2.3.0)",
+        summary: "long-running goals: a task is pushed as a LoopX todo whose completion is validated by the task's Definition of Done (version matrix starts at 2.3.0; optional status pull)",
         scopes: &[],
         default_scope: "user",
     },
@@ -1881,7 +1905,7 @@ pub const TOOLS: [ToolDef; 12] = [
         name: "openviking",
         title: "OpenViking",
         level: "bridge",
-        summary: "long-term memory: semantic recall in the brief and in `harness memory search`; remembered facts and closed-task case records are committed as sessions (built from the published HTTP API)",
+        summary: "long-term memory: semantic recall in the brief and in `harness memory search`; http:// via std client, https:// via curl; files remain source of truth (stand-in verified; live server pending)",
         scopes: &[],
         default_scope: "user",
     },
@@ -1936,11 +1960,15 @@ fn agents_md(project: &Project) -> PathBuf {
 /// A tool by name; the names people actually use are aliases for the ones harness knows.
 pub fn tool(name: &str) -> Result<ToolDef> {
     let wanted = name.trim().to_lowercase();
-    let aliases: [(&str, &str); 13] = [
+    let aliases: [(&str, &str); 18] = [
         ("claude-code", "claude"),
         ("cc", "claude"),
         ("chatgpt", "codex"),
         ("openai", "codex"),
+        ("gemini-cli", "gemini"),
+        ("google-gemini", "gemini"),
+        ("github-copilot", "copilot"),
+        ("gh-copilot", "copilot"),
         ("minimax-code", "minimax"),
         ("mmx", "minimax"),
         ("ccswitch", "cc-switch"),
@@ -1950,6 +1978,7 @@ pub fn tool(name: &str) -> Result<ToolDef> {
         ("agents.md", "agents"),
         ("viking", "openviking"),
         ("ov", "openviking"),
+        ("open-code", "opencode"),
     ];
     let wanted = aliases
         .iter()
@@ -2075,7 +2104,7 @@ fn user_actions(name: &str) -> Vec<Action> {
         "minimax" => vec![Action::Skill(SkillLink::new(
             paths::user_home().join(".minimax").join("skills"),
         ))],
-        "agents" => vec![Action::Skill(
+        "agents" | "gemini" | "opencode" | "copilot" => vec![Action::Skill(
             SkillLink::new(paths::user_home().join(".agents").join("skills"))
                 .kept_by(paths::user_home()),
         )],
@@ -2167,6 +2196,14 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
                 .to_string(),
         ],
         "qoder" | "minimax" => vec![skill_tool_note(name)],
+        "gemini" | "opencode" | "copilot" => vec![
+            "Experimental: no in-kernel hook dialect yet. Prefer a borrowed adapter \
+             (agent-hooks or agentseam) that speaks harness's exit-2 / stdout context dialect; \
+             until then only the shared skill under ~/.agents/skills is installed. See \
+             docs/integrations-landscape.md."
+                .to_string(),
+            skill_tool_note(name),
+        ],
         "dsh" => vec![
             "dsh exposes no hook or skill surface that harness knows. The contract rides in AGENTS.md; add a \
              [runners.dsh] command to engineer.toml to let `harness drive` hold the loop."
@@ -2175,12 +2212,14 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
         "loopx" => vec![
             "Bind a goal per project with `harness loopx bind <goal-id>`; then `harness loopx push` (or every \
              new task, while [loopx] mirror is on) adds the task to it. Claiming and completing the todo stay \
-             with LoopX's own lease protocol."
+             with LoopX's own lease protocol. Optional read-only status pull is `loopx::status_pull`. \
+             Supported CLI matrix starts at 2.3.0 — see loopx::SUPPORTED."
                 .to_string(),
         ],
         "openviking" => vec![
             "Nothing to install: with [memory] backend = \"auto\" harness uses the server the `ov` CLI is \
-             configured for. OpenViking's own agent plugins keep working next to harness's hooks."
+             configured for. http:// uses the std client; https:// needs curl on PATH. Files remain the \
+             source of truth. Mem0 is an experimental second backend (see docs/integrations-landscape.md)."
                 .to_string(),
         ],
         "key" => {
@@ -2247,6 +2286,30 @@ pub fn present(name: &str) -> String {
         "minimax" => home_note(paths::user_home().join(".minimax")),
         "dsh" => home_note(paths::user_home().join(".dsh")),
         "agents" => "always available".to_string(),
+        "gemini" => {
+            let found = on_path("gemini");
+            if found.is_empty() {
+                home_note(paths::user_home().join(".gemini"))
+            } else {
+                found
+            }
+        }
+        "opencode" => {
+            let found = on_path("opencode");
+            if found.is_empty() {
+                home_note(paths::user_home().join(".config").join("opencode"))
+            } else {
+                found
+            }
+        }
+        "copilot" => {
+            let found = on_path("copilot");
+            if found.is_empty() {
+                home_note(paths::user_home().join(".copilot"))
+            } else {
+                found
+            }
+        }
         "loopx" => on_path("loopx"),
         "openviking" => {
             let configured = config::load_engineer()
@@ -3379,6 +3442,9 @@ mod tests {
         for (alias, name) in [
             ("chatgpt", "codex"),
             ("claude-code", "claude"),
+            ("gemini-cli", "gemini"),
+            ("github-copilot", "copilot"),
+            ("open-code", "opencode"),
             ("minimax-code", "minimax"),
             ("keyclaw", "key"),
             ("ov", "openviking"),
@@ -3386,6 +3452,8 @@ mod tests {
         ] {
             assert_eq!(tool(alias).unwrap().name, name, "{alias}");
         }
+        assert_eq!(tool("gemini").unwrap().level, "experimental");
+        assert_eq!(TOOLS.len(), 15);
     }
 
     // --- removing ----------------------------------------------------------------------------

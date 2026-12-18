@@ -95,6 +95,12 @@ pub fn settings() -> Result<Option<Settings>> {
     if backend == "files" {
         return Ok(None);
     }
+    if crate::mem0::requested(&backend) {
+        bail!(
+            "[memory] backend = \"mem0\" is experimental and not wired yet; use \"auto\", \
+             \"openviking\", or \"files\" (see docs/integrations-landscape.md)"
+        );
+    }
     let cfg = &engineer.memory.openviking;
     let mut url = cfg.url.trim().to_string();
     let key_env = if cfg.api_key_env.is_empty() {

@@ -186,7 +186,10 @@ with LoopX. The binding belongs to the engineer, not the repository. A refusal o
 costs the task.
 
 **Verified** against LoopX 2.3.0 with a throwaway registry: bind, push, mirroring on task creation, priority
-mapping, and the validation command.
+mapping, and the validation command. The Rust bridge keeps a version matrix (`loopx::SUPPORTED`,
+currently `2.3.0`+) and an optional read-only `status_pull` (never claims or completes). Wave 5 may
+move the process wrapper out of the kernel crate; the bridge **contract** stays — this is not
+abandoning LoopX.
 
 ## OpenViking — `bridge`
 
@@ -212,7 +215,10 @@ With `backend = "auto"` and no `url`, harness uses the server the `ov` CLI is co
 down never stops the work: the files remain the source of truth.
 
 **Built from** OpenViking's published HTTP API and tested against a stand-in server implementing those
-endpoints. **Not verified** against a running OpenViking server.
+endpoints. Plain `http://` uses the std client; `https://` goes through `curl` on PATH (no Rust TLS
+dependency). **Not verified** against a running OpenViking server — level stays honest until a live
+or vendor mock lands in CI. Mem0 is reserved as an experimental second backend only; see
+[landscape](integrations-landscape.md).
 
 ## Orca and CC Switch — `coexist`
 
@@ -236,9 +242,28 @@ message hook — or with `harness auth approve <id>` in a terminal.
 Outside one, `[notify] command` takes any program — see
 [configuration](configuration.md#notify-reaching-the-human).
 
+## Gemini CLI, OpenCode, GitHub Copilot — `experimental`
+
+Listed so `harness integrate --list` tells the truth: each has a public hook or plugin surface, but
+harness does **not** ship a new in-kernel dialect for them. Wiring is intended through a borrowed
+adapter ([agent-hooks](https://github.com/builtby-win/agent-hooks) or
+[agentseam](https://github.com/open-coder-ai/agentseam)) that speaks harness's stdout-context / exit-2
+dialect. Until that adapter is chosen and verified, `integrate` only installs the shared skill under
+`~/.agents/skills`. OpenCode's in-process plugins are a different shape from Claude/Codex settings
+files — do not pretend settings merge enforces them.
+
+## Landscape, peers, RSI, borrow list
+
+Who owns which plane (kernel vs LoopX vs OpenViking vs RSI vs peer harnesses), and what Wave 5 means
+by thinning wrappers without abandoning LoopX:
+
+- [Integration landscape](integrations-landscape.md)
+- [RSI adapter draft](rsi-adapter.md)
+
 ## Adding a tool
 
-An integration is a small class in `src/harness/integrations.py`: how to detect the tool, which files it
-reads, and which actions (hooks file, contract block, skill link) apply at which scope. If the tool has
-hooks that can inject text and refuse an action, it can reach `documented` with no new hook code. State the
-level honestly, and say in this page what you verified and how.
+An integration is a small class in `src/harness/integrations.py` (Rust: `integrations::TOOLS`): how to
+detect the tool, which files it reads, and which actions (hooks file, contract block, skill link) apply
+at which scope. If the tool has hooks that can inject text and refuse an action, it can reach
+`documented` with no new hook code — prefer a borrowed adapter over a new dialect. State the level
+honestly, and say in this page what you verified and how.

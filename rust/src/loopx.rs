@@ -11,7 +11,8 @@
 //! and completing it stay with LoopX's own lease protocol.
 //!
 //! Verified against loopx 2.3.0: `todo add` with `--validation-command` and
-//! `--task-repository`, JSON output.
+//! `--task-repository`, JSON output. The supported version matrix is
+//! [`SUPPORTED`]; optional [`status_pull`] reads todo state without claiming.
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -28,6 +29,12 @@ use crate::tasks::{self, Task};
 use crate::util::{self, HarnessError, Result};
 
 pub const PRIORITIES: [&str; 5] = ["P0", "P1", "P2", "P3", "P4"];
+
+/// LoopX CLI versions this bridge was checked against (lowest first).
+///
+/// Newer patch lines are accepted when [`version_ok`] can parse a matching
+/// major.minor; a major jump needs an explicit matrix edit and a re-verify.
+pub const SUPPORTED: &[&str] = &["2.3.0"];
 
 /// One `loopx` invocation may take this long before harness gives up on it.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
@@ -78,6 +85,81 @@ pub fn version() -> String {
         return String::new();
     }
     trimmed.lines().next().unwrap_or("").to_string()
+}
+
+/// Digits `major.minor.patch` from a `loopx --version` line, when present.
+pub fn parse_version_line(line: &str) -> Option<(u32, u32, u32)> {
+    let re = version_re();
+    let caps = re.captures(line)?;
+    Some((
+        caps.get(1)?.as_str().parse().ok()?,
+        caps.get(2)?.as_str().parse().ok()?,
+        caps.get(3)?.as_str().parse().ok()?,
+    ))
+}
+
+fn version_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(\d+)\.(\d+)\.(\d+)").expect("version regex"))
+}
+
+/// Whether the installed LoopX line is in [`SUPPORTED`] (same major.minor, patch ≥).
+pub fn version_ok(line: &str) -> bool {
+    let Some((major, minor, patch)) = parse_version_line(line) else {
+        return false;
+    };
+    SUPPORTED.iter().any(|supported| {
+        let Some((s_maj, s_min, s_pat)) = parse_version_line(supported) else {
+            return false;
+        };
+        major == s_maj && minor == s_min && patch >= s_pat
+    })
+}
+
+/// Read-only snapshot of a pushed LoopX todo (never claims or completes).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TodoStatus {
+    pub goal: String,
+    pub todo: String,
+    /// Raw status string from LoopX when present.
+    pub status: String,
+    /// Whole JSON object LoopX returned, for hosts that need more fields.
+    #[serde(default)]
+    pub raw: Value,
+}
+
+/// Optional status pull: ask LoopX how a mirrored todo looks, without taking a lease.
+///
+/// Uses `todo --todo-id <id> show` when the CLI speaks it; a refusal from LoopX is
+/// returned as an error and never changes the harness task.
+pub fn status_pull(project: &Project, task: &Task) -> Result<TodoStatus> {
+    let link = link_of(task).ok_or_else(|| {
+        HarnessError::new("task has no LoopX link; push it first")
+    })?;
+    let bound = binding(project)?;
+    if bound.goal_id.is_empty() {
+        bail!("no LoopX goal is bound to this project: `harness loopx bind <goal-id>`");
+    }
+    let args = vec![
+        "todo".to_string(),
+        "--todo-id".to_string(),
+        link.todo.clone(),
+        "show".to_string(),
+    ];
+    let data = call(&bound, &args, CALL_TIMEOUT)?;
+    let status = data
+        .get("status")
+        .and_then(Value::as_str)
+        .or_else(|| data.get("state").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string();
+    Ok(TodoStatus {
+        goal: link.goal,
+        todo: link.todo,
+        status,
+        raw: data,
+    })
 }
 
 fn binding_file(project: &Project) -> std::path::PathBuf {
@@ -723,6 +805,35 @@ mod tests {
         };
         let error = call(&bound, &["todo".to_string(), "add".to_string()], CALL_TIMEOUT).unwrap_err();
         assert_eq!(error.message, "loopx is not on PATH");
+    }
+
+    #[test]
+    fn version_matrix_accepts_supported_minor_line() {
+        assert!(version_ok("loopx 2.3.0"));
+        assert!(version_ok("loopx 2.3.9"));
+        assert!(!version_ok("loopx 2.2.9"));
+        assert!(!version_ok("loopx 9.9.9-standin"));
+        assert!(!version_ok("not a version"));
+        assert_eq!(SUPPORTED, &["2.3.0"]);
+    }
+
+    #[test]
+    fn status_pull_reads_todo_state_without_claiming() {
+        let mut world = World::new("loopx-status-");
+        world.bind("goal-shop");
+        let mut task = world.new_task("Add retry", "", &["x"], true, true);
+        push(&world.project, &mut task, "").unwrap();
+        world.home.set_more(
+            "STANDIN_REPLY",
+            "{\"ok\": true, \"status\": \"open\", \"todo_id\": \"todo_abc123\"}",
+        );
+        let status = status_pull(&world.project, &task).unwrap();
+        assert_eq!(status.todo, "todo_abc123");
+        assert_eq!(status.goal, "goal-shop");
+        assert_eq!(status.status, "open");
+        let args = world.real_calls().last().unwrap().clone();
+        assert!(args.iter().any(|a| a == "show"), "{args:?}");
+        assert!(args.iter().any(|a| a == "--todo-id"), "{args:?}");
     }
 
     impl World {

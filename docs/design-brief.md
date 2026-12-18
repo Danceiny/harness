@@ -23,8 +23,9 @@ never a coding agent.
 |---|---|
 | The record: a task, its Definition of Done, its evidence, its asks, its handoff, the decisions taken on it | The agent body — Claude Code, Codex, ZCode, dsh — driven through their own hook and permission interfaces, never rebuilt |
 | The rules: what done means, what is asked first, what a claim cites, what only the human decides, what is learned into a tool | The work itself: harness writes the work order and starts the agent tool's own CLI (`delegate`, `drive`); what comes back is a claim. Long runs are LoopX's and the agent tools' own subagents |
-| The gates that apply the rules — before a tool runs, before a task is put down | Memory: the engineer's notes are files that travel with the engineer, and recall is OpenViking's; the agent tools keep their own |
-| The evolution loop: perceive from the record, propose, verify on replay and against the parity corpus, keep or revert | Build, test and deploy: the repository's own tooling. Harness writes down what it is and generates the entry points (M14); it has no runner of its own |
+| The gates that apply the rules — before a tool runs, before a task is put down | Memory: the engineer's notes are files that travel with the engineer, and recall is OpenViking's (experimental Mem0); the agent tools keep their own |
+| The evolution loop: perceive from the record, propose, verify on replay and against the parity corpus, keep or revert | RSI search (Gear/Sage/RRSI/…): candidates + evidence only ([rsi-adapter](rsi-adapter.md)). Build, test and deploy: the repository's own tooling. Harness writes down what it is and generates the entry points (M14); it has no runner of its own |
+| One hook dialect (context / exit 2) | Multi-vendor hook install: borrowed adapters (agent-hooks / agentseam), not a new dialect per CLI ([landscape](integrations-landscape.md)) |
 | The brief and the report: what the agent and the human are told, in the shape the reader needs | Operations: the organization's own command line. Tokens and cost: what the agents report |
 | | The interface: a dashboard and other companions are separate packages over the command line |
 

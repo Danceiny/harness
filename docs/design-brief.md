@@ -18,8 +18,8 @@ matters and what may not be undone.
 | 1. Engineering method | 14 | 1 | 6 | 7 | 0 | 0.4 |
 | 2. Harness and authorization | 7 | 3 | 3 | 0 | 1 | 0.3 |
 | 3. How to express | 2 | 0 | 2 | 0 | 0 | 0.3 |
-| 4. What a model needs added | 11 | 5 | 4 | 0 | 2 | 0.3 |
-| **All** | **34** | **9** | **15** | **7** | **3** | |
+| 4. What a model needs added | 11 | 7 | 4 | 0 | 0 | 0.3 |
+| **All** | **34** | **11** | **15** | **7** | **1** | |
 
 Three requirements were added on 2026-12-18 from [the benchmark case](case-hotel-benefits.md), a real
 task that took twenty-five days: A10, A11 and H7. They had no row before because nothing had shown the
@@ -28,8 +28,9 @@ learned about a repository's toolchain has to become a deterministic tool, and s
 include the tools themselves. (The first block had been counted with one advice row too many; there are
 seven.)
 
-The nine that are built are all *process control*: Definition of Done, the three authorization rules,
-the handoff, synchronization, workspace-relative references, memory. What the brief says about doing the
+The eleven that are built are all *process control*: Definition of Done, the three authorization rules,
+the handoff, synchronization, workspace-relative references, memory, and — from 0.3 — the asks a task
+makes of other people and the evidence a claim of done has to cite. What the brief says about doing the
 work *well* — method, expression, the cost of a model's attention — is mostly a page the agent may read.
 That is the gap the roadmap closes.
 
@@ -95,8 +96,8 @@ imposes ([Integrations](integrations.md)).
 | A7 | Handoff references are workspace-relative | **built** — `harness handoff --check` refuses absolute, home and dead references | — | — |
 | A8 | A front desk: one conversation, many tasks, every message modelled | **partial** — the inbox logs and triages every message; one task is in hand at a time | Parallel lanes: each task gets its own worktree and session, the front-desk conversation dispatches and summarizes; triage gains decisions and constraints as records; switching back to a task replays everything the human said about it | 0.3 |
 | A9 | A strong sense of time | **partial** — every prompt carries the time, what is left and a mode; parallelism, waiting and verification depth for that mode are guidance | The mode sets hard numbers: how many lanes may run, how long an approval is waited for before the reversible route is taken and the human told, how deep verification goes; the wait budget follows whether the human is at the desk | 0.3 |
-| A10 | What others must do is asked for first, not waited for last | **not built** — nothing asks what a task needs from other people; in the benchmark case a dependency raised on day 2 was escalated on day 17 and was still open on day 25 | At task creation the engineer lists everything the Definition of Done needs from someone else; each is an ask — who, what, by when — sent in the first minutes and tracked on the board; the report separates time waiting on others from work remaining | 0.3 |
-| A11 | A claim of done cites its evidence | **not built** — the stop gate checks the Definition-of-Done items but a final message can claim what no record shows; in the benchmark case 20 corrections follow a success claim | Every "done", "fixed", "deployed" in a final message carries an evidence id produced by a recorded run; a claim without one is refused at the stop | 0.3 |
+| A10 | What others must do is asked for first, not waited for last | **built** (0.3) — an ask is a record beside its task — what, who, by when — sent in the turn it is found; the brief carries the count waiting on others; the stop gate refuses a blocked task that has asked nobody and an ask left unsent past its grace; a report's waiting time is counted apart from work | — | — |
+| A11 | A claim of done cites its evidence | **built** (0.3) — a sentence of the last message that says an outcome is reached must cite an evidence id or a commit; the citation is checked — the run exists, passed, and was made on the tree as it stands; the stop gate sends it back once and counts the later ones | — | — |
 
 ## 5. The tools it lives with
 

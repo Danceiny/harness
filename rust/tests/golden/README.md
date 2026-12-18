@@ -60,6 +60,11 @@ nothing — `PATH=/usr/bin:/bin`, `HOME=<seat>/user-home`, `LANG`, `TZ=UTC`, `TM
 
 The clock is pinned with `HARNESS_NOW=2026-12-18T10:00:00Z`; a step advances it with `"now"`.
 
+The lease cases hold process `1`: a pid every machine has, and one harness refuses to signal. A
+made-up pid is alive or gone by luck, and the recording then says what one machine happened to have
+— a Linux runner recorded nine cases one way and, minutes later, had no such process to replay
+against.
+
 ## Normalization
 
 The same rules are implemented twice — in `record.py` (`normalize`) and in

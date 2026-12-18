@@ -5,9 +5,9 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T18:00:00Z\n",
+          "err": ""
         }
       ],
       "after": {}
@@ -16,9 +16,9 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T12:00:00Z\n",
+          "err": ""
         }
       ],
       "after": {}
@@ -71,9 +71,9 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T18:00:00Z\n",
+          "err": ""
         },
         {
           "step": 1,
@@ -84,7 +84,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "<ID:LS> path      <ROOT>/tmp/cache \u2014 gone, expires in 30m\n",
+          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n<ID:LS> path      <ROOT>/tmp/cache \u2014 gone, expires in 30m\n",
           "err": ""
         }
       ],
@@ -105,14 +105,14 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T18:00:00Z\n",
+          "err": ""
         },
         {
           "step": 1,
           "exit": 0,
-          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n",
           "err": ""
         }
       ],
@@ -122,14 +122,14 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T10:01:00Z\n",
+          "err": ""
         },
         {
           "step": 1,
           "exit": 0,
-          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "out": "<ID:LS> process   1 \u2014 running, expired\n",
           "err": ""
         }
       ],
@@ -139,20 +139,20 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T18:00:00Z\n",
+          "err": ""
         },
         {
           "step": 1,
           "exit": 1,
-          "out": "",
-          "err": "harness: no lease $LS (see `harness lease list`)\n"
+          "out": "<ID:LS>: not allowed to signal pid 1\n",
+          "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n",
           "err": ""
         }
       ],
@@ -184,14 +184,14 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T10:01:00Z\n",
+          "err": ""
         },
         {
           "step": 1,
           "exit": 0,
-          "out": "Nothing to reclaim.\n",
+          "out": "would release <ID:LS> process 1 (expired 1h59m ago; running)\n",
           "err": ""
         }
       ],
@@ -201,20 +201,20 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T10:01:00Z\n",
+          "err": ""
         },
         {
           "step": 1,
-          "exit": 0,
-          "out": "Nothing to reclaim.\n",
+          "exit": 1,
+          "out": "KEPT process 1: not allowed to signal pid 1\nReclaimed 0 B.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "out": "<ID:LS> process   1 \u2014 running, expired\n",
           "err": ""
         }
       ],
@@ -224,20 +224,20 @@
       "expect": [
         {
           "step": 0,
-          "exit": 1,
-          "out": "",
-          "err": "harness: no running process with pid 4242\n"
+          "exit": 0,
+          "out": "<ID:LS> holds process 1 until 2026-12-18T18:00:00Z\n",
+          "err": ""
         },
         {
           "step": 1,
-          "exit": 0,
-          "out": "Nothing to reclaim.\n",
+          "exit": 1,
+          "out": "KEPT process 1: not allowed to signal pid 1\nReclaimed 0 B.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n",
           "err": ""
         }
       ],

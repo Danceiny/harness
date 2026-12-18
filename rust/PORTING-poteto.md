@@ -20,12 +20,15 @@ Plain-language table in `docs/design-brief.md` under **Poteto gaps**. Cursor sup
 ## Wired
 
 - Stop gate (`hooks::stop`) refuses trailing pending decisions and keep-without-evidence.
-- `route::drive` records each pass: fail→discard, unchanged tree→keep, changed tree→pending.
+- Stop gate requires an interrogate report when the task goal/DoD asks for interrogate/adversarial review; open findings block the stop.
+- `route::drive` records each pass: fail→discard, unchanged tree→keep, changed tree→pending; continue prompt names pending decisions.
+- Temporary CLI in `main.rs` (until 0.2 command surface merges): intake, decision, comments scan|apply, formal, interrogate, correct.
+- Playbooks `comments.md` and `formal.md` embedded via `data.rs`.
+- Smoke: `sh rust/tests/poteto_smoke.sh`
 
 ## Not in this lane yet
 
-- CLI verbs (`harness intake`, `decision`, `comments`, `formal`, `interrogate`, `correct`) — blocked on 0.2 `cli`/`commands`
-- Playbook pages for comments/formal
+- Replace temporary `main.rs` with the real 0.2 `cli`/`commands` once that port lands
 - Sharing scratch-worktree helpers with the in-flight `evolve` lane (duplicate until merge)
 
 ## Tests

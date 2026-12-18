@@ -13,7 +13,7 @@
 //!
 //! What a change consists of — "fixed the gateway dropping two fields" — is not a claim. The
 //! commit is its evidence, and the Definition of Done asks for that.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
@@ -259,10 +259,14 @@ fn stale(meta: &Evidence, project: &Project) -> Option<String> {
             short(&head)
         ));
     }
-    let Ok(started) = util::parse_iso(&meta.started) else {
+    // The run's directory was last written when the run ended: the file system's clock for both
+    // sides of the comparison, never a clock a test can pin.
+    let Some(started) = std::fs::metadata(meta.path.as_deref()?)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+    else {
         return None;
     };
-    let started: SystemTime = started.into();
     let entries = util::git_status(root)?;
     let mut visits = 20_000usize;
     let touched: Vec<&str> = entries
@@ -331,6 +335,8 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::evidence::CommandSpec;
     use crate::paths;

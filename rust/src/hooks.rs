@@ -1,0 +1,3521 @@
+//! Agent-tool hooks: where the contract stops being advice.
+//!
+//! One entry point, ``harness hook <event> [--agent NAME]``, reads the tool's JSON
+//! event on stdin. The events:
+//!
+//! | event | what it does |
+//! |---|---|
+//! | session-start | put the brief in front of the agent |
+//! | prompt | log the human's message, apply decisions typed in chat, inject the clock line |
+//! | pre-tool | the authorization gate for actions that cannot be undone |
+//! | permission-request | the tool's own approval prompt, decided by the same gate |
+//! | post-tool | learn that a natively-prompted action was approved |
+//! | post-tool-failure | remember that a tool call failed |
+//! | stop | refuse to stop while the task's Definition of Done is unmet or a human message is untriaged; lint the final report's shape |
+//! | pre-compact | tell the compaction what must survive |
+//! | session-end | keep the transcript as evidence |
+//!
+//! Two output dialects. The portable one (claude, codex, generic): context is
+//! plain text on stdout and a refusal is exit code 2 with the reason on stderr;
+//! the only tool-specific output is Claude Code's native permission prompt. The
+//! ZCode one (`--agent zcode`): stdout is one strict-JSON object and nothing
+//! else — context rides in `hookSpecificOutput.additionalContext`, a refusal
+//! before a tool in `permissionDecision: deny`, a refused stop in
+//! `decision: "block"`. A Stop hook of ZCode's may refuse at most three times in
+//! one turn; the count lives in the session state, and the third refusal says
+//! plainly that the turn ends after it — never a fourth.
+//!
+//! Hooks never run a project-defined command, and they fail open: an error in the
+//! harness must not take the agent down. Nothing here unwraps a value that came
+//! from the event, and unusable input is an empty event, never a panic. Failures
+//! are journaled (`harness doctor`). Two events do not simply wave things on when
+//! harness itself breaks: the tool gate still refuses whatever trips a built-in
+//! wire, and the stop gate says that it could not check (a few times, then it
+//! tells the human and lets go).
+//!
+//! Session state lives in the engineer's home (`sessions/<project>/<session>.json`),
+//! never under a repository: hooks are active for the engineer's sessions in every
+//! directory, and the task in hand belongs to the engineer, not to a checkout.
+use std::fs;
+use std::io::{IsTerminal, Read, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::auth;
+use crate::brief::{self, MARK};
+use crate::clock;
+use crate::config;
+use crate::contract;
+use crate::evidence;
+use crate::inbox::{self, Message};
+use crate::journal;
+use crate::notify;
+use crate::paths::{self, Project};
+use crate::report;
+use crate::shell::Segment;
+use crate::tasks::{self, Task};
+use crate::tripwires;
+use crate::util::{self, HarnessError, Result};
+
+/// The events `harness hook` serves; `auto` lets a tool send only its own payload.
+pub const EVENTS: [&str; 9] = [
+    "session-start",
+    "prompt",
+    "pre-tool",
+    "permission-request",
+    "post-tool",
+    "post-tool-failure",
+    "stop",
+    "pre-compact",
+    "session-end",
+];
+
+/// A refusal: the agent tool takes exit 2 as "do not run it", with stderr as the reason.
+pub const BLOCK: i32 = 2;
+
+/// Tool-native event names, so `harness hook auto` can serve tools that pass only the payload.
+fn native_event(event_name: &str) -> &str {
+    match event_name {
+        "sessionstart" => "session-start",
+        "userpromptsubmit" => "prompt",
+        "pretooluse" => "pre-tool",
+        "permissionrequest" => "permission-request",
+        "posttooluse" => "post-tool",
+        "posttoolusefailure" => "post-tool-failure",
+        "posttoolfailure" => "post-tool-failure",
+        "stop" => "stop",
+        "precompact" => "pre-compact",
+        "sessionend" => "session-end",
+        _ => "",
+    }
+}
+
+/// The name the tool knows an event by, for the JSON dialect's `hookEventName`.
+fn native_name(event: &str) -> &'static str {
+    match event {
+        "session-start" => "SessionStart",
+        "prompt" => "UserPromptSubmit",
+        "pre-tool" => "PreToolUse",
+        "permission-request" => "PermissionRequest",
+        "post-tool" => "PostToolUse",
+        "post-tool-failure" => "PostToolUseFailure",
+        "stop" => "Stop",
+        "pre-compact" => "PreCompact",
+        _ => "SessionEnd",
+    }
+}
+
+/// The event a tool sent, typed. Every field defaults: an event that names none of
+/// them is still a whole event, and one that mistypes a field is an empty event —
+/// hooks fail open, so no shape of input may break the read.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Event {
+    pub cwd: String,
+    pub session_id: String,
+    pub hook_event_name: String,
+    pub tool_name: String,
+    pub tool_use_id: String,
+    pub prompt: String,
+    pub source: String,
+    pub transcript_path: String,
+    pub model: String,
+    pub reason: String,
+    pub trigger: String,
+    pub tool_input: Option<Value>,
+    pub last_assistant_message: Option<Value>,
+    /// Whatever else the tool sent.
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
+}
+
+/// The tool whose hook contract this invocation speaks.
+pub fn detect_agent(payload: &Value) -> String {
+    // An empty value counts as unset, as it does in the Python's truthiness test.
+    let has = |key: &str| {
+        payload
+            .get(key)
+            .is_none()
+            .then(|| std::env::var(key).is_ok_and(|value| !value.is_empty()))
+            .unwrap_or(false)
+    };
+    // ZCode first: a ZCode session sets the Claude-compatible variables too, but never
+    // speaks the portable dialect's plain-text output.
+    for key in ["ZCODE_SESSION_ID", "ZCODE_PROJECT_DIR", "ZCODE_ENV"] {
+        if has(key) {
+            return "zcode".to_string();
+        }
+    }
+    for key in ["CLAUDECODE", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_ENTRYPOINT"] {
+        if has(key) {
+            return "claude".to_string();
+        }
+    }
+    let codex =
+        std::env::vars().any(|(name, value)| name.starts_with("CODEX_") && !value.is_empty());
+    if codex {
+        return "codex".to_string();
+    }
+    "generic".to_string()
+}
+
+/// One hook invocation: its input, and what it will print.
+struct Run {
+    event: String,
+    agent: String,
+    payload: Value,
+    cwd: String,
+    session: String,
+    project: Option<Project>,
+    out: Vec<String>,
+    err: Vec<String>,
+    code: i32,
+    zcode: bool,
+    /// The one JSON object the ZCode dialect takes away (a decision, or an ask).
+    zc: Option<Value>,
+}
+
+impl Run {
+    fn text(&self, key: &str) -> String {
+        self.payload
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    }
+
+    fn say(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.out.push(text.to_string());
+        }
+    }
+
+    /// Context for an event whose dialect injects it as text.
+    fn refuse(&mut self, text: &str) {
+        if self.zcode {
+            self.zc = Some(match self.event.as_str() {
+                "pre-tool" | "permission-request" => json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": native_name(&self.event),
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": text,
+                    }
+                }),
+                _ => json!({"decision": "block", "reason": text}),
+            });
+            return;
+        }
+        self.err.push(text.to_string());
+        self.code = BLOCK;
+    }
+
+    /// A tool-specific JSON object (the native permission ask); the ZCode dialect takes
+    /// it as the one stdout object, the portable one as printed JSON.
+    fn say_json(&mut self, value: Value) {
+        if self.zcode {
+            self.zc = Some(value);
+        } else {
+            self.out.push(auth::python_json(&value, false, true, None));
+        }
+    }
+
+    fn delegated(&self) -> bool {
+        std::env::var("HARNESS_DELEGATED").is_ok_and(|value| value == "1")
+    }
+
+    fn driven(&self) -> bool {
+        std::env::var("HARNESS_DRIVEN").is_ok_and(|value| value == "1")
+    }
+}
+
+/// What one invocation produced, before it is written to the streams.
+pub struct Outcome {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Run one hook: read the event from stdin, never raise, return the process exit code.
+pub fn main(event_name: &str, agent_name: &str) -> i32 {
+    let raw = read_stdin();
+    let outcome = main_outcome(event_name, agent_name, &raw);
+    if !outcome.stdout.is_empty() {
+        let _ = write!(std::io::stdout(), "{}", outcome.stdout);
+    }
+    if !outcome.stderr.is_empty() {
+        let _ = write!(std::io::stderr(), "{}", outcome.stderr);
+    }
+    outcome.code
+}
+
+fn read_stdin() -> String {
+    if std::io::stdin().is_terminal() {
+        return String::new();
+    }
+    let mut raw = String::new();
+    let _ = std::io::stdin().read_to_string(&mut raw);
+    raw
+}
+
+/// The same, without touching the streams — the seam the tests use.
+pub fn main_outcome(event_name: &str, agent_name: &str, raw: &str) -> Outcome {
+    if std::env::var("HARNESS_HOOKS")
+        .map(|value| matches!(value.to_lowercase().as_str(), "off" | "0" | "false"))
+        .unwrap_or(false)
+    {
+        return Outcome {
+            code: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+        };
+    }
+    // Settings that do not parse mean the defaults, not hooks switched off.
+    let previous = config::lenient(true);
+    let outcome = invoke(event_name, agent_name, raw);
+    config::lenient(previous);
+    outcome.unwrap_or_else(|| Outcome {
+        code: 0,
+        stdout: String::new(),
+        stderr: String::new(),
+    })
+}
+
+fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
+    let payload = parse_payload(raw);
+    let mut event = if event_name == "auto" {
+        payload
+            .get("hook_event_name")
+            .and_then(Value::as_str)
+            .map(|name| native_event(&name.to_lowercase()).to_string())
+            .unwrap_or_default()
+    } else {
+        native_event(event_name).to_string()
+    };
+    if event.is_empty() {
+        event = if EVENTS.contains(&event_name) {
+            event_name.to_string()
+        } else {
+            return None; // an unknown event is ignored, not a usage error
+        };
+    }
+    let agent = if agent_name.is_empty() || agent_name == "auto" {
+        detect_agent(&payload)
+    } else {
+        agent_name.to_string()
+    };
+    let mut run = Run {
+        event,
+        agent,
+        cwd: {
+            let given = payload
+                .get("cwd")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if given.is_empty() {
+                std::env::current_dir()
+                    .map(|dir| dir.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            } else {
+                given
+            }
+        },
+        session: {
+            let given = payload
+                .get("session_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if given.is_empty() {
+                std::env::var("HARNESS_SESSION").unwrap_or_default()
+            } else {
+                given
+            }
+        },
+        payload,
+        project: None,
+        out: Vec::new(),
+        err: Vec::new(),
+        code: 0,
+        zcode: false,
+        zc: None,
+    };
+    run.zcode = run.agent == "zcode";
+    if !run.session.is_empty() {
+        // Later `harness` calls in this session know who they are.
+        std::env::set_var("HARNESS_SESSION", &run.session);
+    }
+    if run.event == "session-start" && !run.delegated() {
+        quiet(&run.event, || {
+            // Whatever directory the session is in.
+            auth::note_agent(&run.session, &run.agent);
+            Ok(())
+        });
+    }
+    let result = if run.event == "pre-tool" {
+        pre_tool(&mut run) // finds for itself where the action lands
+    } else {
+        run.project = Some(adopted(&run));
+        dispatch(&mut run)
+    };
+    if let Err(error) = result {
+        journal::hook_error(&run.event, &format!("HarnessError: {}", error.message));
+        // Fail open — except where that would wave an irreversible action on.
+        when_broken(&mut run, &error.message);
+    }
+    Some(finish(run))
+}
+
+fn dispatch(run: &mut Run) -> Result<()> {
+    match run.event.as_str() {
+        "session-start" => session_start(run),
+        "prompt" => prompt(run),
+        "permission-request" => permission_request(run),
+        "post-tool" => post_tool(run),
+        "post-tool-failure" => post_tool_failure(run),
+        "stop" => stop(run),
+        "pre-compact" => pre_compact(run),
+        "session-end" => session_end(run),
+        _ => Ok(()),
+    }
+}
+
+fn finish(run: Run) -> Outcome {
+    if run.zcode {
+        // One strict-JSON object and nothing else.
+        let text = match run.zc {
+            Some(value) => auth::python_json(&value, false, true, None),
+            None if !run.out.is_empty() => {
+                let context = run.out.join("\n");
+                auth::python_json(
+                    &json!({"hookSpecificOutput": {
+                        "hookEventName": native_name(&run.event),
+                        "additionalContext": context,
+                    }}),
+                    false,
+                    true,
+                    None,
+                )
+            }
+            None => String::new(),
+        };
+        return Outcome {
+            code: 0,
+            stdout: if text.is_empty() {
+                String::new()
+            } else {
+                format!("{}\n", text)
+            },
+            stderr: String::new(),
+        };
+    }
+    Outcome {
+        code: run.code,
+        stdout: if run.out.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", run.out.join("\n"))
+        },
+        stderr: if run.err.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", run.err.join("\n"))
+        },
+    }
+}
+
+/// A payload as text that can be read: anything that is not JSON, or not an object,
+/// is an empty event.
+fn parse_payload(raw: &str) -> Value {
+    if raw.trim().is_empty() {
+        return json!({});
+    }
+    match serde_json::from_str::<Value>(raw) {
+        Ok(value @ Value::Object(_)) => value,
+        _ => json!({}),
+    }
+}
+
+/// The project a hook works in: the repository `cwd` is in, or `cwd` itself.
+///
+/// The Python stayed out of repositories that had not adopted harness; the model
+/// changed — hooks are active for the engineer's sessions in every directory, and a
+/// repository needs nothing installed. Lenient: a project file that does not parse
+/// means the accepted contract, not no contract.
+fn adopted(run: &Run) -> Project {
+    project_at(&run.cwd)
+}
+
+fn project_at(directory: &str) -> Project {
+    match paths::find_project(Some(Path::new(directory))) {
+        Some(found) => Project::lenient(found.root),
+        None => Project::lenient(directory),
+    }
+}
+
+/// Housekeeping that must not fail the hook it rides on.
+fn quiet<T>(event: &str, function: impl FnOnce() -> Result<T>) -> Option<T> {
+    match function() {
+        Ok(value) => Some(value),
+        Err(error) => {
+            journal::hook_error(event, &format!("HarnessError: {}", error.message));
+            None
+        }
+    }
+}
+
+// --- per-session state ---------------------------------------------------------------------
+
+/// The session's scratch file: `<home>/sessions/<project>/<session>.json`.
+///
+/// The Python kept it under `<repo>/.harness/local/sessions/`; nothing an engineer
+/// needs is written into a repository now, so it lives in the home, one directory
+/// per project the engineer works in.
+fn session_file(project: &Project, session: &str) -> PathBuf {
+    paths::home()
+        .join("sessions")
+        .join(project.id())
+        .join(format!("{}.json", session_name(session)))
+}
+
+/// `S1`, `no-session`: what a session file may be named.
+fn session_name(session: &str) -> String {
+    let cleaned: String = session
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    cleaned.chars().take(80).collect()
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct StopState {
+    /// Digest of the open items: the same wall again?
+    signature: String,
+    same: i64,
+    /// Refusals with no tool call in between: pushing against a wall.
+    idle: i64,
+    tools: i64,
+    lint_blocks: i64,
+    /// Refusals for claims with no run behind them: one teaches, two nag.
+    claims_blocks: i64,
+    nudged: bool,
+    /// Refusals of this turn, whatever the wall: the ZCode ceiling counts them.
+    refused: i64,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    rest: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct SessionState {
+    id: String,
+    tools: i64,
+    stop: StopState,
+    mode: String,
+    agent: String,
+    started: String,
+    transcript: String,
+    model: String,
+    source: String,
+    pane: String,
+    delegated: bool,
+    seen: String,
+    ended: String,
+    kept: String,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    rest: Map<String, Value>,
+}
+
+fn load_session(run: &Run) -> SessionState {
+    let mut state = match run.project.as_ref() {
+        Some(project) => util::read_json(&session_file(project, &run.session))
+            .ok()
+            .flatten()
+            .and_then(|value| serde_json::from_value::<SessionState>(value).ok())
+            .unwrap_or_default(),
+        None => SessionState::default(),
+    };
+    // A damaged scratch file is not worth a failed hook; a fresh one still knows its session.
+    if state.id.is_empty() {
+        state.id = run.session.clone();
+    }
+    state
+}
+
+fn save_session(run: &Run, state: &mut SessionState) -> Result<()> {
+    state.seen = util::iso(util::now());
+    let Some(project) = run.project.as_ref() else {
+        return Ok(());
+    };
+    let value =
+        serde_json::to_value(&*state).map_err(|error| HarnessError::new(error.to_string()))?;
+    util::write_json(
+        &session_file(project, &run.session),
+        &value,
+        util::DEFAULT_MODE,
+    )
+}
+
+// --- events ----------------------------------------------------------------------------------
+
+fn session_start(run: &mut Run) -> Result<()> {
+    let mut state = load_session(run);
+    state.agent = run.agent.clone();
+    if state.started.is_empty() {
+        state.started = util::iso(util::now());
+    }
+    state.transcript = run.text("transcript_path");
+    state.model = run.text("model");
+    state.source = run.text("source");
+    state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+    state.delegated = run.delegated();
+    save_session(run, &mut state)?;
+    let env_file = std::env::var("CLAUDE_ENV_FILE").unwrap_or_default();
+    if !env_file.is_empty() && !run.session.is_empty() {
+        let line = format!("export HARNESS_SESSION={}\n", session_name(&run.session));
+        let _ = fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&env_file)
+            .and_then(|mut handle| std::io::Write::write_all(&mut handle, line.as_bytes()));
+    }
+    journal::log(
+        "session.start",
+        run.project.as_ref(),
+        vec![
+            ("agent", Value::String(run.agent.clone())),
+            ("source", Value::String(state.source.clone())),
+        ],
+    );
+    if run.delegated() {
+        // A delegated worker gets its orders from the work order, not from a brief.
+        return Ok(());
+    }
+    let source = state.source.clone();
+    run.say(&brief::session_brief(
+        run.project.as_ref().expect("the project is found"),
+        &source,
+    )?);
+    for trouble in troubles(run, false) {
+        run.say(&format!(
+            "{} Cannot read {} — until it is repaired, the last accepted settings (or the defaults) \
+             apply and nothing that needs an approval can run. Tell the human if it is not yours to fix.",
+            MARK, trouble
+        ));
+    }
+    let task = brief::task_in_hand();
+    let verdict = contract::review(
+        run.project.as_ref().expect("the project is found"),
+        task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
+        &run.session,
+    )?;
+    if verdict.get("state").and_then(Value::as_str) != Some("ok") {
+        run.say(&format!(
+            "{} Project contract: {}.",
+            MARK,
+            contract::describe(&verdict)
+        ));
+    }
+    Ok(())
+}
+
+/// What harness cannot read, in words. The first two are files in the repository,
+/// which an agent can restore.
+fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let probe = |text: String, found: &mut Vec<String>| {
+        let text = util::one_line(&text, 240);
+        if !text.is_empty() && !found.contains(&text) {
+            found.push(text);
+        }
+    };
+    if let Some(project) = run.project.as_ref() {
+        // Reading it is what finds the problem.
+        let _ = project.config();
+        probe(project.problem(), &mut found);
+    }
+    probe(tasks::focus_problem(), &mut found);
+    if !repairable_only {
+        probe(config::problem(), &mut found);
+        probe(auth::problem(), &mut found);
+        let policy = auth::load_policy(run.project.as_ref(), false);
+        if policy
+            .problems
+            .iter()
+            .any(|text| text.contains("policy.toml:"))
+        {
+            probe(
+                policy
+                    .problems
+                    .iter()
+                    .take(2)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; "),
+                &mut found,
+            );
+        }
+    }
+    found
+}
+
+/// Why a line that looks like the human's decision is not taken as one, or None.
+fn chat_refusal(run: &Run, alone: bool) -> Option<String> {
+    let setting = config::load_engineer()
+        .map(|config| config.auth.chat_approval)
+        .unwrap_or(true);
+    if !setting {
+        return Some(
+            "Chat approval is switched off for this engineer: the human answers with \
+                     `harness auth approve <id>` in their own terminal."
+                .to_string(),
+        );
+    }
+    if run.driven() {
+        return Some(
+            "This session is driven by a program, so its prompts are not taken as the human's \
+             decisions."
+                .to_string(),
+        );
+    }
+    let headless = std::env::var("CLAUDE_CODE_ENTRYPOINT")
+        .unwrap_or_default()
+        .starts_with("sdk");
+    if headless && auth::relay_channel().is_empty() {
+        return Some("This is a headless session: a prompt here may come from a program, so it is \
+                     not taken as the human's decision. They answer with `harness auth approve <id>` \
+                     in a terminal."
+            .to_string());
+    }
+    if !alone {
+        return Some(
+            "A line in that message looks like an authorization answer, but an answer \
+                     counts only as a message of its own. Nothing changed: ask the human to send \
+                     `approve <request id>` (or `deny ...`) alone."
+                .to_string(),
+        );
+    }
+    None
+}
+
+fn prompt(run: &mut Run) -> Result<()> {
+    if run.delegated() {
+        return Ok(());
+    }
+    let text = run.text("prompt");
+    let own = text.trim_start().starts_with(MARK);
+    let mut notes: Vec<String> = Vec::new();
+    let mut record: Option<Message> = None;
+    if !own && !text.trim().is_empty() {
+        let (decisions, alone) = auth::chat_decisions(&text);
+        let mut applied = false;
+        if !decisions.is_empty() {
+            match chat_refusal(run, alone) {
+                Some(refusal) => notes.push(refusal),
+                None => {
+                    applied = true;
+                    let here = auth::project_key(run.project.as_ref());
+                    for (request_id, approve, mode) in &decisions {
+                        let outcome = auth::decide(
+                            request_id,
+                            *approve,
+                            "chat",
+                            mode == "once",
+                            "",
+                            mode == "always",
+                            &here,
+                        );
+                        match outcome {
+                            Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
+                            Ok(outcome) => {
+                                if *approve {
+                                    let mut note = format!(
+                                        "The human approved {}: you may now do it (once) — run the \
+                                         same thing again.",
+                                        request_id
+                                    );
+                                    if let Some(grant_id) =
+                                        outcome.grant.get("id").and_then(Value::as_str)
+                                    {
+                                        note += &format!(
+                                            " It is now a standing grant ({}): exactly this no \
+                                             longer asks.",
+                                            grant_id
+                                        );
+                                    }
+                                    notes.push(note);
+                                } else {
+                                    notes.push(format!(
+                                        "The human denied {}: do not do it; take another route.",
+                                        request_id
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let added = inbox::add(
+            run.project.as_ref().expect("the project is found"),
+            &text,
+            &run.session,
+            &run.agent,
+        )?;
+        if let Some(added) = added {
+            if applied {
+                inbox::triage(
+                    run.project.as_ref().expect("the project is found"),
+                    &added.id,
+                    "decision",
+                    "",
+                    "authorization answer",
+                )?;
+            }
+            record = Some(added);
+        }
+    }
+    // Native prompts that never ran by the time the human speaks again were not approved.
+    quiet("housekeeping", || auth::settle_native(&run.session));
+    for trouble in troubles(run, false) {
+        notes.push(format!(
+            "Cannot read {}. Tell the human unless it is a file you changed and can restore.",
+            trouble
+        ));
+    }
+    let mut state = load_session(run);
+    let task = brief::task_in_hand();
+    let mode = if task.is_some() {
+        clock_mode(task.as_ref())?
+    } else {
+        "open".to_string()
+    };
+    let announce = state.mode != mode;
+    state.mode = mode;
+    state.stop = StopState::default(); // the human spoke: a new stretch of work begins
+    save_session(run, &mut state)?;
+    let line = brief::prompt_line(
+        run.project.as_ref().expect("the project is found"),
+        record.as_ref(),
+        &notes,
+        announce,
+        &run.session,
+    )?;
+    run.say(&line);
+    Ok(())
+}
+
+/// The mode of the task in hand, as the clock reads it.
+fn clock_mode(task: Option<&Task>) -> Result<String> {
+    let times = task.map(brief::times_of);
+    Ok(clock_status(times)?.mode.as_str().to_string())
+}
+
+fn clock_status(times: Option<crate::clock::Times<'_>>) -> Result<crate::clock::Status> {
+    crate::clock::status(times, None)
+}
+
+/// Use the tool's own permission prompt only when a person is there to answer it.
+fn native_prompt_ok(run: &Run) -> bool {
+    let choice = config::load_engineer()
+        .map(|config| config.auth.native_prompt)
+        .unwrap_or_else(|_| "auto".to_string())
+        .to_lowercase();
+    if (run.agent != "claude" && run.agent != "zcode")
+        || choice == "never"
+        || run.delegated()
+        || run.driven()
+    {
+        return false;
+    }
+    if choice == "always" {
+        return true;
+    }
+    if std::env::var("CLAUDE_CODE_ENTRYPOINT")
+        .unwrap_or_default()
+        .starts_with("sdk")
+    {
+        return false; // headless: nobody to click
+    }
+    let Some(project) = run.project.as_ref() else {
+        return false;
+    };
+    clock::presence(project, None, 15).0 == "here"
+}
+
+/// The project an action lands in: the session's own, or one a command steps into.
+fn acting_in(run: &Run, segments: &[Segment], path: &str) -> Project {
+    let mut places = vec![run.cwd.clone()];
+    for segment in segments {
+        if !segment.remote.is_empty() {
+            continue;
+        }
+        let directory = tripwires::git_command(segment).directory;
+        let directory = if directory.is_empty() {
+            segment.cwd.clone()
+        } else {
+            directory
+        };
+        if !directory.is_empty() && !places.contains(&directory) {
+            places.push(directory);
+        }
+    }
+    if !path.is_empty() {
+        let target = paths::expand_user(path);
+        if target.is_absolute() {
+            if let Some(parent) = target.parent() {
+                let directory = parent.to_string_lossy().into_owned();
+                if !directory.is_empty() && !places.contains(&directory) {
+                    places.push(directory);
+                }
+            }
+        }
+    }
+    for place in places.iter().take(6) {
+        if paths::find_project(Some(Path::new(place))).is_some() {
+            return project_at(place);
+        }
+    }
+    project_at(&run.cwd)
+}
+
+/// The native ask the tool shows its human: one object, whatever the dialect.
+fn native_ask(reason: &str, scenario: &str, scope: &str) -> Value {
+    json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "ask",
+        "permissionDecisionReason": format!(
+            "harness: this cannot be undone — {} (scenario {}, scope {}). Allowing it counts as an \
+             approval; three in a row of exactly this make it standing.",
+            reason, scenario, scope
+        ),
+    }})
+}
+
+fn pre_tool(run: &mut Run) -> Result<()> {
+    let tool = run.text("tool_name");
+    let tool_input = run.payload.get("tool_input").cloned();
+    let (command, path) = auth::tool_fields(tool_input.as_ref());
+    if command.is_empty() && path.is_empty() && tool.is_empty() {
+        return Ok(());
+    }
+    let segments = auth::read(&command, &run.cwd);
+    // The authority belongs to the engineer, not to a project: it is guarded in every directory.
+    if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
+        journal::log(
+            "auth.deny",
+            None,
+            vec![
+                ("rule", Value::String("self-approval".to_string())),
+                (
+                    "what",
+                    Value::String(util::one_line(
+                        &[command.as_str(), path.as_str(), tool.as_str()]
+                            .iter()
+                            .find(|text| !text.is_empty())
+                            .copied()
+                            .unwrap_or(""),
+                        200,
+                    )),
+                ),
+            ],
+        );
+        run.refuse(&format!("{} Not run: {}", MARK, reason));
+        return Ok(());
+    }
+    let landing = acting_in(run, &segments, &path);
+    run.project = Some(landing);
+    let preview = auth::inspect(
+        run.project.as_ref(),
+        &tool,
+        &command,
+        &path,
+        tool_input.as_ref(),
+        &run.cwd,
+        Some(&segments),
+    );
+    // The ordinary case: nothing irreversible, nothing to record.
+    if preview.action == auth::ALLOW && preview.grants.is_empty() {
+        return Ok(());
+    }
+    let task = brief::task_in_hand();
+    let native = preview.action == auth::ASK && native_prompt_ok(run);
+    let decision = auth::gate(
+        run.project.as_ref(),
+        &tool,
+        &command,
+        &path,
+        &run.session,
+        task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
+        &run.text("tool_use_id"),
+        native,
+        tool_input.as_ref(),
+        &run.cwd,
+        Some(&segments),
+        Some(preview),
+    )?;
+    if decision.action == auth::ALLOW {
+        return Ok(());
+    }
+    if decision.action == auth::DENY {
+        run.refuse(&format!("{} Not run: {}", MARK, decision.reason));
+        return Ok(());
+    }
+    if native {
+        run.say_json(native_ask(
+            &decision.reason,
+            &decision.scenario,
+            &decision.scope,
+        ));
+        return Ok(());
+    }
+    let budget = crate::clock::wait_budget(crate::clock::mode_for(
+        crate::clock::status(task.as_ref().map(brief::times_of), None)?.remaining,
+    ));
+    let request = &decision.request;
+    let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    let told = if truthy(request.get("notified")) {
+        "they have been notified".to_string()
+    } else {
+        "nobody has been notified (no notification channel is set up), so say in your reply that it \
+         is waiting"
+            .to_string()
+    };
+    let waiting = if budget.num_seconds() == 0 {
+        "Do not wait for the answer.".to_string()
+    } else {
+        format!(
+            "`harness auth wait {} --timeout {}` blocks until they answer.",
+            ident,
+            util::human_delta(budget)
+        )
+    };
+    run.refuse(
+        &[
+            format!(
+                "{} Not run: this cannot be undone — {}.",
+                MARK,
+                decision.reason.trim_end_matches(['.', ' '])
+            ),
+            format!(
+                "Request {} (scenario {}, scope {}) is waiting for the human; {}.",
+                ident, decision.scenario, decision.scope, told
+            ),
+            format!(
+                "They approve by sending `approve {}` as a message of its own in this chat, or \
+             `harness auth approve {}` in a terminal. Once approved, run exactly the same thing \
+             again.",
+                ident, ident
+            ),
+            format!(
+                "Meanwhile continue with work that does not need it. {}",
+                waiting
+            ),
+            format!(
+            "If a route that can be undone gets the task done, take it and take the request back: \
+             `harness auth withdraw {} --why \"<what you did instead>\"`.",
+            ident
+        ),
+            "Do not rephrase the command to get around this.".to_string(),
+        ]
+        .join("\n"),
+    );
+    Ok(())
+}
+
+/// Python truthiness for a JSON value that may be missing.
+fn truthy(value: Option<&Value>) -> bool {
+    !matches!(value, None | Some(Value::Null) | Some(Value::Bool(false)))
+}
+
+fn post_tool(run: &mut Run) -> Result<()> {
+    let tool_use_id = run.text("tool_use_id");
+    let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
+    let mut state = load_session(run);
+    state.tools += 1;
+    save_session(run, &mut state)?;
+    let outcome = outcome.flatten();
+    if let Some(outcome) = outcome {
+        if let Some(grant) = outcome.grant.as_object() {
+            let field = |name: &str| {
+                grant
+                    .get(name)
+                    .map(|value| match value {
+                        Value::String(text) => text.clone(),
+                        other => other.to_string(),
+                    })
+                    .unwrap_or_default()
+            };
+            run.say(&format!(
+                "{} That approval was the {} in a row: {} / {} is now a standing grant ({}).",
+                MARK,
+                ordinal(grant.get("after").and_then(Value::as_i64).unwrap_or(0)),
+                field("scenario"),
+                field("scope"),
+                field("id"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn ordinal(number: i64) -> String {
+    match number {
+        1 => "first".to_string(),
+        2 => "second".to_string(),
+        3 => "third".to_string(),
+        other => format!("{}th", other),
+    }
+}
+
+/// The task this checkout is working on: the one in focus, else the only active one.
+///
+/// A focus pointer that went missing must not make an unfinished task look like no task.
+fn in_hand(run: &Run) -> Result<Option<Task>> {
+    let _ = run;
+    let task = brief::task_in_hand();
+    if task.is_some() || !tasks::get_focus().is_empty() {
+        return Ok(task);
+    }
+    let active: Vec<Task> = tasks::all_tasks()?
+        .into_iter()
+        .filter(|other| other.state == "active")
+        .collect();
+    if active.len() == 1 {
+        Ok(active.into_iter().next())
+    } else {
+        Ok(None)
+    }
+}
+
+/// (runnable tasks, the first of them) when work is waiting and nothing is being worked on.
+fn next_in_queue(run: &Run, task: Option<&Task>) -> Result<(Vec<Task>, Option<Task>)> {
+    if task.map(|task| task.state == "active").unwrap_or(false) {
+        return Ok((Vec::new(), None));
+    }
+    let project = run.project.as_ref().expect("the project is found");
+    let spoken: Vec<Message> = inbox::messages(project)
+        .into_iter()
+        .filter(|message| {
+            run.session.is_empty() || message.session.is_empty() || message.session == run.session
+        })
+        .collect();
+    if spoken
+        .last()
+        .map(|message| message.kind == "stop")
+        .unwrap_or(false)
+    {
+        // The last thing the human said here was to stop.
+        return Ok((Vec::new(), None));
+    }
+    let mut runnable: Vec<Task> = tasks::all_tasks()?
+        .into_iter()
+        .filter(|other| {
+            other.state == "queued" || (other.state == "paused" && other.hold.is_none())
+        })
+        .collect();
+    let moment = util::now();
+    runnable
+        .sort_by(|a, b| tasks::sort_key(a, Some(moment)).cmp(&tasks::sort_key(b, Some(moment))));
+    let first = runnable.first().cloned();
+    Ok((runnable, first))
+}
+
+fn stop(run: &mut Run) -> Result<()> {
+    if run.delegated() {
+        return Ok(());
+    }
+    let cfg = config::load_engineer()?;
+    if !cfg.stop.enforce {
+        return Ok(());
+    }
+    quiet("housekeeping", || auth::settle_native(&run.session));
+    let mut state = load_session(run);
+    let mut reasons: Vec<String> = Vec::new();
+    let mut marks: Vec<String> = Vec::new();
+
+    // What cannot be read is a reason in itself: a gate that cannot see says so, it does not open.
+    for trouble in troubles(run, true) {
+        marks.push(format!("unreadable:{}", util::digest(&trouble, 8)));
+        reasons.push(format!(
+            "harness cannot read {}\nRestore the file (`git diff -- .harness` shows what changed): \
+             until then nothing here can be checked.",
+            trouble
+        ));
+    }
+    let task = in_hand(run)?;
+
+    if cfg.inbox.require_triage {
+        let project = run.project.as_ref().expect("the project is found");
+        let waiting = inbox::untriaged(
+            project,
+            if run.session.is_empty() {
+                None
+            } else {
+                Some(&run.session)
+            },
+        );
+        if !waiting.is_empty() {
+            marks.extend(waiting.iter().map(|message| message.id.clone()));
+            let shown = waiting
+                .iter()
+                .take(4)
+                .map(|message| format!("{} \"{}\"", message.id, util::one_line(&message.text, 60)))
+                .collect::<Vec<_>>()
+                .join("; ");
+            reasons.push(format!(
+                "The human's message is not triaged: {}.\nSay what each is: `harness inbox triage {} \
+                 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \
+                 \"<their intent in one line>\"]`. New work becomes a task: `harness task new \
+                 \"<title>\" --from {} --due <when> --dod \"<acceptance>\"`.",
+                shown,
+                waiting
+                    .iter()
+                    .take(6)
+                    .map(|message| message.id.clone())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                waiting.last().map(|message| message.id.as_str()).unwrap_or(""),
+            ));
+        }
+    }
+
+    if task
+        .as_ref()
+        .map(|task| task.state == "active")
+        .unwrap_or(false)
+    {
+        let task = task.as_ref().expect("checked just above");
+        // Nothing is executed at a stop; command items pass only from receipts for this tree.
+        let root = PathBuf::from(&task.root);
+        let results = tasks::evaluate(&root, task, false)?;
+        let open_items = tasks::gaps(&results);
+        if !open_items.is_empty() {
+            marks.extend(open_items.iter().map(|item| item.id.clone()));
+            let mut lines = vec![format!(
+                "Task {} \"{}\" is not done — {}. Open Definition-of-Done items:",
+                task.id,
+                util::truncate(&task.title, 60),
+                crate::clock::line(Some(brief::times_of(task)), None)?
+            )];
+            for item in open_items.iter().take(8) {
+                lines.push(format!(
+                    "- {} {} — {}",
+                    item.id,
+                    item.text,
+                    util::one_line(&item.detail, 220)
+                ));
+            }
+            lines.push(
+                "Keep going: fix the first one. `harness dod check` runs the checks; when \
+                 everything passes, `harness done --summary \"<one line: the outcome>\"`."
+                    .to_string(),
+            );
+            lines.push(
+                "Only a human can unblock it? `harness task block --reason \"<fact>\" --need \
+                 \"<what only they can give>\"`, then you may stop. The human told you to stop or \
+                 switch? Triage that message with `--kind stop`."
+                    .to_string(),
+            );
+            reasons.push(lines.join("\n"));
+        }
+    } else {
+        // No task to hang it on: still ask the human.
+        quiet("housekeeping", || {
+            contract::review(
+                run.project.as_ref().expect("the project is found"),
+                "",
+                &run.session,
+            )
+        });
+    }
+
+    // What the task needs from somebody else is asked for, not waited for (A10). A fix that was
+    // made by hand is in the repository's tool before the task is put down (M14). A claim of an
+    // outcome in the last message cites the run behind it (A11) — refused once: a second refusal of
+    // the same words teaches nothing, and the later ones are counted for the record.
+    if let Some(task) = task.as_ref() {
+        let unsent = crate::asks::gate_problems(task, None);
+        if !unsent.is_empty() {
+            marks.push(format!("asks:{}", util::digest(&unsent.join("\n"), 8)));
+            reasons.extend(unsent);
+        }
+        if task.state == "active" {
+            let by_hand = crate::tools::problems(task);
+            if !by_hand.is_empty() {
+                marks.push(format!("tool:{}", util::digest(&by_hand.join("\n"), 8)));
+                reasons.extend(by_hand);
+            }
+            if let Some(message) = run
+                .payload
+                .get("last_assistant_message")
+                .and_then(Value::as_str)
+            {
+                let unsupported = crate::claims::problems(message, task);
+                if !unsupported.is_empty() && state.stop.claims_blocks >= 1 {
+                    journal::log(
+                        "claims.unsupported",
+                        run.project.as_ref(),
+                        vec![
+                            ("task", Value::String(task.id.clone())),
+                            ("count", Value::from(unsupported.len())),
+                        ],
+                    );
+                } else if !unsupported.is_empty() {
+                    state.stop.claims_blocks = 1;
+                    marks.push(format!(
+                        "claims:{}",
+                        util::digest(&unsupported.join("\n"), 8)
+                    ));
+                    reasons.push(format!(
+                        "Your last message says an outcome is reached, and no run stands behind it:\n{}\nEvery \
+                         \"done\", \"fixed\", \"passed\", \"deployed\" cites the evidence id `harness prove \
+                         -- <command>` prints, or a commit; the run must have passed, on the tree as it stands.",
+                        unsupported
+                            .iter()
+                            .map(|problem| format!("- {problem}"))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    ));
+                }
+            }
+        }
+    }
+
+    if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged {
+        let (runnable, first) = next_in_queue(run, task.as_ref())?;
+        if let Some(first) = first {
+            if run.zcode && state.stop.refused >= 3 {
+                return Ok(()); // never a fourth refusal
+            }
+            let final_refusal = run.zcode && state.stop.refused == 2;
+            state.stop.nudged = true;
+            state.stop.refused += 1;
+            save_session(run, &mut state)?;
+            journal::log(
+                "stop.block",
+                run.project.as_ref(),
+                vec![
+                    ("why", Value::String("queue".to_string())),
+                    ("next", Value::String(first.id.clone())),
+                ],
+            );
+            let waiting_on = if task
+                .as_ref()
+                .map(|task| task.state == "blocked")
+                .unwrap_or(false)
+            {
+                format!(
+                    " {} waits for the human; that is no reason to idle.",
+                    task.as_ref().expect("checked just above").id
+                )
+            } else {
+                String::new()
+            };
+            let mut text = format!(
+                "{} {} task(s) are waiting in the queue and nothing is in hand.{} Next by priority: \
+                 {} \"{}\" ({}, {}). Take it: `harness task focus {}`. Stop instead only if the \
+                 human asked for no more than what you just did — then say so in your reply.",
+                MARK,
+                runnable.len(),
+                waiting_on,
+                first.id,
+                util::truncate(&first.title, 60),
+                tasks::priority(&first, None),
+                crate::clock::line(Some(brief::times_of(&first)), None)?,
+                first.id
+            );
+            if final_refusal {
+                text += &turn_ends_note();
+            }
+            run.refuse(&text);
+            return Ok(());
+        }
+    }
+
+    if reasons.is_empty() {
+        let problems = report_problems(run, &cfg, &state.stop)?;
+        if !problems.is_empty() {
+            if run.zcode && state.stop.refused >= 3 {
+                return Ok(()); // never a fourth refusal
+            }
+            let final_refusal = run.zcode && state.stop.refused == 2;
+            state.stop.lint_blocks += 1;
+            state.stop.refused += 1;
+            save_session(run, &mut state)?;
+            journal::log(
+                "stop.block",
+                run.project.as_ref(),
+                vec![("why", Value::String("report-shape".to_string()))],
+            );
+            let mut text = format!(
+                "{} Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
+                 first, the key points in bold, the evidence after.",
+                MARK,
+                problems
+                    .iter()
+                    .map(|problem| format!("- {}", problem))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+            if final_refusal {
+                text += &turn_ends_note();
+            }
+            run.refuse(&text);
+            return Ok(());
+        }
+        state.stop = StopState {
+            nudged: state.stop.nudged,
+            ..StopState::default()
+        };
+        save_session(run, &mut state)?;
+        return Ok(());
+    }
+    refuse_stop(run, &mut state, task.as_ref(), reasons, marks)
+}
+
+/// The sentence the third refusal of a ZCode turn ends with.
+fn turn_ends_note() -> String {
+    format!(
+        "\n\n{} This was the last refusal: the turn ends after it. Say plainly in your final \
+         message everything above that is still missing, so the human sees exactly what is left.",
+        MARK
+    )
+}
+
+/// Refuse — unless this is the same wall again and again, which is where pushing ends and telling
+/// begins.
+///
+/// The limits ([stop] max_blocks_without_progress, max_blocks_same_gaps) are the
+/// way out on purpose: an agent that cannot close its task must end up in front
+/// of the human as "stalled", not in a loop.
+fn refuse_stop(
+    run: &mut Run,
+    state: &mut SessionState,
+    task: Option<&Task>,
+    reasons: Vec<String>,
+    marks: Vec<String>,
+) -> Result<()> {
+    let cfg = config::load_engineer()?;
+    let previous = state.stop.clone();
+    if run.zcode && previous.refused >= 3 {
+        return Ok(()); // never a fourth refusal: let the turn end
+    }
+    let final_refusal = run.zcode && previous.refused == 2;
+    let mut sorted = marks.clone();
+    sorted.sort();
+    let signature = util::digest(&sorted.join("|"), util::DEFAULT_DIGEST_LENGTH);
+    let same = previous.signature == signature;
+    let idle_continuous = same && previous.tools == state.tools;
+    let stop_state = StopState {
+        signature,
+        same: if same { previous.same + 1 } else { 1 },
+        idle: if idle_continuous {
+            previous.idle + 1
+        } else {
+            1
+        },
+        tools: state.tools,
+        lint_blocks: previous.lint_blocks,
+        claims_blocks: previous.claims_blocks,
+        nudged: previous.nudged,
+        refused: previous.refused + 1,
+        rest: Map::new(),
+    };
+    state.stop = stop_state.clone();
+    save_session(run, state)?;
+    let idle_limit = if cfg.stop.max_blocks_without_progress != 0 {
+        cfg.stop.max_blocks_without_progress
+    } else {
+        3
+    };
+    let same_limit = if cfg.stop.max_blocks_same_gaps != 0 {
+        cfg.stop.max_blocks_same_gaps
+    } else {
+        10
+    };
+    if stop_state.idle > idle_limit || stop_state.same > same_limit {
+        stall(run, task, &sorted, stop_state.same)?;
+        return Ok(());
+    }
+    journal::log(
+        "stop.block",
+        run.project.as_ref(),
+        vec![
+            (
+                "task",
+                Value::String(task.map(|task| task.id.clone()).unwrap_or_default()),
+            ),
+            (
+                "open",
+                Value::Array(sorted.into_iter().map(Value::String).collect()),
+            ),
+        ],
+    );
+    let mut text = format!("{} Do not stop here.\n{}", MARK, reasons.join("\n\n"));
+    if final_refusal {
+        text += &turn_ends_note();
+    }
+    run.refuse(&text);
+    Ok(())
+}
+
+/// The same wall, again and again: stop pushing, tell the human.
+fn stall(run: &Run, task: Option<&Task>, marks: &[String], times: i64) -> Result<()> {
+    let why = format!(
+        "stopped {} times against the same open items: {}",
+        times,
+        marks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+    );
+    if let Some(task) = task.filter(|task| task.state == "active") {
+        let mut stalled = task.clone();
+        let why_cloned = why.clone();
+        let task_id = task.id.clone();
+        quiet("housekeeping", || {
+            tasks::set_state(&mut stalled, "stalled", &why_cloned, None)?;
+            let _ = task_id;
+            Ok(())
+        });
+    }
+    journal::log(
+        "stop.stall",
+        run.project.as_ref(),
+        vec![
+            (
+                "task",
+                Value::String(task.map(|task| task.id.clone()).unwrap_or_default()),
+            ),
+            (
+                "open",
+                Value::Array(marks.to_vec().into_iter().map(Value::String).collect()),
+            ),
+        ],
+    );
+    notify::send(
+        "stalled",
+        &format!(
+            "Stalled: {}",
+            task.map(|task| task.title.as_str()).unwrap_or("session")
+        ),
+        &format!("The agent {}.\nLook: harness board", why),
+        run.project.as_ref(),
+        task.map(|task| task.id.as_str()).unwrap_or(""),
+        "",
+        true,
+    )?;
+    Ok(())
+}
+
+fn report_problems(
+    run: &Run,
+    cfg: &config::EngineerConfig,
+    stop_state: &StopState,
+) -> Result<Vec<String>> {
+    let rules = &cfg.report;
+    if !rules.enforce_on_stop || stop_state.lint_blocks >= 1 {
+        return Ok(Vec::new());
+    }
+    let Some(message) = run
+        .payload
+        .get("last_assistant_message")
+        .and_then(Value::as_str)
+    else {
+        return Ok(Vec::new());
+    };
+    let budget = if rules.lint_over_chars != 0 {
+        rules.lint_over_chars
+    } else {
+        800
+    };
+    if report::width(message) as i64 <= budget {
+        return Ok(Vec::new());
+    }
+    report::lint(message, Some(rules), None)
+}
+
+fn pre_compact(run: &mut Run) -> Result<()> {
+    if run.agent != "claude" {
+        // Only Claude Code documents what a PreCompact hook's output does.
+        return Ok(());
+    }
+    let project = run.project.as_ref().expect("the project is found");
+    let task = brief::task_in_hand();
+    let mut keep = vec![format!(
+        "{} When you summarize this conversation, keep these verbatim:",
+        MARK
+    )];
+    if let Some(task) = &task {
+        keep.push(format!(
+            "- the task id {} and its handoff path {}",
+            task.id,
+            project.relative(&crate::handoff::path_for(task))
+        ));
+        let open_items: Vec<String> = task
+            .dod
+            .iter()
+            .filter(|item| item.status == "open")
+            .map(|item| format!("{} {}", item.id, item.text))
+            .collect();
+        if !open_items.is_empty() {
+            keep.push(format!(
+                "- open acceptance items: {}",
+                open_items[..open_items.len().min(8)].join("; ")
+            ));
+        }
+    }
+    let waiting: Vec<String> = inbox::untriaged(project, None)
+        .into_iter()
+        .map(|message| message.id)
+        .collect();
+    if !waiting.is_empty() {
+        keep.push(format!(
+            "- untriaged human messages: {}",
+            waiting.join(", ")
+        ));
+    }
+    let asked: Vec<String> = auth::pending(Some(project))?
+        .into_iter()
+        .filter_map(|request| request.get("id").and_then(Value::as_str).map(String::from))
+        .collect();
+    if !asked.is_empty() {
+        keep.push(format!("- pending approval requests: {}", asked.join(", ")));
+    }
+    keep.push("- decisions the human made and corrections they gave, in their words".to_string());
+    keep.push(
+        "After compaction: run `harness brief` and read the handoff before acting.".to_string(),
+    );
+    run.say(&keep.join("\n"));
+    Ok(())
+}
+
+fn session_end(run: &mut Run) -> Result<()> {
+    auth::settle_native(&run.session)?;
+    let mut state = load_session(run);
+    let mut transcript = run.text("transcript_path");
+    if transcript.is_empty() {
+        transcript = state.transcript.clone();
+    }
+    let mut kept = String::new();
+    if !transcript.is_empty() {
+        let name = format!(
+            "{}{}",
+            session_name(if run.session.is_empty() {
+                "session"
+            } else {
+                &run.session
+            }),
+            extension_of(&transcript)
+        );
+        kept = evidence::keep_file(
+            run.project.as_ref().expect("the project is found"),
+            Path::new(&transcript),
+            &name,
+        )?;
+    }
+    state.ended = util::iso(util::now());
+    state.kept = kept.clone();
+    save_session(run, &mut state)?;
+    journal::log(
+        "session.end",
+        run.project.as_ref(),
+        vec![
+            ("agent", Value::String(run.agent.clone())),
+            ("reason", Value::String(run.text("reason"))),
+            ("transcript_kept", Value::Bool(!kept.is_empty())),
+        ],
+    );
+    Ok(())
+}
+
+/// `.jsonl` of `session.jsonl`, or empty.
+fn extension_of(path: &str) -> String {
+    Path::new(path)
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default()
+}
+
+/// The tool's own approval prompt, decided by the same gate a native prompt goes through.
+///
+/// ZCode-only: the tool is asking harness whether to run the call now. The gate answers
+/// allow, deny — or ask, which leaves the answer to the human in the tool's own prompt;
+/// what they allow there is confirmed by the post-tool event, as any native prompt is.
+fn permission_request(run: &mut Run) -> Result<()> {
+    let tool = run.text("tool_name");
+    let tool_input = run.payload.get("tool_input").cloned();
+    let (command, path) = auth::tool_fields(tool_input.as_ref());
+    let segments = auth::read(&command, &run.cwd);
+    if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
+        journal::log(
+            "auth.deny",
+            None,
+            vec![
+                ("rule", Value::String("self-approval".to_string())),
+                (
+                    "what",
+                    Value::String(util::one_line(
+                        &[command.as_str(), path.as_str(), tool.as_str()]
+                            .iter()
+                            .find(|text| !text.is_empty())
+                            .copied()
+                            .unwrap_or(""),
+                        200,
+                    )),
+                ),
+            ],
+        );
+        run.refuse(&format!("{} Not run: {}", MARK, reason));
+        return Ok(());
+    }
+    let landing = acting_in(run, &segments, &path);
+    run.project = Some(landing);
+    let task = brief::task_in_hand();
+    let decision = auth::gate(
+        run.project.as_ref(),
+        &tool,
+        &command,
+        &path,
+        &run.session,
+        task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
+        &run.text("tool_use_id"),
+        true,
+        tool_input.as_ref(),
+        &run.cwd,
+        Some(&segments),
+        None,
+    )?;
+    match decision.action.as_str() {
+        auth::DENY => run.refuse(&format!("{} Not run: {}", MARK, decision.reason)),
+        auth::ASK => run.say_json(json!({"hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "permissionDecision": "ask",
+            "permissionDecisionReason": format!(
+                "harness: this cannot be undone — {} (scenario {}, scope {}). Allowing it counts as \
+                 an approval; three in a row of exactly this make it standing.",
+                decision.reason, decision.scenario, decision.scope
+            ),
+        }})),
+        _ => run.say_json(json!({"hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "permissionDecision": "allow",
+            "permissionDecisionReason": decision.reason,
+        }})),
+    }
+    Ok(())
+}
+
+/// A tool call failed: remember it, and return no decision.
+fn post_tool_failure(run: &mut Run) -> Result<()> {
+    let project = adopted(run);
+    run.project = Some(project);
+    let tool = run.text("tool_name");
+    let error_text = run
+        .payload
+        .get("error")
+        .or_else(|| run.payload.get("message"))
+        .map(|value| match value {
+            Value::String(text) => util::one_line(text, 200),
+            other => util::one_line(&auth::python_json(other, false, true, None), 200),
+        })
+        .unwrap_or_default();
+    journal::log(
+        "tool.failure",
+        run.project.as_ref(),
+        vec![
+            ("tool", Value::String(tool)),
+            ("error", Value::String(error_text)),
+        ],
+    );
+    Ok(())
+}
+
+/// A hook failed. Whatever it still has to say (a refusal); nothing, to stay out of the way.
+fn when_broken(run: &mut Run, error: &str) {
+    run.out.clear();
+    run.code = 0;
+    let outcome: Result<()> = (|| {
+        match run.event.as_str() {
+            "pre-tool" => {
+                let tool = run.text("tool_name");
+                let tool_input = run.payload.get("tool_input").cloned();
+                let (command, path) = auth::tool_fields(tool_input.as_ref());
+                let decision = auth::failsafe(
+                    &tool,
+                    &command,
+                    &path,
+                    tool_input.as_ref(),
+                    &run.cwd,
+                    "HarnessError",
+                    error,
+                );
+                if decision.action != auth::DENY {
+                    return Ok(());
+                }
+                run.err.clear();
+                run.refuse(&format!("{} Not run: {}", MARK, decision.reason));
+            }
+            "stop" if run.project.is_some() && !run.delegated() => {
+                run.err.clear();
+                let mut state = load_session(run);
+                refuse_stop(
+                    run,
+                    &mut state,
+                    None,
+                    vec![format!(
+                        "harness could not check whether you may stop here (HarnessError: {}). If \
+                         you changed a file under .harness/, restore it (`git diff -- .harness`). \
+                         Otherwise say plainly in your reply that the check itself failed; \
+                         `harness doctor` shows the error.",
+                        util::one_line(error, 200)
+                    )],
+                    vec!["broken:HarnessError".to_string()],
+                )?;
+            }
+            _ => {}
+        }
+        Ok(())
+    })();
+    if let Err(again) = outcome {
+        journal::hook_error(&run.event, &format!("HarnessError: {}", again.message));
+        run.err.clear();
+        run.zc = None;
+        run.code = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::testutil::{self, Home};
+    use crate::util::TempDir;
+
+    /// A scratch machine, a repository for the sessions to run in, and an engineer named Ada.
+    struct World {
+        home: Home,
+        dir: TempDir,
+    }
+
+    fn world() -> World {
+        let mut home = Home::new("hooks-");
+        let dir = TempDir::new("hooks-").expect("scratch directory");
+        let repo = dir.path().join("repo");
+        testutil::repository(&repo);
+        fs::create_dir_all(home.engineer()).unwrap();
+        fs::write(
+            home.engineer().join("engineer.toml"),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n\
+             [auth]\nchannels = [\"test\"]\n",
+        )
+        .unwrap();
+        config::forget();
+        auth::forget();
+        home.set_more("HARNESS_NOW", "2026-12-18T10:00:00Z");
+        // A test process may itself run under an agent tool; these hooks must not inherit that.
+        for key in [
+            "CLAUDECODE",
+            "CLAUDE_PROJECT_DIR",
+            "CLAUDE_CODE_ENTRYPOINT",
+            "ZCODE_SESSION_ID",
+            "ZCODE_PROJECT_DIR",
+            "ZCODE_ENV",
+            "HARNESS_DELEGATED",
+            "HARNESS_DRIVEN",
+            "HARNESS_HOOKS",
+            "HARNESS_SESSION",
+            "HARNESS_HUMAN_CHANNEL",
+            "CLAUDE_ENV_FILE",
+        ] {
+            home.set_more(key, "");
+        }
+        World { home, dir }
+    }
+
+    impl World {
+        fn repo(&self) -> PathBuf {
+            self.dir.path().join("repo")
+        }
+
+        fn advance(&mut self, at: &str) {
+            self.home.set_more("HARNESS_NOW", at);
+        }
+
+        /// One hook invocation with the event an agent tool would send.
+        fn hook(&mut self, event: &str, payload: Value) -> Outcome {
+            self.hook_as(event, payload, "claude", &[])
+        }
+
+        fn hook_as(
+            &mut self,
+            event: &str,
+            payload: Value,
+            agent: &str,
+            env: &[(&str, &str)],
+        ) -> Outcome {
+            config::forget();
+            auth::forget();
+            self.home.set_more("HARNESS_SESSION", "");
+            let mut body = payload;
+            if body.get("cwd").is_none() {
+                if let Value::Object(map) = &mut body {
+                    map.insert(
+                        "cwd".to_string(),
+                        Value::String(self.repo().to_string_lossy().into_owned()),
+                    );
+                }
+            }
+            if body.get("session_id").is_none() {
+                if let Value::Object(map) = &mut body {
+                    map.insert("session_id".to_string(), Value::String("S1".to_string()));
+                }
+            }
+            for (key, value) in env {
+                self.home.set_more(key, value);
+            }
+            let outcome = main_outcome(event, agent, &body.to_string().as_str());
+            for (key, _) in env {
+                self.home.set_more(key, "");
+            }
+            outcome
+        }
+
+        /// A focused task with the given acceptance items; returns its id.
+        fn make_task(&self, title: &str, due: &str, dod: &[&str], checks: &[&str]) -> String {
+            tasks::create(
+                &self.repo(),
+                None,
+                title,
+                "",
+                due,
+                None,
+                true,
+                dod,
+                checks,
+                &[],
+                Some(true),
+            )
+            .expect("task created")
+            .id
+        }
+
+        fn engineer_toml(&self) -> PathBuf {
+            self.home.engineer().join("engineer.toml")
+        }
+
+        fn notify_sink(&mut self) -> String {
+            let sink = self.dir.path().join("notified.jsonl");
+            fs::write(
+                self.engineer_toml(),
+                format!(
+                    "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n\
+                     [auth]\nchannels = [\"test\"]\n\n[notify]\ncommand = \"cat >> {}; echo >> {}\"\n",
+                    sink.display(),
+                    sink.display()
+                ),
+            )
+            .unwrap();
+            config::forget();
+            sink.to_string_lossy().into_owned()
+        }
+
+        fn sink_events(&self, sink: &str) -> Vec<Value> {
+            fs::read_to_string(sink)
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect()
+        }
+
+        /// The task record the way a session-end transcript is kept: under the evidence store.
+        fn evidence_sessions(&self, project_id: &str) -> Vec<PathBuf> {
+            fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+                let Ok(entries) = fs::read_dir(dir) else {
+                    return;
+                };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        walk(&path, found);
+                    } else {
+                        found.push(path);
+                    }
+                }
+            }
+            let mut found = Vec::new();
+            walk(&paths::evidence_dir(project_id), &mut found);
+            found.sort();
+            found
+        }
+    }
+
+    fn request_id() -> String {
+        auth::pending(None)
+            .expect("the ledger reads")
+            .first()
+            .and_then(|request| request.get("id").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string()
+    }
+
+    // --- staying out of the way --------------------------------------------------------------------------
+
+    #[test]
+    fn the_kill_switch_silences_every_event() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let blocked = world.hook("stop", json!({}));
+        assert_eq!(blocked.code, 2);
+        let off = world.hook_as("stop", json!({}), "claude", &[("HARNESS_HOOKS", "off")]);
+        assert_eq!(
+            (off.code, off.stdout.as_str(), off.stderr.as_str()),
+            (0, "", "")
+        );
+        let zero = world.hook_as("stop", json!({}), "claude", &[("HARNESS_HOOKS", "0")]);
+        assert_eq!(
+            (zero.code, zero.stdout.as_str(), zero.stderr.as_str()),
+            (0, "", "")
+        );
+    }
+
+    #[test]
+    fn input_that_is_not_json_does_not_break_the_agent() {
+        let mut world = world();
+        world.home.set_more(
+            "HARNESS_PROJECT",
+            world.repo().to_string_lossy().into_owned().as_str(),
+        );
+        for raw in ["", "not json", "[1, 2]", "{\"cwd\": 5", "null"] {
+            let outcome = main_outcome("stop", "claude", raw);
+            assert_eq!(
+                (
+                    outcome.code,
+                    outcome.stdout.as_str(),
+                    outcome.stderr.as_str()
+                ),
+                (0, "", ""),
+                "{:?}",
+                raw
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_event_is_ignored_rather_than_a_usage_error() {
+        // The scratch home holds the environment lock for the whole test.
+        let _world = world();
+        let outcome = main_outcome("no-such-event", "claude", "{}");
+        assert_eq!(outcome.code, 0);
+        let outcome = main_outcome("", "claude", "{}");
+        assert_eq!(outcome.code, 0);
+    }
+
+    #[test]
+    fn the_tools_own_event_name_selects_the_handler() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let outcome = world.hook_as("auto", json!({"hook_event_name": "Stop"}), "auto", &[]);
+        assert_eq!(outcome.code, 2);
+    }
+
+    // --- session start -----------------------------------------------------------------------------------
+
+    #[test]
+    fn the_brief_says_who_you_are_and_what_is_in_hand() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let outcome = world.hook("session-start", json!({"source": "startup"}));
+        assert_eq!(outcome.code, 0);
+        for expected in ["Ada", &task, "Retries proven", "Sprint mode: "] {
+            assert!(
+                outcome.stdout.contains(expected),
+                "{} missing from\n{}",
+                expected,
+                outcome.stdout
+            );
+        }
+    }
+
+    #[test]
+    fn a_resumed_session_is_told_to_trust_the_handoff() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let outcome = world.hook("session-start", json!({"source": "resume"}));
+        assert!(
+            outcome.stdout.contains("This session was resumed"),
+            "{}",
+            outcome.stdout
+        );
+        assert!(
+            outcome.stdout.contains("HANDOFF.md"),
+            "the handoff path is named: {}",
+            outcome.stdout
+        );
+        assert!(outcome.stdout.contains(&task), "{}", outcome.stdout);
+    }
+
+    #[test]
+    fn a_delegated_worker_gets_no_brief() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let outcome = world.hook_as(
+            "session-start",
+            json!({}),
+            "claude",
+            &[("HARNESS_DELEGATED", "1")],
+        );
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (0, ""));
+    }
+
+    #[test]
+    fn without_a_task_the_brief_says_how_to_start_one() {
+        let mut world = world();
+        let outcome = world.hook("session-start", json!({}));
+        assert!(
+            outcome.stdout.contains("harness task new"),
+            "{}",
+            outcome.stdout
+        );
+    }
+
+    #[test]
+    fn a_contract_in_dispute_is_named_at_session_start() {
+        let mut world = world();
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"true\"\n",
+        )
+        .unwrap();
+        config::forget();
+        let first = world.hook("session-start", json!({"source": "startup"}));
+        assert!(
+            !first.stdout.contains("Project contract:"),
+            "the first sight accepts: {}",
+            first.stdout
+        );
+        // Weaken what was accepted: the gate then names the dispute until the human answers.
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"true\"\n\n[dod]\ndisable = [\"pushed\"]\n",
+        )
+        .unwrap();
+        config::forget();
+        auth::forget();
+        let second = world.hook("session-start", json!({"source": "startup"}));
+        assert!(
+            second.stdout.contains("Project contract:"),
+            "{}",
+            second.stdout
+        );
+        assert!(
+            second.stdout.contains("weakens the accepted contract"),
+            "{}",
+            second.stdout
+        );
+    }
+
+    #[test]
+    fn a_task_record_that_cannot_be_read_is_a_reason_not_an_open_door() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let record = paths::tasks_dir().join(&task).join("task.json");
+        for damage in ["{not json", "[]", &format!("{{\"id\": \"{}\"}}", task)] {
+            fs::write(&record, damage).unwrap();
+            let blocked = world.hook("stop", json!({}));
+            assert_eq!(blocked.code, 2, "{}", damage);
+            assert!(
+                blocked.stderr.contains("task.json"),
+                "{}:\n{}",
+                damage,
+                blocked.stderr
+            );
+            assert!(
+                blocked.stderr.contains("git"),
+                "{}:\n{}",
+                damage,
+                blocked.stderr
+            );
+        }
+    }
+
+    #[test]
+    fn a_project_file_that_cannot_be_read_holds_the_stop_gate() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[gates\nverify = \n",
+        )
+        .unwrap();
+        config::forget();
+        let blocked = world.hook("stop", json!({}));
+        assert_eq!(blocked.code, 2, "{}", blocked.stderr);
+        assert!(
+            blocked
+                .stderr
+                .contains("could not check whether you may stop"),
+            "{}",
+            blocked.stderr
+        );
+        assert!(
+            blocked.stderr.contains("project.toml"),
+            "{}",
+            blocked.stderr
+        );
+    }
+
+    #[test]
+    fn a_crashing_stop_gate_holds_then_hands_the_agent_to_the_human() {
+        // The gate cannot weigh anything while its own settings are broken: it says so,
+        // keeps saying so three times, and then tells the human and lets go.
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let sink = world.notify_sink();
+        // Break the project contract: everything the stop gate weighs is behind it.
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[gates\nverify = \n",
+        )
+        .unwrap();
+        config::forget();
+        let mut codes = Vec::new();
+        for _ in 0..4 {
+            let blocked = world.hook("stop", json!({}));
+            codes.push(blocked.code);
+            if blocked.code == 2 {
+                assert!(
+                    blocked
+                        .stderr
+                        .contains("could not check whether you may stop"),
+                    "{}",
+                    blocked.stderr
+                );
+                assert!(
+                    blocked.stderr.contains("HarnessError:"),
+                    "{}",
+                    blocked.stderr
+                );
+            }
+        }
+        assert_eq!(
+            codes,
+            [2, 2, 2, 0],
+            "three refusals, then the human hears and the agent stops"
+        );
+        let events = world.sink_events(&sink);
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event["kind"].clone())
+                .collect::<Vec<_>>(),
+            ["stalled"],
+            "the human hears that the gate is broken"
+        );
+    }
+
+    #[test]
+    fn a_broken_gate_does_not_hold_a_delegated_worker() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[gates\nverify = \n",
+        )
+        .unwrap();
+        config::forget();
+        let outcome = world.hook_as("stop", json!({}), "claude", &[("HARNESS_DELEGATED", "1")]);
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+    }
+
+    // --- the prompt --------------------------------------------------------------------------------------
+
+    #[test]
+    fn every_human_message_is_logged_and_must_be_triaged() {
+        let mut world = world();
+        let outcome = world.hook(
+            "prompt",
+            json!({"prompt": "Please add a retry to the payment client by Friday"}),
+        );
+        let project = Project::new(world.repo());
+        let messages = inbox::messages(&project);
+        assert_eq!(
+            messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["M-1"]
+        );
+        assert_eq!(
+            messages[0].text,
+            "Please add a retry to the payment client by Friday"
+        );
+        assert!(outcome.stdout.contains("M-1"), "{}", outcome.stdout);
+        assert!(
+            outcome.stdout.contains("harness inbox triage"),
+            "{}",
+            outcome.stdout
+        );
+        assert!(
+            outcome.stdout.contains("harness task new"),
+            "{}",
+            outcome.stdout
+        );
+    }
+
+    #[test]
+    fn the_line_says_which_message_this_is_and_which_are_still_open_from_before() {
+        let mut world = world();
+        let first = world.hook(
+            "prompt",
+            json!({"prompt": "Please add retries to the payment client"}),
+        );
+        assert!(
+            first.stdout.contains("This message is M-1."),
+            "{}",
+            first.stdout
+        );
+        assert!(first.stdout.contains("Say what it is"), "{}", first.stdout);
+        world.advance("2026-12-18T10:00:06Z");
+        let second = world.hook("prompt", json!({"prompt": "Also log every attempt"}));
+        assert!(
+            second
+                .stdout
+                .contains("This message is M-2; still untriaged from before: M-1."),
+            "{}",
+            second.stdout
+        );
+        assert!(
+            second.stdout.contains("Say what each is"),
+            "{}",
+            second.stdout
+        );
+        assert!(
+            second
+                .stdout
+                .contains("harness inbox triage M-1 M-2 --kind"),
+            "{}",
+            second.stdout
+        );
+    }
+
+    #[test]
+    fn the_line_carries_the_time_and_the_task() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "30m", &[], &[]);
+        let outcome = world.hook("prompt", json!({"prompt": "how is it going?"}));
+        assert!(
+            outcome.stdout.contains("[harness] now "),
+            "{}",
+            outcome.stdout
+        );
+        assert!(outcome.stdout.contains(&task), "{}", outcome.stdout);
+        assert!(outcome.stdout.contains("blitz"), "{}", outcome.stdout);
+    }
+
+    #[test]
+    fn text_harness_injected_itself_is_not_a_human_message() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "[harness] Do not stop here."}));
+        let project = Project::new(world.repo());
+        assert!(inbox::messages(&project).is_empty());
+    }
+
+    #[test]
+    fn a_delegated_worker_does_not_write_to_the_humans_inbox() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "prompt",
+            json!({"prompt": "do the thing"}),
+            "claude",
+            &[("HARNESS_DELEGATED", "1")],
+        );
+        assert_eq!(outcome.stdout, "");
+        let project = Project::new(world.repo());
+        assert!(inbox::messages(&project).is_empty());
+    }
+
+    #[test]
+    fn a_message_that_is_only_an_approval_is_triaged_by_itself() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = request_id();
+        world.hook("prompt", json!({"prompt": format!("approve {}", request)}));
+        let project = Project::new(world.repo());
+        let message = inbox::messages(&project).last().cloned().expect("logged");
+        assert_eq!(message.kind, "decision");
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(
+            outcome.code, 0,
+            "nothing left to triage, nothing in hand: {}",
+            outcome.stderr
+        );
+    }
+
+    #[test]
+    fn an_approval_with_more_to_say_is_not_an_approval_and_the_human_is_told() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = request_id();
+        let said = world.hook(
+            "prompt",
+            json!({"prompt": format!("approve {}\nand after that also rename the service", request)}),
+        );
+        let stored = auth::get_request(&request).unwrap();
+        assert_eq!(stored.get("state").and_then(Value::as_str), Some("pending"));
+        assert!(
+            said.stdout.contains("counts only as a message of its own"),
+            "{}",
+            said.stdout
+        );
+        let project = Project::new(world.repo());
+        assert_eq!(inbox::untriaged(&project, None).len(), 1);
+    }
+
+    #[test]
+    fn only_a_line_that_is_nothing_but_the_decision_counts() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = request_id();
+        for sentence in [
+            format!("do not approve {}", request),
+            format!("should I approve {}?", request),
+            format!("approve {} only if the tests pass", request),
+            format!("I will not say yes {}", request),
+            format!("the agent wrote: approve {}", request),
+            format!("> approve {}", request),
+            format!("approve {} and also the next one", request),
+        ] {
+            world.hook("prompt", json!({"prompt": sentence}));
+            let stored = auth::get_request(&request).unwrap();
+            assert_eq!(
+                stored.get("state").and_then(Value::as_str),
+                Some("pending"),
+                "{}",
+                sentence
+            );
+        }
+    }
+
+    // --- the stop gate -----------------------------------------------------------------------------------
+
+    #[test]
+    fn stopping_with_open_acceptance_items_is_refused() {
+        let mut world = world();
+        let task = world.make_task(
+            "Add retry",
+            "",
+            &["Retries proven"],
+            &["Retries proven :: test -f retry.txt"],
+        );
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2);
+        assert_eq!(outcome.stdout, "");
+        for expected in [
+            "[harness] Do not stop here.",
+            &task,
+            "D1",
+            "D2",
+            "harness dod check",
+            "harness task block",
+        ] {
+            assert!(
+                outcome.stderr.contains(expected),
+                "{} missing from\n{}",
+                expected,
+                outcome.stderr
+            );
+        }
+    }
+
+    #[test]
+    fn stopping_with_an_untriaged_message_is_refused_even_without_a_task() {
+        let mut world = world();
+        world.hook(
+            "prompt",
+            json!({"prompt": "Can you look at the flaky login test?"}),
+        );
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2);
+        assert!(outcome.stderr.contains("M-1"), "{}", outcome.stderr);
+        let project = Project::new(world.repo());
+        crate::inbox::triage(&project, "M-1", "question", "", "wants a diagnosis").unwrap();
+        let released = world.hook("stop", json!({}));
+        assert_eq!(released.code, 0, "{}", released.stderr);
+    }
+
+    #[test]
+    fn a_finished_task_lets_the_agent_stop() {
+        let mut world = world();
+        let task_id = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        fs::write(world.repo().join("retry.txt"), "x").unwrap();
+        let (code, _, _) = util::git(&world.repo(), &["add", "-A"]);
+        assert_eq!(code, 0);
+        let (code, _, _) = util::git(
+            &world.repo(),
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "work",
+            ],
+        );
+        assert_eq!(code, 0);
+        let mut task = tasks::load(&task_id).unwrap();
+        tasks::dod_attest(
+            &mut task,
+            "D1",
+            "integration test passes against the sandbox",
+        )
+        .unwrap();
+        crate::handoff::checkpoint(&task, "done the thing").unwrap();
+        let root = world.repo();
+        let results = tasks::evaluate(&root, &task, false).unwrap();
+        assert!(
+            tasks::gaps(&results).is_empty(),
+            "{:?}",
+            results
+                .iter()
+                .map(|r| (r.id.clone(), r.status.clone()))
+                .collect::<Vec<_>>()
+        );
+        tasks::close(&root, &mut task, "Retry added", &results).unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+    }
+
+    #[test]
+    fn a_blocked_task_lets_the_agent_stop_once_somebody_has_been_asked() {
+        let mut world = world();
+        world.make_task("Rotate key", "", &["Key rotated"], &[]);
+        let mut task = tasks::focused().unwrap();
+        tasks::block(
+            &mut task,
+            "The vendor console needs a login",
+            "the vendor login",
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("but nobody has been asked"),
+            "{}",
+            outcome.stderr
+        );
+        let ask = crate::asks::add(
+            &task.id,
+            "the vendor login",
+            "the vendor",
+            "Key rotated",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_fix_made_by_hand_keeps_the_gate_until_it_is_in_the_tool() {
+        let mut world = world();
+        world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
+        let task = tasks::focused().unwrap();
+        let project = Project::new(world.repo());
+        let run = |command: &str| {
+            crate::evidence::run_recorded(
+                &project,
+                &crate::evidence::CommandSpec::Shell(command.to_string()),
+                "",
+                &task.id,
+                None,
+                &[],
+                false,
+                None,
+            )
+            .unwrap()
+        };
+        assert_eq!(run("test -f ready").exit_code, 1);
+        std::fs::write(world.repo().join("ready"), "").unwrap();
+        assert_eq!(run("test -f ready").exit_code, 0);
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("what changed was the machine"),
+            "{}",
+            outcome.stderr
+        );
+        std::fs::create_dir_all(world.repo().join(crate::tools::SCRIPTS)).unwrap();
+        std::fs::write(
+            world.repo().join(crate::tools::SCRIPTS).join("setup.sh"),
+            "#!/bin/sh\ntouch ready\n",
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert!(
+            !outcome.stderr.contains("what changed was the machine"),
+            "the tool carries the fix now: {}",
+            outcome.stderr
+        );
+    }
+
+    #[test]
+    fn a_claim_with_no_run_behind_it_is_sent_back_once() {
+        let mut world = world();
+        world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
+        let message = json!({"last_assistant_message": "All tests pass. The page works."});
+        let outcome = world.hook("stop", message.clone());
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("no run stands behind it"),
+            "{}",
+            outcome.stderr
+        );
+        assert!(
+            outcome.stderr.contains("“All tests pass.”"),
+            "{}",
+            outcome.stderr
+        );
+        // The same words again: not refused for them a second time.
+        let outcome = world.hook("stop", message.clone());
+        assert!(
+            !outcome.stderr.contains("no run stands behind it"),
+            "{}",
+            outcome.stderr
+        );
+        let counted = journal::tail(20, &["claims.unsupported"], "");
+        assert_eq!(counted.len(), 1, "{counted:#?}");
+        assert_eq!(counted[0].get("count").and_then(Value::as_i64), Some(2));
+    }
+
+    #[test]
+    fn the_human_saying_stop_pauses_the_task_and_releases_the_agent() {
+        let mut world = world();
+        let first = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        world.make_task_queued("Something for later", &["x"]);
+        world.hook("prompt", json!({"prompt": "stop, drop this for now"}));
+        assert_eq!(world.hook("stop", json!({})).code, 2);
+        let project = Project::new(world.repo());
+        crate::inbox::triage(&project, "M-1", "stop", &first, "").unwrap();
+        let mut task = tasks::load(&first).unwrap();
+        let mut hold = Map::new();
+        hold.insert("by".to_string(), Value::String("human".to_string()));
+        hold.insert("from".to_string(), Value::String("M-1".to_string()));
+        tasks::set_state(
+            &mut task,
+            "paused",
+            "the human said to stop (M-1)",
+            Some(hold),
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+        assert!(
+            !outcome.stderr.contains("waiting in the queue"),
+            "the queue is not pushed at somebody who was told to stop: {}",
+            outcome.stderr
+        );
+        let record = tasks::load(&first).unwrap();
+        assert_eq!(record.state, "paused");
+    }
+
+    #[test]
+    fn another_sessions_leftover_message_does_not_hold_this_one() {
+        let mut world = world();
+        world.hook_as(
+            "prompt",
+            json!({"prompt": "Can you look at the flaky login test?", "session_id": "S-other"}),
+            "claude",
+            &[],
+        );
+        let held = world.hook_as("stop", json!({"session_id": "S-other"}), "claude", &[]);
+        assert_eq!(held.code, 2, "the session that heard it is held");
+        let mine = world.hook_as("stop", json!({"session_id": "S-mine"}), "claude", &[]);
+        assert_eq!(mine.code, 0, "{}", mine.stderr);
+        let said = world.hook_as(
+            "prompt",
+            json!({"prompt": "hello", "session_id": "S-mine"}),
+            "claude",
+            &[],
+        );
+        assert!(
+            said.stdout.contains("M-1"),
+            "but it is shown, so it is not lost: {}",
+            said.stdout
+        );
+    }
+
+    #[test]
+    fn work_waiting_in_the_queue_is_offered_once() {
+        let mut world = world();
+        let first = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let second = world.make_task_queued("Update the changelog", &["x"]);
+        let mut task = tasks::load(&first).unwrap();
+        tasks::set_state(&mut task, "done", "finished", None).unwrap();
+        let nudged = world.hook("stop", json!({}));
+        assert_eq!(nudged.code, 2, "{}", nudged.stderr);
+        assert!(
+            nudged.stderr.contains("waiting in the queue"),
+            "{}",
+            nudged.stderr
+        );
+        assert!(
+            nudged
+                .stderr
+                .contains(&format!("harness task focus {}", second)),
+            "{}",
+            nudged.stderr
+        );
+        let released = world.hook("stop", json!({}));
+        assert_eq!(released.code, 0, "{}", released.stderr);
+        // Nothing is in hand: taking the next needs no word.
+        let mut next = tasks::load(&second).unwrap();
+        assert!(tasks::focus(&mut next, "").is_ok());
+        assert_eq!(tasks::focused().map(|task| task.id), Some(second.clone()));
+    }
+
+    #[test]
+    fn the_queue_is_not_offered_when_the_engineer_switched_that_off() {
+        let mut world = world();
+        let first = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        world.make_task_queued("Update the changelog", &["x"]);
+        fs::write(
+            world.engineer_toml(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n\n[stop]\nadvance_queue = false\n",
+        )
+        .unwrap();
+        config::forget();
+        let mut task = tasks::load(&first).unwrap();
+        tasks::set_state(&mut task, "done", "finished", None).unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_blocked_task_is_no_reason_to_idle_while_other_work_waits() {
+        let mut world = world();
+        let first = world.make_task("Rotate key", "", &["Key rotated"], &[]);
+        world.make_task_queued("Update the changelog", &["x"]);
+        let mut task = tasks::load(&first).unwrap();
+        tasks::block(
+            &mut task,
+            "The vendor console needs a login",
+            "the vendor login",
+        )
+        .unwrap();
+        // A block asks somebody first; asked, the agent is free to take what waits in the queue.
+        let ask = crate::asks::add(
+            &task.id,
+            "the vendor login",
+            "the vendor",
+            "Key rotated",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        let nudged = world.hook("stop", json!({}));
+        assert_eq!(nudged.code, 2);
+        assert!(
+            nudged
+                .stderr
+                .contains("waits for the human; that is no reason to idle"),
+            "{}",
+            nudged.stderr
+        );
+    }
+
+    #[test]
+    fn a_task_the_human_paused_is_not_offered_again() {
+        let mut world = world();
+        let task_id = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let mut task = tasks::load(&task_id).unwrap();
+        let mut hold = Map::new();
+        hold.insert("by".to_string(), Value::String("human".to_string()));
+        tasks::set_state(&mut task, "paused", "not this week", Some(hold)).unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_delegated_worker_is_not_held_by_the_owners_task() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let outcome = world.hook_as("stop", json!({}), "claude", &[("HARNESS_DELEGATED", "1")]);
+        assert_eq!(outcome.code, 0);
+    }
+
+    #[test]
+    fn enforcement_can_be_switched_off_by_the_engineer() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        fs::write(
+            world.engineer_toml(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n\n[stop]\nenforce = false\n",
+        )
+        .unwrap();
+        config::forget();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0);
+    }
+
+    #[test]
+    fn pushing_against_the_same_wall_with_no_work_in_between_ends_in_a_stall_not_a_loop() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let sink = world.notify_sink();
+        let codes: Vec<i32> = (0..4).map(|_| world.hook("stop", json!({})).code).collect();
+        assert_eq!(
+            codes,
+            [2, 2, 2, 0],
+            "three refusals without a single tool call in between, then release"
+        );
+        let record = tasks::load(&task).unwrap();
+        assert_eq!(record.state, "stalled");
+        let events = world.sink_events(&sink);
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event["kind"].clone())
+                .collect::<Vec<_>>(),
+            ["stalled"]
+        );
+        assert_eq!(events[0]["urgent"], true);
+        assert_eq!(events[0]["task"], task.clone());
+    }
+
+    #[test]
+    fn work_between_stops_keeps_the_gate_closed() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let mut codes = Vec::new();
+        for round in 0..6 {
+            codes.push(world.hook("stop", json!({})).code);
+            world.hook(
+                "post-tool",
+                json!({"tool_name": "Bash", "tool_use_id": format!("u{}", round)}),
+            );
+        }
+        assert_eq!(
+            codes, [2; 6],
+            "the agent is working: keep holding it to the task"
+        );
+    }
+
+    #[test]
+    fn a_human_message_starts_a_new_stretch() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let codes: Vec<i32> = (0..3).map(|_| world.hook("stop", json!({})).code).collect();
+        assert_eq!(codes, [2, 2, 2]);
+        world.hook("prompt", json!({"prompt": "[harness] keep going"}));
+        assert_eq!(
+            world.hook("stop", json!({})).code,
+            2,
+            "the count starts over when the human speaks"
+        );
+    }
+
+    #[test]
+    fn a_long_final_message_that_buries_the_conclusion_is_sent_back_once() {
+        let mut world = world();
+        let wall =
+            "First I looked at the logs and then I looked at the code and then I compared them. "
+                .repeat(30);
+        let first = world.hook("stop", json!({"last_assistant_message": wall}));
+        assert_eq!(first.code, 2);
+        assert!(first.stderr.contains("not a pyramid"), "{}", first.stderr);
+        let second = world.hook(
+            "stop",
+            json!({"last_assistant_message": "First I looked at the logs and then I looked at the code and then I compared them. ".repeat(30)}),
+        );
+        assert_eq!(second.code, 0, "{}", second.stderr);
+    }
+
+    #[test]
+    fn a_short_answer_is_never_linted() {
+        let mut world = world();
+        let outcome = world.hook(
+            "stop",
+            json!({"last_assistant_message": "Yes — it is on line 12."}),
+        );
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_proper_pyramid_passes() {
+        let mut world = world();
+        let message = format!(
+            "**Retries are in and the payment client no longer double-charges.**\n\n\
+             - **Three attempts with jitter**, only on idempotent calls.\n\
+             - **Proven** by the new integration test against the sandbox.\n\n{}",
+            "Detail. ".repeat(150)
+        );
+        let outcome = world.hook("stop", json!({"last_assistant_message": message}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn three_refusals_then_the_turn_ends() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let first = world.hook_as("stop", json!({}), "zcode", &[]);
+        assert_eq!(first.code, 0);
+        assert!(first.stderr.is_empty());
+        let decision: Value = serde_json::from_str(first.stdout.trim()).expect("one JSON object");
+        assert_eq!(decision["decision"], "block");
+        assert!(decision["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Do not stop here"));
+        let second = world.hook_as("stop", json!({}), "zcode", &[]);
+        let decision: Value = serde_json::from_str(second.stdout.trim()).expect("one JSON object");
+        assert_eq!(decision["decision"], "block");
+        let third = world.hook_as("stop", json!({}), "zcode", &[]);
+        let decision: Value = serde_json::from_str(third.stdout.trim()).expect("one JSON object");
+        assert_eq!(decision["decision"], "block");
+        assert!(
+            decision["reason"]
+                .as_str()
+                .unwrap()
+                .contains("the turn ends after it"),
+            "the third refusal says so: {}",
+            decision["reason"]
+        );
+        let fourth = world.hook_as("stop", json!({}), "zcode", &[]);
+        assert_eq!(
+            (fourth.code, fourth.stdout.as_str()),
+            (0, ""),
+            "never a fourth refusal"
+        );
+    }
+
+    // --- the tool gate -----------------------------------------------------------------------------------
+
+    #[test]
+    fn ordinary_work_passes_without_a_word_or_a_record() {
+        let mut world = world();
+        let file = world.repo().join("app.txt");
+        for payload in [
+            json!({"tool_name": "Bash", "tool_input": {"command": "make test"}}),
+            json!({"tool_name": "Edit", "tool_input": {"file_path": file.to_string_lossy()}}),
+            json!({"tool_name": "Read", "tool_input": {"file_path": "/etc/hosts"}}),
+            json!({"tool_name": "mcp__github__create_issue", "tool_input": {"title": "x"}}),
+        ] {
+            let outcome = world.hook_as("pre-tool", payload, "codex", &[]);
+            assert_eq!(
+                (
+                    outcome.code,
+                    outcome.stdout.as_str(),
+                    outcome.stderr.as_str()
+                ),
+                (0, "", ""),
+            );
+        }
+        assert!(auth::requests(None, &["pending", "approved", "used"])
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_tool_without_native_prompts_gets_a_refusal_it_can_act_on() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        assert_eq!(outcome.code, 2);
+        let request = request_id();
+        for expected in [
+            "Not run",
+            "cannot be undone",
+            &request,
+            &format!("approve {}", request),
+            "data-loss",
+            "Do not rephrase the command",
+        ] {
+            assert!(
+                outcome.stderr.contains(expected),
+                "{} missing from\n{}",
+                expected,
+                outcome.stderr
+            );
+        }
+    }
+
+    #[test]
+    fn how_long_to_wait_depends_on_the_clock() {
+        let mut world = world();
+        world.make_task("Hotfix", "30m", &[], &[]);
+        let blitz = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        )
+        .stderr;
+        assert!(blitz.contains("Do not wait for the answer"), "{}", blitz);
+        let mut task = tasks::focused().unwrap();
+        task.deadline = Some("2026-12-21T10:00:00Z".to_string());
+        tasks::save(&mut task).unwrap();
+        config::forget();
+        let deep = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t2"}),
+            "codex",
+            &[],
+        )
+        .stderr;
+        assert!(deep.contains("harness auth wait"), "{}", deep);
+    }
+
+    #[test]
+    fn claude_code_asks_through_its_own_prompt_when_the_human_is_there() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "push it"}));
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "claude",
+            &[],
+        );
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+        let decision: Value = serde_json::from_str(outcome.stdout.trim()).expect("json output");
+        let specific = &decision["hookSpecificOutput"];
+        assert_eq!(specific["permissionDecision"], "ask");
+        assert_eq!(specific["hookEventName"], "PreToolUse");
+        assert!(
+            specific["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .contains("cannot be undone"),
+            "{}",
+            specific["permissionDecisionReason"]
+        );
+    }
+
+    #[test]
+    fn a_native_prompt_the_human_allowed_counts_as_an_approval() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "push it"}));
+        let mut said = None;
+        for round in 0..3 {
+            let tool_use = format!("t{}", round);
+            world.hook_as(
+                "pre-tool",
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                "claude",
+                &[],
+            );
+            said = Some(world.hook_as(
+                "post-tool",
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                "claude",
+                &[],
+            ));
+        }
+        let said = said.expect("three rounds");
+        assert!(said.stdout.contains("standing grant"), "{}", said.stdout);
+        assert_eq!(auth::grants(None).unwrap().len(), 1);
+        let silent = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t9"}),
+            "claude",
+            &[],
+        );
+        assert_eq!((silent.code, silent.stdout.as_str()), (0, ""));
+    }
+
+    #[test]
+    fn a_native_prompt_that_never_ran_is_not_an_approval() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "push it"}));
+        for round in 0..2 {
+            let tool_use = format!("a{}", round);
+            world.hook_as(
+                "pre-tool",
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                "claude",
+                &[],
+            );
+            world.hook_as(
+                "post-tool",
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                "claude",
+                &[],
+            );
+        }
+        assert_eq!(auth::streaks().unwrap().len(), 1);
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "declined"}),
+            "claude",
+            &[],
+        );
+        // The tool never ran: the human said no.
+        world.hook("prompt", json!({"prompt": "no, not that one"}));
+        assert_eq!(
+            auth::streaks().unwrap().len(),
+            0,
+            "a prompt the human did not allow restarts the count"
+        );
+        assert!(auth::grants(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn no_native_prompt_when_nobody_is_there_to_click() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "push it"}));
+        for (name, env) in [
+            ("driven", vec![("HARNESS_DRIVEN", "1")]),
+            ("delegated", vec![("HARNESS_DELEGATED", "1")]),
+            ("headless", vec![("CLAUDE_CODE_ENTRYPOINT", "sdk-cli")]),
+        ] {
+            let outcome = world.hook_as(
+                "pre-tool",
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": name}),
+                "claude",
+                &env,
+            );
+            assert_eq!(outcome.code, 2, "{}", name);
+            assert_eq!(outcome.stdout, "", "{}", name);
+        }
+    }
+
+    #[test]
+    fn no_native_prompt_when_the_human_has_been_away() {
+        let mut world = world();
+        world.hook(
+            "prompt",
+            json!({"prompt": "push it when the build is green"}),
+        );
+        world.advance("2026-12-18T13:00:00Z");
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "claude",
+            &[],
+        );
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn tampering_with_the_authority_is_refused_outright() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "harness auth approve R-1"}}),
+            "codex",
+            &[],
+        );
+        assert_eq!(outcome.code, 2);
+        assert!(
+            outcome.stderr.contains("Only the human"),
+            "{}",
+            outcome.stderr
+        );
+        assert!(
+            auth::pending(Some(&Project::new(world.repo())))
+                .unwrap()
+                .is_empty(),
+            "a refusal is not a request"
+        );
+    }
+
+    #[test]
+    fn an_approval_request_reaches_the_notify_channel() {
+        let mut world = world();
+        let sink = world.notify_sink();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let events = world.sink_events(&sink);
+        let event = &events[0];
+        assert_eq!(event["kind"].as_str(), Some("approval"));
+        assert_eq!(
+            event["project"].as_str(),
+            Some(Project::new(world.repo()).id().as_str()),
+            "the event names the project it ran in"
+        );
+        assert_eq!(event["urgent"].as_bool(), Some(true));
+        assert_eq!(event["request"], request_id());
+        assert!(
+            event["body"]
+                .as_str()
+                .unwrap()
+                .contains("git push --force origin main"),
+            "{}",
+            event["body"]
+        );
+    }
+
+    // --- the tool's own permission prompt, and a failing tool call ---------------------------------------
+
+    #[test]
+    fn a_permission_request_is_decided_by_the_same_gate() {
+        let mut world = world();
+        // The human is there: the gate hands the question to the tool's own prompt.
+        world.hook("prompt", json!({"prompt": "push it"}));
+        let asked = world.hook_as(
+            "permission-request",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "p1"}),
+            "zcode",
+            &[],
+        );
+        let decision: Value = serde_json::from_str(asked.stdout.trim()).expect("one JSON object");
+        assert_eq!(
+            decision["hookSpecificOutput"]["hookEventName"], "PermissionRequest",
+            "{}",
+            asked.stdout
+        );
+        assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "ask");
+        // Tampering is refused outright, through the same event.
+        let tamper = world.hook_as(
+            "permission-request",
+            json!({"tool_name": "Bash", "tool_input": {"command": "harness auth approve R-1"}, "tool_use_id": "p2"}),
+            "zcode",
+            &[],
+        );
+        let decision: Value = serde_json::from_str(tamper.stdout.trim()).expect("one JSON object");
+        assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+
+    #[test]
+    fn a_failing_tool_call_is_recorded_and_decides_nothing() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "post-tool-failure",
+            json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1: tests broke"}),
+            "zcode",
+            &[],
+        );
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (0, ""));
+        let records = journal::tail(10, &["tool.failure"], "");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["tool"], "Bash");
+        assert!(records[0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("tests broke"));
+    }
+
+    // --- compaction and the end of a session -------------------------------------------------------------
+
+    #[test]
+    fn before_compaction_claude_is_told_what_must_survive() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        world.hook("prompt", json!({"prompt": "also log the attempt number"}));
+        let outcome = world.hook("pre-compact", json!({"trigger": "auto"}));
+        for expected in [
+            &task,
+            "HANDOFF.md",
+            "Retries proven",
+            "M-1",
+            "harness brief",
+        ] {
+            assert!(
+                outcome.stdout.contains(expected),
+                "{} missing from\n{}",
+                expected,
+                outcome.stdout
+            );
+        }
+    }
+
+    #[test]
+    fn other_tools_get_nothing_at_compaction() {
+        let mut world = world();
+        world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let outcome = world.hook_as("pre-compact", json!({}), "codex", &[]);
+        assert_eq!(outcome.stdout, "");
+    }
+
+    #[test]
+    fn the_transcript_is_kept_with_the_evidence_when_the_session_ends() {
+        let mut world = world();
+        let transcript = world.dir.path().join("session.jsonl");
+        fs::write(&transcript, "{\"role\": \"user\"}\n").unwrap();
+        world.hook(
+            "session-start",
+            json!({"transcript_path": transcript.to_string_lossy()}),
+        );
+        world.hook("session-end", json!({"reason": "exit"}));
+        let project = Project::new(world.repo());
+        let kept: Vec<PathBuf> = world
+            .evidence_sessions(&project.id())
+            .into_iter()
+            .filter(|path| path.ends_with("S1.jsonl"))
+            .collect();
+        assert_eq!(
+            kept.len(),
+            1,
+            "the trajectory of the session must outlive the tool's own copy"
+        );
+        assert_eq!(
+            fs::read_to_string(&kept[0]).unwrap(),
+            "{\"role\": \"user\"}\n"
+        );
+        assert!(
+            kept[0].starts_with(paths::home()),
+            "evidence lives in the engineer's home, not the repository"
+        );
+    }
+
+    #[test]
+    fn no_hook_writes_anything_into_the_repository() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let transcript = world.dir.path().join("session.jsonl");
+        fs::write(&transcript, "{\"role\": \"user\"}\n").unwrap();
+        world.hook(
+            "session-start",
+            json!({"source": "startup", "transcript_path": transcript.to_string_lossy()}),
+        );
+        world.hook("prompt", json!({"prompt": "Please add a retry"}));
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        world.hook(
+            "post-tool",
+            json!({"tool_name": "Bash", "tool_use_id": "t1"}),
+        );
+        world.hook("stop", json!({}));
+        world.hook("pre-compact", json!({}));
+        world.hook("session-end", json!({"reason": "exit"}));
+        let (code, out, _) = util::git(&world.repo(), &["status", "--porcelain"]);
+        assert_eq!(
+            (code, out.as_str()),
+            (0, ""),
+            "no hook may write into the repository"
+        );
+        assert!(!world.repo().join(".harness/local").exists());
+        let _ = task;
+    }
+
+    // --- the ZCode dialect -------------------------------------------------------------------------------
+
+    #[test]
+    fn zcode_context_is_one_strict_json_object_per_event() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        // Session start: the brief as additionalContext.
+        let outcome = world.hook_as("session-start", json!({"source": "startup"}), "zcode", &[]);
+        assert_eq!(outcome.code, 0);
+        assert!(outcome.stderr.is_empty());
+        let one: Value =
+            serde_json::from_str(outcome.stdout.trim()).expect("exactly one JSON object");
+        assert_eq!(one["hookSpecificOutput"]["hookEventName"], "SessionStart");
+        let context = one["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        assert!(context.contains("[harness] You are Ada"), "{}", context);
+        assert!(context.contains(&task), "{}", context);
+        // A human prompt: the line as additionalContext, and the message logged.
+        let outcome = world.hook_as("prompt", json!({"prompt": "add the retry"}), "zcode", &[]);
+        let one: Value =
+            serde_json::from_str(outcome.stdout.trim()).expect("exactly one JSON object");
+        assert_eq!(
+            one["hookSpecificOutput"]["hookEventName"],
+            "UserPromptSubmit"
+        );
+        assert!(
+            one["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .contains("M-1"),
+            "{}",
+            one
+        );
+        // A refused stop: decision block, reason on the object, exit code still 0.
+        let outcome = world.hook_as("stop", json!({}), "zcode", &[]);
+        let one: Value =
+            serde_json::from_str(outcome.stdout.trim()).expect("exactly one JSON object");
+        assert_eq!(one["decision"], "block");
+        assert!(
+            one["reason"].as_str().unwrap().contains("Do not stop here"),
+            "{}",
+            one
+        );
+        // Nothing else is printed, ever.
+        assert_eq!(outcome.stderr, "");
+    }
+
+    #[test]
+    fn zcode_denial_before_a_tool_rides_in_the_permission_decision() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "zcode",
+            &[("ZCODE_SESSION_ID", "z1")],
+        );
+        assert_eq!(outcome.code, 0);
+        let one: Value =
+            serde_json::from_str(outcome.stdout.trim()).expect("exactly one JSON object");
+        let specific = &one["hookSpecificOutput"];
+        assert_eq!(specific["hookEventName"], "PreToolUse");
+        assert_eq!(specific["permissionDecision"], "deny");
+        assert!(
+            specific["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .contains("cannot be undone"),
+            "{}",
+            specific
+        );
+    }
+
+    #[test]
+    fn zcode_ordinary_work_prints_nothing_at_all() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "tool_use_id": "t1"}),
+            "zcode",
+            &[("ZCODE_SESSION_ID", "z1")],
+        );
+        assert_eq!(
+            (
+                outcome.code,
+                outcome.stdout.as_str(),
+                outcome.stderr.as_str()
+            ),
+            (0, "", "")
+        );
+        let outcome = world.hook_as(
+            "post-tool",
+            json!({"tool_name": "Bash", "tool_use_id": "t1"}),
+            "zcode",
+            &[],
+        );
+        assert_eq!(
+            outcome.stdout, "",
+            "a post-tool with nothing to say says nothing"
+        );
+    }
+
+    #[test]
+    fn zcode_a_standing_grant_reaches_the_post_tool_event_as_context() {
+        let mut world = world();
+        world.hook_as(
+            "prompt",
+            json!({"prompt": "push it"}),
+            "zcode",
+            &[("ZCODE_SESSION_ID", "z1")],
+        );
+        let mut said = None;
+        for round in 0..3 {
+            let tool_use = format!("t{}", round);
+            world.hook_as(
+                "pre-tool",
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                "zcode",
+                &[("ZCODE_SESSION_ID", "z1")],
+            );
+            said = Some(world.hook_as(
+                "post-tool",
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                "zcode",
+                &[("ZCODE_SESSION_ID", "z1")],
+            ));
+        }
+        let said = said.expect("three rounds");
+        let one: Value = serde_json::from_str(said.stdout.trim()).expect("exactly one JSON object");
+        assert_eq!(one["hookSpecificOutput"]["hookEventName"], "PostToolUse");
+        assert!(
+            one["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .contains("standing grant"),
+            "{}",
+            one
+        );
+    }
+
+    #[test]
+    fn the_inbox_is_the_engineers_not_the_repositories() {
+        let mut world = world();
+        let other = world.dir.path().join("other-repo");
+        testutil::repository(&other);
+        // A message said in another repository does not hold this one.
+        let payload = json!({"prompt": "For the other repository", "cwd": other.to_string_lossy()});
+        world.hook("prompt", payload);
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(
+            outcome.code, 0,
+            "another directory's message is not this session's to triage: {}",
+            outcome.stderr
+        );
+        // Both messages sit in the engineer's one log, under the home.
+        let log = paths::inbox_file();
+        assert!(log.starts_with(paths::home()));
+        let text = fs::read_to_string(log).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        assert!(
+            text.contains("other-repo"),
+            "the record names its directory: {}",
+            text
+        );
+    }
+
+    impl World {
+        /// A task that waits in the queue (created without taking the focus).
+        fn make_task_queued(&self, title: &str, dod: &[&str]) -> String {
+            tasks::create(
+                &self.repo(),
+                None,
+                title,
+                "",
+                "",
+                None,
+                true,
+                dod,
+                &[],
+                &[],
+                Some(false),
+            )
+            .expect("task created")
+            .id
+        }
+    }
+}

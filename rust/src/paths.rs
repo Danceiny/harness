@@ -319,8 +319,11 @@ pub fn evidence_dir(project_id: &str) -> PathBuf {
     home().join("evidence").join(project_id)
 }
 
-pub fn inbox_file(project_id: &str) -> PathBuf {
-    home().join("inbox").join(format!("{}.jsonl", project_id))
+/// The engineer's front desk: one log of everything the human said, for every
+/// repository the engineer works in. Each record names the directory it was said
+/// in, so a session only answers for the messages addressed to its own work.
+pub fn inbox_file() -> PathBuf {
+    home().join("inbox").join("inbox.jsonl")
 }
 
 /// The project contract this engineer last accepted for the checkout at `root`.

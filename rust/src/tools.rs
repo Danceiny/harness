@@ -351,6 +351,217 @@ fn toolchain_problem(toolchain: &Toolchain) -> Option<String> {
     None
 }
 
+/// The line a brief carries: the tool this repository has, and whether this machine can run it.
+pub fn line(root: &Path) -> Result<String> {
+    let Some(tool) = Manifest::load(root)? else {
+        return Ok(format!(
+            "Tool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `{MANIFEST}`. What you learn the hard way goes in as a step, never into a note."
+        ));
+    };
+    let names: Vec<&str> = tool
+        .ordered()?
+        .iter()
+        .map(|step| step.name.as_str())
+        .collect();
+    let needs: Vec<String> = tool
+        .toolchains
+        .iter()
+        .map(|toolchain| {
+            if toolchain.need.is_empty() {
+                toolchain.name.clone()
+            } else {
+                format!("{} {}", toolchain.name, toolchain.need)
+            }
+        })
+        .collect();
+    let mut text = format!("Tool: `{MANIFEST}` — {}.", names.join(", "));
+    if !needs.is_empty() {
+        text += &format!(" Needs {}.", needs.join(", "));
+    }
+    let problems = tool.environment_problems();
+    if problems.is_empty() {
+        text += " This machine is ready; `harness doctor` says so before every run.";
+    } else {
+        text += &format!(" This machine is not ready: {}.", problems.join("; "));
+    }
+    Ok(text)
+}
+
+// --- detection writes the tool -------------------------------------------------------------------
+
+impl Manifest {
+    /// The file a person reads and reviews: the header says what it is, then the toolchains, then the
+    /// steps in the order they run.
+    pub fn to_text(&self) -> Result<String> {
+        let mut out = String::from(
+            "# How this repository builds, tests and deploys. Written by harness from what the files say,              then reviewed and versioned with the code.\n# `harness doctor` checks a machine against it before anything runs; what is learned the hard \
+             way goes in as a step, never into a note.\n\nversion = 1\n",
+        );
+        for toolchain in &self.toolchains {
+            out.push_str("\n[[toolchain]]\n");
+            for (key, value) in [
+                ("name", Some(Value::String(toolchain.name.clone()))),
+                (
+                    "need",
+                    (!toolchain.need.is_empty()).then(|| Value::String(toolchain.need.clone())),
+                ),
+                (
+                    "check",
+                    (!toolchain.check.is_empty()).then(|| Value::String(toolchain.check.clone())),
+                ),
+            ] {
+                if let Some(value) = value {
+                    out.push_str(&format!(
+                        "{} = {}\n",
+                        key,
+                        crate::toml_edit::format_value(&value)?
+                    ));
+                }
+            }
+            for (key, value) in &toolchain.rest {
+                out.push_str(&format!(
+                    "{} = {}\n",
+                    crate::toml_edit::format_key(key),
+                    crate::toml_edit::format_value(value)?
+                ));
+            }
+        }
+        for step in self.ordered()? {
+            out.push_str("\n[[step]]\n");
+            let mut fields: Vec<(&str, Option<Value>)> = vec![
+                ("name", Some(Value::String(step.name.clone()))),
+                ("run", Some(Value::String(step.run.clone()))),
+                ("timeout", step.timeout.clone().map(Value::String)),
+                ("check", step.check.clone().map(Value::String)),
+            ];
+            if !step.after.is_empty() {
+                fields.push((
+                    "after",
+                    Some(Value::Array(
+                        step.after
+                            .iter()
+                            .map(|other| Value::String(other.clone()))
+                            .collect(),
+                    )),
+                ));
+            }
+            for (key, value) in fields {
+                if let Some(value) = value {
+                    out.push_str(&format!(
+                        "{} = {}\n",
+                        key,
+                        crate::toml_edit::format_value(&value)?
+                    ));
+                }
+            }
+            for (key, value) in &step.rest {
+                out.push_str(&format!(
+                    "{} = {}\n",
+                    crate::toml_edit::format_key(key),
+                    crate::toml_edit::format_value(value)?
+                ));
+            }
+        }
+        for (key, value) in &self.rest {
+            out.push_str(&format!(
+                "{} = {}\n",
+                crate::toml_edit::format_key(key),
+                crate::toml_edit::format_value(value)?
+            ));
+        }
+        Ok(out)
+    }
+}
+
+/// What the files at `root` say the repository needs: a manifest file names its toolchain and its
+/// version; a lockfile or a build file names a runtime.
+fn toolchains_in(root: &Path) -> Vec<Toolchain> {
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+    let first = |text: &str, pattern: &str| -> Option<String> {
+        regex::Regex::new(pattern)
+            .ok()?
+            .captures(text)
+            .map(|found| found[1].to_string())
+    };
+    let mut out = Vec::new();
+    let chain = |name: &str, need: String, check: &str| Toolchain {
+        name: name.to_string(),
+        need,
+        check: check.to_string(),
+        rest: Map::new(),
+    };
+    let go = read("go.mod");
+    if !go.is_empty() {
+        let need = first(&go, r"(?m)^go\s+(\d+\.\d+)")
+            .map(|version| format!(">={version}"))
+            .unwrap_or_default();
+        out.push(chain("go", need, "go version"));
+    }
+    let cargo = read("Cargo.toml");
+    if !cargo.is_empty() {
+        let need = first(&cargo, r#"(?m)^rust-version\s*=\s*"(\d+\.\d+)"#)
+            .map(|version| format!(">={version}"))
+            .unwrap_or_default();
+        out.push(chain("rustc", need, "rustc --version"));
+    }
+    let package = read("package.json");
+    if !package.is_empty() {
+        let need = first(&package, r#""node"\s*:\s*"(?:>=|\^|~|=|v)?(\d+)"#).unwrap_or_default();
+        out.push(chain("node", need, "node --version"));
+    }
+    for build in ["pom.xml", "build.gradle", "build.gradle.kts"] {
+        if root.join(build).is_file() {
+            out.push(chain("java", String::new(), "java -version 2>&1"));
+            break;
+        }
+    }
+    for build in ["pyproject.toml", "requirements.txt", "setup.py"] {
+        if root.join(build).is_file() {
+            out.push(chain("python3", String::new(), "python3 --version"));
+            break;
+        }
+    }
+    if out.is_empty() {
+        return out;
+    }
+    // Every command a step names is run through a shell; the shell is the first thing needed.
+    out.insert(0, chain("sh", String::new(), "sh --version"));
+    out
+}
+
+/// The tool detection writes for the repository at `root`: the one command that says the tree is
+/// good, as the `test` step, and the toolchains the files name.
+pub fn propose(root: &Path) -> Result<Manifest> {
+    let (gate, _) = crate::bootstrap::detect_gate(root);
+    let mut tool = Manifest {
+        version: 1,
+        toolchains: toolchains_in(root),
+        steps: Vec::new(),
+        rest: Map::new(),
+    };
+    if !gate.is_empty() {
+        tool.steps.push(Step {
+            name: "test".to_string(),
+            run: gate,
+            ..Step::default()
+        });
+    }
+    Ok(tool)
+}
+
+/// Write the detected tool into the repository, where there is none. A manifest that is already
+/// there is somebody's work — steps learned the hard way live in it — and is never overwritten.
+pub fn write(root: &Path) -> Result<Option<PathBuf>> {
+    let path = root.join(MANIFEST);
+    if path.is_file() {
+        return Ok(None);
+    }
+    let text = propose(root)?.to_text()?;
+    Manifest::parse(&text)?; // what is written is what is read
+    util::atomic_write(&path, &text, util::DEFAULT_MODE)?;
+    Ok(Some(path))
+}
+
 // --- a fix made by hand -------------------------------------------------------------------------
 
 /// A command that failed and later passed on the same commit: the machine changed in between.
@@ -459,6 +670,11 @@ fn newest(path: &Path, visits: &mut usize) -> Option<SystemTime> {
     latest
 }
 
+/// When `path` was last written, when it is there at all.
+fn written_at(path: &Option<PathBuf>) -> Option<SystemTime> {
+    std::fs::metadata(path.as_ref()?).ok()?.modified().ok()
+}
+
 /// Whether the tool of the repository at `root` was written after `moment`.
 fn tool_changed_since(root: &Path, moment: SystemTime) -> bool {
     let mut visits = 20_000usize;
@@ -517,9 +733,13 @@ pub fn problems(task: &Task) -> Vec<String> {
         if noted {
             continue;
         }
-        let since = util::parse_iso(&fix.at)
-            .map(SystemTime::from)
-            .unwrap_or(SystemTime::UNIX_EPOCH);
+        // Both times are the file system's own: a run's directory was last written when the run
+        // ended, and the tool's files carry the moment they were written. Clocks that can be pinned
+        // for a test never enter into it.
+        let Some(since) = written_at(&evidence::locate(&Project::new(&fix.repo), &fix.failed))
+        else {
+            continue; // the failing run's record is gone: nothing can be asked in its name
+        };
         if tool_changed_since(&fix.repo, since) {
             continue;
         }
@@ -543,6 +763,7 @@ mod tests {
     use crate::evidence::CommandSpec;
     use crate::paths;
     use crate::testutil::{self, Home};
+    use crate::util::TempDir;
 
     struct World {
         repo: PathBuf,
@@ -769,6 +990,88 @@ after = ["build"]
         assert_eq!(
             Manifest::default().environment_problems(),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn what_the_files_say_is_written_as_a_tool_that_reads_back_the_same() {
+        let scratch = TempDir::new("tools-propose-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("go.mod"),
+            "module demo\n\ngo 1.27\n\nrequire x v1.0.0\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("Makefile"), "verify:\n\tgo test ./...\n").unwrap();
+        let tool = propose(&root).unwrap();
+        assert_eq!(
+            tool.toolchains
+                .iter()
+                .map(|toolchain| (toolchain.name.as_str(), toolchain.need.as_str()))
+                .collect::<Vec<_>>(),
+            [("sh", ""), ("go", ">=1.27")]
+        );
+        assert_eq!(
+            tool.step("test").map(|step| step.run.as_str()),
+            Some("make verify")
+        );
+        let text = tool.to_text().unwrap();
+        assert!(
+            text.contains(
+                "[[toolchain]]\nname = \"go\"\nneed = \">=1.27\"\ncheck = \"go version\"\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            Manifest::parse(&text).unwrap(),
+            tool,
+            "written as it is read"
+        );
+
+        // Written once; what is there is somebody's work.
+        assert_eq!(write(&root).unwrap(), Some(root.join(MANIFEST)));
+        let learned = std::fs::read_to_string(root.join(MANIFEST)).unwrap()
+            + "\n[[step]]\nname = \"setup\"\nrun = \".harness/tools/setup.sh\"\n";
+        std::fs::write(root.join(MANIFEST), &learned).unwrap();
+        assert_eq!(write(&root).unwrap(), None, "never overwritten");
+        assert_eq!(
+            std::fs::read_to_string(root.join(MANIFEST)).unwrap(),
+            learned
+        );
+
+        // A Makefile with a known target wins over package.json; gone, the script is the gate.
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        std::fs::write(
+            root.join("package.json"),
+            "{\"scripts\": {\"test\": \"vitest run\"}, \"engines\": {\"node\": \">=22\"}}\n",
+        )
+        .unwrap();
+        let node = propose(&root).unwrap();
+        assert!(
+            node.toolchains
+                .iter()
+                .any(|toolchain| toolchain.name == "node" && toolchain.need == "22"),
+            "{node:#?}"
+        );
+        assert_eq!(
+            node.step("test").map(|step| step.run.as_str()),
+            Some("npm run test")
+        );
+    }
+
+    #[test]
+    fn a_repository_that_names_nothing_gets_a_tool_with_nothing_in_it() {
+        let scratch = TempDir::new("tools-empty-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let tool = propose(&root).unwrap();
+        assert!(tool.toolchains.is_empty() && tool.steps.is_empty());
+        assert_eq!(write(&root).unwrap(), Some(root.join(MANIFEST)));
+        assert_eq!(Manifest::load(&root).unwrap(), Some(tool));
+        assert!(
+            Manifest::load(&scratch.path()).unwrap().is_none(),
+            "no file, no tool"
         );
     }
 

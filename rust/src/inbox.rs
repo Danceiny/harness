@@ -6,7 +6,10 @@
 //! decision, feedback, a stop — and which task it belongs to. Nothing the human
 //! said is silently dropped.
 //!
-//! The log is an append-only JSONL file in the engineer home: messages can hold
+//! The log is one append-only JSONL file for the whole engineer: the human talks to
+//! one engineer in one front desk while the work sits in many repositories. Every
+//! record names the directory the message was said in, and a session only answers
+//! for the messages addressed to the directory it works in. Messages can hold
 //! anything a person types, so they are archived locally and never committed.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,9 +31,11 @@ pub const KINDS: [&str; 7] = [
 /// Text the harness itself fed back is not a human message.
 pub const OWN_MARK: &str = "[harness]";
 
-/// One human message: what was said, when, from which session — and, once known, what it was.
+/// One human message: what was said, when, where, from which session — and, once known, what it was.
 ///
-/// `kind`, `task`, `note` and `triaged_at` stay empty until a triage event says otherwise.
+/// `kind`, `task`, `note` and `triaged_at` stay empty until a triage event says otherwise. `dir` is
+/// the repository the message was said in; empty on the logs the one-log-per-project Python wrote,
+/// which belong to every directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Message {
@@ -40,6 +45,7 @@ pub struct Message {
     pub session: String,
     pub source: String,
     pub digest: String,
+    pub dir: String,
     pub kind: String,
     pub task: String,
     pub note: String,
@@ -57,6 +63,7 @@ impl Default for Message {
             session: String::new(),
             source: String::new(),
             digest: String::new(),
+            dir: String::new(),
             kind: String::new(),
             task: String::new(),
             note: String::new(),
@@ -66,8 +73,17 @@ impl Default for Message {
     }
 }
 
-fn inbox_path(project: &Project) -> PathBuf {
-    paths::inbox_file(&project.id())
+fn inbox_path() -> PathBuf {
+    paths::inbox_file()
+}
+
+/// Does a message said in `dir` belong to `project`? An empty `dir` (the Python wrote
+/// one log per repository, with no directory on the record) belongs everywhere.
+fn said_here(dir: &str, project: &Project) -> bool {
+    if dir.is_empty() {
+        return true;
+    }
+    util::realpath(Path::new(dir)) == util::realpath(&project.root)
 }
 
 /// Message id -> current record, in arrival order.
@@ -99,6 +115,7 @@ fn replay(path: &Path) -> Vec<Message> {
                 session: field("session"),
                 source: field("source"),
                 digest: field("digest"),
+                dir: field("dir"),
                 kind: String::new(),
                 task: String::new(),
                 note: String::new(),
@@ -132,7 +149,8 @@ fn id_number(ident: &str) -> Option<u64> {
     (!tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())).then(|| tail.parse().ok())?
 }
 
-/// Log one human message; returns None for empty text, echoes of our own, or repeats.
+/// Log one human message, said in `project`'s directory; returns None for empty text, echoes of our
+/// own, or repeats.
 pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result<Option<Message>> {
     let text = text.trim();
     if text.is_empty() || text.starts_with(OWN_MARK) {
@@ -146,11 +164,13 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
         _ => 0,
     };
     let fingerprint = util::digest(text, util::DEFAULT_DIGEST_LENGTH);
-    let path = inbox_path(project);
+    let path = inbox_path();
+    let dir = util::realpath(&project.root).to_string_lossy().into_owned();
     let (ident, at, kept) = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-        let messages = replay(&path);
-        if let Some(last) = messages.last() {
+        let all = replay(&path);
+        let here: Vec<&Message> = all.iter().filter(|m| said_here(&m.dir, project)).collect();
+        if let Some(last) = here.last() {
             // Some tools fire the prompt hook twice for one submission.
             if last.digest == fingerprint && last.session == session {
                 let age = (util::now() - util::parse_iso(&last.at)?).num_seconds();
@@ -159,8 +179,9 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
                 }
             }
         }
-        // One past the highest id seen, not a count: a damaged line must not make two messages share an id.
-        let number = 1 + messages
+        // One past the highest id seen, not a count: a damaged line must not make two messages share
+        // an id. The counter is the engineer's, not the directory's: ids never repeat across projects.
+        let number = 1 + all
             .iter()
             .filter_map(|message| id_number(&message.id))
             .max()
@@ -176,6 +197,7 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
             ("digest", Value::String(fingerprint.clone())),
             ("session", Value::String(session.to_string())),
             ("source", Value::String(source.to_string())),
+            ("dir", Value::String(dir.clone())),
         ]);
         util::append_jsonl(&path, &record)?;
         (ident, at, kept)
@@ -187,11 +209,15 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
         digest: fingerprint,
         session: session.to_string(),
         source: source.to_string(),
+        dir,
         ..Message::default()
     }))
 }
 
 /// Say what a message is — which kind, which task, and a note — or change what was said.
+///
+/// Ids are unique across the engineer's one log, so a message is found whatever
+/// directory the command runs in; `project` only names the work in the journal.
 pub fn triage(
     project: &Project,
     ident: &str,
@@ -202,7 +228,7 @@ pub fn triage(
     if !KINDS.contains(&kind) {
         bail!("kind must be one of: {}", KINDS.join(", "));
     }
-    let path = inbox_path(project);
+    let path = inbox_path();
     let mut message = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let mut messages = replay(&path);
@@ -239,15 +265,20 @@ pub fn triage(
     Ok(message)
 }
 
+/// The messages said in `project`'s directory, in arrival order.
 pub fn messages(project: &Project) -> Vec<Message> {
-    replay(&inbox_path(project))
+    replay(&inbox_path())
+        .into_iter()
+        .filter(|message| said_here(&message.dir, project))
+        .collect()
 }
 
 /// Messages nobody has said the meaning of yet.
 ///
 /// With ``session``: the ones that session answers for — its own, and those logged
-/// without a session. What other sessions left behind is theirs (and shows in the
-/// brief), so one stuck conversation does not hold every other one up.
+/// without a session, said in this directory. What other sessions left behind is
+/// theirs (and shows in the brief), so one stuck conversation does not hold every
+/// other one up.
 pub fn untriaged(project: &Project, session: Option<&str>) -> Vec<Message> {
     messages(project)
         .into_iter()
@@ -260,7 +291,8 @@ pub fn untriaged(project: &Project, session: Option<&str>) -> Vec<Message> {
 }
 
 pub fn get(project: &Project, ident: &str) -> Result<Message> {
-    replay(&inbox_path(project))
+    let _ = project; // ids are unique engineer-wide; the argument stays for the callers' shape
+    replay(&inbox_path())
         .into_iter()
         .find(|message| message.id == ident)
         .ok_or_else(|| {
@@ -353,9 +385,51 @@ mod tests {
         crate::testutil::repository(&repo);
         let project = Project::new(&repo);
         add(&project, "Please add retries", "S1", "prompt").unwrap();
-        assert!(paths::inbox_file(&project.id()).is_file());
+        assert!(paths::inbox_file().is_file());
         let (code, out, _) = util::git(&repo, &["status", "--porcelain"]);
         assert_eq!((code, out.as_str()), (0, ""));
+    }
+
+    #[test]
+    fn one_log_holds_every_directory_and_each_sees_its_own() {
+        let world = world("2026-01-01T09:00:00Z");
+        let here = world.dir.path().join("here");
+        let there = world.dir.path().join("there");
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&there).unwrap();
+        let (this, that) = (Project::new(&here), Project::new(&there));
+        add(&this, "For the payment service", "S1", "prompt").unwrap();
+        add(&that, "For the docs site", "S1", "prompt").unwrap();
+        // One file, two directories: ids keep counting across the engineer's front desk.
+        let lines = std::fs::read_to_string(paths::inbox_file()).unwrap();
+        assert_eq!(lines.lines().count(), 2);
+        assert!(
+            lines.contains("\"dir\":"),
+            "every record names the directory it was said in: {}",
+            lines
+        );
+        assert_eq!(ids(&this), ["M-1"]);
+        assert_eq!(ids(&that), ["M-2"]);
+        assert_eq!(
+            get(&this, "M-2").unwrap().text,
+            "For the docs site",
+            "ids are unique engineer-wide: any directory can name any message"
+        );
+    }
+
+    #[test]
+    fn a_session_answers_for_the_messages_of_its_own_directory_only() {
+        let world = world("2026-01-01T09:00:00Z");
+        let here = world.dir.path().join("here");
+        let there = world.dir.path().join("there");
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&there).unwrap();
+        let (this, that) = (Project::new(&here), Project::new(&there));
+        add(&this, "Said in this repository", "S1", "prompt").unwrap();
+        add(&that, "Said in another repository", "S1", "prompt").unwrap();
+        // The same session in this directory is held only by what was said here.
+        assert_eq!(ids_of(&untriaged(&this, Some("S1"))), ["M-1"]);
+        assert_eq!(ids_of(&untriaged(&that, Some("S1"))), ["M-2"]);
     }
 
     #[test]
@@ -554,7 +628,7 @@ mod tests {
         for text in ["first", "second", "third"] {
             add(&project, text, "S1", "prompt").unwrap();
         }
-        let log = paths::inbox_file(&project.id());
+        let log = paths::inbox_file();
         let text = fs::read_to_string(&log).unwrap();
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         lines[1].truncate(20); // the second message is cut short, as after a crash
@@ -570,7 +644,7 @@ mod tests {
     fn a_log_written_by_the_python_version_replays_identically() {
         let mut world = world("2026-01-01T09:00:00Z");
         let project = world.project();
-        let path = paths::inbox_file(&project.id());
+        let path = paths::inbox_file();
         // The exact line shapes `inbox.add` and `inbox.triage` write in Python (json.dumps spacing).
         let msg = |ident: &str, at: &str, text: &str, session: &str| {
             format!(

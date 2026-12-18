@@ -287,6 +287,10 @@ else
     HARNESS_VERSION=v9.9.9 HARNESS_RELEASE_URL="file://$D/rel" HARNESS_INSTALL_DIR="$D/inst" HARNESS_BIN_DIR="$D/bin" HARNESS_LANGUAGE=en \
     sh -s -- --no-setup --no-integrate < "$INSTALL") > "$D/install.out" 2>&1 || { tail -5 "$D/install.out"; fail "the piped installer downloads a release"; }
   [ -L "$D/bin/harness" ] || fail "the piped installer installed nothing"
+  # Piped, with a release from somewhere that is not GitHub, there is no script to keep beside the
+  # binary: the installer says so instead of leaving the way out to be guessed.
+  [ ! -f "$D/inst/install.sh" ] || fail "a piped script left a copy of itself that it never had"
+  grep -q "No copy of this script beside the binary" "$D/install.out" || fail "the piped installer does not say it kept no copy of itself"
   ok "piped into a shell, the installer downloads a release, and the environment sets its options"
 fi
 

@@ -15,8 +15,8 @@ harness installer — https://github.com/Danceiny/harness
 It puts the binary in one place, links the `harness` command, creates this machine's
 engineer, wires the agent tools (the ones it finds, or the ones named), and runs
 `harness doctor`. It asks nothing: it runs the same from a terminal, from a pipe and from
-an agent's shell. Everything it does can be undone with
-`install.sh --uninstall` — a copy of this script is kept beside the binary.
+an agent's shell. Everything it does can be undone with `install.sh --uninstall`. A copy of this
+script is kept beside the binary whenever there is one to keep; when there is not, it says so.
 
 Where the binary comes from:
   a release    macOS (Apple Silicon, Intel) and Linux (x86_64, arm64): downloaded, and its
@@ -360,6 +360,10 @@ printf 'version=%s\nsource=%s\nbin=%s\nbinary=%s\n' "${INSTALLED##* }" \
   "$( [ "$IN_PLACE" -eq 1 ] && echo in-place || echo "$MODE" )" "$BIN" "$BINARY" > "$DIR/.install"
 if [ "$IN_PLACE" -eq 0 ] && [ -f "$SCRIPT" ] && [ "$(cd "$(dirname "$SCRIPT")" && pwd -P)" != "$(cd "$DIR" && pwd -P)" ]; then
   cp "$SCRIPT" "$DIR/install.sh" && chmod 755 "$DIR/install.sh" || say "Could not keep a copy of install.sh beside the binary: to uninstall, run this script again with --uninstall."
+fi
+# Piped, with a release from somewhere that is not GitHub, there was no script to keep.
+if [ "$IN_PLACE" -eq 0 ] && [ ! -f "$DIR/install.sh" ]; then
+  say "No copy of this script beside the binary: to take harness out, run it again with --uninstall."
 fi
 
 # --- the engineer ---------------------------------------------------------------------------------

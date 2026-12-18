@@ -13,7 +13,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
-use std::os::unix::fs::{symlink, PermissionsExt};
+#[cfg(test)]
+use std::os::unix::fs::symlink;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -185,17 +187,6 @@ pub fn contract_text() -> String {
 
 pub fn contract_block() -> String {
     format!("{BLOCK_BEGIN}\n{}\n{BLOCK_END}", contract_text())
-}
-
-/// The skill directory of the checkout this binary was built from — the target of every skill link.
-pub fn skill_source() -> PathBuf {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let checkout = manifest.parent().unwrap_or(manifest);
-    checkout
-        .join("src")
-        .join("harness")
-        .join("data")
-        .join("skill")
 }
 
 /// The indentation a JSON file already uses, so a rewrite changes only what it must.
@@ -1375,25 +1366,32 @@ fn holds_our_hooks(path: &Path) -> bool {
     }
 }
 
-/// A link named `harness` in a tool's skills directory, pointing at this checkout's skill.
+/// harness's skill in a tool's skills directory — `<directory>/harness/SKILL.md` — written from
+/// the skill the binary carries. A file harness wrote ends with its mark, so the next harness
+/// replaces it and a file someone else wrote is never touched. A link harness made when it was a
+/// checkout (`…/harness/data/skill`) is harness's too: it becomes the file.
 #[derive(Clone)]
-pub struct SkillLink {
+pub struct SkillFile {
     directory: PathBuf,
-    link: PathBuf,
-    /// The skills directory goes when harness's link was all it held; the tool's home above it stays.
+    path: PathBuf,
+    /// The skills directory goes when harness's skill was all it held; the tool's home above it stays.
     keep: PathBuf,
 }
 
-impl SkillLink {
+/// The last line of the skill harness writes: what tells it from a file of someone else's.
+const SKILL_MARK: &str =
+    "<!-- harness: written by `harness integrate`, and replaced by it when harness is updated -->";
+
+impl SkillFile {
     pub fn new(directory: PathBuf) -> Self {
-        let link = directory.join(SKILL);
+        let path = directory.join(SKILL).join("SKILL.md");
         let keep = directory
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| directory.clone());
         Self {
             directory,
-            link,
+            path,
             keep,
         }
     }
@@ -1405,12 +1403,27 @@ impl SkillLink {
     }
 
     pub fn title(&self) -> String {
-        format!("skill in {}", short(&self.link))
+        format!("skill in {}", short(&self.path))
     }
 
-    /// A link to a harness skill directory (…/harness/data/skill), in this checkout or an earlier one.
+    /// The skill as harness writes it.
+    fn text(&self) -> String {
+        format!("{}\n{SKILL_MARK}\n", crate::data::SKILL.trim_end())
+    }
+
+    fn entry(&self) -> PathBuf {
+        self.directory.join(SKILL)
+    }
+
+    fn is_link(&self) -> bool {
+        self.entry()
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.file_type().is_symlink())
+    }
+
+    /// A link to a harness skill directory (…/harness/data/skill) from when harness was a checkout.
     fn made_by_harness(&self) -> bool {
-        let Ok(target) = fs::read_link(&self.link) else {
+        let Ok(target) = fs::read_link(self.entry()) else {
             return false;
         };
         let last: Vec<String> = target
@@ -1427,17 +1440,7 @@ impl SkillLink {
     }
 
     pub fn state(&self) -> Result<String> {
-        let source = skill_source();
-        if !source.is_dir() {
-            return Ok("n/a".to_string());
-        }
-        if self.link.is_symlink() {
-            if let (Ok(here), Ok(there)) = (fs::canonicalize(&self.link), fs::canonicalize(&source))
-            {
-                if here == there {
-                    return Ok("ok".to_string());
-                }
-            }
+        if self.is_link() {
             // Anyone can keep a skill called "harness" here; only a link of ours is ours to move.
             return Ok(if self.made_by_harness() {
                 "outdated"
@@ -1446,73 +1449,68 @@ impl SkillLink {
             }
             .to_string());
         }
-        Ok(if self.link.exists() {
-            "foreign"
-        } else {
-            "missing"
+        match read_exact(&self.path)? {
+            Some(text) => {
+                let text = text.replace("\r\n", "\n");
+                if text == self.text() {
+                    Ok("ok".to_string())
+                } else if text.trim_end().ends_with(SKILL_MARK) {
+                    Ok("outdated".to_string())
+                } else {
+                    Ok("foreign".to_string())
+                }
+            }
+            None => Ok(if self.entry().exists() {
+                "foreign"
+            } else {
+                "missing"
+            }
+            .to_string()),
         }
-        .to_string())
     }
 
     pub fn obstacle(&self) -> String {
-        obstacle(&self.link, false)
+        obstacle(&self.path, true)
     }
 
     pub fn apply(&self) -> Result<String> {
         let state = self.state()?;
-        if state == "ok" || state == "n/a" {
+        if matches!(state.as_str(), "ok" | "n/a") {
             return Ok(String::new());
         }
         if state == "foreign" {
             return Ok(format!(
                 "left {} alone: it exists and harness did not put it there",
-                short(&self.link)
+                short(&self.path)
             ));
         }
         fs::create_dir_all(&self.directory)?;
-        if self.link.is_symlink() {
-            let _ = fs::remove_file(&self.link);
+        if self.is_link() {
+            let _ = fs::remove_file(self.entry());
         }
-        match symlink(&skill_source(), &self.link) {
-            Ok(()) => Ok(format!("linked the skill at {}", short(&self.link))),
-            Err(_) => {
-                copy_tree(&skill_source(), &self.link)?;
-                Ok(format!(
-                    "copied the skill to {} (links are not available here)",
-                    short(&self.link)
-                ))
-            }
-        }
+        fs::create_dir_all(self.entry())?;
+        crate::util::atomic_write(&self.path, &self.text(), 0o644)?;
+        Ok(format!("wrote the skill at {}", short(&self.path)))
     }
 
     pub fn remove(&self) -> Result<String> {
-        if self.link.is_symlink() && matches!(self.state()?.as_str(), "ok" | "outdated") {
-            let problem = obstacle(&self.link, false);
-            if !problem.is_empty() {
-                return Err(HarnessError::new(problem));
-            }
-            let _ = fs::remove_file(&self.link);
+        if !matches!(self.state()?.as_str(), "ok" | "outdated") {
+            return Ok(String::new());
+        }
+        let problem = self.obstacle();
+        if !problem.is_empty() {
+            return Err(HarnessError::new(problem));
+        }
+        if self.is_link() {
+            let _ = fs::remove_file(self.entry());
             remove_empty_dirs(&self.directory, &self.keep);
-            return Ok(format!("removed {}", short(&self.link)));
+            return Ok(format!("removed {}", short(&self.entry())));
         }
-        Ok(String::new())
+        let _ = fs::remove_file(&self.path);
+        remove_empty_dirs(&self.entry(), &self.keep);
+        Ok(format!("removed {}", short(&self.path)))
     }
 }
-
-fn copy_tree(source: &Path, target: &Path) -> Result<()> {
-    fs::create_dir_all(target)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let to = target.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &to)?;
-        } else {
-            fs::copy(entry.path(), &to)?;
-        }
-    }
-    Ok(())
-}
-
 /// `[notify] command` in engineer.toml.
 #[derive(Clone)]
 pub struct NotifyCommand {
@@ -1592,7 +1590,7 @@ pub enum Action {
     Contract(InstructionBlock),
     Import(ImportLine),
     Exclude(GitExclude),
-    Skill(SkillLink),
+    Skill(SkillFile),
     Notify(NotifyCommand),
 }
 
@@ -2076,7 +2074,7 @@ fn user_actions(name: &str) -> Vec<Action> {
                 &CLAUDE_EVENTS,
             )),
             Action::Contract(InstructionBlock::new(claude_home().join("CLAUDE.md"))),
-            Action::Skill(SkillLink::new(claude_home().join("skills"))),
+            Action::Skill(SkillFile::new(claude_home().join("skills"))),
         ],
         "codex" => vec![
             Action::Hooks(HooksFile::new(
@@ -2086,7 +2084,7 @@ fn user_actions(name: &str) -> Vec<Action> {
                 &CODEX_EVENTS,
             )),
             Action::Contract(InstructionBlock::new(codex_home().join("AGENTS.md"))),
-            Action::Skill(SkillLink::new(codex_home().join("skills"))),
+            Action::Skill(SkillFile::new(codex_home().join("skills"))),
         ],
         "zcode" => vec![
             Action::Hooks(HooksFile::new(
@@ -2096,16 +2094,16 @@ fn user_actions(name: &str) -> Vec<Action> {
                 &ZCODE_EVENTS,
             )),
             Action::Contract(InstructionBlock::new(zcode_home().join("AGENTS.md"))),
-            Action::Skill(SkillLink::new(zcode_home().join("skills"))),
+            Action::Skill(SkillFile::new(zcode_home().join("skills"))),
         ],
-        "qoder" => vec![Action::Skill(SkillLink::new(
+        "qoder" => vec![Action::Skill(SkillFile::new(
             paths::user_home().join(".qoder").join("skills"),
         ))],
-        "minimax" => vec![Action::Skill(SkillLink::new(
+        "minimax" => vec![Action::Skill(SkillFile::new(
             paths::user_home().join(".minimax").join("skills"),
         ))],
         "agents" | "gemini" | "opencode" | "copilot" => vec![Action::Skill(
-            SkillLink::new(paths::user_home().join(".agents").join("skills"))
+            SkillFile::new(paths::user_home().join(".agents").join("skills"))
                 .kept_by(paths::user_home()),
         )],
         "key" => {
@@ -3714,7 +3712,7 @@ mod tests {
         for title in [
             "hooks in ~/.claude/settings.json",
             "contract in ~/.claude/CLAUDE.md",
-            "skill in ~/.claude/skills/harness",
+            "skill in ~/.claude/skills/harness/SKILL.md",
         ] {
             assert!(
                 world
@@ -4020,19 +4018,53 @@ mod tests {
 
     // --- the skill ---------------------------------------------------------------------------
 
+    /// The skill as the binary writes it: what it carries, then the mark.
+    fn written_skill() -> String {
+        format!("{}\n{SKILL_MARK}\n", crate::data::SKILL.trim_end())
+    }
+
     #[test]
-    fn the_skill_is_a_link_to_this_checkout_so_updates_reach_every_tool() {
+    fn the_skill_is_written_from_what_the_binary_carries_into_every_tool() {
         let mut world = World::new("integ-skill");
         world.integrate(&["claude", "codex", "agents"]);
         for directory in [&world.claude, &world.codex, &world.user.join(".agents")] {
-            let link = directory.join("skills").join("harness");
-            assert!(link.is_symlink(), "{link:?}");
-            assert!(link.join("SKILL.md").is_file());
+            let file = directory.join("skills").join("harness").join("SKILL.md");
+            assert!(file.is_file(), "{file:?}");
             assert_eq!(
-                fs::canonicalize(&link).unwrap(),
-                fs::canonicalize(skill_source()).unwrap()
+                fs::read_to_string(&file).unwrap(),
+                written_skill(),
+                "{file:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_skill_an_earlier_harness_wrote_is_replaced_and_one_edited_by_hand_is_left() {
+        let mut world = World::new("integ-oldskill");
+        let file = world.claude.join("skills").join("harness").join("SKILL.md");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(
+            &file,
+            format!("---\nname: harness\n---\nAn earlier skill.\n{SKILL_MARK}\n"),
+        )
+        .unwrap();
+        world.integrate(&["claude"]);
+        assert_eq!(fs::read_to_string(&file).unwrap(), written_skill());
+        // Edited by hand: it is no longer harness's, and stays as it is.
+        fs::write(&file, "# my own notes on harness\n").unwrap();
+        world.integrate(&["claude"]);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "# my own notes on harness\n"
+        );
+        assert!(
+            world
+                .out
+                .iter()
+                .any(|line| line.contains("harness did not put it there")),
+            "{:?}",
+            world.out
+        );
     }
 
     #[test]
@@ -4084,7 +4116,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_an_earlier_checkout_made_is_moved_here_and_taken_back() {
+    fn a_link_an_earlier_checkout_made_becomes_the_file_and_is_taken_back() {
         let mut world = World::new("integ-oldlink");
         let link = world.claude.join("skills").join("harness");
         fs::create_dir_all(link.parent().unwrap()).unwrap();
@@ -4097,14 +4129,19 @@ mod tests {
             })
             .unwrap();
         assert_eq!(dry, 0);
-        assert!(world
-            .out
-            .iter()
-            .any(|line| line.contains("would be updated")));
+        assert!(
+            world
+                .out
+                .iter()
+                .any(|line| line.contains("would be updated")),
+            "{:?}",
+            world.out
+        );
         world.integrate(&["claude"]);
+        assert!(!link.is_symlink(), "the link became the file");
         assert_eq!(
-            fs::canonicalize(&link).unwrap(),
-            fs::canonicalize(skill_source()).unwrap()
+            fs::read_to_string(link.join("SKILL.md")).unwrap(),
+            written_skill()
         );
         world.speak_as_human();
         world
@@ -4114,7 +4151,7 @@ mod tests {
                 ..IntegrateArgs::default()
             })
             .unwrap();
-        assert!(!link.symlink_metadata().is_ok(), "the link is taken back");
+        assert!(!link.exists(), "the skill is taken back");
         assert!(!world.claude.join("skills").exists());
         assert!(world.claude.is_dir());
     }
@@ -4211,12 +4248,18 @@ mod tests {
         // The contract lands in the AGENTS.md the bundle reads; the skill is linked.
         let text = fs::read_to_string(&world.zcode_memory).unwrap();
         assert!(text.contains(BLOCK_BEGIN));
-        assert!(world
-            .user
-            .join(".zcode")
-            .join("skills")
-            .join("harness")
-            .is_symlink());
+        assert_eq!(
+            fs::read_to_string(
+                world
+                    .user
+                    .join(".zcode")
+                    .join("skills")
+                    .join("harness")
+                    .join("SKILL.md")
+            )
+            .unwrap(),
+            written_skill()
+        );
     }
 
     fn native_to_event(native: &str) -> String {

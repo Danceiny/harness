@@ -1,0 +1,884 @@
+//! Reports: conclusion first, for the person who reads it.
+//!
+//! Two tools. [`skeleton`] gives the shape of a report for one of eight audiences, pre-filled with the
+//! facts on record for the task, so the writer starts from evidence instead of from memory. [`lint`]
+//! checks the pyramid mechanically: a short lead that is a conclusion, a few marked key points, a
+//! length budget.
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+use crate::bail;
+use crate::config::{self, ReportConfig};
+use crate::util::{self, Result};
+
+/// One audience of a report: who reads it, what they need, the total budget in display units, sections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Audience {
+    pub who: &'static str,
+    pub need: &'static str,
+    pub budget: i64,
+    pub sections: &'static [&'static str],
+}
+
+/// The audiences of a report, by name, with the Python's exact text and budgets.
+pub static AUDIENCES: &[(&str, Audience)] = &[
+    (
+        "programmer",
+        Audience {
+            who: "the engineer who reviews or continues the code",
+            need: "the micro view: exactly what changed, where, and how it was proven",
+            budget: 2400,
+            sections: &[
+                "**Conclusion** — what now works (or does not), in one sentence.",
+                "**Changes** — file by file: what and why; anything surprising in the diff.",
+                "**Proof** — the checks run and their evidence ids; what was *not* tested.",
+                "**Watch out** — edge cases, follow-ups, things the next person must know.",
+            ],
+        },
+    ),
+    (
+        "architect",
+        Audience {
+            who: "the person who owns the system's shape",
+            need: "the macro view: boundaries, dependencies, trade-offs",
+            budget: 2400,
+            sections: &[
+                "**Conclusion** — the decision taken and its one-line justification.",
+                "**Shape** — which modules, services or contracts are touched; what depends on what now.",
+                "**Trade-offs** — the alternatives rejected and what this choice costs.",
+                "**Debt** — what was added or paid down; what should change next and when.",
+            ],
+        },
+    ),
+    (
+        "quality",
+        Audience {
+            who: "whoever answers for stability and compatibility",
+            need: "risk: what can break, for whom, and how it is contained",
+            budget: 2000,
+            sections: &[
+                "**Conclusion** — safe to ship or not, and the condition if conditional.",
+                "**Compatibility** — backward and forward: data, APIs, clients, configuration, rollout order.",
+                "**Coverage** — unit, integration, API, end to end: what each proved, with evidence ids.",
+                "**Failure and rollback** — how it fails, how it is noticed, how it is undone.",
+            ],
+        },
+    ),
+    (
+        "lead",
+        Audience {
+            who: "a manager with one minute",
+            need: "the result and the decision or support you need from them",
+            budget: 600,
+            sections: &[
+                "**Conclusion** — done, not done or blocked: the outcome in one sentence.",
+                "**Ask** — the decision or support needed, with your recommended default; `none` if none.",
+                "**Risk** — the one that matters, and what you did about it.",
+            ],
+        },
+    ),
+    (
+        "product-logic",
+        Audience {
+            who: "the product manager who owns the rules",
+            need: "the business logic: what the system now does in which situation",
+            budget: 1800,
+            sections: &[
+                "**Conclusion** — what users can now do, or what rule changed.",
+                "**Rules** — the behaviour as rules or a small table: situation → outcome, including the edge cases.",
+                "**Open decisions** — product questions you answered by default; say the default.",
+            ],
+        },
+    ),
+    (
+        "product-design",
+        Audience {
+            who: "the designer who owns the flow",
+            need: "the product design: the path a user walks and where it changes",
+            budget: 1800,
+            sections: &[
+                "**Conclusion** — which flow changed and the effect on the user.",
+                "**Flow** — step by step from the user's side: entry, states, errors, empty and loading cases.",
+                "**Deviations** — where the build differs from the design, and why.",
+            ],
+        },
+    ),
+    (
+        "visual",
+        Audience {
+            who: "whoever judges how it looks",
+            need: "the visual result: what is on screen, compared with the intent",
+            budget: 1200,
+            sections: &[
+                "**Conclusion** — matches the design or not; the gaps in one sentence.",
+                "**Screens** — screenshots or recordings (workspace-relative paths), per state and breakpoint.",
+                "**Differences** — spacing, type, colour, motion that differ from the reference.",
+            ],
+        },
+    ),
+    (
+        "business",
+        Audience {
+            who: "the business owner",
+            need: "the outcome: who is affected, how much, from when",
+            budget: 900,
+            sections: &[
+                "**Conclusion** — the business result, in the business's words and numbers.",
+                "**Impact** — who (customers, operations, revenue), how much, for how long.",
+                "**Next** — what happens next and what you need from them, if anything.",
+            ],
+        },
+    ),
+];
+
+/// Words for an audience the people using harness already have a name for.
+pub static ALIASES: &[(&str, &str)] = &[
+    ("dev", "programmer"),
+    ("engineer", "programmer"),
+    ("coder", "programmer"),
+    ("arch", "architect"),
+    ("qa", "quality"),
+    ("sre", "quality"),
+    ("stability", "quality"),
+    ("manager", "lead"),
+    ("leader", "lead"),
+    ("boss", "lead"),
+    ("tl", "lead"),
+    ("pm", "product-logic"),
+    ("product", "product-logic"),
+    ("logic", "product-logic"),
+    ("design", "product-design"),
+    ("ux", "product-design"),
+    ("ui", "visual"),
+    ("visuals", "visual"),
+    ("biz", "business"),
+    ("owner", "business"),
+];
+
+fn find_audience(key: &str) -> Option<&'static Audience> {
+    AUDIENCES
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map(|(_, audience)| audience)
+}
+
+/// The audience a name or alias stands for. Python spells the error's name with `%r`, single quotes.
+pub fn audience(name: &str) -> Result<&'static str> {
+    let key = name.trim().to_lowercase();
+    let resolved = ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == key.as_str())
+        .map(|(_, target)| *target)
+        .or_else(|| {
+            AUDIENCES
+                .iter()
+                .find(|(name, _)| *name == key.as_str())
+                .map(|(name, _)| *name)
+        });
+    match resolved {
+        Some(key) => Ok(key),
+        None => bail!(
+            "unknown audience {} (one of: {})",
+            quoted(name),
+            AUDIENCES
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// The way Python's `%r` quotes a plain name: single quotes, unless it holds one and no double quote.
+fn quoted(text: &str) -> String {
+    if text.contains('\'') && !text.contains('"') {
+        format!("\"{}\"", text)
+    } else {
+        format!("'{}'", text)
+    }
+}
+
+/// The task a report is about, as the facts on record state it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskFacts {
+    pub id: String,
+    pub title: String,
+    /// `active`, `done`, `stalled`, … as the task record spells it.
+    pub state: String,
+    /// Empty when the task names no goal.
+    pub goal: String,
+    /// The conclusion the task already carries; empty when there is none.
+    pub summary: String,
+}
+
+/// One Definition-of-Done verdict of the task.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoDFacts {
+    pub id: String,
+    /// `pass`, `fail`, `waived`, … printed uppercased.
+    pub status: String,
+    pub text: String,
+    /// The evidence id that proves it, when there is one.
+    pub evidence: String,
+    /// Why it failed; printed only for a result that is not a pass.
+    pub detail: String,
+}
+
+/// One recent verification run of the task.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EvidenceFacts {
+    pub id: String,
+    /// `None` renders the way the Python would have printed it (`None`); recorded runs always carry one.
+    pub exit_code: Option<i64>,
+    /// Empty renders as `run`, the Python's fallback.
+    pub label: String,
+    pub command: String,
+}
+
+/// The facts on record for one task, as [`skeleton`] prints them under "Facts on record".
+///
+/// The caller (the tasks and evidence modules, ported in a later wave) fills this from the task
+/// record, its Definition-of-Done results, the recent evidence the task ran and the change's
+/// shortstat. The section is printed only when `task` is set — the Python prints it only for a task —
+/// and the evidence given here must already be filtered to the task, as the Python filtered by
+/// `task_id` while reading.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub task: Option<TaskFacts>,
+    pub results: Vec<DoDFacts>,
+    pub evidence: Vec<EvidenceFacts>,
+    /// `git diff --shortstat <base>...HEAD` of the task's change; trimmed at render, `None` when there is none.
+    pub change: Option<String>,
+}
+
+/// The shape of a report for one audience, pre-filled with the facts on record.
+pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
+    let key = audience(name)?;
+    let audience = find_audience(key).expect("audience() only returns known names");
+    let cfg = config::load_engineer()?.report;
+    let mut lines = vec![
+        format!("# Report for: {} — {}", key, audience.who),
+        format!("They need {}.", audience.need),
+        format!(
+            "Budget: {} characters in all; the first paragraph is the conclusion, at most {}. Mark the key \
+             points in **bold** (at most {}). No preamble, no narration of what you did.",
+            audience.budget, cfg.lead_max_chars, cfg.max_highlights
+        ),
+        String::new(),
+        "## Shape".to_string(),
+    ];
+    for section in audience.sections {
+        lines.push(format!("- {}", section));
+    }
+    if let Some(task) = facts.and_then(|facts| facts.task.as_ref()) {
+        lines.push(String::new());
+        lines.push("## Facts on record (use these; do not restate from memory)".to_string());
+        lines.push(format!(
+            "- Task: {} — {} [{}]",
+            task.id, task.title, task.state
+        ));
+        if !task.goal.is_empty() {
+            lines.push(format!("- Goal: {}", task.goal));
+        }
+        if !task.summary.is_empty() {
+            lines.push(format!("- Conclusion on record: {}", task.summary));
+        }
+        if let Some(facts) = facts {
+            for result in &facts.results {
+                let detail = if !result.detail.is_empty() && result.status != "pass" {
+                    format!(" — {}", util::one_line(&result.detail, 100))
+                } else {
+                    String::new()
+                };
+                let proof = if result.evidence.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", result.evidence)
+                };
+                lines.push(format!(
+                    "- DoD {}: {} — {}{}{}",
+                    result.id,
+                    result.status.to_uppercase(),
+                    result.text,
+                    proof,
+                    detail
+                ));
+            }
+            for entry in &facts.evidence {
+                let code = match entry.exit_code {
+                    Some(code) => code.to_string(),
+                    None => "None".to_string(),
+                };
+                let label = if entry.label.is_empty() {
+                    "run"
+                } else {
+                    entry.label.as_str()
+                };
+                lines.push(format!(
+                    "- Evidence {}: exit {}, {} — `{}`",
+                    entry.id,
+                    code,
+                    label,
+                    util::one_line(&entry.command, 80)
+                ));
+            }
+            if let Some(change) = facts.change.as_deref() {
+                lines.push(format!("- Change: {}", change.trim()));
+            }
+        }
+    }
+    lines.push(String::new());
+    lines
+        .push("Check the result with `harness report lint <file>` before you send it.".to_string());
+    Ok(lines.join("\n"))
+}
+
+// --- lint -----------------------------------------------------------------------------------------------
+
+/// Display units: a CJK character counts two, so budgets mean the same in any language.
+///
+/// Built on the same unicode-width table as [`util::display_width`], but every character counts at
+/// least one — the Python's `east_asian_width` test had no zero-width characters, and a newline
+/// inside a report is a real one against the budget.
+pub fn width(text: &str) -> usize {
+    use unicode_width::UnicodeWidthChar;
+    text.chars()
+        .map(|c| if c.width() == Some(2) { 2 } else { 1 })
+        .sum()
+}
+
+fn bold() -> &'static Regex {
+    static BOLD: OnceLock<Regex> = OnceLock::new();
+    BOLD.get_or_init(|| Regex::new(r"\*\*[^*\n]+\*\*|__[^_\n]+__").expect("bold pattern"))
+}
+
+/// Fenced code, removed before a report is judged. The Python matches ``(```|~~~).*?(\1|$)``: the
+/// fence closes at its own marker or at the end of the text, where `$` also matches just before a
+/// trailing newline (kept, not removed).
+fn fence() -> &'static fancy_regex::Regex {
+    static FENCE: OnceLock<fancy_regex::Regex> = OnceLock::new();
+    FENCE.get_or_init(|| {
+        fancy_regex::Regex::new(r#"(?s)(```|~~~).*?(\1|(?=\n?\z))"#).expect("fence pattern")
+    })
+}
+
+fn strip_fences(text: &str) -> String {
+    let mut out = String::new();
+    let mut last = 0;
+    for found in fence().find_iter(text).flatten() {
+        out.push_str(&text[last..found.start()]);
+        last = found.end();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+fn paragraph_breaks() -> &'static Regex {
+    static BREAKS: OnceLock<Regex> = OnceLock::new();
+    BREAKS.get_or_init(|| Regex::new(r"\n\s*\n").expect("paragraph splitter"))
+}
+
+fn rule_line() -> &'static Regex {
+    static RULE: OnceLock<Regex> = OnceLock::new();
+    RULE.get_or_init(|| Regex::new(r"\A\s*[-*_=]{3,}\s*\z").expect("rule pattern"))
+}
+
+/// The first paragraph a reader meets, skipping headings and rules.
+pub fn lead_of(text: &str) -> String {
+    for block in paragraph_breaks().split(text.trim()) {
+        let kept: Vec<&str> = block
+            .lines()
+            .filter(|line| {
+                !line.trim().is_empty()
+                    && !line.trim_start().starts_with('#')
+                    && !rule_line().is_match(line)
+            })
+            .collect();
+        if !kept.is_empty() {
+            return kept.join("\n").trim().to_string();
+        }
+    }
+    String::new()
+}
+
+/// Problems with the shape of a report; empty when it is a pyramid. `cfg` or `budget` left out fall
+/// back to the engineer's settings (and the built-in zeros), as the Python's `or` chains do.
+pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Result<Vec<String>> {
+    let loaded;
+    let cfg = match cfg {
+        Some(cfg) => cfg,
+        None => {
+            loaded = config::load_engineer()?.report;
+            &loaded
+        }
+    };
+    let mut problems = Vec::new();
+    let body = text.trim();
+    if body.is_empty() {
+        return Ok(vec!["the report is empty".to_string()]);
+    }
+    let prose = strip_fences(body);
+    let lead = lead_of(&prose);
+    let lead_max = if cfg.lead_max_chars != 0 {
+        cfg.lead_max_chars
+    } else {
+        240
+    };
+    if lead.is_empty() {
+        problems.push("there is no opening paragraph: start with the conclusion".to_string());
+    } else {
+        if width(&lead) as i64 > lead_max {
+            problems.push(format!(
+                "the opening paragraph is {} characters; the conclusion must fit in {} — say the outcome \
+                 first, move the detail below",
+                width(&lead),
+                lead_max
+            ));
+        }
+        if lead.trim_end().ends_with(':') || lead.trim_end().ends_with('：') {
+            problems.push(
+                "the opening paragraph introduces instead of concluding (it ends with a colon): state the outcome"
+                    .to_string(),
+            );
+        }
+    }
+    let total_max = budget
+        .filter(|budget| *budget != 0)
+        .or(if cfg.max_chars != 0 {
+            Some(cfg.max_chars)
+        } else {
+            None
+        })
+        .unwrap_or(6000);
+    if width(&prose) as i64 > total_max {
+        problems.push(format!(
+            "the report is {} characters; the budget is {} — cut narration, keep conclusions and evidence",
+            width(&prose),
+            total_max
+        ));
+    }
+    let highlights = bold().find_iter(&prose).count() as i64;
+    let most = if cfg.max_highlights != 0 {
+        cfg.max_highlights
+    } else {
+        7
+    };
+    if highlights == 0 {
+        problems.push(format!(
+            "no key point is marked: put the 1–{} things the reader must not miss in **bold**",
+            most
+        ));
+    } else if highlights > most {
+        problems.push(format!(
+            "{} things are in bold; when everything is a key point nothing is — keep at most {}",
+            highlights, most
+        ));
+    }
+    Ok(problems)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Env;
+    use crate::util::TempDir;
+
+    fn limits() -> ReportConfig {
+        ReportConfig {
+            enforce_on_stop: true,
+            lint_over_chars: 800,
+            lead_max_chars: 60,
+            max_chars: 300,
+            max_highlights: 3,
+        }
+    }
+
+    fn lint_with(text: &str, budget: Option<i64>) -> Vec<String> {
+        lint(text, Some(&limits()), budget).unwrap()
+    }
+
+    #[test]
+    fn a_short_conclusion_with_a_key_point_passes() {
+        assert_eq!(
+            lint_with(
+                "Retries are live and proven by **E-1**.\n\nDetails follow.",
+                None
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn an_opening_paragraph_over_the_limit_is_reported_with_its_length() {
+        let lead = format!("{} **x**", "a".repeat(70));
+        let problems = lint_with(&lead, None);
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(problems[0].contains(&format!(
+            "the opening paragraph is {} characters",
+            lead.chars().count()
+        )));
+        assert!(problems[0].contains("must fit in 60"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn cjk_characters_count_double_against_the_lead() {
+        assert_eq!(width("中文"), 4);
+        assert_eq!(width("ＡＢ"), 4, "full-width Latin counts double too");
+        assert_eq!(width("ab"), 2);
+        let ascii_lead = format!("{} **x**", "a".repeat(32)); // 38 units
+        let cjk_lead = format!("{} **x**", "重".repeat(32)); // 70 units
+        assert_eq!(lint_with(&ascii_lead, None), Vec::<String>::new());
+        let problems = lint_with(&cjk_lead, None);
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(problems[0].contains("is 70 characters"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn cjk_characters_count_double_against_the_total_budget() {
+        let body = "Done. **x**\n\n";
+        assert_eq!(
+            lint_with(&format!("{}{}", body, "a".repeat(200)), None),
+            Vec::<String>::new()
+        );
+        let problems = lint_with(&format!("{}{}", body, "试".repeat(200)), None);
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        let expected = width("Done. **x**") + width("\n\n") + 2 * 200;
+        assert!(problems[0].contains(&format!(
+            "the report is {} characters; the budget is 300",
+            expected
+        )));
+    }
+
+    #[test]
+    fn an_opening_that_ends_with_a_colon_introduces_instead_of_concluding() {
+        for lead in ["Here is what I did:", "结果如下："] {
+            let problems = lint_with(&format!("{}\n\n- **one** thing", lead), None);
+            assert_eq!(problems.len(), 1, "{:?}", problems);
+            assert!(problems[0].contains("ends with a colon"), "{}", problems[0]);
+        }
+    }
+
+    #[test]
+    fn headings_and_rules_before_the_conclusion_are_skipped() {
+        let text = "# Report\n\n---\n\nRetries are live. **E-1** proves it.\n\n## Changes\n\nA long section.";
+        assert_eq!(lead_of(text), "Retries are live. **E-1** proves it.");
+        assert_eq!(lint_with(text, None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_report_with_only_headings_has_no_opening_paragraph() {
+        let problems = lint_with("# Report\n\n## Details\n\n---", None);
+        assert!(problems
+            .contains(&"there is no opening paragraph: start with the conclusion".to_string()));
+    }
+
+    #[test]
+    fn a_report_without_a_bold_key_point_is_reported() {
+        let problems = lint_with("Retries are live.\n\nNothing else to say.", None);
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(
+            problems[0].contains("no key point is marked"),
+            "{}",
+            problems[0]
+        );
+        assert!(problems[0].contains("1–3"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn more_bold_key_points_than_allowed_are_reported() {
+        let problems = lint_with("Done. **a** **b** __c__ __d__", None);
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(
+            problems[0].contains("4 things are in bold"),
+            "{}",
+            problems[0]
+        );
+        assert!(problems[0].contains("keep at most 3"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn the_most_key_points_allowed_pass() {
+        assert_eq!(
+            lint_with("Done. **a** **b** __c__", None),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_report_over_its_budget_is_reported() {
+        let text = format!("Done. **x**\n\n{}", "b".repeat(400));
+        let problems = lint_with(&text, None);
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(
+            problems[0].contains(&format!(
+                "the report is {} characters; the budget is 300",
+                text.chars().count()
+            )),
+            "{}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn an_explicit_budget_overrides_the_configured_one() {
+        let text = format!("Done. **x**\n\n{}", "b".repeat(100));
+        assert_eq!(lint_with(&text, None), Vec::<String>::new());
+        let problems = lint_with(&text, Some(50));
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(problems[0].contains("the budget is 50"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn code_fences_count_toward_neither_the_lead_the_budget_nor_the_key_points() {
+        let fenced = format!("```\n{}\n```", "log line **not a key point**\n".repeat(40));
+        let tilde = format!("~~~\n{} **a** **b** **c** **d**\n~~~\n", "x".repeat(500));
+        let text = format!(
+            "{}\nRetries are live. **E-1** proves it.\n\n{}",
+            fenced, tilde
+        );
+        assert_eq!(lint_with(&text, None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_unterminated_fence_at_the_end_of_the_text_is_removed_too() {
+        // The Python's `$` also matches just before a trailing newline, which stays in the prose.
+        assert_eq!(strip_fences(&format!("~~~\n{}\n", "x".repeat(500))), "\n");
+        assert_eq!(strip_fences(&format!("~~~\n{}", "x".repeat(500))), "");
+    }
+
+    #[test]
+    fn an_empty_report_is_reported() {
+        assert_eq!(
+            lint_with(" \n\n\t", None),
+            vec!["the report is empty".to_string()]
+        );
+    }
+
+    #[test]
+    fn the_engineer_settings_set_the_limits_when_none_are_given() {
+        let dir = TempDir::new("report-cfg-").expect("scratch directory");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let _env = Env::set(&[("HARNESS_HOME", home.to_str().expect("utf-8 path"))]);
+        let text = "Retries are live and proven. **E-1**";
+        assert_eq!(
+            lint(text, None, None).unwrap(),
+            Vec::<String>::new(),
+            "the defaults: lead 240, 7 highlights"
+        );
+        std::fs::write(
+            home.join("engineer.toml"),
+            "[report]\nlead_max_chars = 10\n",
+        )
+        .unwrap();
+        config::forget();
+        let problems = lint(text, None, None).unwrap();
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(problems[0].contains("must fit in 10"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn every_alias_names_a_known_audience() {
+        for (alias, target) in ALIASES {
+            assert!(find_audience(target).is_some(), "{}", target);
+            assert_eq!(audience(alias).unwrap(), *target);
+        }
+    }
+
+    #[test]
+    fn every_audience_name_stands_for_itself() {
+        for (name, _) in AUDIENCES {
+            assert_eq!(audience(name).unwrap(), *name);
+        }
+    }
+
+    #[test]
+    fn audience_names_ignore_case_and_surrounding_space() {
+        assert_eq!(audience("  QA ").unwrap(), "quality");
+        assert_eq!(audience("Programmer").unwrap(), "programmer");
+        assert_eq!(audience("PM").unwrap(), "product-logic");
+    }
+
+    #[test]
+    fn an_unknown_audience_is_refused_naming_the_choices() {
+        let error = audience("investor").unwrap_err();
+        for (name, _) in AUDIENCES {
+            assert!(error.message.contains(name), "{}", error.message);
+        }
+        assert_eq!(
+            error.message,
+            "unknown audience 'investor' (one of: programmer, architect, quality, lead, \
+            product-logic, product-design, visual, business)"
+        );
+        assert!(audience("").is_err());
+    }
+
+    #[test]
+    fn every_audience_gets_a_skeleton_with_its_reader_budget_and_shape() {
+        let dir = TempDir::new("report-skel-").expect("scratch directory");
+        let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
+        for (key, audience) in AUDIENCES {
+            let text = skeleton(key, None).unwrap();
+            let text = text.as_str();
+            let lines: Vec<&str> = text.split('\n').collect();
+            assert_eq!(
+                lines[0],
+                format!("# Report for: {} — {}", key, audience.who),
+                "{}",
+                key
+            );
+            assert!(
+                lines.contains(&&*format!("They need {}.", audience.need)),
+                "{}",
+                key
+            );
+            assert!(
+                text.contains(&format!("Budget: {} characters in all;", audience.budget)),
+                "{}",
+                key
+            );
+            assert!(lines.contains(&"## Shape"), "{}", key);
+            for section in audience.sections {
+                assert!(
+                    lines.contains(&&*format!("- {}", section)),
+                    "{}: {}",
+                    key,
+                    section
+                );
+            }
+            assert_eq!(
+                *lines.last().unwrap(),
+                "Check the result with `harness report lint <file>` before you send it.",
+                "{}",
+                key
+            );
+            assert!(!text.contains("Facts on record"), "{}", key);
+        }
+    }
+
+    #[test]
+    fn every_skeleton_opens_its_shape_with_the_conclusion() {
+        let dir = TempDir::new("report-shape-").expect("scratch directory");
+        let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
+        for (key, _) in AUDIENCES {
+            let text = skeleton(key, None).unwrap();
+            let lines: Vec<&str> = text.split('\n').collect();
+            let first = lines[lines.iter().position(|line| *line == "## Shape").unwrap() + 1];
+            assert!(first.starts_with("- **Conclusion**"), "{}: {}", key, first);
+        }
+    }
+
+    #[test]
+    fn an_alias_gets_the_same_skeleton_as_its_audience() {
+        let dir = TempDir::new("report-alias-").expect("scratch directory");
+        let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
+        assert_eq!(
+            skeleton("boss", None).unwrap(),
+            skeleton("lead", None).unwrap()
+        );
+        assert_eq!(
+            skeleton("UX", None).unwrap(),
+            skeleton("product-design", None).unwrap()
+        );
+    }
+
+    #[test]
+    fn the_skeleton_states_the_engineers_lead_and_highlight_limits() {
+        let dir = TempDir::new("report-limits-").expect("scratch directory");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let _env = Env::set(&[("HARNESS_HOME", home.to_str().unwrap())]);
+        std::fs::write(
+            home.join("engineer.toml"),
+            "[report]\nlead_max_chars = 120\nmax_highlights = 4\n",
+        )
+        .unwrap();
+        config::forget();
+        let text = skeleton("programmer", None).unwrap();
+        assert!(
+            text.contains("the first paragraph is the conclusion, at most 120."),
+            "{}",
+            text
+        );
+        assert!(text.contains("(at most 4)"), "{}", text);
+    }
+
+    #[test]
+    fn an_unknown_audience_has_no_skeleton() {
+        let dir = TempDir::new("report-none-").expect("scratch directory");
+        let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
+        assert!(skeleton("investor", None).is_err());
+    }
+
+    #[test]
+    fn the_skeleton_carries_the_facts_on_record_for_the_task() {
+        let dir = TempDir::new("report-facts-").expect("scratch directory");
+        let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
+        let facts = Facts {
+            task: Some(TaskFacts {
+                id: "T-1".to_string(),
+                title: "Add retry".to_string(),
+                state: "active".to_string(),
+                goal: "Payments survive a flaky gateway".to_string(),
+                summary: "Retries are live".to_string(),
+            }),
+            results: vec![
+                DoDFacts {
+                    id: "D1".to_string(),
+                    text: "Three attempts with jitter".to_string(),
+                    status: "pass".to_string(),
+                    evidence: "E-1".to_string(),
+                    detail: String::new(),
+                },
+                DoDFacts {
+                    id: "D2".to_string(),
+                    text: "Idempotency reviewed".to_string(),
+                    status: "fail".to_string(),
+                    evidence: String::new(),
+                    detail: "exit 3 — `make idem`\nlast lines".to_string(),
+                },
+            ],
+            evidence: vec![EvidenceFacts {
+                id: "E-1".to_string(),
+                exit_code: Some(0),
+                label: "verify".to_string(),
+                command: "echo ok".to_string(),
+            }],
+            change: Some("1 file changed, 1 insertion(+)".to_string()),
+        };
+        let text = skeleton("lead", Some(&facts)).unwrap();
+        let lines: Vec<&str> = text.split('\n').collect();
+        assert!(lines.contains(&"## Facts on record (use these; do not restate from memory)"));
+        for expected in [
+            "- Task: T-1 — Add retry [active]",
+            "- Goal: Payments survive a flaky gateway",
+            "- Conclusion on record: Retries are live",
+            "- DoD D1: PASS — Three attempts with jitter [E-1]",
+            "- DoD D2: FAIL — Idempotency reviewed — exit 3 — `make idem` last lines",
+            "- Evidence E-1: exit 0, verify — `echo ok`",
+            "- Change: 1 file changed, 1 insertion(+)",
+        ] {
+            assert!(
+                lines.contains(&expected),
+                "{}\nnot in {:#?}",
+                expected,
+                lines
+            );
+        }
+    }
+
+    #[test]
+    fn a_skeleton_without_a_task_has_no_facts_section() {
+        let dir = TempDir::new("report-notask-").expect("scratch directory");
+        let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
+        let bare = Facts {
+            task: None,
+            ..Facts::default()
+        };
+        assert!(!skeleton("lead", Some(&bare))
+            .unwrap()
+            .contains("Facts on record"));
+    }
+}

@@ -1,0 +1,613 @@
+//! `harness retro`: what the journal says about how the engineer has been working.
+//!
+//! Numbers first, then the few suggestions the numbers support. This is the raw material for getting
+//! better: a pattern here becomes a lesson, and a lesson that recurs becomes a check.
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use crate::journal;
+use crate::memory;
+use crate::paths::Project;
+use crate::util::{self, Result};
+
+/// Counts, remembering first-seen order; ties in `most_common` keep it, as Python's `Counter` does.
+#[derive(Default)]
+struct Counter {
+    entries: Vec<(String, i64)>,
+}
+
+impl Counter {
+    fn count(&mut self, name: &str) {
+        match self.entries.iter_mut().find(|(key, _)| key == name) {
+            Some((_, count)) => *count += 1,
+            None => self.entries.push((name.to_string(), 1)),
+        }
+    }
+
+    fn get(&self, name: &str) -> i64 {
+        self.entries
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, count)| *count)
+            .unwrap_or(0)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn most_common(&self, limit: usize) -> Vec<(String, i64)> {
+        let mut entries = self.entries.clone();
+        entries.sort_by(|a, b| b.1.cmp(&a.1)); // a stable sort: equal counts stay first-seen
+        entries.truncate(limit);
+        entries
+    }
+}
+
+/// ``proof ×2, summary ×1`` — the few things that happen most.
+fn top(counter: &Counter, limit: usize) -> String {
+    counter
+        .most_common(limit)
+        .iter()
+        .map(|(name, count)| format!("{} ×{}", name, count))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `statistics.median`: the middle value, or the mean of the two middle ones.
+fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let middle = values.len() / 2;
+    if values.len() % 2 == 1 {
+        values[middle]
+    } else {
+        (values[middle - 1] + values[middle]) / 2.0
+    }
+}
+
+fn field<'a>(event: &'a Value, key: &str) -> Option<&'a str> {
+    event.get(key).and_then(Value::as_str)
+}
+
+/// A word for a field that may be absent or empty, as the Python's `event.get(key) or fallback`.
+fn word_or<'a>(event: &'a Value, key: &str, fallback: &'a str) -> &'a str {
+    field(event, key)
+        .filter(|word| !word.is_empty())
+        .unwrap_or(fallback)
+}
+
+/// `summarize` reads the whole journal and keeps what the window and the project cover.
+fn in_window(event: &Value, since: &str, project_id: Option<&str>) -> bool {
+    if field(event, "ts").unwrap_or("") < since {
+        return false;
+    }
+    let Some(project_id) = project_id else {
+        return true;
+    };
+    match field(event, "project") {
+        None => true,
+        Some(found) => found == project_id || field(event, "project_id") == Some(project_id),
+    }
+}
+
+/// Where the engineer's time went (Python defaults: `days=7`, `project=None`): the same lines the
+/// Python prints, in the same order.
+pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
+    let seconds = days
+        .checked_mul(86_400)
+        .ok_or_else(|| util::HarnessError::new("that is more time than there is"))?;
+    let since = util::iso(util::now() - util::time_delta(seconds)?);
+    let project_id = project.map(|project| project.id());
+    let wanted = project_id.as_deref();
+    let events: Vec<Value> = journal::tail(20_000, &[], "")
+        .into_iter()
+        .filter(|event| in_window(event, &since, wanted))
+        .collect();
+    let mut by_kind: HashMap<&str, Vec<&Value>> = HashMap::new();
+    for event in &events {
+        let kind = field(event, "kind").unwrap_or("");
+        by_kind.entry(kind).or_default().push(event);
+    }
+    let of = |kind: &str| -> Vec<&Value> { by_kind.get(kind).cloned().unwrap_or_default() };
+
+    let mut lines = vec![format!(
+        "Retro — last {} day(s){}",
+        days,
+        match wanted {
+            Some(project_id) => format!(" — project {}", project_id),
+            None => String::new(),
+        }
+    )];
+    if events.is_empty() {
+        lines.push("Nothing recorded yet.".to_string());
+        return Ok(lines);
+    }
+    let mut suggestions: Vec<String> = Vec::new();
+
+    let opened = of("task.new");
+    let transitions = of("task.state");
+    let with_state = |state: &str| -> Vec<&Value> {
+        transitions
+            .iter()
+            .filter(|event| field(event, "state") == Some(state))
+            .copied()
+            .collect()
+    };
+    let closed = with_state("done");
+    let stalled = with_state("stalled");
+    let cancelled = with_state("cancelled");
+    let blocked = with_state("blocked");
+    let mut created_at: HashMap<&str, &str> = HashMap::new();
+    for event in &opened {
+        if let Some(task) = field(event, "task") {
+            if let Some(ts) = field(event, "ts") {
+                created_at.insert(task, ts); // the last `task.new` of a task wins
+            }
+        }
+    }
+    let mut lead_times: Vec<f64> = Vec::new();
+    for event in &closed {
+        let Some(task) = field(event, "task") else {
+            continue;
+        };
+        if let Some(start) = created_at.get(task).filter(|start| !start.is_empty()) {
+            let ts = field(event, "ts").unwrap_or("");
+            lead_times.push((util::parse_iso(ts)? - util::parse_iso(start)?).num_seconds() as f64);
+        }
+    }
+    let mut line = format!(
+        "Tasks: {} opened, {} done, {} cancelled, {} blocked, {} stalled",
+        opened.len(),
+        closed.len(),
+        cancelled.len(),
+        blocked.len(),
+        stalled.len()
+    );
+    if !lead_times.is_empty() {
+        let whole = median(&mut lead_times) as i64;
+        line += &format!(
+            "; median time to done {}",
+            util::human_delta(util::time_delta(whole)?)
+        );
+    }
+    lines.push(line);
+    if !stalled.is_empty() {
+        suggestions.push(format!(
+            "{} task(s) stalled: read their handoffs, and write the cause down as a lesson \
+             (`harness lesson add`).",
+            stalled.len()
+        ));
+    }
+
+    let refusals = of("stop.block");
+    let stalls = of("stop.stall");
+    if !refusals.is_empty() || !stalls.is_empty() {
+        let mut open_items = Counter::default();
+        for event in &refusals {
+            if let Some(open) = event.get("open").and_then(Value::as_array) {
+                for item in open {
+                    open_items.count(item.as_str().unwrap_or("?"));
+                }
+            }
+        }
+        let most = if open_items.is_empty() {
+            String::new()
+        } else {
+            format!(" — most often open: {}", top(&open_items, 3))
+        };
+        lines.push(format!(
+            "Stop gate: {} refusal(s){}; {} stall(s)",
+            refusals.len(),
+            most,
+            stalls.len()
+        ));
+    }
+
+    let runs = of("evidence");
+    if !runs.is_empty() {
+        let failed: Vec<&Value> = runs
+            .iter()
+            .filter(|event| match event.get("exit_code") {
+                Some(value) if !value.is_null() => value.as_f64() != Some(0.0),
+                _ => false,
+            })
+            .copied()
+            .collect();
+        let mut failing = Counter::default();
+        for event in &failed {
+            failing.count(word_or(event, "label", "run"));
+        }
+        let most = if failing.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", top(&failing, 3))
+        };
+        lines.push(format!(
+            "Verification: {} recorded run(s), {} failed{}",
+            runs.len(),
+            failed.len(),
+            most
+        ));
+        if failing.get("verify") >= 3 {
+            suggestions.push(format!(
+                "The project gate failed {} times: run the narrowest check that proves a change first, \
+                 the full gate once at the end.",
+                failing.get("verify")
+            ));
+        }
+    }
+
+    let requests = of("auth.request");
+    let approved = of("auth.approve");
+    let denied = of("auth.denied");
+    let automatic = of("auth.auto");
+    let refused = of("auth.deny");
+    let grants = of("auth.promote");
+    if !requests.is_empty() || !automatic.is_empty() || !refused.is_empty() {
+        let mut scenarios = Counter::default();
+        for event in &requests {
+            scenarios.count(word_or(event, "scenario", "?"));
+        }
+        let most = if scenarios.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", top(&scenarios, 3))
+        };
+        lines.push(format!(
+            "Authorization: {} request(s){} — {} approved, {} denied, {} automatic (standing grants), \
+             {} refused by policy; {} standing grant(s) created",
+            requests.len(),
+            most,
+            approved.len(),
+            denied.len(),
+            automatic.len(),
+            refused.len(),
+            grants.len()
+        ));
+        if denied.len() >= 2 {
+            suggestions.push(format!(
+                "Requests were denied {} times: the agent is reaching for things the human does not \
+                 want; say so in memory (`harness memory add --type feedback`).",
+                denied.len()
+            ));
+        }
+    }
+
+    let delegated: Vec<&Value> = of("delegate").into_iter().chain(of("drive.pass")).collect();
+    if !delegated.is_empty() {
+        let mut tiers = Counter::default();
+        let mut seconds = 0f64;
+        for event in &delegated {
+            tiers.count(word_or(event, "tier", "?"));
+            seconds += event
+                .get("duration_s")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+        }
+        let share = 100.0 * tiers.get("flash") as f64 / delegated.len().max(1) as f64;
+        // Python's round(): half away is not its way, `.0` formatting rounds half to even like it.
+        let rounded = format!("{:.0}", share);
+        lines.push(format!(
+            "Delegation: {} run(s) — {}; flash share {}%; {} in all",
+            delegated.len(),
+            top(&tiers, 4),
+            rounded,
+            util::human_delta(util::time_delta(seconds as i64)?)
+        ));
+        if delegated.len() >= 5 && share < 60.0 {
+            suggestions.push(format!(
+                "Only {}% of delegated work went to the flash tier: keep the flagship for design, \
+                 review and hard bugs.",
+                rounded
+            ));
+        }
+    }
+
+    let triaged = of("inbox.triage");
+    if !triaged.is_empty() {
+        let mut kinds = Counter::default();
+        for event in &triaged {
+            kinds.count(word_or(event, "message_kind", "?"));
+        }
+        lines.push(format!(
+            "Human messages triaged: {} — {}",
+            triaged.len(),
+            top(&kinds, 7)
+        ));
+    }
+
+    let learned = of("lesson.add");
+    let recurred = of("lesson.again");
+    let promoted = of("lesson.promote");
+    if !learned.is_empty() || !recurred.is_empty() || !promoted.is_empty() {
+        lines.push(format!(
+            "Lessons: {} new, {} recurred, {} promoted to checks",
+            learned.len(),
+            recurred.len(),
+            promoted.len()
+        ));
+    }
+    for lesson in memory::lessons(wanted, false)
+        .into_iter()
+        .filter(|lesson| lesson.count > 1)
+        .take(3)
+    {
+        suggestions.push(format!(
+            "Lesson {} came back {} times and is still prose: `harness lesson promote {} --check \
+             \"<command that fails when it happens>\"`.",
+            lesson.id, lesson.count, lesson.id
+        ));
+    }
+
+    let waived = of("dod.waive");
+    if !waived.is_empty() {
+        lines.push(format!(
+            "Waivers: {} Definition-of-Done item(s) waived",
+            waived.len()
+        ));
+        if waived.len() >= 3 {
+            suggestions.push(format!(
+                "{} items were waived: an item that is always waived is the wrong item — change the \
+                 project's Definition of Done.",
+                waived.len()
+            ));
+        }
+    }
+
+    if !suggestions.is_empty() {
+        lines.push(String::new());
+        lines.push("Suggestions".to_string());
+        for suggestion in suggestions {
+            lines.push(format!("- {}", suggestion));
+        }
+    }
+    Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Env;
+    use crate::util::TempDir;
+    use serde_json::json;
+
+    /// A scratch engineer home with the clock pinned; the env must outlive every use of the home.
+    fn sandbox(prefix: &str) -> (TempDir, Env) {
+        let dir = TempDir::new(prefix).expect("scratch directory");
+        let env = Env::set(&[
+            (
+                "HARNESS_HOME",
+                dir.path().join("home").to_str().expect("utf-8 path"),
+            ),
+            ("HARNESS_NOW", "2026-06-08T12:00:00Z"),
+        ]);
+        (dir, env)
+    }
+
+    fn project_in(dir: &TempDir, name: &str, id: &str) -> Project {
+        let repo = dir.path().join(name);
+        std::fs::create_dir_all(repo.join(".harness")).unwrap();
+        std::fs::write(
+            repo.join(".harness/project.toml"),
+            format!("[project]\nid = \"{}\"\n", id),
+        )
+        .unwrap();
+        Project::new(&repo)
+    }
+
+    #[test]
+    fn an_empty_journal_reports_nothing_recorded_yet() {
+        let (_dir, _env) = sandbox("retro-empty-");
+        assert_eq!(
+            summarize(7, None).unwrap(),
+            vec!["Retro — last 7 day(s)", "Nothing recorded yet."]
+        );
+    }
+
+    #[test]
+    fn tasks_lines_count_states_and_median_lead_time() {
+        let (_dir, mut env) = sandbox("retro-tasks-");
+        env.set_more("HARNESS_NOW", "2026-06-02T09:00:00Z");
+        journal::log("task.new", None, vec![("task", Value::from("T-1"))]);
+        env.set_more("HARNESS_NOW", "2026-06-02T10:30:00Z");
+        journal::log(
+            "task.state",
+            None,
+            vec![("task", Value::from("T-1")), ("state", Value::from("done"))],
+        );
+        journal::log(
+            "task.state",
+            None,
+            vec![
+                ("task", Value::from("T-2")),
+                ("state", Value::from("stalled")),
+            ],
+        );
+        env.set_more("HARNESS_NOW", "2026-06-08T12:00:00Z");
+        let lines = summarize(7, None).unwrap();
+        assert!(lines.contains(
+            &"Tasks: 1 opened, 1 done, 0 cancelled, 0 blocked, 1 stalled; median time to done 1h30m".to_string()
+        ));
+        assert!(lines.contains(&"- 1 task(s) stalled: read their handoffs, and write the cause down as a lesson (`harness lesson add`).".to_string()));
+    }
+
+    #[test]
+    fn the_other_sections_read_the_journal_kinds() {
+        let (_dir, _env) = sandbox("retro-lines-");
+        journal::log(
+            "stop.block",
+            None,
+            vec![("open", json!(["proof", "summary", "proof"]))],
+        );
+        journal::log("stop.stall", None, vec![]);
+        journal::log(
+            "evidence",
+            None,
+            vec![("exit_code", json!(0)), ("label", json!("verify"))],
+        );
+        journal::log(
+            "evidence",
+            None,
+            vec![("exit_code", json!(3)), ("label", json!("verify"))],
+        );
+        journal::log(
+            "evidence",
+            None,
+            vec![("exit_code", json!(2)), ("label", json!("idempotency"))],
+        );
+        journal::log(
+            "auth.request",
+            None,
+            vec![("scenario", json!("push-force"))],
+        );
+        journal::log("auth.approve", None, vec![]);
+        journal::log("auth.denied", None, vec![]);
+        journal::log("auth.denied", None, vec![]);
+        journal::log("auth.auto", None, vec![]);
+        journal::log("auth.deny", None, vec![]);
+        journal::log("auth.promote", None, vec![]);
+        journal::log(
+            "delegate",
+            None,
+            vec![("tier", json!("flash")), ("duration_s", json!(60))],
+        );
+        journal::log(
+            "drive.pass",
+            None,
+            vec![("tier", json!("flagship")), ("duration_s", json!(600))],
+        );
+        journal::log(
+            "inbox.triage",
+            None,
+            vec![("message_kind", json!("decision"))],
+        );
+        journal::log("dod.waive", None, vec![]);
+        let lines = summarize(7, None).unwrap();
+        for expected in [
+            "Stop gate: 1 refusal(s) — most often open: proof ×2, summary ×1; 1 stall(s)",
+            "Verification: 3 recorded run(s), 2 failed (verify ×1, idempotency ×1)",
+            "Authorization: 1 request(s) (push-force ×1) — 1 approved, 2 denied, 1 automatic (standing grants), 1 refused by policy; 1 standing grant(s) created",
+            "Delegation: 2 run(s) — flash ×1, flagship ×1; flash share 50%; 11m in all",
+            "Human messages triaged: 1 — decision ×1",
+            "Waivers: 1 Definition-of-Done item(s) waived",
+        ] {
+            assert!(lines.contains(&expected.to_string()), "{:?}\nmissing: {}", lines, expected);
+        }
+        let suggestions: Vec<&String> = lines
+            .iter()
+            .skip_while(|line| line.as_str() != "Suggestions")
+            .collect();
+        for expected in [
+            "- Requests were denied 2 times: the agent is reaching for things the human does not want; say so in memory (`harness memory add --type feedback`).",
+        ] {
+            assert!(suggestions.contains(&&expected.to_string()), "{:?}\nmissing: {}", suggestions, expected);
+        }
+    }
+
+    #[test]
+    fn a_failing_project_gate_and_many_flagship_runs_get_advice() {
+        let (_dir, _env) = sandbox("retro-advise-");
+        for _ in 0..3 {
+            journal::log(
+                "evidence",
+                None,
+                vec![("exit_code", json!(1)), ("label", json!("verify"))],
+            );
+        }
+        for _ in 0..5 {
+            journal::log(
+                "delegate",
+                None,
+                vec![("tier", json!("flagship")), ("duration_s", json!(120))],
+            );
+        }
+        let lines = summarize(7, None).unwrap();
+        assert!(
+            lines.contains(&"Verification: 3 recorded run(s), 3 failed (verify ×3)".to_string()),
+            "{:?}",
+            lines
+        );
+        assert!(lines.contains(
+            &"- The project gate failed 3 times: run the narrowest check that proves a change first, the full gate once at the end.".to_string()
+        ));
+        assert!(lines.contains(
+            &"- Only 0% of delegated work went to the flash tier: keep the flagship for design, review and hard bugs.".to_string()
+        ));
+    }
+
+    #[test]
+    fn lessons_that_keep_coming_back_are_named_for_promotion() {
+        let (_dir, _env) = sandbox("retro-lessons-");
+        memory::learn("Forgot to push", memory::EVERYWHERE, "", "").unwrap();
+        memory::learn("", memory::EVERYWHERE, "L-1", "").unwrap();
+        let lines = summarize(7, None).unwrap();
+        assert!(
+            lines.contains(&"Lessons: 1 new, 1 recurred, 0 promoted to checks".to_string()),
+            "{:?}",
+            lines
+        );
+        assert!(lines.contains(
+            &"- Lesson L-1 came back 2 times and is still prose: `harness lesson promote L-1 --check \"<command that fails when it happens>\"`.".to_string()
+        ));
+    }
+
+    #[test]
+    fn the_window_and_the_project_narrow_what_counts() {
+        let (dir, mut env) = sandbox("retro-scope-");
+        env.set_more("HARNESS_NOW", "2026-05-25T09:00:00Z"); // 14 days before the retro
+        journal::log(
+            "evidence",
+            None,
+            vec![("exit_code", json!(0)), ("label", json!("old"))],
+        );
+        env.set_more("HARNESS_NOW", "2026-06-08T09:00:00Z");
+        let project = project_in(&dir, "alpha", "alpha");
+        journal::log(
+            "evidence",
+            Some(&project),
+            vec![("exit_code", json!(0)), ("label", json!("verify"))],
+        );
+        journal::log(
+            "evidence",
+            None,
+            vec![("exit_code", json!(0)), ("label", json!("free"))],
+        );
+        let lines = summarize(7, Some(&project)).unwrap();
+        assert_eq!(lines[0], "Retro — last 7 day(s) — project alpha");
+        assert!(
+            lines.contains(&"Verification: 2 recorded run(s), 0 failed".to_string()),
+            "the project's runs and the ones without a project both count: {:?}",
+            lines
+        );
+        assert!(
+            !lines.iter().any(|line| line.contains("old")),
+            "an event from 14 days ago is out of the window: {:?}",
+            lines
+        );
+    }
+
+    #[test]
+    fn another_projects_events_do_not_leak_into_one_projects_retro() {
+        let (dir, _env) = sandbox("retro-leak-");
+        let alpha = project_in(&dir, "alpha-repo", "alpha");
+        let beta = project_in(&dir, "beta-repo", "beta");
+        journal::log(
+            "evidence",
+            Some(&alpha),
+            vec![("exit_code", json!(0)), ("label", json!("alpha-run"))],
+        );
+        journal::log(
+            "evidence",
+            Some(&beta),
+            vec![("exit_code", json!(0)), ("label", json!("beta-run"))],
+        );
+        let lines = summarize(7, Some(&beta)).unwrap();
+        assert!(
+            lines.contains(&"Verification: 1 recorded run(s), 0 failed".to_string()),
+            "{:?}",
+            lines
+        );
+    }
+}

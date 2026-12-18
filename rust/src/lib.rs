@@ -5,8 +5,13 @@ pub mod contract;
 pub mod data;
 pub mod inbox;
 pub mod journal;
+pub mod memory;
 pub mod paths;
+pub mod report;
+pub mod retro;
 pub mod rules;
+pub mod shell;
+pub mod tripwires;
 pub mod util;
 
 #[cfg(test)]

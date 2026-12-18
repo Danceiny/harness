@@ -3,20 +3,21 @@
 What the Python harness — the oracle at `src/harness/` — does on the wire, recorded so the Rust
 port can be replayed against it. Parity is a matter of running a test, not of believing a report.
 
+From the checkout root, with a stable Rust toolchain on `PATH`:
+
 ```sh
-export PATH=/Users/bytedance/work/hotel-be/.worktrees/harness/bin:$PATH
-cd rust-v0.2                                        # the checkout root
 python3 rust/tests/golden/record.py                 # (re)record every case against the Python oracle
 python3 rust/tests/golden/record.py --area auth     # one area
 python3 rust/tests/golden/record.py --case auth/show-expired   # one case
-cd rust && cargo test --test golden                 # replay against the Rust binary
+(cd rust && cargo test --test golden)               # replay against the Rust binary
 ```
 
-Re-recording must produce no diff. While the command line is being ported the area tests are
-`#[ignore]`d, so that `cargo test` stays green: `cargo test --test golden -- --ignored` replays them
-and every area ends its output with `golden <area>: <n> pass, <m> fail of <total>`.
-`normalizer_matches_the_recorded_samples` runs with the rest of the suite. Drop the `#[ignore]` from
-an area as soon as that part of the command line is ported.
+Do not run the recorder and the replay at the same time: both work in the same seats.
+
+Re-recording must produce no diff. Every area runs with the rest of `cargo test` (about eight
+minutes: each case builds a seat with git and runs the real binary), and a failing area ends its
+output with `golden <area>: <n> pass, <m> fail of <total>`. Set `HARNESS_GOLDEN_DUMP=<dir>` to keep
+both sides of a failing comparison, as they were compared, under that directory.
 
 ## What a case is
 
@@ -65,6 +66,7 @@ The same rules are implemented twice — in `record.py` (`normalize`) and in
 |---|---|---|
 | scratch root | the seat path, and its resolved form | `<ROOT>` |
 | this checkout | the checkout root, and its resolved form | `<REPO>` |
+| this machine's default engineer id | the id the oracle suggests here (`<login>-<host>`), not touching another id character (`[A-Za-z0-9-]`) on either side | `<ID:MACHINE>` (`whoami` before any setup) |
 | request-shaped ids | `(^|[^A-Za-z0-9])([A-Z]{1,2})-[0-9]{8}-[0-9a-f]{6}(?![0-9a-f])` | `<ID:\2>` (`R-…`, `E-…`, `G-…`, `LS-…`, `L-…`) |
 | where a checkout lives | `@[0-9a-f]{8}(?![0-9a-f])` | `@<PLACE>` (`demo@b90d2ad5`) |
 | scope fingerprints | `#[0-9a-f]{10}(?![0-9a-f])` | `#<FP>` |
@@ -84,6 +86,14 @@ ids — is normalized to `(<SHA>)`.
 `normalize_samples.json` holds one `{"raw", "normalized"}` pair per rule branch, including near
 misses that must stay as they are; the Rust test asserts its normalizer reproduces every pair.
 
+## The command list
+
+`commands-v0.1.txt` is every command the Python's own parser has, one per line, written by
+`python3 rust/tests/golden/record.py --commands` (77 today). Two tests in `rust/src/cli.rs` read it
+and the grammar: each of these paths is in the Rust grammar and served by a command file, and every
+leaf of the grammar is served — a command the port lost, or one whose help lists it while nothing
+dispatches it, fails there.
+
 ## Areas
 
 | Area | What it covers |
@@ -102,8 +112,38 @@ misses that must stay as they are; the Rust test asserts its normalizer reproduc
 The `-v1` areas are the ones whose steps depend on the per-repository adoption model: they run
 `harness init` as more than a neutral precondition, snapshot `.harness/tasks/**` or
 `.harness/local/**`, or rely on a hook being silent in a repository that has not adopted harness.
-When harness becomes per-machine (no `.harness/`, no init, state in the engineer home), these are
-revised as groups; the general areas survive unchanged.
+The Rust is per-machine (an engineer works in any repository; a repository keeps nothing), so
+these areas are the ones where the rules below do most of their work.
+
+## What differs on purpose
+
+The Python is the oracle for everything it did. Where the owner decided the Rust does something
+else, the difference is written down once — never by editing an expected file — and the replay
+applies it to both sides before comparing. A difference that is not written there fails its area.
+
+`rust/tests/support/mod.rs`, module `decided`, holds the rules, each with the decision behind it:
+
+- **the command line is `clap`'s**: a recorded argparse usage error (exit 64) passes when the Rust
+  answers with *a* usage error (clap's exit 2; a bare group still prints its help and exits 64);
+- **the model of 2026-12-18** — a machine hosts engineers, an engineer works in any repository, a
+  repository keeps nothing: task records live in the engineer's home (`<TASKS>`), a session's state
+  too (`<SESSIONS>`), a task record says where it began, a repository that holds only its contract
+  is untouched by a task (the Python's `verify`/`committed`/`pushed` items are the Rust's one
+  `untouched` note, and what follows from that in listings, refusals, counts and notices), nothing
+  of a task is committed, the inbox is the engineer's (one log, each record naming its directory),
+  the handoff names the repository, doctor reports the machine's roster and does not warn about a
+  repository without a contract;
+- **what the Rust carries that the Python had not built**: A10 (what a task needs from someone
+  else is asked for; a stop on a block nobody heard of is refused), M14 (how a repository builds,
+  tests and deploys is kept as tools), the hand-over lines after a closed task, ZCode's hooks
+  enforced;
+- **one binary, no interpreter**: doctor has no Python line and no launcher check; evidence names
+  the Rust compiler; the TOML and JSON parsers are the crates', and say so in their own words.
+
+The seat maps the Python's paths onto where the Rust keeps the same things: `$HOME/…` and
+`$ROOT/engineer/…` are the engineer's directory (`<root>/engineer/engineers/<name>`), `.harness/tasks`
+and `.harness/local/sessions` are under it, and the engineer's directory is written back as
+`<ROOT>/engineer` before normalization.
 
 ## Adding a case
 
@@ -122,8 +162,8 @@ human's route (`HARNESS_HUMAN_CHANNEL=test`) rather than dropping either.
 - `harness` with no arguments, `--help` and `self path`: they print this checkout's docs path.
 - `harness doctor` and `integrate --list` reflect what the recording machine has installed: with
   the pinned `PATH=/usr/bin:/bin` no runner or agent CLI is ever found, but an app installed in
-  `/Applications` (Orca on the machine this was recorded on) still shows up as present. Record on
-  the machine you replay on, or expect those two lines to differ.
+  `/Applications` still shows up as present. Record on the machine you replay on, or expect those
+  two lines to differ.
 - `harness setup --force` as the human: the rewritten identity would embed the login and hostname.
   The corpus records the agent's refusal (exit 4) instead.
 - `report lint <missing file>`: v0.1 crashes with a Python traceback that names the interpreter's

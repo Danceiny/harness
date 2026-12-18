@@ -1,12 +1,19 @@
 //! The golden corpus: what the Python harness (the oracle) does on the wire, replayed here.
 //!
 //! The cases and their recorded results live in `tests/golden/`; the recorder is
-//! `tests/golden/record.py`. One test per area, so a failure names the area. While the port is
-//! early every case fails; the counts say how far each area is from parity.
+//! `tests/golden/record.py`. One test per area, so a failure names the area. Every area runs
+//! with the rest of the suite: the binary is the port, and this is the proof.
+//!
+//! What the Rust does differently from the Python on purpose is written down once, in
+//! `support::decided` — each difference with the decision behind it — and the seat maps the
+//! Python's paths onto where the Rust keeps the same things. Everything else is compared byte
+//! for byte after normalization. Set `HARNESS_GOLDEN_DUMP=<dir>` to keep both sides of a
+//! failing comparison as they were compared.
 
 mod support;
 
 use serde_json::Value;
+use std::path::Path;
 use support::{load_area, run_case, Case, Template};
 
 /// The rules both sides must agree on, as pairs the Python normalizer produced.
@@ -33,7 +40,12 @@ fn normalizer_matches_the_recorded_samples() {
         let normalized = sample["normalized"]
             .as_str()
             .unwrap_or_else(|| panic!("a sample without a normalized result: {}", raw));
-        let ours = support::normalize(raw, support::SAMPLE_ROOT, support::SAMPLE_REPO);
+        let ours = support::normalize_for(
+            raw,
+            support::SAMPLE_ROOT,
+            support::SAMPLE_REPO,
+            support::SAMPLE_MACHINE,
+        );
         assert_eq!(
             ours, normalized,
             "the normalizer disagrees with the recorder on {:?}",
@@ -120,6 +132,13 @@ fn replay_case(
         let at = want.get("step").and_then(Value::as_i64).unwrap_or_default();
         let kind = step_kind(&case.raw, at);
         if let Err(problem) = support::compare(kind, want, got) {
+            // `HARNESS_GOLDEN_DUMP=<dir>` keeps both sides of a failing step as they were compared.
+            if let Some(dir) = std::env::var_os("HARNESS_GOLDEN_DUMP") {
+                let name = format!("{}__step{}", case.id.replace('/', "__"), at);
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.want.json")), want.to_string());
+                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.got.json")), got.to_string());
+            }
             return Err(format!(
                 "  step {} ({}):\n{}\n{}",
                 at,
@@ -138,13 +157,26 @@ fn replay_case(
         let got = after
             .get(path)
             .ok_or_else(|| format!("  after {:?}: the replay produced no such file", path))?;
+        let (want, got) = match (want.as_str(), got.as_str()) {
+            (Some(want), Some(got)) => (
+                Value::String(support::decided::text(want)),
+                Value::String(support::decided::text(got)),
+            ),
+            _ => (want.clone(), got.clone()),
+        };
         if want != got {
             let (expected_text, actual_text) =
                 (want.as_str().unwrap_or(""), got.as_str().unwrap_or(""));
+            if let Some(dir) = std::env::var_os("HARNESS_GOLDEN_DUMP") {
+                let _ = std::fs::create_dir_all(&dir);
+                let name = format!("{}__after", case.id.replace('/', "__"));
+                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.want.txt")), expected_text);
+                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.got.txt")), actual_text);
+            }
             return Err(format!(
                 "  after {:?}:\n{}",
                 path,
-                support::diff("after", expected_text, actual_text)
+                support::diff("after", expected_text, actual_text).replace('\n', "\n  ")
             ));
         }
     }
@@ -196,61 +228,51 @@ fn steps_summary(case: &Value) -> String {
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_auth_check() {
     replay("auth-check");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_auth() {
     replay("auth");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_memory() {
     replay("memory");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_report() {
     replay("report");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_leases() {
     replay("leases");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_setup() {
     replay("setup");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_hooks_v1() {
     replay("hooks-v1");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_tasks_v1() {
     replay("tasks-v1");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_evidence_v1() {
     replay("evidence-v1");
 }
 
 #[test]
-#[ignore = "the Rust command line is not ported yet; run with --ignored to see how far the port is"]
 fn golden_init_v1() {
     replay("init-v1");
 }

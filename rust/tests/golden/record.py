@@ -4,6 +4,7 @@
 Run from the repository root:
 
     python3 rust/tests/golden/record.py [--area X] [--case ID]
+    python3 rust/tests/golden/record.py --commands
 
 For every case in ``rust/tests/golden/cases/*.json`` this builds a fresh scratch
 world (a scratch engineer home, a scratch git repository at the case's seat,
@@ -12,7 +13,8 @@ launcher with the clock pinned, normalises what comes back, and writes
 ``rust/tests/golden/expected/<area>.json``. The normalisation rules live in
 ``normalize`` below and are mirrored, regular expression for regular expression,
 in ``rust/tests/support/mod.rs``; the pairs both sides must agree on are written
-to ``normalize_samples.json``.
+to ``normalize_samples.json``. ``--commands`` writes ``commands-v0.1.txt``: every
+command the Python's own parser has, which the Rust grammar must have and serve.
 
 Writes only inside ``rust/tests/golden/``, the seat under ``/tmp``, and one
 template directory, all of which it removes. See README.md.
@@ -20,6 +22,7 @@ template directory, all of which it removes. See README.md.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -30,10 +33,11 @@ import tempfile
 from pathlib import Path
 
 GOLDEN = Path(__file__).resolve().parent
-REPO = GOLDEN.parents[2]          # the checkout root (…/rust-v0.2)
+REPO = GOLDEN.parents[2]          # the checkout root
 LAUNCHER = REPO / "bin" / "harness"
 CASES = GOLDEN / "cases"
 EXPECTED = GOLDEN / "expected"
+COMMANDS = GOLDEN / "commands-v0.1.txt"
 
 BASE_TIME = "2026-12-18T10:00:00Z"   # HARNESS_NOW for the first step of every case
 GIT_DATES = "2026-12-18T10:00:00+00:00"
@@ -47,26 +51,42 @@ CHANNELS_TOML = '\n[auth]\nchannels = ["test"]\n'   # `harness auth approve` ans
 # --test golden` at the same time.
 SEAT = Path("/tmp/harness-golden")
 
-# The two roots the samples are generated with, so the Python and Rust normalisers can be
-# compared on identical, machine-independent inputs.
+# The two roots (and the machine id) the samples are generated with, so the Python and Rust
+# normalisers can be compared on identical, machine-independent inputs.
 SAMPLE_ROOT = "/h/golden-root"
 SAMPLE_REPO = "/h/golden-repo"
+SAMPLE_MACHINE = "ada-laptop"
 
 
 # --- normalisation --------------------------------------------------------------------------
 
-def normalize(text: str, root: str = "", repo: str = "") -> str:
+@functools.lru_cache(maxsize=1)
+def machine_id() -> str:
+    """The engineer id the oracle suggests on this machine (``<login>-<host>``), from its own code."""
+    sys.path.insert(0, str(REPO / "src"))
+    from harness import config as oracle
+    return oracle.default_engineer_id()
+
+
+def normalize(text: str, root: str = "", repo: str = "", machine: str | None = None) -> str:
     """The rules that make one run of the oracle comparable with another.
 
     Ordered, exact, and nothing subtle: paths first, then the identifiers whose
-    tail is random, then measurements. Anything else is compared byte for byte —
-    the point of the corpus is to catch wording differences.
+    tail is random or whose value is the machine's, then measurements. Anything
+    else is compared byte for byte — the point of the corpus is to catch wording
+    differences.
     """
     for path, tag in sorted([(root, "<ROOT>"), (os.path.realpath(root) if root else "", "<ROOT>"),
                              (repo, "<REPO>"), (os.path.realpath(repo) if repo else "", "<REPO>")],
                             key=lambda item: len(item[0]), reverse=True):
         if path:
             text = text.replace(path, tag)
+    # The id a machine without an engineer answers with is made of the login and the host: it is
+    # the same function on both sides and a different value on every machine. A longer id that
+    # starts with it is another engineer's and stays.
+    machine = machine_id() if machine is None else machine
+    if machine:
+        text = re.sub(r"(?<![A-Za-z0-9-])" + re.escape(machine) + r"(?![A-Za-z0-9-])", "<ID:MACHINE>", text)  # noqa: E501
     text = re.sub(r"(?<![A-Za-z0-9])([A-Z]{1,2})-[0-9]{8}-[0-9a-f]{6}(?![0-9a-f])", r"<ID:\1>", text)
     text = re.sub(r"@[0-9a-f]{8}(?![0-9a-f])", "@<PLACE>", text)
     text = re.sub(r"#[0-9a-f]{10}(?![0-9a-f])", "#<FP>", text)
@@ -83,14 +103,16 @@ def normalize(text: str, root: str = "", repo: str = "") -> str:
 
 def normalize_samples() -> list:
     """One pair per rule branch, including near misses that must stay as they are."""
-    root, repo = SAMPLE_ROOT, SAMPLE_REPO
+    root, repo, machine = SAMPLE_ROOT, SAMPLE_REPO, SAMPLE_MACHINE
     pairs = [
         ("%s/proj/app.txt" % root, "<ROOT>/proj/app.txt"),
         ("%s/engineer/auth.json" % root, "<ROOT>/engineer/auth.json"),
-        ("%s/repo" % root, "<ROOT>/repo"),
+        ("%s/repo" % root, "<REPO>/repo"),
         ("%s/bin/harness" % repo, "<REPO>/bin/harness"),
         ("%s/inner%s/keep" % (repo, repo), "<REPO>/inner<REPO>/keep"),
         ("/elsewhere/%s/proj" % root, "/elsewhere/<ROOT>/proj"),
+        ("%s — fullstack engineer" % machine, "<ID:MACHINE> — fullstack engineer"),
+        ("Ada (%s-test)" % machine, "Ada (%s-test)" % machine),     # a longer id is another engineer
         ("R-20261218-a1b2c3", "<ID:R>"),
         ("E-20261218-000000", "<ID:E>"),
         ("LS-20261218-deadbe", "<ID:LS>"),
@@ -126,7 +148,7 @@ def normalize_samples() -> list:
         ("a1b2c3d4e5f6 a1b2c3d4", "a1b2c3d4e5f6 a1b2c3d4"),
         ("due in 3h10m [sprint]", "due in 3h10m [sprint]"),
     ]
-    return [{"raw": raw, "normalized": normalize(raw, root, repo)} for raw, _expected in pairs]
+    return [{"raw": raw, "normalized": normalize(raw, root, repo, machine)} for raw, _expected in pairs]
 
 
 # --- the scratch world ----------------------------------------------------------------------
@@ -359,11 +381,33 @@ def record(area: str | None, case_id: str | None) -> int:
     return 0
 
 
+def record_commands() -> int:
+    """Write every command the Python's parser has, one per line: what the Rust must have and serve."""
+    sys.path.insert(0, str(REPO / "src"))
+    from harness import cli as oracle
+
+    def leaves(parser, prefix=()):
+        subparsers = [action for action in parser._actions if action.__class__.__name__ == "_SubParsersAction"]
+        if not subparsers:
+            return [" ".join(prefix)]
+        return [leaf for name, child in subparsers[0].choices.items()
+                for leaf in leaves(child, prefix + (name,))]
+
+    commands = sorted(set(leaves(oracle.build_parser())))
+    COMMANDS.write_text("\n".join(commands) + "\n", encoding="utf-8")
+    print("recorded %d commands to %s" % (len(commands), COMMANDS.relative_to(REPO)))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--area", default="", help="record one area's file only")
     parser.add_argument("--case", default="", dest="case_id", help="record one case only")
+    parser.add_argument("--commands", action="store_true",
+                        help="write only commands-v0.1.txt, the list of the Python's commands")
     args = parser.parse_args()
+    if args.commands:
+        return record_commands()
     return record(args.area or None, args.case_id or None)
 
 

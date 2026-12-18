@@ -1,0 +1,77 @@
+auth approve
+auth check
+auth deny
+auth grant
+auth grants
+auth list
+auth policy
+auth request
+auth revoke
+auth show
+auth wait
+auth withdraw
+board
+brief
+channel
+checkpoint
+clock
+delegate
+doctor
+dod add
+dod attest
+dod check
+dod list
+dod rm
+dod waive
+done
+drive
+evidence list
+evidence show
+gc
+handoff
+hook
+inbox list
+inbox show
+inbox triage
+init
+integrate
+lease add
+lease list
+lease release
+lesson add
+lesson list
+lesson promote
+lesson rm
+loopx bind
+loopx push
+loopx show
+loopx unbind
+memory add
+memory list
+memory rm
+memory search
+memory show
+playbook
+prove
+report
+retro
+route
+self
+setup
+sync
+task block
+task cancel
+task due
+task edit
+task focus
+task list
+task new
+task pause
+task show
+task unblock
+template
+tools
+verify
+version
+whoami
+x

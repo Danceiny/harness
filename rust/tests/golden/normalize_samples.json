@@ -24,6 +24,14 @@
     "normalized": "/elsewhere/<ROOT>/proj"
   },
   {
+    "raw": "ada-laptop \u2014 fullstack engineer",
+    "normalized": "<ID:MACHINE> \u2014 fullstack engineer"
+  },
+  {
+    "raw": "Ada (ada-laptop-test)",
+    "normalized": "Ada (ada-laptop-test)"
+  },
+  {
     "raw": "R-20261218-a1b2c3",
     "normalized": "<ID:R>"
   },

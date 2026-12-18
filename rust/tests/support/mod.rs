@@ -16,6 +16,12 @@ pub const BASE_TIME: &str = "2026-12-18T10:00:00Z";
 pub const GIT_DATES: &str = "2026-12-18T10:00:00+00:00";
 pub const SAMPLE_ROOT: &str = "/h/golden-root";
 pub const SAMPLE_REPO: &str = "/h/golden-repo";
+pub const SAMPLE_MACHINE: &str = "ada-laptop";
+
+/// The engineer the seat's commands run as: the one `harness setup` makes in the template.
+pub const ENGINEER: &str = "default";
+/// The project every case that has one adopted, by the id the cases give (`harness init --id demo`).
+const PROJECT: &str = "demo";
 
 pub fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -36,9 +42,19 @@ pub fn repo_dir() -> String {
 // --- normalization ---------------------------------------------------------------------------
 
 /// The rules that make one run of the oracle comparable with another: paths first, then the
-/// identifiers whose tail is random, then measurements. Everything else compares byte for byte —
-/// the point of the corpus is to catch wording differences.
+/// identifiers whose tail is random or whose value is the machine's, then measurements. Everything
+/// else compares byte for byte — the point of the corpus is to catch wording differences.
 pub fn normalize(text: &str, root: &str, repo: &str) -> String {
+    normalize_for(text, root, repo, &machine_id())
+}
+
+/// The engineer id the binary suggests on this machine (`<login>-<host>`), from its own code.
+fn machine_id() -> String {
+    harness::config::default_engineer_id("")
+}
+
+/// [`normalize`] with the machine's default engineer id given, as the samples give a fixed one.
+pub fn normalize_for(text: &str, root: &str, repo: &str, machine: &str) -> String {
     let root_real = realpath_or_self(root);
     let repo_real = realpath_or_self(repo);
     let mut substitutions: Vec<(&str, &str)> = vec![
@@ -53,6 +69,17 @@ pub fn normalize(text: &str, root: &str, repo: &str) -> String {
         if !path.is_empty() {
             out = out.replace(path, tag);
         }
+    }
+    // The id a machine without an engineer answers with is made of the login and the host: the same
+    // function on both sides, a different value on every machine. A longer id that starts with it is
+    // another engineer's and stays.
+    if !machine.is_empty() {
+        out = regex(&format!(
+            r"(?<![A-Za-z0-9-]){}(?![A-Za-z0-9-])",
+            regex::escape(machine)
+        ))
+        .replace_all(&out, "<ID:MACHINE>")
+        .into_owned();
     }
     out = regex(r"(^|[^A-Za-z0-9])([A-Z]{1,2})-[0-9]{8}-[0-9a-f]{6}(?![0-9a-f])")
         .replace_all(&out, "$1<ID:$2>")
@@ -96,6 +123,233 @@ fn realpath_or_self(path: &str) -> String {
     fs::canonicalize(path)
         .map(|resolved| resolved.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.to_string())
+}
+
+// --- what differs from the Python on purpose --------------------------------------------------
+
+/// The decisions that make the Rust's behaviour on the wire differ from the Python oracle's.
+/// Every difference the replay accepts is written here with the decision behind it; a difference
+/// that is not here fails the area it shows in.
+///
+/// The text rules run over both sides of a comparison, so what they leave is compared byte for
+/// byte.
+pub mod decided {
+    use super::regex;
+    use serde_json::Value;
+
+    /// The command line is clap's (decision of 2026-12-18): what argparse wrote as a usage
+    /// error, exiting 64, clap writes its own way, exiting 2. A bare group still prints its help
+    /// and exits 64. So a recorded usage error asks only for *a* usage error.
+    pub fn usage_error(want: &Value) -> bool {
+        want.get("exit").and_then(Value::as_i64) == Some(64)
+            && want
+                .get("err")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.starts_with("usage: harness"))
+    }
+
+    /// Whether the Rust's answer to a recorded usage error is one: clap's code (or 64), said on
+    /// stderr, with nothing on stdout.
+    pub fn answers_a_usage_error(got: &Value) -> bool {
+        let code = got.get("exit").and_then(Value::as_i64);
+        let err = got.get("err").and_then(Value::as_str).unwrap_or("");
+        let out = got.get("out").and_then(Value::as_str).unwrap_or("");
+        matches!(code, Some(2) | Some(64))
+            && (err.starts_with("error: ") || err.contains("usage: harness"))
+            && out.is_empty()
+    }
+
+    /// A10 (built in the Rust, not in the Python): a task that is blocked has asked somebody. The
+    /// Python let a session stop on a block nobody had heard of, exit 0; the Rust refuses that
+    /// stop once, exit 2, and says to send the ask.
+    pub fn block_without_ask(want: &Value, got: &Value) -> bool {
+        matches!(
+            want.get("exit").and_then(Value::as_i64),
+            Some(0) | Some(2)
+        ) && got.get("exit").and_then(Value::as_i64) == Some(2)
+            && got
+                .get("err")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.contains("but nobody has been asked"))
+            && got.get("out").and_then(Value::as_str).unwrap_or("").is_empty()
+    }
+
+    fn every(text: &str, pattern: &str, with: &str) -> String {
+        regex(pattern).replace_all(text, with).into_owned()
+    }
+
+    /// Every line that starts like `pattern`, and the end of the line with it.
+    fn drop_lines(text: &str, pattern: &str) -> String {
+        every(&format!("{text}\n"), &format!("(?m)^{pattern}[^\n]*\n"), "")
+            .trim_end_matches('\n')
+            .to_string()
+    }
+
+    /// One text under every rule below.
+    pub fn text(text: &str) -> String {
+        let mut out = text.to_string();
+
+        // --- the model of 2026-12-18: a machine hosts engineers, an engineer works in any
+        // repository, a repository keeps nothing ---
+
+        // Tasks belong to the engineer. `harness init` says where the records live; the sentence
+        // changed with the place.
+        out = every(
+            &out,
+            r"(?m)^task records and handoffs live in [^\n]*",
+            "task records and handoffs live in <TASKS>",
+        );
+        // And so do the paths a message names: the Python's were in the repository, the Rust's
+        // are in the engineer's home (which the seat writes back as `<ROOT>/engineer`).
+        out = every(&out, r"\.harness/local/sessions", "<SESSIONS>");
+        out = every(&out, r"<ROOT>/engineer/sessions/demo", "<SESSIONS>");
+        out = every(&out, r"\.harness/tasks", "<TASKS>");
+        out = every(&out, r"<ROOT>/engineer/tasks", "<TASKS>");
+        // A task record says where it began: the repository, and the trees it measures from.
+        out = every(
+            &out,
+            r#",\n\s+"root": "[^"]*",\n\s+"baselines": \[\n(?:.*\n)*?\s+\]"#,
+            "",
+        );
+        // A repository that holds only its contract is untouched by a task. So where the Python
+        // saw its own record dirtying the tree — verify to run, a commit and a push to make —
+        // the Rust sees nothing to verify, commit or push: three items become one note.
+        // A listing line, with the detail lines indented under it.
+        out = every(
+            &out,
+            r"(?m)^  (?:PASS|FAIL|SKIP) +(?:verify|committed|pushed|untouched)\s[^\n]*\n(?:        [^\n]*\n)*",
+            "",
+        );
+        // The same items, named in what a stall notification lists.
+        for _ in 0..3 {
+            out = every(
+                &out,
+                r#"(open items: [^\\]*?)(?:, |\b)(?:verify|committed|pushed|untouched)(?=[,."\\])"#,
+                "$1",
+            );
+        }
+        // A session's stop counter starts empty in the Python and zeroed in the Rust.
+        out = every(&out, r#"("stop": )\{[^}]*\}"#, "$1{}");
+        // A session remembers the clock mode it runs in, and when it ended and where its
+        // transcript was kept (0.3); the Python's remembered none of that until the end.
+        out = every(&out, r#"(?m)^\s*"(?:ended|kept)":\s*"",\n"#, "");
+        out = every(&out, r#",\n\s*"kept":\s*"""#, "");
+        out = every(&out, r#"(?m)^\s*"mode":\s*"[^"]*",\n"#, "");
+        // How many items a listing or a refusal counts: fewer, by the same three.
+        out = every(&out, r"\d+ item\(s\) open", "<N> item(s) open");
+        out = every(
+            &out,
+            r"Definition of Done — (T-\S+) \(\d+/\d+\)",
+            "Definition of Done — $1",
+        );
+        out = drop_lines(&out, r"^- (?:verify|committed|pushed) ");
+        out = drop_lines(&out, r"^- DoD (?:verify|committed|pushed|untouched): ");
+        out = every(
+            &out,
+            r#"(?s)\{\n\s+"id": "(?:verify|committed|pushed|untouched)",.*?\n\s+\},?\n"#,
+            "",
+        );
+        out = drop_lines(&out, r"^  evidence: <ID:E>");
+        out = drop_lines(&out, r"^  committed <TASKS>/\S+ \(<SHA>\)");
+        out = every(&out, r"(DONE T-\S+ )@[0-9a-f]{12}", "$1@<HEAD>");
+        // Nothing of a task is committed any more, so there is nothing to sync.
+        out = drop_lines(&out, r"^committed <TASKS>/\S+ \(<SHA>\)");
+        out = drop_lines(&out, r"^ *pushed");
+        out = drop_lines(
+            &out,
+            r"^Task records and handoffs live in <ROOT>/engineer \(the engineer's home, never committed\): nothing to sync\.",
+        );
+        // The handoff names the repository the task is in, since it no longer sits beside it.
+        out = every(&out, r"(?m)^\| Workspace \| [^\n]*\n", "");
+        out = every(&out, r"(?m)^\*\*Repositories\*\* — [^\n]*\n\n", "");
+        // The inbox is the engineer's: one log for every repository, each record saying where it
+        // was said.
+        out = every(&out, r#", ?"dir": ?"[^"]*""#, "");
+
+        // A repository that volunteers no contract is not a warning any more.
+        out = every(
+            &out,
+            r"(?m)^Project\n  WARN \S+ has not adopted harness — run `harness init` there\n\n",
+            "",
+        );
+        // The machine and its roster of engineers (the model of 2026-12-18).
+        out = every(&out, r"(?m)^Machine\n  OK   machine roster at [^\n]*\n\n", "");
+        // An engineer that is missing is made again: the Python said `harness setup`, the Rust
+        // names the roster command.
+        out = every(
+            &out,
+            r"FAIL no engineer at [^\n]*— run `harness setup`",
+            "FAIL no engineer — run `harness setup`",
+        );
+        out = every(
+            &out,
+            r"FAIL no engineer named `[^`]*` on this machine — run `harness engineer add <name>`",
+            "FAIL no engineer — run `harness setup`",
+        );
+
+        // --- what the Rust carries that the Python had not built ---
+
+        // A10: what the task needs from someone else is asked for when it is found.
+        out = drop_lines(&out, r"^  Asks: ");
+        // M14: how the repository builds, tests and deploys is learned once and kept as tools.
+        out = drop_lines(&out, r"^Tool: ");
+        // A closed task hands over the next one and asks for the report (the stop gate's queue).
+        out = drop_lines(&out, r"^  Next by priority: ");
+        out = drop_lines(&out, r"^  Report it conclusion-first: ");
+        // ZCode's hooks are enforced, not a contract only: its row says so, and what it wires
+        // changed with that.
+        out = drop_lines(
+            &out,
+            r"(?m)^zcode +\[\w+\] +ZCode\n +[^\n]*",
+        );
+        out = every(&out, r"ZCode \[\w+\]", "ZCode [<level>]");
+
+        // The TOML parser is the `toml` crate's: a policy that does not parse is reported in its
+        // words, where the Python's were `tomllib`'s.
+        out = every(
+            &out,
+            r#"(?s)FAIL (\S*/policy\.toml): .* — fix \S*/policy\.toml \(`harness auth policy` shows what is in force\)"#,
+            "FAIL $1: <it does not parse> — fix $1 (`harness auth policy` shows what is in force)",
+        );
+
+        // What doctor counts at the end follows from the lines above.
+        out = every(
+            &out,
+            r"\d+ failure\(s\), \d+ warning\(s\)\.",
+            "<N> failure(s), <M> warning(s).",
+        );
+        // The JSON parser's words for a file that is not JSON, as the TOML parser's above.
+        out = every(
+            &out,
+            r"is not valid JSON \(.*\) — restore",
+            "is not valid JSON (<it is not>) — restore",
+        );
+        // The Python's serializer indented the first of a task's own items twice over.
+        out = every(&out, r"(?m)^ {16}(?=\{)", "        ");
+
+        // --- one binary, no interpreter ---
+
+        out = every(
+            &out,
+            r"platform: (\S+ \S+) / (?:python|rust) [\w.]+",
+            "platform: $1 / <runtime>",
+        );
+        out = drop_lines(&out, r"^  OK   Python <VER>");
+        // The binary is its own launcher: there is no hook launcher to start from another shell.
+        out = drop_lines(
+            &out,
+            r"^  OK   the hook launcher starts outside this shell too",
+        );
+        out = every(
+            &out,
+            r"link (?:<REPO>/)?bin/harness into",
+            "link the launcher into",
+        );
+
+        // JSON as each writes it: Python's `json.dumps` spaces its separators, the Rust does not.
+        out = every(&out, r#"(:|,)( +)(?=")"#, "$1");
+        out
+    }
 }
 
 // --- the scratch world -----------------------------------------------------------------------
@@ -146,6 +400,38 @@ impl World {
 
     pub fn proj(&self) -> PathBuf {
         self.root.join("proj")
+    }
+
+    /// The Rust home of the seat's engineer. The Python's engineer lived in `<root>/engineer`
+    /// itself; since the decision of 2026-12-18 that is the machine's home, and its engineers
+    /// live under it (`engineers/<name>`), so a case's `$HOME` and `$ROOT/engineer` land here.
+    pub fn engineer(&self) -> PathBuf {
+        self.root.join("engineer/engineers").join(ENGINEER)
+    }
+
+    /// A case's own text — a file's content, a setup line, command words — with the Python's
+    /// paths in this world's places: the engineer's home, and what moved out of the repository
+    /// into it (the task records, a session's state). `$HOME` stays as written, as the recorder
+    /// left it: only a file's *path* anchors there.
+    fn seat(&self, text: &str) -> String {
+        let engineer = self.engineer().to_string_lossy().into_owned();
+        text.replace("$ROOT/engineer", &engineer)
+            .replace("$ROOT", &self.root.to_string_lossy())
+            .replace(".harness/tasks", &format!("{engineer}/tasks"))
+            .replace(
+                ".harness/local/sessions",
+                &format!("{engineer}/sessions/{PROJECT}"),
+            )
+    }
+
+    /// What a step printed, with the engineer's home written as the recorder wrote it
+    /// (`<root>/engineer`), so the normalizer sees on both sides what it saw when recording.
+    fn unfold(&self, text: &str) -> String {
+        let engineer = self.engineer().to_string_lossy().into_owned();
+        let written = self.root.join("engineer").to_string_lossy().into_owned();
+        let mut out = text.replace(&realpath_or_self(&engineer), &written);
+        out = out.replace(&engineer, &written);
+        out
     }
 
     /// The environment every step runs in: minimal, pinned, nothing inherited.
@@ -226,12 +512,14 @@ impl Template {
             );
         }
         // The channels line is what lets a step speak as the human (`HARNESS_HUMAN_CHANNEL=test`).
-        // When the binary is still a stub there is no engineer.toml; create the home so the file
-        // exists anyway and every case fails on its own merits.
-        fs::create_dir_all(base.join("engineer")).unwrap();
         append(
-            base.join("engineer/engineer.toml"),
+            world.engineer().join("engineer.toml"),
             "\n[auth]\nchannels = [\"test\"]\n",
+        );
+        assert!(
+            world.engineer().join("engineer.toml").is_file(),
+            "the harness binary created no engineer at {}",
+            world.engineer().display()
         );
         git(&base.join("proj"), &["init", "-q", "-b", "main", "."]);
         fs::write(base.join("proj/app.txt"), "hello\n").unwrap();
@@ -278,6 +566,8 @@ fn copy_dir(from: &Path, to: &Path) {
         let target = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
             copy_dir(&entry.path(), &target);
+            // A home that holds authority is created private; a copy that forgot would trip doctor.
+            let _ = fs::set_permissions(&target, fs::metadata(entry.path()).unwrap().permissions());
         } else {
             fs::copy(entry.path(), target).unwrap();
         }
@@ -303,6 +593,19 @@ pub fn run_case(template: &Path, bin: &str, case: &Case) -> Result<(Vec<Value>, 
     let world = World::from_template(template, &case.id);
     let root = world.root.to_string_lossy().into_owned();
     let mut variables: Vec<(String, String)> = Vec::new();
+    for (path, content) in case
+        .raw
+        .get("files")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let target = anchored(&world, path);
+        fs::create_dir_all(target.parent().ok_or("a file with no directory")?)
+            .map_err(|e| format!("files {:?}: {}", path, e))?;
+        fs::write(&target, world.seat(content.as_str().unwrap_or("")))
+            .map_err(|e| format!("files {:?}: {}", path, e))?;
+    }
     for command in case
         .raw
         .get("setup")
@@ -315,7 +618,7 @@ pub fn run_case(template: &Path, bin: &str, case: &Case) -> Result<(Vec<Value>, 
             &world,
             bin,
             "sh",
-            &Value::String(script.to_string()),
+            &serde_json::json!({ "sh": script }),
             &mut variables,
             BASE_TIME,
         )?;
@@ -356,8 +659,8 @@ pub fn run_case(template: &Path, bin: &str, case: &Case) -> Result<(Vec<Value>, 
             expect.push(serde_json::json!({
                 "step": index,
                 "exit": outcome.exit,
-                "out": normalize(&outcome.out, &root, &repo_dir()),
-                "err": normalize(&outcome.err, &root, &repo_dir()),
+                "out": normalize(&world.unfold(&outcome.out), &root, &repo_dir()),
+                "err": normalize(&world.unfold(&outcome.err), &root, &repo_dir()),
             }));
         }
     }
@@ -376,7 +679,7 @@ pub fn run_case(template: &Path, bin: &str, case: &Case) -> Result<(Vec<Value>, 
         let content = read_after(&world, &path)?;
         after.insert(
             path.clone(),
-            Value::String(normalize(&content, &root, &repo_dir())),
+            Value::String(normalize(&world.unfold(&content), &root, &repo_dir())),
         );
     }
     Ok((expect, Value::Object(after)))
@@ -395,7 +698,7 @@ fn run_step(
         for (name, value) in variables.iter() {
             out = out.replace(&format!("${}", name), value);
         }
-        out.replace("$ROOT", &world.root.to_string_lossy())
+        world.seat(&out)
     };
     let mut command = match kind {
         "sh" => {
@@ -496,7 +799,7 @@ fn substitute_payload(payload: &Value, variables: &[(String, String)], world: &W
             for (name, value) in variables {
                 out = out.replace(&format!("${}", name), value);
             }
-            Value::String(out.replace("$ROOT", &world.root.to_string_lossy()))
+            Value::String(world.seat(&out))
         }
         Value::Array(items) => Value::Array(
             items
@@ -550,16 +853,34 @@ fn capture(variables: &mut Vec<(String, String)>, name: &str, spec: &str, outcom
     variables.push((name.to_string(), value));
 }
 
+/// Where a case's path is in this world. `$HOME/…` and `$ROOT/engineer/…` are the engineer's
+/// home, `$ROOT/…` the scratch root, the rest is in the project; what the Python kept in the
+/// project (`.harness/tasks`, `.harness/local/sessions`) the Rust keeps in the engineer's home.
+fn anchored(world: &World, path: &str) -> PathBuf {
+    let engineer = world.engineer();
+    if let Some(rest) = path.strip_prefix("$HOME/") {
+        engineer.join(rest)
+    } else if let Some(rest) = path.strip_prefix("$ROOT/engineer/inbox/") {
+        // The Python kept one inbox per project (`<id>.jsonl`); the engineer has one.
+        let _ = rest;
+        engineer.join("inbox").join("inbox.jsonl")
+    } else if let Some(rest) = path.strip_prefix("$ROOT/engineer/") {
+        engineer.join(rest)
+    } else if let Some(rest) = path.strip_prefix("$ROOT/") {
+        world.root.join(rest)
+    } else if let Some(rest) = path.strip_prefix(".harness/tasks/") {
+        engineer.join("tasks").join(rest)
+    } else if let Some(rest) = path.strip_prefix(".harness/local/sessions/") {
+        engineer.join("sessions").join(PROJECT).join(rest)
+    } else {
+        world.proj().join(path)
+    }
+}
+
 /// The content a path — or a glob with one `*` in it — names once every step has run. `$HOME/…` is
 /// the scratch engineer home, `$ROOT/…` the scratch root, anything else is in the project.
 fn read_after(world: &World, path: &str) -> Result<String, String> {
-    let anchored = if let Some(rest) = path.strip_prefix("$HOME/") {
-        world.root.join("engineer").join(rest)
-    } else if let Some(rest) = path.strip_prefix("$ROOT/") {
-        world.root.join(rest)
-    } else {
-        world.proj().join(path)
-    };
+    let anchored = anchored(world, path);
     let mut matches: Vec<PathBuf> = Vec::new();
     glob_one(&anchored.to_string_lossy(), &mut matches);
     if matches.len() != 1 {
@@ -572,11 +893,17 @@ fn read_after(world: &World, path: &str) -> Result<String, String> {
     fs::read_to_string(matches.remove(0)).map_err(|e| format!("after {:?}: {}", path, e))
 }
 
-/// Matches a path pattern with at most one `*` per segment, one level at a time.
+/// Matches a path pattern with at most one `*` per segment, one level at a time: the levels
+/// above the last are directories, the last is a file.
 fn glob_one(pattern: &str, out: &mut Vec<PathBuf>) {
+    glob_kind(pattern, out, false)
+}
+
+fn glob_kind(pattern: &str, out: &mut Vec<PathBuf>, directory: bool) {
     if !pattern.contains('*') {
-        if Path::new(pattern).is_file() {
-            out.push(PathBuf::from(pattern));
+        let path = PathBuf::from(pattern);
+        if if directory { path.is_dir() } else { path.is_file() } {
+            out.push(path);
         }
         return;
     }
@@ -590,22 +917,22 @@ fn glob_one(pattern: &str, out: &mut Vec<PathBuf>) {
         PathBuf::from(head)
     };
     if head.contains('*') {
-        let mut directories: Vec<PathBuf> = Vec::new();
-        glob_one(head, &mut directories);
-        for directory in directories {
-            match_segment(&directory, tail, out);
+        let mut found: Vec<PathBuf> = Vec::new();
+        glob_kind(head, &mut found, true);
+        for parent in found {
+            match_segment(&parent, tail, out, directory);
         }
     } else {
-        match_segment(&base, tail, out);
+        match_segment(&base, tail, out, directory);
     }
 }
 
-fn match_segment(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
+fn match_segment(base: &Path, tail: &str, out: &mut Vec<PathBuf>, directory: bool) {
     let (prefix, suffix) = match tail.split_once('*') {
         Some((before, after)) => (before, after),
         None => {
             let full = base.join(tail);
-            if full.is_file() {
+            if if directory { full.is_dir() } else { full.is_file() } {
                 out.push(full);
             }
             return;
@@ -621,7 +948,7 @@ fn match_segment(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
             && name.ends_with(suffix)
         {
             let full = base.join(&name);
-            if full.is_file() {
+            if if directory { full.is_dir() } else { full.is_file() } {
                 out.push(full);
             }
         }
@@ -702,10 +1029,36 @@ pub fn diff(field: &str, expected: &str, actual: &str) -> String {
 
 /// Compares one recorded expectation with a freshly produced one; Ok when they agree.
 pub fn compare(step_kind: &str, want: &Value, got: &Value) -> Result<(), String> {
+    if decided::block_without_ask(want, got) {
+        return Ok(());
+    }
+    if decided::usage_error(want) {
+        return if decided::answers_a_usage_error(got) {
+            Ok(())
+        } else {
+            Err(format!(
+                "  [{step_kind}] recorded as a usage error; the Rust answered:\n{}",
+                diff(
+                    "err",
+                    want["err"].as_str().unwrap_or(""),
+                    got["err"].as_str().unwrap_or(""),
+                )
+                .replace('\n', "\n  ")
+            ))
+        };
+    }
     let mut problems: Vec<String> = Vec::new();
     for field in ["exit", "out", "err"] {
         let expected = want.get(field).cloned().unwrap_or(Value::Null);
         let actual = got.get(field).cloned().unwrap_or(Value::Null);
+        // What differs by decision reads the same on both sides.
+        let (expected, actual) = match (expected.as_str(), actual.as_str()) {
+            (Some(expected), Some(actual)) => (
+                Value::String(decided::text(expected)),
+                Value::String(decided::text(actual)),
+            ),
+            _ => (expected, actual),
+        };
         if expected != actual {
             match (
                 expected.as_str(),
@@ -714,7 +1067,7 @@ pub fn compare(step_kind: &str, want: &Value, got: &Value) -> Result<(), String>
                 actual.as_i64(),
             ) {
                 (Some(expected), Some(actual), _, _) => {
-                    problems.push(diff(field, expected, actual))
+                    problems.push(diff(field, expected, actual).replace('\n', "\n  "))
                 }
                 (_, _, Some(expected), Some(actual)) => problems.push(format!(
                     "  exit differs: expected {}, actual {}",

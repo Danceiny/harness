@@ -33,7 +33,9 @@ Plain-language table in `docs/design-brief.md` under **Poteto gaps**. Cursor sup
 ## Still open (wave 5)
 
 - Optional: host traits so bind/push callers need no `Project`/`Task` types in the bridge crate
-- Cutover notes when Python is retired; live OV container when docker is available
+- Live OV container when docker is available
+- Housekeeping whenever wanted: move `rust/` to repo root; delete or archive the legacy Python tree
+  (not a gated cutover — Rust is already the product)
 
 ## Tests
 

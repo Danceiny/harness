@@ -27,6 +27,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **Rust is the product.** No Python oracle and no cutover gate: the legacy `src/harness/` tree is
+  historical only. Golden fixtures are regression captures, not a truth to match. See `rust/PORTING.md`.
 - **Tripwires read a command line the way a shell runs it** — split into simple commands, looked into
   `bash -c`, `$(…)`, `ssh host '…'`, `xargs` and `find -exec` — instead of matching the text. `npm publish`
   behind `cd`, `sudo` or an option asks; the words in a commit message do not. Seven rules are detectors

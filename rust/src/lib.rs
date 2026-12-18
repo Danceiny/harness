@@ -8,6 +8,7 @@ pub mod inbox;
 pub mod journal;
 pub mod leases;
 pub mod lineage;
+pub mod machine;
 pub mod memory;
 pub mod paths;
 pub mod report;

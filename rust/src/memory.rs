@@ -899,7 +899,10 @@ mod tests {
         let saved = remember("A private fact", "project", "private", EVERYWHERE, "").unwrap();
         assert_eq!(
             saved.path,
-            dir.path().join("home/memory/private.md").to_str().unwrap()
+            crate::testutil::engineer_dir(&dir.path().join("home"), "default")
+                .join("memory/private.md")
+                .to_str()
+                .unwrap()
         );
         let mode = std::fs::metadata(paths::memory_dir().join("private.md"))
             .unwrap()

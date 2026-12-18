@@ -668,9 +668,10 @@ mod tests {
             Vec::<String>::new(),
             "the defaults: lead 240, 7 highlights"
         );
-        std::fs::write(
-            home.join("engineer.toml"),
+        crate::util::atomic_write(
+            &crate::testutil::engineer_dir(&home, "default").join("engineer.toml"),
             "[report]\nlead_max_chars = 10\n",
+            0o600,
         )
         .unwrap();
         config::forget();
@@ -790,9 +791,10 @@ mod tests {
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let _env = Env::set(&[("HARNESS_HOME", home.to_str().unwrap())]);
-        std::fs::write(
-            home.join("engineer.toml"),
+        crate::util::atomic_write(
+            &crate::testutil::engineer_dir(&home, "default").join("engineer.toml"),
             "[report]\nlead_max_chars = 120\nmax_highlights = 4\n",
+            0o600,
         )
         .unwrap();
         config::forget();

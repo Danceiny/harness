@@ -2,7 +2,7 @@
 //!
 //! Everything a person may want to tune is a key in one of two TOML files:
 //!
-//! * `$HARNESS_HOME/engineer.toml` — who this engineer is and how it works.
+//! * `<machine home>/engineers/<name>/engineer.toml` — who this engineer is and how it works.
 //! * `<repo>/.harness/project.toml` — what "verified" and "done" mean here.
 //!
 //! A project file can make this engineer stricter but never more permissive: it is content from a
@@ -29,8 +29,20 @@ use crate::util::{self, HarnessError, Result};
 pub const EVIDENCE_FLOOR_DAYS: i64 = 90;
 
 const ENGINEER_TABLES: &[&str] = &[
-    "engineer", "tiers", "roles", "runners", "notify", "retention", "auth", "stop", "memory", "loopx", "inbox", "report",
-    "brief", "run",
+    "engineer",
+    "tiers",
+    "roles",
+    "runners",
+    "notify",
+    "retention",
+    "auth",
+    "stop",
+    "memory",
+    "loopx",
+    "inbox",
+    "report",
+    "brief",
+    "run",
 ];
 const PROJECT_TABLES: &[&str] = &["project", "gates", "dod", "tools", "auth", "state", "sync"];
 
@@ -78,7 +90,10 @@ pub struct Tier {
 
 impl Default for Tier {
     fn default() -> Self {
-        Self { agent: "claude".to_string(), model: String::new() }
+        Self {
+            agent: "claude".to_string(),
+            model: String::new(),
+        }
     }
 }
 
@@ -93,7 +108,10 @@ pub struct Runner {
 
 impl Default for Runner {
     fn default() -> Self {
-        Self { command: Vec::new(), extra: Vec::new() }
+        Self {
+            command: Vec::new(),
+            extra: Vec::new(),
+        }
     }
 }
 
@@ -107,7 +125,10 @@ pub struct Notify {
 
 impl Default for Notify {
     fn default() -> Self {
-        Self { command: String::new(), timeout_seconds: 15 }
+        Self {
+            command: String::new(),
+            timeout_seconds: 15,
+        }
     }
 }
 
@@ -119,7 +140,9 @@ pub struct Retention {
 
 impl Default for Retention {
     fn default() -> Self {
-        Self { evidence_days: EVIDENCE_FLOOR_DAYS }
+        Self {
+            evidence_days: EVIDENCE_FLOOR_DAYS,
+        }
     }
 }
 
@@ -153,7 +176,15 @@ impl Default for AuthConfig {
             channels: Vec::new(),
             chat_approval: true,
             protected_branches: [
-                "main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod", "production",
+                "main",
+                "master",
+                "trunk",
+                "develop",
+                "release",
+                "release/*",
+                "release-*",
+                "prod",
+                "production",
             ]
             .iter()
             .map(|branch| branch.to_string())
@@ -179,7 +210,13 @@ pub struct StopConfig {
 
 impl Default for StopConfig {
     fn default() -> Self {
-        Self { enforce: true, max_blocks_without_progress: 3, max_blocks_same_gaps: 10, advance_queue: true, rest: Map::new() }
+        Self {
+            enforce: true,
+            max_blocks_without_progress: 3,
+            max_blocks_same_gaps: 10,
+            advance_queue: true,
+            rest: Map::new(),
+        }
     }
 }
 
@@ -194,7 +231,12 @@ pub struct OpenVikingConfig {
 
 impl Default for OpenVikingConfig {
     fn default() -> Self {
-        Self { url: String::new(), api_key_env: "OPENVIKING_API_KEY".to_string(), config_file: String::new(), timeout_seconds: 4 }
+        Self {
+            url: String::new(),
+            api_key_env: "OPENVIKING_API_KEY".to_string(),
+            config_file: String::new(),
+            timeout_seconds: 4,
+        }
     }
 }
 
@@ -212,7 +254,13 @@ pub struct MemoryConfig {
 
 impl Default for MemoryConfig {
     fn default() -> Self {
-        Self { backend: "auto".to_string(), recall_in_brief: true, recall_limit: 3, openviking: OpenVikingConfig::default(), rest: Map::new() }
+        Self {
+            backend: "auto".to_string(),
+            recall_in_brief: true,
+            recall_limit: 3,
+            openviking: OpenVikingConfig::default(),
+            rest: Map::new(),
+        }
     }
 }
 
@@ -238,7 +286,10 @@ pub struct InboxConfig {
 
 impl Default for InboxConfig {
     fn default() -> Self {
-        Self { require_triage: true, max_chars: 4000 }
+        Self {
+            require_triage: true,
+            max_chars: 4000,
+        }
     }
 }
 
@@ -256,7 +307,13 @@ pub struct ReportConfig {
 
 impl Default for ReportConfig {
     fn default() -> Self {
-        Self { enforce_on_stop: true, lint_over_chars: 800, lead_max_chars: 240, max_chars: 6000, max_highlights: 7 }
+        Self {
+            enforce_on_stop: true,
+            lint_over_chars: 800,
+            lead_max_chars: 240,
+            max_chars: 6000,
+            max_highlights: 7,
+        }
     }
 }
 
@@ -282,11 +339,14 @@ pub struct RunConfig {
 
 impl Default for RunConfig {
     fn default() -> Self {
-        Self { max_iterations: 6, time_limit: "2h".to_string() }
+        Self {
+            max_iterations: 6,
+            time_limit: "2h".to_string(),
+        }
     }
 }
 
-/// `$HARNESS_HOME/engineer.toml`, with every default filled in.
+/// The engineer's `engineer.toml`, with every default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EngineerConfig {
@@ -311,8 +371,20 @@ pub struct EngineerConfig {
 impl Default for EngineerConfig {
     fn default() -> Self {
         let mut tiers = BTreeMap::new();
-        tiers.insert("flagship".to_string(), Tier { agent: "claude".to_string(), model: "opus".to_string() });
-        tiers.insert("flash".to_string(), Tier { agent: "claude".to_string(), model: "haiku".to_string() });
+        tiers.insert(
+            "flagship".to_string(),
+            Tier {
+                agent: "claude".to_string(),
+                model: "opus".to_string(),
+            },
+        );
+        tiers.insert(
+            "flash".to_string(),
+            Tier {
+                agent: "claude".to_string(),
+                model: "haiku".to_string(),
+            },
+        );
         let roles = [
             ("architect", "flagship"),
             ("planner", "flagship"),
@@ -330,17 +402,28 @@ impl Default for EngineerConfig {
         runners.insert(
             "claude".to_string(),
             Runner {
-                command: ["claude", "-p", "{prompt}", "--model", "{model}"].iter().map(|s| s.to_string()).collect(),
+                command: ["claude", "-p", "{prompt}", "--model", "{model}"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
                 extra: Vec::new(),
             },
         );
         runners.insert(
             "codex".to_string(),
             Runner {
-                command: ["codex", "exec", "-m", "{model}", "-s", "workspace-write", "{prompt}"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect(),
+                command: [
+                    "codex",
+                    "exec",
+                    "-m",
+                    "{model}",
+                    "-s",
+                    "workspace-write",
+                    "{prompt}",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
                 extra: Vec::new(),
             },
         );
@@ -377,7 +460,11 @@ pub struct ProjectIdentity {
 
 impl Default for ProjectIdentity {
     fn default() -> Self {
-        Self { id: String::new(), name: String::new(), base: String::new() }
+        Self {
+            id: String::new(),
+            name: String::new(),
+            base: String::new(),
+        }
     }
 }
 
@@ -391,7 +478,10 @@ pub struct Gates {
 
 impl Default for Gates {
     fn default() -> Self {
-        Self { verify: String::new(), timeout_minutes: 30 }
+        Self {
+            verify: String::new(),
+            timeout_minutes: 30,
+        }
     }
 }
 
@@ -412,7 +502,13 @@ pub struct ProjectItem {
 
 impl Default for ProjectItem {
     fn default() -> Self {
-        Self { id: String::new(), text: String::new(), run: String::new(), when: Vec::new(), rest: Map::new() }
+        Self {
+            id: String::new(),
+            text: String::new(),
+            run: String::new(),
+            when: Vec::new(),
+            rest: Map::new(),
+        }
     }
 }
 
@@ -426,7 +522,10 @@ pub struct DodConfig {
 
 impl Default for DodConfig {
     fn default() -> Self {
-        Self { disable: Vec::new(), item: Vec::new() }
+        Self {
+            disable: Vec::new(),
+            item: Vec::new(),
+        }
     }
 }
 
@@ -445,7 +544,13 @@ pub struct Tool {
 
 impl Default for Tool {
     fn default() -> Self {
-        Self { run: String::new(), about: String::new(), scenario: String::new(), scope: String::new(), rest: Map::new() }
+        Self {
+            run: String::new(),
+            about: String::new(),
+            scenario: String::new(),
+            scope: String::new(),
+            rest: Map::new(),
+        }
     }
 }
 
@@ -459,7 +564,10 @@ pub struct ProjectAuth {
 
 impl Default for ProjectAuth {
     fn default() -> Self {
-        Self { rule: Vec::new(), protected_branches: Vec::new() }
+        Self {
+            rule: Vec::new(),
+            protected_branches: Vec::new(),
+        }
     }
 }
 
@@ -472,7 +580,9 @@ pub struct StateConfig {
 
 impl Default for StateConfig {
     fn default() -> Self {
-        Self { dir: ".harness/tasks".to_string() }
+        Self {
+            dir: ".harness/tasks".to_string(),
+        }
     }
 }
 
@@ -542,7 +652,13 @@ pub fn lenient(on: bool) -> bool {
 /// Why engineer.toml could not be read the last time it was loaded leniently, or ``.
 pub fn problem() -> String {
     let _ = load_engineer();
-    PROBLEMS.with(|problems| problems.borrow().get(&paths::engineer_config()).cloned().unwrap_or_default())
+    PROBLEMS.with(|problems| {
+        problems
+            .borrow()
+            .get(&paths::engineer_config())
+            .cloned()
+            .unwrap_or_default()
+    })
 }
 
 /// Nothing cached survives: call it after the file changed.
@@ -559,7 +675,12 @@ pub fn load_engineer() -> Result<EngineerConfig> {
     let loaded = read_engineer(&path, LENIENT.with(|cell| cell.get()));
     PROBLEMS.with(|problems| {
         let mut problems = problems.borrow_mut();
-        match loaded.as_ref().ok().map(|read| read.problem.as_str()).unwrap_or("") {
+        match loaded
+            .as_ref()
+            .ok()
+            .map(|read| read.problem.as_str())
+            .unwrap_or("")
+        {
             "" => {
                 problems.remove(&path);
             }
@@ -606,7 +727,8 @@ fn read_engineer(path: &Path, lenient: bool) -> Result<Read> {
             }
         }
     }
-    let mut merged = serde_json::to_value(EngineerConfig::default()).map_err(|error| HarnessError::new(error.to_string()))?;
+    let mut merged = serde_json::to_value(EngineerConfig::default())
+        .map_err(|error| HarnessError::new(error.to_string()))?;
     deep_merge(&mut merged, &Value::Object(raw));
     let config: EngineerConfig = match serde_json::from_value(merged) {
         Ok(config) => config,
@@ -619,7 +741,10 @@ fn read_engineer(path: &Path, lenient: bool) -> Result<Read> {
             EngineerConfig::default()
         }
     };
-    Ok(Read { config: finish(config), problem })
+    Ok(Read {
+        config: finish(config),
+        problem,
+    })
 }
 
 /// The defaults a file leaves alone: a name for an engineer that has none, and the retention floor.
@@ -642,12 +767,18 @@ pub fn default_engineer_id(name: &str) -> String {
     if !name.trim().is_empty() {
         // A short name ("Li", "Bo") is still a name; only one with no Latin letters gets a digest.
         let lower = name.to_lowercase();
-        let dashed = NON_ALNUM.get_or_init(|| Regex::new(r"[^a-z0-9]+").expect("name pattern")).replace_all(&lower, "-");
+        let dashed = NON_ALNUM
+            .get_or_init(|| Regex::new(r"[^a-z0-9]+").expect("name pattern"))
+            .replace_all(&lower, "-");
         let mut latin: String = dashed.trim_matches('-').chars().take(24).collect();
         while latin.ends_with('-') {
             latin.pop();
         }
-        who = if latin.chars().count() >= 2 || (!latin.is_empty() && name.is_ascii()) { latin } else { util::slugify(name, 24) };
+        who = if latin.chars().count() >= 2 || (!latin.is_empty() && name.is_ascii()) {
+            latin
+        } else {
+            util::slugify(name, 24)
+        };
     }
     if who.is_empty() {
         who = login_name();
@@ -677,8 +808,15 @@ fn hostname() -> String {
     if code != 0 {
         return String::new();
     }
-    let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..end]).split('.').next().unwrap_or("").to_string()
+    let end = buffer
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(buffer.len());
+    String::from_utf8_lossy(&buffer[..end])
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
 
 /// `<repo>/.harness/project.toml` of one project, with every default filled in.
@@ -686,21 +824,28 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
     let path = project.config_path();
     let mut raw = Map::new();
     if path.is_file() {
-        let text = fs::read_to_string(&path).map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
-        raw = toml_object(&text, PROJECT_TABLES).map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error.message)))?;
+        let text = fs::read_to_string(&path)
+            .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+        raw = toml_object(&text, PROJECT_TABLES)
+            .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error.message)))?;
     }
-    let mut merged = serde_json::to_value(ProjectConfig::default()).map_err(|error| HarnessError::new(error.to_string()))?;
+    let mut merged = serde_json::to_value(ProjectConfig::default())
+        .map_err(|error| HarnessError::new(error.to_string()))?;
     deep_merge(&mut merged, &Value::Object(raw));
-    let mut config: ProjectConfig =
-        serde_json::from_value(merged).map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    let mut config: ProjectConfig = serde_json::from_value(merged)
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     // State must stay inside the workspace: a handoff is only portable if its location is.
     let mut dir = config.state.dir.clone();
     if dir.is_empty() {
         dir = ".harness/tasks".to_string();
     }
-    let escapes = Path::new(&dir).is_absolute() || dir.replace('\\', "/").split('/').any(|part| part == "..");
+    let escapes =
+        Path::new(&dir).is_absolute() || dir.replace('\\', "/").split('/').any(|part| part == "..");
     if escapes {
-        bail!("{}: [state] dir must be a path inside the workspace", path.display());
+        bail!(
+            "{}: [state] dir must be a path inside the workspace",
+            path.display()
+        );
     }
     config.state.dir = dir.trim_start_matches('/').to_string();
     Ok(config)
@@ -708,8 +853,11 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
 
 /// A TOML file as a JSON object. A settings table written as a plain value is an error.
 fn toml_object(text: &str, tables: &[&str]) -> Result<Map<String, Value>> {
-    let value: toml::Value = toml::from_str(text).map_err(|error| HarnessError::new(error.to_string()))?;
-    let Value::Object(object) = toml_to_json(&value) else { unreachable!("a TOML document is a table") };
+    let value: toml::Value =
+        toml::from_str(text).map_err(|error| HarnessError::new(error.to_string()))?;
+    let Value::Object(object) = toml_to_json(&value) else {
+        unreachable!("a TOML document is a table")
+    };
     for table in tables {
         if let Some(found) = object.get(*table) {
             if !found.is_object() {
@@ -720,6 +868,16 @@ fn toml_object(text: &str, tables: &[&str]) -> Result<Map<String, Value>> {
     Ok(object)
 }
 
+/// Any TOML document harness owns, as a JSON object (datetimes as strings); the error names the file.
+pub fn parse_toml(path: &Path, text: &str) -> Result<Map<String, Value>> {
+    let value: toml::Value = toml::from_str(text)
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    match toml_to_json(&value) {
+        Value::Object(object) => Ok(object),
+        _ => bail!("{}: a TOML document is a table", path.display()),
+    }
+}
+
 fn toml_to_json(value: &toml::Value) -> Value {
     match value {
         toml::Value::String(text) => Value::String(text.clone()),
@@ -728,7 +886,12 @@ fn toml_to_json(value: &toml::Value) -> Value {
         toml::Value::Boolean(flag) => Value::Bool(*flag),
         toml::Value::Datetime(when) => Value::String(when.to_string()),
         toml::Value::Array(items) => Value::Array(items.iter().map(toml_to_json).collect()),
-        toml::Value::Table(table) => Value::Object(table.iter().map(|(key, item)| (key.to_string(), toml_to_json(item))).collect()),
+        toml::Value::Table(table) => Value::Object(
+            table
+                .iter()
+                .map(|(key, item)| (key.to_string(), toml_to_json(item)))
+                .collect(),
+        ),
     }
 }
 
@@ -738,7 +901,9 @@ pub fn deep_merge(base: &mut Value, overlay: &Value) {
         (Value::Object(base), Value::Object(overlay)) => {
             for (key, value) in overlay {
                 match base.get_mut(key) {
-                    Some(existing) if existing.is_object() && value.is_object() => deep_merge(existing, value),
+                    Some(existing) if existing.is_object() && value.is_object() => {
+                        deep_merge(existing, value)
+                    }
                     _ => {
                         base.insert(key.clone(), value.clone());
                     }
@@ -754,9 +919,17 @@ pub fn deep_merge(base: &mut Value, overlay: &Value) {
 /// A value as TOML writes it: `true`, `90`, `"text"`, `["a", "b"]`.
 pub fn toml_text(value: &Value) -> Result<String> {
     Ok(match value {
-        Value::Bool(flag) => if *flag { "true".to_string() } else { "false".to_string() },
+        Value::Bool(flag) => {
+            if *flag {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
         Value::Number(number) => number.to_string(),
-        Value::String(text) => serde_json::to_string(text).map_err(|error| HarnessError::new(error.to_string()))?,
+        Value::String(text) => {
+            serde_json::to_string(text).map_err(|error| HarnessError::new(error.to_string()))?
+        }
         Value::Array(items) => {
             let parts = items.iter().map(toml_text).collect::<Result<Vec<_>>>()?;
             format!("[{}]", parts.join(", "))
@@ -778,8 +951,16 @@ pub fn toml_key(key: &str) -> String {
 
 /// A new engineer's file.
 pub fn engineer_toml(identity: &Identity) -> String {
-    let value = |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
-    let focus = toml_text(&Value::Array(identity.focus.iter().map(|f| Value::String(f.clone())).collect())).expect("a list is always TOML");
+    let value =
+        |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
+    let focus = toml_text(&Value::Array(
+        identity
+            .focus
+            .iter()
+            .map(|f| Value::String(f.clone()))
+            .collect(),
+    ))
+    .expect("a list is always TOML");
     [
         "# Who this engineer is. One harness home is one engineer.".to_string(),
         "# Edit freely; `harness whoami` shows the result, `harness doctor` checks it.".to_string(),
@@ -832,12 +1013,16 @@ pub fn engineer_toml(identity: &Identity) -> String {
 
 /// A new project's file.
 pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &str) -> String {
-    let quoted = |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
+    let quoted =
+        |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
     [
-        "# The project contract: what \"verified\" and \"done\" mean in this repository.".to_string(),
+        "# The project contract: what \"verified\" and \"done\" mean in this repository."
+            .to_string(),
         "# Loaded by every engineer that works here; it can make an engineer stricter,".to_string(),
-        "# never more permissive. An engineer remembers the contract it accepted: an edit".to_string(),
-        "# that loosens it (another verify command, a check removed or switched off) is".to_string(),
+        "# never more permissive. An engineer remembers the contract it accepted: an edit"
+            .to_string(),
+        "# that loosens it (another verify command, a check removed or switched off) is"
+            .to_string(),
         "# not in force until the human approves it.".to_string(),
         String::new(),
         "[project]".to_string(),
@@ -845,7 +1030,10 @@ pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &
         format!("name = {}", quoted(name)),
         String::new(),
         "[gates]".to_string(),
-        format!("# The one command that says this tree is good. {}", verify_reason),
+        format!(
+            "# The one command that says this tree is good. {}",
+            verify_reason
+        ),
         format!("verify = {}", quoted(verify)),
         "timeout_minutes = 30".to_string(),
         String::new(),
@@ -885,7 +1073,9 @@ pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &
 /// Not ported yet: the one caller (`harness integrate` wiring a notify command) is ported in the second
 /// wave. Until then this says so instead of touching the file.
 pub fn set_value(_path: &Path, _table: &str, _key: &str, _value: &Value) -> Result<()> {
-    Err(HarnessError::new("setting one key of a TOML file is not ported yet"))
+    Err(HarnessError::new(
+        "setting one key of a TOML file is not ported yet",
+    ))
 }
 
 #[cfg(test)]
@@ -936,18 +1126,32 @@ mod tests {
         let path = scratch.path().join("engineer.toml");
         write(&path, "stop = false\n");
         let error = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap_err();
-        assert!(error.message.contains("a settings table is written as a plain value (`stop`)"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("a settings table is written as a plain value (`stop`)"),
+            "{}",
+            error.message
+        );
         write(&path, "[retention]\nevidence_days = 7\n");
         let mut merged = serde_json::to_value(EngineerConfig::default()).unwrap();
         let raw = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap();
         deep_merge(&mut merged, &Value::Object(raw));
-        assert_eq!(finish(serde_json::from_value(merged).unwrap()).retention.evidence_days, EVIDENCE_FLOOR_DAYS);
+        assert_eq!(
+            finish(serde_json::from_value(merged).unwrap())
+                .retention
+                .evidence_days,
+            EVIDENCE_FLOOR_DAYS
+        );
         write(&path, "[auth]\nauto_after = \"three\"\n");
         assert!(toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).is_ok());
         let mut merged = serde_json::to_value(EngineerConfig::default()).unwrap();
         let raw = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap();
         deep_merge(&mut merged, &Value::Object(raw));
-        assert!(serde_json::from_value::<EngineerConfig>(merged).is_err(), "a word where a number belongs does not load");
+        assert!(
+            serde_json::from_value::<EngineerConfig>(merged).is_err(),
+            "a word where a number belongs does not load"
+        );
     }
 
     #[test]
@@ -956,17 +1160,30 @@ mod tests {
         assert!(default_engineer_id("Bo").contains('-'));
         assert!(default_engineer_id("张三").len() > 7);
         assert!(default_engineer_id("").contains('-'));
-        assert_eq!(default_engineer_id("Ada Lovelace"), util::slugify(&format!("ada-lovelace-{}", hostname()), 48));
+        assert_eq!(
+            default_engineer_id("Ada Lovelace"),
+            util::slugify(&format!("ada-lovelace-{}", hostname()), 48)
+        );
     }
 
     #[test]
     fn the_templates_are_valid_toml() {
-        let identity = Identity { id: "ada-x".to_string(), name: "Ada".to_string(), focus: vec!["api".to_string(), "a \"quoted\" focus".to_string()], ..Identity::default() };
+        let identity = Identity {
+            id: "ada-x".to_string(),
+            name: "Ada".to_string(),
+            focus: vec!["api".to_string(), "a \"quoted\" focus".to_string()],
+            ..Identity::default()
+        };
         let text = engineer_toml(&identity);
         toml::from_str::<toml::Value>(&text).expect("engineer.toml template");
         assert!(text.contains("focus = [\"api\", \"a \\\"quoted\\\" focus\"]"));
         assert!(text.contains("acceptEdits"));
-        let text = project_toml("danceiny-harness", "harness", "make verify", "It is the gate.");
+        let text = project_toml(
+            "danceiny-harness",
+            "harness",
+            "make verify",
+            "It is the gate.",
+        );
         let value: toml::Value = toml::from_str(&text).expect("project.toml template");
         assert_eq!(value["gates"]["verify"].as_str(), Some("make verify"));
         assert!(text.contains("prod-ssh"));
@@ -976,9 +1193,15 @@ mod tests {
     fn project_state_must_stay_inside_the_workspace() {
         let scratch = util::TempDir::new("config-").unwrap();
         let repo = scratch.path().join("repo");
-        write(&repo.join(".harness/project.toml"), "[state]\ndir = \"/etc\"\n");
+        write(
+            &repo.join(".harness/project.toml"),
+            "[state]\ndir = \"/etc\"\n",
+        );
         assert!(load_project(&Project::new(&repo)).is_err());
-        write(&repo.join(".harness/project.toml"), "[state]\ndir = \"../elsewhere/tasks\"\n");
+        write(
+            &repo.join(".harness/project.toml"),
+            "[state]\ndir = \"../elsewhere/tasks\"\n",
+        );
         assert!(load_project(&Project::new(&repo)).is_err());
         write(&repo.join(".harness/project.toml"), "[state]\ndir = \"notes/tasks\"\n\n[[dod.item]]\nid = \"lint\"\ntext = \"Lint passes\"\nrun = \"make lint\"\nwhen = [\"api/**\"]\n");
         let config = load_project(&Project::new(&repo)).unwrap();
@@ -1000,9 +1223,11 @@ mod tests {
         assert!(!lenient.config.engineer.id.is_empty());
         write(&path, "[auth]\nauto_after = \"three\"\n");
         assert!(read_engineer(&path, false).is_err());
-        assert!(read_engineer(&path, true).unwrap().problem.contains("engineer.toml"));
+        assert!(read_engineer(&path, true)
+            .unwrap()
+            .problem
+            .contains("engineer.toml"));
         fs::remove_file(&path).unwrap();
         assert!(read_engineer(&path, false).unwrap().problem.is_empty());
     }
-
 }

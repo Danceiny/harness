@@ -11,7 +11,10 @@ use crate::util;
 static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
 
 fn serial() -> MutexGuard<'static, ()> {
-    SERIAL.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    SERIAL
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Holds the lock for as long as it lives, and puts back every variable it set.
@@ -23,7 +26,10 @@ pub struct Env {
 impl Env {
     /// Hold the lock without changing anything (the test reads the environment).
     pub fn none() -> Self {
-        Self { saved: Vec::new(), _lock: serial() }
+        Self {
+            saved: Vec::new(),
+            _lock: serial(),
+        }
     }
 
     /// Hold the lock and set `vars`.
@@ -54,7 +60,8 @@ impl Drop for Env {
     }
 }
 
-/// A scratch engineer home, with `HARNESS_HOME` pointing at it for as long as it lives.
+/// A scratch machine, with `HARNESS_HOME` pointing at it for as long as it lives. Its one engineer is
+/// the one every machine gets first; nothing is written there until a test writes it.
 pub struct Home {
     pub dir: util::TempDir,
     _env: Env,
@@ -63,9 +70,36 @@ pub struct Home {
 impl Home {
     pub fn new(prefix: &str) -> Self {
         let dir = util::TempDir::new(prefix).expect("a scratch directory");
-        let env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().expect("utf-8 path")), ("HARNESS_NOW", "")]);
+        let env = Env::set(&[
+            (
+                "HARNESS_HOME",
+                dir.path().join("home").to_str().expect("utf-8 path"),
+            ),
+            ("HARNESS_NOW", ""),
+            ("HARNESS_ENGINEER", ""),
+        ]);
         Self { dir, _env: env }
     }
+
+    /// The machine home.
+    pub fn machine(&self) -> std::path::PathBuf {
+        self.dir.path().join("home")
+    }
+
+    /// The home of the engineer `default`.
+    pub fn engineer(&self) -> std::path::PathBuf {
+        engineer_dir(&self.machine(), crate::machine::DEFAULT_NAME)
+    }
+
+    /// Change one more variable for as long as the machine lives.
+    pub fn set_more(&mut self, key: &str, value: &str) {
+        self._env.set_more(key, value);
+    }
+}
+
+/// The home of engineer `name` on the machine whose machine home is `machine`.
+pub fn engineer_dir(machine: &Path, name: &str) -> std::path::PathBuf {
+    machine.join(crate::machine::ENGINEERS).join(name)
 }
 
 pub fn git(dir: &Path, args: &[&str]) {
@@ -76,5 +110,19 @@ pub fn git(dir: &Path, args: &[&str]) {
 pub fn repository(path: &Path) {
     std::fs::create_dir_all(path).expect("create repository directory");
     git(path, &["git", "init", "-q", "-b", "main"]);
-    git(path, &["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", "init"]);
+    git(
+        path,
+        &[
+            "git",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    );
 }

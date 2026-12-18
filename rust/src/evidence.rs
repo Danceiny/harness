@@ -2,7 +2,7 @@
 //!
 //! [`run_recorded`] executes a command and persists its full output, exit code,
 //! duration and the git state it ran on under
-//! `$HARNESS_HOME/evidence/<project>/<day>/<id>/`. A claim then cites an id
+//! `<engineer home>/evidence/<project>/<day>/<id>/`. A claim then cites an id
 //! instead of a memory. Evidence is kept at least 90 days (`[retention]`).
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -1268,7 +1268,7 @@ mod tests {
         if let Some(days) = evidence_days {
             engineer_toml.push_str(&format!("\n[retention]\nevidence_days = {}\n", days));
         }
-        std::fs::write(paths::engineer_config(), engineer_toml).unwrap();
+        util::atomic_write(&paths::engineer_config(), &engineer_toml, 0o600).unwrap();
         std::env::set_var("HARNESS_NOW", "2026-01-10T12:00:00Z");
         let old = shell(&project, "echo old").unwrap();
         std::env::set_var("HARNESS_NOW", "2026-04-20T12:00:00Z");

@@ -77,11 +77,11 @@ filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on
 | Wave | Lane | Modules | State |
 |---|---|---|---|
 | 0 | lead | `util`, `paths`, `config`, `rules`, `data`, `journal` | done |
-| 1 | shell | `shell`, `tripwires` | |
-| 1 | state | `inbox`, `clock` | |
-| 1 | environment | `evidence`, `leases`, `lineage` | |
-| 1 | memory | `memory`, `report`, `retro` | |
-| 1 | golden | `tests/golden/**`, `tests/golden.rs` | |
+| 1 | shell | `shell`, `tripwires` |done |
+| 1 | state | `inbox`, `clock` |done |
+| 1 | environment | `evidence`, `leases`, `lineage` |done |
+| 1 | memory | `memory`, `report`, `retro` |done |
+| 1 | golden | `tests/golden/**`, `tests/golden.rs` |done |
 | 2 | tasks | `tasks`, `handoff` | |
 | 2 | auth | `auth`, `contract`, `notify` | |
 | 3 | hooks | `hooks`, `brief` | |
@@ -104,11 +104,21 @@ installed and nothing committed. From wave 2 on, port to this model, not to the 
 | Engineer | one engineer: identity, policy, authorization, memory, **tasks and handoffs**, **inbox**, evidence | its own home directory |
 | Repository | a place the engineer works; any number of them | nothing by default |
 
-- **Which engineer is this invocation for** — resolved, in order: an explicit `--engineer <name>`; the
-  `HARNESS_ENGINEER=<name>` environment variable; a direct `HARNESS_HOME=<dir>` (a home named by path,
-  which is what every test uses); a route in the roster whose path glob matches the working directory
-  (`~/work/sre/**` is Grace's); the roster's default engineer. Agent tools are wired **once per machine**;
-  a hook resolves the engineer on every invocation, so a second engineer needs no second wiring.
+- **`HARNESS_HOME` is the machine home** (`~/.harness` when it is not set): it holds `machine.toml` and
+  `engineers/<name>/`, nothing else. It never names an engineer directly.
+- **Which engineer is this invocation for** — resolved by `machine::resolve`, in order: an explicit
+  `--engineer <name>`; the `HARNESS_ENGINEER=<name>` environment variable (what the hooks a session
+  starts inherit); the roster's route with the longest path prefix of the working directory; the
+  roster's `default`; the only engineer there is — and on a machine that has none yet, `default`, so
+  the first session needs no ceremony and naming the engineer later gives that same directory its
+  identity. A name that matches nobody is an error (exit 64), never a fall-through to somebody else's
+  authority; several engineers and no default is the human's choice to make. `paths::home()` is the
+  home of the engineer so settled (`engineers/_none` when none can be — nothing is written there on
+  purpose; a command settles `machine::current()` first).
+- **Tests**: `testutil::Home` is a scratch machine whose engineer is `default`; `Home::machine()`,
+  `Home::engineer()`, `testutil::engineer_dir(machine, name)` are the paths to assert on. A test never
+  takes the environment lock twice (`Env::none()` then `Env::set(..)` in one thread waits forever): use
+  `Home::set_more` to change a variable.
 - **A repository is worked in, not adopted.** Hooks are active for the engineer's sessions in every
   directory. `Project` in the code keeps its name and means *the repository, or working directory, a
   command runs in* — always constructible, never "not initialised".

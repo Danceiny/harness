@@ -13,7 +13,9 @@ use crate::util;
 pub fn log(kind: &str, project: Option<&Project>, data: Vec<(&str, Value)>) -> Value {
     let moment = util::now();
     let mut record = Map::new();
-    let engineer = crate::config::load_engineer().map(|config| config.engineer.id).unwrap_or_else(|_| "?".to_string());
+    let engineer = crate::config::load_engineer()
+        .map(|config| config.engineer.id)
+        .unwrap_or_else(|_| "?".to_string());
     record.insert("ts".to_string(), Value::String(util::iso(moment)));
     record.insert("kind".to_string(), Value::String(kind.to_string()));
     record.insert("engineer".to_string(), Value::String(engineer));
@@ -39,7 +41,9 @@ fn month_file(moment: util::Moment) -> PathBuf {
 /// The last `limit` events, oldest first, of these kinds and this project.
 pub fn tail(limit: usize, kinds: &[&str], project_id: &str) -> Vec<Value> {
     let directory = paths::journal_dir();
-    let Ok(entries) = std::fs::read_dir(&directory) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(&directory) else {
+        return Vec::new();
+    };
     let mut files: Vec<PathBuf> = entries
         .flatten()
         .map(|entry| entry.path())
@@ -49,8 +53,13 @@ pub fn tail(limit: usize, kinds: &[&str], project_id: &str) -> Vec<Value> {
     let mut out = Vec::new();
     for path in files.into_iter().rev() {
         for record in util::read_jsonl(&path).into_iter().rev() {
-            let matches_kind = kinds.is_empty() || record.get("kind").and_then(Value::as_str).is_some_and(|kind| kinds.contains(&kind));
-            let matches_project = project_id.is_empty() || record.get("project").and_then(Value::as_str) == Some(project_id);
+            let matches_kind = kinds.is_empty()
+                || record
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .is_some_and(|kind| kinds.contains(&kind));
+            let matches_project = project_id.is_empty()
+                || record.get("project").and_then(Value::as_str) == Some(project_id);
             if matches_kind && matches_project {
                 out.push(record);
                 if out.len() >= limit {
@@ -100,9 +109,19 @@ mod tests {
         assert!(all[0]["engineer"].as_str().unwrap().len() > 3);
         assert_eq!(tail(50, &["dod.waive"], "").len(), 1);
         assert_eq!(tail(50, &[], "some-other-project").len(), 0);
-        assert_eq!(tail(2, &[], ""), vec![all[2].clone(), all[3].clone()], "the newest `limit`, still oldest first");
+        assert_eq!(
+            tail(2, &[], ""),
+            vec![all[2].clone(), all[3].clone()],
+            "the newest `limit`, still oldest first"
+        );
         hook_error("stop", "HarnessError: could not read");
-        assert!(hook_errors()[0]["error"].as_str().unwrap().starts_with("HarnessError"));
-        assert!(home.dir.path().join("home/journal").is_dir(), "the journal lives in the engineer home");
+        assert!(hook_errors()[0]["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("HarnessError"));
+        assert!(
+            home.engineer().join("journal").is_dir(),
+            "the journal lives in the engineer home"
+        );
     }
 }

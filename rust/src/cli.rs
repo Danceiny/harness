@@ -1675,36 +1675,6 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![],
         );
-        entry(
-            &mut all,
-            "rsi",
-            "RSI adapter: candidates enter only with bad/good evidence.",
-            true,
-            vec![],
-            vec![],
-        );
-        entry(
-            &mut all,
-            "rsi check",
-            "Validate an RSI candidate directory.",
-            false,
-            vec![opt("manifest", "manifest file name (default: manifest.json)")],
-            vec![text_opt("dir", "candidate directory (default: .)")],
-        );
-        entry(
-            &mut all,
-            "rsi adopt",
-            "Adopt a validated candidate via correct or owner-decision.",
-            false,
-            vec![
-                opt("manifest", "manifest file name (default: manifest.json)"),
-                opt("check", "check command for check:* targets"),
-                opt("lesson", "lesson id when promoting"),
-                flag("promote", "prove_then_promote for check:* targets"),
-            ],
-            vec![text_opt("dir", "candidate directory (default: .)")],
-        );
-
         // --- plumbing ---
         entry(
             &mut all,

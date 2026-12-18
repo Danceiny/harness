@@ -1,6 +1,6 @@
 //! Poteto-gaps surface on the real CLI: intake, decisions, comments, formal,
-//! interrogate, correct, and the RSI adapter. LoopX status / version-ok live in
-//! [`super::loopx`].
+//! interrogate, correct. RSI check/adopt live in [`super::gates`] (with economics).
+//! LoopX status / version-ok live in [`super::loopx`].
 use std::path::PathBuf;
 
 use crate::bail;
@@ -12,7 +12,6 @@ use crate::decisions;
 use crate::formal;
 use crate::intake;
 use crate::interrogate;
-use crate::rsi;
 use crate::tasks;
 use crate::util::Result;
 
@@ -192,41 +191,6 @@ pub fn cmd_correct(args: &Args) -> Result<i32> {
     }
 }
 
-pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
-    let dir = PathBuf::from(if args.first("").is_empty() {
-        ".".to_string()
-    } else {
-        args.first("")
-    });
-    let cand = rsi::check_dir(&dir, args.opt("manifest"))?;
-    say(&format!("ok {} ({})", cand.id, cand.host));
-    Ok(EXIT_OK)
-}
-
-pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
-    let project = project()?;
-    let dir = PathBuf::from(if args.first("").is_empty() {
-        ".".to_string()
-    } else {
-        args.first("")
-    });
-    let cand = rsi::check_dir(&dir, args.opt("manifest"))?;
-    let report = rsi::adopt(
-        &project,
-        &cand,
-        args.opt("lesson"),
-        args.opt("check"),
-        args.flag("promote"),
-    )?;
-    for step in &report.steps {
-        say(step);
-    }
-    if report.needs_owner {
-        say("needs owner-decision before keep");
-    }
-    Ok(EXIT_OK)
-}
-
 /// The commands of this file; `None` when it is another file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
@@ -240,8 +204,6 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "formal check" => cmd_formal_check,
         "interrogate" => cmd_interrogate,
         "correct" => cmd_correct,
-        "rsi check" => cmd_rsi_check,
-        "rsi adopt" => cmd_rsi_adopt,
         _ => return None,
     };
     Some(run(args))

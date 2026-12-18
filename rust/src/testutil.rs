@@ -1,0 +1,80 @@
+//! Helpers for the unit tests: a scratch engineer home, and one lock for the tests that change the
+//! environment (it is process-wide, so they cannot run at the same time).
+#![cfg(test)]
+
+use std::ffi::OsString;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use crate::util;
+
+static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Holds the lock for as long as it lives, and puts back every variable it set.
+pub struct Env {
+    saved: Vec<(String, Option<OsString>)>,
+    _lock: MutexGuard<'static, ()>,
+}
+
+impl Env {
+    /// Hold the lock without changing anything (the test reads the environment).
+    pub fn none() -> Self {
+        Self { saved: Vec::new(), _lock: serial() }
+    }
+
+    /// Hold the lock and set `vars`.
+    pub fn set(vars: &[(&str, &str)]) -> Self {
+        let mut env = Self::none();
+        for (key, value) in vars {
+            env.saved.push((key.to_string(), std::env::var_os(key)));
+            std::env::set_var(key, value);
+        }
+        env
+    }
+
+    /// Change one more variable; restored with the rest.
+    pub fn set_more(&mut self, key: &str, value: &str) {
+        self.saved.push((key.to_string(), std::env::var_os(key)));
+        std::env::set_var(key, value);
+    }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        for (key, value) in self.saved.iter().rev() {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+}
+
+/// A scratch engineer home, with `HARNESS_HOME` pointing at it for as long as it lives.
+pub struct Home {
+    pub dir: util::TempDir,
+    _env: Env,
+}
+
+impl Home {
+    pub fn new(prefix: &str) -> Self {
+        let dir = util::TempDir::new(prefix).expect("a scratch directory");
+        let env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().expect("utf-8 path")), ("HARNESS_NOW", "")]);
+        Self { dir, _env: env }
+    }
+}
+
+pub fn git(dir: &Path, args: &[&str]) {
+    util::capture(&util::strings(args), dir, util::GIT_TIMEOUT, &[]);
+}
+
+/// A git repository at `path`, with one empty commit on `main`.
+pub fn repository(path: &Path) {
+    std::fs::create_dir_all(path).expect("create repository directory");
+    git(path, &["git", "init", "-q", "-b", "main"]);
+    git(path, &["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", "init"]);
+}

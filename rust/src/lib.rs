@@ -2,8 +2,12 @@
 pub mod config;
 pub mod contract;
 pub mod data;
+pub mod journal;
 pub mod paths;
 pub mod rules;
 pub mod util;
+
+#[cfg(test)]
+mod testutil;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

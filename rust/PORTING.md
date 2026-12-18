@@ -97,7 +97,7 @@ filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on
 | 4 | cli | `cli`, `main`, golden areas un-ignored | |
 | 4 | commands · work | `commands/mod`, `commands/work` | |
 | 4 | commands · gates | `commands/gates` | |
-| 5 | lead | golden run, cutover, docs | |
+| 5 | lead | golden run; thin out the kernel — delete `route`'s delegate and drive, `loopx`, the memory that is not lessons, the hand-written HTTP client, the adapters of tools nobody uses; cutover; docs | |
 
 The four wave-3 lanes stopped at 15:22 on 2026-12-18 on the account's usage limit, each in its
 last full run. Their files compiled and their tests passed; the lead read the diffs of the shared

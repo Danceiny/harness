@@ -2033,7 +2033,7 @@ mod tests {
         let (code, _, err) = cli(&["engineer", "remove", "ghost", "--yes"]);
         assert_eq!(code, util::EXIT_USAGE);
         assert!(
-            err.contains("no engineer named `ghost` on this machine; there are: lia"),
+            err.contains("no engineer named `ghost` on this machine; there are: `lia`"),
             "{err}"
         );
     }

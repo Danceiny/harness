@@ -6349,16 +6349,17 @@ mod tests {
         home.set_more("ZCODE_ENV", "");
         assert_eq!(agent_origin(), "");
 
-        // A noted ancestor makes this process an agent's too.
-        let parent = unsafe { libc::getppid() };
-        let (pid, started, _name) = lineage::describe(parent as u32).expect("the parent is alive");
+        // A noted ancestor makes this process an agent's too. The note names the parent itself —
+        // its own pid and start time: `describe` answers the pid of the parent's parent first.
+        let parent = unsafe { libc::getppid() } as u32;
+        let (_, started, _) = lineage::describe(parent).expect("the parent is alive");
         let state = paths::auth_state();
         fs::create_dir_all(state.parent().unwrap()).unwrap();
         util::write_json(
             &state,
             &json!({
                 "requests": {}, "streaks": {}, "grants": [],
-                "agents": [{"pid": pid, "started": started, "name": "codex", "agent": "codex",
+                "agents": [{"pid": parent, "started": started, "name": "codex", "agent": "codex",
                             "session": "S1", "noted": "2026-12-18T10:00:00Z"}]
             }),
             util::PRIVATE_MODE,
@@ -6368,7 +6369,7 @@ mod tests {
             agent_origin(),
             format!(
                 "this shell was started by an agent session (codex, process {})",
-                pid
+                parent
             ),
             "{}",
             agent_origin()

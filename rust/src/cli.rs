@@ -2025,7 +2025,8 @@ fn collect(spec: &CmdSpec, matches: &ArgMatches) -> Args {
 
 const HOMEPAGE: &str = "https://github.com/Danceiny/harness";
 
-/// The overview `harness` prints with no arguments, as the Python wrote it.
+/// The overview `harness` prints with no arguments. Every top-level command of the grammar is
+/// in it (`tests/docs.rs` holds it to that) but `version`, which the flags stand for.
 const OVERVIEW: &str = "\
 harness {version} — an engineer that finishes the job: any repository, any coding agent.
 
@@ -2050,6 +2051,7 @@ Work
   board        every open task, by priority
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
+  ask          what the task needs from someone else: add · send · answer · list · board
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve
 
@@ -2061,6 +2063,8 @@ Prove
   x            run one of them: authorized, recorded
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
+  bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools
+  tool         what was learned the hard way: learn · note · check · generate
 
 Authorize
   auth         for what cannot be undone: request · wait · withdraw · list · show · check · policy
@@ -2087,6 +2091,8 @@ Keep the machine clean
 
 Bridges
   loopx        long-running goals: bind · unbind · push · show · status · version-ok
+  economics    evaluation: reward and cost, one score per task: score · diff
+  evolve       what the record proposes, measured before anything is kept: keep · list · order · replay · revert · settle
   rsi          RSI adapter: check · adopt (candidates + bad/good evidence only)
   channel      deliver a notify event to a chat (used by [notify] command)
   hook         entry point for agent-tool hooks

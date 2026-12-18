@@ -18,9 +18,11 @@ use crate::auth;
 use crate::config;
 use crate::contract;
 use crate::evidence;
+use crate::integrations;
 use crate::journal;
 use crate::leases;
 use crate::machine;
+use crate::route;
 use crate::paths::{self, Project};
 use crate::tasks;
 use crate::util;
@@ -102,6 +104,26 @@ fn which(name: &str) -> Option<PathBuf> {
 }
 
 /// Bytes still writable on the filesystem `path` sits on; a desktop's disk, not a promise.
+/// `harness integrate <tool>` for each scope, joined with "and": what `doctor` tells them to run.
+fn fix_for(name: &str, scopes: &[String]) -> String {
+    let mut scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
+    scopes.sort();
+    scopes
+        .iter()
+        .map(|scope| {
+            format!(
+                "`harness integrate {name}{}`",
+                if *scope == "user" {
+                    String::new()
+                } else {
+                    format!(" --scope {scope}")
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" and ")
+}
+
 fn disk_free(path: &Path) -> Option<u64> {
     let target = CString::new(path.to_string_lossy().into_owned()).ok()?;
     #[cfg(target_os = "macos")]
@@ -387,9 +409,11 @@ pub fn run(project: Option<&Project>) -> Report {
         );
     }
 
-    report.section("Project");
-    if let Some(project) = project {
-        if project.initialized() {
+    // A repository needs nothing installed (the model of 2026-12-18): outside one, or in one that
+    // volunteers no contract, there is nothing to say — and no section to print.
+    if let Some(project) = project.filter(|project| project.initialized()) {
+        {
+            report.section("Project");
             match project.config() {
                 Ok(cfg) => {
                     report.add(
@@ -450,6 +474,180 @@ pub fn run(project: Option<&Project>) -> Report {
                     }
                 }
                 Err(error) => report.add(FAIL, error.message, "fix .harness/project.toml"),
+            }
+        }
+    }
+
+    report.section("Agent tools");
+    let scoped = project.filter(|project| project.initialized());
+    for row in integrations::status_rows(scoped) {
+        let item = &row.item;
+        if row.present.is_empty() && row.states.is_empty() {
+            continue;
+        }
+        let label = format!("{} [{}]", item.title, item.level);
+        if row.present.is_empty() {
+            report
+                .lines
+                .push(format!("  --   {label}: not found on this machine"));
+            continue;
+        }
+        let wired = integrations::wiring(item, &row.states);
+        let named = |wanted: &str| -> Vec<String> {
+            wired
+                .iter()
+                .filter(|(_, found)| found.as_str() == wanted)
+                .map(|(scope, _)| scope.clone())
+                .collect()
+        };
+        let stale = named("stale");
+        let partial = named("partial");
+        let scopes: Vec<String> = wired.keys().cloned().collect();
+        let plugin = item.name == "claude" && integrations::claude_plugin_installed();
+        if item.scopes.is_empty() {
+            report.add(OK, format!("{label}: {}", row.present), "");
+        } else if !stale.is_empty() {
+            report.add(
+                WARN,
+                format!("{label}: out of date ({})", stale.join(", ")),
+                format!("run {}", fix_for(item.name, &stale)),
+            );
+        } else if !partial.is_empty() {
+            let mut missing: Vec<String> = row
+                .states
+                .iter()
+                .filter(|state| {
+                    partial.contains(&state.scope)
+                        && matches!(state.state.as_str(), "missing" | "unreadable")
+                })
+                .map(|state| state.action.title())
+                .collect();
+            missing.sort();
+            missing.dedup();
+            report.add(
+                WARN,
+                format!(
+                    "{label}: wired in ({}), but incomplete: no {}",
+                    partial.join(", "),
+                    missing.join("; no ")
+                ),
+                format!("run {}", fix_for(item.name, &partial)),
+            );
+        } else if !wired.is_empty() {
+            report.add(
+                OK,
+                format!("{label}: wired in ({})", scopes.join(", ")),
+                "",
+            );
+        } else if plugin {
+            report.add(
+                OK,
+                format!("{label}: wired in (as a Claude Code plugin)"),
+                "",
+            );
+        } else if item.scopes.contains(&"user") {
+            report.add(
+                WARN,
+                format!("{label}: present, not wired in"),
+                format!("run `harness integrate {}`", item.name),
+            );
+        } else if !row.states.is_empty() {
+            report.add(
+                WARN,
+                format!("{label}: present, not wired into this repository"),
+                format!(
+                    "run `harness integrate {} --scope {}` here",
+                    item.name, item.scopes[0]
+                ),
+            );
+        } else {
+            report.lines.push(format!(
+                "  --   {label}: wired in per repository (`harness integrate {} --scope {}`)",
+                item.name, item.scopes[0]
+            ));
+        }
+        for state in &row.states {
+            if state.state == "unreadable" {
+                report.add(
+                    WARN,
+                    &state.problem,
+                    format!(
+                        "fix the file, then run {}",
+                        fix_for(item.name, &[state.scope.clone()])
+                    ),
+                );
+            } else if matches!(state.state.as_str(), "ok" | "outdated") {
+                if let integrations::Action::Hooks(action) = &state.action {
+                    let others = action.others();
+                    if others > 0 {
+                        let title = action.title();
+                        report.note(&format!(
+                            "{} hook(s) of other tools in {} are left untouched",
+                            others,
+                            &title[9..]
+                        ));
+                    }
+                }
+            }
+        }
+        if plugin && !wired.is_empty() {
+            let keep: Vec<String> = scopes
+                .iter()
+                .map(|scope| {
+                    format!(
+                        "`harness integrate claude{}`",
+                        if scope == "user" {
+                            String::new()
+                        } else {
+                            format!(" --scope {scope}")
+                        }
+                    )
+                })
+                .collect();
+            report.add(
+                WARN,
+                format!(
+                    "Claude Code has harness both as a plugin and as hooks in its settings ({}): every \
+                     hook runs twice",
+                    scopes.join(", ")
+                ),
+                format!("keep one — {}, or uninstall the plugin", keep.join(" and ")),
+            );
+        }
+        for fact in integrations::facts(item.name) {
+            report.note(&fact);
+        }
+    }
+
+    report.section("Model tiers");
+    match route::tiers() {
+        Err(error) => report.add(FAIL, error.message, ""),
+        Ok(tiers) => {
+            for (tier, spec) in &tiers {
+                let agent = if spec.agent.is_empty() {
+                    "claude"
+                } else {
+                    spec.agent.as_str()
+                };
+                let available = route::runner_available(agent);
+                report.add(
+                    if available { OK } else { WARN },
+                    format!(
+                        "{tier} → {agent} / {}",
+                        if spec.model.is_empty() {
+                            "default"
+                        } else {
+                            spec.model.as_str()
+                        }
+                    ),
+                    if available {
+                        String::new()
+                    } else {
+                        format!(
+                            "the `{agent}` runner is not on PATH (needed by `harness delegate` and `drive`)"
+                        )
+                    },
+                );
             }
         }
     }

@@ -47,7 +47,13 @@ pub fn task_in_hand() -> Option<Task> {
 
 /// Who the engineer is, as the brief and the board open with it.
 pub fn identity_line() -> Result<String> {
-    let engineer = &config::load_engineer()?.engineer;
+    Ok(identity_text(config::load_engineer()?.engineer))
+}
+
+/// [`identity_line`] for an engineer's identity as given: the roster lists engineers this process
+/// is not.
+pub fn identity_text(engineer: config::Identity) -> String {
+    let engineer = &engineer;
     let mut parts = Vec::new();
     parts.push(if engineer.name != engineer.id {
         format!("{} ({})", engineer.name, engineer.id)
@@ -78,7 +84,7 @@ pub fn identity_line() -> Result<String> {
     if !engineer.language.is_empty() {
         text += &format!("; reports to people in {}", engineer.language);
     }
-    Ok(text)
+    text
 }
 
 /// The first thing written under "Next steps" in the handoff, if anyone wrote one.

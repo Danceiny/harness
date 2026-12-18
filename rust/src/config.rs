@@ -697,6 +697,12 @@ pub fn load_engineer() -> Result<EngineerConfig> {
     Ok(config)
 }
 
+/// The identity an engineer's file states, whoever this process is. Lenient: the roster lists an
+/// engineer whose file has a problem elsewhere in it too.
+pub fn identity_in(home: &Path) -> Result<Identity> {
+    Ok(read_engineer(&paths::engineer_config_in(home), true)?.config.engineer)
+}
+
 /// The file as it is now, not as it was.
 pub fn reload_engineer() -> Result<EngineerConfig> {
     forget();
@@ -801,7 +807,40 @@ fn login_name() -> String {
             }
         }
     }
-    "engineer".to_string()
+    // With neither variable set (a hook's environment is built from nothing), what the password
+    // database calls this uid — the last place Python's `getpass.getuser()` looked.
+    // SAFETY: `entry` and `buffer` are ours and writable for the call; `found` is written by it.
+    let from_passwd = unsafe {
+        let mut entry: libc::passwd = std::mem::zeroed();
+        let mut buffer = vec![0u8; 1024];
+        let mut found = std::ptr::null_mut();
+        let mut code;
+        loop {
+            code = libc::getpwuid_r(
+                libc::getuid(),
+                &mut entry,
+                buffer.as_mut_ptr().cast(),
+                buffer.len(),
+                &mut found,
+            );
+            if code != libc::ERANGE {
+                break;
+            }
+            buffer.resize(buffer.len() * 2, 0);
+        }
+        if code == 0 && !found.is_null() && !entry.pw_name.is_null() {
+            std::ffi::CStr::from_ptr(entry.pw_name)
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            String::new()
+        }
+    };
+    if from_passwd.is_empty() {
+        "engineer".to_string()
+    } else {
+        from_passwd
+    }
 }
 
 fn hostname() -> String {

@@ -1,0 +1,3197 @@
+//! The commands that decide and that prove: authorization, evidence, the report and its
+//! companions, lessons, retro, leases — and the 0.3 adds (`ask`, `tool note`, `bootstrap`).
+//!
+//! Ported in wave 4 from `src/harness/commands.py` by the `gates` lane; this file is that lane's.
+//! Every command here that decides something calls [`crate::commands::human`] first. The Python
+//! messages are the specification: wording, exit codes and error text match byte for byte.
+//!
+//! The commands that drive an agent tool or remember (`route`, `delegate`, `drive`, `memory *`,
+//! `playbook`, `template`, `loopx *`) are ported too, each in the file named after it: a thin
+//! bridge to the tool that does the work, not a second implementation of it.
+
+use std::collections::BTreeMap;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::Command as ChildCommand;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use regex::Regex;
+use serde_json::{json, Map, Value};
+
+use crate::asks;
+use crate::auth::{self, Outcome};
+use crate::bail;
+use crate::cli::Args;
+use crate::commands::{
+    maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK,
+};
+use crate::config::{self, Tool};
+use crate::evidence::{self, CommandSpec};
+use crate::hooks;
+use crate::integrations;
+use crate::journal;
+use crate::leases;
+use crate::paths::{self, Project};
+use crate::retro;
+use crate::shell;
+use crate::tasks::{self, Task};
+use crate::tools;
+use crate::util::{self, HarnessError, Result};
+
+// --- small shared pieces ----------------------------------------------------------------------
+
+/// The words after a REMAINDER option, or the bare positionals when the parser put them there.
+/// What followed `--` (or the first bare word): only that, never the named positionals in front
+/// of it — `harness x hello` passes no argument to `hello`.
+fn remainder(args: &Args, name: &str) -> Vec<String> {
+    args.list(name)
+}
+
+/// `value[key]`, or `""` where the Python used `.get(key, "")`.
+fn text_of(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The way Python's `%r` shows a string: single quotes, unless it holds one and no double quote.
+fn repr(text: &str) -> String {
+    if text.contains('\'') && !text.contains('"') {
+        format!("\"{}\"", text)
+    } else {
+        format!("'{}'", text)
+    }
+}
+
+/// A JSON number the way Python's `str()` would print it: `1.0` keeps its decimal point.
+fn py_number(value: &Value) -> String {
+    match value {
+        Value::Number(number) => match (number.as_i64(), number.as_f64()) {
+            (Some(int), _) if number.is_i64() => int.to_string(),
+            (_, Some(float)) => py_float(float),
+            _ => number.to_string(),
+        },
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn py_float(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{:.1}", value)
+    } else {
+        format!("{}", value)
+    }
+}
+
+fn word_character() -> &'static Regex {
+    static WORD: OnceLock<Regex> = OnceLock::new();
+    WORD.get_or_init(|| Regex::new(r"\w").expect("a one-class pattern"))
+}
+
+/// The task a command is about: `--task`, or the task in hand.
+fn task_ref(args: &Args) -> Result<Task> {
+    tasks::resolve(args.given("task").unwrap_or_default())
+}
+
+/// The engineer-level `[tools.*]` tables. The typed `EngineerConfig` does not model them, so the
+/// file is read again here; a broken file fails exactly as `config::load_engineer` would.
+fn engineer_tools() -> Result<Map<String, Value>> {
+    let path = paths::engineer_config();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(Map::new()); // no engineer yet: no engineer-level tools
+    };
+    let raw = config::parse_toml(&path, &text)?;
+    Ok(raw
+        .get("tools")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default())
+}
+
+fn tool_value(tool: &Tool) -> Value {
+    let mut object = Map::new();
+    for (key, value) in [
+        ("run", &tool.run),
+        ("about", &tool.about),
+        ("scenario", &tool.scenario),
+        ("scope", &tool.scope),
+    ] {
+        if !value.is_empty() {
+            object.insert(key.to_string(), json!(value));
+        }
+    }
+    for (key, value) in &tool.rest {
+        object.insert(key.clone(), value.clone());
+    }
+    Value::Object(object)
+}
+
+/// The operations this engineer may run, engineer.toml first, the repository's overriding, each
+/// with where it came from (the Python's `source`).
+fn tools_of(project: Option<&Project>) -> Result<BTreeMap<String, (Value, &'static str)>> {
+    let mut found: BTreeMap<String, (Value, &'static str)> = BTreeMap::new();
+    for (name, spec) in engineer_tools()? {
+        if text_of(&spec, "run").is_empty() {
+            continue;
+        }
+        found.insert(name, (spec, "engineer"));
+    }
+    if let Some(project) = project {
+        for (name, tool) in &project.config()?.tools {
+            let value = tool_value(tool);
+            if text_of(&value, "run").is_empty() {
+                continue;
+            }
+            found.insert(name.clone(), (value, "project"));
+        }
+    }
+    Ok(found)
+}
+
+fn source_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+}
+
+/// `HARNESS_SESSION`, as the Python read it for every request it filed.
+fn session() -> String {
+    std::env::var("HARNESS_SESSION").unwrap_or_default()
+}
+
+fn file_request(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    rule: &str,
+    origin: &str,
+    task: &str,
+    session: &str,
+) -> Result<(Value, String)> {
+    auth::file_request(
+        project, scenario, scope, what, command, rule, origin, task, session, "", "", "",
+    )
+}
+
+fn decide(
+    request_id: &str,
+    approve: bool,
+    via: &str,
+    once: bool,
+    note: &str,
+    always: bool,
+) -> Result<Outcome> {
+    auth::decide(request_id, approve, via, once, note, always, "")
+}
+
+// --- authorization ----------------------------------------------------------------------------
+
+fn request_line(request: &Value) -> String {
+    format!(
+        "{} [{}] {}/{} — {}",
+        text_of(request, "id"),
+        text_of(request, "state"),
+        text_of(request, "scenario"),
+        text_of(request, "scope"),
+        util::one_line(&text_of(request, "what"), 90)
+    )
+}
+
+pub fn cmd_auth_list(args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let states: &[&str] = if args.flag("all") { &[] } else { &["pending"] };
+    let listed = auth::requests(
+        if args.flag("everywhere") {
+            None
+        } else {
+            project.as_ref()
+        },
+        states,
+    )?;
+    if listed.is_empty() {
+        say(&format!(
+            "No {}requests.",
+            if args.flag("all") { "" } else { "pending " }
+        ));
+    }
+    for request in &listed {
+        say(&request_line(request));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_auth_show(args: &Args) -> Result<i32> {
+    let request = auth::get_request(&args.first(""))?;
+    say(&request_line(&request));
+    let task = text_of(&request, "task");
+    say(&format!(
+        "Project: {}{}",
+        auth::project_name(&text_of(&request, "project")),
+        if task.is_empty() {
+            String::new()
+        } else {
+            format!("  task: {}", task)
+        }
+    ));
+    let reason = text_of(&request, "reason");
+    if !reason.is_empty() {
+        say(&format!("Why it asks: {}", reason));
+    }
+    let command = text_of(&request, "command");
+    if !command.is_empty() {
+        say(&format!("Command: {}", command));
+    }
+    say(&format!(
+        "Asked: {}  ({})",
+        text_of(&request, "created"),
+        text_of(&request, "origin")
+    ));
+    let decided = text_of(&request, "decided");
+    if !decided.is_empty() {
+        say(&format!(
+            "Answered: {} via {}{}",
+            decided,
+            if text_of(&request, "via").is_empty() {
+                "?".to_string()
+            } else {
+                text_of(&request, "via")
+            },
+            if field_is_true(&request, "once") {
+                " (once)"
+            } else {
+                ""
+            }
+        ));
+    }
+    let note = text_of(&request, "note");
+    if !note.is_empty() {
+        say(&format!("Note: {}", note));
+    }
+    if text_of(&request, "state") == "expired" {
+        say("Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.");
+    }
+    Ok(auth::exit_code(&text_of(&request, "state")))
+}
+
+fn field_is_true(value: &Value, key: &str) -> bool {
+    value
+        .get(key)
+        .map(|found| !found.is_null() && found.as_bool() != Some(false))
+        .unwrap_or(false)
+}
+
+fn approval_help(request: &Value) {
+    say(&format!("Waiting for the human: {}", request_line(request)));
+    if !field_is_true(request, "notified") && text_of(request, "origin") != "native" {
+        say("  nobody was notified (no notification channel is set up): say in your reply that it is waiting");
+    }
+    let id = text_of(request, "id");
+    say(&format!(
+        "  approve: they send `approve {id}` as a message of its own in the chat, or run `harness auth approve {id}` in a terminal"
+    ));
+    say("  then do exactly what was asked about; until then continue with work that does not need it");
+    say(&format!(
+        "  `harness auth wait {id} --timeout 15m` blocks until they answer"
+    ));
+}
+
+fn report_wait(request: &Value) -> i32 {
+    let id = text_of(request, "id");
+    let state = text_of(request, "state");
+    match state.as_str() {
+        "approved" => say(&format!("Approved: {}. Do it now.", id)),
+        "denied" | "unconfirmed" => say(&format!(
+            "Denied: {}. Do not do it; take another route.",
+            id
+        )),
+        "pending" => say(&format!(
+            "Still waiting: {}. Continue with other work or take the route that can be undone.",
+            id
+        )),
+        other => say(&format!(
+            "{} is {}: there is no approval to act on. Ask again if it is still needed.",
+            id, other
+        )),
+    }
+    auth::exit_code(&state)
+}
+
+pub fn cmd_auth_request(args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let scenario = args.first("");
+    let label = args.opt("scope").trim().to_string();
+    if !label.is_empty()
+        && (label.contains('*')
+            || label.contains('#')
+            || label.chars().count() > 80
+            || !word_character().is_match(&label))
+    {
+        bail!(
+            "--scope is a short name for what is targeted (a host, a recipient, a package), without \
+             `*` or `#`. How wide an approval reaches is the human's to say."
+        );
+    }
+    let focus = tasks::focused().map(|task| task.id);
+    let task = args
+        .given("task")
+        .filter(|task| !task.is_empty())
+        .map(str::to_string)
+        .or(focus)
+        .unwrap_or_default();
+    let scope = {
+        use regex::Regex as StdRegex;
+        static SPACES: OnceLock<StdRegex> = OnceLock::new();
+        SPACES
+            .get_or_init(|| StdRegex::new(r"\s+").expect("a whitespace pattern"))
+            .replace_all(&label, "-")
+            .into_owned()
+    };
+    let (request, status) = file_request(
+        project.as_ref(),
+        &scenario,
+        &scope,
+        &util::one_line(args.opt("what"), 300),
+        args.opt("command"),
+        "",
+        "declared",
+        &task,
+        &session(),
+    )?;
+    if status == "granted" {
+        say(&format!(
+            "Go: a standing grant ({}) covers {}/{}.",
+            text_of(&request, "grant"),
+            text_of(&request, "scenario"),
+            text_of(&request, "scope")
+        ));
+        return Ok(auth::EXIT_ALLOW);
+    }
+    if status == "approved" {
+        say(&format!(
+            "Go: the human approved this ({}). The approval is now used.",
+            text_of(&request, "id")
+        ));
+        return Ok(auth::EXIT_ALLOW);
+    }
+    if !args.opt("wait").is_empty() {
+        let duration = util::parse_duration(args.opt("wait"))?;
+        let request = auth::wait(
+            &text_of(&request, "id"),
+            duration
+                .max(util::time_delta(0)?)
+                .to_std()
+                .unwrap_or_default(),
+            2.0,
+        )?;
+        return Ok(report_wait(&request));
+    }
+    approval_help(&request);
+    Ok(auth::EXIT_ASK)
+}
+
+pub fn cmd_auth_wait(args: &Args) -> Result<i32> {
+    let timeout = if args.opt("timeout").is_empty() {
+        "15m".to_string()
+    } else {
+        args.opt("timeout").to_string()
+    };
+    let duration = util::parse_duration(&timeout)?;
+    let request = auth::wait(
+        &args.first(""),
+        duration
+            .max(util::time_delta(0)?)
+            .to_std()
+            .unwrap_or_default(),
+        2.0,
+    )?;
+    Ok(report_wait(&request))
+}
+
+fn announce(outcome: &Outcome) {
+    let request = &outcome.request;
+    if outcome.grant.is_object() {
+        let grant = &outcome.grant;
+        say(&format!(
+            "Standing grant {}: {} / {} in project {} no longer asks ({}). It covers exactly this, nothing wider:",
+            text_of(grant, "id"),
+            text_of(grant, "scenario"),
+            text_of(grant, "scope"),
+            auth::project_name(&text_of(grant, "project")),
+            text_of(grant, "note")
+        ));
+        say(&format!(
+            "  {}",
+            util::one_line(&text_of(grant, "what"), 160)
+        ));
+        say(&format!(
+            "Revoke: `harness auth revoke {}`.",
+            text_of(grant, "id")
+        ));
+    } else if outcome.threshold != 0 && !field_is_true(request, "once") {
+        say(&format!(
+            "{} of {} approvals in a row of exactly this ({} / {}); at {} it becomes a standing \
+             grant (approve with --once to keep it out of the count).",
+            outcome.streak,
+            outcome.threshold,
+            text_of(request, "scenario"),
+            text_of(request, "scope"),
+            outcome.threshold
+        ));
+    }
+}
+
+pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
+    let via = crate::commands::human("Approving")?;
+    if args.flag("once") && args.flag("always") {
+        bail!("--once and --always contradict each other");
+    }
+    let outcome = decide(
+        &args.first(""),
+        true,
+        &via,
+        args.flag("once"),
+        args.opt("note"),
+        args.flag("always"),
+    )?;
+    say(&format!(
+        "Approved {} — {}",
+        args.first(""),
+        util::one_line(&text_of(&outcome.request, "what"), 100)
+    ));
+    announce(&outcome);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
+    let via = crate::commands::human("Denying")?;
+    let outcome = decide(&args.first(""), false, &via, false, args.opt("note"), false)?;
+    say(&format!(
+        "Denied {} — {}",
+        args.first(""),
+        util::one_line(&text_of(&outcome.request, "what"), 100)
+    ));
+    Ok(EXIT_OK)
+}
+
+/// The agent takes its own request back. No human gate: the Python deliberately leaves this to
+/// whoever asked (see `tests/test_auth.py::WithdrawTest`), and the golden `auth/withdraw` cases
+/// record it.
+pub fn cmd_auth_withdraw(args: &Args) -> Result<i32> {
+    let request = auth::withdraw(&args.first(""), args.opt("why"))?;
+    say(&format!(
+        "Withdrawn {} — {}",
+        args.first(""),
+        util::one_line(&text_of(&request, "what"), 100)
+    ));
+    say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
+    let listed = auth::grants(None)?;
+    if listed.is_empty() {
+        let auto_after = auth::load_policy(None, false).auto_after;
+        say(&format!(
+            "No standing grants. They appear after {} approvals in a row of exactly the same thing, \
+             or with `harness auth grant`.",
+            if auto_after == 0 {
+                "no number of".to_string()
+            } else {
+                auto_after.to_string()
+            }
+        ));
+    }
+    for grant in &listed {
+        let reach = match text_of(grant, "source").as_str() {
+            "manual" => "everything under this scope",
+            "auto" | "human" => "exactly this",
+            _ => "exactly this",
+        };
+        let note = text_of(grant, "note");
+        let expires = text_of(grant, "expires");
+        say(&format!(
+            "{} {}/{} project={} [{}: {}] used {} time(s){}{}",
+            text_of(grant, "id"),
+            text_of(grant, "scenario"),
+            if text_of(grant, "scope").is_empty() {
+                auth::WILDCARD.to_string()
+            } else {
+                text_of(grant, "scope")
+            },
+            auth::project_name(&if text_of(grant, "project").is_empty() {
+                auth::WILDCARD.to_string()
+            } else {
+                text_of(grant, "project")
+            }),
+            text_of(grant, "source"),
+            reach,
+            py_number(&field_or_zero(grant, "uses")),
+            if note.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", note)
+            },
+            if expires.is_empty() {
+                String::new()
+            } else {
+                format!(" — expires {}", expires)
+            }
+        ));
+        let what = text_of(grant, "what");
+        if !what.is_empty() {
+            say(&format!("      {}", util::one_line(&what, 160)));
+        }
+    }
+    let pending = auth::streaks()?;
+    let mut keys: Vec<&String> = pending.keys().collect();
+    keys.sort();
+    for key in keys {
+        let count = &pending[key];
+        let mut parts = key.splitn(3, '|');
+        let scenario = parts.next().unwrap_or_default();
+        let project_id = parts.next().unwrap_or_default();
+        let scope = parts.next().unwrap_or_default();
+        say(&format!(
+            "   in progress: {}/{} project={} — {} approval(s) in a row",
+            scenario,
+            scope,
+            auth::project_name(project_id),
+            count.as_i64().unwrap_or(0)
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+fn field_or_zero(value: &Value, key: &str) -> Value {
+    let found = value.get(key).cloned().unwrap_or(Value::Null);
+    if found.is_null() {
+        json!(0)
+    } else {
+        found
+    }
+}
+
+pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
+    crate::commands::human("Granting")?;
+    let project = maybe_project();
+    let expires = if args.opt("expires").is_empty() {
+        String::new()
+    } else {
+        util::iso(util::parse_when(args.opt("expires"), None)?)
+    };
+    let like = args.opt("like");
+    let grant = if !like.is_empty() {
+        if !args.opt("scenario").is_empty()
+            || !args.opt("scope").is_empty()
+            || !args.opt("project").is_empty()
+            || args.flag("all_projects")
+        {
+            bail!(
+                "--like copies what one request asked for; it takes no scenario, --scope or --project"
+            );
+        }
+        auth::add_grant("", "", "", args.opt("note"), &expires, like)?
+    } else {
+        let scenario = args.opt("scenario");
+        if scenario.is_empty() {
+            bail!(
+                "name the scenario (`harness auth policy` lists them), or copy a request with --like \
+                 <request id>"
+            );
+        }
+        let where_holds = if args.flag("all_projects") {
+            auth::WILDCARD.to_string()
+        } else if !args.opt("project").is_empty() {
+            args.opt("project").to_string() // a project by name: every checkout that calls itself that
+        } else if let Some(project) = project.as_ref() {
+            auth::project_key(Some(project))
+        } else {
+            bail!(
+                "this directory is not an adopted repository: say where the grant holds with \
+                 --project <id> or --all-projects"
+            );
+        };
+        auth::add_grant(
+            scenario,
+            if args.opt("scope").is_empty() {
+                auth::WILDCARD
+            } else {
+                args.opt("scope")
+            },
+            &where_holds,
+            args.opt("note"),
+            &expires,
+            "",
+        )?
+    };
+    say(&format!(
+        "Standing grant {}: {}/{} project={}{}",
+        text_of(&grant, "id"),
+        text_of(&grant, "scenario"),
+        text_of(&grant, "scope"),
+        auth::project_name(&text_of(&grant, "project")),
+        if expires.is_empty() {
+            String::new()
+        } else {
+            format!(" until {}", expires)
+        }
+    ));
+    if text_of(&grant, "source") == "manual" {
+        say("It covers everything filed under that scope — `harness auth grants` shows what has used it.");
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_auth_revoke(args: &Args) -> Result<i32> {
+    crate::commands::human("Revoking")?;
+    let grant = auth::revoke(&args.first(""))?;
+    say(&format!(
+        "Revoked {} ({}/{}): it asks again from now on.",
+        text_of(&grant, "id"),
+        text_of(&grant, "scenario"),
+        text_of(&grant, "scope")
+    ));
+    Ok(EXIT_OK)
+}
+
+/// `shlex.split`: words separated by spaces, quotes held together.
+fn shlex_split(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut in_word = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' | '\t' => {
+                if in_word {
+                    words.push(std::mem::take(&mut current));
+                    in_word = false;
+                }
+            }
+            '\'' => {
+                in_word = true;
+                for inner in chars.by_ref() {
+                    if inner == '\'' {
+                        break;
+                    }
+                    current.push(inner);
+                }
+            }
+            '"' => {
+                in_word = true;
+                while let Some(inner) = chars.next() {
+                    match inner {
+                        '"' => break,
+                        '\\' => match chars.peek() {
+                            Some(next) if matches!(next, '"' | '\\' | '$' | '`') => {
+                                current.push(*next);
+                                chars.next();
+                            }
+                            _ => current.push('\\'),
+                        },
+                        _ => current.push(inner),
+                    }
+                }
+            }
+            '\\' => {
+                if let Some(inner) = chars.next() {
+                    current.push(inner);
+                }
+                in_word = true;
+            }
+            _ => {
+                current.push(c);
+                in_word = true;
+            }
+        }
+    }
+    if in_word {
+        words.push(current);
+    }
+    words
+}
+
+pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
+    let mut code = 0;
+    if args.flag("edit") {
+        crate::commands::human("Editing the policy")?;
+        let path = paths::policy_file();
+        if !path.is_file() {
+            util::atomic_write(&path, auth::POLICY_TEMPLATE, util::PRIVATE_MODE)?;
+        }
+        let editor = ["VISUAL", "EDITOR"]
+            .iter()
+            .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+            .unwrap_or_else(|| "vi".to_string());
+        let words = shlex_split(&editor);
+        if words.is_empty() {
+            bail!("no editor to run: set VISUAL or EDITOR");
+        }
+        match ChildCommand::new(&words[0])
+            .args(&words[1..])
+            .arg(&path)
+            .status()
+        {
+            Ok(status) => code = status.code().unwrap_or(1),
+            Err(error) => bail!("{}: {}", words[0], error),
+        }
+        // The Python printed what is wrong with what was edited, and stopped there.
+        let policy = auth::load_policy(maybe_project().as_ref(), true);
+        for problem in &policy.problems {
+            say(&format!("problem: {}", problem));
+        }
+        return Ok(code);
+    }
+    let project = maybe_project();
+    let policy = auth::load_policy(project.as_ref(), true);
+    say("What can be undone is never asked about. Scenarios that are:");
+    let mut names: Vec<&String> = policy.scenarios.keys().collect();
+    names.sort();
+    for name in names {
+        let scenario = policy.scenario(name);
+        let threshold = policy.threshold(name);
+        let mode = policy.mode(name);
+        let outcome = match mode.as_str() {
+            auth::DENY => "never allowed".to_string(),
+            auth::ALLOW => "never asked".to_string(),
+            _ => {
+                if threshold != 0 {
+                    format!("standing after {} approvals", threshold)
+                } else {
+                    "always asks".to_string()
+                }
+            }
+        };
+        let title = scenario
+            .and_then(|table| table.get("title"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        say(&format!(
+            "  {:<17} {:<5} {} — {}",
+            name, mode, title, outcome
+        ));
+    }
+    say(
+        "Tripwires (a command must be covered for every one it trips; a standing grant made by \
+         counting covers the same command, the same target or the whole rule, as marked):",
+    );
+    for rule in &policy.rules {
+        let effect = auth::effect_of(&policy, rule);
+        let scope = if rule.decision == auth::ALLOW {
+            String::new()
+        } else {
+            format!("scope={} per {}", rule.scope, rule.standing)
+        };
+        let scenario = if rule.scenario.is_empty() {
+            "-".to_string()
+        } else {
+            rule.scenario.clone()
+        };
+        say(&format!(
+            "  {:<38} {:<17} {:<6} {}  [{}]",
+            rule.id, scenario, effect, scope, rule.source
+        ));
+    }
+    for problem in &policy.problems {
+        say(&format!("problem: {}", problem));
+    }
+    say(&format!(
+        "Tune it: `harness auth policy --edit` ({}).",
+        paths::policy_file().display()
+    ));
+    Ok(code)
+}
+
+pub fn cmd_auth_check(args: &Args) -> Result<i32> {
+    let mut words = remainder(args, "command");
+    if words.first().map(String::as_str) == Some("--") {
+        words.remove(0);
+    }
+    // One argument is a command line as it would be typed; several are the words of one command.
+    let command = if words.len() == 1 {
+        words[0].clone()
+    } else {
+        words
+            .iter()
+            .map(|word| shell::quote(word))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let tool = args.opt("tool");
+    let path = args.opt("path");
+    if command.is_empty() && path.is_empty() && tool.is_empty() {
+        bail!("give a command after `--`, or --tool / --path");
+    }
+    let mut project = maybe_project();
+    config::lenient(true); // a settings file that does not parse must not turn "would this ask?" into an error
+    if let Some(project) = project.as_mut() {
+        project.lenient = true;
+    }
+    let cwd = std::env::current_dir()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let decision = auth::inspect(project.as_ref(), tool, &command, path, None, &cwd, None);
+    let mut troubles: Vec<String> = Vec::new();
+    if let Some(project) = project.as_ref() {
+        let problem = project.problem();
+        if !problem.is_empty() {
+            troubles.push(problem);
+        }
+    }
+    let problem = config::problem();
+    if !problem.is_empty() {
+        troubles.push(problem);
+    }
+    for trouble in troubles {
+        eprintln!(
+            "harness: cannot read {} — the accepted contract or the defaults were used",
+            trouble
+        );
+    }
+    if args.flag("json") {
+        say(&auth::python_json(
+            &decision.as_dict(),
+            false,
+            true,
+            Some(2),
+        ));
+    } else if decision.action == auth::ALLOW {
+        say(&format!(
+            "allow — {}",
+            if decision.reason.is_empty() {
+                "nothing irreversible detected: no approval needed"
+            } else {
+                &decision.reason
+            }
+        ));
+    } else if decision.action == auth::ASK {
+        say(&format!(
+            "ask — {} (scenario {}, scope {}, rule {})",
+            decision.reason, decision.scenario, decision.scope, decision.rule
+        ));
+    } else {
+        say(&format!("deny — {}", decision.reason));
+    }
+    Ok(match decision.action.as_str() {
+        action if action == auth::ALLOW => auth::EXIT_ALLOW,
+        action if action == auth::ASK => auth::EXIT_ASK,
+        _ => auth::EXIT_DENY,
+    })
+}
+
+// --- verification and evidence ------------------------------------------------------------------
+
+const MARKS: [(&str, &str); 4] = [
+    ("pass", "PASS"),
+    ("fail", "FAIL"),
+    ("skip", "SKIP"),
+    ("waived", "WAIVE"),
+];
+
+fn mark_of(status: &str) -> &'static str {
+    MARKS
+        .iter()
+        .find(|(name, _)| *name == status)
+        .map(|(_, mark)| *mark)
+        .unwrap_or("")
+}
+
+/// The workspace a task's checks run in: the task's own root, else the repository this is.
+fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
+    match task {
+        Some(task) if !task.root.is_empty() => PathBuf::from(&task.root),
+        _ => project.root.clone(),
+    }
+}
+
+pub fn cmd_verify(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let mut task: Option<Task> = None;
+    if !args.given("task").unwrap_or_default().is_empty() || !tasks::get_focus().is_empty() {
+        task = tasks::resolve(args.given("task").unwrap_or_default()).ok();
+    }
+    let root = workspace_of(task.as_ref(), &project);
+    let result = tasks::run_verify(&root, task.as_ref())?;
+    say(&format!(
+        "{} verify [{}] {}",
+        mark_of(&result.status),
+        result.evidence,
+        result.detail.split('\n').next().unwrap_or("")
+    ));
+    if result.status != "pass" {
+        let mut parts = result.detail.splitn(2, '\n');
+        let _first = parts.next();
+        if let Some(rest) = parts.next() {
+            if !rest.trim().is_empty() {
+                say(rest);
+            }
+        }
+        return Ok(EXIT_NOT_DONE);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_prove(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let mut command = remainder(args, "command");
+    if command.first().map(String::as_str) == Some("--") {
+        command.remove(0);
+    }
+    if command.is_empty() {
+        bail!("give the command after `--`: harness prove -- <command> [args]");
+    }
+    let focus = tasks::get_focus();
+    let task_id = args
+        .given("task")
+        .filter(|task| !task.is_empty())
+        .map(str::to_string)
+        .unwrap_or(focus);
+    let timeout = args
+        .number("timeout")
+        .filter(|minutes| *minutes != 0.0)
+        .map(|minutes| minutes * 60.0);
+    let artifacts = args.list("artifact");
+    let artifact_refs: Vec<&str> = artifacts.iter().map(String::as_str).collect();
+    let spec = if command.len() == 1 {
+        CommandSpec::Shell(command[0].clone())
+    } else {
+        CommandSpec::Args(command.clone())
+    };
+    let meta = evidence::run_recorded(
+        &project,
+        &spec,
+        args.opt("label"),
+        &task_id,
+        timeout,
+        &artifact_refs,
+        true,
+        None,
+    )?;
+    say("");
+    say(&evidence::receipt(&meta));
+    Ok(if (0..=255).contains(&meta.exit_code) {
+        meta.exit_code
+    } else {
+        EXIT_ERROR
+    })
+}
+
+pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let limit = match args.number("limit") {
+        Some(limit) if limit > 0.0 => limit as usize,
+        _ => 20,
+    };
+    let listed = evidence::entries(&project, limit, args.given("task").unwrap_or_default());
+    if listed.is_empty() {
+        say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
+    }
+    for entry in &listed {
+        say(&format!(
+            "{} {} exit={} {}s @{} {} — {}",
+            text_of(entry, "id"),
+            text_of(entry, "at"),
+            py_number(&field_or_zero(entry, "exit_code")),
+            py_number(&field_or_zero(entry, "duration_s")),
+            if text_of(entry, "head").is_empty() {
+                "-".to_string()
+            } else {
+                text_of(entry, "head")
+            },
+            text_of(entry, "label"),
+            text_of(entry, "command")
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let meta = evidence::load(&project, &args.first(""))?;
+    say(&evidence::receipt(&meta));
+    for key in [
+        "label", "task", "cwd", "started", "branch", "engineer", "platform",
+    ] {
+        let value = text_of(&serde_json::to_value(&meta).unwrap_or_default(), key);
+        if !value.is_empty() {
+            say(&format!("{}: {}", key, value));
+        }
+    }
+    if !meta.artifacts.is_empty() {
+        say(&format!("artifacts: {}", meta.artifacts.join(", ")));
+    }
+    let directory = meta
+        .path
+        .clone()
+        .ok_or_else(|| HarnessError::new("the evidence record names no directory"))?;
+    say(&format!("kept in: {}", directory));
+    let log = Path::new(&directory).join("output.log");
+    say("");
+    if args.flag("log") {
+        match std::fs::read_to_string(&log) {
+            Ok(text) => say(text.trim_end_matches('\n')),
+            Err(error) => say(&format!("(no log: {})", error)),
+        }
+    } else {
+        let shown = evidence::tail(&log, evidence::TAIL_LINES_FAIL);
+        if shown.is_empty() {
+            say("(the command printed nothing)");
+        } else {
+            say(&shown);
+        }
+        say(&format!(
+            "(the end of the output; `harness evidence show {} --log` prints all of it)",
+            meta.id
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+// --- the organization's operations ----------------------------------------------------------------
+
+pub fn cmd_tools(_args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let found = tools_of(project.as_ref())?;
+    if found.is_empty() {
+        say("No operations registered. Add them to .harness/project.toml (or engineer.toml):");
+        say("  [tools.deploy-staging]");
+        say("  run = \"make deploy-staging\"");
+        say("  about = \"Deploy the current commit to staging\"");
+        return Ok(EXIT_OK);
+    }
+    let width = found
+        .keys()
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or(0);
+    for (name, (spec, _source)) in &found {
+        let scenario = text_of(spec, "scenario");
+        let gate = if scenario.is_empty() {
+            String::new()
+        } else {
+            format!(" [needs approval: {}]", scenario)
+        };
+        let about = {
+            let given = text_of(spec, "about");
+            if given.is_empty() {
+                text_of(spec, "run")
+            } else {
+                given
+            }
+        };
+        say(&format!(
+            "{:<width$}  {}{}",
+            name,
+            about,
+            gate,
+            width = width
+        ));
+        say(&format!(
+            "{:<width$}  $ {}",
+            "",
+            text_of(spec, "run"),
+            width = width
+        ));
+    }
+    say("");
+    say("Run one with `harness x <name> [args]`: it is authorized, recorded as evidence, and returns its exit code.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_x(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let found = tools_of(Some(&project))?;
+    let name = args.first("");
+    let Some((spec, _source)) = found.get(&name) else {
+        bail!("no operation named {} (see `harness tools`)", repr(&name));
+    };
+    let mut extra = remainder(args, "args");
+    if extra.first().map(String::as_str) == Some("--") {
+        extra.remove(0);
+    }
+    let mut command = text_of(spec, "run");
+    for part in &extra {
+        command.push(' ');
+        command.push_str(&shell::quote(part));
+    }
+    let focus = tasks::get_focus();
+    let scenario = text_of(spec, "scenario");
+    if !scenario.is_empty() {
+        let scope = {
+            let given = text_of(spec, "scope");
+            if given.is_empty() {
+                name.clone()
+            } else {
+                given
+            }
+        };
+        let about = {
+            let given = text_of(spec, "about");
+            if given.is_empty() {
+                command.clone()
+            } else {
+                given
+            }
+        };
+        let (request, status) = file_request(
+            Some(&project),
+            &scenario,
+            &scope,
+            &util::one_line(&about, 200),
+            &command,
+            &format!("tool:{}", name),
+            "declared",
+            &focus,
+            &session(),
+        )?;
+        if status == "pending" {
+            // The Python asked the person at the keyboard; in a session that prints and waits,
+            // the question is on the record instead.
+            if auth::human_channel() == "tty"
+                && std::env::var("HARNESS_DELEGATED")
+                    .unwrap_or_default()
+                    .is_empty()
+            {
+                say(&format!(
+                    "This cannot be undone ({} / {}): {}",
+                    text_of(&request, "scenario"),
+                    text_of(&request, "scope"),
+                    command
+                ));
+                say("Approve? [y/N/once]");
+                let mut answer = String::new();
+                std::io::stdin()
+                    .read_line(&mut answer)
+                    .map_err(|error| HarnessError::new(error.to_string()))?;
+                let answer = answer.trim().to_lowercase();
+                if answer == "y" || answer == "yes" || answer == "once" {
+                    announce(&decide(
+                        &text_of(&request, "id"),
+                        true,
+                        "tty",
+                        answer == "once",
+                        "",
+                        false,
+                    )?);
+                    file_request(
+                        Some(&project),
+                        &text_of(&request, "scenario"),
+                        &text_of(&request, "scope"),
+                        &text_of(&request, "what"),
+                        &command,
+                        "",
+                        "declared",
+                        "",
+                        "",
+                    )?;
+                } else {
+                    decide(&text_of(&request, "id"), false, "tty", false, "", false)?;
+                    say("Not run.");
+                    return Ok(auth::EXIT_DENY);
+                }
+            } else {
+                approval_help(&request);
+                return Ok(auth::EXIT_ASK);
+            }
+        }
+    } else {
+        let decision = auth::gate(
+            Some(&project),
+            &format!("x:{}", name),
+            &command,
+            "",
+            &session(),
+            &focus,
+            "",
+            false,
+            None,
+            "",
+            None,
+            None,
+        )?;
+        if decision.action == auth::DENY {
+            say(&format!("Not run: {}", decision.reason));
+            return Ok(auth::EXIT_DENY);
+        }
+        if decision.action == auth::ASK {
+            approval_help(&decision.request);
+            return Ok(auth::EXIT_ASK);
+        }
+    }
+    let timeout = serde_json::to_value(spec)
+        .ok()
+        .and_then(|value| value.get("timeout_minutes").and_then(Value::as_f64))
+        .map(|minutes| minutes * 60.0);
+    let meta = evidence::run_recorded(
+        &project,
+        &CommandSpec::Shell(command),
+        &format!("x-{}", name),
+        &focus,
+        timeout,
+        &[],
+        true,
+        None,
+    )?;
+    say("");
+    say(&evidence::receipt(&meta));
+    Ok(if (0..=255).contains(&meta.exit_code) {
+        meta.exit_code
+    } else {
+        EXIT_ERROR
+    })
+}
+
+// --- reports -------------------------------------------------------------------------------------
+
+fn report_facts(
+    project: &Project,
+    task: &Task,
+    results: &[tasks::ItemResult],
+) -> Result<crate::report::Facts> {
+    let recent = evidence::entries(project, 6, &task.id);
+    let mut facts = crate::report::Facts {
+        task: Some(crate::report::TaskFacts {
+            id: task.id.clone(),
+            title: task.title.clone(),
+            state: task.state.clone(),
+            goal: task.goal.clone(),
+            summary: task.summary.clone(),
+        }),
+        results: results
+            .iter()
+            .map(|result| crate::report::DoDFacts {
+                id: result.id.clone(),
+                status: result.status.clone(),
+                text: result.text.clone(),
+                evidence: result.evidence.clone(),
+                detail: result.detail.clone(),
+            })
+            .collect(),
+        evidence: recent
+            .iter()
+            .map(|entry| crate::report::EvidenceFacts {
+                id: text_of(entry, "id"),
+                exit_code: entry.get("exit_code").and_then(Value::as_i64),
+                label: text_of(entry, "label"),
+                command: text_of(entry, "command"),
+            })
+            .collect(),
+        change: None,
+    };
+    let base = tasks::change_base(&project.root, task);
+    if !base.is_empty() {
+        let reference = format!("{}...HEAD", base);
+        let (code, stat, _err) = util::git(&project.root, &["diff", "--shortstat", &reference]);
+        if code == 0 && !stat.trim().is_empty() {
+            facts.change = Some(stat.trim().to_string());
+        }
+    }
+    Ok(facts)
+}
+
+pub fn cmd_report(args: &Args) -> Result<i32> {
+    let action = args.first("");
+    if action != "" && action != "lint" {
+        bail!(
+            "`harness report --for <audience>` prints a skeleton; `harness report lint <file>` \
+             checks a draft (got {})",
+            repr(&action)
+        );
+    }
+    if action == "lint" {
+        let file = args.positionals.get(1).cloned().unwrap_or_default();
+        let text = if file.is_empty() || file == "-" {
+            let mut raw = String::new();
+            std::io::stdin()
+                .read_to_string(&mut raw)
+                .map_err(|error| HarnessError::new(error.to_string()))?;
+            raw
+        } else {
+            std::fs::read_to_string(&file)
+                .map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
+        };
+        let budget = if args.opt("audience").is_empty() {
+            None
+        } else {
+            let key = crate::report::audience(args.opt("audience"))?;
+            let audience = crate::report::AUDIENCES
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, audience)| audience)
+                .expect("audience() only returns known names");
+            Some(audience.budget)
+        };
+        let problems = crate::report::lint(&text, None, budget)?;
+        if !problems.is_empty() {
+            for problem in problems {
+                say(&format!("- {}", problem));
+            }
+            return Ok(EXIT_NOT_DONE);
+        }
+        say("A pyramid: conclusion first, key points marked, inside the budget.");
+        return Ok(EXIT_OK);
+    }
+    if args.opt("audience").is_empty() {
+        say("Who reads it decides what goes in. `harness report --for <audience>`:");
+        for (name, audience) in crate::report::AUDIENCES {
+            say(&format!(
+                "  {:<15} {} — {} (≤ {} characters)",
+                name, audience.who, audience.need, audience.budget
+            ));
+        }
+        say("Check any text with `harness report lint <file>`.");
+        return Ok(EXIT_OK);
+    }
+    let project = maybe_project();
+    let mut facts: Option<crate::report::Facts> = None;
+    if let Some(project) = project.as_ref() {
+        let attempted = || -> Result<crate::report::Facts> {
+            let task = task_ref(args)?;
+            let root = workspace_of(Some(&task), project);
+            let results = tasks::evaluate(&root, &task, false)?;
+            report_facts(project, &task, &results)
+        };
+        if let Ok(built) = attempted() {
+            facts = Some(built);
+        }
+    }
+    say(&crate::report::skeleton(args.opt("audience"), facts.as_ref())?);
+    Ok(EXIT_OK)
+}
+
+// --- lessons ---------------------------------------------------------------------------------------
+
+pub fn cmd_lesson_add(args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let project_id = match project.as_ref() {
+        Some(project) if !args.flag("everywhere") => project.id(),
+        _ => crate::memory::EVERYWHERE.to_string(),
+    };
+    let focus = if project.is_some() {
+        tasks::get_focus()
+    } else {
+        String::new()
+    };
+    let text = args.positionals.join(" ").trim().to_string();
+    let (lesson, recurred) = crate::memory::learn(&text, &project_id, args.opt("same"), &focus)?;
+    if recurred {
+        say(&format!(
+            "{} came back (seen {} times): a lesson that returns becomes a check.",
+            lesson.id, lesson.count
+        ));
+        say(&format!(
+            "  `harness lesson promote {} --check \"<command that fails when it happens>\"`",
+            lesson.id
+        ));
+    } else {
+        say(&format!(
+            "{} noted. If it happens again: `harness lesson add --same {}`.",
+            lesson.id, lesson.id
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_list(args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let project_id: Option<String> = if args.flag("all") {
+        None
+    } else {
+        project.as_ref().map(|project| project.id())
+    };
+    let listed = crate::memory::lessons(project_id.as_deref(), true);
+    if listed.is_empty() {
+        say(
+            "No lessons yet. `harness lesson add \"<what went wrong; the rule that prevents it>\"`",
+        );
+    }
+    for lesson in &listed {
+        let state = if !lesson.promoted.is_empty() {
+            format!("check: {}", lesson.promoted)
+        } else {
+            format!("seen {}×", lesson.count)
+        };
+        say(&format!("{:<5} {:<16} {}", lesson.id, state, lesson.text));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_promote(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let item = crate::memory::promote(
+        &project,
+        &args.first(""),
+        args.opt("check"),
+        args.opt("item"),
+        args.opt("text"),
+        &args.list("when"),
+    )?;
+    say(&format!(
+        "{} is now the Definition-of-Done item `{}` in {}: `{}`",
+        args.first(""),
+        item.id,
+        project.relative(&project.config_path()),
+        item.run
+    ));
+    say("Commit the project contract so every engineer here runs the check.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_rm(args: &Args) -> Result<i32> {
+    crate::memory::unlearn(&args.first(""))?;
+    say(&format!("Removed {}.", args.first("")));
+    Ok(EXIT_OK)
+}
+
+// --- retro ---------------------------------------------------------------------------------------
+
+pub fn cmd_retro(args: &Args) -> Result<i32> {
+    let days = args.number("days").unwrap_or(7.0) as i64;
+    let project = if args.flag("all") {
+        None
+    } else {
+        maybe_project()
+    };
+    for line in retro::summarize(days, project.as_ref())? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+// --- leases and reclamation ------------------------------------------------------------------------
+
+pub fn cmd_lease_add(args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let focus = if project.is_some() {
+        tasks::get_focus()
+    } else {
+        String::new()
+    };
+    let kind = args.first("");
+    let reference = args.positionals.get(1).cloned().unwrap_or_default();
+    let task = args
+        .given("task")
+        .filter(|task| !task.is_empty())
+        .map(str::to_string)
+        .unwrap_or(focus);
+    let lease = leases::add(
+        project.as_ref(),
+        &kind,
+        &reference,
+        args.opt("ttl"),
+        &task,
+        args.opt("cleanup"),
+        args.opt("note"),
+    )?;
+    say(&format!(
+        "{} holds {} {} until {}{}",
+        lease.id,
+        lease.kind,
+        lease.reference,
+        lease.expires,
+        if lease.task.is_empty() {
+            String::new()
+        } else {
+            format!(" for {}", lease.task)
+        }
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lease_list(args: &Args) -> Result<i32> {
+    let project = if args.flag("all") {
+        None
+    } else {
+        maybe_project()
+    };
+    let listed = leases::all_leases(project.as_ref(), "")?;
+    if listed.is_empty() {
+        say("Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.");
+    }
+    for lease in &listed {
+        let info = leases::describe(lease);
+        let when = if info.expired {
+            "expired".to_string()
+        } else {
+            format!(
+                "expires in {}",
+                util::human_delta(leases::expires_in(lease)?)
+            )
+        };
+        say(&format!(
+            "{} {:<9} {} — {}, {}{}",
+            lease.id,
+            lease.kind,
+            lease.reference,
+            info.detail,
+            when,
+            if lease.task.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", lease.task)
+            }
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lease_release(args: &Args) -> Result<i32> {
+    let id = args.first("");
+    let (ok, message, _freed) = leases::release(&id, maybe_project().as_ref())?;
+    say(&format!("{}: {}", id, message));
+    Ok(if ok { EXIT_OK } else { EXIT_ERROR })
+}
+
+/// The session records of this project that nothing has touched for a month. The Python kept them
+/// under `<repo>/.harness/local/sessions`; session state lives in the engineer's home now.
+fn stale_sessions(project: &Project) -> Vec<PathBuf> {
+    let directory = paths::home().join("sessions").join(project.id());
+    let Ok(entries) = std::fs::read_dir(&directory) else {
+        return Vec::new();
+    };
+    let cutoff = util::now()
+        - chrono::TimeDelta::try_days(30).unwrap_or_else(|| {
+            chrono::TimeDelta::try_seconds(30 * 86400).expect("thirty days is a valid delta")
+        });
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .filter(|path| {
+            path.metadata()
+                .ok()
+                .and_then(|meta| meta.modified().ok())
+                .map(|modified| modified < cutoff.into())
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
+pub fn cmd_gc(args: &Args) -> Result<i32> {
+    let project = if args.flag("all") {
+        None
+    } else {
+        maybe_project()
+    };
+    let mut task = String::new();
+    if !args.given("task").unwrap_or_default().is_empty() {
+        crate::commands::project()?;
+        task = tasks::resolve(args.given("task").unwrap_or_default())?.id;
+    }
+    let due = leases::due(project.as_ref(), &task, args.flag("release_all"))?;
+    let expired = if task.is_empty() {
+        evidence::expired(project.as_ref().map(|project| project.id()).as_deref())?
+    } else {
+        Vec::new()
+    };
+    let sessions = match project.as_ref() {
+        Some(project) if task.is_empty() => stale_sessions(project),
+        _ => Vec::new(),
+    };
+    if due.is_empty() && expired.is_empty() && sessions.is_empty() {
+        say("Nothing to reclaim.");
+        return Ok(EXIT_OK);
+    }
+    let mut freed = 0u64;
+    let mut failures = 0;
+    for (lease, info, reason) in &due {
+        if args.flag("dry_run") {
+            say(&format!(
+                "would release {} {} {} ({}; {})",
+                lease.id, lease.kind, lease.reference, reason, info.detail
+            ));
+            continue;
+        }
+        let (ok, message, size) = leases::release(&lease.id, project.as_ref())?;
+        freed += size;
+        failures += if ok { 0 } else { 1 };
+        say(&format!(
+            "{} {} {}: {}",
+            if ok { "released" } else { "KEPT" },
+            lease.kind,
+            lease.reference,
+            message
+        ));
+    }
+    if !expired.is_empty() {
+        let size: u64 = expired.iter().map(|(_path, bytes)| *bytes).sum();
+        let days = config::load_engineer()?.retention.evidence_days;
+        if args.flag("dry_run") {
+            say(&format!(
+                "would delete {} day(s) of evidence older than {} days ({})",
+                expired.len(),
+                days,
+                util::human_size(size)
+            ));
+        } else {
+            freed += evidence::purge(&expired)?;
+            say(&format!(
+                "deleted {} day(s) of evidence older than {} days",
+                expired.len(),
+                days
+            ));
+        }
+    }
+    if !sessions.is_empty() {
+        if args.flag("dry_run") {
+            say(&format!(
+                "would delete {} session record(s) older than 30 days",
+                sessions.len()
+            ));
+        } else {
+            for path in &sessions {
+                let _ = std::fs::remove_file(path);
+            }
+            say(&format!("deleted {} old session record(s)", sessions.len()));
+        }
+    }
+    if !args.flag("dry_run") {
+        say(&format!("Reclaimed {}.", util::human_size(freed)));
+        journal::log(
+            "gc",
+            project.as_ref(),
+            vec![
+                ("freed", json!(freed)),
+                ("leases", json!(due.len())),
+                ("failures", json!(failures)),
+            ],
+        );
+    }
+    Ok(if failures != 0 { EXIT_ERROR } else { EXIT_OK })
+}
+
+// --- plumbing ---------------------------------------------------------------------------------------
+
+pub fn cmd_hook(args: &Args) -> Result<i32> {
+    let agent = if args.opt("agent").is_empty() {
+        "auto"
+    } else {
+        args.opt("agent")
+    };
+    Ok(hooks::main(&args.first(""), agent))
+}
+
+/// The one channel adapter harness ships (`integrations::CHANNELS` in the Python).
+fn channels() -> &'static [&'static str] {
+    &["key"]
+}
+
+pub fn cmd_channel(args: &Args) -> Result<i32> {
+    let name = args.first("");
+    if !channels().contains(&name.as_str()) {
+        bail!(
+            "no channel adapter {} (have: {})",
+            repr(&name),
+            channels().join(", ")
+        );
+    }
+    let mut raw = String::new();
+    std::io::stdin()
+        .read_to_string(&mut raw)
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    let event: Value = if raw.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(&raw)
+            .map_err(|_| HarnessError::new("the channel adapter expects one JSON event on stdin"))?
+    };
+    let event = if event.is_object() { event } else { json!({}) };
+    Ok(integrations::channel(&name, &event)?)
+}
+
+pub fn cmd_self(args: &Args) -> Result<i32> {
+    let root = source_root();
+    let action = args.first("");
+    match action.as_str() {
+        "path" => {
+            say(&root.to_string_lossy());
+            Ok(EXIT_OK)
+        }
+        "update" => {
+            if !root.join(".git").exists() {
+                bail!(
+                    "{} is not a git checkout: update it the way you installed it",
+                    root.display()
+                );
+            }
+            let (code, out, err) =
+                util::git_timed(&root, &["pull", "--ff-only"], Duration::from_secs(300), &[]);
+            say(if out.is_empty() { &err } else { &out });
+            if code == 0 {
+                let head: String = util::git_head(&root).chars().take(10).collect();
+                say(&format!(
+                    "Now at {}. Run `harness integrate` if `harness doctor` reports anything out of date.",
+                    head
+                ));
+            }
+            Ok(if code == 0 { EXIT_OK } else { EXIT_ERROR })
+        }
+        _ => bail!("unknown action {}", repr(&action)),
+    }
+}
+
+// --- asks (0.3) -------------------------------------------------------------------------------------
+
+pub fn cmd_ask_add(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let by = if args.opt("by").is_empty() {
+        None
+    } else {
+        Some(args.opt("by"))
+    };
+    let ask = asks::add(
+        &task,
+        &args.first(""),
+        args.opt("who"),
+        args.opt("needed_for"),
+        args.opt("why"),
+        by,
+    )?;
+    say(&asks::render(&task, &ask));
+    say(&format!(
+        "Written as draft {}: `harness ask send {} --channel …` sends it.",
+        ask.id, ask.id
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_ask_list(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let listed = asks::load(&task)?;
+    if listed.is_empty() {
+        say(&format!("No asks recorded for {}.", task));
+        return Ok(EXIT_OK);
+    }
+    for ask in &listed {
+        say(&format!("{} [{}] — {}", ask.id, ask.status, ask.who));
+        for line in asks::render(&task, ask).lines().skip(1) {
+            say(line);
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_ask_send(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let id = args.first("");
+    let channel = if args.opt("channel").is_empty() {
+        "notify"
+    } else {
+        args.opt("channel")
+    };
+    let sent = asks::send(&task, &id, channel, args.opt("where"), args.opt("note"))?;
+    say(&format!("{} [{}] — {}", sent.id, sent.status, sent.who));
+    say(&asks::render(&task, &sent));
+    let record = sent
+        .sent
+        .as_ref()
+        .expect("a sent ask carries where it went");
+    say(&format!("  sent via {}", record.channel));
+    if !record.reference.is_empty() {
+        say(&format!("  where: {}", record.reference));
+    }
+    if !record.note.is_empty() {
+        say(&format!("  note: {}", record.note));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_ask_answer(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let id = args.first("");
+    let what = args.positionals.get(1).cloned().unwrap_or_default();
+    let answered = asks::answer(&task, &id, &what)?;
+    let what_was = answered
+        .answer
+        .as_ref()
+        .map(|answer| answer.what.clone())
+        .unwrap_or_default();
+    say(&format!("Answered {} — {}", id, what_was));
+    say("It is off the board.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_ask_withdraw(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let id = args.first("");
+    let gone = asks::withdraw(&task, &id, args.opt("why"))?;
+    let why = gone
+        .rest
+        .get("withdrawn_why")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    say(&format!("Withdrawn {} — {}", id, why));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_ask_board(args: &Args) -> Result<i32> {
+    let _ = args;
+    let board = asks::board()?;
+    if board.is_empty() {
+        say("Nothing is waiting on anybody.");
+        return Ok(EXIT_OK);
+    }
+    for (task, ask) in &board {
+        say(&format!("{} — {} [{}]", task.id, task.title, task.state));
+        for line in asks::render(&task.id, ask).lines().skip(1) {
+            say(line);
+        }
+        say("");
+    }
+    Ok(EXIT_OK)
+}
+
+// --- a fix made by hand, and the tool manifest (0.3) -------------------------------------------------
+
+pub fn cmd_tool_note(args: &Args) -> Result<i32> {
+    let mut task = task_ref(args)?;
+    let failed = args.first("");
+    let passed = args.positionals.get(1).cloned().unwrap_or_default();
+    let because = args.opt("because");
+    tools::note(&mut task, &failed, &passed, &because)?;
+    say(&format!(
+        "Noted {} → {} on {}: {}",
+        failed, passed, task.id, because
+    ));
+    say("The stop gate takes the note instead of a change to the repository's tool.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_tool_learn(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let mut task = task_ref(args)?;
+    let failed = args.opt("failed");
+    let passed = args.opt("passed");
+    let step = tools::learn(
+        &mut task,
+        &project.root,
+        failed,
+        passed,
+        args.opt("what"),
+        args.opt("run"),
+        Some(args.opt("check")).filter(|check| !check.is_empty()),
+        Some(args.opt("name")).filter(|name| !name.is_empty()),
+    )?;
+    say(&format!(
+        "Learned as the step `{}` in {} — it runs before what failed{}.",
+        step.name,
+        tools::MANIFEST,
+        match step.check.as_deref() {
+            Some(check) => format!(", and is skipped while `{check}` passes"),
+            None => String::new(),
+        }
+    ));
+    say("The scripts and skills under .harness/tools are written again: commit them with your change.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_tool_generate(_args: &Args) -> Result<i32> {
+    let project = project()?;
+    let written = tools::generate(&project.root)?;
+    say(&format!(
+        "Generated {} file(s) under {} from {}.",
+        written.len(),
+        tools::SCRIPTS,
+        tools::MANIFEST
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_tool_check(_args: &Args) -> Result<i32> {
+    let project = project()?;
+    let drifted = tools::drift(&project.root)?;
+    if drifted.is_empty() {
+        say(&format!(
+            "{} is as {} generates it.",
+            tools::SCRIPTS,
+            tools::MANIFEST
+        ));
+        return Ok(EXIT_OK);
+    }
+    for line in &drifted {
+        say(line);
+    }
+    say(&format!(
+        "Never edit a generated file: `harness tool generate` writes the set again from {}.",
+        tools::MANIFEST
+    ));
+    Ok(EXIT_NOT_DONE)
+}
+
+pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
+    let root = std::env::current_dir().map_err(|error| HarnessError::new(error.to_string()))?;
+    if args.flag("write") {
+        if tools::write(&root)?.is_some() {
+            say("Wrote .harness/tools.toml — harness bootstrap --write puts that in .harness/tools.toml. Review it, adjust it, and commit it with your change.");
+        } else {
+            say("Kept .harness/tools.toml: it is already somebody's work — steps learned the hard way live in it.");
+        }
+        Ok(EXIT_OK)
+    } else {
+        let manifest = tools::propose(&root)?;
+        say(&manifest.to_text()?);
+        Ok(EXIT_OK)
+    }
+}
+
+// --- dispatch ---------------------------------------------------------------------------------------
+
+/// The commands of this file, by the path typed on the command line; `None` when the path is
+/// another file's.
+pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
+    let run: fn(&Args) -> Result<i32> = match name {
+        "auth list" => cmd_auth_list,
+        "auth show" => cmd_auth_show,
+        "auth request" => cmd_auth_request,
+        "auth wait" => cmd_auth_wait,
+        "auth approve" => cmd_auth_approve,
+        "auth deny" => cmd_auth_deny,
+        "auth withdraw" => cmd_auth_withdraw,
+        "auth grants" => cmd_auth_grants,
+        "auth grant" => cmd_auth_grant,
+        "auth revoke" => cmd_auth_revoke,
+        "auth policy" => cmd_auth_policy,
+        "auth check" => cmd_auth_check,
+        "verify" => cmd_verify,
+        "prove" => cmd_prove,
+        "evidence list" => cmd_evidence_list,
+        "evidence show" => cmd_evidence_show,
+        "tools" => cmd_tools,
+        "x" => cmd_x,
+        "report" => cmd_report,
+        "retro" => cmd_retro,
+        "lesson add" => cmd_lesson_add,
+        "lesson list" => cmd_lesson_list,
+        "lesson promote" => cmd_lesson_promote,
+        "lesson rm" => cmd_lesson_rm,
+        "lease add" => cmd_lease_add,
+        "lease list" => cmd_lease_list,
+        "lease release" => cmd_lease_release,
+        "gc" => cmd_gc,
+        "hook" => cmd_hook,
+        "channel" => cmd_channel,
+        "self" => cmd_self,
+        "ask add" => cmd_ask_add,
+        "ask list" => cmd_ask_list,
+        "ask send" => cmd_ask_send,
+        "ask answer" => cmd_ask_answer,
+        "ask withdraw" => cmd_ask_withdraw,
+        "ask board" => cmd_ask_board,
+        "tool note" => cmd_tool_note,
+        "tool learn" => cmd_tool_learn,
+        "tool generate" => cmd_tool_generate,
+        "tool check" => cmd_tool_check,
+        "bootstrap" => cmd_bootstrap,
+        _ => return None,
+    };
+    Some(run(args))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::Args;
+    use crate::config::Identity;
+    use crate::machine;
+    use crate::testutil::{self, Home};
+    use crate::util::TempDir;
+    use serde_json::Value;
+    use std::fs;
+    use std::io::Write as _;
+
+    fn golden_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("golden")
+    }
+
+    const BASE_TIME: &str = "2026-12-18T10:00:00Z";
+
+    /// Puts the working directory back, whatever happens to the test.
+    struct CwdGuard(PathBuf);
+    impl Drop for CwdGuard {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+
+    /// The recorder's normalizer (`tests/golden/record.py`, mirrored in `tests/support/mod.rs`),
+    /// with one addition: the recorded engineer home is `<seat>/engineer`, the Rust one is
+    /// `<seat>/engineer/engineers/<name>`, so the home is folded back onto the recorded shape.
+    fn normalize(text: &str, root: &str, repo: &str, engineer_home: &str) -> String {
+        use fancy_regex::Regex as FancyRegex;
+        fn regex(pattern: &str) -> FancyRegex {
+            FancyRegex::new(pattern).expect("a static normalizer pattern")
+        }
+        let realpath = |path: &str| {
+            fs::canonicalize(path)
+                .map(|resolved| resolved.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| path.to_string())
+        };
+        let mut substitutions: Vec<(String, String)> = vec![
+            (engineer_home.to_string(), "<ROOT>/engineer".to_string()),
+            (realpath(engineer_home), "<ROOT>/engineer".to_string()),
+            (root.to_string(), "<ROOT>".to_string()),
+            (realpath(root), "<ROOT>".to_string()),
+            (repo.to_string(), "<REPO>".to_string()),
+            (realpath(repo), "<REPO>".to_string()),
+        ];
+        substitutions.sort_by_key(|(path, _tag)| std::cmp::Reverse(path.len()));
+        let mut out = text.to_string();
+        for (path, tag) in &substitutions {
+            if !path.is_empty() {
+                out = out.replace(path, tag);
+            }
+        }
+        let rules = [
+            r"(^|[^A-Za-z0-9])([A-Z]{1,2})-[0-9]{8}-[0-9a-f]{6}(?![0-9a-f])",
+            r"@[0-9a-f]{8}(?![0-9a-f])",
+            r"#[0-9a-f]{10}(?![0-9a-f])",
+            r"(?<![\d.])\d+\.\d+s(?![\d])",
+            r#"("duration_s": )\d+\.\d+"#,
+            r"\([0-9a-f]{10}\)",
+            r"(?<![\d.])\d+\.\d+ GB\b",
+            r"\bharness \d+\.\d+\.\d+\b",
+            r"\bPython \d+\.\d+\.\d+\b",
+        ];
+        let replaces = ["<ID:$2>", "@<PLACE>", "#<FP>", "<DUR>", "${1}<DUR>", "(<SHA>)", "<GB>", "harness <VER>", "Python <VER>"];
+        for (pattern, replacement) in rules.iter().zip(replaces.iter()) {
+            out = regex(pattern).replace_all(&out, *replacement).into_owned();
+        }
+        out
+    }
+
+    /// The recorder substitutes `$ROOT` (the seat) and, here, `$ROOT/engineer` (the engineer
+    /// home) in a case's paths, scripts and command words.
+    fn substitute(text: &str, root: &Path, engineer_home: &str) -> String {
+        text.replace("$ROOT/engineer", engineer_home)
+            .replace("$ROOT", &root.to_string_lossy())
+    }
+
+    fn seat_path(path: &str, root: &Path, engineer_home: &str) -> PathBuf {
+        if let Some(rest) = path.strip_prefix("$HOME/") {
+            PathBuf::from(engineer_home).join(rest)
+        } else {
+            PathBuf::from(substitute(path, root, engineer_home))
+        }
+    }
+
+    /// `auth check`'s grammar: `--tool`, `--path`, `--json`, everything else is the REMAINDER
+    /// command (the `cli` lane's parser will fill the same shape).
+    fn auth_check_args(rest: &[String]) -> Args {
+        let mut args = Args::new("auth check");
+        let mut command: Vec<String> = Vec::new();
+        let mut index = 0;
+        while index < rest.len() {
+            match rest[index].as_str() {
+                "--tool" => {
+                    args.set("tool", json!(rest[index + 1]));
+                    index += 2;
+                }
+                "--path" => {
+                    args.set("path", json!(rest[index + 1]));
+                    index += 2;
+                }
+                "--json" => {
+                    args.set("json", json!(true));
+                    index += 1;
+                }
+                word => {
+                    command.push(word.to_string());
+                    index += 1;
+                }
+            }
+        }
+        args.set("command", serde_json::to_value(&command).unwrap());
+        args
+    }
+
+    /// Every recorded `auth check` case, replayed through the command itself: same setup, same
+    /// files, same command words, and the output compared after the same normalization.
+    #[test]
+    fn auth_check_replays_the_recorded_corpus() {
+        let cases: Value = serde_json::from_str(
+            &fs::read_to_string(golden_dir().join("cases/auth-check.json"))
+                .expect("the recorded cases"),
+        )
+        .unwrap();
+        let expected: Value = serde_json::from_str(
+            &fs::read_to_string(golden_dir().join("expected/auth-check.json"))
+                .expect("the recorded results"),
+        )
+        .unwrap();
+        let base = TempDir::new("gates-golden-").unwrap();
+        let repo = base.path().join("proj");
+        testutil::repository(&repo);
+        let _cwd = CwdGuard(std::env::current_dir().unwrap());
+        std::env::set_current_dir(&repo).unwrap();
+        let mut home = Home::new("gates-golden-home-");
+        home.set_more("HARNESS_NOW", BASE_TIME);
+        let repo_string = repo.to_string_lossy().into_owned();
+
+        let mut checked = 0;
+        let mut failures: Vec<String> = Vec::new();
+        for case in cases["cases"].as_array().expect("cases is a list") {
+            let id = case["id"].as_str().unwrap_or_default().to_string();
+            let seat = base.path().join("seats").join(id.replace('/', "__"));
+            let engineer_home = seat
+                .join("engineer")
+                .join("engineers")
+                .join(machine::DEFAULT_NAME)
+                .to_string_lossy()
+                .into_owned();
+            home.set_more("HARNESS_HOME", seat.join("engineer").to_str().unwrap());
+            config::forget();
+            auth::forget();
+            let identity = Identity {
+                name: "Ada".to_string(),
+                role: "backend engineer".to_string(),
+                ..Identity::default()
+            };
+            machine::create(machine::DEFAULT_NAME, &identity, false)
+                .unwrap_or_else(|error| panic!("{}: setup: {}", id, error.message));
+            // The recorder's seat is `harness setup` and then `[auth] channels = ["test"]`. A
+            // case's `setup` appends to engineer.toml: which table a line lands in is part of the
+            // recorded world (`policy-protected-branch-named` adds a protected branch that way).
+            fs::OpenOptions::new()
+                .append(true)
+                .open(paths::engineer_config())
+                .and_then(|mut file| file.write_all(b"\n[auth]\nchannels = [\"test\"]\n"))
+                .unwrap_or_else(|error| panic!("{}: seat: {}", id, error));
+            for (path, content) in case
+                .get("files")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+            {
+                let target = seat_path(path, &seat, &engineer_home);
+                fs::create_dir_all(target.parent().expect("the file's directory")).unwrap();
+                fs::write(&target, substitute(content.as_str().unwrap_or(""), &seat, &engineer_home))
+                    .unwrap_or_else(|error| panic!("{}: {}: {}", id, path, error));
+            }
+            for script in case.get("setup").and_then(Value::as_array).into_iter().flatten() {
+                let script = substitute(script.as_str().unwrap_or(""), &seat, &engineer_home);
+                let status = std::process::Command::new("/bin/sh")
+                    .arg("-c")
+                    .arg(&script)
+                    .status()
+                    .unwrap_or_else(|error| panic!("{}: setup: {}", id, error));
+                assert!(status.success(), "{}: setup failed: {}", id, script);
+            }
+
+            for step in case["steps"].as_array().expect("steps") {
+                let argv: Vec<String> = step["argv"]
+                    .as_array()
+                    .expect("argv")
+                    .iter()
+                    .map(|word| substitute(word.as_str().unwrap_or(""), &seat, &engineer_home))
+                    .collect();
+                assert_eq!(&argv[..2], ["auth", "check"], "{}: an auth check step", id);
+                let args = auth_check_args(&argv[2..]);
+                let (cell, guard) = crate::commands::capture();
+                let outcome = cmd_auth_check(&args);
+                drop(guard);
+                let (exit, err) = match outcome {
+                    Ok(code) => (code, String::new()),
+                    Err(error) => (error.exit_code, format!("harness: {}\n", error.message)),
+                };
+                // `say` ended every line with a newline; an error that came before any line
+                // printed nothing at all.
+                let printed = cell.borrow().text();
+                let out = if printed.is_empty() {
+                    String::new()
+                } else {
+                    format!("{}\n", printed)
+                };
+                let got = json!({
+                    "step": 0,
+                    "exit": exit,
+                    "out": normalize(&out, &seat.to_string_lossy(), &repo_string, &engineer_home),
+                    "err": normalize(&err, &seat.to_string_lossy(), &repo_string, &engineer_home),
+                });
+                let want = &expected["cases"][&id]["expect"][0];
+                if got != *want {
+                    failures.push(format!(
+                        "FAIL {}\n  want {}\n  got  {}",
+                        id, want, got
+                    ));
+                }
+                checked += 1;
+            }
+        }
+        for failure in &failures {
+            println!("{}", failure);
+        }
+        assert!(
+            failures.is_empty(),
+            "{} of {} recorded auth-check case(s) differ from the Python oracle",
+            failures.len(),
+            checked
+        );
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    use crate::cli::Args;
+    use crate::config::Identity;
+    use crate::handoff;
+    use crate::machine;
+    use crate::testutil::{self, Home};
+    use crate::util::TempDir;
+    use std::ffi::OsString;
+    use std::fs;
+
+    const NOW: &str = "2026-12-18T10:00:00Z";
+
+    /// What one command wrote on the wire, as `support.Result` did in the Python.
+    struct Outcome {
+        code: i32,
+        out: String,
+        err: String,
+    }
+
+    impl Outcome {
+        fn ends_with(self, tag: &str, code: i32) -> Outcome {
+            assert_eq!(
+                self.code, code,
+                "harness {}: exit {:?}\n--- stdout\n{}\n--- stderr\n{}",
+                tag, self.code, self.out, self.err
+            );
+            self
+        }
+        fn says(self, needle: &str) -> Outcome {
+            assert!(
+                self.out.contains(needle),
+                "stdout is missing {:?}:\n{}",
+                needle,
+                self.out
+            );
+            self
+        }
+        fn refuses_with(self, needle: &str) -> Outcome {
+            assert!(
+                self.err.contains(needle),
+                "stderr is missing {:?}:\n{}",
+                needle,
+                self.err
+            );
+            self
+        }
+    }
+
+    /// Puts the working directory back, whatever happens to the test.
+    struct CwdGuard(PathBuf);
+    impl Drop for CwdGuard {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+
+    /// A scratch machine with engineer Ada and an adopted repository `demo` on `main`, with a
+    /// bare remote — the Python `Sandbox(engineer=True, project=True)`. Holds the environment
+    /// lock for its whole life, so its runs may change variables.
+    struct Sandbox {
+        home: Home,
+        tree: TempDir,
+        repo: PathBuf,
+        _cwd: CwdGuard,
+    }
+
+    impl Sandbox {
+        fn new(tag: &str) -> Sandbox {
+            let mut home = Home::new(tag);
+            home.set_more("HARNESS_NOW", NOW);
+            for marker in auth::AGENT_MARKERS {
+                home.set_more(marker, "");
+            }
+            for name in [
+                "HARNESS_DELEGATED",
+                "HARNESS_DRIVEN",
+                "HARNESS_HUMAN_CHANNEL",
+                "HARNESS_SESSION",
+                "HARNESS_HOOKS",
+                "HARNESS_PROJECT",
+                "VISUAL",
+                "EDITOR",
+            ] {
+                home.set_more(name, "");
+            }
+            let tree = TempDir::new(tag).unwrap();
+            let repo = tree.path().join("repo");
+            testutil::repository(&repo);
+            fs::write(repo.join("app.txt"), "hello\n").unwrap();
+            testutil::git(&repo, &["git", "add", "-A"]);
+            testutil::git(
+                &repo,
+                &[
+                    "git",
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "initial",
+                ],
+            );
+            let remote = tree.path().join("remote.git");
+            testutil::git(
+                tree.path(),
+                &["git", "init", "-q", "--bare", "-b", "main", remote.to_str().unwrap()],
+            );
+            testutil::git(
+                &repo,
+                &["git", "remote", "add", "origin", remote.to_str().unwrap()],
+            );
+            testutil::git(&repo, &["git", "push", "-q", "-u", "origin", "main"]);
+            let identity = Identity {
+                name: "Ada".to_string(),
+                role: "backend engineer".to_string(),
+                ..Identity::default()
+            };
+            machine::create(machine::DEFAULT_NAME, &identity, false).unwrap();
+            config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["test"]))
+                .unwrap();
+            config::forget();
+            // Adopting the repository, the way `harness init --verify "test -f app.txt" --id demo` did.
+            fs::create_dir_all(repo.join(".harness")).unwrap();
+            let contract = config::project_toml("demo", "Demo", "test -f app.txt", "");
+            fs::write(repo.join(".harness/project.toml"), contract).unwrap();
+            testutil::git(&repo, &["git", "add", "-A"]);
+            testutil::git(
+                &repo,
+                &[
+                    "git",
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "adopt harness",
+                ],
+            );
+            let _cwd = CwdGuard(std::env::current_dir().unwrap());
+            std::env::set_current_dir(&repo).unwrap();
+            Sandbox {
+                home,
+                tree,
+                repo,
+                _cwd,
+            }
+        }
+
+        /// One command, as the binary runs it: through the real entry point, with the environment
+        /// set for the run only, caches forgotten, output captured. The words may be written with
+        /// or without the command path in front; `run` strips a matching leading path.
+        fn run(&mut self, path: &str, words: &[&str], env: &[(&str, &str)]) -> Outcome {
+            let segments = path.split(' ').count();
+            let rest: &[&str] = if words.len() >= segments
+                && words[..segments]
+                    .iter()
+                    .zip(path.split(' '))
+                    .all(|(word, part)| *word == part)
+            {
+                &words[segments..]
+            } else {
+                words
+            };
+            let saved: Vec<(String, Option<OsString>)> = env
+                .iter()
+                .map(|(key, _)| (key.to_string(), std::env::var_os(key)))
+                .collect();
+            for (key, value) in env {
+                std::env::set_var(key, value);
+            }
+            config::forget();
+            auth::forget();
+            let mut argv: Vec<String> = path.split(' ').map(str::to_string).collect();
+            argv.extend(rest.iter().map(|word| word.to_string()));
+            let (cell, guard) = crate::commands::capture();
+            // What a streamed command wrote comes first, as it did on the wire.
+            let (streamed, streamed_guard) = crate::evidence::capture_stream();
+            let outcome = crate::cli::main_outcome(&argv);
+            drop(streamed_guard);
+            drop(guard);
+            for (key, value) in saved.iter().rev() {
+                match value {
+                    Some(value) => std::env::set_var(key, value),
+                    None => std::env::remove_var(key),
+                }
+            }
+            let mut out = format!("{}{}", streamed.text(), cell.borrow().text());
+            if !outcome.stdout.is_empty() {
+                out.push('\n');
+                out.push_str(&outcome.stdout);
+            }
+            Outcome {
+                code: outcome.code,
+                out,
+                err: outcome.stderr,
+            }
+        }
+
+        fn ok(&mut self, path: &str, words: &[&str]) -> Outcome {
+            let tag = format!("{} {}", path, words.join(" "));
+            self.run(path, words, &[]).ends_with(&tag, EXIT_OK)
+        }
+
+        /// The way the human ran it: through the `test` chat bridge the engineer lists.
+        fn human(&mut self, path: &str, words: &[&str]) -> Outcome {
+            self.run(path, words, &[("HARNESS_HUMAN_CHANNEL", "test")])
+        }
+
+        fn policy(&self, text: &str) {
+            fs::write(paths::policy_file(), text).unwrap();
+            auth::forget();
+        }
+
+        fn project(&self) -> Project {
+            paths::require_project(Some(&self.repo), true).unwrap()
+        }
+
+        fn new_task(&self, title: &str, dod: &[&str]) -> Task {
+            tasks::create(&self.repo, None, title, "", "", None, true, dod, &[], &[], None)
+                .unwrap()
+        }
+
+        fn commit(&self, message: &str) {
+            testutil::git(&self.repo, &["git", "add", "-A"]);
+            let (code, _, err) = util::capture(
+                &util::strings(&[
+                    "git",
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    message,
+                ]),
+                &self.repo,
+                util::GIT_TIMEOUT,
+                &[],
+            );
+            assert_eq!(code, 0, "the commit did not happen: {err}");
+        }
+
+        fn at(&mut self, moment: &str) {
+            self.home.set_more("HARNESS_NOW", moment);
+        }
+    }
+
+    // --- test_cli.py::ExitCodeTest -----------------------------------------------------------
+
+    #[test]
+    fn three_is_waiting_for_the_human_and_four_is_denied() {
+        let mut sandbox = Sandbox::new("gates-exit-");
+        let asked = sandbox
+            .run(
+                "auth request",
+                &["auth", "request", "publish", "--what", "Publish 1.0 to the registry"],
+                &[],
+            )
+            .ends_with("auth request publish", auth::EXIT_ASK)
+            .says("Waiting for the human");
+        assert!(asked.out.contains("Publish 1.0 to the registry"));
+        let request = auth::pending(None).unwrap().remove(0);
+        let id = request["id"].as_str().unwrap().to_string();
+        sandbox
+            .run("auth show", &[&id], &[])
+            .ends_with("auth show", auth::EXIT_ASK);
+        sandbox
+            .human("auth deny", &[&id])
+            .ends_with("auth deny", EXIT_OK)
+            .says(&format!("Denied {}", id));
+        sandbox
+            .run("auth show", &[&id], &[])
+            .ends_with("auth show after deny", auth::EXIT_DENY);
+    }
+
+    #[test]
+    fn auth_check_answers_by_exit_code_without_filing_anything() {
+        let mut sandbox = Sandbox::new("gates-check-");
+        sandbox
+            .ok("auth check", &["--", "make", "test"])
+            .says("allow — nothing irreversible detected: no approval needed");
+        sandbox
+            .run("auth check", &["--", "git", "push", "--force", "origin", "main"], &[])
+            .ends_with("auth check force push", auth::EXIT_ASK)
+            .says("data-loss");
+        sandbox
+            .run("auth check", &["--", "harness", "auth", "approve", "R-1"], &[])
+            .ends_with("auth check self approve", auth::EXIT_DENY);
+        assert!(auth::pending(None).unwrap().is_empty(), "nothing was filed");
+    }
+
+    // --- test_cli.py::OperationsTest -----------------------------------------------------------
+
+    /// The sandbox with three registered operations, as the Python test wrote them.
+    fn operations_sandbox(tag: &str) -> Sandbox {
+        let sandbox = Sandbox::new(tag);
+        let mut contract = fs::read_to_string(sandbox.repo.join(".harness/project.toml")).unwrap();
+        contract.push_str(
+            "\n[tools.say-hi]\nrun = \"echo hello from the tool\"\nabout = \"Print a greeting\"\n\n\
+             [tools.wipe-cache]\nrun = \"echo wiping\"\nabout = \"Drop the shared cache\"\n\
+             scenario = \"data-loss\"\nscope = \"shared-cache\"\n\n\
+             [tools.fails]\nrun = \"sh -c 'exit 5'\"\n",
+        );
+        fs::write(sandbox.repo.join(".harness/project.toml"), contract).unwrap();
+        sandbox
+    }
+
+    #[test]
+    fn operations_are_discoverable() {
+        let mut sandbox = operations_sandbox("gates-ops-list-");
+        sandbox
+            .ok("tools", &[])
+            .says("say-hi")
+            .says("Print a greeting")
+            .says("[needs approval: data-loss]")
+            .says("Run one with `harness x <name> [args]`");
+    }
+
+    #[test]
+    fn an_operation_runs_recorded_and_returns_its_exit_code() {
+        let mut sandbox = operations_sandbox("gates-ops-run-");
+        sandbox
+            .ok("x", &["say-hi"])
+            .says("hello from the tool")
+            .says("PASS");
+        let entries = evidence::entries(&sandbox.project(), 0, "");
+        assert_eq!(
+            entries.last().and_then(|entry| entry.get("label")).and_then(Value::as_str),
+            Some("x-say-hi")
+        );
+        sandbox
+            .run("x", &["fails"], &[])
+            .ends_with("x fails", 5)
+            .says("FAIL(5)");
+    }
+
+    #[test]
+    fn extra_arguments_are_passed_through_safely() {
+        let mut sandbox = operations_sandbox("gates-ops-extra-");
+        sandbox
+            .ok("x", &["say-hi", "--", "and; echo INJECTED"])
+            .says("hello from the tool and; echo INJECTED");
+        assert!(
+            !evidence::entries(&sandbox.project(), 0, "")
+                .into_iter()
+                .any(|entry| text_of(&entry, "command").contains("INJECTED\"")),
+            "the extra words were quoted, not spliced"
+        );
+    }
+
+    #[test]
+    fn an_irreversible_operation_waits_for_the_human() {
+        let mut sandbox = operations_sandbox("gates-ops-wait-");
+        let waiting = sandbox
+            .run("x", &["wipe-cache"], &[])
+            .ends_with("x wipe-cache", auth::EXIT_ASK);
+        assert!(
+            !waiting.out.contains("wiping"),
+            "the operation did not run: {}",
+            waiting.out
+        );
+        let request = auth::pending(None).unwrap().remove(0);
+        assert_eq!(request["scenario"].as_str(), Some("data-loss"));
+        assert!(
+            request["scope"].as_str().unwrap().starts_with("shared-cache"),
+            "scope is {}",
+            request["scope"]
+        );
+        sandbox
+            .human("auth approve", &[request["id"].as_str().unwrap()])
+            .ends_with("auth approve", EXIT_OK);
+        sandbox
+            .ok("x", &["wipe-cache"])
+            .says("wiping")
+            .says("PASS");
+    }
+
+    #[test]
+    fn an_unknown_operation_points_at_the_list() {
+        let mut sandbox = operations_sandbox("gates-ops-unknown-");
+        let outcome = sandbox.run("x", &["launch-rocket"], &[]);
+        assert_eq!(outcome.code, EXIT_ERROR);
+        assert!(outcome.err.contains("harness tools"), "{}", outcome.err);
+    }
+
+    // --- test_cli.py::EnvironmentTest ----------------------------------------------------------
+
+    #[test]
+    fn gc_dry_run_only_reports() {
+        let mut sandbox = Sandbox::new("gates-gc-dry-");
+        let task = sandbox.new_task("Load test", &["x"]);
+        let scratch = sandbox.tree.path().join("scratch-data");
+        fs::create_dir_all(&scratch).unwrap();
+        sandbox
+            .ok(
+                "lease add",
+                &["lease", "add", "path", scratch.to_str().unwrap(), "--task", &task.id],
+            )
+            .says("holds path");
+        let listed = sandbox.ok("lease list", &["lease", "list"]);
+        assert!(listed.out.contains(scratch.to_str().unwrap()), "{}", listed.out);
+        let outcome = sandbox.ok(
+            "gc",
+            &["gc", "--task", &task.id, "--dry-run"],
+        );
+        assert!(outcome.out.contains(scratch.to_str().unwrap()), "{}", outcome.out);
+        assert!(scratch.exists(), "dry run removed nothing");
+        assert!(outcome.out.contains("would release"));
+    }
+
+    #[test]
+    fn a_started_process_is_stopped_when_the_task_gives_it_back() {
+        let mut sandbox = Sandbox::new("gates-gc-proc-");
+        let task = sandbox.new_task("Run a dev server", &["x"]);
+        let mut server = std::process::Command::new("sleep")
+            .arg("300")
+            .spawn()
+            .expect("spawn the dev server");
+        sandbox
+            .ok(
+                "lease add",
+                &[
+                    "lease",
+                    "add",
+                    "process",
+                    &server.id().to_string(),
+                    "--note",
+                    "dev server",
+                    "--task",
+                    &task.id,
+                ],
+            )
+            .says("holds process");
+        sandbox.ok("gc", &["gc", "--task", &task.id]).says("released");
+        for _ in 0..100 {
+            if server.try_wait().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            server.try_wait().unwrap().is_some(),
+            "the dev server was stopped"
+        );
+        assert!(
+            leases::held_for(&sandbox.project(), &task.id)
+                .unwrap()
+                .is_empty(),
+            "the lease was given back"
+        );
+        let _ = server.kill();
+    }
+
+    #[test]
+    fn gc_keeps_evidence_for_ninety_days_whatever_the_configuration_says() {
+        let mut sandbox = Sandbox::new("gates-gc-floor-");
+        config::set_value(
+            &paths::engineer_config(),
+            "retention",
+            "evidence_days",
+            &json!(7), // below the floor: not honoured
+        )
+        .unwrap();
+        sandbox.at("2026-01-01T00:00:00Z");
+        sandbox.ok("verify", &["verify"]).says("PASS");
+        let evidence_id = evidence::entries(&sandbox.project(), 0, "")
+            .last()
+            .and_then(|entry| entry.get("id").and_then(Value::as_str))
+            .unwrap()
+            .to_string();
+        sandbox.at("2026-03-25T00:00:00Z"); // 83 days later
+        sandbox
+            .ok("gc", &["gc"])
+            .says("Nothing to reclaim");
+        assert!(
+            evidence::locate(&sandbox.project(), &evidence_id).is_some(),
+            "83 days is inside the ninety-day floor"
+        );
+        sandbox.at("2026-04-05T00:00:00Z"); // 94 days later
+        let outcome = sandbox.ok("gc", &["gc"]);
+        assert!(
+            evidence::locate(&sandbox.project(), &evidence_id).is_none(),
+            "94 days is past the floor"
+        );
+        outcome.says("evidence");
+    }
+
+    #[test]
+    fn a_longer_retention_is_honoured() {
+        let mut sandbox = Sandbox::new("gates-gc-long-");
+        config::set_value(
+            &paths::engineer_config(),
+            "retention",
+            "evidence_days",
+            &json!(365),
+        )
+        .unwrap();
+        sandbox.at("2026-01-01T00:00:00Z");
+        sandbox.ok("verify", &["verify"]).says("PASS");
+        let evidence_id = evidence::entries(&sandbox.project(), 0, "")
+            .last()
+            .and_then(|entry| entry.get("id").and_then(Value::as_str))
+            .unwrap()
+            .to_string();
+        sandbox.at("2026-07-01T00:00:00Z");
+        sandbox.ok("gc", &["gc"]);
+        assert!(
+            evidence::locate(&sandbox.project(), &evidence_id).is_some(),
+            "365 days of retention keeps the run"
+        );
+    }
+
+    // --- test_cli.py::JournalViewsTest ---------------------------------------------------------
+
+    #[test]
+    fn evidence_can_be_listed_and_read_back() {
+        let mut sandbox = Sandbox::new("gates-ev-");
+        sandbox.ok(
+            "prove",
+            &[
+                "prove",
+                "--label",
+                "probe",
+                "--",
+                "sh",
+                "-c",
+                "seq 1 500; echo the-last-line",
+            ],
+        );
+        let evidence_id = evidence::entries(&sandbox.project(), 0, "")
+            .last()
+            .and_then(|entry| entry.get("id").and_then(Value::as_str))
+            .unwrap()
+            .to_string();
+        let listing = sandbox.ok("evidence list", &["evidence", "list"]);
+        assert!(listing.out.contains(&evidence_id), "{}", listing.out);
+        let shown = sandbox
+            .ok("evidence show", &["evidence", "show", &evidence_id])
+            .says(&format!("{} PASS", evidence_id))
+            .says("label: probe")
+            .says("\nthe-last-line\n");
+        assert!(
+            !shown.out.contains("\n17\n"),
+            "by default only the end of the output is printed:\n{}",
+            shown.out
+        );
+        let full = sandbox.ok("evidence show", &["evidence", "show", &evidence_id, "--log"]);
+        assert!(full.out.contains("\n17\n"), "{}", full.out);
+    }
+
+    #[test]
+    fn a_lesson_that_recurs_becomes_a_check_every_task_must_pass() {
+        let mut sandbox = Sandbox::new("gates-lesson-");
+        sandbox
+            .ok(
+                "lesson add",
+                &["lesson", "add", "Forgot to regenerate the API docs after changing a handler"],
+            )
+            .says("L-1 noted");
+        sandbox
+            .ok(
+                "lesson add",
+                &["lesson", "add", "--same", "L-1", "Again: docs not regenerated"],
+            )
+            .says("L-1 came back (seen 2 times)");
+        sandbox
+            .ok(
+                "lesson promote",
+                &["lesson", "promote", "L-1", "--check", "test -f docs/api.md"],
+            )
+            .says("is now the Definition-of-Done item");
+        let task = sandbox.new_task("Change a handler", &["x"]);
+        let results = tasks::evaluate(&sandbox.repo, &task, true).unwrap();
+        let promoted: Vec<&tasks::ItemResult> = results
+            .iter()
+            .filter(|result| result.source == "project")
+            .collect();
+        assert_eq!(promoted.len(), 1, "{:?}", results);
+        assert_eq!(promoted[0].status, "fail", "{:?}", results);
+        assert!(promoted[0].text.contains("regenerate the API docs"));
+    }
+
+    #[test]
+    fn retro_reports_what_happened() {
+        let mut sandbox = Sandbox::new("gates-retro-");
+        let mut task = sandbox.new_task("Add retry", &["Retries proven"]);
+        let payload = json!({
+            "session_id": "S1",
+            "cwd": sandbox.repo.to_string_lossy(),
+            "hook_event_name": "Stop",
+        });
+        let stopped = hooks::main_outcome("stop", "claude", &payload.to_string());
+        assert_eq!(stopped.code, 2, "the stop gate refused: {}", stopped.stderr);
+        handoff::checkpoint(&task, "did it").unwrap();
+        tasks::dod_attest(&mut task, "D1", "ran it").unwrap();
+        // The task's record lives with the engineer, not in the repository: the commit has to carry
+        // the work itself for the gate to have something to verify.
+        fs::write(sandbox.repo.join("retry.txt"), "try again\n").unwrap();
+        sandbox.commit("work");
+        let results = tasks::evaluate(&sandbox.repo, &task, true).unwrap();
+        tasks::close(&sandbox.repo, &mut task, "Retries added and proven", &results)
+            .unwrap();
+        let outcome = sandbox.ok("retro", &["retro"]);
+        for expected in [
+            "Tasks: 1 opened, 1 done",
+            "Stop gate: 1 refusal(s)",
+            "Verification: 1 recorded run(s), 0 failed",
+        ] {
+            assert!(outcome.out.contains(expected), "missing {:?} in\n{}", expected, outcome.out);
+        }
+    }
+
+    // --- test_auth.py, the command parts ---------------------------------------------------------
+
+    #[test]
+    fn an_agent_session_cannot_approve() {
+        let mut sandbox = Sandbox::new("gates-agent-");
+        sandbox
+            .run(
+                "auth request",
+                &["auth", "request", "publish", "--what", "Publish 1.0 to the registry"],
+                &[],
+            )
+            .ends_with("auth request", auth::EXIT_ASK);
+        let id = auth::pending(None).unwrap()[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        sandbox
+            .run("auth approve", &[&id], &[("HARNESS_DELEGATED", "1")])
+            .ends_with("approve as agent", auth::EXIT_DENY)
+            .refuses_with("an agent session cannot make it");
+        assert_eq!(
+            auth::pending(None).unwrap()[0]["state"].as_str(),
+            Some("pending"),
+            "the refusal decided nothing"
+        );
+    }
+
+    #[test]
+    fn the_agent_can_take_its_own_request_back_with_a_reason() {
+        let mut sandbox = Sandbox::new("gates-withdraw-");
+        sandbox
+            .run(
+                "auth request",
+                &["auth", "request", "publish", "--what", "Publish 1.0 to the registry"],
+                &[],
+            )
+            .ends_with("auth request", auth::EXIT_ASK);
+        let id = auth::pending(None).unwrap()[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        sandbox
+            .run("auth withdraw", &[&id, "--why", "short"], &[])
+            .ends_with("withdraw short", EXIT_ERROR)
+            .refuses_with("say what you did instead");
+        sandbox
+            .run(
+                "auth withdraw",
+                &[&id, "--why", "Pushed a new branch instead of rewriting main"],
+                &[],
+            )
+            .ends_with("withdraw", EXIT_OK)
+            .says(&format!("Withdrawn {}", id));
+        assert!(auth::pending(None).unwrap().is_empty());
+        sandbox
+            .run("auth show", &[&id], &[])
+            .ends_with("show withdrawn", auth::EXIT_DENY)
+            .says("Pushed a new branch instead");
+    }
+
+    #[test]
+    fn the_policy_listing_says_what_each_tripwire_leads_to() {
+        let mut sandbox = Sandbox::new("gates-policy-");
+        sandbox.policy(
+            "[scenario.money]\nmode = \"deny\"\n\n[scenario.publish]\nmode = \"allow\"\n\n\
+             [[rule]]\nid = \"never-this\"\nscenario = \"data-loss\"\ndecision = \"deny\"\ncommand = 'wipe-everything'\n\n\
+             [[rule]]\nid = \"sandbox-db\"\ndecision = \"allow\"\ncommand = '-h sandbox-db\\b'\n",
+        );
+        let listing = sandbox.ok("auth policy", &["auth", "policy"]);
+        let regex = |pattern: &str| regex::Regex::new(pattern).unwrap();
+        for pattern in [
+            r"\n  money\s+deny\s.*— never allowed\n",
+            r"\n  publish\s+allow\s.*— never asked\n",
+            r"\n  data-loss\s+ask\s.*— standing after 3 approvals\n",
+            r"\n  money\.crypto-send\s+money\s+deny\s+scope=",
+            r"\n  publish\.registry\s+publish\s+allow\s+scope=",
+            r"\n  never-this\s+data-loss\s+deny\s+scope=",
+            r"\n  sandbox-db\s+-\s+allow\s+\[policy\.toml\]",
+            r"\n  data-loss\.rm-root\s+data-loss\s+ask\s+scope=filesystem per command",
+            r"\n  external-message\.mail\s+external-message\s+ask\s+scope=email per target",
+        ] {
+            assert!(
+                regex(pattern).is_match(&listing.out),
+                "the listing is missing {}\n{}",
+                pattern,
+                listing.out
+            );
+        }
+        for (command, action) in [
+            ("bitcoin-cli sendtoaddress bc1q 0.1", auth::DENY),
+            ("npm publish", auth::ALLOW),
+            ("wipe-everything", auth::DENY),
+            ("rm -rf /", auth::ASK),
+        ] {
+            let decision = auth::inspect(None, "Bash", command, "", None, "", None);
+            assert_eq!(
+                decision.action, action,
+                "the listing and the decision must agree on {:?}",
+                command
+            );
+        }
+        listing.says("Tune it: `harness auth policy --edit`");
+    }
+
+    // --- the 0.3 adds: ask, tool note, bootstrap -------------------------------------------------
+
+    #[test]
+    fn an_ask_is_written_sent_and_answered() {
+        let mut sandbox = Sandbox::new("gates-ask-");
+        let task = sandbox.new_task("Publish the release", &["x"]);
+        let added = sandbox
+            .ok(
+                "ask add",
+                &[
+                    "ask",
+                    "add",
+                    "Ask for the staging token",
+                    "--who",
+                    "the platform team",
+                    "--for",
+                    "D1",
+                    "--why",
+                    "only they can mint it",
+                    "--task",
+                    &task.id,
+                ],
+            )
+            .says(&format!("{} needs something from the platform team:", task.id))
+            .says("what: Ask for the staging token")
+            .says("Written as draft");
+        assert!(added.out.contains("Q-"), "{}", added.out);
+        let ask_id = asks::load(&task.id)
+            .unwrap()
+            .first()
+            .expect("the ask was written")
+            .id
+            .clone();
+        sandbox
+            .ok("ask list", &["ask", "list", "--task", &task.id])
+            .says(&format!("{} [draft] — the platform team", ask_id));
+        let sent = sandbox
+            .run(
+                "ask send",
+                &[
+                    "ask",
+                    "send",
+                    &ask_id,
+                    "--channel",
+                    "other",
+                    "--where",
+                    "the platform channel",
+                    "--note",
+                    "please",
+                    "--task",
+                    &task.id,
+                ],
+                &[],
+            )
+            .ends_with("ask send", EXIT_OK)
+            .says("sent via other")
+            .says("where: the platform channel");
+        assert!(sent.out.contains("[asked]"), "{}", sent.out);
+        sandbox
+            .ok("ask board", &["ask", "board"])
+            .says(&format!("{} — {}", task.id, task.title))
+            .says("what: Ask for the staging token");
+        sandbox
+            .ok(
+                "ask answer",
+                &["ask", "answer", &ask_id, "Minted and messaged", "--task", &task.id],
+            )
+            .says(&format!("Answered {} — Minted and messaged", ask_id));
+        let board = sandbox.ok("ask board", &["ask", "board"]);
+        assert!(
+            !board.out.contains("Ask for the staging token"),
+            "an answered ask is off the board:\n{}",
+            board.out
+        );
+    }
+
+    #[test]
+    fn an_ask_is_refused_without_what_who_or_a_reason_to_go() {
+        let mut sandbox = Sandbox::new("gates-ask-ref-");
+        let task = sandbox.new_task("Publish the release", &["x"]);
+        // On the command line a missing `what` or `--who` is clap's usage error, before any
+        // command runs; the kernel keeps the same rule for whoever calls it.
+        sandbox
+            .run("ask add", &["ask", "add", "--who", "someone", "--task", &task.id], &[])
+            .ends_with("ask add without what", 2)
+            .refuses_with("required");
+        sandbox
+            .run(
+                "ask add",
+                &["ask", "add", "Something", "--task", &task.id],
+                &[],
+            )
+            .ends_with("ask add without who", 2)
+            .refuses_with("--who");
+        let error = asks::add(&task.id, "", "someone", "", "", None).unwrap_err();
+        assert_eq!(error.exit_code, EXIT_ERROR);
+        assert!(
+            error
+                .message
+                .starts_with("an ask says what must be done and who does it"),
+            "{}",
+            error.message
+        );
+        let error = asks::add(&task.id, "Something", "", "", "", None).unwrap_err();
+        assert!(
+            error
+                .message
+                .starts_with("an ask says what must be done and who does it"),
+            "{}",
+            error.message
+        );
+        let ask_id = {
+            let added = sandbox
+                .ok(
+                    "ask add",
+                    &["ask", "add", "Open the firewall", "--who", "netops", "--task", &task.id],
+                )
+                .says("Written as draft");
+            let ask = asks::load(&task.id).unwrap().remove(0);
+            assert!(added.out.contains(&ask.id));
+            ask.id
+        };
+        sandbox
+            .run(
+                "ask send",
+                &["ask", "send", &ask_id, "--channel", "pigeon", "--task", &task.id],
+                &[],
+            )
+            .ends_with("ask send bad channel", EXIT_ERROR)
+            .refuses_with("`pigeon` is none of these");
+        sandbox
+            .run(
+                "ask withdraw",
+                &["ask", "withdraw", &ask_id, "--why", "short", "--task", &task.id],
+                &[],
+            )
+            .ends_with("withdraw short", EXIT_ERROR)
+            .refuses_with("say why it is no longer needed");
+        sandbox
+            .run(
+                "ask withdraw",
+                &["ask", "withdraw", &ask_id, "--why", "The firewall rule already existed", "--task", &task.id],
+                &[],
+            )
+            .ends_with("withdraw", EXIT_OK)
+            .says(&format!("Withdrawn {}", ask_id));
+    }
+
+    #[test]
+    fn a_hand_fix_needs_a_reason_and_is_then_on_the_task() {
+        let mut sandbox = Sandbox::new("gates-tool-note-");
+        let task = sandbox.new_task("Fix the flaky build", &["x"]);
+        // The same command fails and then passes on the same commit: the machine changed.
+        sandbox
+            .run(
+                "prove",
+                &["prove", "--", "sh", "-c", "test -f machine-ready"],
+                &[],
+            )
+            .ends_with("the failing run", 1);
+        fs::write(sandbox.repo.join("machine-ready"), "ready\n").unwrap();
+        sandbox.ok("prove", &["prove", "--", "sh", "-c", "test -f machine-ready"]);
+        let fixes = tools::hand_fixes(&task);
+        assert_eq!(fixes.len(), 1, "one failed then passed on the same commit");
+        let fix = &fixes[0];
+        // On the command line a missing `--because` is clap's usage error; the command keeps the
+        // rule, in the stop gate's own words, for whatever reaches it without one.
+        sandbox
+            .run(
+                "tool note",
+                &["tool", "note", &fix.failed, &fix.passed, "--task", &task.id],
+                &[],
+            )
+            .ends_with("note without a reason", 2)
+            .refuses_with("--because");
+        let without = Args::new("tool note");
+        let error = cmd_tool_note(&without).unwrap_err();
+        assert_eq!(error.exit_code, EXIT_ERROR);
+        assert!(error.message.contains("say what changed between the two runs"));
+        sandbox
+            .run(
+                "tool note",
+                &[
+                    "tool",
+                    "note",
+                    &fix.failed,
+                    &fix.passed,
+                    "--because",
+                    "Bumped the toolchain pin; no code changed",
+                    "--task",
+                    &task.id,
+                ],
+                &[],
+            )
+            .ends_with("tool note", EXIT_OK)
+            .says(&format!("Noted {} → {} on {}", fix.failed, fix.passed, task.id));
+        let task = tasks::load(&task.id).unwrap();
+        assert_eq!(
+            tools::problems(&task),
+            Vec::<String>::new(),
+            "the note answers the stop gate's question"
+        );
+    }
+
+    #[test]
+    fn bootstrap_prints_the_detected_tool_and_write_writes_it_once() {
+        let mut sandbox = Sandbox::new("gates-bootstrap-");
+        fs::write(
+            sandbox.repo.join("Makefile"),
+            "test:\n\ttest -f app.txt\n\n.PHONY: test\n",
+        )
+        .unwrap();
+        let printed = sandbox.ok("bootstrap", &["bootstrap"]);
+        printed
+            .says("version = 1")
+            .says("[[step]]")
+            .says("name = \"test\"")
+            .says("run = \"make test\"");
+        assert!(
+            !sandbox.repo.join(".harness/tools.toml").exists(),
+            "without --write nothing was written"
+        );
+        sandbox
+            .ok("bootstrap", &["bootstrap", "--write"])
+            .says("Wrote .harness/tools.toml");
+        assert!(sandbox.repo.join(".harness/tools.toml").is_file());
+        sandbox
+            .ok("bootstrap", &["bootstrap", "--write"])
+            .says("Kept .harness/tools.toml: it is already somebody's work");
+    }
+}

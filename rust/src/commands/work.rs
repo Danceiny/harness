@@ -1,0 +1,3629 @@
+//! The commands that carry a piece of work: tasks, acceptance, the inbox, the handoff, the brief,
+//! the board, the clock — and the engineer and repository commands (`setup`, `init`, `integrate`,
+//! `doctor`, `whoami`).
+//!
+//! Ported in wave 4 from `src/harness/commands.py` by the `work` lane; this file is that lane's.
+//! Each command parses nothing (the grammar is `cli`'s), calls the kernel, and prints through
+//! [`say`] — Python's messages are the specification, byte for byte. The port runs on the
+//! machine/engineer/repository model, not the Python's adopt-a-repository one: tasks, the inbox and
+//! the board belong to the engineer ([`crate::tasks`], [`crate::inbox`]), so a command needs no
+//! adopted repository to carry work — the workspace root is wherever it stands.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use crate::auth;
+use crate::bail;
+use crate::bootstrap;
+use crate::brief;
+use crate::cli::Args;
+use crate::clock;
+use crate::commands::{self, say};
+use crate::config;
+use crate::contract;
+use crate::doctor;
+use crate::handoff;
+use crate::inbox;
+use crate::integrations;
+use crate::journal;
+use crate::loopx;
+use crate::machine;
+use crate::memory;
+use crate::notify;
+use crate::openviking;
+use crate::paths::{self, Project};
+use crate::tasks::{self, Task};
+use crate::util::{self, HarnessError, Result};
+
+const EXIT_OK: i32 = commands::EXIT_OK;
+const EXIT_ERROR: i32 = commands::EXIT_ERROR;
+const EXIT_NOT_DONE: i32 = commands::EXIT_NOT_DONE;
+
+/// The one way a command lines up the three times the clock reads off a task record.
+fn times_of(task: &Task) -> Option<clock::Times<'_>> {
+    Some(clock::Times {
+        started: task.started.as_deref(),
+        created: Some(&task.created),
+        deadline: task.deadline.as_deref(),
+    })
+}
+
+/// The task as the clock sees it.
+fn clock_task(task: &Task) -> clock::Task<'_> {
+    clock::Task {
+        id: &task.id,
+        title: &task.title,
+        times: times_of(task).unwrap_or_default(),
+    }
+}
+
+/// `--urgent` / `--not-urgent`: an explicit word, or None to let the deadline decide.
+fn urgency(args: &Args) -> Option<bool> {
+    if args.flag("urgent") {
+        return Some(true);
+    }
+    if args.flag("not_urgent") {
+        return Some(false);
+    }
+    None
+}
+
+/// The project a task command talks about in the journal and in notifications: the repository the
+/// command runs in, or the working directory itself. Never refused — tasks work anywhere now.
+fn cwd_project() -> Project {
+    commands::maybe_project().unwrap_or_else(|| {
+        Project::new(std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    })
+}
+
+// --- on whose word a task is put down ------------------------------------------------------------------
+
+/// On whose word a task leaves the engineer's hands (or, cancelled, comes back into them).
+///
+/// The stop gate holds an agent to the task in hand; a way to put the task down that needed
+/// nobody's word would be a way around the gate. So an agent names the human message that said so —
+/// a claim on the record, and the human is told. `own` lets an agent decide alone about a task that
+/// was its own idea and is not in hand.
+fn release(project: &Project, task: &Task, args: &Args, action: &str, own: bool) -> Result<Value> {
+    let cited = args.opt("said").to_string();
+    if !cited.is_empty() {
+        let message = inbox::get(project, &cited)?;
+        if util::parse_iso(&message.at)? < util::parse_iso(&task.created)? {
+            bail!(
+                "{} was said before {} existed: it cannot be the reason the task stops now",
+                cited,
+                task.id
+            );
+        }
+        return Ok(util::object(vec![
+            ("by", Value::String("human".into())),
+            ("from", Value::String(cited)),
+            ("text", Value::String(util::one_line(&message.text, 120))),
+        ]));
+    }
+    let channel = if commands::is_agent() {
+        String::new()
+    } else {
+        auth::human_channel()
+    };
+    if !channel.is_empty() {
+        return Ok(util::object(vec![
+            ("by", Value::String("human".into())),
+            ("via", Value::String(channel)),
+        ]));
+    }
+    if own && task.state != "active" && task.origin.is_empty() {
+        return Ok(util::object(vec![("by", Value::String("agent".into()))]));
+    }
+    Err(HarnessError::new(format!(
+        "{action} is the human's call. If they said so, name their message: add `--from <message \
+         id>` (`harness inbox list --all`). Stuck on something only they can give? `harness task \
+         block --reason \"...\" --need \"...\"`. Finished? `harness done`. Other work meanwhile \
+         needs no switch: do it and close it with `harness done --task <id>`."
+    )))
+}
+
+/// `util::object` builds a `Value`; the state setter takes the object itself.
+fn as_map(value: Value) -> Map<String, Value> {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+fn word_str(word: &Value, key: &str) -> String {
+    word.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A task was put down on the agent's reading of a message: show the human that reading.
+fn tell_parked(project: &Project, task: &Task, word: &Value, verb: &str, why: &str) {
+    journal::log(
+        "task.parked",
+        Some(project),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            ("action", Value::String(verb.to_string())),
+            ("by", Value::String(word_str(word, "by"))),
+            ("message", Value::String(word_str(word, "from"))),
+            ("why", Value::String(why.to_string())),
+        ],
+    );
+    let from = word_str(word, "from");
+    if !from.is_empty() {
+        let body = format!(
+            "The agent read your message {} (\"{}\") as the word to do this: {}\nNot what you \
+             meant? `harness task focus {}` takes it up again.",
+            from,
+            word_str(word, "text"),
+            why,
+            task.id
+        );
+        let _ = notify::send(
+            "parked",
+            &format!("{}: {}", verb, task.title),
+            &body,
+            Some(project),
+            &task.id,
+            "",
+            false,
+        );
+    }
+}
+
+// --- engineer and project -------------------------------------------------------------------
+
+pub fn cmd_setup(args: &Args) -> Result<i32> {
+    if args.flag("force") {
+        commands::not_an_agent("Rewriting this engineer's settings")?;
+    }
+    let identity = config::Identity {
+        id: args.opt("id").to_string(),
+        name: args.opt("name").to_string(),
+        role: args.opt("role").to_string(),
+        focus: args
+            .opt("focus")
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(String::from)
+            .collect(),
+        language: args.opt("language").to_string(),
+        bio: args.opt("bio").to_string(),
+        ..config::Identity::default()
+    };
+    let name = machine::current()?;
+    for line in machine::create(&name, &identity, args.flag("force"))? {
+        say(&line);
+    }
+    let engineer = config::reload_engineer()?;
+    say("");
+    say(&format!("Engineer: {}", brief::identity_line()?));
+    say(
+        "Next: `harness integrate` wires it into the agent tools on this machine; `harness init` \
+         adopts a repository; `harness doctor` checks everything.",
+    );
+    if in_another_home() {
+        say(&other_home_note());
+    }
+    journal::log(
+        "setup",
+        None,
+        vec![("engineer_id", Value::String(engineer.engineer.id))],
+    );
+    Ok(EXIT_OK)
+}
+
+// --- the roster -------------------------------------------------------------------------------
+
+/// The engineers on this machine, the one who answers by default marked, and the routes.
+pub fn cmd_engineer_list(args: &Args) -> Result<i32> {
+    let _ = args;
+    let roster = machine::load_roster()?;
+    let default = roster.default.as_deref().map(str::trim).unwrap_or("");
+    let names = machine::names();
+    if names.is_empty() {
+        say("No engineer on this machine yet: `harness setup` makes the first one.");
+        return Ok(EXIT_OK);
+    }
+    say("Engineers on this machine (the one who answers by default is marked *):");
+    for name in &names {
+        let who = config::identity_in(&machine::engineer_home(name))
+            .map(|identity| brief::identity_text(identity))
+            .unwrap_or_else(|error| {
+                format!("(engineer.toml cannot be read: {})", util::one_line(&error.message, 80))
+            });
+        let marked = name == default || (default.is_empty() && names.len() == 1);
+        say(&format!(
+            "{} {:<16} {}",
+            if marked { "*" } else { " " },
+            name,
+            who
+        ));
+    }
+    for route in &roster.route {
+        say(&format!(
+            "  {:<16} answers in {}",
+            route.engineer, route.prefix
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+/// Another engineer on this machine: a directory of their own under `engineers/<name>/`.
+pub fn cmd_engineer_add(args: &Args) -> Result<i32> {
+    if args.flag("force") {
+        commands::not_an_agent("Rewriting an engineer's settings")?;
+    }
+    let identity = config::Identity {
+        id: args.opt("id").to_string(),
+        name: args.opt("name").to_string(),
+        role: args.opt("role").to_string(),
+        focus: args
+            .opt("focus")
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(String::from)
+            .collect(),
+        language: args.opt("language").to_string(),
+        bio: args.opt("bio").to_string(),
+        ..config::Identity::default()
+    };
+    let name = args.opt("engineer");
+    for line in machine::create(name, &identity, args.flag("force"))? {
+        say(&line);
+    }
+    let roster = machine::load_roster()?;
+    if roster.default.as_deref().map(str::trim) != Some(name.trim()) {
+        say(&format!(
+            "`{}` answers nowhere until the default or a route says so: `harness engineer default {}`, \
+             or a [[route]] in {}.",
+            name.trim(),
+            name.trim(),
+            machine::roster_path().display()
+        ));
+    }
+
+    Ok(EXIT_OK)
+}
+
+/// Who answers wherever no route says otherwise. The human's choice: it moves every decision
+/// that is not routed elsewhere.
+pub fn cmd_engineer_default(args: &Args) -> Result<i32> {
+    commands::human("Choosing the default engineer")?;
+    let name = args.opt("engineer");
+    machine::set_default(name)?;
+    say(&format!(
+        "`{}` answers by default on this machine.",
+        name.trim()
+    ));
+    Ok(EXIT_OK)
+}
+
+/// An engineer and everything of theirs off this machine. The human's, and said twice.
+pub fn cmd_engineer_remove(args: &Args) -> Result<i32> {
+    commands::human("Removing an engineer")?;
+    let name = args.opt("engineer");
+    let home = machine::engineer_home(name.trim());
+    if !args.flag("yes") {
+        say(&format!(
+            "This removes {} — every task, handoff, evidence record, memory and the record of \
+             approvals of `{}`. Say `--yes` to do it.",
+            home.display(),
+            name.trim()
+        ));
+        return Ok(EXIT_ERROR);
+    }
+    for line in machine::remove(name)? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_init(args: &Args) -> Result<i32> {
+    let found = paths::find_project(None);
+    if args.flag("accept") {
+        return accept_contract(found.as_ref());
+    }
+    let root = match &found {
+        Some(project) => project.root.clone(),
+        None => std::env::current_dir().map_err(|error| HarnessError::new(error.to_string()))?,
+    };
+    for line in bootstrap::init(
+        &root,
+        args.opt("verify"),
+        args.opt("name"),
+        args.opt("id"),
+        args.flag("local_state"),
+        args.flag("force"),
+    )? {
+        say(&line);
+    }
+    // The engineer takes the contract as written now; from here on, loosening it is the human's call.
+    say("");
+    say(
+        "Next: review .harness/project.toml, commit it, and start work with `harness task new \
+         \"<title>\" --due <when> --dod \"<acceptance>\"`.",
+    );
+    Ok(EXIT_OK)
+}
+
+/// `harness init --accept`: the human takes .harness/project.toml as it stands.
+fn accept_contract(project: Option<&Project>) -> Result<i32> {
+    let Some(project) = project.filter(|project| project.initialized()) else {
+        return Err(HarnessError::new(
+            "this directory is not an adopted repository: there is no contract to accept",
+        ));
+    };
+    let channel = commands::human("Accepting a change to the project contract")?;
+    let changes = contract::accept(&project, &channel)?;
+    let _ = contract::review(&project, "", "")?; // the question that was open, if any, is taken back
+    if !changes.is_empty() {
+        say("Accepted. What this loosens:");
+        for change in &changes {
+            say(&format!("  - {change}"));
+        }
+    } else {
+        say("Accepted: .harness/project.toml as it stands is the contract. Nothing was loosened.");
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_integrate(args: &Args) -> Result<i32> {
+    let scope = args.opt("scope").to_string();
+    // The same refusals the kernel makes, in the Python's order: scope first, then the gate.
+    if matches!(scope.as_str(), "project" | "local")
+        && paths::find_project(None).is_some_and(|project| !project.initialized())
+    {
+        bail!(
+            "run `harness init` in this repository before a --scope {} integration",
+            scope
+        );
+    }
+    if args.flag("remove") && !args.flag("dry_run") {
+        commands::not_an_agent("Unwiring harness from the agent tools")?;
+    }
+    let planned = integrations::IntegrateArgs {
+        tools: args.positionals.clone(),
+        scope,
+        remove: args.flag("remove"),
+        dry_run: args.flag("dry_run"),
+        list: args.flag("list"),
+    };
+    let mut problem = |text: &str| {
+        eprintln!("{text}");
+    };
+    integrations::cmd_integrate(&planned, &mut |line| say(line), &mut problem)
+}
+
+pub fn cmd_doctor(_args: &Args) -> Result<i32> {
+    let result = doctor::run(paths::find_project(None).as_ref());
+    say(&format!("harness {}", crate::VERSION));
+    for line in &result.lines {
+        say(line);
+    }
+    say("");
+    say(&format!(
+        "{} failure(s), {} warning(s).",
+        result.failures, result.warnings
+    ));
+    Ok(if result.failures > 0 {
+        EXIT_ERROR
+    } else {
+        EXIT_OK
+    })
+}
+
+pub fn cmd_whoami(_args: &Args) -> Result<i32> {
+    let engineer = config::load_engineer()?;
+    say(&brief::identity_line()?);
+    // With no engineer to settle on, the home shown is the machine's: that is what is not set up.
+    let home = if config::engineer_exists() {
+        paths::home()
+    } else {
+        crate::machine::machine_home()
+    };
+    say(&format!(
+        "Home: {}{}",
+        home.display(),
+        if config::engineer_exists() {
+            String::new()
+        } else {
+            " (not set up: `harness setup`)".to_string()
+        }
+    ));
+    for (tier, spec) in &engineer.tiers {
+        say(&format!(
+            "Tier {}: {} / {}",
+            tier,
+            spec.agent,
+            if spec.model.is_empty() {
+                "default"
+            } else {
+                &spec.model
+            }
+        ));
+    }
+    let policy = auth::load_policy(None, false);
+    say(&format!(
+        "Authorization: {} standing grant(s); a grant after {} approvals in a row",
+        auth::grants(None)?.len(),
+        if policy.auto_after == 0 {
+            "no number of".to_string()
+        } else {
+            policy.auto_after.to_string()
+        }
+    ));
+    let openviking_note = if openviking::enabled() {
+        format!("; OpenViking: {}", openviking::describe())
+    } else {
+        String::new()
+    };
+    say(&format!(
+        "Memory: {} note(s), {} lesson(s){}",
+        memory::memories(None, "").len(),
+        memory::lessons(None, true).len(),
+        openviking_note
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_version(_args: &Args) -> Result<i32> {
+    say(&format!("harness {}", crate::VERSION));
+    Ok(EXIT_OK)
+}
+
+// --- orientation ----------------------------------------------------------------------------
+
+pub fn cmd_brief(args: &Args) -> Result<i32> {
+    match commands::maybe_project() {
+        None => {
+            say(&format!(
+                "{} You are {}.",
+                brief::MARK,
+                brief::identity_line()?
+            ));
+            say("This directory has not adopted harness: `harness init` in the repository.");
+        }
+        Some(project) => {
+            say(&brief::session_brief(&project, args.opt("source"))?);
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_clock(args: &Args) -> Result<i32> {
+    let project = commands::maybe_project();
+    let reference = args.opt("task").to_string();
+    let task = if project.is_some() && !reference.is_empty() {
+        Some(tasks::resolve(&reference)?)
+    } else if project.is_some() {
+        tasks::focused()
+    } else {
+        None
+    };
+    say(&clock::render(
+        task.as_ref().map(|found| clock_task(found)).as_ref(),
+        project.as_ref(),
+        None,
+        true,
+    )?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_board(_args: &Args) -> Result<i32> {
+    say(&brief::board(&cwd_project())?);
+    Ok(EXIT_OK)
+}
+
+// --- tasks -----------------------------------------------------------------------------------
+
+/// The task a command is about: `--task` (a name the parser fills from a positional too, where the
+/// Python's Namespace had one), else the task in hand.
+fn task_for(args: &Args) -> Result<Task> {
+    tasks::resolve(args.opt("task"))
+}
+
+pub fn cmd_task_new(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let origin = args.list("origin");
+    for ident in &origin {
+        inbox::get(&project, ident)?; // fail before creating anything if the message does not exist
+    }
+    let title = args.first("");
+    let mut task = tasks::create(
+        &project.root,
+        None,
+        &title,
+        args.opt("goal"),
+        args.opt("due"),
+        urgency(args),
+        !args.flag("not_important"),
+        &args
+            .list("dod")
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        &args
+            .list("check")
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        &origin.iter().map(String::as_str).collect::<Vec<_>>(),
+        if args.flag("no_focus") {
+            Some(false)
+        } else {
+            None
+        },
+    )?;
+    for ident in &origin {
+        inbox::triage(&project, ident, "task", &task.id, "")?;
+    }
+    let state = clock::status(times_of(&task), None)?;
+    say(&format!("{} — {}", task.id, task.title));
+    say(&format!(
+        "  {} {} · {}",
+        task.state,
+        tasks::priority(&task, None),
+        clock::line(times_of(&task), None)?
+    ));
+    say(&format!(
+        "  handoff: {}",
+        project.relative(&handoff::path_for(&task))
+    ));
+    if task.dod.is_empty() {
+        say(
+            "  acceptance: none yet — `harness dod add \"<what must be true>\" [--check \"<command>\"]`",
+        );
+    } else {
+        for item in &task.dod {
+            say(&format!(
+                "  {} {}{}",
+                item.id,
+                item.text,
+                if item.check.is_empty() {
+                    String::new()
+                } else {
+                    format!(" — check: `{}`", item.check)
+                }
+            ));
+        }
+    }
+    say(&format!(
+        "  {} mode: {}",
+        state.mode.as_str(),
+        clock::guidance(state.mode).first().copied().unwrap_or("")
+    ));
+    let bound = loopx::binding(&project)?;
+    let engineer = config::load_engineer()?;
+    if !bound.goal_id.is_empty() && engineer.loopx.mirror && !loopx::executable().is_empty() {
+        match loopx::push(&project, &mut task, "") {
+            Ok(link) => say(&format!(
+                "  LoopX: todo {} in goal {}",
+                link.todo, link.goal
+            )),
+            Err(error) => say(&format!(
+                "  LoopX: not pushed ({}) — `harness loopx push` retries",
+                error.message
+            )),
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_list(args: &Args) -> Result<i32> {
+    let all = args.flag("all");
+    let moment = util::now();
+    let mut listed: Vec<Task> = tasks::all_tasks()?
+        .into_iter()
+        .filter(|task| all || tasks::OPEN_STATES.contains(&task.state.as_str()))
+        .collect();
+    listed.sort_by_key(|task| tasks::sort_key(task, Some(moment)));
+    if args.flag("json") {
+        let value =
+            serde_json::to_value(&listed).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+        return Ok(EXIT_OK);
+    }
+    let focus = tasks::get_focus();
+    if listed.is_empty() {
+        say(&format!(
+            "No {}tasks. `harness task new \"<title>\"` starts one.",
+            if all { "" } else { "open " }
+        ));
+    }
+    for task in &listed {
+        let when = if tasks::OPEN_STATES.contains(&task.state.as_str()) {
+            clock::due_phrase(&clock::status(times_of(task), Some(moment))?)
+        } else {
+            format!(
+                "closed {}",
+                util::local_stamp(util::parse_iso(&task.updated)?)[..10].to_string()
+            )
+        };
+        say(&format!(
+            "{} {} [{} {}] {} — {}",
+            if task.id == focus { "*" } else { " " },
+            task.id,
+            task.state,
+            tasks::priority(task, Some(moment)),
+            when,
+            task.title
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_show(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
+    if args.flag("json") {
+        let value =
+            serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+        return Ok(EXIT_OK);
+    }
+    say(&format!("{} — {}", task.id, task.title));
+    say(&format!(
+        "State: {} {} · {}",
+        task.state,
+        tasks::priority(&task, None),
+        clock::line(times_of(&task), None)?
+    ));
+    if !task.goal.is_empty() {
+        say(&format!("Goal: {}", task.goal));
+    }
+    if !task.summary.is_empty() {
+        say(&format!("Conclusion: {}", task.summary));
+    }
+    if let Some(blocked) = &task.blocked {
+        say(&format!(
+            "Blocked: {} — needs: {}",
+            blocked.reason, blocked.need
+        ));
+    }
+    if !task.origin.is_empty() {
+        say(&format!("From: {}", task.origin.join(", ")));
+    }
+    say(&format!(
+        "Handoff: {}",
+        project.relative(&handoff::path_for(&task))
+    ));
+    say("Acceptance:");
+    for item in &task.dod {
+        say(&format!(
+            "  {} [{}] {}{}",
+            item.id,
+            item.status,
+            item.text,
+            if item.check.is_empty() {
+                String::new()
+            } else {
+                format!(" — check: `{}`", item.check)
+            }
+        ));
+    }
+    if task.dod.is_empty() {
+        say("  none yet");
+    }
+    if let Some(link) = loopx::link_of(&task) {
+        say(&format!("LoopX: todo {} in goal {}", link.todo, link.goal));
+    }
+    say("History:");
+    let start = task.history.len().saturating_sub(8);
+    for entry in &task.history[start..] {
+        say(&format!("  {} {}", entry.at, entry.what));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_focus(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut task = tasks::resolve(&args.first(""))?;
+    let current = tasks::focused();
+    let mut reopen = String::new();
+    if task.state == "cancelled" {
+        // Whoever cancelled it, bringing it back is the human's word: what they cancelled stays
+        // cancelled unless they say otherwise, and what was cancelled on a misreading of them they
+        // can take back.
+        let word = release(
+            &project,
+            &task,
+            args,
+            &format!("Taking up {} again after it was cancelled", task.id),
+            false,
+        )?;
+        reopen = if !word_str(&word, "from").is_empty() {
+            format!("the human said so in {}", word_str(&word, "from"))
+        } else {
+            format!("the human, at {}", word_str(&word, "via"))
+        };
+    }
+    if let Some(current) = current {
+        if current.id != task.id && current.state == "active" {
+            let word = release(
+                &project,
+                &current,
+                args,
+                &format!("Putting {} down to take up another task", current.id),
+                true,
+            )?;
+            tell_parked(
+                &project,
+                &current,
+                &word,
+                "Set aside",
+                &format!("focus moved to {}", task.id),
+            );
+        }
+    }
+    tasks::focus(&mut task, &reopen)?;
+    say(&format!(
+        "In hand: {} — {} ({})",
+        task.id,
+        task.title,
+        clock::line(times_of(&task), None)?
+    ));
+    say(&format!(
+        "Read the handoff first: {}",
+        project.relative(&handoff::path_for(&task))
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_pause(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut task = task_for(args)?;
+    if task.state == "done" || task.state == "cancelled" {
+        bail!("{} is already {}", task.id, task.state);
+    }
+    let why = args.opt("why").to_string();
+    let word = release(&project, &task, args, "Pausing a task", true)?;
+    tasks::set_state(
+        &mut task,
+        "paused",
+        &why,
+        Some(as_map(util::object(vec![
+            ("by", Value::String(word_str(&word, "by"))),
+            ("from", Value::String(word_str(&word, "from"))),
+        ]))),
+    )?;
+    tell_parked(&project, &task, &word, "Paused", &why);
+    say(&format!("Paused {}: {}", task.id, why));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_block(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut task = task_for(args)?;
+    let reason = args.opt("reason").to_string();
+    let need = args.opt("need").to_string();
+    tasks::block(&mut task, &reason, &need)?;
+    let mode = clock::status(times_of(&task), None)?.mode;
+    let told = notify::send(
+        "blocked",
+        &format!("Blocked: {}", task.title),
+        &format!("{}\nNeeds: {}", reason, need),
+        Some(&project),
+        &task.id,
+        "",
+        matches!(
+            mode,
+            clock::Mode::Blitz | clock::Mode::Overdue | clock::Mode::Sprint
+        ),
+    )?;
+    if told {
+        say(&format!(
+            "Blocked {}. The human has been told what is needed: {}",
+            task.id, need
+        ));
+    } else {
+        say(&format!(
+            "Blocked {}. Nobody was notified (no notification channel is set up): say in your reply \
+             what is needed — {}",
+            task.id, need
+        ));
+    }
+    say("Take up other open work (`harness board`), or stop.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    if task.state != "blocked" {
+        bail!("{} is {}, not blocked", task.id, task.state);
+    }
+    let note = args.opt("note").to_string();
+    let note = if note.is_empty() { "unblocked" } else { &note };
+    let current = tasks::focused();
+    if let Some(current) = current {
+        if current.id != task.id && current.state == "active" {
+            tasks::set_state(&mut task, "queued", note, None)?;
+            say(&format!(
+                "Unblocked {} — queued behind {}, which is in hand.",
+                task.id, current.id
+            ));
+            return Ok(EXIT_OK);
+        }
+    }
+    tasks::set_state(&mut task, "active", note, None)?;
+    tasks::set_focus(&task.id)?;
+    say(&format!(
+        "Unblocked {} — in hand again ({}).",
+        task.id,
+        clock::line(times_of(&task), None)?
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut task = tasks::resolve(&args.first(""))?;
+    if task.state == "done" || task.state == "cancelled" {
+        bail!("{} is already {}", task.id, task.state);
+    }
+    let why = args.opt("why").to_string();
+    let word = release(&project, &task, args, "Cancelling a task", true)?;
+    tasks::set_state(&mut task, "cancelled", &why, None)?;
+    tell_parked(&project, &task, &word, "Cancelled", &why);
+    say(&format!("Cancelled {}: {}", task.id, why));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_due(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let when = args.first("");
+    if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
+        tasks::amend(&mut task, "deadline removed", &[("deadline", Value::Null)])?;
+    } else {
+        let deadline = util::iso(util::parse_when(&when, Some(util::now()))?);
+        tasks::amend(
+            &mut task,
+            &format!("deadline set to {}", deadline),
+            &[("deadline", Value::String(deadline))],
+        )?;
+    }
+    say(&format!(
+        "{} — {}",
+        task.id,
+        clock::line(times_of(&task), None)?
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_edit(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let mut fields: Vec<(&str, Value)> = Vec::new();
+    let mut what: Vec<String> = Vec::new();
+    let title = args.opt("title").to_string();
+    if !title.is_empty() {
+        fields.push(("title", Value::String(util::one_line(&title, 160))));
+        what.push("title".to_string());
+    }
+    if let Some(goal) = args.given("goal") {
+        fields.push(("goal", Value::String(goal.trim().to_string())));
+        what.push("goal".to_string());
+    }
+    if let Some(urgent) = urgency(args) {
+        fields.push(("urgent", Value::Bool(urgent)));
+        what.push(format!("urgent={}", urgent));
+    }
+    if args.flag("important") || args.flag("not_important") {
+        fields.push(("important", Value::Bool(args.flag("important"))));
+        what.push(format!("important={}", args.flag("important")));
+    }
+    if fields.is_empty() {
+        return Err(HarnessError::new(
+            "nothing to change: pass --title, --goal, --urgent/--not-urgent or \
+             --important/--not-important",
+        ));
+    }
+    tasks::amend(&mut task, &format!("edited: {}", what.join(", ")), &fields)?;
+    say(&format!(
+        "{} — {} [{}]",
+        task.id,
+        task.title,
+        tasks::priority(&task, None)
+    ));
+    Ok(EXIT_OK)
+}
+
+// --- Definition of Done ------------------------------------------------------------------------
+
+const MARKS: [(&str, &str); 4] = [
+    ("pass", "PASS "),
+    ("fail", "FAIL "),
+    ("skip", "SKIP "),
+    ("waived", "WAIVE"),
+];
+
+fn mark(status: &str) -> &'static str {
+    MARKS
+        .iter()
+        .find(|(key, _)| *key == status)
+        .map(|(_, mark)| *mark)
+        .unwrap_or("")
+}
+
+fn print_dod(task: &Task, results: &[tasks::ItemResult]) -> Result<()> {
+    say(&format!(
+        "Definition of Done — {} ({})",
+        task.id,
+        tasks::summarize(results)
+    ));
+    let width = results
+        .iter()
+        .map(|result| result.id.chars().count())
+        .max()
+        .unwrap_or(4);
+    for result in results {
+        let mut line = format!(
+            "  {} {:<width$}  {}",
+            mark(&result.status),
+            result.id,
+            result.text,
+            width = width
+        );
+        if !result.evidence.is_empty() {
+            line += &format!(" [{}]", result.evidence);
+        }
+        say(&line);
+        if !result.detail.is_empty() && result.status != "pass" {
+            for (index, part) in result.detail.trim_matches('\n').split('\n').enumerate() {
+                say(&format!(
+                    "        {}{}",
+                    if index == 0 { "→ " } else { "" },
+                    part
+                ));
+            }
+        } else if !result.detail.is_empty()
+            && result.status == "pass"
+            && (result.detail.starts_with("cached") || result.detail.starts_with("attested"))
+        {
+            say(&format!("        {}", result.detail));
+        }
+    }
+    Ok(())
+}
+
+fn terms_lists(project: &Project) -> (Vec<String>, Vec<String>) {
+    let terms = contract::in_force(project);
+    let disabled: Vec<String> = terms
+        .get("disable")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    let project_items: Vec<String> = terms
+        .get("items")
+        .and_then(Value::as_object)
+        .map(|items| {
+            items
+                .keys()
+                .filter(|id| !disabled.contains(id))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    (disabled, project_items)
+}
+
+pub fn cmd_dod_list(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let task = task_for(args)?;
+    let (disabled, extra) = terms_lists(&project);
+    let generic: Vec<&str> = tasks::BUILTIN_ITEMS
+        .iter()
+        .map(|(id, _text)| *id)
+        .filter(|id| !disabled.contains(&(*id).to_string()))
+        .collect();
+    say(&format!("Generic (every task): {}", generic.join(", ")));
+    if !extra.is_empty() {
+        say(&format!("Project: {}", extra.join(", ")));
+    }
+    say(&format!("Task {}:", task.id));
+    for item in &task.dod {
+        say(&format!(
+            "  {} [{}] {}{}",
+            item.id,
+            item.status,
+            item.text,
+            if item.check.is_empty() {
+                " — attested by hand".to_string()
+            } else {
+                format!(" — check: `{}`", item.check)
+            }
+        ));
+    }
+    if task.dod.is_empty() {
+        say("  none yet — `harness dod add \"<what must be true>\" [--check \"<command>\"]`");
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_dod_add(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let item = tasks::dod_add(
+        &mut task,
+        &args.first(""),
+        args.opt("check"),
+        &args.list("when"),
+    )?;
+    say(&format!(
+        "{} {}{}",
+        item.id,
+        item.text,
+        if item.check.is_empty() {
+            format!(
+                " — no check command: it will need `harness dod attest {} --evidence ...`",
+                item.id
+            )
+        } else {
+            format!(" — check: `{}`", item.check)
+        }
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_dod_rm(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let gone = tasks::dod_remove(&mut task, &args.first(""), args.opt("why"))?;
+    say(&format!(
+        "Removed {} \"{}\" from {}: {}. The removal is on record and belongs in your final report.",
+        gone.id, gone.text, task.id, gone.why
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let item = tasks::dod_waive(&mut task, &args.first(""), args.opt("why"))?;
+    say(&format!(
+        "Waived {}: {}. The waiver is on record and belongs in your final report.",
+        item.id, item.why
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let item = tasks::dod_attest(&mut task, &args.first(""), args.opt("evidence"))?;
+    say(&format!(
+        "Attested {} at {}.",
+        item.id,
+        match item.head.as_deref() {
+            Some(head) if !head.is_empty() => head.to_string(),
+            _ => "this tree".to_string(),
+        }
+    ));
+    Ok(EXIT_OK)
+}
+
+/// A closed task is answered from its record: the tree has moved on since, the verdict has not.
+fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
+    let done = task.state == "done";
+    let result = task.result.clone().unwrap_or_default();
+    if args.flag("json") {
+        let payload = util::object(vec![
+            ("task", Value::String(task.id.clone())),
+            ("done", Value::Bool(done)),
+            ("state", Value::String(task.state.clone())),
+            (
+                "closed",
+                task.closed
+                    .clone()
+                    .map(Value::String)
+                    .unwrap_or(Value::Null),
+            ),
+            ("head", Value::String(result.head.clone())),
+            (
+                "results",
+                serde_json::to_value(&result.items)
+                    .map_err(|error| HarnessError::new(error.to_string()))?,
+            ),
+        ]);
+        say(&auth::python_json(&payload, false, false, Some(2)));
+    } else if done {
+        say(&format!(
+            "{} was closed at {} ({}): {}",
+            task.id,
+            if result.head.is_empty() {
+                "?".to_string()
+            } else {
+                result.head[..result.head.len().min(12)].to_string()
+            },
+            task.closed.as_deref().unwrap_or("?"),
+            &task.summary
+        ));
+        for item in &result.items {
+            say(&format!(
+                "  {:<6} {}{}",
+                item.status.to_uppercase(),
+                item.id,
+                if item.evidence.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", item.evidence)
+                }
+            ));
+        }
+    } else {
+        say(&format!("{} was cancelled, not done.", task.id));
+    }
+    Ok(if done { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+pub fn cmd_dod_check(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let task = task_for(args)?;
+    if task.state == "done" || task.state == "cancelled" {
+        return closed_verdict(args, &task);
+    }
+    let root = PathBuf::from(&task.root);
+    let results = tasks::evaluate(&root, &task, !args.flag("no_run"))?;
+    let open_items = tasks::gaps(&results);
+    journal::log(
+        "dod.check",
+        Some(&project),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            (
+                "failing",
+                Value::Array(
+                    open_items
+                        .iter()
+                        .map(|item| Value::String(item.id.clone()))
+                        .collect(),
+                ),
+            ),
+        ],
+    );
+    if args.flag("json") {
+        let payload = util::object(vec![
+            ("task", Value::String(task.id.clone())),
+            ("done", Value::Bool(open_items.is_empty())),
+            (
+                "results",
+                serde_json::to_value(&results)
+                    .map_err(|error| HarnessError::new(error.to_string()))?,
+            ),
+        ]);
+        say(&auth::python_json(&payload, false, false, Some(2)));
+    } else {
+        print_dod(&task, &results)?;
+        if !open_items.is_empty() {
+            say("");
+            say(&format!(
+                "{} item(s) open. Fix the first, then check again.",
+                open_items.len()
+            ));
+        } else {
+            say("");
+            say(
+                "Everything passes. Close it: `harness done --summary \"<one line: the outcome>\"`.",
+            );
+        }
+    }
+    Ok(if open_items.is_empty() {
+        EXIT_OK
+    } else {
+        EXIT_NOT_DONE
+    })
+}
+
+pub fn cmd_done(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut task = task_for(args)?;
+    if task.state == "done" || task.state == "cancelled" {
+        bail!("{} is already {}", task.id, task.state);
+    }
+    let summary = util::one_line(args.opt("summary"), 200);
+    if summary.chars().count() < 8 {
+        return Err(HarnessError::new(
+            "--summary is the conclusion in one line: say what is now true",
+        ));
+    }
+    let root = PathBuf::from(&task.root);
+    let results = tasks::evaluate(&root, &task, true)?;
+    let open_items = tasks::gaps(&results);
+    journal::log(
+        "dod.check",
+        Some(&project),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            (
+                "failing",
+                Value::Array(
+                    open_items
+                        .iter()
+                        .map(|item| Value::String(item.id.clone()))
+                        .collect(),
+                ),
+            ),
+        ],
+    );
+    if !open_items.is_empty() {
+        print_dod(&task, &results)?;
+        say("");
+        say(&format!(
+            "Not done: {} item(s) open. Nothing was closed.",
+            open_items.len()
+        ));
+        return Ok(EXIT_NOT_DONE);
+    }
+    let notes = std::fs::read_to_string(handoff::path_for(&task)).unwrap_or_default();
+    tasks::close(&root, &mut task, &summary, &results)?;
+    // The commit the checks ran on: the same one the task record and the handoff name.
+    let head = task
+        .result
+        .as_ref()
+        .map(|result| result.head.clone())
+        .unwrap_or_default();
+    say(&format!(
+        "DONE {}{} — {}",
+        task.id,
+        if head.is_empty() {
+            String::new()
+        } else {
+            format!(" @{}", &head[..head.len().min(12)])
+        },
+        summary
+    ));
+    let mut proof: Vec<String> = Vec::new();
+    for result in &results {
+        if !result.evidence.is_empty() && !proof.contains(&result.evidence) {
+            proof.push(result.evidence.clone());
+        }
+    }
+    if !proof.is_empty() {
+        say(&format!("  evidence: {}", proof.join(", ")));
+    }
+    for result in &results {
+        if result.status == "waived" {
+            say(&format!(
+                "  waived: {} {} — {}",
+                result.id, result.text, result.detail
+            ));
+        } else if result.status == "skip" {
+            say(&format!("  skipped: {} — {}", result.id, result.detail));
+        }
+    }
+    for gone in &task.removed {
+        say(&format!(
+            "  removed: {} {} — {}",
+            gone.id, gone.text, gone.why
+        ));
+    }
+    match try_openviking(&project, &task, &results, &notes) {
+        Ok(true) => say("  case record sent to OpenViking"),
+        Ok(false) => {}
+        Err(error) => say(&format!(
+            "  OpenViking: case record not sent ({})",
+            error.message
+        )),
+    }
+    let reminder = loopx::reminder(&task);
+    if !reminder.is_empty() {
+        say(&format!("  {}", reminder));
+    }
+    let waived: Vec<String> = results
+        .iter()
+        .filter(|result| result.status == "waived")
+        .map(|result| format!("{} {}", result.id, result.text))
+        .collect();
+    let removed: Vec<String> = task
+        .removed
+        .iter()
+        .map(|gone| format!("{} {} — {}", gone.id, gone.text, gone.why))
+        .collect();
+    let mut body = vec![
+        summary.clone(),
+        format!(
+            "Verified at {}; evidence: {}",
+            if head.is_empty() {
+                "no commit".to_string()
+            } else {
+                head[..head.len().min(12)].to_string()
+            },
+            if proof.is_empty() {
+                "none".to_string()
+            } else {
+                proof.join(", ")
+            }
+        ),
+    ];
+    if !waived.is_empty() {
+        body.push(format!("Waived: {}", waived.join("; ")));
+    }
+    if !removed.is_empty() {
+        body.push(format!(
+            "Removed from the acceptance: {}",
+            removed.join("; ")
+        ));
+    }
+    let _ = notify::send(
+        "done",
+        &format!("Done: {}", task.title),
+        &body.join("\n"),
+        Some(&project),
+        &task.id,
+        "",
+        false,
+    );
+    let moment = util::now();
+    let mut following: Vec<Task> = tasks::all_tasks()?
+        .into_iter()
+        .filter(|other| other.state == "queued" || other.state == "paused")
+        .collect();
+    following.sort_by_key(|other| tasks::sort_key(other, Some(moment)));
+    if let Some(next) = following.first() {
+        say(&format!(
+            "Next by priority: {} — {} (`harness task focus {}`)",
+            next.id, next.title, next.id
+        ));
+    }
+    say(
+        "Report it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+    );
+    Ok(EXIT_OK)
+}
+
+/// The human-written part of a handoff, without the managed block and the log.
+fn handoff_notes(text: &str) -> String {
+    let mut body = text.to_string();
+    if let Some(start) = body.find(handoff::META_BEGIN) {
+        if let Some(at) = body[start..].find(handoff::META_END) {
+            let end = start + at + handoff::META_END.len();
+            body.replace_range(start..end, "");
+        }
+    }
+    let body = body
+        .split_once(handoff::LOG_HEADING)
+        .map(|(head, _tail)| head)
+        .unwrap_or(&body);
+    let kept: Vec<&str> = body
+        .lines()
+        .filter(|line| {
+            let stripped = line.trim();
+            !(stripped.starts_with('_') && stripped.ends_with('_'))
+        })
+        .collect();
+    kept.join("\n").trim().to_string()
+}
+
+fn try_openviking(
+    project: &Project,
+    task: &Task,
+    results: &[tasks::ItemResult],
+    notes: &str,
+) -> Result<bool> {
+    if !openviking::enabled() {
+        return Ok(false);
+    }
+    let notes = handoff_notes(notes);
+    openviking::capture_task(project, task, Some(results), &notes)?;
+    Ok(true)
+}
+
+pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let task = task_for(args)?;
+    let path = handoff::checkpoint(&task, args.opt("message"))?;
+    say(&format!("Noted in {}", project.relative(&path)));
+    // `--sync` committed the handoff in the old model; task records live in the engineer's home now
+    // and are never committed to a repository, so there is nothing to commit.
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_handoff(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let task = task_for(args)?;
+    let path = handoff::refresh(&task)?;
+    if args.flag("path") {
+        say(&project.relative(&path));
+        return Ok(EXIT_OK);
+    }
+    if args.flag("check") {
+        let problems = handoff::check(Path::new(&task.root), &task);
+        if !problems.is_empty() {
+            for problem in &problems {
+                say(&format!("- {problem}"));
+            }
+            return Ok(EXIT_NOT_DONE);
+        }
+        say(&format!(
+            "The handoff is current and portable: {}",
+            project.relative(&path)
+        ));
+        return Ok(EXIT_OK);
+    }
+    let text = std::fs::read_to_string(&path)
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    say(text.trim_end_matches('\n'));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_sync(args: &Args) -> Result<i32> {
+    let _ = args.opt("task");
+    let _ = args.flag("no_push");
+    // The old model committed `.harness/tasks/` into the repository; tasks belong to the engineer
+    // now, their records and handoffs live in the engineer's home and are never committed.
+    say(&format!(
+        "Task records and handoffs live in {} (the engineer's home, never committed): nothing to \
+         sync.",
+        paths::home().display()
+    ));
+    Ok(EXIT_OK)
+}
+
+// --- the human's messages ----------------------------------------------------------------------
+
+pub fn cmd_inbox_list(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let all = args.flag("all");
+    let listed = if all {
+        inbox::messages(&project)
+    } else {
+        inbox::untriaged(&project, None)
+    };
+    if listed.is_empty() {
+        say(&format!(
+            "No {}messages.",
+            if all { "" } else { "untriaged " }
+        ));
+    }
+    let limit = match args.number("limit") {
+        Some(number) if number > 0.0 => number as usize,
+        _ => 30,
+    };
+    let skip = listed.len().saturating_sub(limit);
+    for message in &listed[skip..] {
+        let tag = format!(
+            "{}{}",
+            if message.kind.is_empty() {
+                "NEW"
+            } else {
+                &message.kind
+            },
+            if message.task.is_empty() {
+                String::new()
+            } else {
+                format!(" → {}", message.task)
+            }
+        );
+        say(&format!(
+            "{} {} [{}] {}",
+            message.id,
+            message.at,
+            tag,
+            util::one_line(&message.text, 100)
+        ));
+        if !message.note.is_empty() {
+            say(&format!("      intent: {}", message.note));
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_inbox_show(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let message = inbox::get(&project, &args.first(""))?;
+    say(&format!(
+        "{} — {} — {}{}",
+        message.id,
+        message.at,
+        if message.kind.is_empty() {
+            "not triaged"
+        } else {
+            &message.kind
+        },
+        if message.task.is_empty() {
+            String::new()
+        } else {
+            format!(" → {}", message.task)
+        }
+    ));
+    if !message.note.is_empty() {
+        say(&format!("Intent: {}", message.note));
+    }
+    say("");
+    say(&message.text);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let kind = args.opt("kind").to_string();
+    let mut linked = String::new();
+    let wanted = args.opt("task").to_string();
+    if !wanted.is_empty() {
+        linked = tasks::resolve(&wanted)?.id;
+    } else if kind == "change" || kind == "decision" || kind == "stop" {
+        if let Some(focus) = tasks::focused() {
+            linked = focus.id;
+        }
+    }
+    let ids = args.positionals.clone();
+    for ident in &ids {
+        inbox::triage(&project, ident, &kind, &linked, args.opt("note"))?;
+        say(&format!(
+            "{} is {}{}",
+            ident,
+            kind,
+            if linked.is_empty() {
+                String::new()
+            } else {
+                format!(" → {}", linked)
+            }
+        ));
+    }
+    if kind == "stop" {
+        if let Some(focus) = tasks::focused() {
+            if focus.state == "active" {
+                let cited = ids.last().cloned().unwrap_or_default();
+                let why = format!("the human said to stop ({})", ids.join(", "));
+                let mut paused = focus.clone();
+                tasks::set_state(
+                    &mut paused,
+                    "paused",
+                    &why,
+                    Some(as_map(util::object(vec![
+                        ("by", Value::String("human".into())),
+                        ("from", Value::String(cited.clone())),
+                    ]))),
+                )?;
+                let word = util::object(vec![
+                    ("by", Value::String("human".into())),
+                    ("from", Value::String(cited.clone())),
+                    (
+                        "text",
+                        Value::String(util::one_line(&inbox::get(&project, &cited)?.text, 120)),
+                    ),
+                ]);
+                tell_parked(&project, &paused, &word, "Paused", &why);
+                say(&format!(
+                    "Paused {}. It stays on the board; `harness task focus {}` takes it up again.",
+                    paused.id, paused.id
+                ));
+            }
+        }
+    } else if kind == "task" && wanted.is_empty() {
+        say(&format!(
+            "A task needs a record: `harness task new \"<title>\" --from {} --due <when> --dod \
+             \"<acceptance>\"`",
+            ids.last().cloned().unwrap_or_default()
+        ));
+    } else if kind == "change" && !linked.is_empty() {
+        say(
+            "Update the task to match: `harness dod add` / `harness task due` / `harness checkpoint -m \"scope changed: ...\"`",
+        );
+    } else if kind == "feedback" {
+        say(&format!(
+            "Feedback is worth keeping: `harness memory add --type feedback --from {} \"<the \
+             rule, in your words; why; when it applies>\"`",
+            ids.last().cloned().unwrap_or_default()
+        ));
+    }
+    Ok(EXIT_OK)
+}
+
+// --- the machine-model notes ---------------------------------------------------------------------
+
+/// Hooks name no engineer: the home in the agent's environment decides who a session is.
+const OTHER_HOME_NOTE: &str = "This engineer lives at {home}, not in the default home. An agent \
+     session works as this engineer only when the agent is started with HARNESS_HOME={home} in its \
+     environment; without it, sessions belong to the engineer in ~/.harness.";
+
+fn other_home_note() -> String {
+    OTHER_HOME_NOTE.replace(
+        "{home}",
+        &machine::machine_home().to_string_lossy().into_owned(),
+    )
+}
+
+fn in_another_home() -> bool {
+    util::realpath(&machine::machine_home()) != util::realpath(&paths::user_home().join(".harness"))
+}
+
+/// The commands of this file, by the path typed on the command line; `None` when the path is
+/// another file's.
+pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
+    let run: fn(&Args) -> Result<i32> = match name {
+        "setup" => cmd_setup,
+        "init" => cmd_init,
+        "integrate" => cmd_integrate,
+        "doctor" => cmd_doctor,
+        "whoami" => cmd_whoami,
+        "version" => cmd_version,
+        "brief" => cmd_brief,
+        "clock" => cmd_clock,
+        "board" => cmd_board,
+        "task new" => cmd_task_new,
+        "task list" => cmd_task_list,
+        "task show" => cmd_task_show,
+        "task focus" => cmd_task_focus,
+        "task pause" => cmd_task_pause,
+        "task block" => cmd_task_block,
+        "task unblock" => cmd_task_unblock,
+        "task cancel" => cmd_task_cancel,
+        "task due" => cmd_task_due,
+        "task edit" => cmd_task_edit,
+        "dod list" => cmd_dod_list,
+        "dod add" => cmd_dod_add,
+        "dod rm" => cmd_dod_rm,
+        "dod waive" => cmd_dod_waive,
+        "dod attest" => cmd_dod_attest,
+        "dod check" => cmd_dod_check,
+        "done" => cmd_done,
+        "checkpoint" => cmd_checkpoint,
+        "handoff" => cmd_handoff,
+        "sync" => cmd_sync,
+        "engineer list" => cmd_engineer_list,
+        "engineer add" => cmd_engineer_add,
+        "engineer default" => cmd_engineer_default,
+        "engineer remove" => cmd_engineer_remove,
+        "inbox list" => cmd_inbox_list,
+        "inbox show" => cmd_inbox_show,
+        "inbox triage" => cmd_inbox_triage,
+        _ => return None,
+    };
+    Some(run(args))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::Args;
+    use crate::commands::{capture, Capture};
+    use crate::testutil::{self, Home};
+
+    // The environment and the machine home are process-wide: every test here holds the one lock in
+    // `testutil` (through `Home`), and cargo runs them one at a time (`--test-threads=1`).
+
+    /// The developer's own machine must not reach a test: no agent markers, no channels, no git
+    /// configuration, no OpenViking, and a home of its own — `doctor`, `integrate` and `route` read
+    /// the agent tools' settings under `~`, and those are the developer's.
+    fn scrub(home: &mut Home) {
+        for marker in auth::AGENT_MARKERS {
+            home.set_more(marker, "");
+        }
+        for name in [
+            "HARNESS_PROJECT",
+            "HARNESS_SESSION",
+            "HARNESS_DELEGATED",
+            "HARNESS_DRIVEN",
+            "HARNESS_HUMAN_CHANNEL",
+            "OPENVIKING_API_KEY",
+            "OPENVIKING_CLI_CONFIG_FILE",
+            "EDITOR",
+            "VISUAL",
+            "CLAUDE_CONFIG_DIR",
+            "CODEX_HOME",
+        ] {
+            home.set_more(name, "");
+        }
+        let user = home.dir.path().join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        home.set_more("HOME", user.to_str().unwrap());
+        home.set_more("GIT_CONFIG_NOSYSTEM", "1");
+        home.set_more("GIT_CONFIG_GLOBAL", "/dev/null");
+        home.set_more("GIT_TERMINAL_PROMPT", "0");
+    }
+
+    fn at(home: &mut Home, moment: &str) {
+        home.set_more("HARNESS_NOW", moment);
+    }
+
+    /// An engineer to work as, with the `test` chat bridge registered so a test can speak for the
+    /// human by setting `HARNESS_HUMAN_CHANNEL=test` (what the Python sandbox's `self.human` did).
+    fn setup_engineer(home: &mut Home, human: bool) {
+        std::fs::create_dir_all(paths::home()).unwrap();
+        std::fs::write(
+            paths::engineer_config(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n[auth]\nchannels = [\"test\"]\n",
+        )
+        .unwrap();
+        config::forget();
+        auth::forget();
+        if human {
+            home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        }
+    }
+
+    fn commit(root: &Path) {
+        testutil::git(root, &["git", "add", "-A"]);
+        testutil::git(
+            root,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "work",
+            ],
+        );
+    }
+
+    fn push_to(root: &Path) {
+        let remote = root.parent().unwrap().join("remote.git");
+        testutil::git(
+            root.parent().unwrap(),
+            &[
+                "git",
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                &remote.to_string_lossy(),
+            ],
+        );
+        testutil::git(
+            root,
+            &["git", "remote", "add", "origin", &remote.to_string_lossy()],
+        );
+        testutil::git(root, &["git", "push", "-q", "-u", "origin", "main"]);
+    }
+
+    /// A git repository at `name` with one commit; `contract` is written into
+    /// `.harness/project.toml` when it is not empty.
+    fn repo(home: &Home, name: &str, contract: &str) -> PathBuf {
+        let root = home.dir.path().join(name);
+        testutil::repository(&root);
+        if !contract.is_empty() {
+            std::fs::create_dir_all(root.join(".harness")).unwrap();
+            std::fs::write(root.join(".harness/project.toml"), contract).unwrap();
+        }
+        root
+    }
+
+    /// A repository adopted with the gate `test -f app.txt`, `app.txt` present and committed.
+    fn working_repo(home: &Home, name: &str) -> PathBuf {
+        let root = repo(
+            home,
+            name,
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n",
+        );
+        std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        root
+    }
+
+    fn args(path: &str, values: &[(&str, Value)], positionals: &[&str]) -> Args {
+        Args {
+            path: path.to_string(),
+            values: values
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.clone()))
+                .collect(),
+            positionals: positionals.iter().map(|p| p.to_string()).collect(),
+        }
+    }
+
+    fn word(value: &str) -> Value {
+        Value::String(value.to_string())
+    }
+
+    /// Run a command in `dir` (the process-wide working directory is restored), holding the output
+    /// it printed.
+    fn run_in<T>(dir: &Path, run: impl FnOnce() -> T) -> (T, Capture) {
+        let old = std::env::current_dir().unwrap();
+        std::env::set_current_dir(dir).unwrap();
+        let (cell, _held) = capture();
+        let outcome = run();
+        std::env::set_current_dir(old).unwrap();
+        (outcome, cell)
+    }
+
+    fn out_of(cell: &Capture) -> String {
+        cell.borrow().lines().join("\n")
+    }
+
+    fn exit_of(result: &Result<i32>) -> i32 {
+        result
+            .as_ref()
+            .unwrap_or_else(|error| panic!("{error}"))
+            .to_owned()
+    }
+
+    fn task_id_from(out: &str) -> String {
+        out.lines()
+            .next()
+            .unwrap_or("")
+            .split(" — ")
+            .next()
+            .unwrap_or("")
+            .to_string()
+    }
+
+    /// Create a task through the command; returns its id.
+    fn new_task(root: &Path, values: &[(&str, Value)], title: &str) -> String {
+        let (result, cell) = run_in(root, || cmd_task_new(&args("task new", values, &[title])));
+        assert_ok(&result);
+        task_id_from(&out_of(&cell))
+    }
+
+    fn assert_ok(result: &Result<i32>) -> i32 {
+        match result {
+            Ok(code) => *code,
+            Err(error) => panic!("command failed: {}", error.message),
+        }
+    }
+
+    /// `checkpoint`, attest, commit, push: the task that `harness done` closes.
+    fn ready_task(home: &mut Home, root: &Path, title: &str) -> String {
+        if !paths::engineer_config().is_file() {
+            setup_engineer(home, false);
+        }
+        let task = new_task(root, &[("dod", word("Retries proven"))], title);
+        let (result, _cell) = run_in(root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, _cell) = run_in(root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("integration test in tests/test_retry.py"))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.py"), "x = 1\n").unwrap();
+        commit(root);
+        push_to(root);
+        task
+    }
+
+    // --- test_cli.py -----------------------------------------------------------------------
+
+    #[test]
+    fn test_zero_is_done_one_is_an_error_two_is_not_done() {
+        let mut home = Home::new("work-cli-exit-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let (result, cell) = run_in(&root, || cmd_whoami(&args("whoami", &[], &[])));
+        assert_eq!(exit_of(&result), 0);
+        assert!(!out_of(&cell).is_empty());
+        let (result, cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &["T-no-such-task"]))
+        });
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code, 1);
+        let _ = cell;
+        let task = new_task(&root, &[("dod", word("x"))], "Open work");
+        let _ = task;
+        let (result, cell) = run_in(&root, || cmd_dod_check(&args("dod check", &[], &[])));
+        assert_eq!(exit_of(&result), 2);
+        assert!(out_of(&cell).contains("item(s) open"));
+    }
+
+    #[test]
+    fn test_version() {
+        let mut home = Home::new("work-cli-version-");
+        scrub(&mut home);
+        let (_result, cell) = run_in(&home.dir.path(), || cmd_version(&args("version", &[], &[])));
+        assert_eq!(out_of(&cell), format!("harness {}", crate::VERSION));
+    }
+
+    /// What the binary prints for a command line, run through its own entry point.
+    fn cli(words: &[&str]) -> (i32, String, String) {
+        let argv: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        let (cell, held) = capture();
+        let outcome = crate::cli::main_outcome(&argv);
+        drop(held);
+        let out = cell.borrow().text();
+        (outcome.code, out, outcome.stderr)
+    }
+
+    /// One machine, several engineers: a second one is added and listed, who answers by default is
+    /// the human's choice, and one goes — with everything of theirs — only when the human says so
+    /// twice. The one who answers by default is not taken off while another would have to be chosen.
+    #[test]
+    fn a_machine_hosts_several_engineers_and_the_roster_says_who_answers_where() {
+        let mut home = Home::new("engineer-");
+        scrub(&mut home);
+        let (code, out, err) = cli(&[
+            "setup",
+            "--name",
+            "Ada",
+            "--role",
+            "backend engineer",
+            "--id",
+            "ada-test",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &serde_json::json!(["test"]),
+        )
+        .unwrap();
+
+        let (code, out, err) = cli(&["engineer", "list"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains(&format!("* {:<16} Ada (ada-test) — backend engineer", "default")),
+            "{out}"
+        );
+
+        let (code, out, err) = cli(&[
+            "engineer",
+            "add",
+            "lia",
+            "--name",
+            "Lia",
+            "--role",
+            "frontend engineer",
+            "--id",
+            "lia",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(
+            out.contains(&format!(
+                "wrote {}",
+                machine::engineer_home("lia").join("engineer.toml").display().to_string()
+            )) && out.contains("`lia` answers nowhere until the default or a route says so"),
+            "{out}"
+        );
+        let (code, out, err) = cli(&["engineer", "list"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains(&format!("  {:<16} Lia (lia) — frontend engineer", "lia")),
+            "{out}"
+        );
+        // Each engineer's bridges are their own: the test's is registered for the new one too.
+        config::set_value(
+            &machine::engineer_home("lia").join("engineer.toml"),
+            "auth",
+            "channels",
+            &serde_json::json!(["test"]),
+        )
+        .unwrap();
+
+        let (code, _, err) = cli(&["engineer", "default", "lia"]);
+        assert_eq!(code, util::EXIT_DENY, "who answers is the human's choice: {err}");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (code, out, err) = cli(&["engineer", "default", "lia"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "`lia` answers by default on this machine.");
+        let (_, out, _) = cli(&["engineer", "list"]);
+        assert!(
+            out.contains(&format!("* {:<16} Lia", "lia"))
+                && out.contains(&format!("  {:<16} Ada", "default")),
+            "{out}"
+        );
+
+        let (code, out, _) = cli(&["engineer", "remove", "default"]);
+        assert_eq!(code, EXIT_ERROR, "said once is not enough");
+        assert!(out.contains("Say `--yes` to do it."), "{out}");
+        let (code, out, err) = cli(&["engineer", "remove", "lia", "--yes"]);
+        assert_eq!(code, EXIT_ERROR, "the one who answers by default stays: {out}{err}");
+        assert!(
+            err.contains("`lia` answers by default on this machine: make another engineer the default first"),
+            "{out}\n{err}"
+        );
+
+        let (code, out, err) = cli(&["engineer", "remove", "default", "--yes"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(
+            out.contains(&format!("removed {}", machine::engineer_home("default").display())),
+            "{out}"
+        );
+        assert!(!machine::engineer_home("default").exists());
+        let (_, out, _) = cli(&["engineer", "list"]);
+        assert!(out.contains("* lia") && !out.contains("Ada"), "{out}");
+
+        let (code, _, err) = cli(&["engineer", "remove", "ghost", "--yes"]);
+        assert_eq!(code, util::EXIT_USAGE);
+        assert!(
+            err.contains("no engineer named `ghost` on this machine; there are: lia"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_setup_creates_an_engineer_and_running_it_again_keeps_everything() {
+        let mut home = Home::new("work-cli-setup-");
+        scrub(&mut home);
+        let (result, _cell) = run_in(&home.dir.path(), || {
+            cmd_setup(&args(
+                "setup",
+                &[
+                    ("name", word("Grace")),
+                    ("role", word("SRE")),
+                    ("focus", word("linux, observability")),
+                    ("language", word("zh-CN")),
+                ],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (_result, cell) = run_in(&home.dir.path(), || cmd_whoami(&args("whoami", &[], &[])));
+        let who = out_of(&cell);
+        for expected in ["Grace", "SRE", "linux, observability", "zh-CN"] {
+            assert!(who.contains(expected), "{expected} missing from:\n{who}");
+        }
+        std::fs::write(
+            paths::home().join("memory/note.md"),
+            "---\nname: note\ntype: user\n---\nkept\n",
+        )
+        .unwrap();
+        let before = std::fs::read(paths::engineer_config()).unwrap();
+        let (result, cell) = run_in(&home.dir.path(), || {
+            cmd_setup(&args("setup", &[("name", word("Someone Else"))], &[]))
+        });
+        assert_ok(&result);
+        let again = out_of(&cell);
+        assert!(again.contains("kept "), "{again}");
+        assert!(again.contains("--force"), "{again}");
+        assert_eq!(std::fs::read(paths::engineer_config()).unwrap(), before);
+        assert!(paths::home().join("memory/note.md").is_file());
+    }
+
+    #[test]
+    fn test_the_engineer_home_is_private() {
+        let mut home = Home::new("work-cli-private-");
+        scrub(&mut home);
+        let (result, _cell) = run_in(&home.dir.path(), || {
+            cmd_setup(&args("setup", &[("name", word("Grace"))], &[]))
+        });
+        assert_ok(&result);
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(paths::home())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0);
+    }
+
+    #[test]
+    fn test_two_homes_are_two_engineers() {
+        let mut home = Home::new("work-cli-two-homes-");
+        scrub(&mut home);
+        let (result, _cell) = run_in(&home.dir.path(), || {
+            cmd_setup(&args(
+                "setup",
+                &[("name", word("Grace")), ("role", word("SRE"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let second = home.dir.path().join("second");
+        home.set_more("HARNESS_HOME", second.to_str().unwrap());
+        config::forget();
+        auth::forget();
+        let (result, _cell) = run_in(&home.dir.path(), || {
+            cmd_setup(&args(
+                "setup",
+                &[("name", word("Linus")), ("role", word("kernel engineer"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (_result, cell) = run_in(&home.dir.path(), || cmd_whoami(&args("whoami", &[], &[])));
+        let other = out_of(&cell);
+        assert!(other.contains("Linus"), "{other}");
+        assert!(!other.contains("Grace"), "{other}");
+        let id_line = |machine: &Path, name: &str| {
+            let text = std::fs::read_to_string(
+                testutil::engineer_dir(machine, name).join("engineer.toml"),
+            )
+            .unwrap();
+            text.lines()
+                .find(|line| line.starts_with("id = "))
+                .unwrap()
+                .to_string()
+        };
+        assert_ne!(
+            id_line(&home.machine(), "default"),
+            id_line(&second, "default"),
+            "two engineers on one machine must not share an id"
+        );
+    }
+
+    #[test]
+    fn test_init_finds_the_projects_own_gate() {
+        let mut home = Home::new("work-cli-init-gate-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let cases: [(&str, &str, &str); 4] = [
+            (
+                "Makefile",
+                "verify:\n\t@true\ntest:\n\t@true\n",
+                "make verify",
+            ),
+            (
+                "package.json",
+                r#"{"scripts": {"test": "vitest run"}}"#,
+                "npm run test",
+            ),
+            ("Cargo.toml", "[package]\nname = \"x\"\n", "cargo test"),
+            ("go.mod", "module example.com/x\n", "go test ./..."),
+        ];
+        for (index, (filename, content, expected)) in cases.into_iter().enumerate() {
+            let root = repo(&home, &format!("repo{index}"), "");
+            std::fs::write(root.join(filename), content).unwrap();
+            let (result, cell) = run_in(&root, || cmd_init(&args("init", &[], &[])));
+            assert_ok(&result);
+            let out = out_of(&cell);
+            assert!(out.contains(expected), "{filename}: {out}");
+            let contract = std::fs::read_to_string(root.join(".harness/project.toml")).unwrap();
+            assert!(
+                contract.contains(&format!("verify = \"{expected}\"")),
+                "{filename}: {contract}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_init_does_not_overwrite_an_adopted_repository() {
+        let mut home = Home::new("work-cli-init-force-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let before = std::fs::read(root.join(".harness/project.toml")).unwrap();
+        let (result, _cell) = run_in(&root, || {
+            cmd_init(&args("init", &[("verify", word("false"))], &[]))
+        });
+        assert!(result.is_err(), "{:?}", result);
+        assert_eq!(
+            std::fs::read(root.join(".harness/project.toml")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn test_a_command_that_needs_an_engineer_says_how_to_create_one() {
+        let mut home = Home::new("work-cli-no-engineer-");
+        scrub(&mut home);
+        let root = repo(&home, "fresh", "");
+        let (result, _cell) = run_in(&root, || cmd_init(&args("init", &[], &[])));
+        assert_ok(&result); // a repository can be adopted before the engineer is set up
+        let (result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        assert_eq!(exit_of(&result), 1);
+        // The Python said "run `harness setup`"; on the roster model the doctor names the roster.
+        let out = out_of(&cell);
+        assert!(out.contains("no engineer at"), "{out}");
+        assert!(out.contains("harness"), "{out}");
+    }
+
+    #[test]
+    fn test_a_subdirectory_belongs_to_the_repository_around_it() {
+        let mut home = Home::new("work-cli-subdir-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let deep = root.join("services/api");
+        std::fs::create_dir_all(&deep).unwrap();
+        let (result, cell) = run_in(&deep, || cmd_brief(&args("brief", &[], &[])));
+        assert_ok(&result);
+        assert!(out_of(&cell).contains(&task), "{}", out_of(&cell));
+    }
+
+    #[test]
+    fn test_a_healthy_setup_has_no_failures() {
+        let mut home = Home::new("work-cli-doctor-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let (result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        let out = out_of(&cell);
+        assert_eq!(exit_of(&result), 0, "{out}");
+        assert!(out.contains("0 failure(s)"), "{out}");
+    }
+
+    #[test]
+    fn test_a_broken_policy_is_a_failure() {
+        let mut home = Home::new("work-cli-doctor-policy-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        std::fs::write(paths::policy_file(), "not = = toml\n").unwrap();
+        auth::forget();
+        let (result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        assert_eq!(exit_of(&result), 1);
+        assert!(out_of(&cell).contains("policy.toml"), "{}", out_of(&cell));
+    }
+
+    #[test]
+    fn test_a_broken_project_file_is_a_failure() {
+        let mut home = Home::new("work-cli-doctor-project-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        std::fs::write(root.join(".harness/project.toml"), "[gates\nverify = \n").unwrap();
+        let (result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        assert_eq!(exit_of(&result), 1);
+        assert!(out_of(&cell).contains("project.toml"), "{}", out_of(&cell));
+    }
+
+    #[test]
+    fn test_an_unreadable_record_of_approvals_is_a_failure_that_says_what_it_costs() {
+        let mut home = Home::new("work-cli-doctor-ledger-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        std::fs::write(paths::auth_state(), "{not json").unwrap();
+        auth::forget();
+        let (result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        assert_eq!(exit_of(&result), 1);
+        let out = out_of(&cell);
+        assert!(
+            out.contains("FAIL the record of approvals cannot be read"),
+            "{out}"
+        );
+        assert!(
+            out.contains("every action that needs one is refused"),
+            "{out}"
+        );
+        assert!(out.contains("auth.json"), "{out}");
+    }
+
+    #[test]
+    fn test_a_grant_that_holds_in_every_project_is_pointed_out() {
+        let mut home = Home::new("work-cli-doctor-grant-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let (_result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        assert!(
+            !out_of(&cell).contains("hold in every project"),
+            "{}",
+            out_of(&cell)
+        );
+        auth::add_grant(
+            "external-message",
+            "email",
+            &auth::project_key(None),
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let (_result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        assert!(
+            !out_of(&cell).contains("hold in every project"),
+            "a grant for this project is ordinary: {}",
+            out_of(&cell)
+        );
+        auth::add_grant("publish", "package-registry", auth::WILDCARD, "", "", "").unwrap();
+        let (_result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        let out = out_of(&cell);
+        assert!(
+            out.contains("1 standing grant(s) hold in every project"),
+            "{out}"
+        );
+        assert!(out.contains("harness auth revoke"), "{out}");
+    }
+
+    #[test]
+    fn test_it_says_where_the_human_answers() {
+        let mut home = Home::new("work-cli-doctor-channel-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let (_result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        assert!(
+            out_of(&cell).contains("the human answers at their own terminal, in the chat"),
+            "{}",
+            out_of(&cell)
+        );
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "chat_approval",
+            &Value::Bool(false),
+        )
+        .unwrap();
+        config::forget();
+        let (_result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
+        let out = out_of(&cell);
+        assert!(out.contains("chat approval is off"), "{out}");
+        assert!(
+            out.contains("or through: test"),
+            "the bridge the test registered: {out}"
+        );
+    }
+
+    // --- test_tasks.py ---------------------------------------------------------------------
+
+    #[test]
+    fn test_a_new_task_is_taken_in_hand() {
+        let mut home = Home::new("work-task-in-hand-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let record = tasks::load(&task).unwrap();
+        assert_eq!(record.state, "active");
+        assert_eq!(tasks::get_focus(), task);
+        assert!(tasks::task_dir(&task).join("HANDOFF.md").is_file());
+    }
+
+    #[test]
+    fn test_no_focus_queues_it_behind_the_task_in_hand() {
+        let mut home = Home::new("work-task-no-focus-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let first = new_task(&root, &[("dod", word("x"))], "First");
+        let second = new_task(
+            &root,
+            &[("dod", word("x")), ("no_focus", Value::Bool(true))],
+            "Second",
+        );
+        assert_eq!(tasks::load(&second).unwrap().state, "queued");
+        assert_eq!(tasks::get_focus(), first);
+    }
+
+    #[test]
+    fn test_a_new_task_does_not_steal_the_agent_from_the_one_in_hand() {
+        let mut home = Home::new("work-task-no-steal-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let first = new_task(&root, &[("dod", word("x"))], "First");
+        let second = new_task(&root, &[("dod", word("x"))], "Second");
+        assert_eq!(tasks::load(&first).unwrap().state, "active");
+        assert_eq!(tasks::load(&second).unwrap().state, "queued");
+    }
+
+    #[test]
+    fn test_taking_another_task_in_hand_pauses_the_first() {
+        let mut home = Home::new("work-task-focus-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let first = new_task(&root, &[("dod", word("x"))], "First");
+        let second = new_task(&root, &[("dod", word("x"))], "Second");
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_focus(&args("task focus", &[], &[&second]))
+        });
+        assert_ok(&result);
+        assert_eq!(tasks::load(&first).unwrap().state, "paused");
+        assert_eq!(tasks::load(&second).unwrap().state, "active");
+        assert_eq!(tasks::get_focus(), second);
+        assert!(
+            tasks::load(&first).unwrap().hold.is_none(),
+            "set aside for now, not parked: the queue offers it again"
+        );
+    }
+
+    #[test]
+    fn test_priority_is_urgent_times_important() {
+        let mut home = Home::new("work-task-priority-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let no_focus: Vec<(&str, Value)> = vec![("no_focus", Value::Bool(true))];
+        let mut values;
+        let outage = {
+            values = no_focus.clone();
+            values.push(("due", word("2h")));
+            new_task(&root, &values, "Outage")
+        };
+        let migration = {
+            values = no_focus.clone();
+            values.push(("due", word("5d")));
+            new_task(&root, &values, "Migration")
+        };
+        let chore = {
+            values = no_focus.clone();
+            values.push(("due", word("2h")));
+            values.push(("not_important", Value::Bool(true)));
+            new_task(&root, &values, "Chore due today")
+        };
+        let someday = {
+            values = no_focus.clone();
+            values.push(("not_important", Value::Bool(true)));
+            new_task(&root, &values, "Someday")
+        };
+        let said_urgent = {
+            values = no_focus.clone();
+            values.push(("urgent", Value::Bool(true)));
+            new_task(&root, &values, "Said urgent")
+        };
+        let said_not_urgent = {
+            values = no_focus.clone();
+            values.push(("due", word("1h")));
+            values.push(("not_urgent", Value::Bool(true)));
+            new_task(&root, &values, "Said not urgent")
+        };
+        let expected = [
+            ("P0", outage),
+            ("P1", migration),
+            ("P2", chore),
+            ("P3", someday),
+            ("P0", said_urgent),
+            ("P1", said_not_urgent),
+        ];
+        for (want, task) in expected {
+            assert_eq!(
+                tasks::priority(&tasks::load(&task).unwrap(), None),
+                want,
+                "{task}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_the_board_orders_by_priority_then_deadline() {
+        let mut home = Home::new("work-task-board-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        for (title, values) in [
+            (
+                "Someday",
+                vec![
+                    ("not_important", Value::Bool(true)),
+                    ("no_focus", Value::Bool(true)),
+                ],
+            ),
+            (
+                "Migration",
+                vec![("due", word("5d")), ("no_focus", Value::Bool(true))],
+            ),
+            (
+                "Outage",
+                vec![("due", word("2h")), ("no_focus", Value::Bool(true))],
+            ),
+            (
+                "Sooner outage",
+                vec![("due", word("1h")), ("no_focus", Value::Bool(true))],
+            ),
+        ] {
+            let _ = new_task(&root, &values, title);
+        }
+        let (_result, cell) = run_in(&root, || cmd_board(&args("board", &[], &[])));
+        let board = out_of(&cell);
+        let order: Vec<usize> = ["Sooner outage", "Outage", "Migration", "Someday"]
+            .iter()
+            .map(|title| board.find(title).unwrap_or(usize::MAX))
+            .collect();
+        let mut sorted = order.clone();
+        sorted.sort();
+        assert_eq!(order, sorted, "{board}");
+    }
+
+    #[test]
+    fn test_blocking_needs_the_fact_and_what_only_the_human_can_give() {
+        let mut home = Home::new("work-task-block-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Rotate the key");
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_block(&args(
+                "task block",
+                &[
+                    ("reason", word("The vendor console wants a login")),
+                    ("need", word("the vendor login")),
+                ],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let record = tasks::load(&task).unwrap();
+        assert_eq!(record.state, "blocked");
+        assert_eq!(record.blocked.as_ref().unwrap().need, "the vendor login");
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_unblock(&args(
+                "task unblock",
+                &[("note", word("login received"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+    }
+
+    #[test]
+    fn test_cancelling_and_pausing_need_a_reason() {
+        let mut home = Home::new("work-task-cancel-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Spike");
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_cancel(&args(
+                "task cancel",
+                &[("why", word("superseded by the vendor fix"))],
+                &[&task],
+            ))
+        });
+        assert_ok(&result);
+        assert_eq!(tasks::load(&task).unwrap().state, "cancelled");
+        assert!(tasks::focused().is_none());
+    }
+
+    #[test]
+    fn test_every_change_to_scope_or_deadline_is_written_down() {
+        let mut home = Home::new("work-task-history-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let task = new_task(
+            &root,
+            &[("due", word("3h")), ("dod", word("Retries proven"))],
+            "Add retry",
+        );
+        let (result, _cell) = run_in(&root, || cmd_task_due(&args("task due", &[], &["2d"])));
+        assert_ok(&result);
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_add(&args("dod add", &[], &["Metrics emitted"]))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_rm(&args("dod rm", &[("why", word("covered by D2"))], &["D1"]))
+        });
+        assert_ok(&result);
+        assert!(out_of(&cell).contains("on record"), "{}", out_of(&cell));
+        let history: Vec<String> = tasks::load(&task)
+            .unwrap()
+            .history
+            .iter()
+            .map(|entry| entry.what.clone())
+            .collect();
+        let joined = history.join(" | ");
+        for expected in ["deadline set to", "D2", "D1", "covered by D2"] {
+            assert!(
+                joined.contains(expected),
+                "{expected} missing from: {joined}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_a_task_remembers_the_message_it_came_from() {
+        let mut home = Home::new("work-task-origin-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let project = Project::new(&root);
+        inbox::add(
+            &project,
+            "Please add a retry to the payment client",
+            "S1",
+            "prompt",
+        )
+        .unwrap();
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_new(&args(
+                "task new",
+                &[("origin", word("M-1")), ("dod", word("x"))],
+                &["Add retry"],
+            ))
+        });
+        assert_ok(&result);
+        let task = tasks::resolve("Add retry").unwrap();
+        assert_eq!(task.origin, ["M-1"]);
+        let message = inbox::get(&project, "M-1").unwrap();
+        assert_eq!(message.kind, "task");
+        assert_eq!(message.task, task.id);
+    }
+
+    #[test]
+    fn test_a_task_in_another_checkout_cannot_be_mistaken_for_one_here() {
+        let mut home = Home::new("work-task-elsewhere-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &["T-20200101-nope"]))
+        });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_an_item_without_a_command_needs_an_attestation_with_evidence() {
+        let mut home = Home::new("work-dod-attest-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(&root, &[("dod", word("Idempotency reviewed"))], "Add retry");
+        let verdict = |root: &Path| -> Value {
+            let (result, cell) = run_in(root, || {
+                cmd_dod_check(&args("dod check", &[("json", Value::Bool(true))], &[]))
+            });
+            assert_eq!(exit_of(&result), 2);
+            serde_json::from_str::<Value>(&out_of(&cell)).unwrap()
+        };
+        let verdicts = verdict(&root);
+        let item = verdicts["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "D1")
+            .unwrap();
+        assert_eq!(item["status"], "fail");
+        let (result, _cell) = run_in(&root, || cmd_dod_attest(&args("dod attest", &[], &["D1"])));
+        assert!(
+            result.is_err(),
+            "an attestation without evidence is a claim"
+        );
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[(
+                    "evidence",
+                    word("client sends an idempotency key; see payment_client.py"),
+                )],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        let verdicts = verdict(&root);
+        let item = verdicts["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "D1")
+            .unwrap();
+        assert_eq!(item["status"], "pass");
+    }
+
+    #[test]
+    fn test_a_waiver_is_visible_and_needs_a_reason() {
+        let mut home = Home::new("work-dod-waive-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(
+            &root,
+            &[
+                ("check", word("Load test :: false")),
+                ("dod", word("Reviewed")),
+            ],
+            "Add retry",
+        );
+        let (result, _cell) = run_in(&root, || cmd_dod_waive(&args("dod waive", &[], &["D1"])));
+        assert!(result.is_err());
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_waive(&args(
+                "dod waive",
+                &[(
+                    "why",
+                    word("no load rig this week; owner accepted on 03-01"),
+                )],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || cmd_dod_check(&args("dod check", &[], &[])));
+        let out = out_of(&cell);
+        assert!(out.contains("no load rig"), "{out}");
+        assert_eq!(exit_of(&result), 2, "Reviewed is still open: {out}");
+        let (_result, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
+        assert!(out_of(&cell).contains("waived"), "{}", out_of(&cell));
+        let history: String = tasks::load(&task)
+            .unwrap()
+            .history
+            .iter()
+            .map(|entry| entry.what.clone())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(history.contains("dod.waive"), "{history}");
+    }
+
+    #[test]
+    fn test_a_failing_check_shows_the_end_of_its_output() {
+        let mut home = Home::new("work-dod-fail-tail-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(
+            &root,
+            &[(
+                "check",
+                word("Suite :: sh -c 'echo 12 passed; echo FAILED test_retry_backoff; exit 1'"),
+            )],
+            "Add retry",
+        );
+        let (result, cell) = run_in(&root, || cmd_dod_check(&args("dod check", &[], &[])));
+        assert_eq!(exit_of(&result), 2);
+        assert!(
+            out_of(&cell).contains("FAILED test_retry_backoff"),
+            "{}",
+            out_of(&cell)
+        );
+    }
+
+    #[test]
+    fn test_no_run_reports_without_executing_anything() {
+        let mut home = Home::new("work-dod-no-run-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let counter = home.dir.path().join("runs");
+        new_task(
+            &root,
+            &[(
+                "check",
+                word(&format!(
+                    "Counted :: sh -c 'echo run >> {}'",
+                    counter.display()
+                )),
+            )],
+            "Add retry",
+        );
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(!counter.exists());
+        assert!(
+            out_of(&cell).contains("not run on this tree yet"),
+            "{}",
+            out_of(&cell)
+        );
+    }
+
+    // --- closing ---------------------------------------------------------------------------
+
+    #[test]
+    fn test_done_records_the_commit_and_the_verdicts() {
+        let mut home = Home::new("work-done-record-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        let task = ready_task(&mut home, &root, "Add retry");
+        let head = util::git_head(&root);
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Payment client retries three times"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        let record = tasks::load(&task).unwrap();
+        assert_eq!(record.state, "done");
+        assert_eq!(record.result.as_ref().unwrap().head, head);
+        assert_eq!(record.summary, "Payment client retries three times");
+        assert!(
+            record
+                .result
+                .as_ref()
+                .unwrap()
+                .items
+                .iter()
+                .all(|item| item.status == "pass"),
+            "{:?}",
+            record.result
+        );
+        assert!(
+            out.contains(&format!("DONE {} @{}", task, &head[..12])),
+            "{out}"
+        );
+        let handoff_text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
+        assert!(handoff_text.contains("**Closed**"), "{handoff_text}");
+    }
+
+    #[test]
+    fn test_the_human_is_told_when_a_task_closes() {
+        let mut home = Home::new("work-done-notify-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        setup_engineer(&mut home, false);
+        let sink = home.dir.path().join("notified.jsonl");
+        config::set_value(
+            &paths::engineer_config(),
+            "notify",
+            "command",
+            &word(&format!(
+                "cat >> {}; echo >> {}",
+                sink.display(),
+                sink.display()
+            )),
+        )
+        .unwrap();
+        config::forget();
+        let task = ready_task(&mut home, &root, "Add retry");
+        let head = util::git_head(&root);
+        let (result, _cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Payment client retries three times"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let events: Vec<Value> = std::fs::read_to_string(&sink)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let done: Vec<&Value> = events
+            .iter()
+            .filter(|event| event["kind"] == "done")
+            .collect();
+        assert_eq!(done.len(), 1, "{events:?}");
+        assert_eq!(done[0]["task"], word(&task));
+        assert_eq!(done[0]["project"], word("demo"));
+        assert_eq!(done[0]["urgent"], Value::Bool(false));
+        let body = done[0]["body"].as_str().unwrap();
+        assert!(
+            body.contains("Payment client retries three times"),
+            "{body}"
+        );
+        assert!(body.contains(&head[..12]), "{body}");
+    }
+
+    #[test]
+    fn test_done_refuses_and_changes_nothing_when_an_item_is_open() {
+        let mut home = Home::new("work-done-refuses-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        setup_engineer(&mut home, false);
+        let task = new_task(&root, &[("dod", word("Retries proven"))], "Add retry");
+        let before = util::git_head(&root);
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("it works, trust me"))],
+                &[],
+            ))
+        });
+        assert_eq!(exit_of(&result), 2);
+        let out = out_of(&cell);
+        assert!(out.contains("Not done:"), "{out}");
+        assert!(out.contains("Nothing was closed."), "{out}");
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        assert_eq!(util::git_head(&root), before);
+    }
+
+    #[test]
+    fn test_the_project_gate_decides() {
+        let mut home = Home::new("work-done-gate-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        let task = ready_task(&mut home, &root, "Add retry");
+        testutil::git(root.as_path(), &["git", "rm", "-q", "app.txt"]);
+        commit(&root);
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Payment client retries three times"))],
+                &[],
+            ))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(out_of(&cell).contains("FAIL  verify"), "{}", out_of(&cell));
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+    }
+
+    #[test]
+    fn test_closing_names_the_next_task() {
+        let mut home = Home::new("work-done-next-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        setup_engineer(&mut home, false);
+        let _ = new_task(
+            &root,
+            &[("no_focus", Value::Bool(true)), ("dod", word("x"))],
+            "Second thing",
+        );
+        ready_task(&mut home, &root, "Add retry");
+        let (_result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Retries added and proven"))],
+                &[],
+            ))
+        });
+        assert!(out_of(&cell).contains("Second thing"), "{}", out_of(&cell));
+    }
+
+    #[test]
+    fn test_a_closed_task_cannot_be_closed_or_reopened_by_accident() {
+        let mut home = Home::new("work-done-again-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        setup_engineer(&mut home, true);
+        let task = ready_task(&mut home, &root, "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Retries added and proven"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[
+                    ("summary", word("Closing it a second time")),
+                    ("task", word(&task)),
+                ],
+                &[],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code, 1);
+        assert!(error.message.contains("already done"), "{}", error.message);
+        let _ = cell;
+        let (result, cell) = run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&task])));
+        let error = result.unwrap_err();
+        assert!(out_of(&cell).is_empty());
+        assert!(error.message.contains("new task"), "{}", error.message);
+    }
+
+    #[test]
+    fn test_without_a_remote_pushed_is_skipped_not_failed() {
+        let mut home = Home::new("work-done-solo-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = repo(
+            &home,
+            "solo",
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"true\"\n",
+        );
+        std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+        commit(&root);
+        let task = new_task(&root, &[("dod", word("x"))], "Local");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("did it"))], &[]))
+        });
+        assert_ok(&result);
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("ran it"))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        commit(&root);
+        let (result, _cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Local work finished"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        assert_eq!(tasks::load(&task).unwrap().state, "done");
+    }
+
+    #[test]
+    fn test_removing_an_item_is_kept_and_reported_at_the_close() {
+        let mut home = Home::new("work-dod-removed-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        setup_engineer(&mut home, false);
+        let sink = home.dir.path().join("notified.jsonl");
+        config::set_value(
+            &paths::engineer_config(),
+            "notify",
+            "command",
+            &word(&format!(
+                "cat >> {}; echo >> {}",
+                sink.display(),
+                sink.display()
+            )),
+        )
+        .unwrap();
+        config::forget();
+        let task = new_task(
+            &root,
+            &[(
+                "dod",
+                Value::Array(vec![word("Retries proven"), word("Metrics emitted")]),
+            )],
+            "Add retry",
+        );
+        let (result, _cell) = run_in(&root, || cmd_dod_rm(&args("dod rm", &[], &["D2"])));
+        assert!(result.is_err(), "no reason, no removal");
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_rm(&args(
+                "dod rm",
+                &[("why", word("the metrics moved to the observability task"))],
+                &["D2"],
+            ))
+        });
+        assert_ok(&result);
+        assert!(out_of(&cell).contains("on record"), "{}", out_of(&cell));
+        let gone = tasks::load(&task).unwrap().removed;
+        assert_eq!(
+            gone.iter()
+                .map(|item| (item.id.clone(), item.text.clone()))
+                .collect::<Vec<_>>(),
+            [("D2".to_string(), "Metrics emitted".to_string())]
+        );
+        let (_result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        let (_result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("integration test in tests/test_retry.py"))],
+                &["D1"],
+            ))
+        });
+        commit(&root);
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Retries added and proven"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let closed = out_of(&cell);
+        assert!(
+            closed.contains(
+                "removed: D2 Metrics emitted — the metrics moved to the observability task"
+            ),
+            "{closed}"
+        );
+        let events: Vec<Value> = std::fs::read_to_string(&sink)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let done: Vec<&Value> = events
+            .iter()
+            .filter(|event| event["kind"] == "done")
+            .collect();
+        assert_eq!(done.len(), 1);
+        assert!(
+            done[0]["body"]
+                .as_str()
+                .unwrap()
+                .contains("Removed from the acceptance: D2 Metrics emitted"),
+            "{}",
+            done[0]["body"]
+        );
+    }
+
+    #[test]
+    fn test_a_generic_item_cannot_be_removed_or_waived_for_one_task() {
+        let mut home = Home::new("work-dod-generic-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(&root, &[("dod", word("Retries proven"))], "Add retry");
+        for (name, values, positionals) in [
+            (
+                "dod rm",
+                vec![("why", word("it is slow today"))],
+                vec!["verify"],
+            ),
+            (
+                "dod waive",
+                vec![("why", word("will push tomorrow"))],
+                vec!["pushed"],
+            ),
+        ] {
+            let (result, _cell) = run_in(&root, || cmd_dod_rm(&args(name, &values, &positionals)));
+            let error = result
+                .err()
+                .unwrap_or_else(|| panic!("{name} should refuse"));
+            assert!(
+                error.message.contains("[dod] disable"),
+                "{name}: {}",
+                error.message
+            );
+        }
+    }
+
+    #[test]
+    fn test_a_command_written_into_a_plain_item_is_caught_not_swallowed() {
+        let mut home = Home::new("work-dod-colon-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let (result, cell) = run_in(&root, || {
+            cmd_task_new(&args(
+                "task new",
+                &[("dod", word("Tests pass :: make test"))],
+                &["Add retry"],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("--check"), "{}", error.message);
+        let _ = cell;
+        assert!(tasks::all_tasks().unwrap().is_empty());
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_new(&args(
+                "task new",
+                &[("check", word("Tests pass :: true"))],
+                &["Add retry"],
+            ))
+        });
+        assert_ok(&result);
+    }
+
+    #[test]
+    fn test_a_cancelled_task_comes_back_only_on_the_humans_word() {
+        let mut home = Home::new("work-task-reopen-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Spike");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_cancel(&args("task cancel", &[("why", word("dropped"))], &[&task]))
+        });
+        assert_ok(&result);
+        home.set_more("HARNESS_HUMAN_CHANNEL", "");
+        let (result, cell) = run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&task])));
+        let error = result.unwrap_err();
+        assert!(error.message.contains("human's call"), "{}", error.message);
+        let _ = cell;
+        assert_eq!(tasks::load(&task).unwrap().state, "cancelled");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (result, _cell) = run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&task])));
+        assert_ok(&result);
+        let record = tasks::load(&task).unwrap();
+        assert_eq!(record.state, "active");
+        assert!(record.closed.is_none());
+        let history = record
+            .history
+            .iter()
+            .map(|entry| entry.what.clone())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(history.contains("taken up again"), "{history}");
+        assert_eq!(tasks::get_focus(), task);
+    }
+
+    #[test]
+    fn test_a_task_closed_as_done_stays_closed() {
+        let mut home = Home::new("work-task-closed-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let task = ready_task(&mut home, &root, "Spike");
+        let (result, _cell) = run_in(&root, || {
+            cmd_done(&args("done", &[("summary", word("Spike finished"))], &[]))
+        });
+        assert_ok(&result);
+        let (result, _cell) = run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&task])));
+        let error = result.unwrap_err();
+        assert!(error.message.contains("new task"), "{}", error.message);
+    }
+
+    #[test]
+    fn test_a_branch_without_an_upstream_is_told_how_to_get_one() {
+        let mut home = Home::new("work-task-upstream-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(&root, &[("dod", word("x"))], "Add retry");
+        testutil::git(root.as_path(), &["git", "checkout", "-q", "-b", "topic"]);
+        std::fs::write(root.join("retry.py"), "x = 1\n").unwrap();
+        commit(&root);
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("json", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        let verdicts: Value = serde_json::from_str(&out_of(&cell)).unwrap();
+        let pushed = verdicts["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "pushed")
+            .unwrap();
+        assert_eq!(pushed["status"], "fail");
+        let detail = pushed["detail"].as_str().unwrap();
+        assert!(detail.contains("git push -u"), "{detail}");
+        assert!(detail.contains("topic"), "{detail}");
+    }
+
+    #[test]
+    fn test_the_task_record_that_cannot_be_read_is_named() {
+        let mut home = Home::new("work-task-damaged-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let record = tasks::task_dir(&task).join("task.json");
+        std::fs::write(&record, "{broken").unwrap();
+        assert!(tasks::focused().is_none());
+        assert!(
+            tasks::focus_problem().contains("task.json"),
+            "{}",
+            tasks::focus_problem()
+        );
+        std::fs::write(&record, format!("{{\"id\": \"{task}\"}}")).unwrap();
+        assert!(
+            tasks::focus_problem().contains("task.json"),
+            "half a record is no record: {}",
+            tasks::focus_problem()
+        );
+    }
+
+    // --- the handoff and checkpoint commands (the command parts of tests/test_handoff.py) ---
+
+    #[test]
+    fn test_checkpoint_appends_a_dated_line_to_the_log() {
+        let mut home = Home::new("work-handoff-checkpoint-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        at(&mut home, "2026-03-01T10:00:00Z");
+        let (result, cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("Plan:\n  three   attempts\twith jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        assert!(out_of(&cell).contains("Noted in "), "{}", out_of(&cell));
+        at(&mut home, "2026-03-01T11:30:00Z");
+        let (_result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("Attempts in; refunds next"))],
+                &[],
+            ))
+        });
+        let record = tasks::load(&task).unwrap();
+        let text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
+        let entries = handoff::log_entries(&text);
+        assert_eq!(
+            entries,
+            [
+                "- 2026-03-01T09:00:00Z created",
+                "- 2026-03-01T10:00:00Z Plan: three attempts with jitter",
+                "- 2026-03-01T11:30:00Z Attempts in; refunds next",
+            ]
+        );
+        assert!(text.ends_with("- 2026-03-01T11:30:00Z Attempts in; refunds next\n"));
+    }
+
+    #[test]
+    fn test_handoff_prints_the_document_and_its_path() {
+        let mut home = Home::new("work-handoff-print-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, cell) = run_in(&root, || {
+            cmd_handoff(&args("handoff", &[("path", Value::Bool(true))], &[]))
+        });
+        assert_ok(&result);
+        let shown = out_of(&cell);
+        assert!(shown.ends_with("HANDOFF.md"), "{shown}");
+        let (result, cell) = run_in(&root, || cmd_handoff(&args("handoff", &[], &[])));
+        assert_ok(&result);
+        let text = out_of(&cell);
+        assert!(text.contains(&format!("# Handoff — Add retry")), "{text}");
+        assert!(text.contains(&task), "{text}");
+        let (result, cell) = run_in(&root, || {
+            cmd_handoff(&args("handoff", &[("check", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2, "nothing recorded since creation");
+        assert!(
+            out_of(&cell).contains("nothing recorded since creation"),
+            "{}",
+            out_of(&cell)
+        );
+    }
+
+    // --- the inbox commands (the command parts of tests/test_inbox.py) ----------------------
+
+    #[test]
+    fn test_inbox_list_shows_untriaged_messages_and_marks_triaged_ones() {
+        let mut home = Home::new("work-inbox-list-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let project = Project::new(&root);
+        inbox::add(&project, "Please add retries", "S1", "prompt").unwrap();
+        inbox::add(&project, "Also log each attempt", "S1", "prompt").unwrap();
+        inbox::triage(&project, "M-2", "question", "", "").unwrap();
+        let (_result, cell) = run_in(&root, || cmd_inbox_list(&args("inbox list", &[], &[])));
+        let listing = out_of(&cell);
+        assert!(listing.contains("M-1"), "{listing}");
+        assert!(
+            !listing.contains("M-2"),
+            "triaged messages stay off the untriaged list: {listing}"
+        );
+        let (_result, cell) = run_in(&root, || {
+            cmd_inbox_list(&args("inbox list", &[("all", Value::Bool(true))], &[]))
+        });
+        let listing = out_of(&cell);
+        assert!(listing.contains("[question]"), "{listing}");
+        let (_result, cell) = run_in(&root, || cmd_inbox_show(&args("inbox show", &[], &["M-1"])));
+        let shown = out_of(&cell);
+        assert!(shown.contains("M-1 — "), "{shown}");
+        assert!(shown.contains("not triaged"), "{shown}");
+        assert!(shown.contains("Please add retries"), "{shown}");
+    }
+
+    #[test]
+    fn test_inbox_triage_links_a_task_and_says_what_a_stop_means() {
+        let mut home = Home::new("work-inbox-triage-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let project = Project::new(&root);
+        inbox::add(&project, "please stop for now", "S1", "prompt").unwrap();
+        inbox::add(&project, "start the retry work", "S1", "prompt").unwrap();
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, cell) = run_in(&root, || {
+            cmd_inbox_triage(&args(
+                "inbox triage",
+                &[("kind", word("task")), ("task", word(&task))],
+                &["M-2"],
+            ))
+        });
+        assert_ok(&result);
+        assert!(
+            out_of(&cell).contains(&format!("M-2 is task → {task}")),
+            "{}",
+            out_of(&cell)
+        );
+        let (result, cell) = run_in(&root, || {
+            cmd_inbox_triage(&args("inbox triage", &[("kind", word("stop"))], &["M-1"]))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains("Paused"), "{out}");
+        assert!(out.contains("It stays on the board"), "{out}");
+        let record = tasks::load(&task).unwrap();
+        assert_eq!(record.state, "paused");
+        assert_eq!(record.hold.as_ref().unwrap()["from"], word("M-1"));
+    }
+
+    #[test]
+    fn test_inbox_triage_of_a_task_kind_without_a_task_points_at_task_new() {
+        let mut home = Home::new("work-inbox-hint-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let project = Project::new(&root);
+        inbox::add(&project, "please add retries", "S1", "prompt").unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_inbox_triage(&args("inbox triage", &[("kind", word("task"))], &["M-1"]))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(
+            out.contains("A task needs a record: `harness task new"),
+            "{out}"
+        );
+        assert!(out.contains("--from M-1"), "{out}");
+        let (_result, cell) = run_in(&root, || {
+            cmd_inbox_triage(&args(
+                "inbox triage",
+                &[("kind", word("feedback"))],
+                &["M-1"],
+            ))
+        });
+        assert!(
+            out_of(&cell).contains("Feedback is worth keeping"),
+            "{}",
+            out_of(&cell)
+        );
+    }
+
+    // --- the clock command (the command parts of tests/test_clock.py) -----------------------
+
+    #[test]
+    fn test_render_with_a_project_says_when_the_human_last_spoke() {
+        let mut home = Home::new("work-clock-presence-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let project = Project::new(&root);
+        at(&mut home, "2026-01-01T00:00:00Z");
+        inbox::add(&project, "please add retries", "S1", "prompt").unwrap();
+        at(&mut home, "2026-01-01T00:03:00Z");
+        let (_result, cell) = run_in(&root, || cmd_clock(&args("clock", &[], &[])));
+        assert!(
+            out_of(&cell).contains("Human: last spoke 3m ago (here)"),
+            "{}",
+            out_of(&cell)
+        );
+    }
+
+    #[test]
+    fn test_clock_names_the_task_in_hand_and_its_time() {
+        let mut home = Home::new("work-clock-task-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-01-01T00:00:00Z");
+        let task = new_task(
+            &root,
+            &[("due", word("4h")), ("dod", word("x"))],
+            "Add retry",
+        );
+        at(&mut home, "2026-01-01T01:00:00Z");
+        let (_result, cell) = run_in(&root, || cmd_clock(&args("clock", &[], &[])));
+        let text = out_of(&cell);
+        assert!(
+            text.contains(&format!("Task: {task} — Add retry")),
+            "{text}"
+        );
+        assert!(text.contains("due in 3h"), "{text}");
+        assert!(
+            text.contains("Elapsed: 1h (25% of the time used)"),
+            "{text}"
+        );
+    }
+
+    // --- init through the command (the command parts of tests/test_config.py's InitTest) ----
+
+    #[test]
+    fn test_init_writes_the_contract_with_the_detected_gate() {
+        let mut home = Home::new("work-init-detected-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = repo(&home, "plain", "");
+        std::fs::write(root.join("Makefile"), "test:\n\tpython3 -m unittest\n").unwrap();
+        let (result, cell) = run_in(&root, || cmd_init(&args("init", &[], &[])));
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(
+            out.contains(
+                "verification gate: `make test` — Detected: the `test` target in the Makefile."
+            ),
+            "{out}"
+        );
+        let contract = std::fs::read_to_string(root.join(".harness/project.toml")).unwrap();
+        assert!(contract.contains("verify = \"make test\""), "{contract}");
+        let ignore = std::fs::read_to_string(root.join(".harness/.gitignore")).unwrap();
+        assert!(ignore.contains("local/"), "{ignore}");
+    }
+
+    #[test]
+    fn test_an_explicit_verify_command_wins_over_detection() {
+        let mut home = Home::new("work-init-explicit-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = repo(&home, "plain", "");
+        std::fs::write(root.join("Makefile"), "test:\n\tpython3 -m unittest\n").unwrap();
+        let (result, _cell) = run_in(&root, || {
+            cmd_init(&args(
+                "init",
+                &[
+                    ("verify", word("make lint test")),
+                    ("name", word("Payments")),
+                ],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let contract = std::fs::read_to_string(root.join(".harness/project.toml")).unwrap();
+        assert!(
+            contract.contains("verify = \"make lint test\""),
+            "{contract}"
+        );
+        assert!(contract.contains("name = \"Payments\""), "{contract}");
+    }
+
+    // --- setup refusals ---------------------------------------------------------------------
+
+    #[test]
+    fn test_setup_force_delegated_refused() {
+        let mut home = Home::new("work-setup-refused-");
+        scrub(&mut home);
+        home.set_more("HARNESS_DELEGATED", "1");
+        let (result, cell) = run_in(&home.dir.path(), || {
+            cmd_setup(&args("setup", &[("force", Value::Bool(true))], &[]))
+        });
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code, 4);
+        assert_eq!(
+            error.message,
+            "Rewriting this engineer's settings is the human's to do, in a terminal of their own \
+             (this is a delegated or driven session)."
+        );
+        assert!(out_of(&cell).is_empty());
+    }
+
+    #[test]
+    fn test_integrate_remove_delegated_refused() {
+        let mut home = Home::new("work-integrate-refused-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        home.set_more("HARNESS_DELEGATED", "1");
+        let (result, cell) = run_in(&root, || {
+            cmd_integrate(&args(
+                "integrate",
+                &[("remove", Value::Bool(true))],
+                &["agents"],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code, 4);
+        assert_eq!(
+            error.message,
+            "Unwiring harness from the agent tools is the human's to do, in a terminal of their \
+             own (this is a delegated or driven session)."
+        );
+        assert!(out_of(&cell).is_empty());
+    }
+
+    #[test]
+    fn test_accept_contract_needs_an_adopted_repository_and_the_human() {
+        let mut home = Home::new("work-accept-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = repo(&home, "bare", "");
+        let (result, _cell) = run_in(&root, || {
+            cmd_init(&args("init", &[("accept", Value::Bool(true))], &[]))
+        });
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.message,
+            "this directory is not an adopted repository: there is no contract to accept"
+        );
+        let adopted = working_repo(&home, "adopted");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "");
+        let (result, _cell) = run_in(&adopted, || {
+            cmd_init(&args("init", &[("accept", Value::Bool(true))], &[]))
+        });
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code, 4);
+        assert!(
+            error
+                .message
+                .starts_with("Accepting a change to the project contract is the human's decision"),
+            "{}",
+            error.message
+        );
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (result, cell) = run_in(&adopted, || {
+            cmd_init(&args("init", &[("accept", Value::Bool(true))], &[]))
+        });
+        assert_ok(&result);
+        assert!(
+            out_of(&cell)
+                .contains("Accepted: .harness/project.toml as it stands is the contract. Nothing was loosened."),
+            "{}",
+            out_of(&cell)
+        );
+    }
+
+    #[test]
+    fn test_whoami_without_a_setup_says_how_to_create_one() {
+        let mut home = Home::new("work-whoami-no-setup-");
+        scrub(&mut home);
+        let (_result, cell) = run_in(&home.dir.path(), || cmd_whoami(&args("whoami", &[], &[])));
+        let who = out_of(&cell);
+        assert!(who.contains("(not set up: `harness setup`)"), "{who}");
+        assert!(who.contains("Tier flagship: claude / opus"), "{who}");
+        assert!(
+            who.contains("Authorization: 0 standing grant(s); a grant after 3 approvals in a row"),
+            "{who}"
+        );
+        assert!(who.contains("Memory: 0 note(s), 0 lesson(s)"), "{who}");
+    }
+}

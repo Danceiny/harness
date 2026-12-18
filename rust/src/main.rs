@@ -1,7 +1,24 @@
+//! The `harness` binary: the command line's entry point, mirroring Python's `cli.main`.
+//!
+//! Everything the invocation does lives in [`harness::cli::main_outcome`]; this file only carries
+//! its [`Outcome`](harness::cli::Outcome) to the streams and exits with its code. A closed pipe
+//! ends the process quietly, as it does every Unix tool: the commands print while they run, and
+//! `harness board | head -1` must not end in a panic.
+use std::io::Write;
+
 fn main() {
-    eprintln!(
-        "harness {}: the Rust kernel is being ported",
-        harness::VERSION
-    );
-    std::process::exit(harness::util::EXIT_ERROR);
+    // SAFETY: `signal` sets one disposition, to the default one.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let outcome = harness::cli::main_outcome(&argv);
+    if !outcome.stdout.is_empty() {
+        let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
+        let _ = std::io::stdout().flush();
+    }
+    if !outcome.stderr.is_empty() {
+        let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
+    }
+    std::process::exit(outcome.code);
 }

@@ -308,6 +308,49 @@ pub fn create(name: &str, identity: &Identity, force: bool) -> Result<Vec<String
     Ok(done)
 }
 
+/// Take an engineer off this machine: their whole directory — tasks, handoffs, evidence, memory,
+/// the record of approvals — and the routes that sent work to them. The one who answers by default
+/// stays while another engineer could take that place: make another the default first. Returns
+/// what was removed, as lines for the person.
+pub fn remove(name: &str) -> Result<Vec<String>> {
+    let name = the_one(name.trim())?;
+    let mut roster = load_roster()?;
+    let default = roster
+        .default
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    if default == name && names().iter().any(|other| other != &name) {
+        bail!(
+            "`{name}` answers by default on this machine: make another engineer the default first (`harness \
+             engineer default <name>`)"
+        );
+    }
+    let home = engineer_home(&name);
+    let routes: Vec<String> = roster
+        .route
+        .iter()
+        .filter(|route| route.engineer.trim() == name)
+        .map(|route| route.prefix.clone())
+        .collect();
+    roster.route.retain(|route| route.engineer.trim() != name);
+    if default == name {
+        roster.default = None;
+    }
+    if !routes.is_empty() || default == name {
+        util::atomic_write(&roster_path(), &roster_toml(&roster), 0o644)?;
+    }
+    fs::remove_dir_all(&home)
+        .map_err(|error| HarnessError::new(format!("{}: {}", home.display(), error)))?;
+    config::forget();
+    let mut done = vec![format!("removed {}", home.display())];
+    for prefix in routes {
+        done.push(format!("no route sends {prefix} to `{name}` any more"));
+    }
+    Ok(done)
+}
+
 /// Make an existing engineer the one who answers by default.
 pub fn set_default(name: &str) -> Result<()> {
     let name = the_one(name.trim())?;

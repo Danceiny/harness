@@ -147,7 +147,9 @@ installed and nothing committed. From wave 2 on, port to this model, not to the 
   for that repository (kept in the home, `repos/<key>.toml`); what the repository volunteers in
   `.harness/project.toml` (optional — for a team that wants to share a contract through git; it can
   tighten, never loosen); an automatic detection, cached in the home. `harness init` still writes a
-  repository contract for those who want one; it is no longer a precondition for anything.
+  repository contract for those who want one; it is no longer a precondition for anything —
+  `verify`, `prove`, `evidence`, `tool` and the rest take the repository they run in as it is.
+  `delegate` and `drive` are the exception: a work order is written from the contract.
 - **Tasks belong to the engineer.** A task names a *workspace root*: the repository it was started in,
   or a directory above when the work spans repositories. At creation every git repository under that
   root gets a baseline (its HEAD and its tree id); at the Definition of Done, each repository that left

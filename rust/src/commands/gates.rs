@@ -3194,4 +3194,57 @@ mod command_tests {
             .ok("bootstrap", &["bootstrap", "--write"])
             .says("Kept .harness/tools.toml: it is already somebody's work");
     }
+
+    #[test]
+    fn a_repository_that_holds_no_contract_is_verified_and_tooled_all_the_same() {
+        // The model: a repository needs nothing installed. Where it holds no contract, what
+        // `verify` runs and what its tools are is found by detection; only a work order, which is
+        // written from the contract, still asks for one.
+        let mut sandbox = Sandbox::new("gates-no-contract-");
+        fs::remove_file(sandbox.repo.join(".harness/project.toml")).unwrap();
+        fs::write(
+            sandbox.repo.join("Makefile"),
+            "test:\n\ttest -f app.txt\n\n.PHONY: test\n",
+        )
+        .unwrap();
+        testutil::git(&sandbox.repo, &["git", "add", "-A"]);
+        testutil::git(
+            &sandbox.repo,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "no contract",
+            ],
+        );
+        sandbox
+            .ok("bootstrap", &["bootstrap", "--write"])
+            .says("Wrote .harness/tools.toml");
+        sandbox
+            .ok("tool check", &["tool", "check"])
+            .says(".harness/tools is as .harness/tools.toml generates it.");
+        sandbox
+            .ok("verify", &["verify"])
+            .says("PASS verify [E-");
+        sandbox
+            .ok("prove", &["prove", "--", "./.harness/tools/test"])
+            .says("PASS");
+        sandbox
+            .ok("evidence list", &["evidence", "list"])
+            .says("verify — make test")
+            .says("./.harness/tools/test");
+        sandbox
+            .run(
+                "delegate",
+                &["delegate", "--dry-run", "do something"],
+                &[],
+            )
+            .ends_with("delegate", EXIT_ERROR)
+            .refuses_with("has no .harness/project.toml yet");
+    }
 }

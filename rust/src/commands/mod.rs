@@ -93,8 +93,12 @@ pub fn capture() -> (Capture, impl Drop) {
 }
 
 /// The project the command runs in; an error when this is not an adopted repository.
+/// The repository a command runs in. Always constructible, as the model says: a repository needs
+/// nothing installed, so what is checked, proven or recorded in one is found where it is, with or
+/// without a contract — only outside any repository is there nothing to run against. A command
+/// that writes from the contract (`delegate`, `drive`) asks for one explicitly.
 pub fn project() -> Result<Project> {
-    paths::require_project(None, true)
+    paths::require_project(None, false)
 }
 
 /// The project when there is one that was adopted; `None` anywhere else.

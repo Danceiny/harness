@@ -257,9 +257,8 @@ pub fn find_project(cwd: Option<&Path>) -> Option<Project> {
 
 /// The project `cwd` belongs to; an error that says what to run when there is none.
 pub fn require_project(cwd: Option<&Path>, initialized: bool) -> Result<Project> {
-    let project = find_project(cwd).ok_or_else(|| {
-        HarnessError::new("not inside a project: cd into a repository, then run `harness init`")
-    })?;
+    let project = find_project(cwd)
+        .ok_or_else(|| HarnessError::new("not inside a repository: cd into one first"))?;
     if initialized && !project.initialized() {
         bail!(
             "{} has no {}/{} yet: run `harness init` there",

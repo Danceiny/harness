@@ -3,9 +3,10 @@
 //! `cmd_drive`. Harness starts the agent tool's own CLI with a work order and records what comes
 //! back as a claim; it is never the worker ([`crate::route`]).
 use crate::cli::Args;
-use crate::commands::{project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
+use crate::commands::{say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
 use crate::evidence;
 use crate::integrations;
+use crate::paths::{self, Project};
 use crate::route::{self, Delegation};
 use crate::shell;
 use crate::tasks;
@@ -89,8 +90,13 @@ pub fn cmd_route(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// A work order is written from the repository's contract: one that holds none is told to make it.
+fn contracted_project() -> Result<Project> {
+    paths::require_project(None, true)
+}
+
 pub fn cmd_delegate(args: &Args) -> Result<i32> {
-    let project = project()?;
+    let project = contracted_project()?;
     let task = task_for(args)?;
     let instruction = args.positionals.join(" ").trim().to_string();
     if instruction.is_empty() {
@@ -153,7 +159,7 @@ pub fn cmd_delegate(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_drive(args: &Args) -> Result<i32> {
-    let project = project()?;
+    let project = contracted_project()?;
     let task = task_for(args)?;
     let quiet = args.flag("quiet");
     let outcome = route::drive(

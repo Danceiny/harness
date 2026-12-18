@@ -40,30 +40,9 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Where the `loopx` program is, or `` when it is not installed.
 pub fn executable() -> String {
-    which("loopx").map(|path| path.to_string_lossy().into_owned())
+    harness_bridge::which_loopx()
+        .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-fn which(program: &str) -> Option<std::path::PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let runnable = |path: &std::path::Path| {
-        std::fs::metadata(path)
-            .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    };
-    let search = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&search) {
-        let dir = if dir.as_os_str().is_empty() {
-            std::path::PathBuf::from(".")
-        } else {
-            dir
-        };
-        let candidate = dir.join(program);
-        if runnable(&candidate) {
-            return Some(candidate);
-        }
-    }
-    None
 }
 
 /// The first line of `loopx --version`, or `` when it cannot be asked.
@@ -72,18 +51,7 @@ pub fn version() -> String {
     if path.is_empty() {
         return String::new();
     }
-    let captured = util::capture_raw(
-        &[path, "--version".to_string()],
-        Path::new("."),
-        Duration::from_secs(20),
-        &[],
-    );
-    let out = String::from_utf8_lossy(&captured.out);
-    let trimmed = out.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    trimmed.lines().next().unwrap_or("").to_string()
+    harness_bridge::loopx_version_line(Path::new(&path), Duration::from_secs(20))
 }
 
 /// Digits `major.minor.patch` from a `loopx --version` line, when present.
@@ -257,53 +225,14 @@ fn call(bound: &Binding, args: &[String], timeout: Duration) -> Result<Value> {
     if path.is_empty() {
         bail!("loopx is not on PATH");
     }
-    let mut argv = vec![path];
-    if !bound.registry.is_empty() {
-        argv.push("--registry".to_string());
-        argv.push(bound.registry.clone());
-    }
-    if !bound.runtime_root.is_empty() {
-        argv.push("--runtime-root".to_string());
-        argv.push(bound.runtime_root.clone());
-    }
-    argv.push("--format".to_string());
-    argv.push("json".to_string());
-    argv.extend(args.iter().cloned());
-    let captured = util::capture_raw(&argv, Path::new("."), timeout, &[]);
-    // util::capture_raw reports a child that could not start (or ran out of time) as exit 127 with
-    // its reason on stderr and nothing on stdout; the Python saw the same thing as an exception.
-    if captured.code == 127 && captured.out.is_empty() && !captured.err.is_empty() {
-        bail!(
-            "loopx did not answer: {}",
-            String::from_utf8_lossy(&captured.err).trim()
-        );
-    }
-    let raw = String::from_utf8_lossy(&captured.out);
-    let data: Value = serde_json::from_str(raw.trim()).unwrap_or(Value::Object(Map::new()));
-    let ok = data.get("ok").and_then(Value::as_bool).unwrap_or(false);
-    if captured.code != 0 || !ok {
-        let mut reason = String::new();
-        for key in ["error", "reason"] {
-            if let Some(Value::String(text)) = data.get(key) {
-                if !text.is_empty() {
-                    reason = text.clone();
-                    break;
-                }
-            }
-        }
-        if reason.is_empty() {
-            reason = util::one_line(&String::from_utf8_lossy(&captured.err), 240);
-        }
-        bail!(
-            "loopx refused: {}",
-            if reason.is_empty() {
-                format!("exit {}", captured.code)
-            } else {
-                reason
-            }
-        );
-    }
-    Ok(data)
+    harness_bridge::invoke_loopx(
+        Path::new(&path),
+        &bound.registry,
+        &bound.runtime_root,
+        args,
+        timeout,
+    )
+    .map_err(|error| HarnessError::new(error.0))
 }
 
 /// The link a pushed task carries on its record.

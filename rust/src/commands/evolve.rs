@@ -346,6 +346,17 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
     } else {
         tasks::load(&candidate.task)?
     };
+    // Economics: do not grow the harness while asks are stale or attention is over budget;
+    // with --baseline, also refuse reward-indicator regression vs the snapshot.
+    let current = crate::economics::gate_task_for_keep(&task)?;
+    if let Some(path) = args.given("baseline").filter(|path| !path.is_empty()) {
+        let baseline = crate::economics::load_score(std::path::Path::new(path))?;
+        let delta = crate::economics::gate_keep(&baseline, &current)?;
+        say(&format!(
+            "Economics: keep allowed (R {}/4 → {}/4).",
+            delta.before_passed, delta.after_passed
+        ));
+    }
     let lives = if candidate.kind == Kind::HandFix {
         "a step of the repository's tool".to_string()
     } else {

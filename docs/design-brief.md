@@ -148,6 +148,9 @@ same four source documents, the same baselines — is to reach *everything withi
 two hours: every repository verified and pushed, every hop of the call chain tested, every merge request
 open, every requirement row covered, every outside dependency already asked for, one generated report.
 The case page has the numbers, the thirteen causes the records show, and which mechanism removes each.
+[Economics](economics.md) maps those numbers onto four cost ledgers by who pays — session tax,
+maintenance tax, human attention cost, coordination cost — and says what is measured today versus
+what **A3** and **A9** still owe in 0.3.
 
 ## Why it is written in Rust
 

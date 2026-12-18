@@ -29,7 +29,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `environment` | Running operations; verifying; creating anything that stays behind | One entry point for operations; keep the evidence; give back what you took |
 | `expression` | Writing anything a person will read | Conclusion first, short, key points marked — and written for that reader |
 | `definition-of-done` | Creating a task; ending a turn; saying "done" | Done is a list decided by checks, not a feeling |
-| `token-efficiency` | Planning large work; choosing a model; delegating | Flagship thinks, flash does; a handoff any model can pick up |
+| `token-efficiency` | Planning large work; choosing a model; delegating | Flagship thinks, flash does; a handoff any model can pick up — the session-tax playbook; see [Economics](economics.md) |
 | `super-agent` | Being the human's one conversation | Model every message, keep many tasks, switch without dropping one |
 | `time-sense` | Every turn; any deadline | One hour and one day are different jobs: parallelism, depth, waiting |
 

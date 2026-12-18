@@ -279,6 +279,10 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
             body.push(format!("  Next: {}", step));
         }
         body.push(format!("  {}", crate::asks::line(&task.id, Some(moment))?));
+        let economics = crate::economics::brief_line_for(task);
+        if !economics.is_empty() {
+            body.push(format!("  {}", economics));
+        }
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
                 body.push(format!(

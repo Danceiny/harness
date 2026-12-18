@@ -74,6 +74,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
 | `loopx`, `openviking`, `notify` | Bridges and the notify channel |
 | `report`, `retro`, `journal` | Report shapes and lint; the retrospective; the append-only log |
+| `evolve`, `economics`, `rsi` | Inner keep loop; Score / ΔScore fitness; outer RSI candidate seam |
 | `toml_compat`, `util` | TOML on Python 3.9/3.10; time, text, git and file helpers |
 
 ## Decisions
@@ -209,7 +210,8 @@ needs a table of event names rather than new logic.
 lives in playbooks loaded on demand.
 
 **Why.** Instructions that are always present compete with the task for attention, and the longer they are
-the less each line is followed.
+the less each line is followed. That trade-off is the maintenance-tax half of [harness economics](economics.md);
+session tax, human attention cost and coordination cost sit on the same page.
 
 ### Honest integration levels
 

@@ -1932,7 +1932,7 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
     let root = std::env::current_dir().map_err(|error| HarnessError::new(error.to_string()))?;
     if args.flag("write") {
         if tools::write(&root)?.is_some() {
-            say("Wrote .harness/tools.toml — harness bootstrap --write puts that in .harness/tools.toml. Review it, adjust it, and commit it with your change.");
+            say("Wrote .harness/tools.toml and the tools under .harness/tools/. Review them, adjust them, and commit them with your change.");
         } else {
             say("Kept .harness/tools.toml: it is already somebody's work — steps learned the hard way live in it.");
         }

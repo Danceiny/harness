@@ -420,7 +420,7 @@ impl Manifest {
     /// steps in the order they run.
     pub fn to_text(&self) -> Result<String> {
         let mut out = String::from(
-            "# How this repository builds, tests and deploys. Written by harness from what the files say,              then reviewed and versioned with the code.\n# `harness doctor` checks a machine against it before anything runs; what is learned the hard \
+            "# How this repository builds, tests and deploys. Written by harness from what the files say, then reviewed and versioned with the code.\n# `harness doctor` checks a machine against it before anything runs; what is learned the hard \
              way goes in as a step, never into a note.\n\nversion = 1\n",
         );
         for toolchain in &self.toolchains {

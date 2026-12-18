@@ -60,6 +60,12 @@ pub fn draft(goal: &str, done: &str, evidence: &str, due: &str) -> Result<Draft>
     if playbook == "testing" {
         skips.push("skip: full test ladder — only the rung named in --done is required".to_string());
     }
+    if crate::formal::suggested(&format!("{goal} {done}")) {
+        skips.push(
+            "consider: `harness formal init <name>` — goal language suggests concurrency/retry"
+                .to_string(),
+        );
+    }
     let restatement = format!(
         "You want: {goal}. Done means: {done}. A real run must show: {evidence}."
     );

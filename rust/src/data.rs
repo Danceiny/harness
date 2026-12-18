@@ -28,8 +28,16 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../../src/harness/data/playbooks/coding.md"),
     ),
     (
+        "comments.md",
+        include_str!("../../src/harness/data/playbooks/comments.md"),
+    ),
+    (
         "definition-of-done.md",
         include_str!("../../src/harness/data/playbooks/definition-of-done.md"),
+    ),
+    (
+        "formal.md",
+        include_str!("../../src/harness/data/playbooks/formal.md"),
     ),
     (
         "environment.md",

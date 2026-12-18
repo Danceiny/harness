@@ -1259,6 +1259,20 @@ fn stop(run: &mut Run) -> Result<()> {
                 reasons.extend(decision_gaps);
             }
         }
+        if let Some(line) = crate::interrogate::summary_line(&task.id) {
+            // Informational: findings do not block the stop by themselves; the human asked for them.
+            quiet("interrogate", || {
+                journal::log(
+                    "interrogate.summary",
+                    run.project.as_ref(),
+                    vec![
+                        ("task", Value::String(task.id.clone())),
+                        ("line", Value::String(line)),
+                    ],
+                );
+                Ok(())
+            });
+        }
         if task.state == "active" {
             let by_hand = crate::tools::problems(task);
             if !by_hand.is_empty() {

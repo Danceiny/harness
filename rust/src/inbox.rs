@@ -1,0 +1,637 @@
+//! The human's messages, kept and modelled.
+//!
+//! In a long conversation an agent forgets what it was told an hour ago. Here every
+//! human message is logged the moment it arrives (by the prompt hook) and stays
+//! "new" until the agent says what it is — a task, a change to one, a question, a
+//! decision, feedback, a stop — and which task it belongs to. Nothing the human
+//! said is silently dropped.
+//!
+//! The log is an append-only JSONL file in the engineer home: messages can hold
+//! anything a person types, so they are archived locally and never committed.
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::bail;
+use crate::config;
+use crate::journal;
+use crate::paths::{self, Project};
+use crate::util::{self, Result};
+
+/// What a message can be, once the agent has said so.
+pub const KINDS: [&str; 7] = [
+    "task", "change", "question", "decision", "feedback", "stop", "other",
+];
+
+/// Text the harness itself fed back is not a human message.
+pub const OWN_MARK: &str = "[harness]";
+
+/// One human message: what was said, when, from which session — and, once known, what it was.
+///
+/// `kind`, `task`, `note` and `triaged_at` stay empty until a triage event says otherwise.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Message {
+    pub id: String,
+    pub at: String,
+    pub text: String,
+    pub session: String,
+    pub source: String,
+    pub digest: String,
+    pub kind: String,
+    pub task: String,
+    pub note: String,
+    pub triaged_at: String,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for Message {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            at: String::new(),
+            text: String::new(),
+            session: String::new(),
+            source: String::new(),
+            digest: String::new(),
+            kind: String::new(),
+            task: String::new(),
+            note: String::new(),
+            triaged_at: String::new(),
+            rest: Map::new(),
+        }
+    }
+}
+
+fn inbox_path(project: &Project) -> PathBuf {
+    paths::inbox_file(&project.id())
+}
+
+/// Message id -> current record, in arrival order.
+///
+/// The log is replayed, not read: a triage event changes the message it names, and a torn line
+/// (a crash mid-append) costs only itself.
+fn replay(path: &Path) -> Vec<Message> {
+    let mut messages: Vec<Message> = Vec::new();
+    // Where each id sits: a log grows for as long as the engineer lives, and a search per line would
+    // make reading it quadratic.
+    let mut position_of: HashMap<String, usize> = HashMap::new();
+    for event in util::read_jsonl(path) {
+        let Some(ident) = event.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let kind_of = event.get("ev").and_then(Value::as_str).unwrap_or("");
+        let field = |name: &str| {
+            event
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        if kind_of == "msg" {
+            let message = Message {
+                id: ident.to_string(),
+                at: field("at"),
+                text: field("text"),
+                session: field("session"),
+                source: field("source"),
+                digest: field("digest"),
+                kind: String::new(),
+                task: String::new(),
+                note: String::new(),
+                triaged_at: String::new(),
+                rest: Map::new(),
+            };
+            // A re-logged id keeps its first position, as a Python dict would.
+            match position_of.get(ident) {
+                Some(&at) => messages[at] = message,
+                None => {
+                    position_of.insert(ident.to_string(), messages.len());
+                    messages.push(message);
+                }
+            }
+        } else if kind_of == "triage" {
+            if let Some(&at) = position_of.get(ident) {
+                let message = &mut messages[at];
+                message.kind = field("kind");
+                message.task = field("task");
+                message.note = field("note");
+                message.triaged_at = field("at");
+            }
+        }
+    }
+    messages
+}
+
+/// `4` out of `"M-4"`; ids a damaged file mangled beyond recognition count for nothing.
+fn id_number(ident: &str) -> Option<u64> {
+    let tail: String = ident.chars().skip(2).collect();
+    (!tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())).then(|| tail.parse().ok())?
+}
+
+/// Log one human message; returns None for empty text, echoes of our own, or repeats.
+pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result<Option<Message>> {
+    let text = text.trim();
+    if text.is_empty() || text.starts_with(OWN_MARK) {
+        return Ok(None);
+    }
+    let configured = config::load_engineer()?.inbox.max_chars;
+    // A limit of nothing is a mistake; the Python default stands.
+    let limit = match configured {
+        n if n > 0 => n as usize,
+        0 => 4000,
+        _ => 0,
+    };
+    let fingerprint = util::digest(text, util::DEFAULT_DIGEST_LENGTH);
+    let path = inbox_path(project);
+    let (ident, at, kept) = {
+        let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+        let messages = replay(&path);
+        if let Some(last) = messages.last() {
+            // Some tools fire the prompt hook twice for one submission.
+            if last.digest == fingerprint && last.session == session {
+                let age = (util::now() - util::parse_iso(&last.at)?).num_seconds();
+                if age < 5 {
+                    return Ok(None);
+                }
+            }
+        }
+        // One past the highest id seen, not a count: a damaged line must not make two messages share an id.
+        let number = 1 + messages
+            .iter()
+            .filter_map(|message| id_number(&message.id))
+            .max()
+            .unwrap_or(0);
+        let ident = format!("M-{}", number);
+        let at = util::iso(util::now());
+        let kept = util::truncate(text, limit);
+        let record = util::object(vec![
+            ("ev", Value::String("msg".to_string())),
+            ("id", Value::String(ident.clone())),
+            ("at", Value::String(at.clone())),
+            ("text", Value::String(kept.clone())),
+            ("digest", Value::String(fingerprint.clone())),
+            ("session", Value::String(session.to_string())),
+            ("source", Value::String(source.to_string())),
+        ]);
+        util::append_jsonl(&path, &record)?;
+        (ident, at, kept)
+    };
+    Ok(Some(Message {
+        id: ident,
+        at,
+        text: kept,
+        digest: fingerprint,
+        session: session.to_string(),
+        source: source.to_string(),
+        ..Message::default()
+    }))
+}
+
+/// Say what a message is — which kind, which task, and a note — or change what was said.
+pub fn triage(
+    project: &Project,
+    ident: &str,
+    kind: &str,
+    task: &str,
+    note: &str,
+) -> Result<Message> {
+    if !KINDS.contains(&kind) {
+        bail!("kind must be one of: {}", KINDS.join(", "));
+    }
+    let path = inbox_path(project);
+    let mut message = {
+        let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+        let mut messages = replay(&path);
+        let Some(found) = messages.iter().position(|message| message.id == ident) else {
+            bail!("no message {} (see `harness inbox list`)", ident);
+        };
+        let moment = util::now();
+        let record = util::object(vec![
+            ("ev", Value::String("triage".to_string())),
+            ("id", Value::String(ident.to_string())),
+            ("at", Value::String(util::iso(moment))),
+            ("kind", Value::String(kind.to_string())),
+            ("task", Value::String(task.to_string())),
+            ("note", Value::String(note.to_string())),
+        ]);
+        util::append_jsonl(&path, &record)?;
+        messages.swap_remove(found)
+    };
+    journal::log(
+        "inbox.triage",
+        Some(project),
+        vec![
+            ("id", Value::String(ident.to_string())),
+            ("message_kind", Value::String(kind.to_string())),
+            ("task", Value::String(task.to_string())),
+        ],
+    );
+    // The Python returns the replayed record with only kind, task and note updated; `triaged_at`
+    // keeps the value of the last read (a first triage hands back ""), and callers that need the
+    // real one re-read (`harness inbox list`). Kept as it is.
+    message.kind = kind.to_string();
+    message.task = task.to_string();
+    message.note = note.to_string();
+    Ok(message)
+}
+
+pub fn messages(project: &Project) -> Vec<Message> {
+    replay(&inbox_path(project))
+}
+
+/// Messages nobody has said the meaning of yet.
+///
+/// With ``session``: the ones that session answers for — its own, and those logged
+/// without a session. What other sessions left behind is theirs (and shows in the
+/// brief), so one stuck conversation does not hold every other one up.
+pub fn untriaged(project: &Project, session: Option<&str>) -> Vec<Message> {
+    messages(project)
+        .into_iter()
+        .filter(|message| {
+            message.kind.is_empty()
+                && session
+                    .is_none_or(|asked| message.session.is_empty() || message.session == asked)
+        })
+        .collect()
+}
+
+pub fn get(project: &Project, ident: &str) -> Result<Message> {
+    replay(&inbox_path(project))
+        .into_iter()
+        .find(|message| message.id == ident)
+        .ok_or_else(|| {
+            util::HarnessError::new(format!("no message {} (see `harness inbox list`)", ident))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::testutil::Env;
+    use crate::util::TempDir;
+
+    /// A scratch engineer home with the clock pinned; `env` holds the process-wide lock and can
+    /// advance the pinned moment with [`Env::set_more`].
+    struct World {
+        dir: TempDir,
+        env: Env,
+    }
+
+    fn world(at: &str) -> World {
+        let dir = TempDir::new("inbox-").expect("a scratch directory");
+        let env = Env::set(&[
+            (
+                "HARNESS_HOME",
+                dir.path().join("home").to_str().expect("utf-8 path"),
+            ),
+            ("HARNESS_NOW", at),
+        ]);
+        World { dir, env }
+    }
+
+    impl World {
+        fn project(&self) -> Project {
+            Project::new(self.dir.path().join("repo"))
+        }
+
+        fn advance(&mut self, at: &str) {
+            self.env.set_more("HARNESS_NOW", at);
+        }
+    }
+
+    fn ids(project: &Project) -> Vec<String> {
+        messages(project)
+            .into_iter()
+            .map(|message| message.id)
+            .collect()
+    }
+
+    fn ids_of(list: &[Message]) -> Vec<String> {
+        list.iter().map(|message| message.id.clone()).collect()
+    }
+
+    #[test]
+    fn messages_get_sequential_ids() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let first = add(&project, "Please add retries", "S1", "prompt")
+            .unwrap()
+            .expect("logged");
+        assert_eq!(first.id, "M-1");
+        let second = add(&project, "Also log each attempt", "S1", "prompt")
+            .unwrap()
+            .expect("logged");
+        assert_eq!(second.id, "M-2");
+        assert_eq!(ids(&project), vec!["M-1".to_string(), "M-2".to_string()]);
+    }
+
+    #[test]
+    fn a_message_is_kept_with_its_time_text_session_and_source() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "  请加上重试 — and log it  \n", "S1", "prompt").unwrap();
+        let message = get(&project, "M-1").unwrap();
+        assert_eq!(message.text, "请加上重试 — and log it");
+        assert_eq!(message.at, "2026-01-01T09:00:00Z");
+        assert_eq!(
+            (message.session.as_str(), message.source.as_str()),
+            ("S1", "prompt")
+        );
+        assert_eq!(message.kind, "");
+    }
+
+    #[test]
+    fn the_log_lives_in_the_engineer_home_not_the_repository() {
+        let world = world("2026-01-01T09:00:00Z");
+        let repo = world.dir.path().join("repo");
+        crate::testutil::repository(&repo);
+        let project = Project::new(&repo);
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        assert!(paths::inbox_file(&project.id()).is_file());
+        let (code, out, _) = util::git(&repo, &["status", "--porcelain"]);
+        assert_eq!((code, out.as_str()), (0, ""));
+    }
+
+    #[test]
+    fn a_repeat_within_five_seconds_in_the_same_session_is_dropped() {
+        let mut world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        world.advance("2026-01-01T09:00:04Z");
+        assert!(add(&project, "Please add retries", "S1", "prompt")
+            .unwrap()
+            .is_none());
+        assert_eq!(ids(&project), vec!["M-1".to_string()]);
+    }
+
+    #[test]
+    fn a_repeat_five_seconds_later_is_a_new_message() {
+        let mut world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        world.advance("2026-01-01T09:00:05Z");
+        assert_eq!(
+            add(&project, "Please add retries", "S1", "prompt")
+                .unwrap()
+                .unwrap()
+                .id,
+            "M-2"
+        );
+    }
+
+    #[test]
+    fn a_repeat_from_another_session_is_a_new_message() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        assert_eq!(
+            add(&project, "Please add retries", "S2", "prompt")
+                .unwrap()
+                .unwrap()
+                .id,
+            "M-2"
+        );
+    }
+
+    #[test]
+    fn repeating_an_older_message_is_a_new_message() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "yes", "S1", "prompt").unwrap();
+        add(&project, "no, wait", "S1", "prompt").unwrap();
+        assert_eq!(
+            add(&project, "yes", "S1", "prompt").unwrap().unwrap().id,
+            "M-3"
+        );
+    }
+
+    #[test]
+    fn text_the_harness_fed_back_is_not_logged() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        assert!(add(
+            &project,
+            "[harness] 2 messages are not triaged yet",
+            "S1",
+            "prompt"
+        )
+        .unwrap()
+        .is_none());
+        assert!(ids(&project).is_empty());
+    }
+
+    #[test]
+    fn the_mark_only_counts_at_the_start() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let added = add(&project, "what does [harness] mean here?", "S1", "prompt")
+            .unwrap()
+            .expect("logged");
+        assert_eq!(added.id, "M-1");
+    }
+
+    #[test]
+    fn empty_text_is_not_logged() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        for text in ["", "   \n\t"] {
+            assert!(
+                add(&project, text, "S1", "prompt").unwrap().is_none(),
+                "{:?} logged",
+                text
+            );
+        }
+        assert!(ids(&project).is_empty());
+    }
+
+    #[test]
+    fn a_long_message_is_cut_to_the_configured_limit() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let config_path = paths::engineer_config();
+        fs::create_dir_all(config_path.parent().unwrap()).unwrap();
+        fs::write(&config_path, "[inbox]\nmax_chars = 50\n").unwrap();
+        config::forget();
+        add(&project, &"word ".repeat(100), "S1", "prompt").unwrap();
+        let text = get(&project, "M-1").unwrap().text;
+        assert!(text.chars().count() <= 50, "{}", text);
+        assert!(text.ends_with('…'), "{}", text);
+    }
+
+    #[test]
+    fn triage_records_the_kind_the_task_and_a_note() {
+        let mut world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        world.advance("2026-01-01T09:05:00Z");
+        triage(&project, "M-1", "task", "T-1", "new work").unwrap();
+        let message = get(&project, "M-1").unwrap();
+        assert_eq!(
+            (
+                message.kind.as_str(),
+                message.task.as_str(),
+                message.note.as_str(),
+                message.triaged_at.as_str()
+            ),
+            ("task", "T-1", "new work", "2026-01-01T09:05:00Z")
+        );
+    }
+
+    #[test]
+    fn every_documented_kind_can_be_given() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        for (number, kind) in KINDS.iter().enumerate() {
+            add(&project, &format!("message {}", number + 1), "S1", "prompt").unwrap();
+            let message = triage(&project, &format!("M-{}", number + 1), kind, "", "").unwrap();
+            assert_eq!(message.kind, *kind);
+        }
+    }
+
+    #[test]
+    fn an_unknown_kind_is_refused() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        let error = triage(&project, "M-1", "chitchat", "", "").unwrap_err();
+        assert_eq!(
+            error.message,
+            "kind must be one of: task, change, question, decision, feedback, stop, other"
+        );
+        assert_eq!(get(&project, "M-1").unwrap().kind, "");
+    }
+
+    #[test]
+    fn triaging_an_unknown_message_is_refused() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        assert_eq!(
+            triage(&project, "M-9", "task", "", "").unwrap_err().message,
+            "no message M-9 (see `harness inbox list`)"
+        );
+        assert_eq!(
+            get(&project, "M-9").unwrap_err().message,
+            "no message M-9 (see `harness inbox list`)"
+        );
+    }
+
+    #[test]
+    fn untriaged_lists_only_messages_without_a_kind() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        for text in ["one", "two", "three"] {
+            add(&project, text, "S1", "prompt").unwrap();
+        }
+        triage(&project, "M-2", "question", "", "").unwrap();
+        assert_eq!(ids_of(&untriaged(&project, None)), ["M-1", "M-3"]);
+    }
+
+    #[test]
+    fn a_later_triage_replaces_the_earlier_one() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "stop for now", "S1", "prompt").unwrap();
+        triage(&project, "M-1", "other", "", "").unwrap();
+        triage(&project, "M-1", "stop", "", "the human paused the work").unwrap();
+        let message = get(&project, "M-1").unwrap();
+        assert_eq!(
+            (message.kind.as_str(), message.note.as_str()),
+            ("stop", "the human paused the work")
+        );
+        assert!(untriaged(&project, None).is_empty());
+    }
+
+    #[test]
+    fn a_damaged_line_does_not_make_two_messages_share_an_id() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        for text in ["first", "second", "third"] {
+            add(&project, text, "S1", "prompt").unwrap();
+        }
+        let log = paths::inbox_file(&project.id());
+        let text = fs::read_to_string(&log).unwrap();
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        lines[1].truncate(20); // the second message is cut short, as after a crash
+        fs::write(&log, format!("{}\n", lines.join("\n"))).unwrap();
+        let added = add(&project, "fourth", "S1", "prompt")
+            .unwrap()
+            .expect("logged");
+        assert_eq!(added.id, "M-4");
+        assert_eq!(ids(&project), ["M-1", "M-3", "M-4"]);
+    }
+
+    #[test]
+    fn a_log_written_by_the_python_version_replays_identically() {
+        let mut world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let path = paths::inbox_file(&project.id());
+        // The exact line shapes `inbox.add` and `inbox.triage` write in Python (json.dumps spacing).
+        let msg = |ident: &str, at: &str, text: &str, session: &str| {
+            format!(
+                "{{\"ev\": \"msg\", \"id\": \"{}\", \"at\": \"{}\", \"text\": \"{}\", \"digest\": \"{}\", \"session\": \"{}\", \"source\": \"prompt\"}}\n",
+                ident,
+                at,
+                text,
+                util::digest(text, util::DEFAULT_DIGEST_LENGTH),
+                session
+            )
+        };
+        util::append_text(
+            &path,
+            &msg("M-1", "2026-01-01T09:00:00Z", "Please add retries", "S1"),
+        )
+        .unwrap();
+        util::append_text(
+            &path,
+            "{\"ev\": \"triage\", \"id\": \"M-1\", \"at\": \"2026-01-01T09:05:00Z\", \"kind\": \"task\", \"task\": \"T-1\", \"note\": \"new work\"}\n",
+        )
+        .unwrap();
+        util::append_text(
+            &path,
+            &msg("M-2", "2026-01-01T09:06:00Z", "Also log each attempt", "S1"),
+        )
+        .unwrap();
+        util::append_text(
+            &path,
+            &msg("M-3", "2026-01-01T09:06:30Z", "one without a session", ""),
+        )
+        .unwrap();
+        let history = messages(&project);
+        assert_eq!(ids(&project), ["M-1", "M-2", "M-3"]);
+        assert_eq!(
+            (
+                history[0].kind.as_str(),
+                history[0].task.as_str(),
+                history[0].note.as_str(),
+                history[0].triaged_at.as_str()
+            ),
+            ("task", "T-1", "new work", "2026-01-01T09:05:00Z")
+        );
+        assert_eq!(
+            history[1].kind, "",
+            "the newest triage wins, nothing else changes"
+        );
+        assert_eq!(ids_of(&untriaged(&project, None)), ["M-2", "M-3"]);
+        assert_eq!(
+            ids_of(&untriaged(&project, Some("S1"))),
+            ["M-2", "M-3"],
+            "a message without a session is every session's"
+        );
+        assert_eq!(ids_of(&untriaged(&project, Some("S2"))), ["M-3"]);
+        assert_eq!(ids_of(&untriaged(&project, Some("S9"))), ["M-3"]);
+        world.advance("2026-01-01T09:07:00Z");
+        assert_eq!(
+            add(&project, "and one more", "S1", "prompt")
+                .unwrap()
+                .unwrap()
+                .id,
+            "M-4"
+        );
+    }
+}

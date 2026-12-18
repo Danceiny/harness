@@ -1,7 +1,9 @@
 //! harness: the engineer kernel behind the `harness` command and its hooks.
+pub mod clock;
 pub mod config;
 pub mod contract;
 pub mod data;
+pub mod inbox;
 pub mod journal;
 pub mod paths;
 pub mod rules;

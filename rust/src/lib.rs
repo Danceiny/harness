@@ -15,6 +15,7 @@ pub mod doctor;
 pub mod evidence;
 pub mod handoff;
 pub mod inbox;
+pub mod integrations;
 pub mod journal;
 pub mod leases;
 pub mod lineage;

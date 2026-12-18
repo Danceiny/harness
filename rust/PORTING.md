@@ -90,6 +90,50 @@ filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on
 | 4 | cli | `cli`, `commands` | |
 | 5 | lead | golden run, cutover, docs | |
 
+## The model (corrected 2026-12-18): machine, engineer, repository
+
+The Python version was built around *adopting a repository*: nothing ran in a repository until it held
+`.harness/project.toml`, and tasks, handoffs, the inbox and evidence all belonged to that repository. The
+owner rejected that model. harness is installed **per machine**; one machine may host **several
+engineers**; an engineer works across **every repository** on that machine; a repository needs nothing
+installed and nothing committed. From wave 2 on, port to this model, not to the Python one:
+
+| Level | What it is | Where its state lives |
+|---|---|---|
+| Machine | one installation and one roster of engineers | `~/.harness/machine.toml`, `~/.harness/engineers/<name>/` |
+| Engineer | one engineer: identity, policy, authorization, memory, **tasks and handoffs**, **inbox**, evidence | its own home directory |
+| Repository | a place the engineer works; any number of them | nothing by default |
+
+- **Which engineer is this invocation for** — resolved, in order: an explicit `--engineer <name>`; the
+  `HARNESS_ENGINEER=<name>` environment variable; a direct `HARNESS_HOME=<dir>` (a home named by path,
+  which is what every test uses); a route in the roster whose path glob matches the working directory
+  (`~/work/sre/**` is Grace's); the roster's default engineer. Agent tools are wired **once per machine**;
+  a hook resolves the engineer on every invocation, so a second engineer needs no second wiring.
+- **A repository is worked in, not adopted.** Hooks are active for the engineer's sessions in every
+  directory. `Project` in the code keeps its name and means *the repository, or working directory, a
+  command runs in* — always constructible, never "not initialised".
+- **What "verified" means in a repository** is found in this order, first hit wins: what the engineer set
+  for that repository (kept in the home, `repos/<key>.toml`); what the repository volunteers in
+  `.harness/project.toml` (optional — for a team that wants to share a contract through git; it can
+  tighten, never loosen); an automatic detection, cached in the home. `harness init` still writes a
+  repository contract for those who want one; it is no longer a precondition for anything.
+- **Tasks belong to the engineer.** A task names a *workspace root*: the repository it was started in,
+  or a directory above when the work spans repositories. At creation every git repository under that
+  root gets a baseline (its HEAD and its tree id); at the Definition of Done, each repository that left
+  its baseline must be committed, pushed and pass its own verification. Handoff references are
+  workspace-relative. Task records and handoffs live in the home and are never written into a repository
+  unless the engineer asks for that repository (`handoff.in_repo`).
+- **The inbox and the board belong to the engineer**, not to a repository: the human talks to one
+  engineer in one front desk while the work sits in many repositories. Messages are tagged with the
+  session and the directory they were said in.
+- **Evidence belongs to the engineer** and records the repository it ran in.
+- **Authorization keeps its scope.** Grants and streaks stay per scenario × scope × repository
+  (`id@place`), computed for whatever repository the action lands in; outside any repository the key is
+  `-`, as before.
+
+What stays as the Python has it: every file format inside the engineer's home; the hook protocol; the
+policy and its rules; the Definition-of-Done items and their wording.
+
 ## Notes for later waves
 
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)

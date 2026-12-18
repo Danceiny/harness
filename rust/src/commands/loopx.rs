@@ -4,7 +4,7 @@
 //! Done ([`crate::loopx`]).
 use crate::bail;
 use crate::cli::Args;
-use crate::commands::{project, say, EXIT_OK};
+use crate::commands::{project, say, EXIT_ERROR, EXIT_OK};
 use crate::config;
 use crate::loopx;
 use crate::tasks;
@@ -62,6 +62,35 @@ pub fn cmd_loopx_push(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_loopx_status(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let task = tasks::resolve(args.opt("task"))?;
+    let status = loopx::status_pull(&project, &task)?;
+    say(&format!(
+        "goal {} todo {} status {}",
+        status.goal, status.todo, status.status
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_loopx_version_ok(_args: &Args) -> Result<i32> {
+    let line = loopx::version();
+    if line.is_empty() {
+        bail!("loopx is not on PATH");
+    }
+    say(&line);
+    if loopx::version_ok(&line) {
+        say(&format!("supported: yes ({})", loopx::SUPPORTED.join(", ")));
+        Ok(EXIT_OK)
+    } else {
+        say(&format!(
+            "supported: no (matrix: {})",
+            loopx::SUPPORTED.join(", ")
+        ));
+        Ok(EXIT_ERROR)
+    }
+}
+
 pub fn cmd_loopx_show(_args: &Args) -> Result<i32> {
     let project = project()?;
     let found = loopx::version();
@@ -102,6 +131,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "loopx unbind" => cmd_loopx_unbind,
         "loopx push" => cmd_loopx_push,
         "loopx show" => cmd_loopx_show,
+        "loopx status" => cmd_loopx_status,
+        "loopx version-ok" => cmd_loopx_version_ok,
         _ => return None,
     };
     Some(run(args))

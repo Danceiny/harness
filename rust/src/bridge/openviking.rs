@@ -21,8 +21,6 @@
 //! HTTP/1.1 client on `std::net` (no HTTP crate). `https://` is sent through
 //! `curl` on PATH so TLS works without adding a Rust TLS dependency — `curl`
 //! missing is reported as unreachable, never as a panic.
-use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -509,7 +507,8 @@ mod tests {
     use crate::util::TempDir;
     use std::collections::HashMap;
     use std::fs;
-    use std::net::TcpListener;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 

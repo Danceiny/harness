@@ -41,5 +41,6 @@ cat >"$SCRATCH/cand/manifest.json" <<'JSON'
 {"schema":"harness.rsi.candidate/v0","id":"cand_smoke","host":"gear","hypothesis":"smoke","targets":["playbook:intake"],"bad_evidence":["ev_bad"],"good_evidence":["ev_good"]}
 JSON
 "$BIN" rsi check "$SCRATCH/cand" | grep -q cand_smoke
-"$BIN" help 2>&1 | grep -q "loopx status"
+"$BIN" loopx --help 2>&1 | grep -q status
+"$BIN" rsi --help 2>&1 | grep -q check
 echo "poteto smoke ok ($TASK)"

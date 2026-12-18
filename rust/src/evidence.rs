@@ -116,7 +116,6 @@ fn private_mkdir(path: &Path) -> Result<()> {
 /// Both streams go into one `output.log` in the order they were written. On a
 /// timeout the whole process group is terminated and the exit code is 124; a
 /// command that cannot start is recorded as 127.
-#[allow(clippy::too_many_arguments)]
 pub fn run_recorded(
     project: &Project,
     command: &CommandSpec,
@@ -126,6 +125,34 @@ pub fn run_recorded(
     artifacts: &[&str],
     stream: bool,
     cwd: Option<&Path>,
+) -> Result<Evidence> {
+    run_recorded_env(
+        project,
+        command,
+        label,
+        task_id,
+        timeout,
+        artifacts,
+        stream,
+        cwd,
+        &[],
+    )
+}
+
+/// [`run_recorded`] with variables added for the child alone. They are never set on this process:
+/// its environment is every other child's too, and a mark taken back afterwards would take back a
+/// mark this process was given itself.
+#[allow(clippy::too_many_arguments)]
+pub fn run_recorded_env(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+    extra_env: &[(String, String)],
 ) -> Result<Evidence> {
     let started = util::now();
     let evidence_id = util::new_id("E")?;
@@ -147,7 +174,7 @@ pub fn run_recorded(
         _ => None,
     };
     let mut log = File::create(&log_path)?;
-    let outcome = run_into_log(command, &workdir, &mut log, deadline, stream);
+    let outcome = run_into_log(command, &workdir, extra_env, &mut log, deadline, stream);
     drop(log);
     let (exit_code, timed_out) = match outcome {
         Ok(pair) => pair,
@@ -258,7 +285,7 @@ fn shell_quote(part: &str) -> String {
     format!("'{}'", part.replace('\'', "'\"'\"'"))
 }
 
-fn build_command(command: &CommandSpec, workdir: &Path) -> Command {
+fn build_command(command: &CommandSpec, workdir: &Path, extra_env: &[(String, String)]) -> Command {
     let mut built = match command {
         CommandSpec::Shell(line) => {
             let mut built = Command::new("sh");
@@ -272,6 +299,7 @@ fn build_command(command: &CommandSpec, workdir: &Path) -> Command {
         }
     };
     built.current_dir(workdir);
+    built.envs(extra_env.iter().map(|(key, value)| (key, value)));
     built
 }
 
@@ -282,6 +310,7 @@ fn build_command(command: &CommandSpec, workdir: &Path) -> Command {
 fn run_into_log(
     command: &CommandSpec,
     workdir: &Path,
+    extra_env: &[(String, String)],
     log: &mut File,
     deadline: Option<Instant>,
     stream: bool,
@@ -313,7 +342,7 @@ fn run_into_log(
                 return Err(error);
             }
         };
-        Ok(build_command(command, workdir)
+        Ok(build_command(command, workdir, extra_env)
             .stdin(Stdio::null())
             .stdout(child_stdout)
             .stderr(child_stderr)
@@ -898,6 +927,35 @@ mod tests {
         }
         let state = out.trim();
         state.is_empty() || state.starts_with('Z')
+    }
+
+    #[test]
+    fn variables_given_to_a_child_reach_it_and_nobody_else() {
+        let (mut home, _repo, project) = sandbox("evidence-env-");
+        // This process carries a mark of its own: a run made for a child leaves it as it was.
+        home.set_more("HARNESS_DRIVEN", "keep me");
+        let meta = run_recorded_env(
+            &project,
+            &CommandSpec::Args(vec![
+                "sh".to_string(),
+                "-c".to_string(),
+                "echo \"$HARNESS_DELEGATED|$HARNESS_DRIVEN\"".to_string(),
+            ]),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            None,
+            &[("HARNESS_DELEGATED".to_string(), "1".to_string())],
+        )
+        .unwrap();
+        assert_eq!(log(&meta).trim(), "1|keep me");
+        assert!(
+            std::env::var("HARNESS_DELEGATED").is_err(),
+            "this process was not marked"
+        );
+        assert_eq!(std::env::var("HARNESS_DRIVEN").unwrap(), "keep me");
     }
 
     #[test]

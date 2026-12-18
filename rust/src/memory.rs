@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::bail;
-use crate::config;
 use crate::journal;
 use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
@@ -215,19 +214,16 @@ fn mirror(meta: &MemoryMeta) -> String {
     }
 }
 
-/// `backend = "openviking"` in engineer.toml asks for the server backend; `auto` and `files` stay on files.
+/// Whether an OpenViking server is in use at all: `auto` with a discoverable server, or an explicit
+/// `openviking` backend; `files` never mirrors.
 fn openviking_wanted() -> bool {
-    config::load_engineer()
-        .map(|found| found.memory.backend == "openviking")
-        .unwrap_or(false)
+    crate::openviking::enabled()
 }
 
-/// Wave 3 ports the OpenViking backend (`src/harness/openviking.py`); until then it says so instead of
-/// faking a send. The files backend is complete without it.
-fn openviking_remember(_meta: &MemoryMeta) -> Result<()> {
-    Err(HarnessError::new(
-        "the OpenViking memory backend is not ported yet",
-    ))
+/// The fact goes over as the Python worded it: the text, its kind and project scope, the engineer
+/// and the name it carries.
+fn openviking_remember(meta: &MemoryMeta) -> Result<()> {
+    crate::openviking::remember(&meta.text, &meta.kind, &meta.project, &meta.name).map(|_| ())
 }
 
 /// Every memory, sorted by name, optionally narrowed to a type and to one project (the `*` ones are
@@ -706,9 +702,28 @@ pub fn promote(
             ),
         ));
     }
-    config::set_value(&project.config_path(), "dod", "item", &util::object(fields))?;
-    // The contract changed: the caller's `Project` caches it, so the writer that lands in the later
-    // wave must also invalidate that cache (the Python sets `project._config = None` here).
+    let block = format!(
+        "\n# Promoted from lesson {} on {}.\n{}",
+        lesson_id,
+        util::now().format("%Y-%m-%d"),
+        crate::toml_edit::format_table(
+            "dod.item",
+            util::object(fields)
+                .as_object()
+                .expect("an object of fields"),
+            true,
+        )?
+    );
+    let path = project.config_path();
+    let current = std::fs::read_to_string(&path)
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    util::atomic_write(
+        &path,
+        &format!("{}\n{}", current.trim_end_matches('\n'), block),
+        util::DEFAULT_MODE,
+    )?;
+    // The contract changed. The caller's `Project` keeps the copy it read: one that goes on working
+    // rebuilds it (`Project::new(root)`), as the Python dropped its cached copy here.
     util::append_jsonl(
         &paths::lessons_file(),
         &util::object(vec![
@@ -1287,12 +1302,13 @@ Prefer small pull requests.\n";
     }
 
     #[test]
-    fn a_valid_promotion_stops_at_the_table_writer_that_is_not_ported_yet() {
+    fn promote_appends_a_dod_item_that_both_readers_read() {
         let (_dir, _env, project) = promotion_sandbox(
             "lesson-promote-",
             "2026-02-03T10:00:00Z",
             "[project]\nid = \"x\"\n",
         );
+        let original = std::fs::read_to_string(project.config_path()).unwrap();
         let (lesson, _) = learn(
             "Don't \"force-push\" C:\\work\\main — 中文也行",
             "x",
@@ -1300,8 +1316,7 @@ Prefer small pull requests.\n";
             "",
         )
         .unwrap();
-        let before = std::fs::read_to_string(project.config_path()).unwrap();
-        let error = promote(
+        let values = promote(
             &project,
             &lesson.id,
             "! git log -1 --format=%s | grep -q 'WIP'",
@@ -1309,19 +1324,48 @@ Prefer small pull requests.\n";
             "",
             &["src/**".to_string(), "api/**".to_string()],
         )
-        .unwrap_err();
-        assert_eq!(
-            error.message,
-            "setting one key of a TOML file is not ported yet"
-        );
-        assert_eq!(
-            std::fs::read_to_string(project.config_path()).unwrap(),
-            before,
-            "the contract was not touched"
+        .unwrap();
+        assert_eq!(values.id, "lesson-1");
+        let text = std::fs::read_to_string(project.config_path()).unwrap();
+        assert!(
+            text.starts_with(original.trim_end_matches('\n')),
+            "the contract above was changed"
         );
         assert!(
-            lessons(Some("x"), true)[0].promoted.is_empty(),
-            "no promote event was recorded"
+            text.contains("\n# Promoted from lesson L-1 on 2026-02-03.\n[[dod.item]]\n"),
+            "{text}"
+        );
+        let expected = serde_json::json!({
+            "id": "lesson-1",
+            "text": lesson.text,
+            "run": "! git log -1 --format=%s | grep -q 'WIP'",
+            "when": ["src/**", "api/**"],
+        });
+        let parsed: toml::Value = toml::from_str(&text).unwrap();
+        let read = serde_json::to_value(parsed["dod"]["item"][0].clone()).unwrap();
+        assert_eq!(read, expected, "a TOML reader");
+        // The project's own reader, reading the file again.
+        let again = Project::new(&project.root);
+        assert_eq!(again.config().unwrap().dod.item.len(), 1);
+        let item = &again.config().unwrap().dod.item[0];
+        assert_eq!(
+            (
+                item.id.as_str(),
+                item.text.as_str(),
+                item.run.as_str(),
+                item.when.as_slice()
+            ),
+            (
+                "lesson-1",
+                lesson.text.as_str(),
+                "! git log -1 --format=%s | grep -q 'WIP'",
+                ["src/**", "api/**"].map(String::from).as_slice()
+            )
+        );
+        assert_eq!(
+            lessons(Some("x"), true)[0].promoted,
+            "lesson-1",
+            "and the lesson knows what it became"
         );
     }
 
@@ -1333,19 +1377,10 @@ Prefer small pull requests.\n";
             "[project]\nid = \"x\"\n",
         );
         let (lesson, _) = learn("Pushed without running the gate", "x", "", "").unwrap();
-        // What the unported table writer's tail records once it lands:
-        util::append_jsonl(
-            &paths::lessons_file(),
-            &util::object(vec![
-                ("ev", Value::from("promote")),
-                ("id", Value::from(lesson.id.as_str())),
-                ("at", Value::from(util::iso(util::now()).as_str())),
-                ("item", Value::from("gate-first")),
-            ]),
-        )
-        .unwrap();
-        let error =
-            promote(&project, &lesson.id, "make verify", "gate-first", "", &[]).unwrap_err();
+        promote(&project, &lesson.id, "make verify", "gate-first", "", &[]).unwrap();
+        assert_eq!(lessons(Some("x"), true)[0].promoted, "gate-first");
+        assert!(for_brief_lessons("x", 3).is_empty());
+        let error = promote(&project, &lesson.id, "make verify", "again", "", &[]).unwrap_err();
         assert!(
             error
                 .message
@@ -1353,8 +1388,6 @@ Prefer small pull requests.\n";
             "{}",
             error.message
         );
-        assert_eq!(lessons(Some("x"), true)[0].promoted, "gate-first");
-        assert!(for_brief_lessons("x", 3).is_empty());
     }
 
     #[test]
@@ -1374,8 +1407,7 @@ Prefer small pull requests.\n";
 
     #[test]
     fn promotion_refuses_an_item_id_the_project_already_has() {
-        // The Python reaches this state by promoting the first lesson; the writer is not ported yet,
-        // so the contract carries both item ids by hand instead.
+        // The contract carries both item ids, as it would after two promotions.
         let contract = "[project]\nid = \"x\"\n\n[[dod.item]]\nid = \"no-repeat\"\ntext = \"Never again\"\nrun = \"true\"\n\n\
 [[dod.item]]\nid = \"lesson-2\"\ntext = \"Derived\"\nrun = \"true\"\n";
         let (_dir, _env, project) =

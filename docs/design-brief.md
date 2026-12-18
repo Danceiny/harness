@@ -15,15 +15,18 @@ matters and what may not be undone.
 
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
-| 1. Engineering method | 14 | 1 | 5 | 8 | 0 | 0.4 |
+| 1. Engineering method | 14 | 1 | 6 | 7 | 0 | 0.4 |
 | 2. Harness and authorization | 7 | 3 | 3 | 0 | 1 | 0.3 |
 | 3. How to express | 2 | 0 | 2 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 5 | 4 | 0 | 2 | 0.3 |
-| **All** | **34** | **9** | **14** | **8** | **3** | |
+| **All** | **34** | **9** | **15** | **7** | **3** | |
 
 Three requirements were added on 2026-12-18 from [the benchmark case](case-hotel-benefits.md), a real
 task that took twenty-five days: A10, A11 and H7. They had no row before because nothing had shown the
-need.
+need. A fourth, M14, came the same day from the owner's correction of row 13 of that case: what is
+learned about a repository's toolchain has to become a deterministic tool, and self-improvement has to
+include the tools themselves. (The first block had been counted with one advice row too many; there are
+seven.)
 
 The nine that are built are all *process control*: Definition of Done, the three authorization rules,
 the handoff, synchronization, workspace-relative references, memory. What the brief says about doing the
@@ -55,9 +58,10 @@ imposes ([Integrations](integrations.md)).
 | M8 | Testing: unit → integration → API → end to end | **partial** — a `[[dod.item]]` with `when` makes a layer a required check, once somebody configures it | `harness init` detects the repository's test tools and writes the four layers; the risk class sets the lowest rung a task must reach, and skipping one needs a waiver on the record | 0.4 |
 | M9 | Coding: readable first; performance as habit | **advice** | The repository's own linters and complexity gates become Definition-of-Done items by detection; a task of medium risk or more requires one independent review on the flagship tier, briefed with the coding playbook; a performance task requires a benchmark before and after | 0.4 |
 | M10 | Long term over quick wins: debt, short-term support | **advice** | A debt ledger: principal, interest, repayment trigger, owner. A short-term arrangement carries an expiry in its code label and a task to remove it; an expired one is on the board until it is paid | 0.4 |
-| M11 | Recursive self-improvement | **partial** — `harness lesson promote` turns a lesson into a check, by hand | harness proposes the lesson from its own record (the same stall, the same failure, the same correction twice); the human approves it as an owner decision and it becomes a check | 0.5 |
-| M12 | Long memory | **built** — facts, feedback and references survive sessions and are recalled in the brief; semantic recall through OpenViking | — | — |
+| M11 | Recursive self-improvement | **partial** — `harness lesson promote` turns a lesson into a check, by hand | What is learned becomes a tool or a check, never only a note in memory (M14). A fix met during a task becomes a change to the tool within that task, with the failing and the passing run as its evidence. The same stall, the same failure or the same correction twice is proposed from harness's own record as a change to a tool — perceived from the evidence, verified by the tool's own check and the gate, kept or reverted — and the human approves it as an owner decision | 0.3 (a fix met in a task), 0.5 (proposed from the record) |
+| M12 | Long memory | **built** — facts, feedback and references survive sessions and are recalled in the brief; semantic recall through OpenViking | Memory points to tools; what can run lives in a tool (M14) | — |
 | M13 | Long tasks | **partial** — the handoff, `harness drive`, the LoopX bridge | A large task decomposes into subtasks with dependencies, each with its own Definition of Done; checkpoints carry it across sessions and machines | 0.5 |
+| M14 | How a repository builds, tests and deploys is learned once — and then it is a tool | **partial** — `harness init` detects the verification gate from a Makefile or a `package.json` and writes it into `project.toml`; nothing keeps what a session learned about a repository's toolchain, and the next session, or the next tool, pays for it again | Detection writes a tool, not a note: a manifest in the repository — the toolchains it needs and their versions, an environment check that fails fast, a timed command for build, test and deploy — that runs the same way every time with no model in the loop, and is reviewed and versioned with the code it serves. An environment problem met during a task ends as a change to that tool, with the failing and the passing run as its evidence; the stop gate asks for it when a command passed on the commit it had failed on | 0.3 |
 
 ## 2. Harness and authorization
 
@@ -131,7 +135,7 @@ also what makes "one command to install, works for years" true on a server that 
 | Release | What lands |
 |---|---|
 | **0.2 — The kernel in Rust** | Everything 0.1 did, ported with a differential test against the Python version as the oracle; ZCode wired to the enforced level; this brief as the honest record |
-| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8) |
+| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8); detection that writes a tool, and a fix made by hand that becomes one (M14, with M11) |
 | **0.4 — Method as mechanism** | Priority with reasons and re-ranking (M1); verification depth by risk × time (M2); the widen-before-you-dig hook (M3); owner maps, architecture rules, call-chain artifacts, the timeline tool, the test ladder, the independent review, the debt ledger (M4–M10) |
 | **0.5 — The organization** | The operations catalogue (H1); evidence kept whole and mirrored (H2); self-improvement by proposal (M11); task decomposition (M13); the MCP server form (A4); a dashboard and other companions as separate packages that talk to the core over its command line |
 

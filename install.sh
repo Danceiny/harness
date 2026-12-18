@@ -9,30 +9,42 @@ usage() {
 harness installer — https://github.com/Danceiny/harness
 
   curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
-  ./install.sh                      # from a checkout (a clone or a submodule), or an unpacked archive
+  ./install.sh                                   # from a checkout: builds the binary with cargo
+  curl -fsSL .../install.sh | sh -s -- --source  # clone and build (needs the Rust toolchain)
 
-It puts the code in one place, links the `harness` command, creates this
-machine's engineer, wires the agent tools it finds, and runs `harness doctor`.
-Everything it does can be undone with `install.sh --uninstall`.
+It puts the binary in one place, links the `harness` command, creates this machine's
+engineer, wires the agent tools (the ones it finds, or the ones named), and runs
+`harness doctor`. It asks nothing: it runs the same from a terminal, from a pipe and from
+an agent's shell. Everything it does can be undone with
+`install.sh --uninstall` — a copy of this script is kept beside the binary.
 
-Options (the first four can also be set through the environment variable named next to them):
-  --dir DIR         where the code lives            HARNESS_INSTALL_DIR  (~/.local/share/harness)
-  --bin DIR         where the command is linked     HARNESS_BIN_DIR      (~/.local/bin)
-  --repo URL        where to clone from             HARNESS_REPO
-  --ref REF         branch or tag                   HARNESS_REF          (main)
-  --in-place        use this checkout where it is; copy nothing
+Where the binary comes from:
+  a release    macOS (Apple Silicon, Intel) and Linux (x86_64, arm64): downloaded, and its
+               checksum verified. The default when the script is piped into a shell.
+  the source   with the Rust toolchain (1.85 or later): from a checkout, with --source, or
+               on a machine that has no release.
+
+Options (each can also be set through the environment variable named next to it):
+  --version VER     a release tag, or `latest`                 HARNESS_VERSION     (latest)
+  --source          build from source instead of downloading    HARNESS_INSTALL=source
+  --release         download a release even from a checkout        HARNESS_INSTALL=release
+  --dir DIR         where the binary lives                      HARNESS_INSTALL_DIR (~/.local/share/harness)
+  --bin DIR         where the command is linked                 HARNESS_BIN_DIR     (~/.local/bin)
+  --repo URL        where releases and source come from         HARNESS_REPO  (https://github.com/Danceiny/harness)
+  --url URL         where release assets are: <url>/<tag>/<asset>   HARNESS_RELEASE_URL (<repo>/releases/download)
+  --ref REF         branch or tag to build from                 HARNESS_REF         (main)
+  --in-place        use this checkout's target/release/harness where it is; copy nothing
   --name NAME       engineer identity, passed to `harness setup`
-  --role ROLE         e.g. "backend engineer", "SRE", "data engineer"
-  --focus LIST        e.g. "go,payments,postgres"
-  --language LANG     language for reports to people, e.g. en, zh-CN
+  --role ROLE       e.g. "backend engineer", "SRE", "data engineer"
+  --focus LIST      e.g. "go,payments,postgres"
+  --language LANG   language for reports to people, e.g. en, zh-CN
   --no-setup        do not create the engineer
-  --no-integrate    do not wire the agent tools
+  --agents LIST     wire these agent tools and no others: claude,codex,zcode,...
+  --no-integrate    do not wire any agent tool
   --uninstall       take harness back out of the agent tools and remove the command; the
-                    installation is found through the .install file it keeps in its code
-                    directory (keeps the engineer home and the code)
+                    installation is found through the .install file it keeps in its directory
+                    (keeps the engineer home). It is the human's to do, from a terminal.
   -h, --help        print this
-
-HARNESS_PYTHON=<interpreter> picks the Python (3.9 or newer) instead of the first one found.
 
 One harness home is one engineer, and one OS user gets one without any setting. A second
 engineer under the same OS user needs HARNESS_HOME=<another directory>: when installing,
@@ -41,17 +53,20 @@ belong to whichever engineer HARNESS_HOME names where the agent runs.
 EOF
 }
 
-REPO="${HARNESS_REPO:-https://github.com/Danceiny/harness.git}"
+REPO="${HARNESS_REPO:-https://github.com/Danceiny/harness}"
+URL="${HARNESS_RELEASE_URL:-}"
 REF="${HARNESS_REF:-main}"
 DIR="${HARNESS_INSTALL_DIR:-$HOME/.local/share/harness}"
 BIN="${HARNESS_BIN_DIR:-$HOME/.local/bin}"
+VERSION="${HARNESS_VERSION:-latest}"
 DIR_SET=0; [ -z "${HARNESS_INSTALL_DIR:-}" ] || DIR_SET=1
 BIN_SET=0; [ -z "${HARNESS_BIN_DIR:-}" ] || BIN_SET=1
+MODE="${HARNESS_INSTALL:-}"
 IN_PLACE=0
 SETUP=1
 INTEGRATE=1
 UNINSTALL=0
-NAME="" ROLE="" FOCUS="" LANGUAGE=""
+NAME="" ROLE="" FOCUS="" LANGUAGE="" AGENTS=""
 
 say() { printf '%s\n' "$*"; }
 step() { printf '==> %s\n' "$*"; }
@@ -61,215 +76,299 @@ need_value() { [ "$#" -ge 2 ] || die "$1 needs a value"; }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --version) need_value "$@"; VERSION="$2"; shift 2 ;;
+    --source) MODE=source; shift ;;
+    --release) MODE=release; shift ;;
     --dir) need_value "$@"; DIR="$2"; DIR_SET=1; shift 2 ;;
     --bin) need_value "$@"; BIN="$2"; BIN_SET=1; shift 2 ;;
     --repo) need_value "$@"; REPO="$2"; shift 2 ;;
+    --url) need_value "$@"; URL="$2"; shift 2 ;;
     --ref) need_value "$@"; REF="$2"; shift 2 ;;
+    --in-place) IN_PLACE=1; shift ;;
     --name) need_value "$@"; NAME="$2"; shift 2 ;;
     --role) need_value "$@"; ROLE="$2"; shift 2 ;;
     --focus) need_value "$@"; FOCUS="$2"; shift 2 ;;
     --language) need_value "$@"; LANGUAGE="$2"; shift 2 ;;
-    --in-place) IN_PLACE=1; shift ;;
     --no-setup) SETUP=0; shift ;;
+    --agents) need_value "$@"; AGENTS="$2"; INTEGRATE=1; shift 2 ;;
     --no-integrate) INTEGRATE=0; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
+case "$MODE" in ""|source|release) ;; *) die "HARNESS_INSTALL names a way to get the binary: source or release" ;; esac
+# Names, not options: they are handed to `harness integrate` as words.
+names="$AGENTS"
+while [ -n "$names" ]; do
+  name="${names%%,*}"
+  [ "$name" != "$names" ] && names="${names#*,}" || names=""
+  case "$name" in
+    ""|-*|*[!a-z0-9_-]*) die "--agents takes a comma-separated list of tool names, not: $AGENTS" ;;
+  esac
+done
 
 case "$DIR" in /*) ;; *) DIR="$(pwd)/$DIR" ;; esac
 case "$BIN" in /*) ;; *) BIN="$(pwd)/$BIN" ;; esac
 
-# --- where this script runs from: a checkout, or a pipe ----------------------------------------
+# --- where this script runs from: a checkout, an installation, or a pipe ----------------------
+# SELF: a directory holding this script that is a checkout (it can build) or an installation (it
+# keeps a receipt); CHECKOUT says which.
 SELF=""
+CHECKOUT=0
 case "$0" in
   */*) self_dir="$(dirname "$0")" ;;
   install.sh) self_dir="." ;;   # `sh install.sh` from inside the checkout
   *) self_dir="" ;;             # piped into a shell: $0 is the shell itself
 esac
-if [ -n "$self_dir" ] && [ -f "$self_dir/install.sh" ] && [ -f "$self_dir/src/harness/__init__.py" ]; then
-  SELF="$(cd "$self_dir" && pwd -P)"
+if [ -n "$self_dir" ] && [ -f "$self_dir/install.sh" ]; then
+  if [ -f "$self_dir/rust/Cargo.toml" ]; then SELF="$(cd "$self_dir" && pwd -P)"; CHECKOUT=1
+  elif [ -f "$self_dir/.install" ]; then SELF="$(cd "$self_dir" && pwd -P)"
+  fi
 fi
 
-# What an installation remembers about itself, in its own directory: the Python
-# that was found working (the launcher falls back on it) and where the command went.
+# What an installation remembers about itself, in its own directory: the version it installed,
+# where the binary came from, and where the command went.
 recorded() {  # recorded KEY DIR
   [ -f "$2/.install" ] || return 0
   sed -n "s/^$1=//p" "$2/.install" | sed -n '1p'
 }
 
-starts_this_copy() {  # is the command file $1 the one that starts the harness in $DIR?
-  here="$(cd "$DIR/bin" 2>/dev/null && pwd -P)"
-  if [ -L "$1" ]; then
-    target="$(ls -l "$1" | sed 's/^.* -> //')"
-    case "$target" in /*) ;; *) target="$(dirname "$1")/$target" ;; esac   # relative to the link
-    [ "$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)" = "$here" ]
-  else
-    # The wrapper names the launcher as it was spelled when installing; either spelling is this copy.
-    grep -q -F -e "'$DIR/bin/harness'" -e "'$here/harness'" "$1" 2>/dev/null
-  fi
+# Where cargo puts what it builds in SRC (a checkout can send it elsewhere with
+# `target-dir`); the usual place when cargo cannot be asked.
+target_dir() {  # target_dir SRC
+  found="$(cd "$1/rust" 2>/dev/null && cargo metadata --format-version 1 --no-deps 2>/dev/null |
+    sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p' | sed -n '1p')"
+  case "$found" in
+    *[\\]*) ;;   # an escaped path: not worth reading here
+    ?*) echo "$found"; return ;;
+  esac
+  echo "$1/rust/target"
+}
+
+# Whether the link FILE points at BINARY, whichever way each path is spelled (a symlinked
+# /tmp, a relative link).
+links_to() {  # links_to FILE BINARY
+  [ -L "$1" ] || return 1
+  target="$(readlink "$1" 2>/dev/null || ls -l "$1" | sed 's/^.* -> //')"
+  case "$target" in /*) ;; *) target="$(dirname "$1")/$target" ;; esac
+  [ "$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)/$(basename "$target")" = "$(cd "$(dirname "$2")" 2>/dev/null && pwd -P)/$(basename "$2")" ]
 }
 
 if [ "$UNINSTALL" -eq 1 ]; then
-  # Which installation: the one named; else this checkout if it was installed in place (or is the
-  # installed copy); else the default place; else this checkout.
+  # Which installation: the one named; else the one this script was installed beside (or the
+  # checkout it built in place); else the default place; else this checkout.
   if [ "$DIR_SET" -eq 0 ]; then
     if [ -n "$SELF" ] && [ -f "$SELF/.install" ]; then DIR="$SELF"
     elif [ ! -f "$DIR/bin/harness" ] && [ -n "$SELF" ]; then DIR="$SELF"
     fi
   fi
-  [ -f "$DIR/bin/harness" ] ||
+  BINARY="$(recorded binary "$DIR")"
+  [ -n "$BINARY" ] || BINARY="$DIR/bin/harness"
+  [ -x "$BINARY" ] ||
     die "no harness installation at $DIR; pass --dir (and --bin) as you did when installing"
   if [ "$BIN_SET" -eq 0 ]; then
     remembered="$(recorded bin "$DIR")"
     [ -z "$remembered" ] || BIN="$remembered"
   fi
-  PYTHON="$(recorded python "$DIR")"
-  RESTORED=1
-  status=0
   step "Taking harness out of the agent tools"
-  if [ -n "$PYTHON" ] && [ -x "$PYTHON" ]; then
-    "$PYTHON" "$DIR/bin/harness" integrate --remove || status=$?
-  else
-    "$DIR/bin/harness" integrate --remove || status=$?
-  fi
+  status=0
+  "$BINARY" integrate --remove || status=$?
   # 4: harness refused — this is an agent's shell, and taking harness out is the human's to do.
-  [ "$status" -ne 4 ] || die "nothing was removed"
-  [ "$status" -eq 0 ] || RESTORED=0
-  if [ -L "$BIN/harness" ] || [ -f "$BIN/harness" ]; then
-    if starts_this_copy "$BIN/harness"; then
-      rm -f "$BIN/harness"
-      say "Removed $BIN/harness."
-    else
-      say "Left $BIN/harness alone: it does not start the harness in $DIR."
-    fi
+  [ "$status" -ne 4 ] || die "nothing was removed: run this from your own terminal"
+  [ "$status" -eq 0 ] || die "not every file could be restored; what is left is named above"
+  if links_to "$BIN/harness" "$BINARY"; then
+    rm -f "$BIN/harness"
+    say "Removed $BIN/harness."
+  elif [ -e "$BIN/harness" ] || [ -L "$BIN/harness" ]; then
+    say "Left $BIN/harness alone: it does not start the harness in $DIR."
   else
     say "No harness command at $BIN/harness (if it was installed with --bin, pass the same --bin)."
   fi
-  rm -f "$DIR/.install"
-  say "Kept: the engineer home (${HARNESS_HOME:-$HOME/.harness}) and the code ($DIR). Delete them yourself if you mean to."
-  [ "$RESTORED" -eq 1 ] || die "not every file could be restored; what is left is named above"
+  if [ "$(recorded source "$DIR")" = in-place ]; then
+    rm -f "$DIR/.install"
+    say "Kept: the binary built here ($BINARY) and the engineer home (${HARNESS_HOME:-$HOME/.harness})."
+  else
+    # Only what this installer put there: the binary, its receipt, the copy of this script.
+    rm -f "$DIR/bin/harness" "$DIR/.install" "$DIR/install.sh"
+    rmdir "$DIR/bin" "$DIR" 2>/dev/null || true
+    say "Removed $BINARY. Kept: the engineer home (${HARNESS_HOME:-$HOME/.harness}); delete it yourself if you mean to."
+  fi
   exit 0
 fi
 
-# --- prerequisites ------------------------------------------------------------------------------
-command -v git >/dev/null 2>&1 || die "git is required"
+# --- where the binary comes from --------------------------------------------------------------
+# A checkout builds; a pipe downloads a release unless it is told to build.
+if [ -z "$MODE" ]; then
+  if [ "$CHECKOUT" -eq 1 ]; then MODE=source; else MODE=release; fi
+fi
+[ "$IN_PLACE" -eq 0 ] || [ "$MODE" = source ] || die "--in-place builds from a checkout: it cannot hold a downloaded release"
+[ "$IN_PLACE" -eq 0 ] || [ "$CHECKOUT" -eq 1 ] || die "--in-place only works when install.sh is run from a checkout"
 
-PYTHON=""
-# The same names, newest first, that bin/harness looks for when the python3 it was started with is too old.
-for candidate in ${HARNESS_PYTHON:-} python3 python3.20 python3.19 python3.18 python3.17 python3.16 python3.15 \
-    python3.14 python3.13 python3.12 python3.11 python3.10 python3.9 python; do
-  if command -v "$candidate" >/dev/null 2>&1 &&
-     "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
-    PYTHON="$(command -v "$candidate")"
-    break
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/harness-install.XXXXXX")" || die "cannot make a scratch directory"
+trap 'rm -rf "$WORK"' EXIT
+HARNESS="$WORK/harness"
+
+fetch() {  # fetch URL DEST
+  if command -v curl >/dev/null 2>&1; then curl -fsSL "$1" -o "$2" && return 0
+  elif command -v wget >/dev/null 2>&1; then wget -q "$1" -O "$2" && return 0
+  else die "curl or wget is required to download a release (or build it: --source)"
   fi
-done
-[ -n "$PYTHON" ] || die "Python 3.9 or newer is required (set HARNESS_PYTHON to one)"
+  die "could not download $1 (no release there yet? build from source: --source)"
+}
 
-# --- the code -------------------------------------------------------------------------------------
-# Where it comes from: the repository named (piped into a shell), this checkout (a clone, a worktree or
-# a submodule: history to clone from), or these files (an unpacked archive: nothing but the files).
-is_checkout() { [ -e "$1/.git" ] && git -C "$1" rev-parse --git-dir >/dev/null 2>&1; }
-if [ -z "$SELF" ]; then KIND=remote; elif is_checkout "$SELF"; then KIND=checkout; else KIND=files; fi
+sha256() {  # sha256 FILE
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  elif command -v sha256 >/dev/null 2>&1; then sha256 -q "$1"
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" | sed 's/^.* //'
+  else die "no sha256 tool found (sha256sum, shasum, sha256, openssl): a release is not installed unverified"
+  fi
+}
 
-bring() {  # bring TO: the code, with its history where there is one
-  case "$KIND" in
-    remote)
-      git clone --quiet --branch "$REF" "$REPO" "$1" || return 1 ;;
-    checkout)
-      git clone --quiet "$SELF" "$1" || return 1
-      origin="$(git -C "$SELF" config --get remote.origin.url 2>/dev/null || true)"
-      if [ -n "$origin" ]; then git -C "$1" remote set-url origin "$origin"; fi ;;
-    files)
-      mkdir -p "$1" && cp -R "$SELF/." "$1/" || return 1
-      # Not part of the code: the source's own receipt, a repository git cannot read, compiled caches.
-      rm -rf "$1/.install" "$1/.git"
-      find "$1" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true ;;
+case "$MODE" in
+  release)
+    case "$(uname -s)" in
+      Darwin) target_os=apple-darwin ;;
+      Linux) target_os=unknown-linux-musl ;;
+      *) die "no release for $(uname -s): build from source with --source" ;;
+    esac
+    case "$(uname -m)" in
+      arm64|aarch64) target_arch=aarch64 ;;
+      x86_64|amd64) target_arch=x86_64 ;;
+      *) die "no release for $(uname -m): build from source with --source" ;;
+    esac
+    if [ "$VERSION" = latest ]; then
+      step "Finding the latest release"
+      if command -v curl >/dev/null 2>&1; then
+        latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO/releases/latest")" ||
+          die "could not find a release of $REPO (none yet? build from source: --source)"
+      elif command -v wget >/dev/null 2>&1; then
+        latest="$(wget -q -S --spider "$REPO/releases/latest" 2>&1 | sed -n 's/^[[:space:]]*Location: //p' | sed 's/\r$//' | tail -n 1)" ||
+          die "could not find a release of $REPO (none yet? build from source: --source)"
+      else
+        die "curl or wget is required (or build from source: --source)"
+      fi
+      case "$latest" in
+        */tag/*) VERSION="${latest##*/tag/}" ;;
+        *) die "$REPO has no release yet: build from source with --source" ;;
+      esac
+    fi
+    [ -n "$URL" ] || URL="$REPO/releases/download"
+    asset="harness-$VERSION-$target_arch-$target_os.tar.gz"
+    step "Downloading $asset"
+    fetch "$URL/$VERSION/$asset" "$WORK/$asset"
+    fetch "$URL/$VERSION/SHA256SUMS" "$WORK/SHA256SUMS"
+    # `<checksum>  <asset>`, or `<checksum> *<asset>`: the checksum on the line that names this asset.
+    want="$(awk -v asset="$asset" '$2 == asset || $2 == "*" asset { print $1; exit }' "$WORK/SHA256SUMS")"
+    [ -n "$want" ] || die "SHA256SUMS names no $asset: nothing is installed unverified"
+    have="$(sha256 "$WORK/$asset")"
+    [ "$want" = "$have" ] || die "the checksum of $asset is not the one in SHA256SUMS: nothing is installed"
+    tar -xzf "$WORK/$asset" -C "$WORK" harness || die "$asset does not hold the harness binary"
+    [ -f "$HARNESS" ] || die "$asset does not hold the harness binary"
+    chmod 755 "$HARNESS"
+    ;;
+  source)
+    command -v cargo >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/cargo" ] ||
+      die "building from source needs the Rust toolchain (cargo 1.85 or later): https://rustup.rs"
+    command -v cargo >/dev/null 2>&1 || PATH="$HOME/.cargo/bin:$PATH"
+    command -v git >/dev/null 2>&1 || die "git is required to fetch the source"
+    if [ "$CHECKOUT" -eq 1 ]; then
+      SRC="$SELF"
+      step "Building the binary in $SRC"
+    else
+      SRC="$WORK/source"
+      step "Cloning $REPO ($REF) and building the binary"
+      git clone --quiet --depth 1 --branch "$REF" "$REPO" "$SRC" || die "could not clone $REPO at $REF"
+    fi
+    BUILT="$(target_dir "$SRC")/release/harness"
+    (cd "$SRC/rust" && cargo build --release --locked --quiet) ||
+      die "could not build the binary (cargo said why above)"
+    [ -x "$BUILT" ] || die "the build left no binary at $BUILT"
+    ;;
+esac
+if [ "$MODE" = source ] && [ "$IN_PLACE" -eq 0 ]; then cp "$BUILT" "$HARNESS"; fi
+
+# A copy of this script beside the binary: taking harness out needs no network, and a piped
+# script cannot be read twice. From a checkout it is this file; piped from GitHub, it is fetched
+# at the tag that was installed.
+SCRIPT="$SELF/install.sh"
+if [ ! -f "$SCRIPT" ] && [ -z "$URL" ]; then
+  case "$REPO" in
+    https://github.com/*/*)
+      at="$REF"; [ "$MODE" = release ] && at="$VERSION"
+      if curl -fsSL "https://raw.githubusercontent.com/${REPO#https://github.com/}/$at/install.sh" -o "$WORK/install.sh" 2>/dev/null; then
+        SCRIPT="$WORK/install.sh"
+      fi
+      ;;
   esac
-}
+fi
 
-stage() {  # fetch the code next to $DIR, so that $DIR changes only once all of it is there
-  bring "$DIR.new.$$" || { rm -rf "$DIR.new.$$"; die "could not fetch the code; $DIR is as it was"; }
-}
-
-HERE=""   # $DIR resolved, when it exists
-if [ -d "$DIR" ]; then HERE="$(cd "$DIR" 2>/dev/null && pwd -P || true)"; fi
+# --- the binary ----------------------------------------------------------------------------------
+# An installation from before the binary (the Python one) kept the whole checkout here. It is moved
+# aside, not overwritten: its own installer takes it out of the agent tools.
+if [ "$IN_PLACE" -eq 0 ] && { [ -d "$DIR/.git" ] || [ -f "$DIR/src/harness/__init__.py" ]; }; then
+  [ ! -e "$DIR.before-binary" ] || die "$DIR holds harness from before the binary and $DIR.before-binary exists too: remove one of them"
+  mv "$DIR" "$DIR.before-binary" || die "cannot move the earlier harness aside"
+  say "Moved the harness that was here before the binary to $DIR.before-binary; $DIR.before-binary/install.sh --uninstall takes it out of the agent tools."
+fi
 
 if [ "$IN_PLACE" -eq 1 ]; then
-  [ -n "$SELF" ] || die "--in-place only works when install.sh is run from a checkout"
   DIR="$SELF"
-  step "Using this checkout in place: $DIR"
-elif [ -d "$DIR/.git" ]; then
-  step "Updating $DIR"
-  if [ "$KIND" = remote ] || [ "$SELF" = "$HERE" ]; then
-    git -C "$DIR" pull --quiet --ff-only || die "could not update $DIR; update it by hand"
-  elif [ "$KIND" = checkout ]; then
-    git -C "$DIR" fetch --quiet "$SELF" HEAD
-    git -C "$DIR" merge --quiet --ff-only FETCH_HEAD || die "$DIR has diverged from this checkout; update it by hand"
-  else
-    die "$DIR is a git checkout and these files are not: update it with \`git -C $DIR pull\`, or pass another --dir"
-  fi
-elif [ -n "$SELF" ] && [ "$SELF" = "$HERE" ]; then
-  step "Using the copy in $DIR"   # install.sh run from inside the installed copy: nothing to fetch
-elif [ ! -e "$DIR/.git" ] && [ -f "$DIR/.install" ] && [ -f "$DIR/src/harness/__init__.py" ]; then
-  # An earlier copy without history (made from an unpacked archive), known by the receipt this script
-  # left in it: the code brought now takes its place.
-  step "Replacing the copy in $DIR"
-  stage
-  mv "$DIR" "$DIR.old.$$"
-  mv "$DIR.new.$$" "$DIR" || { mv "$DIR.old.$$" "$DIR"; die "could not put the new copy in place; $DIR is as it was"; }
-  rm -rf "$DIR.old.$$"
-elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
-  die "$DIR exists and is not a harness checkout"
+  BINARY="$BUILT"
+  step "Using the binary built in this checkout: $BINARY"
 else
-  mkdir -p "$(dirname "$DIR")"
-  case "$KIND" in
-    remote) step "Cloning $REPO ($REF) to $DIR" ;;
-    checkout) step "Copying this checkout to $DIR" ;;
-    files) step "Copying these files to $DIR (no git history here: to update, unpack a newer copy and run its install.sh)" ;;
-  esac
-  stage
-  if [ -d "$DIR" ]; then rmdir "$DIR"; fi   # empty, or the branch above would have stopped
-  mv "$DIR.new.$$" "$DIR"
+  BINARY="$DIR/bin/harness"
+  mkdir -p "$DIR/bin"
+  cp "$HARNESS" "$BINARY.new" && chmod 755 "$BINARY.new" || die "cannot write $BINARY"
+  mv -f "$BINARY.new" "$BINARY"
 fi
-[ -f "$DIR/bin/harness" ] || die "$DIR does not look like harness (no bin/harness)"
-printf 'python=%s\nbin=%s\n' "$PYTHON" "$BIN" > "$DIR/.install"
 
 # --- the command ----------------------------------------------------------------------------------
 mkdir -p "$BIN"
-rm -f "$BIN/harness"
-if [ "$(command -v python3 2>/dev/null || true)" = "$PYTHON" ]; then
-  ln -s "$DIR/bin/harness" "$BIN/harness"
-else
-  # `python3` on PATH is missing or too old: pin the interpreter that works.
-  printf '#!/bin/sh\nHARNESS_PYTHON=%s exec %s %s "$@"\n' "'$PYTHON'" "'$PYTHON'" "'$DIR/bin/harness'" > "$BIN/harness"
-  chmod +x "$BIN/harness"
+if [ -e "$BIN/harness" ] && [ ! -L "$BIN/harness" ]; then
+  # A file, not a link. The launcher harness shipped before the binary (it names the interpreter it
+  # starts) is replaced; anything else is someone's, and is left alone.
+  if head -c 400 "$BIN/harness" 2>/dev/null | grep -q 'HARNESS_PYTHON='; then
+    say "Replacing the launcher an earlier harness left at $BIN/harness"
+    rm -f "$BIN/harness"
+  else
+    die "$BIN/harness exists and was not put there by this installer: move it away, or pass another --bin"
+  fi
 fi
-step "Linked $BIN/harness ($("$BIN/harness" version))"
+rm -f "$BIN/harness"
+ln -s "$BINARY" "$BIN/harness"
+INSTALLED="$("$BIN/harness" version)"
+step "Linked $BIN/harness ($INSTALLED)"
+printf 'version=%s\nsource=%s\nbin=%s\nbinary=%s\n' "${INSTALLED##* }" \
+  "$( [ "$IN_PLACE" -eq 1 ] && echo in-place || echo "$MODE" )" "$BIN" "$BINARY" > "$DIR/.install"
+if [ "$IN_PLACE" -eq 0 ] && [ -f "$SCRIPT" ] && [ "$(cd "$(dirname "$SCRIPT")" && pwd -P)" != "$(cd "$DIR" && pwd -P)" ]; then
+  cp "$SCRIPT" "$DIR/install.sh" && chmod 755 "$DIR/install.sh" || say "Could not keep a copy of install.sh beside the binary: to uninstall, run this script again with --uninstall."
+fi
 
 # --- the engineer ---------------------------------------------------------------------------------
-HOME_DIR="${HARNESS_HOME:-$HOME/.harness}"
 if [ "$SETUP" -eq 1 ]; then
-  if [ -f "$HOME_DIR/engineer.toml" ]; then
-    step "Engineer already exists at $HOME_DIR"
-  else
-    step "Creating the engineer at $HOME_DIR"
-    set -- setup
-    [ -z "$NAME" ] || set -- "$@" --name "$NAME"
-    [ -z "$ROLE" ] || set -- "$@" --role "$ROLE"
-    [ -z "$FOCUS" ] || set -- "$@" --focus "$FOCUS"
-    [ -z "$LANGUAGE" ] || set -- "$@" --language "$LANGUAGE"
-    "$BIN/harness" "$@"
-  fi
+  step "Creating this machine's engineer (one that exists is kept)"
+  set -- setup
+  [ -z "$NAME" ] || set -- "$@" --name "$NAME"
+  [ -z "$ROLE" ] || set -- "$@" --role "$ROLE"
+  [ -z "$FOCUS" ] || set -- "$@" --focus "$FOCUS"
+  [ -z "$LANGUAGE" ] || set -- "$@" --language "$LANGUAGE"
+  "$BIN/harness" "$@"
 fi
 
 # --- the agent tools ------------------------------------------------------------------------------
-WIRED=1
 if [ "$INTEGRATE" -eq 1 ]; then
-  step "Wiring the agent tools found on this machine"
-  "$BIN/harness" integrate || WIRED=0
+  if [ -n "$AGENTS" ]; then
+    step "Wiring the agent tools named: $AGENTS"
+    # shellcheck disable=SC2086 # a comma-separated list becomes one word per tool
+    "$BIN/harness" integrate $(echo "$AGENTS" | tr ',' ' ') ||
+      die "harness is installed, but not every agent tool named was wired: fix what is named above, then run \`harness integrate\`"
+  else
+    step "Wiring the agent tools found on this machine"
+    "$BIN/harness" integrate ||
+      die "harness is installed, but not every agent tool was wired: fix what is named above, then run \`harness integrate\`"
+  fi
 fi
 
 step "Checking"
@@ -281,7 +380,3 @@ case ":$PATH:" in
 esac
 say ""
 say "Next: in a repository, run \`harness init\`, then start your coding agent there."
-if [ "$WIRED" -eq 0 ]; then
-  say ""
-  die "harness is installed, but not every agent tool was wired: fix what is named above, then run \`harness integrate\`"
-fi

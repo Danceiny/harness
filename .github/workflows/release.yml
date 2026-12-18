@@ -1,0 +1,105 @@
+name: Release
+
+# Push a tag `v*`: the binary is built for every platform it is released for, each archive gets its
+# checksum, and all of it is attached to a GitHub release — what `install.sh` downloads. Run by
+# hand, the same build only keeps the archives as artifacts: the way to prove a build before a tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # `run`: whether the runner can start what it built (the others are cross-built).
+          - { os: macos-latest, target: aarch64-apple-darwin, run: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, run: true }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, run: true }
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-musl, run: false }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag says the version Cargo.toml does
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cargo="$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)"
+          tag="${GITHUB_REF_NAME#v}"
+          [ "$cargo" = "$tag" ] || { echo "::error::tag v$tag, but rust/Cargo.toml says $cargo"; exit 1; }
+
+      - name: The tag the archives are named by
+        id: tag
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else echo "name=v$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - run: rustup target add ${{ matrix.target }}
+
+      - name: Linux — the musl tools, and the arm64 linker
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools gcc-aarch64-linux-gnu
+          mkdir -p "$HOME/.cargo"
+          printf '[target.aarch64-unknown-linux-musl]\nlinker = "aarch64-linux-gnu-gcc"\n' >> "$HOME/.cargo/config.toml"
+
+      - name: cargo build --release --locked
+        run: cargo build --release --locked --manifest-path rust/Cargo.toml --target ${{ matrix.target }}
+
+      - name: It starts
+        if: matrix.run
+        run: target/${{ matrix.target }}/release/harness version
+
+      - name: Pack
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          asset="harness-${{ steps.tag.outputs.name }}-$TARGET.tar.gz"
+          mkdir -p "pack/$TARGET"
+          cp "target/$TARGET/release/harness" "pack/$TARGET/harness"
+          tar -czf "dist-$asset" -C "pack/$TARGET" harness
+          ( cd pack && { sha256sum "../dist-$asset" 2>/dev/null || shasum -a 256 "../dist-$asset"; } | sed 's|  .*/|  |' > "$asset.sha256" )
+          cat "pack/$asset.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist-harness-*.tar.gz
+            pack/*.sha256
+          if-no-files-found: error
+
+  release:
+    name: release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: "*-*-*"
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          cat dist/*.sha256 > dist/SHA256SUMS
+          cat dist/SHA256SUMS
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "harness $GITHUB_REF_NAME" --generate-notes \
+            dist/harness-*.tar.gz dist/SHA256SUMS

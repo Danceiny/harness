@@ -1,83 +1,83 @@
 //! The files harness ships inside the binary: the built-in policy, the contract, the skill, the playbooks
 //! and the templates.
 //!
-//! They are compiled in, so one file is the whole install and nothing can go missing on a machine. While
-//! the Rust kernel is being ported beside the Python one, they are read from where the Python package
-//! keeps them (`src/harness/data`); the paths change in this file and nowhere else.
+//! They are compiled in, so one file is the whole install and nothing can go missing on a machine. They
+//! live in `rust/data` (the skill is also linked at `skills/harness` for the agent plugin); the paths
+//! change in this file and nowhere else.
 
-pub const POLICY_DEFAULT: &str = include_str!("../../src/harness/data/policy.default.toml");
-pub const CONTRACT: &str = include_str!("../../src/harness/data/contract.md");
-pub const SKILL: &str = include_str!("../../src/harness/data/skill/SKILL.md");
+pub const POLICY_DEFAULT: &str = include_str!("../data/policy.default.toml");
+pub const CONTRACT: &str = include_str!("../data/contract.md");
+pub const SKILL: &str = include_str!("../data/skill/SKILL.md");
 
 /// Playbooks by file name: `priority.md`, `call-chain.md`, …
 pub const PLAYBOOKS: &[(&str, &str)] = &[
     (
         "authorization.md",
-        include_str!("../../src/harness/data/playbooks/authorization.md"),
+        include_str!("../data/playbooks/authorization.md"),
     ),
     (
         "business-architecture.md",
-        include_str!("../../src/harness/data/playbooks/business-architecture.md"),
+        include_str!("../data/playbooks/business-architecture.md"),
     ),
     (
         "call-chain.md",
-        include_str!("../../src/harness/data/playbooks/call-chain.md"),
+        include_str!("../data/playbooks/call-chain.md"),
     ),
     (
         "coding.md",
-        include_str!("../../src/harness/data/playbooks/coding.md"),
+        include_str!("../data/playbooks/coding.md"),
     ),
     (
         "comments.md",
-        include_str!("../../src/harness/data/playbooks/comments.md"),
+        include_str!("../data/playbooks/comments.md"),
     ),
     (
         "definition-of-done.md",
-        include_str!("../../src/harness/data/playbooks/definition-of-done.md"),
+        include_str!("../data/playbooks/definition-of-done.md"),
     ),
     (
         "formal.md",
-        include_str!("../../src/harness/data/playbooks/formal.md"),
+        include_str!("../data/playbooks/formal.md"),
     ),
     (
         "environment.md",
-        include_str!("../../src/harness/data/playbooks/environment.md"),
+        include_str!("../data/playbooks/environment.md"),
     ),
     (
         "expression.md",
-        include_str!("../../src/harness/data/playbooks/expression.md"),
+        include_str!("../data/playbooks/expression.md"),
     ),
     (
         "long-term.md",
-        include_str!("../../src/harness/data/playbooks/long-term.md"),
+        include_str!("../data/playbooks/long-term.md"),
     ),
     (
         "priority.md",
-        include_str!("../../src/harness/data/playbooks/priority.md"),
+        include_str!("../data/playbooks/priority.md"),
     ),
     (
         "super-agent.md",
-        include_str!("../../src/harness/data/playbooks/super-agent.md"),
+        include_str!("../data/playbooks/super-agent.md"),
     ),
     (
         "technical-architecture.md",
-        include_str!("../../src/harness/data/playbooks/technical-architecture.md"),
+        include_str!("../data/playbooks/technical-architecture.md"),
     ),
     (
         "testing.md",
-        include_str!("../../src/harness/data/playbooks/testing.md"),
+        include_str!("../data/playbooks/testing.md"),
     ),
     (
         "time-sense.md",
-        include_str!("../../src/harness/data/playbooks/time-sense.md"),
+        include_str!("../data/playbooks/time-sense.md"),
     ),
     (
         "timeline-rca.md",
-        include_str!("../../src/harness/data/playbooks/timeline-rca.md"),
+        include_str!("../data/playbooks/timeline-rca.md"),
     ),
     (
         "token-efficiency.md",
-        include_str!("../../src/harness/data/playbooks/token-efficiency.md"),
+        include_str!("../data/playbooks/token-efficiency.md"),
     ),
 ];
 
@@ -85,27 +85,27 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
 pub const TEMPLATES: &[(&str, &str)] = &[
     (
         "adr",
-        include_str!("../../src/harness/data/templates/adr.md"),
+        include_str!("../data/templates/adr.md"),
     ),
     (
         "design",
-        include_str!("../../src/harness/data/templates/design.md"),
+        include_str!("../data/templates/design.md"),
     ),
     (
         "rca",
-        include_str!("../../src/harness/data/templates/rca.md"),
+        include_str!("../data/templates/rca.md"),
     ),
     (
         "status",
-        include_str!("../../src/harness/data/templates/status.md"),
+        include_str!("../data/templates/status.md"),
     ),
     (
         "task-brief",
-        include_str!("../../src/harness/data/templates/task-brief.md"),
+        include_str!("../data/templates/task-brief.md"),
     ),
     (
         "test-plan",
-        include_str!("../../src/harness/data/templates/test-plan.md"),
+        include_str!("../data/templates/test-plan.md"),
     ),
 ];
 

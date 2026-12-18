@@ -1,9 +1,10 @@
 # The golden corpus
 
-Recorded **wire fixtures** for the Rust `harness` binary (argv in → normalized stdout/stderr/exit).
-They began as captures from the legacy Python tree; they are **regression fixtures, not an oracle**.
-When product behaviour changes on purpose, update the fixture or list a deliberate difference —
-do not bend Rust only to match old Python. There is no cutover gate and no Python truth to chase.
+Recorded **wire fixtures** for the `harness` binary (argv in → normalized stdout/stderr/exit).
+The first ones were captured from the Python harness the binary was ported from (tag
+`python-v0.1`); since, what the binary printed was accepted as the recording. They are **regression
+fixtures, not an oracle**: when product behaviour changes on purpose, update the fixture or list a
+deliberate difference.
 
 From the checkout root, with a stable Rust toolchain on `PATH`:
 
@@ -21,8 +22,6 @@ the file already has. A second run, without it, must pass: if it does not, the c
 deterministic — find what varies before committing.
 
 Cases run in fixed seats, so two replays at once work in the same directories: run one at a time.
-The recorder that produced the first fixtures (`record.py`, against the Python 0.1) is kept as
-history; nothing in the gate runs it.
 
 Every area runs with the rest of `cargo test` (about eight minutes: each case builds a seat with
 git and runs the real binary), and a failing area ends its output with
@@ -100,7 +99,7 @@ ids — is normalized to `(<SHA>)`.
 
 `normalize_samples.json` holds one `{"raw", "normalized"}` pair per rule branch, including near
 misses that must stay as they are; the test asserts the normalizer reproduces every pair. The
-first pairs came from the legacy recorder's normalizer; a rule added since brings its pairs.
+first pairs came from the Python recorder's normalizer; a rule added since brings its pairs.
 
 ## The command list
 
@@ -187,7 +186,5 @@ human's route (`HARNESS_HUMAN_CHANNEL=test`) rather than dropping either.
   on macOS and on Linux.
 - `harness setup --force` as the human: the rewritten identity would embed the login and hostname.
   The corpus records the agent's refusal (exit 4) instead.
-- `report lint <missing file>`: v0.1 crashes with a Python traceback that names the interpreter's
-  own files; excluded until the Rust side decides what that error should be.
-- The wording `doctor` prints about the runtime itself may still mention a Python version line in
-  old fixtures; the normalizer maps it to `Python <VER>`.
+- `report lint <missing file>`: the Python of 0.1 crashed there with a traceback of its own; the
+  case is left out until the binary's answer for it is decided.

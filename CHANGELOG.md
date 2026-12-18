@@ -8,7 +8,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **`install.sh` installs the binary.** A release is downloaded for the machine (macOS on Apple Silicon and
+  Intel, Linux on x86_64 and arm64) and its checksum verified; with the Rust toolchain (1.85 or later) the
+  binary is built from source instead — from a checkout, or through the same one-liner with `--source`. It
+  asks nothing, so an agent can run it. `--agents` names the agent tools to wire; `--version`, `--release`
+  and `--in-place` say where the binary comes from. `tests/installer.sh` runs it for real.
+- **Releases**: `.github/workflows/release.yml` builds the four binaries and `SHA256SUMS` for every `v*` tag.
+- `harness --help` lists every top-level command: `ask`, `bootstrap`, `tool`, `economics` and `evolve` were
+  missing from the overview.
 - `HARNESS_APPLICATIONS`: where app bundles are looked for (default `/Applications`).
+- `HARNESS_BIN`: where the agent plugin's launcher finds the binary, when it is neither where the installer
+  puts it nor on `PATH`.
 - Integration landscape and RSI adapter draft (`docs/integrations-landscape.md`, `docs/rsi-adapter.md`):
   MECE planes, borrow list, peer harness coexist rules, evidence-only RSI submissions (`rust/src/rsi.rs`).
 - Experimental integrate entries for Gemini CLI, OpenCode, and GitHub Copilot (skill only until a
@@ -28,15 +38,24 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
-- **The Python is out of the gate.** `make verify` is the Rust binary's own tests and the documentation test.
-  The golden corpus replays without recording anything first: a case that differs because the product changed
-  on purpose takes what the binary printed as its recorded result (`HARNESS_GOLDEN_ACCEPT=<case id>`), and a
-  seat pins where app bundles are looked for (`HARNESS_APPLICATIONS`), so a replay says the same on every
-  machine. The historical tree's own suite is `make test`.
-- **The documentation is checked against the Rust command line.** `rust/command-line.txt` is written from the
-  grammar, and every `harness …` the documentation names must be in it with those options.
-- **Rust is the product.** No Python oracle and no cutover gate: the legacy `src/harness/` tree is
-  historical only. Golden fixtures are regression captures, not a truth to match. See `rust/PORTING.md`.
+- **The Python is gone.** `src/harness/`, its tests, `pyproject.toml` and the Python launcher are removed;
+  the text the binary ships is compiled in from `rust/data/`. Read the old tree at tag `python-v0.1`.
+  `make verify` is `cargo test --workspace --all-targets`.
+- **The documentation is tested in Rust** (`rust/tests/docs.rs`): every `harness …` it names is on the
+  binary's command line (`rust/command-line.txt`, written from the grammar) with those options, links
+  resolve, no machine's path and no person's address ships, what every session loads stays within its
+  budget, and the examples load.
+- **The golden corpus replays without recording anything first.** A case that differs because the product
+  changed on purpose takes what the binary printed as its recorded result (`HARNESS_GOLDEN_ACCEPT=<case id>`),
+  and a seat pins where app bundles are looked for (`HARNESS_APPLICATIONS`), so a replay says the same on
+  every machine.
+- **The skill is a file the binary writes.** `<tool>/skills/harness/SKILL.md` holds the skill compiled into
+  the binary and ends with harness's mark, so the next harness replaces it and a file someone else wrote is
+  never touched. It was a link into the checkout the binary was built from: a path that exists on no other
+  machine, so an installed `harness integrate` wired no skill and `harness doctor` kept saying "not wired in".
+- **The Claude Code plugin's `bin/harness` is a launcher.** It finds the installed binary — `HARNESS_BIN`,
+  then the installer's place, then `PATH` — and fails open, with one line on stderr, when there is none.
+- **Rust is the product.** Golden fixtures are regression captures, not a truth to match. See `rust/PORTING.md`.
 - **Tripwires read a command line the way a shell runs it** — split into simple commands, looked into
   `bash -c`, `$(…)`, `ssh host '…'`, `xargs` and `find -exec` — instead of matching the text. `npm publish`
   behind `cd`, `sudo` or an option asks; the words in a commit message do not. Seven rules are detectors
@@ -65,14 +84,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- CI on every push and pull request: `make verify` on Linux with Python 3.9 through 3.15, and an install,
-  `harness doctor` and uninstall in a throwaway home; on macOS too once the repository is public.
+- CI on every push and pull request: `make verify` on Linux, and the installer's tests with a build from
+  source; on macOS too once the repository is public.
 - `harness auth approve --always` and `approve R-… always` in the chat; `harness auth grant --like R-…`.
 - Tripwire `publish.release` (a non-draft `gh release create`); `git push --mirror` and `+branch` refspecs.
 - `[auth] protected_branches`, `chat_approval`, `channels`; `[stop] advance_queue`; rule keys `detect`,
   `standing`, `target`, `target_input`.
 - `harness doctor` reports an unreadable record of approvals, grants that hold in every project, a damaged
   task record and a project contract in dispute.
+
+### Removed
+
+- `HARNESS_PYTHON` and `HARNESS_FORCE_MINITOML`: there is no interpreter any more.
 
 ### Fixed
 

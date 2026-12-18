@@ -77,7 +77,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `rsi` | RSI candidate validation + adopt (check→correct; else owner-decision) |
 | `report`, `retro`, `journal` | Report shapes and lint; the retrospective; the append-only log |
 | `evolve`, `economics`, `rsi` | Inner keep loop; Score / ΔScore fitness; outer RSI candidate seam |
-| `toml_compat`, `util` | TOML on Python 3.9/3.10; time, text, git and file helpers |
+| `util`, `data` | Time, text, git and file helpers; the files compiled into the binary — the policy, the contract, the skill, the playbooks, the templates |
 
 ## Decisions
 
@@ -96,17 +96,19 @@ that can be corrupt and opaque. Concurrent writers are handled with file locks a
 **Cost.** No push notifications from harness itself (the notify channel is a command you choose), and
 cross-machine views are only as fresh as the last `git push`.
 
-### Standard library only, Python 3.9+
+### One binary, no interpreter
 
-**Decision.** No third-party dependency; `install.sh` needs `git` and a Python that most machines already
-have.
+**Decision.** harness is one Rust binary, built for macOS and Linux (arm64 and x86_64) and downloaded by
+`install.sh`, which checks its checksum. It needs nothing on the machine it runs on. The crates it depends on
+are few and ordinary (serde, regex, clap, toml, chrono); each is a choice, said in the pull request that adds
+it.
 
-**Why.** "One command to install, works for years" does not survive a dependency tree. It also keeps hook
-start-up fast: a hook runs on every tool call.
+**Why.** "One command to install, works for years" does not survive a dependency tree, and it does not survive
+an interpreter that has to be there. It also keeps hook start-up fast: a hook runs on every tool call, and a
+compiled binary starts in about 4 ms where the Python kernel took 77–132 ms.
 
-**Cost.** A small TOML reader for Python 3.9 and 3.10, held to `tomllib`'s answers by the test suite. Where
-`tomllib` reads TOML 1.1 (Python 3.15), the same reader checks each file too, so that a file one machine reads,
-every machine reads.
+**Cost.** A release is built for each platform (`.github/workflows/release.yml`), and a machine with another
+one builds from source with the Rust toolchain.
 
 ### Two state roots
 

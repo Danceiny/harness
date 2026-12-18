@@ -7,26 +7,30 @@ reliable without making harness harder to trust.
 
 ```sh
 git clone https://github.com/Danceiny/harness.git && cd harness
-make verify            # the Rust binary's tests and the documentation test: a Rust toolchain and Python 3.9+
-./bin/harness doctor   # run it from the checkout
+make verify                       # the binary's own tests: unit tests, the golden corpus, the documentation
+./install.sh --in-place           # link this checkout's build as `harness` (or: cargo build --release in rust/)
 ```
 
-Python 3.9 or newer. To try a change against your own agent tools without touching your real setup, give it a
-throwaway home:
+It needs the Rust toolchain (1.85 or later), `git` and `ps`; nothing else. To try a change against your own
+agent tools without touching your real setup, give it a throwaway home:
 
 ```sh
-export HARNESS_HOME="$(mktemp -d)" && ./bin/harness setup --name Test
+export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 ```
 
 ## The rules of the codebase
 
-1. **Standard library only.** No runtime dependency, no build step. It has to install with one command and
-   keep working for years.
-2. **Python 3.9 compatible.** `from __future__ import annotations`; no `match`, no `tomllib` without the
-   fallback in `toml_compat`.
-3. **Every behaviour has a test.** Tests run in a throwaway home and a throwaway repository
-   (`tests/support.py`); none may touch the real `~/.harness`, the real agent-tool settings or the network.
-4. **A test that fails is telling you about the product.** Fix the product; do not weaken the test.
+1. **One binary, few dependencies.** No runtime dependency, nothing to install beside the binary. A crate is
+   added only when writing the part would be worse, and the pull request says so. It has to keep working for
+   years.
+2. **Rust 1.85 or later.** `rust-version` in `rust/Cargo.toml` is the floor; nothing may need a newer compiler
+   than that says.
+3. **Every behaviour has a test.** A Rust test builds its own scratch home (`testutil::Home`); the installer's
+   tests give it a home, a `HARNESS_HOME` and a bin directory of its own (`tests/installer.sh`). None may touch
+   the real `~/.harness`, the real agent-tool settings or the network.
+4. **A test that fails is telling you about the product.** Fix the product; do not weaken the test. When the
+   product changed on purpose and a recorded session differs, make what the binary printed the recording
+   (`HARNESS_GOLDEN_ACCEPT=<case id>`) and read the diff before you commit it.
 5. **Hooks fail open and stay fast.** A hook runs on every tool call, inside someone else's tool.
 6. **Never replace a file harness did not write.** Merge, mark, back up, and restore exactly on removal.
 7. **Say what was verified.** An integration states its level; documentation says how it was checked. Do not
@@ -38,18 +42,17 @@ export HARNESS_HOME="$(mktemp -d)" && ./bin/harness setup --name Test
 
 ## Documentation is tested
 
-`tests/test_docs.py` checks that every `harness …` command written in the documentation is on the Rust
+`cargo test --test docs` checks that every `harness …` command written in the documentation is on the binary's
 command line (`rust/command-line.txt`, written from the grammar by `cargo test --lib write_the_file --
 --ignored`) with those options, that links between documents resolve, and that shipped text contains no
-machine-specific paths. If you rename a command, the suite tells you where it is mentioned.
+machine-specific paths. If you rename a command, the test tells you where it is mentioned.
 
 ## Making a change
 
 - Open an issue first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
-- `make verify` must pass; CI runs it on Linux. The historical Python tree keeps its own suite, `make test`,
-  which CI runs on Linux with Python 3.9 through 3.15.
+- `make verify` must pass; CI runs it on Linux, and runs the installer's tests.
 - Add a line to `CHANGELOG.md` under "Unreleased".
 
 ## Adding an integration

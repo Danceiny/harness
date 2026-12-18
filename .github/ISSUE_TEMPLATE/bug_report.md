@@ -21,6 +21,6 @@ labels: bug
 
 ```
 
-**Environment** — OS, `harness version`, Python version, and the agent tool and its version if one is involved.
+**Environment** — OS, `harness version`, and the agent tool and its version if one is involved.
 
 Please remove secrets, tokens and private paths before pasting.

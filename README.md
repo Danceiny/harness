@@ -13,7 +13,7 @@ has a named engineer: it owns each task until a **machine-checked Definition of 
 **evidence** of every verification, asks you **only about what cannot be undone**, works to a **clock**, and
 leaves a **handoff** any other agent, model or machine can continue from.
 
-- One small CLI, `harness`. Python 3.9+, standard library only. No daemon, no service, no account.
+- One small CLI, `harness`: a single binary for macOS and Linux. No interpreter, no daemon, no service, no account.
 - State is plain files: yours to read, edit, commit and move.
 - Model-agnostic and agent-agnostic. Hooks where the agent tool has them, a driving loop where it does not.
 
@@ -36,24 +36,31 @@ leaves a **handoff** any other agent, model or machine can continue from.
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-or from a checkout (a clone, or a submodule of your repository):
+One command, nothing to answer. It downloads the release for your machine (macOS on Apple Silicon or Intel,
+Linux on x86_64 or arm64), checks its checksum, links `~/.local/bin/harness`, creates this machine's engineer,
+wires the agent tools it finds, and runs `harness doctor`. An agent can run it for you: it asks nothing, and
+an agent's shell gets the same result as your terminal. To say what it does:
 
 ```sh
-git clone https://github.com/Danceiny/harness.git && ./harness/install.sh --name "Ada" --role "backend engineer"
+curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- \
+  --name "Ada" --role "backend engineer" --agents claude,codex
 ```
 
-The installer puts the code in `~/.local/share/harness`, links `~/.local/bin/harness`, creates this machine's
-engineer, wires the agent tools it finds, and runs `harness doctor`. `install.sh --uninstall` (or
-`~/.local/share/harness/install.sh --uninstall`) takes harness back out of the agent tools — the files it
-touched are restored, byte for byte when nothing else changed them — and removes the `harness` command it
-installed; the engineer home and the code stay. Requirements: `git` and Python 3.9 or newer.
+With the Rust toolchain (1.85 or later) the binary can be built from source instead — from a checkout (a
+clone, or a submodule of your repository), or through the same one-liner:
 
-A downloaded archive works as well: unpack it and run its `install.sh`. That copy has no history to pull, so
-to update it unpack a newer archive and run its `install.sh` (or run the one-line install, which puts a clone
-in its place).
+```sh
+git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
+curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
+```
 
-Claude Code can also take it as a plugin, which brings the hooks and the skill (you still need the `harness`
-command on `PATH`, so run the installer with `--no-integrate` first):
+To update, run the installer again. To take it out, run `~/.local/share/harness/install.sh --uninstall`
+from your own terminal: the agent tools are restored — the files harness touched, byte for byte when nothing
+else changed them — and the command and the binary go; the engineer home stays. `install.sh --help` lists
+every option.
+
+Claude Code can also take it as a plugin, which brings the hooks and the skill. The plugin ships no binary:
+run the installer first, with `--no-integrate` so Claude Code is not wired twice.
 
 ```text
 /plugin install harness --marketplace Danceiny/harness
@@ -191,10 +198,12 @@ and where each one lives: [docs/design-brief.md](docs/design-brief.md).
 
 ## Status
 
-0.1 — the kernel is complete and covered by more than 900 tests. They pass on macOS with Python 3.9, 3.11 and
-3.12, and CI runs them on Linux with Python 3.9 through 3.15 on every push, together with a full install and
-uninstall. Integration levels are in the table above; Windows is not supported. Read [SECURITY.md](SECURITY.md) for the threat model: harness restrains an over-eager agent,
-it is not a sandbox against a hostile one.
+0.2 — the kernel is complete and covered by more than 900 tests: the binary's unit tests, a corpus of recorded
+sessions replayed through the real binary, and the documentation held to the command line the binary serves.
+They pass on macOS and on Linux; CI runs them on Linux on every push, together with the installer: a release
+downloaded, a build from source, and an uninstall. Integration levels are in the table above; Windows is not
+supported. Read [SECURITY.md](SECURITY.md) for the threat model: harness restrains an over-eager agent, it is
+not a sandbox against a hostile one.
 
 ## Contributing and license
 

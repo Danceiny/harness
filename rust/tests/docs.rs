@@ -1,0 +1,918 @@
+//! The words must match the product. Every `harness …` the shipped text names — in a span of
+//! backticks, or on a line of a shell block — is a command of the binary with those options; every
+//! link between documents resolves; no machine's path and no person's address ships; and what
+//! every session loads stays within its budget.
+//!
+//! The command line the mentions are held to is `rust/command-line.txt`, which the binary's own
+//! tests keep equal to its grammar. The playbooks, the templates and the help are asked of the
+//! binary itself, in a home of the test's own.
+
+use fancy_regex::Regex;
+use harness::cli::command_line_text;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+fn pattern(text: &'static str) -> &'static Regex {
+    static LOCK: OnceLock<std::sync::Mutex<Vec<&'static Regex>>> = OnceLock::new();
+    let patterns = LOCK.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let mut patterns = patterns
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for known in patterns.iter() {
+        if known.as_str() == text {
+            return known;
+        }
+    }
+    // Leak: a pattern lives for as long as the test binary does.
+    let regex: &'static Regex = Box::leak(Box::new(Regex::new(text).expect("a static pattern")));
+    patterns.push(regex);
+    regex
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the checkout above rust/")
+        .to_path_buf()
+}
+
+const TEXT_SUFFIXES: [&str; 6] = [".md", ".toml", ".sh", ".json", ".yml", ".yaml"];
+const SKIP_DIRS: [&str; 9] = [
+    ".git",
+    "tests",
+    "__pycache__",
+    "build",
+    "dist",
+    "target",
+    "node_modules",
+    ".harness",
+    ".claude",
+];
+
+// What the agent reads in every session, in every repository. Growth here is paid for on every
+// turn by every user, so it is a deliberate act: raise the number in the same change, and say why.
+const ALWAYS_LOADED_BUDGET: [(&str, usize); 2] = [
+    ("rust/data/contract.md", 3200),
+    ("rust/data/skill/SKILL.md", 7000),
+];
+const ON_DEMAND_PAGE_BUDGET: usize = 6000; // one playbook, read when the work calls for it
+
+fn read(path: &Path) -> String {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Every text the repository ships: by its suffix, outside what is built or kept local.
+fn shipped_files() -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    walk(&root(), &mut found);
+    found.sort();
+    found
+}
+
+fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // A symlinked directory is not walked: it leads somewhere that is walked already.
+        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_dir {
+            if !SKIP_DIRS.contains(&name.as_ref()) {
+                walk(&path, found);
+            }
+        } else if path.is_file() && TEXT_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
+            found.push(path);
+        }
+    }
+}
+
+fn relative(path: &Path) -> String {
+    path.strip_prefix(root())
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// The line a byte offset of `text` is on.
+fn line_of(text: &str, at: usize) -> usize {
+    text[..at].matches('\n').count() + 1
+}
+
+// --- the command line ------------------------------------------------------------------------
+
+#[derive(Default)]
+struct CommandLine {
+    options: BTreeSet<String>,
+    actions: BTreeMap<String, CommandLine>,
+}
+
+impl CommandLine {
+    fn at(&mut self, path: &str) -> &mut CommandLine {
+        let mut node = self;
+        for word in path.split(' ') {
+            if !word.is_empty() {
+                node = node.actions.entry(word.to_string()).or_default();
+            }
+        }
+        node
+    }
+}
+
+/// The binary's command line, as `rust/command-line.txt` states it: a path, a tab, its options.
+fn product_command_line() -> CommandLine {
+    let mut root = CommandLine::default();
+    for line in command_line_text().lines() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (path, options) = line.split_once('\t').unwrap_or((line, ""));
+        let options = options.split(' ').map(str::to_string).collect();
+        if path.trim() == "harness" {
+            root.options = options; // the root's own line: `-C`, `--help`, `--version`
+        } else {
+            root.at(path.trim()).options = options;
+        }
+    }
+    root
+}
+
+fn quoted(text: &str) -> String {
+    pattern(r#""[^"]*"|'[^']*'|\\"[^"]*\\""#)
+        .replace_all(text, "X")
+        .into_owned()
+}
+
+/// What is wrong with one `harness …` a text names: a command or an action that does not exist,
+/// an option the command does not take. Empty when it is fine — or cannot be told: a placeholder.
+fn problems_in(span: &str, command: &CommandLine) -> Vec<String> {
+    let body = span.split(" -- ").next().unwrap_or("");
+    let body = quoted(body); // quoted arguments are not commands
+    let body = ["[", "]", "…", "...", "\\"]
+        .iter()
+        .fold(body, |text, noise| text.replace(noise, " "));
+    let mut tokens: Vec<&str> = body.split_whitespace().skip(1).collect();
+    if tokens.first() == Some(&"-C") {
+        tokens = if tokens.len() >= 2 {
+            tokens[2..].to_vec()
+        } else {
+            Vec::new()
+        };
+    }
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    let mut current = command;
+    let (mut depth, mut index) = (0, 0);
+    while !current.actions.is_empty() && index < tokens.len() {
+        let token = tokens[index];
+        if token.starts_with('-') {
+            break;
+        }
+        if token.starts_with('<') || token == "X" {
+            return Vec::new();
+        }
+        let alternatives: Vec<&str> = token
+            .split(|c| c == '|' || c == '·' || c == ',')
+            .filter(|part| !part.is_empty())
+            .collect();
+        let unknown = alternatives
+            .iter()
+            .copied()
+            .find(|part| !current.actions.contains_key(*part));
+        if let Some(unknown) = unknown {
+            return vec![format!(
+                "unknown {} '{}'",
+                if depth == 0 { "command" } else { "action" },
+                unknown
+            )];
+        }
+        if alternatives.len() > 1 {
+            return Vec::new();
+        }
+        current = &current.actions[alternatives[0]];
+        depth += 1;
+        index += 1;
+    }
+    let mut problems = Vec::new();
+    for token in &tokens[index..] {
+        let short =
+            token.len() == 2 && token.starts_with('-') && token.as_bytes()[1].is_ascii_alphabetic();
+        let is_option = token.starts_with("--") || short;
+        if !is_option {
+            continue;
+        }
+        let name = token
+            .split('=')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(['.', ',', ';', ':', ')']);
+        if !current.options.contains(name) {
+            problems.push(format!("unknown option {name}"));
+        }
+    }
+    problems
+}
+
+// --- shell blocks -----------------------------------------------------------------------------
+
+const FENCE: &str = r"(?ms)^```([\w-]*)[ \t]*\n(.*?)^```[ \t]*$";
+const SHELL_BLOCKS: [&str; 5] = ["sh", "bash", "shell", "zsh", "console"];
+
+/// The line with everything inside quotes blanked, so operators and `#` inside them are not seen.
+fn mask_quotes(line: &[char]) -> Vec<char> {
+    let mut out = Vec::with_capacity(line.len());
+    let mut quote = ' ';
+    for &c in line {
+        if quote != ' ' {
+            out.push(if c == quote { c } else { 'X' });
+            if c == quote {
+                quote = ' ';
+            }
+        } else {
+            out.push(c);
+            if c == '"' || c == '\'' {
+                quote = c;
+            }
+        }
+    }
+    out
+}
+
+/// One shell line as its simple commands, without a trailing comment.
+fn simple_commands(line: &str) -> Vec<String> {
+    let line: Vec<char> = line.chars().collect();
+    let masked = mask_quotes(&line);
+    let comment =
+        (0..masked.len()).find(|&i| masked[i] == '#' && (i == 0 || masked[i - 1].is_whitespace()));
+    let end = comment.unwrap_or(line.len());
+    let (line, masked) = (&line[..end], &masked[..end]);
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut at = 0;
+    while at < masked.len() {
+        let width = match masked[at] {
+            '&' if masked.get(at + 1) == Some(&'&') => 2,
+            '|' if masked.get(at + 1) == Some(&'|') => 2,
+            ';' => 1,
+            '|' => 1,
+            _ => 0,
+        };
+        if width > 0 {
+            found.push(line[start..at].iter().collect::<String>());
+            at += width;
+            start = at;
+        } else {
+            at += 1;
+        }
+    }
+    found.push(line[start..].iter().collect::<String>());
+    found
+        .into_iter()
+        .map(|part| part.trim().to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// `harness …` when this simple command runs harness (by any path, after any VAR=value), else none.
+fn harness_call(command: &str) -> Option<String> {
+    let command = pattern(r#"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+"#)
+        .replace(command, "")
+        .into_owned();
+    let command = pattern(r"^\$\s+").replace(&command, "").into_owned();
+    let (head, rest) = match command.split_once(' ') {
+        Some((head, rest)) => (head, rest),
+        None => (command.as_str(), ""),
+    };
+    let head = head.trim_matches(|c| c == '"' || c == '\'');
+    if head == "harness" || head.ends_with("/harness") {
+        Some(format!("harness {rest}").trim().to_string())
+    } else {
+        None
+    }
+}
+
+/// `(line number, `harness …`)` for every harness command inside a fenced block: read the way a
+/// shell reads a shell block, and as a transcript line elsewhere (`agent   harness done …`).
+fn commands_in_blocks(text: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    let fence = pattern(FENCE);
+    for blocks in fence.captures_iter(text) {
+        let blocks = blocks.expect("a fenced block that matched");
+        let language = blocks.get(1).map_or("", |m| m.as_str());
+        let body = blocks.get(2).expect("the block's body").as_str();
+        let first = line_of(text, blocks.get(2).expect("the block's body").start());
+        let mut logical: Vec<(usize, String)> = Vec::new();
+        let mut pending = String::new();
+        let mut pending_line = 0;
+        for (offset, raw) in body.lines().enumerate() {
+            if pending.is_empty() {
+                pending_line = first + offset;
+            }
+            let trimmed = raw.trim_end();
+            if let Some(without) = trimmed.strip_suffix('\\') {
+                pending.push_str(without);
+                pending.push(' ');
+                continue;
+            }
+            let mut whole = pending.clone();
+            whole.push_str(raw);
+            logical.push((pending_line, whole));
+            pending.clear();
+        }
+        let transcript = pattern(r"^(?:agent|you)\s+(harness\s.*)$");
+        for (number, line) in logical {
+            let calls: Vec<String> = if SHELL_BLOCKS.contains(&language) {
+                simple_commands(line.trim())
+                    .iter()
+                    .filter_map(|command| harness_call(command))
+                    .collect()
+            } else {
+                transcript
+                    .captures(&line)
+                    .ok()
+                    .flatten()
+                    .and_then(|said| said.get(1))
+                    .and_then(|said| simple_commands(said.as_str()).first().cloned())
+                    .into_iter()
+                    .collect()
+            };
+            for call in calls {
+                found.push((
+                    number,
+                    call.split_whitespace().collect::<Vec<_>>().join(" "),
+                ));
+            }
+        }
+    }
+    found
+}
+
+// --- links ------------------------------------------------------------------------------------
+
+/// The anchors GitHub gives the headings of a Markdown document.
+fn anchors_of(text: &str) -> BTreeSet<String> {
+    let heading = pattern(r"^#{1,6}\s+(.*?)\s*#*\s*$");
+    let link = pattern(r"\[([^\]]*)\]\([^)]*\)");
+    let other = pattern(r"[^\w\- ]");
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut found = BTreeSet::new();
+    for line in pattern(r"(?s)```.*?```").replace_all(text, "").lines() {
+        let Ok(Some(title)) = heading.captures(line) else {
+            continue;
+        };
+        let title = link.replace_all(&title[1], "$1").into_owned();
+        let slug = other
+            .replace_all(&title.to_lowercase(), "")
+            .into_owned()
+            .replace(' ', "-");
+        let count = seen.entry(slug.clone()).or_insert(0);
+        found.insert(if *count == 0 {
+            slug
+        } else {
+            format!("{slug}-{count}")
+        });
+        *count += 1;
+    }
+    found
+}
+
+// --- the binary, in a home of this test's own ---------------------------------------------------
+
+struct Scratch {
+    dir: PathBuf,
+}
+
+impl Scratch {
+    fn new() -> Scratch {
+        let dir = std::env::temp_dir().join(format!(
+            "harness-docs-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|at| at.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(dir.join("user-home")).unwrap();
+        std::fs::create_dir_all(dir.join("harness-home")).unwrap();
+        Scratch { dir }
+    }
+
+    /// Runs the binary with nothing of this shell but the PATH it needs; nothing here reaches the
+    /// real `~/.harness` or any agent tool's settings.
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_harness"));
+        command.args(args);
+        command.env_clear();
+        command.env("PATH", "/usr/bin:/bin");
+        command.env("HOME", self.dir.join("user-home"));
+        command.env("HARNESS_HOME", self.dir.join("harness-home"));
+        command.env("LANG", "en_US.UTF-8");
+        command.env("TZ", "UTC");
+        command.env("GIT_CONFIG_NOSYSTEM", "1");
+        command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command
+            .output()
+            .map(|output| {
+                (
+                    output.status.code().unwrap_or(-1),
+                    String::from_utf8_lossy(&output.stdout).into_owned(),
+                    String::from_utf8_lossy(&output.stderr).into_owned(),
+                )
+            })
+            .expect("the harness binary runs")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+// --- the tests ---------------------------------------------------------------------------------
+
+#[test]
+fn every_command_a_text_names_exists_with_those_options() {
+    let command = product_command_line();
+    let span = pattern(r"`(harness(?: [^`\n]*)?)`");
+    let mut problems = Vec::new();
+    let mut mentions = 0;
+    for path in shipped_files() {
+        let text = read(&path);
+        for found in span.find_iter(&text).flatten() {
+            mentions += 1;
+            let said = found.as_str().trim_matches('`');
+            for problem in problems_in(said, &command) {
+                problems.push(format!(
+                    "{}:{} `{}` — {}",
+                    relative(&path),
+                    line_of(&text, found.start()),
+                    said,
+                    problem
+                ));
+            }
+        }
+    }
+    assert!(
+        mentions > 300,
+        "the scan found suspiciously few mentions ({mentions}); did the pattern break?"
+    );
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn every_command_in_a_code_block_exists_with_those_options() {
+    let command = product_command_line();
+    let mut problems = Vec::new();
+    let mut mentions = 0;
+    for path in shipped_files() {
+        if !path.to_string_lossy().ends_with(".md") {
+            continue;
+        }
+        let text = read(&path);
+        for (line, call) in commands_in_blocks(&text) {
+            mentions += 1;
+            for problem in problems_in(&call, &command) {
+                problems.push(format!("{}:{} {call} — {problem}", relative(&path), line));
+            }
+        }
+    }
+    assert!(
+        mentions > 40,
+        "the scan found suspiciously few commands ({mentions}); did the pattern break?"
+    );
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn the_block_reader_finds_commands_the_way_a_shell_would() {
+    let text = [
+        "```sh",
+        "cd repo && harness init   # adopt it",
+        "HARNESS_HOME=~/.h2 harness setup --name \"Grace; SRE\" \\",
+        "    --role \"SRE\"",
+        "export X=\"$(mktemp -d)\" && ./bin/harness doctor | tail -1",
+        "git commit -m 'harness done'",
+        "```",
+        "```text",
+        "agent   harness done --summary \"x\"",
+        "harness Do not stop here.",
+        "```",
+        "```json",
+        "{\"harness\": \"harness verify\"}",
+        "```",
+    ]
+    .join("\n");
+    assert_eq!(
+        commands_in_blocks(&text),
+        vec![
+            (2, "harness init".to_string()),
+            (
+                3,
+                "harness setup --name \"Grace; SRE\" --role \"SRE\"".to_string()
+            ),
+            (5, "harness doctor".to_string()),
+            (9, "harness done --summary \"x\"".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn the_checker_itself_catches_a_wrong_command() {
+    let command = product_command_line();
+    let problems = |span: &str| problems_in(span, &command);
+    assert_eq!(
+        problems("harness checkpoint -m \"x\""),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        problems("harness checkpoint -z \"x\""),
+        ["unknown option -z"]
+    );
+    assert_eq!(
+        problems("harness task new \"x\" --due 2h"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        problems("harness task create \"x\""),
+        ["unknown action 'create'"]
+    );
+    assert_eq!(problems("harness finish"), ["unknown command 'finish'"]);
+    assert_eq!(
+        problems("harness done --message x"),
+        ["unknown option --message"]
+    );
+    assert_eq!(problems("harness dod add|rm"), Vec::<String>::new());
+    assert_eq!(problems("harness dod add|drop"), ["unknown action 'drop'"]);
+    // What only the Rust binary has is a command like any other.
+    assert_eq!(
+        problems("harness economics score --task T-1"),
+        Vec::<String>::new()
+    );
+    assert_eq!(problems("harness rsi check|adopt"), Vec::<String>::new());
+    assert_eq!(
+        problems("harness economics score --message x"),
+        ["unknown option --message"]
+    );
+}
+
+#[test]
+fn every_command_explains_itself() {
+    let scratch = Scratch::new();
+    for line in command_line_text().lines().skip(1) {
+        let path = line.split_once('\t').map_or(line, |(path, _)| path);
+        let words: Vec<&str> = path.split(' ').filter(|word| !word.is_empty()).collect();
+        let mut args = words.clone();
+        args.push("--help");
+        let (code, out, err) = scratch.run(&args);
+        assert_eq!(code, 0, "`harness {path} --help`: {err}");
+        assert!(
+            out.contains(&format!("Usage: harness {path}")),
+            "`harness {path} --help` does not say its own name:\n{out}"
+        );
+        let first = out.lines().next().unwrap_or("").trim();
+        assert!(
+            !first.is_empty() && !first.starts_with("Usage:") && !first.starts_with("Options:"),
+            "`harness {path}` has no description:\n{out}"
+        );
+    }
+}
+
+#[test]
+fn the_overview_lists_every_top_level_command() {
+    let scratch = Scratch::new();
+    let (code, out, err) = scratch.run(&["--help"]);
+    assert_eq!(code, 0, "{err}");
+    for line in command_line_text().lines().skip(1) {
+        let path = line.split_once('\t').map_or(line, |(path, _)| path);
+        let Some(top) = path.split(' ').next() else {
+            continue;
+        };
+        if top == "version" {
+            continue;
+        }
+        assert!(
+            out.lines()
+                .any(|row| row.split_whitespace().next() == Some(top)),
+            "`harness --help` does not list `{top}`:\n{out}"
+        );
+    }
+}
+
+#[test]
+fn what_is_always_loaded_stays_within_its_budget() {
+    for (file, limit) in ALWAYS_LOADED_BUDGET {
+        let size = read(&root().join(file)).chars().count();
+        assert!(
+            size <= limit,
+            "{file} is {size} characters; its budget is {limit}"
+        );
+    }
+}
+
+#[test]
+fn a_playbook_is_one_page() {
+    let mut pages: Vec<PathBuf> = std::fs::read_dir(root().join("rust/data/playbooks"))
+        .expect("the playbooks")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.to_string_lossy().ends_with(".md"))
+        .collect();
+    pages.sort();
+    assert!(pages.len() >= 15, "the playbooks: {}", pages.len());
+    for path in pages {
+        let size = read(&path).chars().count();
+        assert!(
+            size <= ON_DEMAND_PAGE_BUDGET,
+            "{} is {size} characters",
+            path.file_name().unwrap().to_string_lossy()
+        );
+    }
+}
+
+#[test]
+fn the_contract_names_only_what_the_skill_explains() {
+    // The always-on contract is the short form; the skill is where each command it names is spelled out.
+    let contract = read(&root().join("rust/data/contract.md"));
+    let skill = read(&root().join("rust/data/skill/SKILL.md"));
+    let named = pattern(r"`harness ([a-z]+)");
+    let mut unexplained = BTreeSet::new();
+    for found in named.captures_iter(&contract).flatten() {
+        let name = &found[1];
+        let spelled = Regex::new(&format!(r"harness {name}\b")).expect("a command name");
+        if !spelled.is_match(&skill).unwrap_or(false) {
+            unexplained.insert(name.to_string());
+        }
+    }
+    assert!(
+        unexplained.is_empty(),
+        "named in the contract, not explained in the skill: {unexplained:?}"
+    );
+}
+
+#[test]
+fn no_machine_specific_paths_or_personal_addresses_are_shipped() {
+    let home_path = pattern(
+        r"(?<![\w.])/(?:Users|home)/(?!you\b|me\b|user\b|alice\b|\.\.\.|<)[A-Za-z0-9._-]+/",
+    );
+    let address = pattern(
+        r"[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org|invalid)|github\.com)[\w-]+\.(?:com|org|net|io|cn)\b",
+    );
+    let mut problems = Vec::new();
+    for path in shipped_files() {
+        let text = read(&path);
+        for (found, what) in [
+            (home_path.find_iter(&text), "a home directory path"),
+            (address.find_iter(&text), "an e-mail address"),
+        ] {
+            for found in found.flatten() {
+                problems.push(format!(
+                    "{}:{} {what}: {}",
+                    relative(&path),
+                    line_of(&text, found.start()),
+                    found.as_str()
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn links_between_documents_resolve() {
+    let link = pattern(r"\[[^\]\n]+\]\(([^)\s]+)\)");
+    let mut problems = Vec::new();
+    for path in shipped_files() {
+        if !path.to_string_lossy().ends_with(".md") {
+            continue;
+        }
+        let text = read(&path);
+        let without_blocks = pattern(r"(?s)```.*?```")
+            .replace_all(&text, "")
+            .into_owned();
+        for found in link.captures_iter(&without_blocks).flatten() {
+            let target = &found[1];
+            let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
+            let elsewhere = pattern(r"^[a-z][a-z0-9+.-]*:");
+            if elsewhere.is_match(file).unwrap_or(false) || target.contains('<') {
+                continue;
+            }
+            let document = if file.is_empty() {
+                path.clone()
+            } else {
+                path.parent().unwrap_or(&path).join(file)
+            };
+            if !document.exists() {
+                problems.push(format!("{} → {target}", relative(&path)));
+            } else if !anchor.is_empty() && document.to_string_lossy().ends_with(".md") {
+                let anchors = anchors_of(&read(&document));
+                if !anchors.contains(anchor) {
+                    problems.push(format!("{} → {target} (no such heading)", relative(&path)));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn anchors_are_computed_the_way_the_forge_does() {
+    let text = "# Title\n## Notify: reaching the human\n## `harness x` — operations\n## Same\n## Same\n```\n# not a heading\n```\n";
+    let anchors = anchors_of(text);
+    let want: BTreeSet<String> = [
+        "title",
+        "notify-reaching-the-human",
+        "harness-x--operations",
+        "same",
+        "same-1",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    assert_eq!(anchors, want);
+}
+
+// --- playbooks and templates, as the binary prints them ---------------------------------------------
+
+fn front_matter(text: &str) -> (BTreeMap<String, String>, String) {
+    let front = pattern(r"(?s)\A---\n(.*?)\n---\n");
+    let found = front
+        .captures(text)
+        .expect("the front matter pattern")
+        .unwrap_or_else(|| panic!("no front matter in {:?}", text.lines().next()));
+    let fields = found[1]
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(key, value)| (key.trim().to_string(), value.trim().to_string()))
+        .collect();
+    (
+        fields,
+        text[found.get(0).expect("the whole match").end()..].to_string(),
+    )
+}
+
+#[test]
+fn every_playbook_is_listed_and_prints() {
+    let scratch = Scratch::new();
+    let (code, listing, err) = scratch.run(&["playbook"]);
+    assert_eq!(code, 0, "{err}");
+    let mut pages: Vec<PathBuf> = std::fs::read_dir(root().join("rust/data/playbooks"))
+        .expect("the playbooks")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.to_string_lossy().ends_with(".md"))
+        .collect();
+    pages.sort();
+    for path in pages {
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let (fields, body) = front_matter(&read(&path));
+        assert_eq!(fields["name"], stem, "{stem}.md");
+        assert!(
+            listing.contains(&stem),
+            "`harness playbook` does not list {stem}:\n{listing}"
+        );
+        assert!(
+            listing.contains(fields["title"].trim()),
+            "`harness playbook` does not give {stem}'s title:\n{listing}"
+        );
+        let (code, out, err) = scratch.run(&["playbook", &stem]);
+        assert_eq!(code, 0, "`harness playbook {stem}`: {err}");
+        assert_eq!(
+            out.trim(),
+            body.trim(),
+            "the page is printed without its front matter"
+        );
+    }
+}
+
+#[test]
+fn a_playbook_can_be_found_by_a_word_from_its_title() {
+    let scratch = Scratch::new();
+    let (code, out, err) = scratch.run(&["playbook", "rca"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.to_lowercase().contains("root cause"), "{out}");
+}
+
+#[test]
+fn an_unknown_playbook_lists_the_ones_that_exist() {
+    let scratch = Scratch::new();
+    let (code, out, err) = scratch.run(&["playbook", "astrology"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(err.contains("priority"), "{err}");
+}
+
+#[test]
+fn every_template_is_listed_and_prints() {
+    let scratch = Scratch::new();
+    let (code, listing, err) = scratch.run(&["template"]);
+    assert_eq!(code, 0, "{err}");
+    let mut pages: Vec<PathBuf> = std::fs::read_dir(root().join("rust/data/templates"))
+        .expect("the templates")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.to_string_lossy().ends_with(".md"))
+        .collect();
+    pages.sort();
+    for path in pages {
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        assert!(
+            listing.contains(&stem),
+            "`harness template` does not list {stem}:\n{listing}"
+        );
+        let (code, out, err) = scratch.run(&["template", &stem]);
+        assert_eq!(code, 0, "`harness template {stem}`: {err}");
+        assert_eq!(out.trim(), read(&path).trim());
+    }
+}
+
+#[test]
+fn every_playbook_says_when_to_load_it_and_how_to_practise_it() {
+    let mut pages: Vec<PathBuf> = std::fs::read_dir(root().join("rust/data/playbooks"))
+        .expect("the playbooks")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.to_string_lossy().ends_with(".md"))
+        .collect();
+    pages.sort();
+    for path in pages {
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let (fields, body) = front_matter(&read(&path));
+        assert!(
+            fields
+                .get("load_when")
+                .map_or(0, |when| when.chars().count())
+                > 20,
+            "{stem}: say when this page is worth loading"
+        );
+        assert!(
+            body.starts_with(&format!("# {}", fields["title"])),
+            "{stem}: the page opens with its title"
+        );
+        assert!(
+            body.contains("`harness "),
+            "{stem}: a playbook names the commands that put it into practice"
+        );
+    }
+}
+
+// --- the examples: promises the README makes ------------------------------------------------------
+
+#[test]
+fn the_examples_are_what_their_readme_lists_and_they_load() {
+    let examples = root().join("examples");
+    let link = pattern(r"\]\(([\w.-]+)\)");
+    let readme = read(&examples.join("README.md"));
+    let listed: BTreeSet<String> = link
+        .captures_iter(&readme)
+        .flatten()
+        .map(|found| found[1].to_string())
+        .collect();
+    let mut present = BTreeSet::new();
+    let mut tomls = 0;
+    let mut scripts = 0;
+    for entry in std::fs::read_dir(&examples).expect("the examples") {
+        let path = entry.expect("an example").path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == "README.md" {
+            continue;
+        }
+        present.insert(name.clone());
+        if name.ends_with(".toml") {
+            let text = read(&path);
+            toml::from_str::<toml::Value>(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            tomls += 1;
+        } else if name.ends_with(".sh") {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+                assert!(mode & 0o111 != 0, "{name} is not executable");
+            }
+            let check = Command::new("sh")
+                .arg("-n")
+                .arg(&path)
+                .output()
+                .expect("sh runs");
+            assert!(
+                check.status.success(),
+                "{name} is not valid POSIX shell: {}",
+                String::from_utf8_lossy(&check.stderr)
+            );
+            scripts += 1;
+        }
+    }
+    assert_eq!(
+        listed, present,
+        "examples/README.md and the directory disagree"
+    );
+    assert!(
+        tomls >= 4 && scripts >= 2,
+        "{tomls} TOML files, {scripts} scripts"
+    );
+}

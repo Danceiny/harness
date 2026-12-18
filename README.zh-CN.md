@@ -11,7 +11,7 @@ harness 是补上这些缺口的那一层，不挑 agent。装到一台机器上
 每个任务它一直负责到**机器可判定的完成标准（Definition of Done）**通过为止；每次验证都**留证据**；
 **只在不可撤销的事情上问你**；**看着钟**干活；并留下一份任何 agent、任何模型、任何机器都能接手的**交接文档**。
 
-- 一个很小的命令行 `harness`。Python 3.9+，只用标准库。没有常驻进程，没有服务，不需要账号。
+- 一个很小的命令行 `harness`：macOS 和 Linux 各一个二进制文件。不需要解释器，没有常驻进程，没有服务，不需要账号。
 - 状态全是普通文件：你可以读、改、提交、搬走。
 - 与模型无关、与 agent 工具无关。工具有 hook 就用 hook，没有就由 harness 在外面驱动循环。
 
@@ -34,22 +34,30 @@ harness 是补上这些缺口的那一层，不挑 agent。装到一台机器上
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-或者从一份检出里安装（克隆下来的，或你仓库里的 submodule）：
+一条命令，什么都不用回答。它会下载你这台机器对应的发行版（macOS 的 Apple Silicon 和 Intel，Linux 的 x86_64 和
+arm64），校验哈希值，把命令链接到 `~/.local/bin/harness`，创建这台机器上的工程师，接入它找到的 agent 工具，
+最后跑一遍 `harness doctor`。也可以让 agent 替你跑：它什么都不问，在 agent 的 shell 里和在你的终端里结果一样。
+想指定它做什么：
 
 ```sh
-git clone https://github.com/Danceiny/harness.git && ./harness/install.sh --name "Ada" --role "后端工程师"
+curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- \
+  --name "Ada" --role "后端工程师" --agents claude,codex
 ```
 
-安装脚本把代码放到 `~/.local/share/harness`，把命令链接到 `~/.local/bin/harness`，创建这台机器上的工程师，
-接入它找到的 agent 工具，最后跑一遍 `harness doctor`。`install.sh --uninstall`（或
-`~/.local/share/harness/install.sh --uninstall`）把 harness 从 agent 工具里撤出来——动过的文件都还原，期间没被别的改动碰过的，
-逐字节还原——并删掉它装的 `harness` 命令；工程师目录和代码留着。只需要 `git` 和 Python 3.9 以上。
+有 Rust 工具链（1.85 或更高）的话，也可以从源码构建——从一份检出里（克隆下来的，或你仓库里的 submodule），
+或者还是用那条一行命令：
 
-下载的压缩包也能装：解压后运行里面的 `install.sh`。这样装的那份没有 git 历史可拉，要更新就解压一份新的再运行它的
-`install.sh`（或者跑上面那条一行安装命令，它会换成一份克隆）。
+```sh
+git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
+curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
+```
 
-Claude Code 也可以把它装成插件，插件自带 hook 和 skill（`harness` 命令仍需在 `PATH` 上，所以先用
-`--no-integrate` 跑一次安装脚本）：
+要更新，再跑一次安装脚本。要卸载，在你自己的终端里跑 `~/.local/share/harness/install.sh --uninstall`：
+agent 工具会还原——harness 动过的文件，期间没被别的改动碰过的，逐字节还原——命令和二进制文件删掉；
+工程师目录留着。`install.sh --help` 列出全部选项。
+
+Claude Code 也可以把它装成插件，插件自带 hook 和 skill。插件不带二进制文件：先跑安装脚本，
+带上 `--no-integrate`，免得 Claude Code 被接入两次。
 
 ```text
 /plugin install harness --marketplace Danceiny/harness
@@ -177,8 +185,9 @@ HARNESS_HOME=~/.harness-sre claude      # 这是 Grace 的会话；不带它启�
 
 ## 状态
 
-0.1 —— 内核已完成，有 900 多项测试，在 macOS 的 Python 3.9、3.11、3.12 上全部通过；每次推送，CI 还会在 Linux 的
-Python 3.9 到 3.15 上全量跑一遍，并完整地安装、卸载一次。各集成的级别见上表；不支持 Windows。
+0.2 —— 内核已完成，有 900 多项测试：二进制的单元测试、一组录下来的会话用真实二进制回放、文档对照二进制实际
+支持的命令行检查。它们在 macOS 和 Linux 上全部通过；每次推送，CI 还会在 Linux 上跑安装脚本：下载发行版、
+从源码构建、卸载各一遍。各集成的级别见上表；不支持 Windows。
 威胁模型见 [SECURITY.md](SECURITY.md)：harness 约束的是过于积极的 agent，不是防恶意 agent 的沙箱。
 
 ## 参与和许可

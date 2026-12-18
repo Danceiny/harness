@@ -19,69 +19,39 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      # Only the documentation test still reads a Python interpreter: the standard library, nothing more.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: make verify
-        run: make verify PYTHON=python
+        run: make verify
 
-  # The Python tree the binary was ported from is historical. Its own suite still runs, on every
-  # interpreter it supported, so that the tree does not rot unnoticed until it is removed.
-  legacy:
-    name: the historical Python tree (Linux, Python ${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-        os: [ubuntu-latest]
-        include:
-          # No Python 3.9 is built for the newest Ubuntu: the oldest version the tree supports runs on the LTS before it.
-          - python: "3.9"
-            os: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: make test
-        run: make test PYTHON=python
-
-  install:
-    name: install.sh (Linux)
+  # The installer, run for real: a release made here and verified, a tampered one refused, the
+  # engineer created, the agent tools wired, the uninstall — and the binary built from source.
+  installer:
+    name: installer (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Install, check, uninstall — in a throwaway home
+      - name: tests/installer.sh
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          make install-test
+      - name: "From a checkout, into a throwaway home: install and check"
         run: |
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
-          ./install.sh --name "CI" --role "release engineer"
-          "$HOME/.local/bin/harness" doctor
+          ./install.sh --no-integrate
+          "$HOME/.local/bin/harness" version
           "$HOME/.local/bin/harness" whoami
-          ./install.sh --uninstall
-          test ! -e "$HOME/.local/bin/harness"
+          test -x "$HOME/.local/share/harness/bin/harness"
 
   # macOS minutes are billed at ten times the Linux rate on a private repository,
   # so this job runs only where it is free: once the repository is public.
   macos:
-    name: verify and install (macOS)
+    name: verify and installer (macOS)
     if: ${{ !github.event.repository.private }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: make verify
-        run: make verify PYTHON=python
-      - name: Install, check, uninstall — in a throwaway home
-        run: |
-          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
-          ./install.sh --name "CI" --role "release engineer"
-          "$HOME/.local/bin/harness" doctor
-          ./install.sh --uninstall
-          test ! -e "$HOME/.local/bin/harness"
+        run: make verify
+      - name: make install-test FAST=1
+        run: make install-test FAST=1

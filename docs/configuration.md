@@ -274,14 +274,13 @@ command comes out of an agent's shell.
 | `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
-| `HARNESS_PYTHON` | The interpreter the launcher should use |
 | `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |
 | `HARNESS_APPLICATIONS` | Where app bundles are looked for (default `/Applications`) — a seat points it at an empty directory |
-| `HARNESS_FORCE_MINITOML=1` | Use the built-in TOML parser even where `tomllib` exists — for tests |
+| `HARNESS_BIN` | Where the agent plugin's launcher (`bin/harness`) finds the binary, when it is neither where `install.sh` puts it nor on `PATH` |
 | `HARNESS_SESSION`, `HARNESS_DELEGATED`, `HARNESS_DRIVEN`, `HARNESS_ROLE` | Set by harness for the processes it starts; not for you to set |
 
-The installer reads `HARNESS_INSTALL_DIR`, `HARNESS_BIN_DIR`, `HARNESS_REPO` and `HARNESS_REF`; see
-`install.sh --help`.
+The installer reads `HARNESS_VERSION`, `HARNESS_INSTALL`, `HARNESS_INSTALL_DIR`, `HARNESS_BIN_DIR`,
+`HARNESS_REPO`, `HARNESS_RELEASE_URL` and `HARNESS_REF`; see `install.sh --help`.
 
 ## Where state lives
 

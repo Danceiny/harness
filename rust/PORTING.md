@@ -1,10 +1,10 @@
 # The kernel in Rust
 
-`harness` **is** the Rust binary (`rust/src/*.rs`). There is no product release yet and no cutover
-ceremony: Rust is the implementation to extend. The old Python tree (`src/harness/`, tag
-`python-v0.1`) is **historical only** — useful as archaeology, **not** an oracle and not a truth to
-match. When Rust and that tree disagree, fix or evolve **Rust** (and its tests); do not treat Python
-as the spec.
+`harness` **is** the Rust binary (`rust/src/*.rs`); the text it ships is compiled in from
+`rust/data/`. Rust is the implementation to extend. The Python tree it was ported from is gone from
+the working tree (read it at tag `python-v0.1`) and is **historical only** — useful as archaeology,
+**not** an oracle and not a truth to match. When Rust and that tree disagree, fix or evolve **Rust**
+(and its tests); do not treat Python as the spec.
 
 Why Rust: the hooks run on every tool call of every agent session, for years. Measured on one machine,
 the same minimal hook takes 3.9 ms in Rust, 6.0 ms in Go, 15.6 ms on Bun and 77–132 ms in the Python

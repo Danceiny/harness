@@ -21,9 +21,9 @@ when = [".claude-plugin/**", "hooks/**", "skills/**"]
 
 [[dod.item]]
 id = "installer"
-text = "install.sh is valid POSIX shell"
-run = "sh -n install.sh"
-when = ["install.sh"]
+text = "The installer passes its tests (without building from source)"
+run = "sh tests/installer.sh --fast"
+when = ["install.sh", "bin/harness", "tests/installer.sh"]
 
 # The project's operations, one discoverable entry each: `harness tools`,
 # `harness x <name>`. Name the scenario when an operation cannot be undone.

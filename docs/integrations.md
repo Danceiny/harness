@@ -82,12 +82,14 @@ every hook is silent. `HARNESS_HOOKS=off` silences them everywhere.
 | before compaction | Says what must survive the summary (Claude Code) |
 | session end | Keeps the transcript with the evidence |
 
-A hook written at user or local scope starts the launcher of the checkout that wrote it, by absolute path
-(`<checkout>/bin/harness`), never whichever `harness` comes first on a PATH. The agent tool's PATH is often
-not your shell's: when the `python3` found there is older than 3.9, the launcher moves to the Python that
-`install.sh` recorded in `<checkout>/.install`, then to a `python3.N` it finds by name. With none, a hook does
-nothing, records `PythonTooOld` in the journal and exits 0. `harness doctor` starts the launcher with
-`PATH=/usr/bin:/bin` and warns when it does not start.
+A hook written at user or local scope starts the binary that wrote it, by absolute path, never whichever
+`harness` comes first on a PATH: the agent tool's PATH is often not your shell's. The skill a tool gets is a
+file harness writes from the skill compiled into the binary; it ends with harness's mark, so the next harness
+replaces it, and a file someone else wrote is never touched.
+
+The Claude Code plugin ships no binary. Its launcher (`bin/harness`) finds the binary where `install.sh` put
+it (`~/.local/share/harness/bin/harness`; `HARNESS_BIN` names another place), then on `PATH`. With none, a
+hook does nothing: it says how to install, on stderr, and exits 0 — hooks fail open.
 
 ## Claude Code — `enforced`
 
@@ -106,16 +108,18 @@ reports Claude Code as wired in as a plugin.
 
 **Verified:**
 
-- the hook contract, event by event, in the test suite (`tests/test_hooks.py`), including through the real
-  launcher;
+- the hook contract, event by event, through the real binary (the `hooks` unit tests and the `hooks-v1` area
+  of the golden corpus: every event, as the plugin's launcher and as the wired settings name it);
 - a real Claude Code client (2.1) driven against a scripted stand-in model endpoint, once with the hooks in
   settings and once with this repository loaded as a plugin (`claude --plugin-dir`): the brief reached the
   model's context; `git push --force origin main` was refused before it ran and a request was filed; ending
   the turn with open items was refused and the session continued; repeated stops without progress ended in
   `stalled` with a notification instead of a loop; undoable commands ran without a prompt; as a plugin, the
   skill was offered to the model;
-- `claude plugin validate .` passes. Installing from the marketplace line above was not exercised: it needs
-  the repository to be reachable by the client.
+- `claude plugin validate .` passes. The client run above was made against the harness that ran on Python;
+  with the binary, the same contract is replayed through the plugin's launcher, and the client run has not been
+  made again. Installing from the marketplace line above was not exercised: it needs the repository to be
+  reachable by the client.
 
 When you are present in an interactive session, an irreversible action becomes Claude Code's own permission
 prompt; allowing it there counts as the approval. In headless runs, or when you have been away, it is refused
@@ -264,7 +268,7 @@ by thinning wrappers without abandoning LoopX:
 
 ## Adding a tool
 
-An integration is a small class in `src/harness/integrations.py` (Rust: `integrations::TOOLS`): how to
+An integration is one entry of `integrations::TOOLS` (`rust/src/integrations.rs`): how to
 detect the tool, which files it reads, and which actions (hooks file, contract block, skill link) apply
 at which scope. If the tool has hooks that can inject text and refuse an action, it can reach
 `documented` with no new hook code — prefer a borrowed adapter over a new dialect. State the level

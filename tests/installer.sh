@@ -1,0 +1,263 @@
+#!/bin/sh
+# The installer, run for real: the script against a release made here, a checkout, a home and a
+# bin directory of its own. Nothing touches the real home, the real `~/.harness` or any agent
+# tool's settings: every run is `env -i` with a throwaway HOME and HARNESS_HOME.
+#
+#   sh tests/installer.sh                 # everything; the source builds take a few minutes
+#   sh tests/installer.sh --fast          # no cargo build (what runs before every push)
+#
+# The binary the fake release ships is target/debug/harness (build it first), or
+# HARNESS_TEST_BINARY=<path>.
+set -eu
+
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+INSTALL="$REPO/install.sh"
+BINARY="${HARNESS_TEST_BINARY:-$REPO/target/debug/harness}"
+FAST=0
+[ "${1:-}" != --fast ] || FAST=1
+[ -x "$BINARY" ] || { echo "tests/installer.sh: no binary at $BINARY (cargo build first, or HARNESS_TEST_BINARY=<path>)" >&2; exit 2; }
+
+ROOT="$(mktemp -d "${TMPDIR:-/tmp}/harness-installer-test.XXXXXX")"
+trap 'rm -rf "$ROOT"' EXIT
+PASSED=0
+OS="$(uname -s)"; ARCH="$(uname -m)"
+case "$OS" in Darwin) os=apple-darwin ;; Linux) os=unknown-linux-musl ;; *) os="$OS" ;; esac
+case "$ARCH" in arm64|aarch64) arch=aarch64 ;; x86_64|amd64) arch=x86_64 ;; *) arch="$ARCH" ;; esac
+ASSET="harness-v9.9.9-$arch-$os.tar.gz"
+
+say() { printf '%s\n' "$*"; }
+ok() { PASSED=$((PASSED + 1)); say "ok $PASSED - $1"; }
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+
+# A home of the test's own: `fresh NAME` prints its directory.
+fresh() {
+  dir="$ROOT/$1"
+  mkdir -p "$dir/home" "$dir/tmp" "$dir/harness"
+  echo "$dir"
+}
+
+# The installer with nothing of this shell: HOME, HARNESS_HOME and TMPDIR are the test's.
+install() {  # install DIR [HUMAN=1] -- args…
+  dir="$1"; shift
+  human=""
+  if [ "${1:-}" = HUMAN ]; then human=test; shift; fi
+  [ "${1:-}" = -- ] && shift
+  (cd "$dir" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$dir/home" HARNESS_HOME="$dir/harness" \
+    TMPDIR="$dir/tmp" HARNESS_APPLICATIONS="$dir/nowhere" HARNESS_HUMAN_CHANNEL="$human" sh "$INSTALL" "$@") > "$dir/install.out" 2>&1
+}
+
+harness() {  # harness DIR args…
+  dir="$1"; shift
+  (cd "$dir" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$dir/home" HARNESS_HOME="$dir/harness" \
+    TMPDIR="$dir/tmp" HARNESS_APPLICATIONS="$dir/nowhere" "$dir/bin/harness" "$@")
+}
+
+human_here() {  # human_here DIR: lets `--uninstall` run where there is no terminal, as the corpus seats do
+  printf '\n[auth]\nchannels = ["test"]\n' >> "$1/harness/engineers/default/engineer.toml"
+}
+
+# A release made here: the binary under the installer's asset name, with its checksums.
+release() {  # release DIR [TAMPER]
+  dir="$1"
+  mkdir -p "$dir/v9.9.9" "$dir/stage"
+  cp "$BINARY" "$dir/stage/harness"
+  tar -czf "$dir/v9.9.9/$ASSET" -C "$dir/stage" harness
+  (cd "$dir/v9.9.9" && { sha256sum "$ASSET" 2>/dev/null || shasum -a 256 "$ASSET"; } > SHA256SUMS)
+  # TAMPER: the release is changed after its checksum was written.
+  if [ "${2:-}" = tamper ]; then printf 'x' | dd of="$dir/v9.9.9/$ASSET" bs=1 seek=64 conv=notrunc 2>/dev/null; fi
+}
+
+# --- what it says ----------------------------------------------------------------------------------
+
+out="$(sh "$INSTALL" --help)"
+case "$out" in
+  *"harness installer"*"curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh"*) ;;
+  *) fail "--help does not say what it is" ;;
+esac
+ok "--help"
+
+out="$(cd "$ROOT" && sh -s -- --help < "$INSTALL")"   # piped into a shell
+case "$out" in *"harness installer"*) ;; *) fail "--help through a pipe" ;; esac
+ok "--help through a pipe"
+
+sh -n "$INSTALL" || fail "install.sh is not valid POSIX shell"
+ok "install.sh parses"
+
+# --- a release -----------------------------------------------------------------------------------------
+
+D="$(fresh release)"; release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate || { cat "$D/install.out"; fail "a release installs"; }
+[ -L "$D/bin/harness" ] && [ -x "$D/inst/bin/harness" ] || fail "the command is not linked to the binary"
+[ "$(readlink "$D/bin/harness")" = "$D/inst/bin/harness" ] || fail "the link does not name the binary"
+grep -qx "source=release" "$D/inst/.install" || fail "the receipt does not say where the binary came from"
+grep -qx "bin=$D/bin" "$D/inst/.install" || fail "the receipt does not say where the command went"
+[ -f "$D/inst/install.sh" ] || fail "no copy of the installer beside the binary"
+case "$(harness "$D" version)" in "harness "*) ;; *) fail "the installed binary does not run" ;; esac
+ok "a release is downloaded, verified and linked"
+
+D="$(fresh tampered)"; release "$D/rel" tamper
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate && fail "a tampered release installs"
+grep -q "checksum" "$D/install.out" || fail "a tampered release is not refused for its checksum"
+[ ! -e "$D/inst/bin/harness" ] && [ ! -e "$D/bin/harness" ] || fail "something of a tampered release was installed"
+ok "a release whose checksum does not match installs nothing"
+
+D="$(fresh unverified)"; release "$D/rel"
+echo "0000000000000000000000000000000000000000000000000000000000000000  $ASSET" > "$D/rel/v9.9.9/SHA256SUMS"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate && fail "a release with a wrong checksum installs"
+[ ! -e "$D/bin/harness" ] || fail "a release with a wrong checksum left a command"
+: > "$D/rel/v9.9.9/SHA256SUMS"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate && fail "a release nobody signed a checksum for installs"
+ok "a wrong checksum, and a missing one, install nothing"
+
+D="$(fresh release-missing)"
+install "$D" -- --release --version v9.9.9 --url "file://$D/nowhere" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate && fail "a release that is not there installs"
+grep -q "could not download" "$D/install.out" || fail "a missing release is not said to be missing"
+ok "a release that is not there is not installed, and said so"
+
+# --- the engineer and the agent tools ---------------------------------------------------------------------
+
+D="$(fresh engineer)"; release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --name "Grace" --role "SRE" --focus "go,payments" --no-integrate ||
+  { cat "$D/install.out"; fail "the installer creates the engineer"; }
+grep -q 'name = "Grace"' "$D/harness/engineers/default/engineer.toml" || fail "the engineer is not named as asked"
+grep -q 'role = "SRE"' "$D/harness/engineers/default/engineer.toml" || fail "the engineer's role is not the one asked"
+case "$(harness "$D" whoami)" in *"Grace"*"SRE"*) ;; *) fail "harness does not answer as the engineer created" ;; esac
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --name "Hopper" --role "SRE" --no-integrate ||
+  { cat "$D/install.out"; fail "installing again over an installation"; }
+grep -q 'name = "Grace"' "$D/harness/engineers/default/engineer.toml" || fail "installing again rewrote the engineer"
+ok "the engineer is created as asked, and kept when installing again"
+
+D="$(fresh agents)"; release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --agents agents ||
+  { cat "$D/install.out"; fail "--agents agents wires it"; }
+grep -q "AGENTS.md and shared skills" "$D/install.out" || fail "--agents agents does not name the tool"
+grep -q "Orca" "$D/install.out" && fail "--agents wires a tool that was not named"
+[ -f "$D/home/.agents/skills/harness/SKILL.md" ] || fail "the shared skill was not written"
+ok "--agents wires the tools named and no others"
+
+D="$(fresh agents-injection)"; release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --agents "--remove" && fail "--agents takes an option"
+grep -q "tool names" "$D/install.out" || fail "--agents with an option is not refused for what it is"
+ok "--agents takes names, not options"
+
+# --- the command -------------------------------------------------------------------------------------------
+
+D="$(fresh foreign-file)"; release "$D/rel"
+mkdir -p "$D/bin"; printf '#!/bin/sh\necho mine\n' > "$D/bin/harness"; chmod 755 "$D/bin/harness"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate && fail "a command file that is someone's is replaced"
+grep -q "was not put there by this installer" "$D/install.out" || fail "the foreign command file is not named"
+[ "$(cat "$D/bin/harness")" = "$(printf '#!/bin/sh\necho mine')" ] || fail "the foreign command file was changed"
+ok "a command file that is someone's is left alone"
+
+D="$(fresh old-launcher)"; release "$D/rel"
+mkdir -p "$D/bin"; printf '#!/bin/sh\nHARNESS_PYTHON=/usr/bin/python3 exec /usr/bin/python3 /old/bin/harness "$@"\n' > "$D/bin/harness"; chmod 755 "$D/bin/harness"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate ||
+  { cat "$D/install.out"; fail "the launcher from before the binary is replaced"; }
+[ -L "$D/bin/harness" ] || fail "the old launcher is still the command"
+ok "the launcher harness shipped before the binary is replaced"
+
+D="$(fresh before-binary)"
+mkdir -p "$D/inst/src/harness" "$D/inst/bin"; touch "$D/inst/src/harness/__init__.py"; printf 'python=/usr/bin/python3\n' > "$D/inst/.install"
+release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate ||
+  { cat "$D/install.out"; fail "an installation from before the binary is moved aside"; }
+[ -f "$D/inst.before-binary/src/harness/__init__.py" ] && [ -x "$D/inst/bin/harness" ] || fail "the earlier installation was not moved aside"
+ok "an installation from before the binary is moved aside, not overwritten"
+
+# --- taking it out ------------------------------------------------------------------------------------------
+
+D="$(fresh uninstall)"; release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --name "Grace" --role "SRE" --no-integrate || fail "install"
+install "$D" -- --uninstall --dir "$D/inst" && fail "--uninstall runs without the human"
+grep -q "nothing was removed" "$D/install.out" || fail "--uninstall without the human is not refused as the human's"
+[ -L "$D/bin/harness" ] || fail "--uninstall without the human removed the command"
+ok "--uninstall is the human's to do"
+human_here "$D"
+install "$D" HUMAN -- --uninstall --dir "$D/inst" || { cat "$D/install.out"; fail "--uninstall"; }
+[ ! -e "$D/bin/harness" ] && [ ! -e "$D/inst/bin/harness" ] && [ ! -e "$D/inst/.install" ] || fail "--uninstall left the command or the binary"
+[ -f "$D/harness/engineers/default/engineer.toml" ] || fail "--uninstall removed the engineer home"
+ok "--uninstall removes the command and the binary, and keeps the engineer"
+
+D="$(fresh uninstall-elsewhere)"; release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/elsewhere/bin" --name "Grace" --role "SRE" --no-integrate || fail "install with another --bin"
+human_here "$D"
+(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_APPLICATIONS="$D/nowhere" HARNESS_HUMAN_CHANNEL=test sh "$D/inst/install.sh" --uninstall) > "$D/uninstall.out" 2>&1 ||
+  { cat "$D/uninstall.out"; fail "--uninstall from the copy beside the binary"; }
+[ ! -e "$D/elsewhere/bin/harness" ] || fail "--uninstall did not find the command where it went"
+ok "the copy beside the binary finds the command, wherever --bin put it"
+
+D="$(fresh uninstall-foreign-link)"; release "$D/rel"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --name "Grace" --role "SRE" --no-integrate || fail "install"
+human_here "$D"
+rm -f "$D/bin/harness"; ln -s /usr/bin/true "$D/bin/harness"
+install "$D" HUMAN -- --uninstall --dir "$D/inst" || { cat "$D/install.out"; fail "--uninstall beside a foreign link"; }
+[ -L "$D/bin/harness" ] || fail "--uninstall removed a link that was not its own"
+grep -q "Left .* alone" "$D/install.out" || fail "--uninstall does not say it left the foreign link"
+ok "--uninstall leaves a command that is not its own"
+
+install "$D" HUMAN -- --uninstall --dir "$D/inst" && fail "--uninstall of nothing succeeds"
+grep -q "no harness installation" "$D/install.out" || fail "--uninstall of nothing is not said"
+ok "--uninstall of nothing says so"
+
+# --- the plugin's launcher -----------------------------------------------------------------------------------
+
+D="$(fresh launcher)"
+case "$(env -i PATH=/usr/bin:/bin HOME="$D/home" HARNESS_BIN="$BINARY" sh "$REPO/bin/harness" version 2>"$D/err")" in
+  "harness "*) ;;
+  *) fail "the launcher does not start the binary HARNESS_BIN names: $(cat "$D/err")" ;;
+esac
+mkdir -p "$D/home/.local/share/harness/bin" && cp "$BINARY" "$D/home/.local/share/harness/bin/harness"
+case "$(env -i PATH=/usr/bin:/bin HOME="$D/home" sh "$REPO/bin/harness" version 2>"$D/err")" in
+  "harness "*) ;;
+  *) fail "the launcher does not find the binary where the installer puts it" ;;
+esac
+rm -rf "$D/home/.local/share/harness"
+env -i PATH="$REPO/bin:/usr/bin:/bin" HOME="$D/home" sh "$REPO/bin/harness" hook stop > "$D/out" 2> "$D/err" || fail "the launcher without a binary fails"
+[ ! -s "$D/out" ] || fail "the launcher without a binary writes to a hook's stdout"
+grep -q "not installed" "$D/err" || fail "the launcher without a binary does not say how to get one"
+ok "the plugin's launcher finds the binary, and fails open without one"
+
+# --- from the source ------------------------------------------------------------------------------------------
+
+if [ "$FAST" -eq 1 ]; then
+  say "# --fast: the source builds were not run"
+else
+  D="$(fresh in-place)"
+  BUILT="$(cd "$REPO/rust" && cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/release/harness"
+  install "$D" -- --in-place --bin "$D/bin" --name "Grace" --role "SRE" --no-integrate || { cat "$D/install.out"; fail "--in-place"; }
+  LINKED="$(readlink "$D/bin/harness")"
+  [ -x "$LINKED" ] && [ "$(cd "$(dirname "$LINKED")" && pwd -P)" = "$(cd "$(dirname "$BUILT")" && pwd -P)" ] ||
+    fail "--in-place does not link the checkout's binary: $LINKED (built at $BUILT)"
+  grep -q "^binary=.*release/harness$" "$REPO/.install" || fail "the receipt does not name the binary built in the checkout"
+  [ -f "$REPO/.install" ] || fail "--in-place keeps no receipt in the checkout"
+  human_here "$D"
+  install "$D" HUMAN -- --uninstall || { cat "$D/install.out"; fail "--uninstall after --in-place"; }
+  [ ! -e "$D/bin/harness" ] && [ ! -e "$REPO/.install" ] || fail "--uninstall after --in-place left the command or the receipt"
+  [ -x "$BUILT" ] || fail "--uninstall removed the binary built in the checkout"
+  ok "--in-place links the checkout's own build, and --uninstall leaves it there"
+
+  D="$(fresh source)"; release "$D/rel"
+  mkdir -p "$D/inst" "$D/bin"
+  install "$D" -- --source --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate || { cat "$D/install.out"; fail "a checkout builds and installs"; }
+  [ -x "$D/inst/bin/harness" ] && [ -L "$D/bin/harness" ] || fail "the built binary was not installed"
+  grep -qx "source=source" "$D/inst/.install" || fail "the receipt does not say the binary was built"
+  ok "from a checkout the binary is built with cargo and installed"
+
+  D="$(fresh piped-source)"
+  git init -q --bare "$D/remote.git"
+  git -C "$REPO" push -q "$D/remote.git" "HEAD:refs/heads/main"
+  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" \
+    sh -s -- --source --repo "file://$D/remote.git" --ref main --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate \
+    < "$INSTALL") > "$D/install.out" 2>&1 || { tail -5 "$D/install.out"; fail "the piped installer clones and builds"; }
+  [ -x "$D/inst/bin/harness" ] && [ -L "$D/bin/harness" ] || fail "the piped --source installed nothing"
+  ok "piped into a shell, --source clones, builds and installs"
+
+  D="$(fresh piped-release)"; release "$D/rel"
+  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" \
+    HARNESS_VERSION=v9.9.9 HARNESS_RELEASE_URL="file://$D/rel" HARNESS_INSTALL_DIR="$D/inst" HARNESS_BIN_DIR="$D/bin" HARNESS_LANGUAGE=en \
+    sh -s -- --no-setup --no-integrate < "$INSTALL") > "$D/install.out" 2>&1 || { tail -5 "$D/install.out"; fail "the piped installer downloads a release"; }
+  [ -L "$D/bin/harness" ] || fail "the piped installer installed nothing"
+  ok "piped into a shell, the installer downloads a release, and the environment sets its options"
+fi
+
+say "installer tests: $PASSED ok"

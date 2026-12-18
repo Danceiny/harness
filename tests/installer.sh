@@ -36,14 +36,27 @@ fresh() {
   echo "$dir"
 }
 
+# The Rust toolchain stays where this shell has it. It finds its homes through HOME by default, and
+# HOME is the test's own here: a rustup proxy would have no toolchain to run, cargo no crates.
+REAL_HOME="$(cd ~ 2>/dev/null && pwd -P)"
+toolchain_home() {  # toolchain_home VAR PLACE: `VAR=<directory>` when the shell sets it, or PLACE exists
+  eval "found=\${$1:-}"
+  [ -n "$found" ] || { [ -d "$2" ] && found="$2"; }
+  [ -n "$found" ] || return 0
+  printf '%s=%s\n' "$1" "$found"
+}
+TOOLCHAIN="$(toolchain_home RUSTUP_HOME "$REAL_HOME/.rustup") $(toolchain_home CARGO_HOME "$REAL_HOME/.cargo")"
+[ -z "${RUSTUP_TOOLCHAIN:-}" ] || TOOLCHAIN="$TOOLCHAIN RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN"
+
 # The installer with nothing of this shell: HOME, HARNESS_HOME and TMPDIR are the test's.
 install() {  # install DIR [HUMAN=1] -- args…
   dir="$1"; shift
   human=""
   if [ "${1:-}" = HUMAN ]; then human=test; shift; fi
   [ "${1:-}" = -- ] && shift
+  # shellcheck disable=SC2086 # each of the toolchain's homes is one `NAME=directory` word
   (cd "$dir" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$dir/home" HARNESS_HOME="$dir/harness" \
-    TMPDIR="$dir/tmp" HARNESS_APPLICATIONS="$dir/nowhere" HARNESS_HUMAN_CHANNEL="$human" sh "$INSTALL" "$@") > "$dir/install.out" 2>&1
+    TMPDIR="$dir/tmp" HARNESS_APPLICATIONS="$dir/nowhere" HARNESS_HUMAN_CHANNEL="$human" $TOOLCHAIN sh "$INSTALL" "$@") > "$dir/install.out" 2>&1
 }
 
 harness() {  # harness DIR args…

@@ -1,0 +1,1375 @@
+//! Verification evidence: every check that counts is run through here and kept.
+//!
+//! [`run_recorded`] executes a command and persists its full output, exit code,
+//! duration and the git state it ran on under
+//! `$HARNESS_HOME/evidence/<project>/<day>/<id>/`. A claim then cites an id
+//! instead of a memory. Evidence is kept at least 90 days (`[retention]`).
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::io::{FromRawFd, RawFd};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::config;
+use crate::journal;
+use crate::paths::{self, Project};
+use crate::util::{self, HarnessError, Result};
+
+pub const TAIL_LINES_FAIL: usize = 40;
+pub const TAIL_LINES_PASS: usize = 6;
+
+/// How far back [`tail`] reads: logs are read at the end, never whole.
+const TAIL_WINDOW_BYTES: u64 = 64 * 1024;
+/// Above this a `keep_file` fallback copy is refused; a hard link is what usually happens.
+const KEEP_COPY_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// What [`run_recorded`] runs: one line the shell parses, or a program with its arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandSpec {
+    /// A shell string, run as `sh -c`.
+    Shell(String),
+    /// An argv, run directly; recorded shell-quoted.
+    Args(Vec<String>),
+}
+
+/// One recorded run: what ran, where, on what commit, and how it ended.
+///
+/// The fields are the keys of `meta.json`, in the order it stores them. `path`
+/// and `tail` are absent from the file: they are added to the value
+/// [`run_recorded`] returns (and [`load`] sets `path`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Evidence {
+    pub id: String,
+    pub label: String,
+    pub task: String,
+    pub command: String,
+    pub cwd: String,
+    pub started: String,
+    pub duration_s: f64,
+    pub exit_code: i32,
+    pub timed_out: bool,
+    pub head: String,
+    pub branch: String,
+    /// Whether git saw changes; `None` when git could not look (never "clean").
+    pub dirty: Option<bool>,
+    pub engineer: String,
+    pub platform: String,
+    pub artifacts: Vec<String>,
+    /// Set on the returned record only: the directory holding `output.log`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Set on the returned record only: the last lines of the output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tail: Option<String>,
+}
+
+impl Default for Evidence {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            task: String::new(),
+            command: String::new(),
+            cwd: String::new(),
+            started: String::new(),
+            duration_s: 0.0,
+            exit_code: 0,
+            timed_out: false,
+            head: String::new(),
+            branch: String::new(),
+            dirty: None,
+            engineer: String::new(),
+            platform: String::new(),
+            artifacts: Vec::new(),
+            path: None,
+            tail: None,
+        }
+    }
+}
+
+fn store(project: &Project) -> PathBuf {
+    paths::evidence_dir(&project.id())
+}
+
+fn day_dir(project: &Project, moment: util::Moment) -> PathBuf {
+    store(project).join(moment.format("%Y-%m-%d").to_string())
+}
+
+fn private_mkdir(path: &Path) -> Result<()> {
+    fs::create_dir_all(path)?;
+    // Logs may echo secrets; keep them to this user.
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+    Ok(())
+}
+
+/// Run ``command`` and persist the trail, returning the record (with `path` and `tail` filled in).
+///
+/// Both streams go into one `output.log` in the order they were written. On a
+/// timeout the whole process group is terminated and the exit code is 124; a
+/// command that cannot start is recorded as 127.
+#[allow(clippy::too_many_arguments)]
+pub fn run_recorded(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+) -> Result<Evidence> {
+    let started = util::now();
+    let evidence_id = util::new_id("E")?;
+    let directory = day_dir(project, started).join(&evidence_id);
+    private_mkdir(&store(project))?;
+    private_mkdir(&directory)?;
+    let shown = shown_command(command);
+    let workdir = cwd
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| project.root.clone());
+    let log_path = directory.join("output.log");
+
+    let wall = Instant::now();
+    // A zero timeout is no timeout, as in the Python.
+    let deadline = match timeout {
+        Some(seconds) if seconds.is_finite() && seconds > 0.0 => {
+            wall.checked_add(Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX))
+        }
+        _ => None,
+    };
+    let mut log = File::create(&log_path)?;
+    let outcome = run_into_log(command, &workdir, &mut log, deadline, stream);
+    drop(log);
+    let (exit_code, timed_out) = match outcome {
+        Ok(pair) => pair,
+        Err(error) => {
+            return Err(HarnessError::new(format!(
+                "{}: {}",
+                log_path.display(),
+                error
+            )))
+        }
+    };
+    let duration = (wall.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+
+    let status = util::git_status_lines(&project.root);
+    let head = util::git_head(&project.root);
+    let mut meta = Evidence {
+        id: evidence_id,
+        label: label.to_string(),
+        task: task_id.to_string(),
+        command: shown,
+        cwd: if workdir == project.root {
+            ".".to_string()
+        } else {
+            project.relative(&workdir)
+        },
+        started: util::iso(started),
+        duration_s: duration,
+        exit_code,
+        timed_out,
+        head,
+        branch: util::git_branch(&project.root),
+        dirty: status.map(|lines| !lines.is_empty()),
+        engineer: config::load_engineer()?.engineer.id,
+        platform: platform(),
+        artifacts: Vec::new(),
+        path: None,
+        tail: None,
+    };
+    for artifact in artifacts {
+        let saved = keep_artifact(project, &directory, artifact);
+        if !saved.is_empty() {
+            meta.artifacts.push(saved);
+        }
+    }
+    util::write_json(
+        &directory.join("meta.json"),
+        &serde_json::to_value(&meta).map_err(|error| HarnessError::new(error.to_string()))?,
+        util::PRIVATE_MODE,
+    )?;
+    util::append_jsonl(
+        &store(project).join("index.jsonl"),
+        &util::object(vec![
+            ("id", Value::String(meta.id.clone())),
+            ("at", Value::String(meta.started.clone())),
+            ("label", Value::String(label.to_string())),
+            ("task", Value::String(task_id.to_string())),
+            ("exit_code", Value::from(exit_code)),
+            ("duration_s", Value::from(duration)),
+            ("head", Value::String(meta.head.chars().take(12).collect())),
+            ("command", Value::String(util::one_line(&meta.command, 160))),
+        ]),
+    )?;
+    journal::log(
+        "evidence",
+        Some(project),
+        vec![
+            ("id", Value::String(meta.id.clone())),
+            ("label", Value::String(label.to_string())),
+            ("task", Value::String(task_id.to_string())),
+            ("exit_code", Value::from(exit_code)),
+            ("duration_s", Value::from(duration)),
+        ],
+    );
+    meta.path = Some(directory.to_string_lossy().into_owned());
+    meta.tail = Some(tail(
+        &log_path,
+        if exit_code == 0 {
+            TAIL_LINES_PASS
+        } else {
+            TAIL_LINES_FAIL
+        },
+    ));
+    Ok(meta)
+}
+
+fn shown_command(command: &CommandSpec) -> String {
+    match command {
+        CommandSpec::Shell(line) => line.clone(),
+        CommandSpec::Args(parts) => parts
+            .iter()
+            .map(|part| shell_quote(part))
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// `shlex.quote`: what the shell reads back as one word.
+fn shell_quote(part: &str) -> String {
+    static UNSAFE: OnceLock<Regex> = OnceLock::new();
+    if part.is_empty() {
+        return "''".to_string();
+    }
+    let unsafe_chars =
+        UNSAFE.get_or_init(|| Regex::new("[^a-zA-Z0-9_@%+=:,./-]").expect("quote pattern"));
+    if !unsafe_chars.is_match(part) {
+        return part.to_string();
+    }
+    format!("'{}'", part.replace('\'', "'\"'\"'"))
+}
+
+fn build_command(command: &CommandSpec, workdir: &Path) -> Command {
+    let mut built = match command {
+        CommandSpec::Shell(line) => {
+            let mut built = Command::new("sh");
+            built.arg("-c").arg(line);
+            built
+        }
+        CommandSpec::Args(parts) => {
+            let mut built = Command::new(&parts[0]);
+            built.args(&parts[1..]);
+            built
+        }
+    };
+    built.current_dir(workdir);
+    built
+}
+
+/// Spawn the command with both streams merged into one pipe, then pump the pipe into `log`.
+///
+/// The child leads its own process group, so a timeout takes the whole tree and
+/// never our neighbours. `harness: cannot start: …` in the log is exit 127.
+fn run_into_log(
+    command: &CommandSpec,
+    workdir: &Path,
+    log: &mut File,
+    deadline: Option<Instant>,
+    stream: bool,
+) -> io::Result<(i32, bool)> {
+    if matches!(command, CommandSpec::Args(parts) if parts.is_empty()) {
+        log.write_all(b"harness: cannot start: an empty command\n")?;
+        return Ok((127, false));
+    }
+    let mut fds = [-1 as RawFd; 2];
+    // SAFETY: both descriptors are ours from here on; every branch closes what it opened.
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let (read_fd, write_fd) = (fds[0], fds[1]);
+    let child_side = |fd: RawFd| -> io::Result<Stdio> {
+        // SAFETY: dup hands back a fresh descriptor that Stdio takes ownership of, closing it when done.
+        let copy = unsafe { libc::dup(fd) };
+        if copy < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(unsafe { Stdio::from_raw_fd(copy) })
+    };
+    let spawned = (|| -> io::Result<std::process::Child> {
+        let child_stdout = child_side(write_fd)?;
+        let child_stderr = match child_side(write_fd) {
+            Ok(stderr) => stderr,
+            Err(error) => {
+                drop(child_stdout);
+                return Err(error);
+            }
+        };
+        Ok(build_command(command, workdir)
+            .stdin(Stdio::null())
+            .stdout(child_stdout)
+            .stderr(child_stderr)
+            .process_group(0) // its own group: a timeout takes the whole tree, never our neighbours
+            .spawn()?)
+    })();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => {
+            // SAFETY: descriptors this function opened and owns.
+            unsafe {
+                let _ = libc::close(read_fd);
+                let _ = libc::close(write_fd);
+            }
+            // The Command's own Stdio copies drop with it, closing their descriptors too.
+            log.write_all(format!("harness: cannot start: {}\n", error).as_bytes())?;
+            return Ok((127, false));
+        }
+    };
+    // The spawned Command was a temporary inside the closure above: its Stdio copies dropped with it,
+    // closing the parent-side write ends. Our last copy must close too, or EOF never arrives.
+    // SAFETY: a descriptor this function opened and owns.
+    unsafe {
+        let _ = libc::close(write_fd);
+    }
+    let (code, timed_out) = pump(&mut child, read_fd, log, deadline, stream)?;
+    // SAFETY: a descriptor this function opened and owns.
+    unsafe {
+        let _ = libc::close(read_fd);
+    }
+    Ok((code, timed_out))
+}
+
+/// Copy the child's output to the log (and optionally our stdout) until it ends.
+///
+/// Reads answer `poll`, one second at a time, so a deadline is honoured even
+/// while output keeps coming; when the command has ended, whatever a stray
+/// grandchild still holds open is drained once and not waited for.
+fn pump(
+    child: &mut std::process::Child,
+    read_fd: RawFd,
+    log: &mut File,
+    deadline: Option<Instant>,
+    stream: bool,
+) -> io::Result<(i32, bool)> {
+    let mut timed_out = false;
+    let read = pump_loop(child, read_fd, log, deadline, stream, &mut timed_out);
+    // `finally`: give the child ten seconds, then take the whole group down.
+    let code = collect(child);
+    read?;
+    if timed_out {
+        log.write_all(b"\nharness: timed out; the process group was terminated\n")?;
+        return Ok((124, true));
+    }
+    Ok((code, false))
+}
+
+fn pump_loop(
+    child: &mut std::process::Child,
+    read_fd: RawFd,
+    log: &mut File,
+    deadline: Option<Instant>,
+    stream: bool,
+    timed_out: &mut bool,
+) -> io::Result<()> {
+    let mut buffer = [0u8; 65536];
+    set_nonblocking(read_fd);
+    loop {
+        let tick = match deadline {
+            Some(deadline) => match deadline.checked_duration_since(Instant::now()) {
+                Some(remaining) if !remaining.is_zero() => remaining.min(Duration::from_secs(1)),
+                _ => {
+                    *timed_out = true;
+                    kill_group(child);
+                    return Ok(());
+                }
+            },
+            None => Duration::from_secs(1),
+        };
+        let mut watched = [libc::pollfd {
+            fd: read_fd,
+            events: libc::POLLIN,
+            revents: 0,
+        }];
+        // SAFETY: one descriptor we own, watched for one tick.
+        let ready = unsafe {
+            libc::poll(
+                watched.as_mut_ptr(),
+                1 as libc::nfds_t,
+                tick.as_millis() as i32,
+            )
+        };
+        if ready > 0 && watched[0].revents & libc::POLLIN != 0 {
+            // SAFETY: read_fd is an open pipe the poll said was readable; it is set non-blocking.
+            let got = unsafe { libc::read(read_fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+            if got > 0 {
+                let chunk = &buffer[..got as usize];
+                log.write_all(chunk)?;
+                if stream {
+                    let mut stdout = io::stdout();
+                    let _ = stdout.write_all(chunk);
+                    let _ = stdout.flush();
+                }
+            } else if got == 0 {
+                return Ok(()); // end of the pipe: the command is done writing
+            } else {
+                let error = io::Error::last_os_error();
+                let interrupted = matches!(error.raw_os_error(), Some(code) if code == libc::EAGAIN || code == libc::EWOULDBLOCK || code == libc::EINTR);
+                if !interrupted {
+                    return Err(error);
+                }
+            }
+        } else if child.try_wait().map(|gone| gone.is_some()).unwrap_or(true) {
+            // The command ended; anything a stray grandchild still holds open is not worth waiting for.
+            let rest = drain(read_fd);
+            if !rest.is_empty() {
+                log.write_all(&rest)?;
+                if stream {
+                    let mut stdout = io::stdout();
+                    let _ = stdout.write_all(&rest);
+                    let _ = stdout.flush();
+                }
+            }
+            return Ok(());
+        }
+    }
+}
+
+/// The child's exit code once it is gone: ten seconds of patience, then the whole group.
+fn collect(child: &mut std::process::Child) -> i32 {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return exit_code_of(status),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                kill_group(child);
+                return child.wait().map(exit_code_of).unwrap_or(1);
+            }
+        }
+    }
+}
+
+fn exit_code_of(status: std::process::ExitStatus) -> i32 {
+    match status.code() {
+        Some(code) => code,
+        // A signal, as the Python reports it: negative.
+        None => -status.signal().unwrap_or(0),
+    }
+}
+
+/// TERM, five seconds of grace, KILL — the process group, never anything outside it.
+fn kill_group(child: &mut std::process::Child) {
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        // SAFETY: the pid is a child this process spawned as a group leader.
+        if unsafe { libc::killpg(child.id() as libc::pid_t, signal) } != 0 {
+            return; // nobody left to signal
+        }
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            if child.try_wait().map(|gone| gone.is_some()).unwrap_or(true) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+}
+
+/// Whatever sits in the pipe right now, read in one go.
+fn drain(read_fd: RawFd) -> Vec<u8> {
+    let mut buffer = vec![0u8; 1 << 20];
+    // SAFETY: an open descriptor we own, set non-blocking before this.
+    let got = unsafe { libc::read(read_fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+    if got > 0 {
+        buffer.truncate(got as usize);
+        buffer
+    } else {
+        Vec::new()
+    }
+}
+
+fn set_nonblocking(fd: RawFd) {
+    // SAFETY: an open descriptor we own.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags >= 0 {
+        unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) };
+    }
+}
+
+/// Keep one artifact (a file or a directory tree, symlinks kept as links) with the evidence;
+/// `` when there was nothing to keep or the copy failed.
+fn keep_artifact(project: &Project, directory: &Path, artifact: &str) -> String {
+    let source = Path::new(artifact);
+    let source = if source.is_absolute() {
+        source.to_path_buf()
+    } else {
+        project.root.join(source)
+    };
+    if !source.exists() {
+        return String::new();
+    }
+    let target_dir = directory.join("artifacts");
+    if let Err(error) = fs::create_dir(&target_dir) {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return String::new();
+        }
+    }
+    let name = source
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_default();
+    let target = target_dir.join(name);
+    let copied = if source.is_dir() {
+        copy_tree(&source, &target)
+    } else {
+        fs::copy(&source, &target).map(|_| ())
+    };
+    if copied.is_err() {
+        return String::new();
+    }
+    project.relative(&source)
+}
+
+/// `shutil.copytree(..., symlinks=True)`: the tree with its links, without directory mtimes.
+fn copy_tree(source: &Path, target: &Path) -> io::Result<()> {
+    fs::create_dir(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let destination = target.join(entry.file_name());
+        let meta = fs::symlink_metadata(entry.path())?;
+        if meta.file_type().is_symlink() {
+            std::os::unix::fs::symlink(fs::read_link(entry.path())?, &destination)?;
+        } else if meta.is_dir() {
+            copy_tree(&entry.path(), &destination)?;
+        } else {
+            fs::copy(entry.path(), &destination)?;
+        }
+    }
+    Ok(())
+}
+
+/// The last ``lines`` lines of a log, read from a window at most 64 KiB from the end.
+pub fn tail(log_path: &Path, lines: usize) -> String {
+    let size = match fs::metadata(log_path).map(|meta| meta.len()) {
+        Ok(size) => size,
+        Err(_) => return String::new(),
+    };
+    let mut handle = match File::open(log_path) {
+        Ok(handle) => handle,
+        Err(_) => return String::new(),
+    };
+    {
+        use std::io::{Read, Seek, SeekFrom};
+        if handle
+            .seek(SeekFrom::Start(size.saturating_sub(TAIL_WINDOW_BYTES)))
+            .is_err()
+        {
+            return String::new();
+        }
+        let mut bytes = Vec::new();
+        if handle.read_to_end(&mut bytes).is_err() {
+            return String::new();
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        let mut lines_of: Vec<&str> = text
+            .split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line))
+            .collect();
+        if text.ends_with('\n') {
+            lines_of.pop();
+        }
+        let start = lines_of.len().saturating_sub(lines);
+        lines_of[start..].join("\n")
+    }
+}
+
+/// One line a report can carry: id, verdict, duration, commit, command.
+pub fn receipt(meta: &Evidence) -> String {
+    let verdict = if meta.exit_code == 0 {
+        "PASS".to_string()
+    } else if meta.timed_out {
+        "TIMEOUT".to_string()
+    } else {
+        format!("FAIL({})", meta.exit_code)
+    };
+    format!(
+        "{} {} {:.1}s @{}{}  {}",
+        meta.id,
+        verdict,
+        meta.duration_s,
+        head_or_nogit(meta),
+        dirty_mark(meta),
+        util::one_line(&meta.command, 120)
+    )
+}
+
+fn head_or_nogit(meta: &Evidence) -> String {
+    let head = if meta.head.is_empty() {
+        "nogit"
+    } else {
+        meta.head.as_str()
+    };
+    head.chars().take(10).collect()
+}
+
+fn dirty_mark(meta: &Evidence) -> &'static str {
+    if meta.dirty.unwrap_or(false) {
+        "+dirty"
+    } else {
+        ""
+    }
+}
+
+// --- reading ----------------------------------------------------------------------------------------
+
+/// The index records of this project, filtered by task, limited to the last ``limit`` (0: all).
+pub fn entries(project: &Project, limit: usize, task_id: &str) -> Vec<Value> {
+    let mut records: Vec<Value> = util::read_jsonl(&store(project).join("index.jsonl"))
+        .into_iter()
+        .filter(|record| {
+            task_id.is_empty() || record.get("task").and_then(Value::as_str) == Some(task_id)
+        })
+        .collect();
+    if limit > 0 && records.len() > limit {
+        records.drain(..records.len() - limit);
+    }
+    records
+}
+
+/// The directory holding one evidence id, newest day first.
+pub fn locate(project: &Project, evidence_id: &str) -> Option<PathBuf> {
+    let store = store(project);
+    if !store.is_dir() {
+        return None;
+    }
+    let mut days: Vec<PathBuf> = match fs::read_dir(&store) {
+        Ok(entries) => entries.flatten().map(|entry| entry.path()).collect(),
+        Err(_) => return None,
+    };
+    days.sort_by(|a, b| b.to_string_lossy().cmp(&a.to_string_lossy()));
+    days.into_iter().find_map(|day| {
+        day.join(evidence_id)
+            .is_dir()
+            .then_some(day.join(evidence_id))
+    })
+}
+
+/// The record of one run, with its directory.
+pub fn load(project: &Project, evidence_id: &str) -> Result<Evidence> {
+    let directory = locate(project, evidence_id).ok_or_else(|| {
+        HarnessError::new(format!(
+            "no evidence {} for project {} (expired or from another engineer?)",
+            evidence_id,
+            project.id()
+        ))
+    })?;
+    let value = util::read_json_or(&directory.join("meta.json"), serde_json::json!({}))?;
+    let mut meta: Evidence = serde_json::from_value(value).map_err(|error| {
+        HarnessError::new(format!(
+            "{}: {}",
+            directory.join("meta.json").display(),
+            error
+        ))
+    })?;
+    meta.path = Some(directory.to_string_lossy().into_owned());
+    Ok(meta)
+}
+
+/// Keep a copy of a file (a session transcript, a screenshot) with the evidence.
+///
+/// A hard link first: instant, and it survives the tool pruning its own copy; a
+/// plain copy when the link cannot be made, and nothing at all above 64 MB.
+pub fn keep_file(project: &Project, source: &Path, name: &str) -> Result<String> {
+    if !source.is_file() {
+        return Ok(String::new());
+    }
+    let directory = day_dir(project, util::now()).join("sessions");
+    private_mkdir(&store(project))?;
+    private_mkdir(&directory)?;
+    let target = directory.join(name);
+    if target.exists() && fs::remove_file(&target).is_err() {
+        return Ok(String::new());
+    }
+    if fs::hard_link(source, &target).is_err() {
+        let size = fs::symlink_metadata(source)
+            .map(|meta| meta.len())
+            .unwrap_or(0);
+        if size > KEEP_COPY_LIMIT {
+            return Ok(String::new());
+        }
+        if fs::copy(source, &target).is_err() {
+            return Ok(String::new());
+        }
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
+// --- retention ----------------------------------------------------------------------------------------
+
+/// Day directories older than the retention period: (path, bytes).
+pub fn expired(project_id: Option<&str>) -> Result<Vec<(PathBuf, u64)>> {
+    let days = config::load_engineer()?.retention.evidence_days;
+    let retention = chrono::TimeDelta::try_days(days)
+        .ok_or_else(|| HarnessError::new("that is more time than there is"))?;
+    let cutoff = (util::now() - retention).format("%Y-%m-%d").to_string();
+    let root = paths::home().join("evidence");
+    let mut out = Vec::new();
+    if !root.is_dir() {
+        return Ok(out);
+    }
+    let mut stores: Vec<PathBuf> = fs::read_dir(&root)?
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    stores.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
+    for store in stores {
+        let name = store
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !store.is_dir() || project_id.is_some_and(|chosen| name != chosen) {
+            continue;
+        }
+        let mut days: Vec<PathBuf> = fs::read_dir(&store)?
+            .flatten()
+            .map(|entry| entry.path())
+            .collect();
+        days.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
+        for day in days {
+            let name = day
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if day.is_dir() && name.chars().count() == 10 && name < cutoff {
+                let size = util::dir_size(&day);
+                out.push((day, size));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Remove the given day directories and their index lines; returns the bytes freed.
+pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
+    let mut freed = 0;
+    for (day, size) in day_dirs {
+        let store = day
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let name = day
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let _ = fs::remove_dir_all(day);
+        freed += size;
+        let index = store.join("index.jsonl");
+        if index.is_file() {
+            let _guard = util::locked(&index, util::LOCK_TIMEOUT)?;
+            let kept: Vec<Value> = util::read_jsonl(&index)
+                .into_iter()
+                .filter(|record| {
+                    !record
+                        .get("at")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .starts_with(&name)
+                })
+                .collect();
+            let mut text = String::new();
+            for record in &kept {
+                text.push_str(&util::json_line(record)?);
+            }
+            util::atomic_write(&index, &text, util::DEFAULT_MODE)?;
+        }
+    }
+    Ok(freed)
+}
+
+/// ``Darwin 25.1.0 / rust 1.85.0`` — where this evidence was produced.
+///
+/// The system and release come from `uname` through libc: Python's
+/// `platform.system()` and `platform.release()` read the same two fields, and
+/// `std::env::consts::OS` names them differently ("macos"). std keeps no
+/// compiler version, so a build that wants one recorded sets `RUSTC_VERSION`
+/// in its environment; without it the record says "unknown".
+fn platform() -> String {
+    let (system, release) = uname();
+    format!(
+        "{} {} / rust {}",
+        system,
+        release,
+        option_env!("RUSTC_VERSION").unwrap_or("unknown")
+    )
+}
+
+fn uname() -> (String, String) {
+    // SAFETY: the struct is libc-owned memory, written by uname before it is read.
+    let mut names: libc::utsname = unsafe { std::mem::zeroed() };
+    // SAFETY: `names` outlives the call and is writable for its whole size.
+    if unsafe { libc::uname(&mut names) } == 0 {
+        return (c_field(&names.sysname), c_field(&names.release));
+    }
+    (std::env::consts::OS.to_string(), "unknown".to_string())
+}
+
+fn c_field(field: &[libc::c_char]) -> String {
+    let bytes: Vec<u8> = field
+        .iter()
+        .take_while(|char| **char != 0)
+        .map(|char| *char as u8)
+        .collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{self, Home};
+
+    /// A scratch engineer home with an adopted repository called `demo` and an engineer called `ada-test`.
+    fn sandbox(prefix: &str) -> (Home, PathBuf, Project) {
+        let home = Home::new(prefix);
+        let repo = home.dir.path().join("repo");
+        testutil::repository(&repo);
+        std::fs::create_dir_all(repo.join(".harness")).unwrap();
+        std::fs::write(
+            repo.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n",
+        )
+        .unwrap();
+        // The adoption is committed: a clean tree is what the receipt's dirty mark means something about.
+        testutil::git(&repo, &["git", "add", "-A"]);
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "adopt harness",
+            ],
+        );
+        std::fs::create_dir_all(paths::home()).unwrap();
+        std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
+        let project = Project::new(&repo);
+        (home, repo, project)
+    }
+
+    fn run(project: &Project, command: &CommandSpec) -> Result<Evidence> {
+        run_recorded(project, command, "", "", None, &[], false, None)
+    }
+
+    fn shell(project: &Project, line: &str) -> Result<Evidence> {
+        run(project, &CommandSpec::Shell(line.to_string()))
+    }
+
+    fn log(meta: &Evidence) -> String {
+        std::fs::read_to_string(
+            Path::new(meta.path.as_deref().expect("path set")).join("output.log"),
+        )
+        .unwrap()
+    }
+
+    /// Gone means gone: a zombie holds nothing (it answers signal 0, so it is asked over `ps`).
+    fn process_gone(pid: u32) -> bool {
+        if let Some((state, _parent, _started, _name)) = crate::lineage::proc_stat(pid) {
+            return state == "Z" || state == "X";
+        }
+        let (code, out, _) = util::capture(
+            &util::strings(&["ps", "-o", "stat=", "-p", &pid.to_string()]),
+            &std::env::temp_dir(),
+            util::GIT_TIMEOUT,
+            &[],
+        );
+        if code != 0 {
+            return true;
+        }
+        let state = out.trim();
+        state.is_empty() || state.starts_with('Z')
+    }
+
+    #[test]
+    fn a_run_keeps_command_exit_code_output_and_commit() {
+        let (_home, repo, project) = sandbox("evidence-");
+        let command = "echo out; echo err >&2; exit 3";
+        let meta = shell(&project, command).unwrap();
+        assert_eq!(meta.command, command);
+        assert_eq!(meta.exit_code, 3);
+        assert!(!meta.timed_out);
+        assert_eq!(meta.head, util::git(&repo, &["rev-parse", "HEAD"]).1);
+        assert_eq!(meta.branch, "main");
+        assert_eq!(meta.label, "");
+        assert_eq!(meta.task, "");
+        assert_eq!(meta.engineer, "ada-test");
+        assert_eq!(log(&meta), "out\nerr\n");
+        assert_eq!(meta.tail.as_deref(), Some("out\nerr"));
+        let parts: Vec<&str> = meta.id.split('-').collect();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0], "E");
+        assert_eq!(parts[1].len(), 8, "the day, so ids sort by it");
+        assert_eq!(parts[2].len(), 6);
+    }
+
+    #[test]
+    fn the_record_survives_on_disk() {
+        let (home, _repo, project) = sandbox("evidence-");
+        let meta = shell(&project, "echo kept").unwrap();
+        let loaded = load(&project, &meta.id).unwrap();
+        for same in [
+            (&meta.id, &loaded.id),
+            (&meta.command, &loaded.command),
+            (&meta.started, &loaded.started),
+            (&meta.cwd, &loaded.cwd),
+        ] {
+            assert_eq!(same.0, same.1);
+        }
+        assert_eq!(meta.exit_code, loaded.exit_code);
+        assert_eq!(meta.head, loaded.head);
+        assert_eq!(meta.duration_s, loaded.duration_s);
+        assert_eq!(meta.dirty, loaded.dirty);
+        assert_eq!(loaded.path, meta.path);
+        let expected = paths::home().join("evidence").join("demo");
+        assert!(
+            Path::new(meta.path.as_deref().unwrap()).starts_with(&expected),
+            "{} under {}",
+            meta.path.as_deref().unwrap(),
+            expected.display()
+        );
+        let _ = home;
+    }
+
+    #[test]
+    fn an_unknown_evidence_id_is_refused() {
+        let (_home, _repo, project) = sandbox("evidence-");
+        assert!(load(&project, "E-20260101-000000").is_err());
+    }
+
+    #[test]
+    fn an_argv_command_is_recorded_shell_quoted() {
+        let (_home, _repo, project) = sandbox("evidence-");
+        let meta = run(
+            &project,
+            &CommandSpec::Args(vec![
+                "printf".into(),
+                "%s|".into(),
+                "two words".into(),
+                "it's".into(),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(meta.command, "printf '%s|' 'two words' 'it'\"'\"'s'");
+        assert_eq!(log(&meta), "two words|it's|");
+    }
+
+    #[test]
+    fn a_command_runs_in_the_workspace_unless_told_otherwise() {
+        let (_home, repo, project) = sandbox("evidence-");
+        let here = shell(&project, "pwd").unwrap();
+        assert_eq!(
+            util::realpath(Path::new(log(&here).trim())),
+            util::realpath(&repo)
+        );
+        assert_eq!(here.cwd, ".");
+        std::fs::create_dir(repo.join("sub")).unwrap();
+        let there = run_recorded(
+            &project,
+            &CommandSpec::Shell("pwd".into()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            Some(&repo.join("sub")),
+        )
+        .unwrap();
+        assert_eq!(
+            util::realpath(Path::new(log(&there).trim())),
+            util::realpath(&repo.join("sub"))
+        );
+        assert_eq!(there.cwd, "sub");
+    }
+
+    #[test]
+    fn a_command_that_reads_stdin_gets_end_of_file_instead_of_hanging() {
+        let (_home, _repo, project) = sandbox("evidence-");
+        let started = Instant::now();
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell("cat; echo after".into()),
+            "",
+            "",
+            Some(20.0),
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(started.elapsed().as_secs_f64() < 10.0);
+        assert_eq!(meta.exit_code, 0);
+        assert_eq!(log(&meta), "after\n");
+    }
+
+    #[test]
+    fn a_command_that_cannot_start_is_recorded_as_exit_127() {
+        let (_home, _repo, project) = sandbox("evidence-");
+        let meta = run(
+            &project,
+            &CommandSpec::Args(vec!["no-such-program-for-harness-tests".into()]),
+        )
+        .unwrap();
+        assert_eq!(meta.exit_code, 127);
+        assert!(
+            log(&meta).contains("harness: cannot start"),
+            "{}",
+            log(&meta)
+        );
+        assert_eq!(entries(&project, 1, "")[0]["exit_code"], 127);
+    }
+
+    #[test]
+    fn a_timeout_kills_the_whole_process_group_and_is_reported() {
+        let (home, _repo, project) = sandbox("evidence-timeout-");
+        let pid_file = home.dir.path().join("grandchild.pid");
+        let started = Instant::now();
+        let line = format!(
+            "sleep 30 & echo $! > '{}'; echo started; wait",
+            pid_file.display()
+        );
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell(line),
+            "",
+            "",
+            Some(0.5),
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(started.elapsed().as_secs_f64() < 10.0);
+        assert!(meta.timed_out);
+        assert_eq!(meta.exit_code, 124);
+        assert!(log(&meta).contains("started"));
+        assert!(log(&meta).contains("harness: timed out; the process group was terminated"));
+        assert!(receipt(&meta).contains(" TIMEOUT "), "{}", receipt(&meta));
+        let grandchild: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while !process_gone(grandchild) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            process_gone(grandchild),
+            "the background child outlived the timeout"
+        );
+    }
+
+    #[test]
+    fn artifacts_are_copied_into_the_evidence() {
+        let (_home, repo, project) = sandbox("evidence-");
+        std::fs::write(repo.join("report.html"), "<h1>ok</h1>\n").unwrap();
+        std::fs::create_dir_all(repo.join("screens")).unwrap();
+        std::fs::write(repo.join("screens/home.png"), "png-bytes").unwrap();
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell("true".into()),
+            "",
+            "",
+            None,
+            &["report.html", "screens", "missing.png"],
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            meta.artifacts,
+            vec!["report.html".to_string(), "screens".to_string()]
+        );
+        let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
+        assert_eq!(
+            std::fs::read_to_string(kept.join("report.html")).unwrap(),
+            "<h1>ok</h1>\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(kept.join("screens/home.png")).unwrap(),
+            "png-bytes"
+        );
+        assert!(!kept.join("missing.png").exists());
+    }
+
+    #[test]
+    fn an_artifact_outlives_the_file_it_was_copied_from() {
+        let (_home, repo, project) = sandbox("evidence-");
+        std::fs::write(repo.join("report.html"), "first\n").unwrap();
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell("true".into()),
+            "",
+            "",
+            None,
+            &[&repo.join("report.html").to_string_lossy()],
+            false,
+            None,
+        )
+        .unwrap();
+        std::fs::write(repo.join("report.html"), "overwritten\n").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(
+                Path::new(meta.path.as_deref().unwrap()).join("artifacts/report.html")
+            )
+            .unwrap(),
+            "first\n"
+        );
+        assert_eq!(
+            load(&project, &meta.id).unwrap().artifacts,
+            vec!["report.html".to_string()]
+        );
+    }
+
+    #[test]
+    fn entries_lists_the_runs_filtered_by_task_and_limited_to_the_latest() {
+        let (_home, _repo, project) = sandbox("evidence-");
+        let first = run_recorded(
+            &project,
+            &CommandSpec::Shell("echo 1".into()),
+            "",
+            "T-1",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        let second = run_recorded(
+            &project,
+            &CommandSpec::Shell("echo 2".into()),
+            "",
+            "T-2",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        let third = run_recorded(
+            &project,
+            &CommandSpec::Shell("echo 3".into()),
+            "",
+            "T-1",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        let by_task: Vec<String> = entries(&project, 20, "T-1")
+            .iter()
+            .map(|e| e["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(by_task, vec![first.id, third.id]);
+        let latest: Vec<String> = entries(&project, 2, "")
+            .iter()
+            .map(|e| e["command"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(latest, vec!["echo 2", "echo 3"]);
+        assert_eq!(second.command, "echo 2");
+        assert_eq!(entries(&project, 0, "").len(), 3);
+        assert!(entries(&project, 20, "T-9").is_empty());
+    }
+
+    #[test]
+    fn the_receipt_states_the_verdict_duration_commit_and_command() {
+        let (_home, repo, project) = sandbox("evidence-");
+        let passed = shell(&project, "true").unwrap();
+        let failed = shell(&project, "exit 3").unwrap();
+        let head = util::git(&repo, &["rev-parse", "HEAD"]).1;
+        let head10: String = head.chars().take(10).collect();
+        let passed_receipt = receipt(&passed);
+        assert!(
+            passed_receipt.starts_with(&format!("{} PASS ", passed.id)),
+            "{}",
+            passed_receipt
+        );
+        assert!(
+            passed_receipt.contains(&format!("s @{}  ", head10)),
+            "{}",
+            passed_receipt
+        );
+        assert!(passed_receipt.ends_with("  true"), "{}", passed_receipt);
+        let failed_receipt = receipt(&failed);
+        assert!(
+            failed_receipt.starts_with(&format!("{} FAIL(3) ", failed.id)),
+            "{}",
+            failed_receipt
+        );
+        assert!(failed_receipt.contains(&format!("@{}  ", head10)));
+        assert!(failed_receipt.ends_with("  exit 3"), "{}", failed_receipt);
+    }
+
+    #[test]
+    fn the_receipt_marks_a_tree_with_uncommitted_changes() {
+        let (_home, repo, project) = sandbox("evidence-");
+        std::fs::write(repo.join("wip.txt"), "not committed\n").unwrap();
+        let meta = shell(&project, "true").unwrap();
+        assert_eq!(meta.dirty, Some(true));
+        assert!(receipt(&meta).contains("+dirty"), "{}", receipt(&meta));
+    }
+
+    #[test]
+    fn the_evidence_store_is_private_to_this_user() {
+        let (_home, _repo, project) = sandbox("evidence-");
+        let meta = shell(&project, "echo secret-ish").unwrap();
+        let store = paths::home().join("evidence").join("demo");
+        assert_eq!(
+            fs::metadata(&store).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(meta.path.as_deref().unwrap())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(Path::new(meta.path.as_deref().unwrap()).join("meta.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+
+    // --- retention -------------------------------------------------------------------------------------
+
+    /// A home with runs pinned to two moments: `old` on 2026-01-10, `new` on 2026-04-20.
+    fn retention_sandbox(
+        evidence_days: Option<i64>,
+    ) -> (Home, PathBuf, Project, Evidence, Evidence) {
+        let (home, repo, project) = sandbox("evidence-ret-");
+        let mut engineer_toml = "[engineer]\nid = \"ada-test\"\n".to_string();
+        if let Some(days) = evidence_days {
+            engineer_toml.push_str(&format!("\n[retention]\nevidence_days = {}\n", days));
+        }
+        std::fs::write(paths::engineer_config(), engineer_toml).unwrap();
+        std::env::set_var("HARNESS_NOW", "2026-01-10T12:00:00Z");
+        let old = shell(&project, "echo old").unwrap();
+        std::env::set_var("HARNESS_NOW", "2026-04-20T12:00:00Z");
+        let new = shell(&project, "echo new").unwrap();
+        std::env::set_var("HARNESS_NOW", "");
+        (home, repo, project, old, new)
+    }
+
+    fn day_names(project_id: Option<&str>) -> Vec<String> {
+        expired(project_id)
+            .unwrap()
+            .into_iter()
+            .map(|(day, _size)| day.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn at(moment: &str) {
+        std::env::set_var("HARNESS_NOW", moment);
+    }
+
+    #[test]
+    fn days_older_than_the_default_ninety_are_expired() {
+        let (_home, _repo, _project, _old, _new) = retention_sandbox(None);
+        at("2026-04-25T00:00:00Z");
+        assert_eq!(day_names(None), vec!["2026-01-10"]);
+        at("2026-04-08T00:00:00Z"); // 88 days after the old run
+        assert!(day_names(None).is_empty());
+        at("");
+    }
+
+    #[test]
+    fn a_longer_retention_period_keeps_them() {
+        let (_home, _repo, _project, _old, _new) = retention_sandbox(Some(365));
+        at("2026-04-25T00:00:00Z");
+        assert!(day_names(None).is_empty());
+        at("2027-01-20T00:00:00Z");
+        assert_eq!(day_names(None), vec!["2026-01-10"]);
+        at("");
+    }
+
+    #[test]
+    fn retention_never_drops_below_the_ninety_day_floor() {
+        let (_home, _repo, _project, _old, _new) = retention_sandbox(Some(30));
+        at("2026-03-01T00:00:00Z"); // 50 days after the old run
+        assert!(day_names(None).is_empty());
+        at("2026-04-25T00:00:00Z");
+        assert_eq!(day_names(None), vec!["2026-01-10"]);
+        at("");
+    }
+
+    #[test]
+    fn expired_reports_the_size_of_each_day() {
+        let (_home, _repo, _project, _old, _new) = retention_sandbox(None);
+        at("2026-04-25T00:00:00Z");
+        let expired_days = expired(None).unwrap();
+        assert_eq!(expired_days.len(), 1);
+        let (day, size) = &expired_days[0];
+        assert_eq!(*size, util::dir_size(day));
+        assert!(*size > 0);
+        at("");
+    }
+
+    #[test]
+    fn expired_can_be_limited_to_one_project() {
+        let (_home, _repo, _project, _old, _new) = retention_sandbox(None);
+        let other = paths::home()
+            .join("evidence")
+            .join("someone-else")
+            .join("2026-01-01");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("x"), "x").unwrap();
+        at("2026-04-25T00:00:00Z");
+        assert_eq!(day_names(None), vec!["2026-01-10", "2026-01-01"]);
+        assert_eq!(day_names(Some("demo")), vec!["2026-01-10"]);
+        assert_eq!(day_names(Some("someone-else")), vec!["2026-01-01"]);
+        at("");
+    }
+
+    #[test]
+    fn purge_removes_only_expired_days_and_their_index_lines() {
+        let (_home, _repo, project, old, new) = retention_sandbox(None);
+        at("2026-04-25T00:00:00Z");
+        let due = expired(None).unwrap();
+        let freed = purge(&due).unwrap();
+        assert_eq!(freed, due.iter().map(|(_day, size)| *size).sum::<u64>());
+        assert!(!Path::new(old.path.as_deref().unwrap()).exists());
+        assert!(Path::new(new.path.as_deref().unwrap()).is_dir());
+        let left: Vec<String> = entries(&project, 0, "")
+            .iter()
+            .map(|e| e["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(left, vec![new.id.clone()]);
+        assert_eq!(load(&project, &new.id).unwrap().command, "echo new");
+        assert!(load(&project, &old.id).is_err());
+        at("");
+    }
+
+    #[test]
+    fn purging_nothing_changes_nothing() {
+        let (_home, _repo, project, _old, _new) = retention_sandbox(None);
+        assert_eq!(purge(&[]).unwrap(), 0);
+        assert_eq!(entries(&project, 0, "").len(), 2);
+    }
+}

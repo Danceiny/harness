@@ -1,0 +1,1316 @@
+//! Leases: whatever the engineer starts, it gives back.
+//!
+//! A long-running agent leaves things behind — a dev server on a port, a scratch
+//! directory, a container, a worktree. Each one is registered as a lease when it
+//! is created (`harness lease add`), with a time to live and the task it serves.
+//! `harness gc` reclaims what expired or whose task closed, and a task is not
+//! done while it still holds a lease.
+//!
+//! The rule that keeps this safe on a shared machine: harness only ever reclaims
+//! what *this engineer* leased. It never goes looking for things to delete.
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::bail;
+use crate::config;
+use crate::evidence::{self, CommandSpec};
+use crate::journal;
+use crate::lineage;
+use crate::paths::{self, Project};
+use crate::util::{self, HarnessError, Result};
+
+pub const KINDS: [&str; 5] = ["process", "path", "container", "worktree", "other"];
+pub const DEFAULT_TTL: &str = "8h";
+
+/// A recorded cleanup command may run this long before harness gives up on it; the recorded
+/// (evidence) path already carries the same limit.
+const CLEANUP_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// One thing a task started and must give back: the record in `leases.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lease {
+    pub id: String,
+    /// process | path | container | worktree | other
+    pub kind: String,
+    /// The pid, the absolute path or the container name — what the lease holds.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub task: String,
+    pub project: String,
+    /// The workspace the lease belongs to; the one place `gc` may look for it.
+    pub root: String,
+    pub created: String,
+    pub expires: String,
+    /// A command that gives the thing back, when its owner knows best how.
+    pub cleanup: String,
+    pub note: String,
+    pub engineer: String,
+    /// When the leased pid started; a later process with the same number never matches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
+    /// Keys a newer harness wrote that this one does not model.
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for Lease {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            kind: String::new(),
+            reference: String::new(),
+            task: String::new(),
+            project: String::new(),
+            root: String::new(),
+            created: String::new(),
+            expires: String::new(),
+            cleanup: String::new(),
+            note: String::new(),
+            engineer: String::new(),
+            started: None,
+            rest: Map::new(),
+        }
+    }
+}
+
+/// What a lease holds right now: is it still there, how big, is it due.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LeaseInfo {
+    pub alive: bool,
+    pub size: Option<u64>,
+    pub expired: bool,
+    pub detail: String,
+}
+
+impl Default for LeaseInfo {
+    fn default() -> Self {
+        Self {
+            alive: true,
+            size: None,
+            expired: false,
+            detail: String::new(),
+        }
+    }
+}
+
+fn load() -> Result<Map<String, Value>> {
+    let value = util::read_json_or(&paths::leases_file(), serde_json::json!({}))?;
+    Ok(value.as_object().cloned().unwrap_or_default())
+}
+
+fn decode(record: Value) -> Result<Lease> {
+    serde_json::from_value(record).map_err(|error| {
+        HarnessError::new(format!("{}: {}", paths::leases_file().display(), error))
+    })
+}
+
+/// When a live pid started: tells a live lease from a reused pid.
+///
+/// `` when the process is gone. A zombie is gone too: it holds no CPU, memory or
+/// port, only a table entry its parent has not collected yet.
+///
+/// Linux's /proc is read where there is one: a slim container has no `ps`, and
+/// BusyBox's cannot print a start time. Elsewhere `ps` tells.
+fn process_start(pid: u32) -> String {
+    if let Some((state, _parent, started, _name)) = lineage::proc_stat(pid) {
+        return if state == "Z" || state == "X" {
+            String::new()
+        } else {
+            format!("tick {}", started)
+        };
+    }
+    let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let (code, out, err) = util::capture(
+        &util::strings(&["ps", "-o", "stat=,lstart=", "-p", &pid.to_string()]),
+        &here,
+        Duration::from_secs(5),
+        &[],
+    );
+    if err.contains("timed out") || (code != 0 && out.trim().is_empty()) {
+        return String::new();
+    }
+    let text = out.trim();
+    let (state, started) = match text.split_once(' ') {
+        Some((state, rest)) => (state, rest.trim()),
+        None => (text, ""),
+    };
+    if state.is_empty() || state.starts_with('Z') {
+        return String::new();
+    }
+    started.to_string()
+}
+
+/// Register one thing: what kind of lease holds it, until when, and for which task.
+pub fn add(
+    project: Option<&Project>,
+    kind: &str,
+    reference: &str,
+    ttl: &str,
+    task: &str,
+    cleanup: &str,
+    note: &str,
+) -> Result<Lease> {
+    if !KINDS.contains(&kind) {
+        bail!("kind must be one of: {}", KINDS.join(", "));
+    }
+    let reference = reference.trim();
+    if reference.is_empty() {
+        bail!("a lease needs what it holds: a pid, a path, a container name");
+    }
+    let moment = util::now();
+    let expires_at = moment
+        .checked_add_signed(util::parse_duration(if ttl.is_empty() {
+            DEFAULT_TTL
+        } else {
+            ttl
+        })?)
+        .ok_or_else(|| HarnessError::new("that is more time than there is"))?;
+    let mut lease = Lease {
+        id: util::new_id("LS")?,
+        kind: kind.to_string(),
+        reference: reference.to_string(),
+        task: task.to_string(),
+        project: project.map(|project| project.id()).unwrap_or_default(),
+        root: project
+            .map(|project| project.root.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        created: util::iso(moment),
+        expires: util::iso(expires_at),
+        cleanup: cleanup.trim().to_string(),
+        note: util::one_line(note, 200),
+        engineer: config::load_engineer()?.engineer.id,
+        started: None,
+        rest: Map::new(),
+    };
+    match kind {
+        "process" => {
+            if reference.is_empty() || !reference.chars().all(|char| char.is_ascii_digit()) {
+                bail!("a process lease takes a pid, got {:?}", reference);
+            }
+            let started = process_start(reference.parse().expect("digits checked just above"));
+            if started.is_empty() {
+                bail!("no running process with pid {}", reference);
+            }
+            lease.started = Some(started);
+        }
+        "path" | "worktree" => {
+            let mut absolute = paths::expand_user(reference);
+            if !absolute.is_absolute() {
+                let base = match project {
+                    Some(project) => project.root.clone(),
+                    None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                };
+                absolute = base.join(absolute);
+            }
+            lease.reference = absolute.to_string_lossy().into_owned();
+        }
+        "other" if lease.cleanup.is_empty() => {
+            bail!("an `other` lease needs --cleanup \"<command that gives it back>\"");
+        }
+        _ => {}
+    }
+    util::update_json(
+        &paths::leases_file(),
+        serde_json::json!({}),
+        util::DEFAULT_MODE,
+        |leases| {
+            if !leases.is_object() {
+                *leases = serde_json::json!({});
+            }
+            leases
+                .as_object_mut()
+                .expect("just made it an object")
+                .insert(
+                    lease.id.clone(),
+                    serde_json::to_value(&lease)
+                        .map_err(|error| HarnessError::new(error.to_string()))?,
+                );
+            Ok(())
+        },
+    )?;
+    journal::log(
+        "lease.add",
+        project,
+        vec![
+            ("lease", Value::String(lease.id.clone())),
+            ("lease_kind", Value::String(kind.to_string())),
+            ("ref", Value::String(lease.reference.clone())),
+            ("task", Value::String(task.to_string())),
+        ],
+    );
+    Ok(lease)
+}
+
+/// Every lease, oldest first, of this project (when given) and this task (when named).
+pub fn all_leases(project: Option<&Project>, task: &str) -> Result<Vec<Lease>> {
+    let mut out = Vec::new();
+    for (_id, record) in load()? {
+        let lease = decode(record)?;
+        if let Some(project) = project {
+            if lease.project != project.id() {
+                continue;
+            }
+        }
+        if !task.is_empty() && lease.task != task {
+            continue;
+        }
+        out.push(lease);
+    }
+    out.sort_by(|a, b| a.created.cmp(&b.created));
+    Ok(out)
+}
+
+/// One lease by id, or an error that points at `harness lease list`.
+pub fn get(lease_id: &str) -> Result<Lease> {
+    let record = load()?.remove(lease_id).ok_or_else(|| {
+        HarnessError::new(format!("no lease {} (see `harness lease list`)", lease_id))
+    })?;
+    decode(record)
+}
+
+/// What the lease holds right now: is it still there, how big, is it due.
+pub fn describe(lease: &Lease) -> LeaseInfo {
+    let mut info = LeaseInfo::default();
+    info.expired = match util::parse_iso(&lease.expires) {
+        Ok(expires) => expires <= util::now(),
+        Err(_) => true,
+    };
+    match lease.kind.as_str() {
+        "process" => {
+            let started = lease
+                .reference
+                .parse::<u32>()
+                .ok()
+                .map(process_start)
+                .unwrap_or_default();
+            info.alive = !started.is_empty() && Some(&started) == lease.started.as_ref();
+            info.detail = if info.alive {
+                "running".to_string()
+            } else {
+                "gone".to_string()
+            };
+        }
+        "path" | "worktree" => {
+            let path = Path::new(&lease.reference);
+            info.alive = path.exists() || path.is_symlink();
+            if info.alive {
+                let size = if path.is_dir() && !path.is_symlink() {
+                    util::dir_size(path)
+                } else {
+                    file_size(path)
+                };
+                info.size = Some(size);
+                info.detail = util::human_size(size);
+            } else {
+                info.detail = "gone".to_string();
+            }
+        }
+        "container" => info.detail = "container".to_string(),
+        _ => info.detail = "custom cleanup".to_string(),
+    }
+    info
+}
+
+fn file_size(path: &Path) -> u64 {
+    std::fs::symlink_metadata(path)
+        .map(|meta| meta.len())
+        .unwrap_or(0)
+}
+
+/// The task record says done or cancelled.
+///
+/// The `tasks` module checks leases for its own Definition of Done, so it cannot
+/// be loaded here (that would be a cycle); the record it reads is read directly.
+fn task_closed(lease: &Lease) -> bool {
+    if lease.task.is_empty() || lease.root.is_empty() {
+        return false;
+    }
+    let project = Project::new(Path::new(&lease.root));
+    if !project.initialized() {
+        return false;
+    }
+    let record = project.tasks_dir().join(&lease.task).join("task.json");
+    match util::read_json(&record) {
+        Ok(Some(record)) => matches!(
+            record.get("state").and_then(Value::as_str),
+            Some("done" | "cancelled")
+        ),
+        _ => false,
+    }
+}
+
+/// Leases that may be reclaimed: expired, their task closed, or already gone.
+///
+/// Naming the task, or asking for everything, releases on request instead.
+pub fn due(
+    project: Option<&Project>,
+    task: &str,
+    everything: bool,
+) -> Result<Vec<(Lease, LeaseInfo, String)>> {
+    let mut out = Vec::new();
+    for lease in all_leases(project, task)? {
+        let info = describe(&lease);
+        let reason = if everything || !task.is_empty() {
+            "released on request".to_string()
+        } else if !info.alive {
+            "already gone".to_string()
+        } else if info.expired {
+            let expires = util::parse_iso(&lease.expires)?;
+            format!("expired {} ago", util::human_delta(util::now() - expires))
+        } else if task_closed(&lease) {
+            format!("task {} is closed", lease.task)
+        } else {
+            String::new()
+        };
+        if !reason.is_empty() {
+            out.push((lease, info, reason));
+        }
+    }
+    Ok(out)
+}
+
+// --- giving things back ---------------------------------------------------------------------
+
+/// The places a lease may be reclaimed from: the temp directories, the harness
+/// home, and the workspace the lease belongs to. Nothing else, ever.
+fn deletable_roots(lease: &Lease) -> Vec<PathBuf> {
+    let mut roots = vec![
+        std::env::temp_dir(),
+        PathBuf::from("/tmp"),
+        PathBuf::from("/private/tmp"),
+        PathBuf::from("/var/tmp"),
+        paths::home(),
+    ];
+    if let Ok(tmpdir) = std::env::var("TMPDIR") {
+        if !tmpdir.is_empty() {
+            roots.push(PathBuf::from(tmpdir));
+        }
+    }
+    if !lease.root.is_empty() {
+        roots.push(PathBuf::from(&lease.root));
+    }
+    roots.iter().map(|root| util::realpath(root)).collect()
+}
+
+/// `` when the path is one harness may remove, else why not.
+fn may_delete(lease: &Lease, path: &Path) -> String {
+    let target = if path.is_symlink() {
+        // The link itself is the thing: resolve its directory, not its destination.
+        let name = path
+            .file_name()
+            .map(|name| name.to_os_string())
+            .unwrap_or_default();
+        util::realpath(
+            &path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from(".")),
+        )
+        .join(name)
+    } else {
+        util::realpath(path)
+    };
+    let roots = deletable_roots(lease);
+    if roots.contains(&target)
+        || target == util::realpath(&paths::user_home())
+        || target.components().count() < 3
+    {
+        return "it is a root directory".to_string();
+    }
+    for root in &roots {
+        if target.starts_with(root) {
+            return String::new();
+        }
+    }
+    "it is outside the workspace, the harness home and the temp directories".to_string()
+}
+
+/// Stop the leased pid — unless the number has moved on to someone else.
+fn stop_process(lease: &Lease) -> (bool, String) {
+    let Ok(pid) = lease.reference.parse::<libc::pid_t>() else {
+        return (false, format!("{} is not a process id", lease.reference));
+    };
+    let started = process_start(pid as u32);
+    if started.is_empty() {
+        return (true, "already gone".to_string());
+    }
+    if Some(&started) != lease.started.as_ref() {
+        return (
+            true,
+            format!("pid {} now belongs to another process; left alone", pid),
+        );
+    }
+    for (signal, grace) in [(libc::SIGTERM, 5.0f64), (libc::SIGKILL, 2.0)] {
+        // SAFETY: signalling the pid recorded in this engineer's own lease.
+        let signalled = unsafe { libc::kill(pid, signal) };
+        if signalled != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::ESRCH) {
+                return (true, "stopped".to_string());
+            }
+            if error.raw_os_error() == Some(libc::EPERM) {
+                return (false, format!("not allowed to signal pid {}", pid));
+            }
+            return (false, format!("could not signal pid {}: {}", pid, error));
+        }
+        let until = Instant::now() + Duration::from_secs_f64(grace);
+        while Instant::now() < until {
+            if process_start(pid as u32).is_empty() {
+                return (true, "stopped".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    (false, format!("pid {} did not stop", pid))
+}
+
+/// Run the lease's own cleanup command, recording it as evidence when the workspace is there.
+fn cleanup_command(lease: &Lease, project: Option<&Project>) -> Result<(bool, String)> {
+    let owned;
+    let owner: Option<&Project> = match project {
+        Some(project) => Some(project),
+        None if !lease.root.is_empty() => {
+            owned = Project::new(Path::new(&lease.root));
+            Some(&owned)
+        }
+        _ => None,
+    };
+    if let Some(owner) = owner {
+        if owner.root.is_dir() {
+            let meta = evidence::run_recorded(
+                &owner,
+                &CommandSpec::Shell(lease.cleanup.clone()),
+                "lease-cleanup",
+                &lease.task,
+                Some(CLEANUP_TIMEOUT.as_secs_f64()),
+                &[],
+                false,
+                None,
+            )?;
+            let ok = meta.exit_code == 0;
+            let message = format!(
+                "cleanup `{}` {} ({})",
+                util::one_line(&lease.cleanup, 80),
+                if ok { "ran" } else { "failed" },
+                meta.id
+            );
+            return Ok((ok, message));
+        }
+    }
+    let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let (code, _, _) = util::capture(
+        &util::strings(&["sh", "-c", &lease.cleanup]),
+        &here,
+        CLEANUP_TIMEOUT,
+        &[],
+    );
+    let ok = code == 0;
+    Ok((
+        ok,
+        format!("cleanup command {}", if ok { "ran" } else { "failed" }),
+    ))
+}
+
+fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
+    let path = Path::new(&lease.reference);
+    if !(path.exists() || path.is_symlink()) {
+        return (true, "already gone".to_string());
+    }
+    let refusal = may_delete(lease, path);
+    if !refusal.is_empty() {
+        return (
+            false,
+            format!(
+                "not deleted: {} — remove it yourself, then release again",
+                refusal
+            ),
+        );
+    }
+    *freed = if path.is_dir() && !path.is_symlink() {
+        util::dir_size(path)
+    } else {
+        file_size(path)
+    };
+    if path.is_dir() && !path.is_symlink() {
+        let _ = std::fs::remove_dir_all(path);
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+    let ok = !path.exists();
+    let message = if ok {
+        format!("removed ({})", util::human_size(*freed))
+    } else {
+        "could not remove it completely".to_string()
+    };
+    (ok, message)
+}
+
+fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
+    let path = Path::new(&lease.reference);
+    if !path.exists() {
+        return (true, "already gone".to_string());
+    }
+    *freed = util::dir_size(path);
+    let root = if lease.root.is_empty() {
+        PathBuf::from(&lease.reference)
+    } else {
+        PathBuf::from(&lease.root)
+    };
+    let (code, _out, err) = util::git_timed(
+        &root,
+        &["worktree", "remove", &lease.reference],
+        Duration::from_secs(300),
+        &[],
+    );
+    let ok = code == 0;
+    let message = if ok {
+        format!("worktree removed ({})", util::human_size(*freed))
+    } else {
+        format!("git kept it: {}", util::one_line(&err, 160))
+    };
+    if !ok {
+        *freed = 0;
+    }
+    (ok, message)
+}
+
+fn release_container(reference: &str) -> (bool, String) {
+    let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let captured = util::capture_raw(
+        &util::strings(&["docker", "rm", "-f", reference]),
+        &here,
+        Duration::from_secs(120),
+        &[],
+    );
+    let stderr = String::from_utf8_lossy(&captured.err).into_owned();
+    // docker missing or too slow: harness reports it and keeps the lease, like the Python did.
+    if captured.code == 127 && (stderr.contains("timed out") || stderr.contains("No such file")) {
+        return (false, format!("docker: {}", util::one_line(&stderr, 160)));
+    }
+    let gone = captured.code != 0 && stderr.contains("No such container");
+    let ok = captured.code == 0 || gone;
+    let message = if captured.code == 0 {
+        "container removed".to_string()
+    } else if gone {
+        "already gone".to_string()
+    } else {
+        util::one_line(&stderr, 160)
+    };
+    (ok, message)
+}
+
+/// Give one lease back. Returns (released?, what happened, bytes freed).
+///
+/// A lease of a task that ran its own cleanup command is given back by that
+/// command; a path is removed only where [`may_delete`] allows it.
+pub fn release(lease_id: &str, project: Option<&Project>) -> Result<(bool, String, u64)> {
+    let lease = get(lease_id)?;
+    let kind = lease.kind.clone();
+    let reference = lease.reference.clone();
+    let mut freed = 0u64;
+    let (ok, message) = if !lease.cleanup.is_empty() {
+        cleanup_command(&lease, project)?
+    } else {
+        match kind.as_str() {
+            "process" => stop_process(&lease),
+            "path" => release_path(&lease, &mut freed),
+            "worktree" => release_worktree(&lease, &mut freed),
+            "container" => release_container(&reference),
+            _ => (
+                false,
+                "nothing to run: an `other` lease needs a cleanup command".to_string(),
+            ),
+        }
+    };
+    if ok {
+        util::update_json(
+            &paths::leases_file(),
+            serde_json::json!({}),
+            util::DEFAULT_MODE,
+            |leases| {
+                if let Some(book) = leases.as_object_mut() {
+                    book.remove(lease_id);
+                }
+                Ok(())
+            },
+        )?;
+    }
+    journal::log(
+        "lease.release",
+        None,
+        vec![
+            ("lease", Value::String(lease_id.to_string())),
+            ("lease_kind", Value::String(kind)),
+            ("ref", Value::String(reference)),
+            ("ok", Value::Bool(ok)),
+            ("outcome", Value::String(message.clone())),
+            ("freed", Value::from(freed)),
+        ],
+    );
+    Ok((ok, message, freed))
+}
+
+/// Leases a task still holds (things that exist, not records of things already gone).
+pub fn held_for(project: &Project, task_id: &str) -> Result<Vec<Lease>> {
+    Ok(all_leases(Some(project), task_id)?
+        .into_iter()
+        .filter(|lease| describe(lease).alive)
+        .collect())
+}
+
+/// Drop the records of leases whose thing no longer exists.
+pub fn forget_gone(project: &Project, task_id: &str) -> Result<()> {
+    let stale: Vec<String> = all_leases(Some(project), task_id)?
+        .into_iter()
+        .filter(|lease| !describe(lease).alive)
+        .map(|lease| lease.id)
+        .collect();
+    if stale.is_empty() {
+        return Ok(());
+    }
+    util::update_json(
+        &paths::leases_file(),
+        serde_json::json!({}),
+        util::DEFAULT_MODE,
+        |leases| {
+            if let Some(book) = leases.as_object_mut() {
+                for id in &stale {
+                    book.remove(id);
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+/// How long the lease still has, as a delta that may already be negative.
+pub fn expires_in(lease: &Lease) -> Result<chrono::TimeDelta> {
+    Ok(util::parse_iso(&lease.expires)? - util::now())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{self, Home};
+    use std::time::Duration as StdDuration;
+
+    /// A scratch engineer home with an adopted repository called `demo` and an engineer called `ada-test`.
+    fn sandbox(prefix: &str) -> (Home, PathBuf, Project) {
+        let home = Home::new(prefix);
+        let repo = home.dir.path().join("repo");
+        testutil::repository(&repo);
+        std::fs::create_dir_all(repo.join(".harness")).unwrap();
+        std::fs::write(
+            repo.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(paths::home()).unwrap();
+        std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
+        let project = Project::new(&repo);
+        (home, repo, project)
+    }
+
+    /// A directory with one file of `size` bytes, inside the workspace.
+    fn tree(repo: &Path, relative: &str, size: usize) -> PathBuf {
+        let path = repo.join(relative);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("data.bin"), vec![b'x'; size]).unwrap();
+        path
+    }
+
+    fn listed(project: &Project) -> Vec<String> {
+        all_leases(Some(project), "")
+            .unwrap()
+            .into_iter()
+            .map(|lease| lease.id)
+            .collect()
+    }
+
+    /// A process the agent's shell started and left running (not a child of this test).
+    struct Sleeper(u32);
+
+    impl Sleeper {
+        fn start() -> Self {
+            let (code, out, _) = util::capture(
+                &util::strings(&["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"]),
+                &std::env::temp_dir(),
+                util::GIT_TIMEOUT,
+                &[],
+            );
+            assert_eq!(code, 0, "could not start a background sleeper: {}", out);
+            Self(out.trim().parse().expect("a pid"))
+        }
+
+        fn pid(&self) -> u32 {
+            self.0
+        }
+    }
+
+    impl Drop for Sleeper {
+        fn drop(&mut self) {
+            // Only kill it if it is still our sleep: the number may belong to someone else by now.
+            let (code, out, _) = util::capture(
+                &util::strings(&["ps", "-o", "command=", "-p", &self.0.to_string()]),
+                &std::env::temp_dir(),
+                util::GIT_TIMEOUT,
+                &[],
+            );
+            if code == 0 && out.contains("sleep 60") {
+                // SAFETY: terminating the sleeper this test started.
+                unsafe {
+                    libc::kill(self.0 as libc::pid_t, libc::SIGKILL);
+                }
+            }
+        }
+    }
+
+    /// Alive and not a zombie.
+    fn running(pid: u32) -> bool {
+        if let Some((state, _parent, _started, _name)) = lineage::proc_stat(pid) {
+            return state != "Z" && state != "X";
+        }
+        let (code, out, _) = util::capture(
+            &util::strings(&["ps", "-o", "stat=", "-p", &pid.to_string()]),
+            &std::env::temp_dir(),
+            util::GIT_TIMEOUT,
+            &[],
+        );
+        if code != 0 {
+            return false;
+        }
+        let state = out.trim();
+        !state.is_empty() && !state.starts_with('Z')
+    }
+
+    /// The task record the `tasks` wave will own; `task_closed` reads exactly this file.
+    fn make_task(repo: &Path, id: &str, state: &str) {
+        let dir = repo.join(".harness/tasks").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        util::write_json(
+            &dir.join("task.json"),
+            &serde_json::json!({ "id": id, "state": state }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+    }
+
+    fn at(moment: &str) {
+        std::env::set_var("HARNESS_NOW", moment);
+    }
+
+    // --- registering ---------------------------------------------------------------------------
+
+    #[test]
+    fn a_path_lease_is_listed_with_an_absolute_path_and_described() {
+        let (_home, repo, project) = sandbox("leases-");
+        tree(&repo, "build/cache", 10);
+        at("2026-01-01T00:00:00Z");
+        let lease = add(
+            Some(&project),
+            "path",
+            "build/cache",
+            "2h",
+            "T-1",
+            "",
+            "compiler cache",
+        )
+        .unwrap();
+        assert_eq!(lease.reference, repo.join("build/cache").to_string_lossy());
+        assert_eq!(lease.expires, "2026-01-01T02:00:00Z");
+        assert_eq!(lease.project, "demo");
+        assert_eq!(lease.engineer, "ada-test");
+        assert_eq!(listed(&project), vec![lease.id.clone()]);
+        assert_eq!(get(&lease.id).unwrap().note, "compiler cache");
+        assert_eq!(
+            all_leases(Some(&project), "T-1")
+                .unwrap()
+                .iter()
+                .map(|l| l.id.clone())
+                .collect::<Vec<_>>(),
+            vec![lease.id.clone()]
+        );
+        assert!(all_leases(Some(&project), "T-2").unwrap().is_empty());
+        at("2026-01-01T01:00:00Z");
+        let info = describe(&lease);
+        assert_eq!(
+            info,
+            LeaseInfo {
+                alive: true,
+                size: Some(10),
+                expired: false,
+                detail: "10 B".to_string()
+            }
+        );
+        at("");
+    }
+
+    #[test]
+    fn a_lease_without_a_ttl_lasts_eight_hours() {
+        let (_home, repo, project) = sandbox("leases-");
+        tree(&repo, "tmp-out", 10);
+        at("2026-01-01T00:00:00Z");
+        let lease = add(Some(&project), "path", "tmp-out", "", "", "", "").unwrap();
+        assert_eq!(lease.expires, "2026-01-01T08:00:00Z");
+        at("");
+    }
+
+    #[test]
+    fn a_process_lease_needs_no_ps_where_proc_tells() {
+        let (_home, _repo, project) = sandbox("leases-proc-");
+        let scratch = util::TempDir::new("leases-proc-").unwrap();
+        let root = scratch.path().join("proc");
+        let empty_bin = scratch.path().join("empty-bin");
+        std::fs::create_dir_all(&empty_bin).unwrap();
+        let record = |pid: u32, state: &str, started: u64| {
+            std::fs::create_dir_all(root.join(pid.to_string())).unwrap();
+            std::fs::write(
+                root.join(pid.to_string()).join("stat"),
+                format!(
+                    "{} (dev server) {} 1 {} {} {}\n",
+                    pid,
+                    state,
+                    vec!["0"; 17].join(" "),
+                    started,
+                    vec!["0"; 30].join(" ")
+                ),
+            )
+            .unwrap();
+        };
+        lineage::set_proc_root(Some(&root));
+        let saved_path = std::env::var_os("PATH");
+        std::env::set_var("PATH", &empty_bin);
+        record(4321, "S", 777);
+        let lease = add(Some(&project), "process", "4321", "", "T-1", "", "").unwrap();
+        assert_eq!(lease.started.as_deref(), Some("tick 777"));
+        assert_eq!(describe(&lease).detail, "running");
+        record(4321, "S", 999);
+        assert!(
+            !describe(&lease).alive,
+            "the number now belongs to a later process"
+        );
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert_eq!((ok, freed), (true, 0));
+        assert_eq!(
+            message,
+            "pid 4321 now belongs to another process; left alone"
+        );
+        record(4321, "Z", 777);
+        assert!(!describe(&lease).alive, "a zombie holds nothing");
+        std::fs::remove_dir_all(root.join("4321")).unwrap();
+        assert_eq!(describe(&lease).detail, "gone");
+        assert!(add(Some(&project), "process", "4321", "", "", "", "").is_err());
+        lineage::set_proc_root(None);
+        match saved_path {
+            Some(path) => std::env::set_var("PATH", path),
+            None => std::env::remove_var("PATH"),
+        }
+    }
+
+    #[test]
+    fn a_lease_that_cannot_hold_anything_is_refused() {
+        let (_home, _repo, project) = sandbox("leases-");
+        let mut dead = std::process::Command::new("true").spawn().unwrap();
+        dead.wait().unwrap();
+        let gone_pid = dead.id().to_string();
+        for (kind, reference, cleanup) in [
+            ("socket", "x", ""),
+            ("path", "  ", ""),
+            ("process", "abc", ""),
+            ("process", gone_pid.as_str(), ""),
+            ("other", "db-snapshot", ""),
+        ] {
+            assert!(
+                add(Some(&project), kind, reference, "", "", cleanup, "").is_err(),
+                "{} {} should be refused",
+                kind,
+                reference
+            );
+        }
+        assert!(add(Some(&project), "path", "x", "forever", "", "", "").is_err());
+        assert!(listed(&project).is_empty());
+    }
+
+    #[test]
+    fn an_unknown_lease_is_refused() {
+        let _home = Home::new("leases-");
+        assert!(get("LS-20260101-000000").is_err());
+    }
+
+    // --- what is due ---------------------------------------------------------------------------
+
+    #[test]
+    fn an_expired_lease_is_due() {
+        let (_home, repo, project) = sandbox("leases-");
+        tree(&repo, "out", 10);
+        at("2026-01-01T00:00:00Z");
+        let lease = add(Some(&project), "path", "out", "1h", "", "", "").unwrap();
+        at("2026-01-01T02:00:00Z");
+        let due = due(Some(&project), "", false).unwrap();
+        assert_eq!(
+            due.iter()
+                .map(|(lease, _info, reason)| (lease.id.clone(), reason.clone()))
+                .collect::<Vec<_>>(),
+            vec![(lease.id.clone(), "expired 1h ago".to_string())]
+        );
+        at("");
+    }
+
+    #[test]
+    fn a_lease_whose_thing_is_gone_is_due() {
+        let (_home, repo, project) = sandbox("leases-");
+        let path = tree(&repo, "out", 10);
+        let lease = add(Some(&project), "path", "out", "", "", "", "").unwrap();
+        std::fs::remove_dir_all(&path).unwrap();
+        let due = due(Some(&project), "", false).unwrap();
+        assert_eq!(
+            due.iter()
+                .map(|(lease, _info, reason)| (lease.id.clone(), reason.clone()))
+                .collect::<Vec<_>>(),
+            vec![(lease.id.clone(), "already gone".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_lease_of_a_closed_task_is_due() {
+        let (_home, repo, project) = sandbox("leases-");
+        make_task(&repo, "T-1", "queued");
+        tree(&repo, "out", 10);
+        let lease = add(Some(&project), "path", "out", "", "T-1", "", "").unwrap();
+        assert!(due(Some(&project), "", false).unwrap().is_empty());
+        make_task(&repo, "T-1", "cancelled");
+        let due = due(Some(&project), "", false).unwrap();
+        assert_eq!(
+            due.iter()
+                .map(|(lease, _info, reason)| (lease.id.clone(), reason.clone()))
+                .collect::<Vec<_>>(),
+            vec![(lease.id.clone(), "task T-1 is closed".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_live_lease_of_an_open_task_is_not_due_until_asked_for() {
+        let (_home, repo, project) = sandbox("leases-");
+        make_task(&repo, "T-1", "active");
+        tree(&repo, "out", 10);
+        let lease = add(Some(&project), "path", "out", "", "T-1", "", "").unwrap();
+        assert!(due(Some(&project), "", false).unwrap().is_empty());
+        for reason_of in [
+            due(Some(&project), "", true).unwrap(),
+            due(Some(&project), "T-1", false).unwrap(),
+        ] {
+            assert_eq!(
+                reason_of
+                    .iter()
+                    .map(|(lease, _info, reason)| (lease.id.clone(), reason.clone()))
+                    .collect::<Vec<_>>(),
+                vec![(lease.id.clone(), "released on request".to_string())]
+            );
+        }
+    }
+
+    #[test]
+    fn a_task_holds_only_leases_whose_thing_still_exists() {
+        let (_home, repo, project) = sandbox("leases-");
+        tree(&repo, "kept", 10);
+        let gone = tree(&repo, "gone", 10);
+        let kept = add(Some(&project), "path", "kept", "", "T-1", "", "").unwrap();
+        let lost = add(Some(&project), "path", "gone", "", "T-1", "", "").unwrap();
+        std::fs::remove_dir_all(&gone).unwrap();
+        assert_eq!(
+            held_for(&project, "T-1")
+                .unwrap()
+                .iter()
+                .map(|lease| lease.id.clone())
+                .collect::<Vec<_>>(),
+            vec![kept.id.clone()]
+        );
+        forget_gone(&project, "T-1").unwrap();
+        assert_eq!(listed(&project), vec![kept.id.clone()]);
+        assert!(!listed(&project).contains(&lost.id));
+    }
+
+    // --- giving paths back ---------------------------------------------------------------------
+
+    #[test]
+    fn releasing_a_path_inside_the_workspace_removes_it() {
+        let (_home, repo, project) = sandbox("leases-");
+        let path = tree(&repo, "build/cache", 2048);
+        let lease = add(Some(&project), "path", "build/cache", "", "", "", "").unwrap();
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{}", message);
+        assert_eq!(freed, 2048);
+        assert_eq!(message, "removed (2.0 KB)");
+        assert!(!path.exists());
+        assert!((repo.join("build")).is_dir());
+        assert!(listed(&project).is_empty());
+    }
+
+    #[test]
+    fn releasing_a_path_in_the_harness_home_or_a_temp_directory_removes_it() {
+        let (home, _repo, project) = sandbox("leases-");
+        for path in [
+            paths::home().join("scratch").join("run-1"),
+            home.dir.path().join("temp-scratch"),
+        ] {
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join("f"), "x").unwrap();
+            let lease = add(
+                Some(&project),
+                "path",
+                &path.to_string_lossy(),
+                "",
+                "",
+                "",
+                "",
+            )
+            .unwrap();
+            let (ok, message, _freed) = release(&lease.id, None).unwrap();
+            assert!(ok, "{}", message);
+            assert!(!path.exists());
+        }
+    }
+
+    #[test]
+    fn releasing_a_path_that_is_already_gone_succeeds() {
+        let (_home, repo, project) = sandbox("leases-");
+        tree(&repo, "out", 10);
+        let lease = add(Some(&project), "path", "out", "", "", "", "").unwrap();
+        std::fs::remove_dir_all(repo.join("out")).unwrap();
+        assert_eq!(
+            release(&lease.id, None).unwrap(),
+            (true, "already gone".to_string(), 0)
+        );
+        assert!(listed(&project).is_empty());
+    }
+
+    fn assert_refused(project: &Project, reference: &str, why: &str) {
+        let lease = add(Some(&project), "path", reference, "", "", "", "").unwrap();
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(!ok, "{}", message);
+        assert_eq!(freed, 0);
+        assert!(
+            message.contains(&format!("not deleted: {}", why)),
+            "{}",
+            message
+        );
+        assert!(Path::new(reference).exists(), "{}", reference);
+        assert!(
+            listed(project).contains(&lease.id),
+            "a refused lease must stay on the books"
+        );
+    }
+
+    #[test]
+    fn a_directory_outside_the_workspace_home_and_temp_directories_is_refused() {
+        let (_home, _repo, project) = sandbox("leases-");
+        let outside = "/usr/bin"; // exists everywhere; nothing may be deleted while this test runs
+        assert!(Path::new(outside).is_dir());
+        assert_refused(
+            &project,
+            outside,
+            "it is outside the workspace, the harness home and the temp directories",
+        );
+    }
+
+    #[test]
+    fn a_root_like_path_is_refused() {
+        let (_home, _repo, project) = sandbox("leases-");
+        assert_refused(&project, "/usr", "it is a root directory");
+    }
+
+    #[test]
+    fn the_home_directory_itself_is_refused() {
+        let (home, _repo, project) = sandbox("leases-");
+        let user_home = home.dir.path().join("user");
+        std::fs::create_dir_all(&user_home).unwrap();
+        let saved = std::env::var_os("HOME");
+        std::env::set_var("HOME", &user_home);
+        assert_refused(
+            &project,
+            &user_home.to_string_lossy(),
+            "it is a root directory",
+        );
+        match saved {
+            Some(value) => std::env::set_var("HOME", value),
+            None => std::env::remove_var("HOME"),
+        }
+    }
+
+    #[test]
+    fn the_workspace_itself_is_refused() {
+        let (_home, repo, project) = sandbox("leases-");
+        assert_refused(&project, &repo.to_string_lossy(), "it is a root directory");
+    }
+
+    #[test]
+    fn the_harness_home_itself_is_refused() {
+        let (_home, _repo, project) = sandbox("leases-");
+        assert_refused(
+            &project,
+            &paths::home().to_string_lossy(),
+            "it is a root directory",
+        );
+    }
+
+    #[test]
+    fn releasing_a_symlink_removes_the_link_and_never_what_it_points_to() {
+        let (home, repo, project) = sandbox("leases-");
+        let precious = home.dir.path().join("precious");
+        std::fs::create_dir_all(&precious).unwrap();
+        std::fs::write(precious.join("keep.txt"), "keep me").unwrap();
+        let link = repo.join("link-to-precious");
+        std::os::unix::fs::symlink(&precious, &link).unwrap();
+        let lease = add(Some(&project), "path", "link-to-precious", "", "", "", "").unwrap();
+        let (ok, message, _freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{}", message);
+        assert!(!link.is_symlink() && !link.exists());
+        assert_eq!(
+            std::fs::read_to_string(precious.join("keep.txt")).unwrap(),
+            "keep me"
+        );
+        let _ = std::fs::remove_dir_all(&precious);
+    }
+
+    // --- processes -----------------------------------------------------------------------------
+
+    #[test]
+    fn a_process_lease_is_described_as_running() {
+        let (_home, _repo, project) = sandbox("leases-");
+        let sleeper = Sleeper::start();
+        let lease = add(
+            Some(&project),
+            "process",
+            &sleeper.pid().to_string(),
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        assert!(lease
+            .started
+            .as_deref()
+            .is_some_and(|started| !started.is_empty()));
+        let info = describe(&lease);
+        assert!(info.alive);
+        assert_eq!(info.detail, "running");
+    }
+
+    #[test]
+    fn releasing_a_process_stops_it() {
+        let (_home, _repo, project) = sandbox("leases-");
+        let sleeper = Sleeper::start();
+        let lease = add(
+            Some(&project),
+            "process",
+            &sleeper.pid().to_string(),
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let started = Instant::now();
+        let (ok, message, _freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{}", message);
+        assert_eq!(message, "stopped");
+        assert!(started.elapsed() < StdDuration::from_secs(5));
+        let until = Instant::now() + StdDuration::from_secs(2);
+        while running(sleeper.pid()) && Instant::now() < until {
+            std::thread::sleep(StdDuration::from_millis(50));
+        }
+        assert!(!running(sleeper.pid()));
+        assert!(listed(&project).is_empty());
+    }
+
+    #[test]
+    fn a_reused_pid_is_left_alone() {
+        let (_home, _repo, project) = sandbox("leases-");
+        let sleeper = Sleeper::start();
+        let lease = add(
+            Some(&project),
+            "process",
+            &sleeper.pid().to_string(),
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        // Make the record describe a different process that once had this pid.
+        let mut records = util::read_json(&paths::leases_file()).unwrap().unwrap();
+        records[&lease.id]["started"] = Value::String("Thu Jan  1 00:00:00 1970".to_string());
+        util::write_json(&paths::leases_file(), &records, util::DEFAULT_MODE).unwrap();
+        assert!(!describe(&get(&lease.id).unwrap()).alive);
+        let (ok, message, _freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{}", message);
+        assert!(
+            message.contains("now belongs to another process; left alone"),
+            "{}",
+            message
+        );
+        assert!(running(sleeper.pid()));
+    }
+
+    // --- cleanup commands ----------------------------------------------------------------------
+
+    #[test]
+    fn an_other_lease_is_given_back_by_its_cleanup_command() {
+        let (_home, repo, project) = sandbox("leases-");
+        std::fs::write(repo.join("marker.txt"), "held\n").unwrap();
+        let lease = add(
+            Some(&project),
+            "other",
+            "seed-db",
+            "",
+            "T-1",
+            "rm marker.txt",
+            "",
+        )
+        .unwrap();
+        let (ok, message, _freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{}", message);
+        assert!(
+            message.starts_with("cleanup `rm marker.txt` ran (E-"),
+            "{}",
+            message
+        );
+        assert!(message.ends_with(')'), "{}", message);
+        assert!(!repo.join("marker.txt").exists());
+        assert!(listed(&project).is_empty());
+        let recorded = &evidence::entries(&project, 1, "")[0];
+        assert_eq!(recorded["label"], "lease-cleanup");
+        assert_eq!(recorded["task"], "T-1");
+        assert_eq!(recorded["exit_code"], 0);
+    }
+
+    #[test]
+    fn a_failing_cleanup_command_keeps_the_lease() {
+        let (_home, _repo, project) = sandbox("leases-");
+        let lease = add(Some(&project), "other", "seed-db", "", "", "exit 3", "").unwrap();
+        let (ok, message, _freed) = release(&lease.id, None).unwrap();
+        assert!(!ok);
+        assert!(message.contains("failed"), "{}", message);
+        assert_eq!(listed(&project), vec![lease.id.clone()]);
+    }
+
+    #[test]
+    fn a_cleanup_command_replaces_the_built_in_way_of_giving_back() {
+        let (_home, repo, project) = sandbox("leases-");
+        let path = tree(&repo, "served", 10);
+        let lease = add(Some(&project), "path", "served", "", "", "true", "").unwrap();
+        let (ok, message, _freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{}", message);
+        assert!(
+            path.is_dir(),
+            "the cleanup command, not harness, decides what happens to the path"
+        );
+        assert!(listed(&project).is_empty());
+    }
+}

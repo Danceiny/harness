@@ -6,19 +6,24 @@ where nothing does — the mechanism that will, and when.** Nothing here is coun
 page mentions it.
 
 The goal behind all of it, in the owner's words: *a general harness that replaces me for 100% of the
-development work* — one installation is one engineer, able to take work of any size from a person of any
-engineering background and carry it to done, on any model and any coding agent; the person stays at the
-front desk, deciding what matters and what may not be undone.
+development work* — installed once per machine, hosting any number of engineers, each able to take work
+of any size from a person of any engineering background and carry it to done, in any number of
+repositories, on any model and any coding agent; the person stays at the front desk, deciding what
+matters and what may not be undone.
 
 ## Where it stands
 
-| Block | Requirements | Built | Partial | Advice | Fixed in |
-|---|---|---|---|---|---|
-| 1. Engineering method | 14 | 1 | 5 | 8 | 0.4 |
-| 2. Harness and authorization | 6 | 3 | 3 | 0 | 0.5 |
-| 3. How to express | 2 | 0 | 2 | 0 | 0.3 |
-| 4. What a model needs added | 9 | 5 | 4 | 0 | 0.3 |
-| **All** | **31** | **9** | **14** | **8** | |
+| Block | Requirements | Built | Partial | Advice | To build | Fixed in |
+|---|---|---|---|---|---|---|
+| 1. Engineering method | 14 | 1 | 5 | 8 | 0 | 0.4 |
+| 2. Harness and authorization | 7 | 3 | 3 | 0 | 1 | 0.3 |
+| 3. How to express | 2 | 0 | 2 | 0 | 0 | 0.3 |
+| 4. What a model needs added | 11 | 5 | 4 | 0 | 2 | 0.3 |
+| **All** | **34** | **9** | **14** | **8** | **3** | |
+
+Three requirements were added on 2026-12-18 from [the benchmark case](case-hotel-benefits.md), a real
+task that took twenty-five days: A10, A11 and H7. They had no row before because nothing had shown the
+need.
 
 The nine that are built are all *process control*: Definition of Done, the three authorization rules,
 the handoff, synchronization, workspace-relative references, memory. What the brief says about doing the
@@ -64,6 +69,7 @@ imposes ([Integrations](integrations.md)).
 | H4 | Reversible actions are allowed | **built** — nothing that can be undone is asked about or recorded | — | — |
 | H5 | Irreversible actions: per scenario, remembered, tunable by the human | **built** — six scenarios, tripwires that read a command line the way a shell runs it, standing grants, `policy.toml` for the human | — | — |
 | H6 | The same ask approved three times in a row becomes automatic | **built** — a streak per scenario × scope × project; a denial resets it; grants are listed and revocable | — | — |
+| H7 | What a core request path depends on is the human's decision | **not built** — nothing notices that a change adds or removes a downstream call on a hot path; in the benchmark case the agent added two supplier calls to the most critical path unasked | A rule in the repository's contract names its core paths; a change that adds or removes a call there is an authorization scenario like any other — asked once, remembered | 0.3 |
 
 ## 3. How to express
 
@@ -85,12 +91,23 @@ imposes ([Integrations](integrations.md)).
 | A7 | Handoff references are workspace-relative | **built** — `harness handoff --check` refuses absolute, home and dead references | — | — |
 | A8 | A front desk: one conversation, many tasks, every message modelled | **partial** — the inbox logs and triages every message; one task is in hand at a time | Parallel lanes: each task gets its own worktree and session, the front-desk conversation dispatches and summarizes; triage gains decisions and constraints as records; switching back to a task replays everything the human said about it | 0.3 |
 | A9 | A strong sense of time | **partial** — every prompt carries the time, what is left and a mode; parallelism, waiting and verification depth for that mode are guidance | The mode sets hard numbers: how many lanes may run, how long an approval is waited for before the reversible route is taken and the human told, how deep verification goes; the wait budget follows whether the human is at the desk | 0.3 |
+| A10 | What others must do is asked for first, not waited for last | **not built** — nothing asks what a task needs from other people; in the benchmark case a dependency raised on day 2 was escalated on day 17 and was still open on day 25 | At task creation the engineer lists everything the Definition of Done needs from someone else; each is an ask — who, what, by when — sent in the first minutes and tracked on the board; the report separates time waiting on others from work remaining | 0.3 |
+| A11 | A claim of done cites its evidence | **not built** — the stop gate checks the Definition-of-Done items but a final message can claim what no record shows; in the benchmark case 20 corrections follow a success claim | Every "done", "fixed", "deployed" in a final message carries an evidence id produced by a recorded run; a claim without one is refused at the stop | 0.3 |
 
 ## 5. The tools it lives with
 
 Claude Code, Codex, ZCode, Qoder, MiniMax Code, dsh, LoopX (long tasks), OpenViking (memory), Orca,
 CC Switch and Key — each at the level that was actually verified, never the level that was hoped for.
 [Integrations](integrations.md) has the table and what each level means.
+
+## The benchmark
+
+Everything above is judged against one real task: [a hotel-benefits feature across ten repositories that
+took twenty-five days](case-hotel-benefits.md) and is not finished. Under harness the same task — the
+same four source documents, the same baselines — is to reach *everything within the engineer's reach* in
+two hours: every repository verified and pushed, every hop of the call chain tested, every merge request
+open, every requirement row covered, every outside dependency already asked for, one generated report.
+The case page has the numbers, the thirteen causes the records show, and which mechanism removes each.
 
 ## Why it is written in Rust
 

@@ -97,15 +97,16 @@ max_chars = 1500             # budget of the session brief
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]
-backend = "auto"             # "auto" | "files" | "openviking"
+backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
 recall_in_brief = true
 recall_limit = 3
 
 [memory.openviking]
-url = ""                     # empty: use what the `ov` CLI is configured for
+url = ""                     # empty: use what the `ov` CLI is configured for; http:// or https://
 api_key_env = "OPENVIKING_API_KEY"
 config_file = ""
 timeout_seconds = 4
+# https:// needs curl on PATH; files remain the source of truth either way.
 
 [loopx]
 mirror = true                # add every new task of a bound project to its LoopX goal

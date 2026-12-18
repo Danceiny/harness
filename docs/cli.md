@@ -70,6 +70,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness inbox list` | The human's messages that are not triaged yet |
 | `harness inbox show` | A message in full |
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other |
+| `harness intake` | Draft a task from goal, done criteria and evidence; `--commit` creates it |
+| `harness decision show` | Dawn show-work for a task's micro-change ledger |
+| `harness decision record` | Record one micro-change (action / verdict / evidence) |
+| `harness decision resolve` | Resolve the latest pending decision (`keep` / `discard`) |
 
 ## Prove
 
@@ -78,6 +82,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness verify` | Run the project's verification gate, recorded as evidence |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs |
+| `harness interrogate` | Read-only review: every claim cites a failing run |
+| `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, and the end of its output (`--log` for all) |
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
@@ -146,6 +152,14 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness loopx unbind` | Stop using it |
 | `harness loopx push` | Add the task to the bound goal as a todo validated by its Definition of Done |
 | `harness loopx show` | The binding and the tasks pushed |
+| `harness loopx status` | Read-only todo status pull (never claims) |
+| `harness loopx version-ok` | Whether the installed LoopX CLI matches `loopx::SUPPORTED` |
+| `harness rsi check` | Validate an RSI candidate directory (`manifest.json` + bad/good evidence) |
+| `harness rsi adopt` | Adopt a validated candidate via `correct` or owner-decision |
+| `harness comments scan` | List restating comments in a file (Comment Sicko) |
+| `harness comments apply` | Delete whole-line restatements from a file |
+| `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |
+| `harness formal check` | Run `tlc` against a formal skeleton when present |
 | `harness channel` | Deliver one notify event (JSON on stdin) to a chat; used by `[notify] command` |
 | `harness hook` | Entry point for agent-tool hooks (reads the tool's JSON event on stdin) |
 

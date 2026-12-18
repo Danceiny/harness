@@ -186,7 +186,10 @@ with LoopX. The binding belongs to the engineer, not the repository. A refusal o
 costs the task.
 
 **Verified** against LoopX 2.3.0 with a throwaway registry: bind, push, mirroring on task creation, priority
-mapping, and the validation command.
+mapping, and the validation command. The Rust bridge keeps a version matrix (`loopx::SUPPORTED`,
+currently `2.3.0`+) and an optional read-only `status_pull` (never claims or completes). Wave 5 may
+move the process wrapper out of the kernel crate; the bridge **contract** stays — this is not
+abandoning LoopX.
 
 ## OpenViking — `bridge`
 
@@ -211,8 +214,13 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 With `backend = "auto"` and no `url`, harness uses the server the `ov` CLI is configured for. A server that is
 down never stops the work: the files remain the source of truth.
 
-**Built from** OpenViking's published HTTP API and tested against a stand-in server implementing those
-endpoints. **Not verified** against a running OpenViking server.
+**Verified (contract mock):** published HTTP API exercised by the in-crate stand-in server in
+`bridge::openviking` tests (find/sessions/commit). Plain `http://` uses the std client; `https://`
+goes through `curl` on PATH (no Rust TLS dependency) — covered by
+`https_urls_are_routed_through_curl_on_path`. **Live server:** optional
+`rust/tests/openviking_live.sh` against `OPENVIKING_URL` (official container
+`ghcr.io/volcengine/openviking`); not part of default `make verify`. Mem0 is reserved as an
+experimental second backend only; see [landscape](integrations-landscape.md).
 
 ## Orca and CC Switch — `coexist`
 
@@ -236,9 +244,28 @@ message hook — or with `harness auth approve <id>` in a terminal.
 Outside one, `[notify] command` takes any program — see
 [configuration](configuration.md#notify-reaching-the-human).
 
+## Gemini CLI, OpenCode, GitHub Copilot — `experimental`
+
+Listed so `harness integrate --list` tells the truth: each has a public hook or plugin surface, but
+harness does **not** ship a new in-kernel dialect for them. `harness integrate gemini|opencode|copilot`
+still installs the shared skill, and when **agent-hooks** or **agentseam** is on PATH it also runs
+`adapter_wire::wire` (local hooks → `harness hook auto`, then the adapter's installer for that
+harness). Hook payloads from agent-hooks are normalized in `hooks::normalize_borrowed_payload`.
+Level stays `experimental` until a live end-to-end run against the real CLI is recorded here.
+OpenCode's in-process plugins are covered by agent-hooks' staged plugin bridge — not by settings merge.
+
+## Landscape, peers, RSI, borrow list
+
+Who owns which plane (kernel vs LoopX vs OpenViking vs RSI vs peer harnesses), and what Wave 5 means
+by thinning wrappers without abandoning LoopX:
+
+- [Integration landscape](integrations-landscape.md)
+- [RSI adapter draft](rsi-adapter.md)
+
 ## Adding a tool
 
-An integration is a small class in `src/harness/integrations.py`: how to detect the tool, which files it
-reads, and which actions (hooks file, contract block, skill link) apply at which scope. If the tool has
-hooks that can inject text and refuse an action, it can reach `documented` with no new hook code. State the
-level honestly, and say in this page what you verified and how.
+An integration is a small class in `src/harness/integrations.py` (Rust: `integrations::TOOLS`): how to
+detect the tool, which files it reads, and which actions (hooks file, contract block, skill link) apply
+at which scope. If the tool has hooks that can inject text and refuse an action, it can reach
+`documented` with no new hook code — prefer a borrowed adapter over a new dialect. State the level
+honestly, and say in this page what you verified and how.

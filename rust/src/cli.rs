@@ -1519,7 +1519,162 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![],
         );
+        entry(
+            &mut all,
+            "loopx status",
+            "Read-only todo status pull; never claims.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "loopx version-ok",
+            "Whether the installed LoopX CLI matches the supported version matrix.",
+            false,
+            vec![],
+            vec![],
+        );
 
+        // --- poteto-gaps (0.3/0.4 surface on the 0.2 binary) ---
+        entry(
+            &mut all,
+            "intake",
+            "Draft a task from goal, done criteria and evidence.",
+            false,
+            vec![
+                opt("done", "what done looks like"),
+                opt("evidence", "how done will be shown"),
+                opt("due", "deadline (e.g. 2h)"),
+                flag("commit", "create the task now"),
+            ],
+            vec![text("goal", "what to achieve")],
+        );
+        entry(
+            &mut all,
+            "decision",
+            "Micro-change ledger: keep or discard with evidence.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "decision show",
+            "Dawn show-work for a task's decisions.",
+            false,
+            vec![],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
+            "decision record",
+            "Record one micro-change against a task.",
+            false,
+            vec![
+                ArgSpec {
+                    default: Some("manual"),
+                    ..opt("action", "what was tried")
+                },
+                ArgSpec {
+                    default: Some("pending"),
+                    ..opt("verdict", "pending · keep · discard")
+                },
+                opt("evidence", "evidence id"),
+                opt("note", "one-line note"),
+                opt("command", "command that was run"),
+                int("exit", "0", "exit code of that command"),
+            ],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
+            "decision resolve",
+            "Resolve the latest pending decision.",
+            false,
+            vec![
+                ArgSpec {
+                    default: Some("keep"),
+                    ..opt("verdict", "keep · discard")
+                },
+                opt("note", "one-line note"),
+            ],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
+            "comments",
+            "Comment Sicko: restating comments become deletions.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "comments scan",
+            "List restating comments in a file.",
+            false,
+            vec![],
+            vec![text("file", "source file")],
+        );
+        entry(
+            &mut all,
+            "comments apply",
+            "Delete whole-line restatements from a file.",
+            false,
+            vec![],
+            vec![text("file", "source file")],
+        );
+        entry(
+            &mut all,
+            "formal",
+            "Optional TLA+/TLC skeleton for concurrency tasks.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "formal init",
+            "Write a TLA+ skeleton under .harness/formal/<name>/.",
+            false,
+            vec![],
+            vec![text("name", "spec name")],
+        );
+        entry(
+            &mut all,
+            "formal check",
+            "Run tlc against a formal skeleton when present.",
+            false,
+            vec![],
+            vec![text_opt("name", "spec name")],
+        );
+        entry(
+            &mut all,
+            "interrogate",
+            "Read-only review: every claim cites a failing run.",
+            false,
+            vec![
+                append("claim", "TEXT", "a claim under review (repeatable)"),
+                append("evidence", "ID", "evidence id paired with a claim"),
+                append("command", "CMD", "command paired with a claim"),
+            ],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
+            "correct",
+            "Replay a check on bad/good trees; --promote after it hangs red then green.",
+            false,
+            vec![
+                opt("lesson", "lesson id to promote"),
+                opt("check", "the check command"),
+                opt("bad", "run id whose tree should fail"),
+                opt("good", "run id whose tree should pass"),
+                flag("promote", "prove then write the DoD item"),
+            ],
+            vec![],
+        );
         // --- plumbing ---
         entry(
             &mut all,
@@ -1853,6 +2008,8 @@ Work
   board        every open task, by priority
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
+  intake       draft a task from goal · done · evidence
+  decision     micro-change ledger: show · record · resolve
 
 Prove
   verify       run the project's verification gate, recorded
@@ -1860,6 +2017,8 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  interrogate  every claim cites a failing run
+  correct      replay a check on bad/good trees; --promote after prove
 
 Authorize
   auth         for what cannot be undone: request · wait · withdraw · list · show · check · policy
@@ -1872,6 +2031,8 @@ Think and delegate
   drive        hold a headless agent on the task until it is done
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
+  comments     Comment Sicko: scan · apply
+  formal       TLA+/TLC skeleton: init · check
 
 Remember
   memory       add · list · show · rm · search
@@ -1883,7 +2044,8 @@ Keep the machine clean
   gc           give back what is no longer needed
 
 Bridges
-  loopx        long-running goals: bind · unbind · push · show
+  loopx        long-running goals: bind · unbind · push · show · status · version-ok
+  rsi          RSI adapter: check · adopt (candidates + bad/good evidence only)
   channel      deliver a notify event to a chat (used by [notify] command)
   hook         entry point for agent-tool hooks
   self         path · update

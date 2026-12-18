@@ -1,33 +1,34 @@
-# Porting the kernel to Rust
+# The kernel in Rust
 
-`harness` is being ported from Python (v0.1, tag `python-v0.1`, `src/harness/*.py`) to one Rust binary
-(`rust/src/*.rs`). The port is **behaviour-identical on the wire**: the same command-line text, the same
-exit codes, the same hook protocol, the same files in the same formats. New features wait until parity is
-shown; the Python implementation stays beside the Rust one as the **oracle** for differential tests until
-the cutover.
+`harness` **is** the Rust binary (`rust/src/*.rs`). There is no product release yet and no cutover
+ceremony: Rust is the implementation to extend. The old Python tree (`src/harness/`, tag
+`python-v0.1`) is **historical only** — useful as archaeology, **not** an oracle and not a truth to
+match. When Rust and that tree disagree, fix or evolve **Rust** (and its tests); do not treat Python
+as the spec.
 
 Why Rust: the hooks run on every tool call of every agent session, for years. Measured on one machine,
 the same minimal hook takes 3.9 ms in Rust, 6.0 ms in Go, 15.6 ms on Bun and 77–132 ms in the Python
 kernel as it was; the binary is 1.5 MB and needs no interpreter.
 
-## Layout while the port is in progress
+## Layout
 
 | Where | What |
 |---|---|
-| `rust/Cargo.toml`, `rust/src/` | the Rust crate (`harness` library + binary) |
-| `rust/PORTING.md` | this file: the rules every module follows, and where the port stands |
-| `rust/tests/` | integration tests, including the golden corpus recorded from Python |
-| `src/harness/` (Python) | the oracle. Do not change its behaviour. |
-| `tests/` (Python) | the specification: each test is a sentence about what harness does |
+| `rust/Cargo.toml`, `rust/src/` | the product: `harness` library + binary |
+| `rust/PORTING.md` | this file: rules and where the waves stand |
+| `rust/tests/` | tests, including a golden corpus of recorded wire cases (regression fixtures) |
+| `src/harness/` (Python) | frozen legacy; do not grow it; safe to ignore for new work |
+| `tests/` (Python) | legacy suite around that tree; not authoritative for Rust behaviour |
 | `data` | embedded into the binary through `rust/src/data.rs` |
 
-At the cutover the crate moves to the repository root and the Python code is retired.
+Moving the crate to the repository root (and deleting the Python tree) can happen whenever the layout
+is inconvenient — it is housekeeping, not a gated "cutover".
 
 ## Ground rules
 
-1. **The Python source is the specification.** Read the whole module before writing. Where the Python is
-   unclear, the tests say what was meant. Where a message is shown to a person or an agent, keep the
-   wording byte for byte: the golden corpus compares it.
+1. **Rust source and its tests are the specification.** New behaviour is designed and proven here.
+   The golden corpus is a **regression fixture** (bytes once recorded); deliberate differences are
+   listed in `rust/tests/golden/README.md` and may grow when the product changes on purpose.
 2. **Typed values, not maps.** A record with known fields (a task, a lease, an evidence record, an
    authorization decision) is a struct with `#[serde(default)]` on every field the Python treats as
    optional, and `#[serde(flatten)] rest: serde_json::Map` when a newer harness might add fields. Keep
@@ -92,7 +93,7 @@ do not `cargo clean`. Run `rustfmt` on the files you change.
 | 2 | `tasks`, `handoff`, `auth`, `contract`, `notify` | done |
 | 3 | `hooks`, `brief`, `route`, `loopx`, `openviking`, `bootstrap`, `doctor`, `toml_edit`, `integrations`, `asks`, `claims`, `tools` | done |
 | 4 | `cli`, `main`, `commands/*`: every command the Python had, and the ones 0.3 adds | done |
-| 5 | the hand-written wheels replaced by the maintained crate that does it: `ureq` for the HTTP client, `toml_edit` for the editor | done — the cutover is the owner's to call |
+| 5 | `toml_edit` borrowed; `crates/harness-bridge`: LoopX version/CLI/protocol + OV HTTP/HTTPS + envelope decode; orchestration in `src/bridge/`. See `docs/integrations-landscape.md`. | in progress |
 
 The binary serves 98 commands: the 77 the Python had, and 21 that 0.3 adds (`ask add|list|send|answer|
 withdraw|board`, `engineer list|add|default|remove`, `evolve list|order|settle|replay|revert|keep`,
@@ -102,14 +103,13 @@ every path they serve is in the grammar, every command the Python had is in it a
 the grammar is served, and every option a command reads is one its grammar defines.
 `rust/tests/golden/README.md` says how the corpus is recorded, replayed and normalized.
 
-Two hand-written wheels were replaced in wave 5, each by the maintained crate that does it
-(ground rule 7). `ureq` takes the place of the HTTP/1.1 client `openviking.rs` carried: 218 lines
-of connecting, writing, reading and de-chunking are 68, built without TLS as before, so a server
-URL is plain `http://`. `toml_edit` takes the place of the line editor of `toml_edit.rs`: the
-scanner for strings, comments and brackets and its three regular expressions are gone, and a table
-written with dotted keys, a quoted header or an inline table — which the Python's line editor
-could only tell the human to edit by hand — is edited in place. What stays harness's own is where
-a new line or a new table goes.
+Wave 5 also thins process/HTTP out of the engineer kernel into `crates/harness-bridge` (LoopX
+version matrix, CLI invoke, todo protocol; OpenViking plain-HTTP client + `https://` via `curl`).
+`toml_edit` takes the place of the hand-written line editor of `toml_edit.rs`: the scanner for
+strings, comments and brackets and its three regular expressions are gone, and a table written with
+dotted keys, a quoted header or an inline table — which the Python's line editor could only tell
+the human to edit by hand — is edited in place. What stays harness's own is where a new line or a
+new table goes, plus engineer-state orchestration in `src/bridge/`.
 
 ## The model (corrected 2026-12-18): machine, engineer, repository
 
@@ -200,14 +200,14 @@ and `GIT_TERMINAL_PROMPT` (see `tasks.rs`'s `scrub_git`).
 
 ## The command line
 
-The binary does what the Python's did, byte for byte where the corpus says so: `tests/golden.rs`
-runs `CARGO_BIN_EXE_harness` and compares its output after normalization. All ten areas — 517
-cases — were recorded with the Python of tag `python-v0.1` as the oracle and pass as recorded.
+`tests/golden.rs` replays recorded wire cases against `CARGO_BIN_EXE_harness` after normalization.
+Those fixtures began as captures from Python `python-v0.1`; they are **regression fixtures**, not a
+living truth. When the product changes on purpose, update the fixture (or list a deliberate
+difference) — do not change Rust only to match legacy Python.
 
-- **`clap` parses.** No argparse emulation: help and usage errors are clap's (a usage error exits 2).
-  The destination names are argparse's, because the command files read `args.opt("task")` by them.
-  Python's wording stays the specification for what a command prints as its result and for its error
-  messages; that help and usage are clap's is the first written-down difference of the corpus.
+- **`clap` parses.** Help and usage errors are clap's (a usage error exits 2). Destination names stay
+  the historical argparse ids (`args.opt("task")`). Result and error wording for commands follows
+  what the Rust suite and golden fixtures currently lock; clap help/usage is an accepted difference.
 - **The parsed command is one shape**, so no command waits on the parser: `cli::Args` holds the
   option values by name (`flag("dry_run")`, `opt("task")`, `list("dod")`, `positionals()`), the way
   argparse's `Namespace` did.
@@ -229,8 +229,8 @@ cases — were recorded with the Python of tag `python-v0.1` as the oracle and p
   `commands._human` did. `HARNESS_DELEGATED=1` or `HARNESS_DRIVEN=1` refuses first of all.
 - **Output discipline**: a command prints through one writer, so the corpus and a test see the same
   bytes; a `Refused` is exit 4, a usage error exit 2, a failed check its own code.
-- **Tests** are the Python's, ported: `tests/test_cli.py` and the command tests of every other
-  `tests/test_*.py`, one Rust test per Python test, named for it.
+- **Many unit tests** still carry names from the old Python suite (`tests/test_*.py`); that naming is
+  archaeology. New tests are written for Rust behaviour.
 
 ## Notes
 
@@ -238,15 +238,14 @@ Each is something a later change would otherwise rediscover the hard way.
 
 - **The command line is where "is this the human?" is enforced.** `auth::decide`, `withdraw`,
   `add_grant`, `revoke` and `contract::accept` are library functions and do not ask who is calling.
-  Python's `commands._human(action)` is called first in every one of those commands: with an empty
-  `auth::human_channel()` print `auth::ONLY_HUMAN` and exit 4. The roster commands — `engineer add`,
-  `engineer default`, `engineer remove` — need the same gate. (`auth::tamper_reason` already refuses
-  these verbs when an *agent's* shell runs them; the gate in the command covers a relay that hands the
-  line to a fresh process.)
+  `commands::human(action)` runs first in those commands: with an empty `auth::human_channel()` print
+  `auth::ONLY_HUMAN` and exit 4. The roster commands — `engineer add`, `engineer default`,
+  `engineer remove` — need the same gate. (`auth::tamper_reason` already refuses these verbs when an
+  *agent's* shell runs them; the gate in the command covers a relay that hands the line to a fresh
+  process.)
 - **`harness auth check` is a recorded contract.** It is backed by `auth::inspect` and prints
-  `Decision::decision_json()`; the 276 recordings in `rust/tests/golden/expected/auth-check.json` are
-  the bytes to match. `auth::python_json` is the Python `json.dumps` dialect whenever a command prints
-  JSON the oracle printed.
+  `Decision::decision_json()`; the recordings in `rust/tests/golden/expected/auth-check.json` are the
+  bytes the suite locks today. `auth::python_json` keeps a stable JSON dialect for those fixtures.
 - **Project-level Definition-of-Done items are evaluated for the root project only.** In a workspace
   whose root is not a repository, `[[dod.item]]` of the repositories below it are not run (each
   repository's `gates.verify` is). When project checks become the mechanism for architecture rules

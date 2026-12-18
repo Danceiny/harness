@@ -1,23 +1,26 @@
 # The golden corpus
 
-What the Python harness — the oracle at `src/harness/` — does on the wire, recorded so the Rust
-port can be replayed against it. Parity is a matter of running a test, not of believing a report.
+Recorded **wire fixtures** for the Rust `harness` binary (argv in → normalized stdout/stderr/exit).
+They began as captures from the legacy Python tree; they are **regression fixtures, not an oracle**.
+When product behaviour changes on purpose, update the fixture or list a deliberate difference —
+do not bend Rust only to match old Python. There is no cutover gate and no Python truth to chase.
 
 From the checkout root, with a stable Rust toolchain on `PATH`:
 
 ```sh
-python3 rust/tests/golden/record.py                 # (re)record every case against the Python oracle
-python3 rust/tests/golden/record.py --area auth     # one area
-python3 rust/tests/golden/record.py --case auth/show-expired   # one case
+# Optional legacy re-record from a Python checkout; prefer editing fixtures when Rust changes
+python3 rust/tests/golden/record.py
+python3 rust/tests/golden/record.py --area auth
+python3 rust/tests/golden/record.py --case auth/show-expired
 (cd rust && cargo test --test golden)               # replay against the Rust binary
 ```
 
 Do not run the recorder and the replay at the same time: both work in the same seats.
 
-Re-recording must produce no diff. Every area runs with the rest of `cargo test` (about eight
-minutes: each case builds a seat with git and runs the real binary), and a failing area ends its
-output with `golden <area>: <n> pass, <m> fail of <total>`. Set `HARNESS_GOLDEN_DUMP=<dir>` to keep
-both sides of a failing comparison, as they were compared, under that directory.
+Every area runs with the rest of `cargo test` (about eight minutes: each case builds a seat with
+git and runs the real binary), and a failing area ends its output with
+`golden <area>: <n> pass, <m> fail of <total>`. Set `HARNESS_GOLDEN_DUMP=<dir>` to keep both sides
+of a failing comparison, as they were compared, under that directory.
 
 ## What a case is
 
@@ -66,7 +69,7 @@ The same rules are implemented twice — in `record.py` (`normalize`) and in
 |---|---|---|
 | scratch root | the seat path, and its resolved form | `<ROOT>` |
 | this checkout | the checkout root, and its resolved form | `<REPO>` |
-| this machine's default engineer id | the id the oracle suggests here (`<login>-<host>`), not touching another id character (`[A-Za-z0-9-]`) on either side | `<ID:MACHINE>` (`whoami` before any setup) |
+| this machine's default engineer id | the id suggested here (`<login>-<host>`), not touching another id character (`[A-Za-z0-9-]`) on either side | `<ID:MACHINE>` (`whoami` before any setup) |
 | request-shaped ids | `(^|[^A-Za-z0-9])([A-Z]{1,2})-[0-9]{8}-[0-9a-f]{6}(?![0-9a-f])` | `<ID:\2>` (`R-…`, `E-…`, `G-…`, `LS-…`, `L-…`) |
 | where a checkout lives | `@[0-9a-f]{8}(?![0-9a-f])` | `@<PLACE>` (`demo@b90d2ad5`) |
 | scope fingerprints | `#[0-9a-f]{10}(?![0-9a-f])` | `#<FP>` |
@@ -74,7 +77,7 @@ The same rules are implemented twice — in `record.py` (`normalize`) and in
 | record-commit hashes | `\([0-9a-f]{10}\)` | `(<SHA>)` — harness's own commits cover randomly named evidence ids, so their hashes cannot reproduce; code-commit hashes stay verbatim |
 | gigabytes free | `(?<![\d.])\d+\.\d+ GB\b` | `<GB>` (`doctor`'s Health line) |
 | harness's own version | `\bharness \d+\.\d+\.\d+\b` | `harness <VER>` |
-| the oracle's runtime | `\bPython \d+\.\d+\.\d+\b` | `Python <VER>` |
+| a legacy Python runtime line | `\bPython \d+\.\d+\.\d+\b` | `Python <VER>` |
 
 Everything else compares byte for byte — the point is to catch wording differences. Task ids are
 **not** normalized (`T-20261218-add-retry` is a slug of the title, not random), and code-commit
@@ -117,11 +120,12 @@ these areas are the ones where the rules below do most of their work.
 
 ## What differs on purpose
 
-The Python is the oracle for everything it did. Where the owner decided the Rust does something
-else, the difference is written down once — never by editing an expected file — and the replay
-applies it to both sides before comparing. A difference that is not written there fails its area.
+Where Rust intentionally differs from an old recorded capture, the difference is written down once
+in `rust/tests/support/mod.rs` (`decided`) — applied on replay before comparing. A difference that
+is not written there fails its area. New product changes may add rules here or update fixtures;
+matching legacy Python is not a goal.
 
-`rust/tests/support/mod.rs`, module `decided`, holds the rules, each with the decision behind it:
+`decided` holds the rules, each with the decision behind it:
 
 - **the command line is `clap`'s**: a recorded argparse usage error (exit 64) passes when the Rust
   answers with *a* usage error (clap's exit 2; a bare group still prints its help and exits 64);
@@ -149,10 +153,10 @@ and `.harness/local/sessions` are under it, and the engineer's directory is writ
 
 1. Add an entry to the area's file in `cases/` (or a new area file; add a `replay` test to
    `golden.rs` for a new area).
-2. Run the recorder for that area, and read what came out — the expected file is the truth the
-   oracle produced, so read it before committing it.
-3. Run the recorder again for the area and check `git diff` is empty; if it is not, the case is
-   nondeterministic — find what varies before you commit it.
+2. Prefer editing `expected/` to match the Rust binary you intend, or run the legacy recorder and
+   read what came out before committing.
+3. Re-run the area and check `git diff` is empty; if it is not, the case is nondeterministic —
+   find what varies before you commit it.
 
 Keep one behaviour per case, and prefer recording the refusal an agent gets (exit 4) next to the
 human's route (`HARNESS_HUMAN_CHANNEL=test`) rather than dropping either.
@@ -168,5 +172,5 @@ human's route (`HARNESS_HUMAN_CHANNEL=test`) rather than dropping either.
   The corpus records the agent's refusal (exit 4) instead.
 - `report lint <missing file>`: v0.1 crashes with a Python traceback that names the interpreter's
   own files; excluded until the Rust side decides what that error should be.
-- The wording `doctor` prints about the runtime itself differs between the oracle (a Python
-  version line) and any Rust binary; the normalizer maps it to `Python <VER>`.
+- The wording `doctor` prints about the runtime itself may still mention a Python version line in
+  old fixtures; the normalizer maps it to `Python <VER>`.

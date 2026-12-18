@@ -336,6 +336,19 @@ pub fn continue_prompt(
             util::one_line(&gap.detail, 300)
         ));
     }
+    if let Ok(decision_gaps) = crate::decisions::problems(&task.id) {
+        if !decision_gaps.is_empty() {
+            lines.push(String::new());
+            lines.push("Decisions still open:".to_string());
+            for gap in decision_gaps {
+                lines.push(format!("- {gap}"));
+            }
+            lines.push(
+                "Resolve with `harness decision resolve --verdict keep|discard` before stopping."
+                    .to_string(),
+            );
+        }
+    }
     lines.extend([
         String::new(),
         "Work until every item passes, then run `harness done --summary \"<one line: the outcome>\"`."
@@ -530,6 +543,7 @@ pub fn drive(
                 open.as_str()
             }
         ));
+        let tree_before = crate::decisions::begin(&root);
         let remaining = (budget - util::now().signed_duration_since(started)).num_seconds() as f64;
         let meta = evidence::run_recorded_env(
             project,
@@ -556,6 +570,38 @@ pub fn drive(
                 ("evidence", Value::from(meta.id.as_str())),
                 ("exit_code", Value::from(meta.exit_code)),
             ],
+        );
+        // Each drive pass is a micro-change: record it. A changed tree that exited 0 stays
+        // pending until keep/discard; unchanged trees auto-keep; failures discard.
+        let tree_after = crate::decisions::begin(&root);
+        let tree_changed = !tree_before.is_empty()
+            && !tree_after.is_empty()
+            && tree_before != tree_after;
+        let tree = if tree_after.is_empty() {
+            tree_before.clone()
+        } else {
+            tree_after.clone()
+        };
+        let (verdict, note) = if meta.exit_code != 0 {
+            (crate::decisions::DISCARD, "runner failed — discarded")
+        } else if tree_changed {
+            (
+                crate::decisions::PENDING,
+                "tree changed — keep or discard after reading the diff",
+            )
+        } else {
+            (crate::decisions::KEEP, "no tree change")
+        };
+        let _ = crate::decisions::record(
+            Some(project),
+            &current,
+            &format!("drive pass {iteration}"),
+            &tree,
+            &format!("drive/{}", target.agent),
+            meta.exit_code,
+            verdict,
+            note,
+            &meta.id,
         );
         if meta.exit_code == 127 {
             stopped = Some(format!(

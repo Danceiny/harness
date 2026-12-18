@@ -1812,7 +1812,7 @@ pub struct ToolDef {
     pub default_scope: &'static str,
 }
 
-pub const TOOLS: [ToolDef; 12] = [
+pub const TOOLS: [ToolDef; 15] = [
     ToolDef {
         name: "claude",
         title: "Claude Code",
@@ -1834,6 +1834,30 @@ pub const TOOLS: [ToolDef; 12] = [
         title: "ZCode",
         level: "enforced",
         summary: "session brief, message log, authorization gate and stop gate hooks (five of its seven events; a stop is refused at most three times per turn); skill; contract",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "gemini",
+        title: "Gemini CLI",
+        level: "experimental",
+        summary: "wired via borrowed adapter (agent-hooks / agentseam → harness hook auto), not a new in-kernel dialect; skill + AGENTS.md always",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "opencode",
+        title: "OpenCode",
+        level: "experimental",
+        summary: "in-process plugins; experimental skill + AGENTS.md, plus borrowed adapter (agent-hooks plugin bridge / agentseam) when on PATH",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "copilot",
+        title: "GitHub Copilot (CLI / IDE hooks)",
+        level: "experimental",
+        summary: "experimental skill + AGENTS.md; borrowed adapter (agent-hooks / agentseam) when on PATH — no new in-kernel dialect",
         scopes: &["user", "project"],
         default_scope: "user",
     },
@@ -1873,7 +1897,7 @@ pub const TOOLS: [ToolDef; 12] = [
         name: "loopx",
         title: "LoopX",
         level: "bridge",
-        summary: "long-running goals: a task is pushed as a LoopX todo whose completion is validated by the task's Definition of Done (verified against loopx 2.3.0)",
+        summary: "long-running goals: a task is pushed as a LoopX todo whose completion is validated by the task's Definition of Done (version matrix starts at 2.3.0; optional status pull)",
         scopes: &[],
         default_scope: "user",
     },
@@ -1881,7 +1905,7 @@ pub const TOOLS: [ToolDef; 12] = [
         name: "openviking",
         title: "OpenViking",
         level: "bridge",
-        summary: "long-term memory: semantic recall in the brief and in `harness memory search`; remembered facts and closed-task case records are committed as sessions (built from the published HTTP API)",
+        summary: "long-term memory: semantic recall in the brief and in `harness memory search`; http:// via std client, https:// via curl; files remain source of truth (stand-in verified; live server pending)",
         scopes: &[],
         default_scope: "user",
     },
@@ -1936,11 +1960,15 @@ fn agents_md(project: &Project) -> PathBuf {
 /// A tool by name; the names people actually use are aliases for the ones harness knows.
 pub fn tool(name: &str) -> Result<ToolDef> {
     let wanted = name.trim().to_lowercase();
-    let aliases: [(&str, &str); 13] = [
+    let aliases: [(&str, &str); 18] = [
         ("claude-code", "claude"),
         ("cc", "claude"),
         ("chatgpt", "codex"),
         ("openai", "codex"),
+        ("gemini-cli", "gemini"),
+        ("google-gemini", "gemini"),
+        ("github-copilot", "copilot"),
+        ("gh-copilot", "copilot"),
         ("minimax-code", "minimax"),
         ("mmx", "minimax"),
         ("ccswitch", "cc-switch"),
@@ -1950,6 +1978,7 @@ pub fn tool(name: &str) -> Result<ToolDef> {
         ("agents.md", "agents"),
         ("viking", "openviking"),
         ("ov", "openviking"),
+        ("open-code", "opencode"),
     ];
     let wanted = aliases
         .iter()
@@ -2075,7 +2104,7 @@ fn user_actions(name: &str) -> Vec<Action> {
         "minimax" => vec![Action::Skill(SkillLink::new(
             paths::user_home().join(".minimax").join("skills"),
         ))],
-        "agents" => vec![Action::Skill(
+        "agents" | "gemini" | "opencode" | "copilot" => vec![Action::Skill(
             SkillLink::new(paths::user_home().join(".agents").join("skills"))
                 .kept_by(paths::user_home()),
         )],
@@ -2167,6 +2196,14 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
                 .to_string(),
         ],
         "qoder" | "minimax" => vec![skill_tool_note(name)],
+        "gemini" | "opencode" | "copilot" => vec![
+            "Experimental: no in-kernel hook dialect yet. Prefer a borrowed adapter \
+             (agent-hooks or agentseam) that speaks harness's exit-2 / stdout context dialect; \
+             until then only the shared skill under ~/.agents/skills is installed. See \
+             docs/integrations-landscape.md."
+                .to_string(),
+            skill_tool_note(name),
+        ],
         "dsh" => vec![
             "dsh exposes no hook or skill surface that harness knows. The contract rides in AGENTS.md; add a \
              [runners.dsh] command to engineer.toml to let `harness drive` hold the loop."
@@ -2175,12 +2212,14 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
         "loopx" => vec![
             "Bind a goal per project with `harness loopx bind <goal-id>`; then `harness loopx push` (or every \
              new task, while [loopx] mirror is on) adds the task to it. Claiming and completing the todo stay \
-             with LoopX's own lease protocol."
+             with LoopX's own lease protocol. Optional read-only status pull is `loopx::status_pull`. \
+             Supported CLI matrix starts at 2.3.0 — see loopx::SUPPORTED."
                 .to_string(),
         ],
         "openviking" => vec![
             "Nothing to install: with [memory] backend = \"auto\" harness uses the server the `ov` CLI is \
-             configured for. OpenViking's own agent plugins keep working next to harness's hooks."
+             configured for. http:// uses the std client; https:// needs curl on PATH. Files remain the \
+             source of truth. Mem0 is an experimental second backend (see docs/integrations-landscape.md)."
                 .to_string(),
         ],
         "key" => {
@@ -2247,6 +2286,30 @@ pub fn present(name: &str) -> String {
         "minimax" => home_note(paths::user_home().join(".minimax")),
         "dsh" => home_note(paths::user_home().join(".dsh")),
         "agents" => "always available".to_string(),
+        "gemini" => {
+            let found = on_path("gemini");
+            if found.is_empty() {
+                home_note(paths::user_home().join(".gemini"))
+            } else {
+                found
+            }
+        }
+        "opencode" => {
+            let found = on_path("opencode");
+            if found.is_empty() {
+                home_note(paths::user_home().join(".config").join("opencode"))
+            } else {
+                found
+            }
+        }
+        "copilot" => {
+            let found = on_path("copilot");
+            if found.is_empty() {
+                home_note(paths::user_home().join(".copilot"))
+            } else {
+                found
+            }
+        }
         "loopx" => on_path("loopx"),
         "openviking" => {
             let configured = config::load_engineer()
@@ -2284,9 +2347,40 @@ pub fn present(name: &str) -> String {
     }
 }
 
+/// Borrowed hook adapters on PATH (never vendored into the kernel).
+pub fn borrowed_hook_adapters() -> Vec<String> {
+    let mut found = Vec::new();
+    for (program, label) in [
+        ("agentseam", "agentseam (preferred)"),
+        ("agent-hooks", "agent-hooks"),
+        ("agenthooks", "agenthooks"),
+        ("hitch", "hitch"),
+    ] {
+        if which(program).is_some() {
+            found.push(label.to_string());
+        }
+    }
+    found
+}
+
 /// Things worth showing in `harness doctor` that need no action.
 pub fn facts(name: &str) -> Vec<String> {
     match name {
+        "gemini" | "opencode" | "copilot" => {
+            let adapters = borrowed_hook_adapters();
+            if adapters.is_empty() {
+                vec![
+                    "no borrowed hook adapter on PATH yet (agentseam / agent-hooks); \
+                     experimental skill-only wiring — see docs/integrations-landscape.md"
+                        .to_string(),
+                ]
+            } else {
+                vec![format!(
+                    "borrowed adapter available: {}; point it at `harness hook` (not yet auto-wired)",
+                    adapters.join(", ")
+                )]
+            }
+        }
         "claude" | "cc-switch" => model_aliases(&claude_home().join("settings.json")),
         "orca" => {
             let mut found = Vec::new();
@@ -2339,9 +2433,19 @@ pub fn facts(name: &str) -> Vec<String> {
                         .to_string(),
                 ]
             } else {
-                // Whether the server answers is the memory lane's question, asked where its client
-                // lives; this module only reads configuration.
-                vec![format!("configured: {configured}")]
+                let mut lines = vec![format!("configured: {configured}")];
+                if crate::openviking::healthy(2.0) {
+                    lines.push("reachable: /health ok".to_string());
+                } else {
+                    lines.push(
+                        "reachable: no — stand-in tests pass; live probe via rust/tests/openviking_live.sh"
+                            .to_string(),
+                    );
+                }
+                if configured.starts_with("https://") {
+                    lines.push("transport: https via curl".to_string());
+                }
+                lines
             }
         }
         _ => Vec::new(),
@@ -2819,6 +2923,30 @@ pub fn cmd_integrate(
         if !args.remove && provided.is_empty() {
             for note in notes(item.name, &row.scope) {
                 say(&format!("  note: {note}"));
+            }
+        }
+    }
+    // Borrowed adapter path for Gemini / OpenCode / Copilot — never a new in-kernel dialect.
+    let adapter_tools: Vec<&str> = plans
+        .iter()
+        .map(|row| row.item.name)
+        .filter(|name| crate::adapter_wire::ADAPTER_TOOLS.contains(name))
+        .collect();
+    if !adapter_tools.is_empty() {
+        match crate::adapter_wire::wire(&adapter_tools, args.dry_run, args.remove) {
+            Ok(lines) => {
+                for line in &lines {
+                    say(&format!("  adapter: {line}"));
+                }
+                if !args.dry_run && !args.remove {
+                    if let Some((name, _)) = crate::adapter_wire::preferred_adapter() {
+                        let _ = crate::adapter_wire::record_wired(&adapter_tools, name);
+                    }
+                }
+            }
+            Err(error) => {
+                problem(&format!("harness: borrowed adapter: {}", error.message));
+                problems += 1;
             }
         }
     }
@@ -3379,6 +3507,9 @@ mod tests {
         for (alias, name) in [
             ("chatgpt", "codex"),
             ("claude-code", "claude"),
+            ("gemini-cli", "gemini"),
+            ("github-copilot", "copilot"),
+            ("open-code", "opencode"),
             ("minimax-code", "minimax"),
             ("keyclaw", "key"),
             ("ov", "openviking"),
@@ -3386,6 +3517,35 @@ mod tests {
         ] {
             assert_eq!(tool(alias).unwrap().name, name, "{alias}");
         }
+        assert_eq!(tool("gemini").unwrap().level, "experimental");
+        assert_eq!(TOOLS.len(), 15);
+    }
+
+    #[test]
+    fn experimental_agents_mention_borrowed_adapters_in_facts() {
+        let mut world = World::new("integ-borrow");
+        let empty = world.home.dir.path().join("empty-path");
+        fs::create_dir_all(&empty).unwrap();
+        world.home.set_more("PATH", empty.to_str().unwrap());
+        let lines = facts("gemini");
+        assert!(
+            lines.iter().any(|line| line.contains("agentseam")),
+            "{lines:?}"
+        );
+        let bin = world.home.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("agentseam"), "#!/bin/sh\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(bin.join("agentseam"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        world.home.set_more("PATH", bin.to_str().unwrap());
+        assert_eq!(borrowed_hook_adapters(), vec!["agentseam (preferred)".to_string()]);
+        let lines = facts("opencode");
+        assert!(
+            lines.iter().any(|line| line.contains("agentseam (preferred)")),
+            "{lines:?}"
+        );
     }
 
     // --- removing ----------------------------------------------------------------------------

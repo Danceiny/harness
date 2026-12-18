@@ -6,8 +6,29 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Integration landscape and RSI adapter draft (`docs/integrations-landscape.md`, `docs/rsi-adapter.md`):
+  MECE planes, borrow list, peer harness coexist rules, evidence-only RSI submissions (`rust/src/rsi.rs`).
+- Experimental integrate entries for Gemini CLI, OpenCode, and GitHub Copilot (skill only until a
+  borrowed hook adapter is wired).
+- LoopX version matrix (`loopx::SUPPORTED`) and optional read-only `status_pull`.
+- OpenViking `https://` via `curl` on PATH (plain `http://` unchanged).
+- Mem0 reserved as experimental `[memory] backend` (clear refusal until implemented).
+- Poteto CLI: `rsi check|adopt`, `loopx status` / `version-ok`.
+- `adapter_wire`: integrate Gemini/OpenCode/Copilot via agent-hooks or agentseam → `harness hook auto`.
+- `hooks::normalize_borrowed_payload` for agent-hooks lifecycle events.
+- `rsi::adopt` routes `check:*` through `correct`, other targets to owner-decision asks.
+- LoopX / OpenViking live under `bridge/` (crate-root re-exports kept).
+- Workspace crate `harness-bridge`: LoopX version matrix + OpenViking HTTP/HTTPS transport extracted.
+- `harness-bridge::loopx_protocol`: todo add/show argv builders, response parsers, validation-command
+  quoting, repository-identity parsing (bind/push state stays in `src/bridge/loopx.rs`).
+- `harness-bridge::decode_response`: OpenViking envelope unwrap shared with the bridge.
+
 ### Changed
 
+- **Rust is the product.** No Python oracle and no cutover gate: the legacy `src/harness/` tree is
+  historical only. Golden fixtures are regression captures, not a truth to match. See `rust/PORTING.md`.
 - **Tripwires read a command line the way a shell runs it** — split into simple commands, looked into
   `bash -c`, `$(…)`, `ssh host '…'`, `xargs` and `find -exec` — instead of matching the text. `npm publish`
   behind `cd`, `sudo` or an option asks; the words in a commit message do not. Seven rules are detectors

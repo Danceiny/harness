@@ -11,13 +11,12 @@
 //! and completing it stay with LoopX's own lease protocol.
 //!
 //! Verified against loopx 2.3.0: `todo add` with `--validation-command` and
-//! `--task-repository`, JSON output.
+//! `--task-repository`, JSON output. The supported version matrix is
+//! [`SUPPORTED`]; optional [`status_pull`] reads todo state without claiming.
 use std::fs;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::time::Duration;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -27,37 +26,22 @@ use crate::paths::{self, Project};
 use crate::tasks::{self, Task};
 use crate::util::{self, HarnessError, Result};
 
-pub const PRIORITIES: [&str; 5] = ["P0", "P1", "P2", "P3", "P4"];
+/// LoopX priorities — owned by `harness-bridge`, re-exported for callers.
+pub use harness_bridge::PRIORITIES;
+
+/// LoopX CLI versions this bridge was checked against (lowest first).
+///
+/// Owned by `harness-bridge`; re-exported here for callers.
+pub use harness_bridge::SUPPORTED;
 
 /// One `loopx` invocation may take this long before harness gives up on it.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Where the `loopx` program is, or `` when it is not installed.
 pub fn executable() -> String {
-    which("loopx").map(|path| path.to_string_lossy().into_owned())
+    harness_bridge::which_loopx()
+        .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-fn which(program: &str) -> Option<std::path::PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let runnable = |path: &std::path::Path| {
-        std::fs::metadata(path)
-            .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    };
-    let search = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&search) {
-        let dir = if dir.as_os_str().is_empty() {
-            std::path::PathBuf::from(".")
-        } else {
-            dir
-        };
-        let candidate = dir.join(program);
-        if runnable(&candidate) {
-            return Some(candidate);
-        }
-    }
-    None
 }
 
 /// The first line of `loopx --version`, or `` when it cannot be asked.
@@ -66,18 +50,48 @@ pub fn version() -> String {
     if path.is_empty() {
         return String::new();
     }
-    let captured = util::capture_raw(
-        &[path, "--version".to_string()],
-        Path::new("."),
-        Duration::from_secs(20),
-        &[],
-    );
-    let out = String::from_utf8_lossy(&captured.out);
-    let trimmed = out.trim();
-    if trimmed.is_empty() {
-        return String::new();
+    harness_bridge::loopx_version_line(Path::new(&path), Duration::from_secs(20))
+}
+
+/// Digits `major.minor.patch` from a `loopx --version` line, when present.
+pub use harness_bridge::parse_version_line;
+
+/// Whether the installed LoopX line is in [`SUPPORTED`] (same major.minor, patch ≥).
+pub use harness_bridge::version_ok;
+
+/// Read-only snapshot of a pushed LoopX todo (never claims or completes).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TodoStatus {
+    pub goal: String,
+    pub todo: String,
+    /// Raw status string from LoopX when present.
+    pub status: String,
+    /// Whole JSON object LoopX returned, for hosts that need more fields.
+    #[serde(default)]
+    pub raw: Value,
+}
+
+/// Optional status pull: ask LoopX how a mirrored todo looks, without taking a lease.
+///
+/// Uses `todo --todo-id <id> show` when the CLI speaks it; a refusal from LoopX is
+/// returned as an error and never changes the harness task.
+pub fn status_pull(project: &Project, task: &Task) -> Result<TodoStatus> {
+    let link = link_of(task).ok_or_else(|| {
+        HarnessError::new("task has no LoopX link; push it first")
+    })?;
+    let bound = binding(project)?;
+    if bound.goal_id.is_empty() {
+        bail!("no LoopX goal is bound to this project: `harness loopx bind <goal-id>`");
     }
-    trimmed.lines().next().unwrap_or("").to_string()
+    let args = harness_bridge::todo_show_args(&link.todo);
+    let data = call(&bound, &args, CALL_TIMEOUT)?;
+    Ok(TodoStatus {
+        goal: link.goal,
+        todo: link.todo,
+        status: harness_bridge::status_from_response(&data),
+        raw: data,
+    })
 }
 
 fn binding_file(project: &Project) -> std::path::PathBuf {
@@ -133,36 +147,11 @@ pub fn unbind(project: &Project) {
 
 /// ``git:github.com/owner/repo`` — the credential-free identity LoopX uses for workspace isolation.
 pub fn repository_identity(project: &Project) -> String {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
     let (code, url, _) = util::git(project.root.as_path(), &["config", "--get", "remote.origin.url"]);
     if code != 0 || url.is_empty() {
         return String::new();
     }
-    let pattern = PATTERN.get_or_init(|| {
-        Regex::new(r"(?:@|://)(?:[^@/]*@)?([^:/]+)[:/](.+?)(?:\.git)?/?$").expect("origin pattern")
-    });
-    let Some(found) = pattern.captures(url.trim()) else {
-        return String::new();
-    };
-    format!(
-        "git:{}/{}",
-        &found[1],
-        found[2].trim_start_matches('/')
-    )
-}
-
-/// `shlex.quote`: what the shell reads back as one word.
-fn shell_quote(part: &str) -> String {
-    static UNSAFE: OnceLock<Regex> = OnceLock::new();
-    if part.is_empty() {
-        return "''".to_string();
-    }
-    let unsafe_chars =
-        UNSAFE.get_or_init(|| Regex::new("[^a-zA-Z0-9_@%+=:,./-]").expect("quote pattern"));
-    if !unsafe_chars.is_match(part) {
-        return part.to_string();
-    }
-    format!("'{}'", part.replace('\'', "'\"'\"'"))
+    harness_bridge::repository_identity_from_url(&url)
 }
 
 /// The command that starts this harness, by absolute path — never the PATH entry, which moves with
@@ -177,20 +166,11 @@ fn launcher() -> String {
 
 /// The command LoopX runs (without a shell) before it lets the todo complete.
 pub fn validation_command(project: &Project, task: &Task) -> String {
-    let program = launcher();
-    [
-        program,
-        "-C".to_string(),
-        project.root.to_string_lossy().into_owned(),
-        "dod".to_string(),
-        "check".to_string(),
-        "--task".to_string(),
-        task.id.clone(),
-    ]
-    .iter()
-    .map(|part| shell_quote(part))
-    .collect::<Vec<_>>()
-    .join(" ")
+    harness_bridge::validation_command(
+        &launcher(),
+        &project.root.to_string_lossy(),
+        &task.id,
+    )
 }
 
 /// One answer of the `loopx` CLI, as its JSON envelope.
@@ -199,53 +179,14 @@ fn call(bound: &Binding, args: &[String], timeout: Duration) -> Result<Value> {
     if path.is_empty() {
         bail!("loopx is not on PATH");
     }
-    let mut argv = vec![path];
-    if !bound.registry.is_empty() {
-        argv.push("--registry".to_string());
-        argv.push(bound.registry.clone());
-    }
-    if !bound.runtime_root.is_empty() {
-        argv.push("--runtime-root".to_string());
-        argv.push(bound.runtime_root.clone());
-    }
-    argv.push("--format".to_string());
-    argv.push("json".to_string());
-    argv.extend(args.iter().cloned());
-    let captured = util::capture_raw(&argv, Path::new("."), timeout, &[]);
-    // util::capture_raw reports a child that could not start (or ran out of time) as exit 127 with
-    // its reason on stderr and nothing on stdout; the Python saw the same thing as an exception.
-    if captured.code == 127 && captured.out.is_empty() && !captured.err.is_empty() {
-        bail!(
-            "loopx did not answer: {}",
-            String::from_utf8_lossy(&captured.err).trim()
-        );
-    }
-    let raw = String::from_utf8_lossy(&captured.out);
-    let data: Value = serde_json::from_str(raw.trim()).unwrap_or(Value::Object(Map::new()));
-    let ok = data.get("ok").and_then(Value::as_bool).unwrap_or(false);
-    if captured.code != 0 || !ok {
-        let mut reason = String::new();
-        for key in ["error", "reason"] {
-            if let Some(Value::String(text)) = data.get(key) {
-                if !text.is_empty() {
-                    reason = text.clone();
-                    break;
-                }
-            }
-        }
-        if reason.is_empty() {
-            reason = util::one_line(&String::from_utf8_lossy(&captured.err), 240);
-        }
-        bail!(
-            "loopx refused: {}",
-            if reason.is_empty() {
-                format!("exit {}", captured.code)
-            } else {
-                reason
-            }
-        );
-    }
-    Ok(data)
+    harness_bridge::invoke_loopx(
+        Path::new(&path),
+        &bound.registry,
+        &bound.runtime_root,
+        args,
+        timeout,
+    )
+    .map_err(|error| HarnessError::new(error.0))
 }
 
 /// The link a pushed task carries on its record.
@@ -302,14 +243,11 @@ pub fn push(project: &Project, task: &mut Task, priority: &str) -> Result<LoopxL
     if let Some(existing) = link_of(task) {
         return Ok(existing);
     }
-    let mut level = if priority.is_empty() {
+    let level = if priority.is_empty() {
         tasks::priority(task, None).to_string()
     } else {
         priority.to_string()
     };
-    if !PRIORITIES.contains(&level.as_str()) {
-        level = "P1".to_string();
-    }
     let text = util::one_line(
         &format!(
             "{} — harness task {}; done when its Definition of Done passes (`harness done`)",
@@ -317,31 +255,15 @@ pub fn push(project: &Project, task: &mut Task, priority: &str) -> Result<LoopxL
         ),
         220,
     );
-    let mut args = vec![
-        "todo".to_string(),
-        "--goal-id".to_string(),
-        bound.goal_id.clone(),
-        "--role".to_string(),
-        "agent".to_string(),
-        "--text".to_string(),
-        text,
-        "--priority".to_string(),
-        level,
-        "--validation-command".to_string(),
-        validation_command(project, task),
-    ];
-    let identity = repository_identity(project);
-    if !identity.is_empty() {
-        args.push("--task-repository".to_string());
-        args.push(identity);
-    }
-    args.push("add".to_string());
+    let args = harness_bridge::todo_add_args(
+        &bound.goal_id,
+        &text,
+        &level,
+        &validation_command(project, task),
+        &repository_identity(project),
+    );
     let data = call(&bound, &args, CALL_TIMEOUT)?;
-    let todo = match data.get("todo_id") {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Number(number)) => number.to_string(),
-        _ => String::new(),
-    };
+    let todo = harness_bridge::todo_id_from_response(&data);
     let link = LoopxLink {
         goal: bound.goal_id.clone(),
         todo,
@@ -723,6 +645,35 @@ mod tests {
         };
         let error = call(&bound, &["todo".to_string(), "add".to_string()], CALL_TIMEOUT).unwrap_err();
         assert_eq!(error.message, "loopx is not on PATH");
+    }
+
+    #[test]
+    fn version_matrix_accepts_supported_minor_line() {
+        assert!(version_ok("loopx 2.3.0"));
+        assert!(version_ok("loopx 2.3.9"));
+        assert!(!version_ok("loopx 2.2.9"));
+        assert!(!version_ok("loopx 9.9.9-standin"));
+        assert!(!version_ok("not a version"));
+        assert_eq!(SUPPORTED, &["2.3.0"]);
+    }
+
+    #[test]
+    fn status_pull_reads_todo_state_without_claiming() {
+        let mut world = World::new("loopx-status-");
+        world.bind("goal-shop");
+        let mut task = world.new_task("Add retry", "", &["x"], true, true);
+        push(&world.project, &mut task, "").unwrap();
+        world.home.set_more(
+            "STANDIN_REPLY",
+            "{\"ok\": true, \"status\": \"open\", \"todo_id\": \"todo_abc123\"}",
+        );
+        let status = status_pull(&world.project, &task).unwrap();
+        assert_eq!(status.todo, "todo_abc123");
+        assert_eq!(status.goal, "goal-shop");
+        assert_eq!(status.status, "open");
+        let args = world.real_calls().last().unwrap().clone();
+        assert!(args.iter().any(|a| a == "show"), "{args:?}");
+        assert!(args.iter().any(|a| a == "--todo-id"), "{args:?}");
     }
 
     impl World {

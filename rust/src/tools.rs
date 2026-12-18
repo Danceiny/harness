@@ -6,16 +6,18 @@
 //! was written down as a note, and the next reader paid for it again.
 //!
 //! A note is read by a model and re-interpreted; a tool is run. So what is learned about a repository
-//! becomes a manifest in the repository — [`MANIFEST`]: the toolchains it needs and their versions, an
-//! environment check that fails fast, and timed steps for setup, build, test and deploy, each a
-//! command or a script under [`SCRIPTS`]. It is reviewed and versioned with the code it serves, and
-//! it runs the same way every time, with no model in the loop.
+//! becomes a manifest in the repository — [`MANIFEST`]: the toolchains it needs and their versions,
+//! and timed steps for setup, build, test and deploy. From the manifest harness generates and
+//! maintains the whole set under [`SCRIPTS`] (via [`toolgen`]): one plain-`sh` script per step — the
+//! application, which any agent, a person or CI runs with nothing but a shell and the repository's own
+//! tooling — and one skill per step, what an agent reads when it must judge. The set is reviewed and
+//! versioned with the code it serves, and it runs the same way every time.
 //!
 //! The other half of the rule is about keeping it true. When a command fails and later passes on the
 //! same commit, what changed was the machine, not the code: somebody fixed the environment by hand.
-//! That fix belongs in the tool — [`hand_fixes`] finds every such pair for a task, and
-//! [`problems`] asks for a change under the tool since the failing run, or a note that says it was
-//! the code after all.
+//! That fix belongs in the tool — [`hand_fixes`] finds every such pair for a task, [`learn`] turns
+//! one into a step and generates again, and [`problems`] asks for a change under the tool since the
+//! failing run, or a note that says it was the code after all.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -25,8 +27,10 @@ use serde_json::{Map, Value};
 
 use crate::bail;
 use crate::evidence;
+use crate::journal;
 use crate::paths::Project;
 use crate::tasks::{self, Task};
+use crate::toolgen;
 use crate::util::{self, HarnessError, Result};
 
 /// The tool's manifest, at the root of the repository.
@@ -65,6 +69,11 @@ pub struct Step {
     pub after: Vec<String>,
     /// When this passes, the step is skipped: the machine is already satisfied.
     pub check: Option<String>,
+    /// Why the step is in the tool; a learned one says what it fixes.
+    pub why: Option<String>,
+    /// The two evidence ids — the failed run and the passing one that followed, on one commit —
+    /// that showed the need for a learned step.
+    pub learned_from: Vec<String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -125,6 +134,11 @@ impl Manifest {
 
     pub fn step(&self, name: &str) -> Option<&Step> {
         self.steps.iter().find(|step| step.name == name)
+    }
+
+    /// The step by name, for change: `learn` wires a new step into the step it serves.
+    pub fn step_mut(&mut self, name: &str) -> Option<&mut Step> {
+        self.steps.iter_mut().find(|step| step.name == name)
     }
 
     /// The steps in the order they may run: what a step names in `after` comes first. A step that
@@ -259,7 +273,7 @@ fn seconds(limit: &str) -> Option<f64> {
 }
 
 /// The first version in a command's output: three numbers at most, as `go1.27.3` and `v1.27` print them.
-fn version_in(text: &str) -> Option<(u64, u64, u64)> {
+pub fn version_in(text: &str) -> Option<(u64, u64, u64)> {
     let mut digits = String::new();
     let mut parts: Vec<u64> = Vec::new();
     for ch in text.chars().chain(std::iter::once(' ')) {
@@ -378,6 +392,18 @@ pub fn line(root: &Path) -> Result<String> {
     if !needs.is_empty() {
         text += &format!(" Needs {}.", needs.join(", "));
     }
+    // The entry points are the generated scripts: one plain-`sh` script per step, runnable by
+    // anyone with nothing but a shell.
+    let example = if tool.step("test").is_some() {
+        Some("test")
+    } else {
+        names.first().copied()
+    };
+    if let Some(example) = example {
+        text += &format!(
+            " Run `./.harness/tools/{example}`; the scripts are generated from the manifest and never edited by hand (`harness tool generate` writes them again)."
+        );
+    }
     let problems = tool.environment_problems();
     if problems.is_empty() {
         text += " This machine is ready; `harness doctor` says so before every run.";
@@ -445,6 +471,18 @@ impl Manifest {
                     )),
                 ));
             }
+            fields.push(("why", step.why.clone().map(Value::String)));
+            fields.push((
+                "learned_from",
+                (!step.learned_from.is_empty()).then(|| {
+                    Value::Array(
+                        step.learned_from
+                            .iter()
+                            .map(|id| Value::String(id.clone()))
+                            .collect(),
+                    )
+                }),
+            ));
             for (key, value) in fields {
                 if let Some(value) = value {
                     out.push_str(&format!(
@@ -551,6 +589,7 @@ pub fn propose(root: &Path) -> Result<Manifest> {
 
 /// Write the detected tool into the repository, where there is none. A manifest that is already
 /// there is somebody's work — steps learned the hard way live in it — and is never overwritten.
+/// The set of scripts and skills comes with the manifest.
 pub fn write(root: &Path) -> Result<Option<PathBuf>> {
     let path = root.join(MANIFEST);
     if path.is_file() {
@@ -559,7 +598,35 @@ pub fn write(root: &Path) -> Result<Option<PathBuf>> {
     let text = propose(root)?.to_text()?;
     Manifest::parse(&text)?; // what is written is what is read
     util::atomic_write(&path, &text, util::DEFAULT_MODE)?;
+    generate(root)?;
     Ok(Some(path))
+}
+
+// --- the generated set ---------------------------------------------------------------------------
+
+/// The manifest of the repository at `root`, or an error that says how one comes to be: nothing
+/// generates from nothing.
+fn require_manifest(root: &Path) -> Result<Manifest> {
+    Manifest::load(root)?.ok_or_else(|| {
+        HarnessError::new(format!(
+            "no {MANIFEST} at {}: `harness bootstrap --write` writes one from what the files say",
+            root.display()
+        ))
+    })
+}
+
+/// Write the set the manifest generates under [`SCRIPTS`]: one plain-`sh` script per step (and
+/// `check`, for the toolchains), a skill per step, and the README that says how the directory
+/// changes. A file already as it should be is left alone. Returns the paths, relative to `root`.
+pub fn generate(root: &Path) -> Result<Vec<PathBuf>> {
+    let manifest = require_manifest(root)?;
+    toolgen::generate(root, &manifest)
+}
+
+/// Every generated file that is missing, or that a hand has edited since it was generated.
+pub fn drift(root: &Path) -> Result<Vec<String>> {
+    let manifest = require_manifest(root)?;
+    toolgen::drift(root, &manifest)
 }
 
 // --- a fix made by hand -------------------------------------------------------------------------
@@ -721,8 +788,136 @@ pub fn note(task: &mut Task, failed: &str, passed: &str, because: &str) -> Resul
     tasks::save(task)
 }
 
-/// What the stop gate asks of a task's hand fixes: each is answered by a change to the repository's
-/// tool since the failing run, or by a note that says it was the code.
+/// Whether some manifest of the task's repositories learned this pair: a step whose `learned_from`
+/// names both runs is the answer, in the tool itself.
+fn learned(task: &Task, fix: &HandFix) -> bool {
+    repos(task).iter().any(|repo| match Manifest::load(repo) {
+        Ok(Some(manifest)) => manifest.steps.iter().any(|step| {
+            step.learned_from.iter().any(|id| id == &fix.failed)
+                && step.learned_from.iter().any(|id| id == &fix.passed)
+        }),
+        _ => false,
+    })
+}
+
+/// Learn a hand fix into the tool (M11): the pair `failed`/`passed` must be one of the task's hand
+/// fixes, and the step that comes out of it runs `run`, skips when `check` passes, and carries
+/// `what` as its `why` and the two runs as `learned_from`. The step that runs the hand fix's
+/// command runs the fix first — `build` and `test` when none does. The manifest is written only
+/// when what is written reads back, the set is generated again, and the journal keeps `tool.learn`
+/// with both ids and the step's name.
+pub fn learn(
+    task: &mut Task,
+    root: &Path,
+    failed: &str,
+    passed: &str,
+    what: &str,
+    run: &str,
+    check: Option<&str>,
+    name: Option<&str>,
+) -> Result<Step> {
+    let what = util::one_line(what, 300);
+    if what.chars().count() < 8 {
+        bail!(
+            "say what was done to the machine between the two runs: `harness tool learn --failed \
+             {failed} --passed {passed} --what \"<what was done>\" --run \"<the command that does \
+             it>\"`"
+        );
+    }
+    let run = run.trim();
+    if run.is_empty() {
+        bail!(
+            "say the command that does what was done by hand: `harness tool learn --failed \
+             {failed} --passed {passed} --what \"…\" --run \"<the command>\"`"
+        );
+    }
+    let fix = hand_fixes(task)
+        .into_iter()
+        .find(|fix| fix.failed == failed && fix.passed == passed)
+        .ok_or_else(|| {
+            HarnessError::new(format!(
+                "no run {failed} failed and then passed as {passed} on the same commit in this task (`harness evidence list`)"
+            ))
+        })?;
+    let mut manifest = require_manifest(root)?;
+    if let Some(again) = manifest.steps.iter().find(|step| {
+        step.learned_from.iter().any(|id| id == failed)
+            && step.learned_from.iter().any(|id| id == passed)
+    }) {
+        bail!(
+            "the pair {failed}/{passed} is already learned into this tool as step {name}; \
+             `harness tool generate` writes the set again",
+            name = again.name
+        );
+    }
+    let name = match name {
+        Some(name) => {
+            if manifest.step(name).is_some() {
+                bail!("{MANIFEST} already has a step named {name}");
+            }
+            name.to_string()
+        }
+        None => {
+            let mut number = 1;
+            while manifest.step(&format!("learn-{number}")).is_some() {
+                number += 1;
+            }
+            format!("learn-{number}")
+        }
+    };
+    let step = Step {
+        name: name.clone(),
+        run: run.to_string(),
+        timeout: None,
+        after: Vec::new(),
+        check: check.map(str::to_string),
+        why: Some(what.clone()),
+        learned_from: vec![failed.to_string(), passed.to_string()],
+        rest: Map::new(),
+    };
+    let host = manifest
+        .steps
+        .iter()
+        .position(|step| util::one_line(&step.run, 120) == fix.command);
+    match host {
+        Some(index) => {
+            let host = &mut manifest.steps[index];
+            if !host.after.contains(&name) {
+                host.after.push(name.clone());
+            }
+        }
+        None => {
+            for known in ["build", "test"] {
+                if let Some(host) = manifest.step_mut(known) {
+                    if !host.after.contains(&name) {
+                        host.after.push(name.clone());
+                    }
+                }
+            }
+        }
+    }
+    manifest.steps.push(step.clone());
+    let text = manifest.to_text()?;
+    Manifest::parse(&text)?; // what is written is what is read
+    util::atomic_write(&root.join(MANIFEST), &text, util::DEFAULT_MODE)?;
+    generate(root)?;
+    journal::log(
+        "tool.learn",
+        Some(&Project::new(root)),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            ("failed", Value::String(failed.to_string())),
+            ("passed", Value::String(passed.to_string())),
+            ("step", Value::String(name.clone())),
+            ("what", Value::String(what)),
+        ],
+    );
+    Ok(step)
+}
+
+/// What the stop gate asks of a task's hand fixes: each is answered by a step learned into the
+/// tool, by a change to the repository's tool since the failing run, or by a note that says it was
+/// the code.
 pub fn problems(task: &Task) -> Vec<String> {
     let mut out = Vec::new();
     for fix in hand_fixes(task) {
@@ -730,7 +925,7 @@ pub fn problems(task: &Task) -> Vec<String> {
             note.get("failed").and_then(Value::as_str) == Some(fix.failed.as_str())
                 && note.get("passed").and_then(Value::as_str) == Some(fix.passed.as_str())
         });
-        if noted {
+        if noted || learned(task, &fix) {
             continue;
         }
         // Both times are the file system's own: a run's directory was last written when the run
@@ -744,7 +939,7 @@ pub fn problems(task: &Task) -> Vec<String> {
             continue;
         }
         out.push(format!(
-            "`{command}` failed at {at} ({failed}) and passed later ({passed}) on the same commit {head}: what changed was the machine, not the code. A fix made by hand is learned again by the next session — put it in the tool. Write it as a step in `{manifest}` (a script under `{scripts}/` that does it, with a `check` that skips it when the machine is already satisfied), and cite both runs. If it was the code after all, say what changed: `harness tool note {failed} {passed} --because \"<the change, in a sentence>\"`.",
+            "`{command}` failed at {at} ({failed}) and passed later ({passed}) on the same commit {head}: what changed was the machine, not the code. A fix made by hand is learned again by the next session — put it in the tool: `harness tool learn --failed {failed} --passed {passed} --what \"<what was done to the machine>\" --run \"<the command that does it>\" [--check \"<true when already done>\"] [--name <step>]`, which writes the step into `{manifest}` and generates the scripts under `{scripts}/`. If it was the code after all, say what changed: `harness tool note {failed} {passed} --because \"<the change, in a sentence>\"`.",
             command = fix.command,
             at = fix.at,
             failed = fix.failed,
@@ -764,6 +959,7 @@ mod tests {
     use crate::paths;
     use crate::testutil::{self, Home};
     use crate::util::TempDir;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     struct World {
         repo: PathBuf,
@@ -1177,5 +1373,479 @@ after = ["build"]
             notes(&kept)[0].get("because").and_then(Value::as_str),
             Some("the fixture file was missing from the commit; added")
         );
+    }
+
+    // --- the generated set -----------------------------------------------------------------------
+
+    /// A manifest with a toolchain, the usual steps and one learned step, written as the
+    /// repository's tool.
+    const GENERATED: &str = r#"
+version = 1
+
+[[toolchain]]
+name = "go"
+need = ">=1.27"
+check = "echo go version go1.27.3 darwin/arm64"
+
+[[step]]
+name = "setup"
+run = "echo setup > setup.stamp"
+
+[[step]]
+name = "build"
+run = "echo built > build.stamp"
+after = ["setup"]
+
+[[step]]
+name = "learn-1"
+run = "touch ready"
+check = "test -f ready"
+why = "the fixture file was missing from the machine"
+learned_from = ["E-20261218-aaaaaa", "E-20261218-bbbbbb"]
+after = ["build"]
+
+[[step]]
+name = "test"
+run = "make test"
+timeout = "20m"
+after = ["build", "learn-1"]
+"#;
+
+    /// Write `text` as the manifest of the repository at `root`.
+    fn write_tool(root: &Path, text: &str) {
+        std::fs::create_dir_all(root.join(".harness")).unwrap();
+        std::fs::write(root.join(MANIFEST), text).unwrap();
+    }
+
+    /// Run a generated script from a directory that is not the repository's.
+    fn execute(script: &Path, cwd: &Path) -> std::process::Output {
+        std::process::Command::new(script)
+            .current_dir(cwd)
+            .output()
+            .unwrap()
+    }
+
+    #[test]
+    fn generate_writes_the_scripts_skills_and_readme_and_leaves_a_right_set_alone() {
+        let scratch = TempDir::new("tools-generate-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        write_tool(&root, GENERATED);
+        let written = generate(&root).unwrap();
+        let shown: Vec<String> = written
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ".harness/tools/check",
+                ".harness/tools/setup",
+                ".harness/tools/build",
+                ".harness/tools/learn-1",
+                ".harness/tools/test",
+                ".harness/tools/skills/setup.md",
+                ".harness/tools/skills/build.md",
+                ".harness/tools/skills/learn-1.md",
+                ".harness/tools/skills/test.md",
+                ".harness/tools/README.md",
+            ],
+            "the checks first, then the steps in the order they run, a skill per step, the README"
+        );
+        for name in ["check", "setup", "build", "learn-1", "test"] {
+            let mode = std::fs::metadata(root.join(".harness/tools").join(name))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o755, "{name} is executable");
+        }
+        let script = std::fs::read_to_string(root.join(".harness/tools/test")).unwrap();
+        assert!(
+            script.starts_with("#!/bin/sh\n# Generated by harness from .harness/tools.toml"),
+            "{script}"
+        );
+        assert!(script.contains("set -eu\n"), "{script}");
+        assert!(
+            script.contains(
+                "echo go version go1.27.3 darwin/arm64 | tool_ok '>=1.27' || { echo \"this tool \
+                 needs go >=1.27; run ./.harness/tools/setup\"; exit 1; }"
+            ),
+            "the toolchain checks are fail-fast lines at the top: {script}"
+        );
+        assert!(
+            !script.contains("--force"),
+            "a step without a check has no skip: {script}"
+        );
+        // The learned step has a check: its script skips itself, before the toolchain lines and
+        // the steps it depends on.
+        let fix_script = std::fs::read_to_string(root.join(".harness/tools/learn-1")).unwrap();
+        let forced = fix_script.find("--force").unwrap();
+        let skip = fix_script
+            .find("elif sh -c 'test -f ready' >/dev/null 2>&1; then")
+            .unwrap();
+        let toolchain = fix_script.find("| tool_ok").unwrap();
+        let dependency = fix_script.find("\"$dir/build\"").unwrap();
+        assert!(
+            forced < skip && skip < toolchain && toolchain < dependency,
+            "skip, then checks, then what it depends on, then its command: {fix_script}"
+        );
+        let lines: Vec<&str> = script.lines().collect();
+        let build = lines
+            .iter()
+            .position(|line| *line == "\"$dir/build\"")
+            .unwrap();
+        let fix = lines
+            .iter()
+            .position(|line| *line == "\"$dir/learn-1\"")
+            .unwrap();
+        let command = lines.iter().position(|line| *line == "make test").unwrap();
+        assert!(
+            build < fix && fix < command,
+            "what it depends on first, its own command last: {script}"
+        );
+        assert!(
+            script.trim_end().ends_with("make test"),
+            "nothing dead after the command: {script}"
+        );
+        let skill = std::fs::read_to_string(root.join(".harness/tools/skills/learn-1.md")).unwrap();
+        assert!(
+            skill.contains("the fixture file was missing from the machine")
+                && skill.contains("E-20261218-aaaaaa")
+                && skill.contains("E-20261218-bbbbbb"),
+            "the learned step's skill carries its reason and both runs: {skill}"
+        );
+        let readme = std::fs::read_to_string(root.join(".harness/tools/README.md")).unwrap();
+        assert!(readme.contains("Never edit a generated file"), "{readme}");
+        assert!(readme.contains("harness tool learn"), "{readme}");
+
+        // The manifest reads back as it is written, learned steps included.
+        let tool = Manifest::load(&root).unwrap().unwrap();
+        assert_eq!(
+            tool.step("learn-1").unwrap().learned_from,
+            ["E-20261218-aaaaaa", "E-20261218-bbbbbb"]
+        );
+        assert_eq!(Manifest::parse(&tool.to_text().unwrap()).unwrap(), tool);
+
+        // A set that is already right is not written again.
+        let before: Vec<u64> = written
+            .iter()
+            .map(|path| std::fs::metadata(root.join(path)).unwrap().ino())
+            .collect();
+        assert_eq!(generate(&root).unwrap(), written);
+        let after: Vec<u64> = written
+            .iter()
+            .map(|path| std::fs::metadata(root.join(path)).unwrap().ino())
+            .collect();
+        assert_eq!(before, after, "generating twice changes nothing");
+        assert!(drift(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_generated_script_runs_from_anywhere_and_brings_what_it_depends_on() {
+        let scratch = TempDir::new("tools-execute-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        write_tool(
+            &root,
+            r#"
+version = 1
+
+[[toolchain]]
+name = "go"
+need = ">=1.27"
+check = "echo go version go1.27.3 darwin/arm64"
+
+[[step]]
+name = "setup"
+run = "echo setup > setup.stamp"
+
+[[step]]
+name = "build"
+run = "echo built > build.stamp"
+after = ["setup"]
+
+[[step]]
+name = "test"
+run = "echo ok"
+after = ["build"]
+"#,
+        );
+        generate(&root).unwrap();
+        let elsewhere = TempDir::new("tools-execute-cwd-").expect("a scratch directory");
+        let outcome = execute(&root.join(".harness/tools/test"), elsewhere.path());
+        assert!(
+            outcome.status.success(),
+            "{}",
+            String::from_utf8_lossy(&outcome.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&outcome.stdout).trim(), "ok");
+        assert!(root.join("setup.stamp").exists(), "setup ran first");
+        assert!(root.join("build.stamp").exists(), "build ran before test");
+        // The check script is the toolchain checks alone.
+        let check = execute(&root.join(".harness/tools/check"), elsewhere.path());
+        assert!(
+            check.status.success(),
+            "{}",
+            String::from_utf8_lossy(&check.stderr)
+        );
+        assert!(
+            drift(&root).unwrap().is_empty(),
+            "running the scripts is not drift"
+        );
+    }
+
+    #[test]
+    fn a_toolchain_the_script_cannot_see_stops_it_at_the_top_naming_what_to_run() {
+        let scratch = TempDir::new("tools-check-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        write_tool(
+            &root,
+            r#"
+version = 1
+
+[[toolchain]]
+name = "ghost"
+need = ">=1"
+check = "harness-no-such-command-xyz --version"
+
+[[step]]
+name = "setup"
+run = "echo setup > setup.stamp"
+
+[[step]]
+name = "build"
+run = "echo built > build.stamp"
+"#,
+        );
+        generate(&root).unwrap();
+        let elsewhere = TempDir::new("tools-check-cwd-").expect("a scratch directory");
+        let outcome = execute(&root.join(".harness/tools/build"), elsewhere.path());
+        assert!(!outcome.status.success());
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&outcome.stdout),
+            String::from_utf8_lossy(&outcome.stderr)
+        );
+        assert!(
+            said.contains("this tool needs ghost >=1; run ./.harness/tools/setup"),
+            "{said}"
+        );
+        assert!(
+            !root.join("build.stamp").exists(),
+            "nothing ran past the checks"
+        );
+        // No setup step: the message names the manifest instead.
+        write_tool(
+            &root,
+            r#"
+version = 1
+
+[[toolchain]]
+name = "ghost"
+need = ">=1"
+check = "harness-no-such-command-xyz --version"
+
+[[step]]
+name = "build"
+run = "echo built > build.stamp"
+"#,
+        );
+        generate(&root).unwrap();
+        let outcome = execute(&root.join(".harness/tools/check"), elsewhere.path());
+        assert!(!outcome.status.success());
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&outcome.stdout),
+            String::from_utf8_lossy(&outcome.stderr)
+        );
+        assert!(
+            said.contains("install it; .harness/tools.toml says what this tool needs"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn drift_names_what_a_hand_changed_and_what_is_missing() {
+        let scratch = TempDir::new("tools-drift-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        write_tool(&root, GENERATED);
+        generate(&root).unwrap();
+        assert!(drift(&root).unwrap().is_empty());
+        std::fs::write(root.join(".harness/tools/test"), "#!/bin/sh\nmake test\n").unwrap();
+        assert_eq!(
+            drift(&root).unwrap(),
+            ["edited by hand: .harness/tools/test"]
+        );
+        std::fs::remove_file(root.join(".harness/tools/README.md")).unwrap();
+        let found = drift(&root).unwrap();
+        assert!(
+            found.contains(&"edited by hand: .harness/tools/test".to_string()),
+            "{found:#?}"
+        );
+        assert!(
+            found.contains(&"missing: .harness/tools/README.md".to_string()),
+            "{found:#?}"
+        );
+        // Nothing generates from nothing: an error that says how one comes to be.
+        let bare = scratch.path().join("bare");
+        std::fs::create_dir_all(&bare).unwrap();
+        assert!(drift(&bare).is_err());
+        assert!(generate(&bare).is_err());
+    }
+
+    #[test]
+    fn learn_turns_a_hand_fix_into_a_step_and_the_question_stays_answered() {
+        let world = world("tools-learn-");
+        write_tool(
+            &world.repo,
+            "version = 1\n\n[[step]]\nname = \"test\"\nrun = \"test -f ready\"\n",
+        );
+        let failed = prove(&world, "test -f ready");
+        std::fs::write(world.repo.join("ready"), "").unwrap();
+        let passed = prove(&world, "test -f ready");
+        let mut task = tasks::load(&world.task.id).unwrap();
+
+        // A reason of a few words says nothing.
+        assert!(learn(
+            &mut task,
+            &world.repo,
+            failed.id.as_str(),
+            passed.id.as_str(),
+            "x",
+            "touch ready",
+            None,
+            None
+        )
+        .is_err());
+        let step = learn(
+            &mut task,
+            &world.repo,
+            failed.id.as_str(),
+            passed.id.as_str(),
+            "the fixture file was missing from the machine",
+            "touch ready",
+            Some("test -f ready"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(step.name, "learn-1");
+        assert_eq!(step.run, "touch ready");
+        assert_eq!(step.check.as_deref(), Some("test -f ready"));
+        assert_eq!(
+            step.why.as_deref(),
+            Some("the fixture file was missing from the machine")
+        );
+        assert_eq!(step.learned_from, [failed.id.clone(), passed.id.clone()]);
+
+        // The manifest on disk carries the step, and the step it serves runs it first.
+        let tool = Manifest::load(&world.repo).unwrap().unwrap();
+        assert_eq!(tool.step("test").unwrap().after, ["learn-1"]);
+        assert!(
+            world.repo.join(".harness/tools/learn-1").is_file(),
+            "the set was generated again"
+        );
+        assert!(drift(&world.repo).unwrap().is_empty());
+        let script = std::fs::read_to_string(world.repo.join(".harness/tools/test")).unwrap();
+        let fix = script
+            .find("\"$dir/learn-1\"")
+            .expect("the script calls the fix");
+        let command = script
+            .find("test -f ready")
+            .expect("the script runs the step");
+        assert!(
+            fix < command,
+            "the fix runs before the step that needed it: {script}"
+        );
+
+        // The stop gate's question is answered, with no file touched by hand.
+        assert!(problems(&task).is_empty(), "{:?}", problems(&task));
+        let kept = journal::tail(50, &["tool.learn"], "");
+        assert_eq!(kept.len(), 1, "{kept:#?}");
+        assert_eq!(kept[0]["failed"], Value::String(failed.id.clone()));
+        assert_eq!(kept[0]["passed"], Value::String(passed.id.clone()));
+        assert_eq!(kept[0]["step"], Value::String("learn-1".to_string()));
+
+        // The same pair is not learned twice; a second pair gets the next number; a taken name and
+        // a pair that is no hand fix are refused.
+        assert!(learn(
+            &mut task,
+            &world.repo,
+            failed.id.as_str(),
+            passed.id.as_str(),
+            "the fixture file was missing again",
+            "touch ready",
+            None,
+            None
+        )
+        .is_err());
+        assert!(learn(
+            &mut task,
+            &world.repo,
+            failed.id.as_str(),
+            passed.id.as_str(),
+            "the fixture file was missing again",
+            "touch ready",
+            None,
+            Some("test")
+        )
+        .is_err());
+        let failed_again = prove(&world, "test -f other");
+        std::fs::write(world.repo.join("other"), "").unwrap();
+        let passed_again = prove(&world, "test -f other");
+        let step = learn(
+            &mut task,
+            &world.repo,
+            failed_again.id.as_str(),
+            passed_again.id.as_str(),
+            "the other fixture was missing from the machine",
+            "touch other",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(step.name, "learn-2");
+        assert_eq!(
+            Manifest::load(&world.repo)
+                .unwrap()
+                .unwrap()
+                .step("test")
+                .unwrap()
+                .after,
+            ["learn-1", "learn-2"]
+        );
+        assert!(learn(
+            &mut task,
+            &world.repo,
+            "E-00000000-ffffff",
+            "E-00000000-ffff00",
+            "no such pair of runs anywhere in this task",
+            "true",
+            None,
+            None
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn the_brief_line_names_the_scripts_a_person_runs() {
+        let scratch = TempDir::new("tools-line-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let none = line(&root).unwrap();
+        assert!(
+            none.contains("this repository has none yet"),
+            "no manifest, no tool: {none}"
+        );
+        write_tool(
+            &root,
+            "version = 1\n\n[[toolchain]]\nname = \"go\"\nneed = \">=1.27\"\n\n[[step]]\nname = \"test\"\nrun = \"make test\"\nafter = [\"build\"]\n\n[[step]]\nname = \"build\"\nrun = \"make build\"\n",
+        );
+        let text = line(&root).unwrap();
+        assert!(text.contains("`./.harness/tools/test`"), "{text}");
+        assert!(text.contains("never edited by hand"), "{text}");
+        assert!(text.contains("Needs go >=1.27."), "{text}");
+        assert_eq!(text.lines().count(), 1, "one line for the brief: {text}");
     }
 }

@@ -31,6 +31,60 @@ const TAIL_WINDOW_BYTES: u64 = 64 * 1024;
 /// Above this a `keep_file` fallback copy is refused; a hard link is what usually happens.
 const KEEP_COPY_LIMIT: u64 = 64 * 1024 * 1024;
 
+thread_local! {
+    static ECHO: std::cell::RefCell<Option<Box<dyn FnMut(&[u8])>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Write what a streamed command wrote where the person sees it: the terminal, or whatever a
+/// test put in its place.
+fn echo(chunk: &[u8]) {
+    let mut written = false;
+    ECHO.with(|sink| {
+        if let Some(sink) = sink.borrow_mut().as_mut() {
+            sink(chunk);
+            written = true;
+        }
+    });
+    if !written {
+        let mut stdout = io::stdout();
+        let _ = stdout.write_all(chunk);
+        let _ = stdout.flush();
+    }
+}
+
+/// What streamed commands wrote while [`capture_stream`] held the terminal's place.
+#[derive(Clone, Default)]
+pub struct Streamed(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+impl Streamed {
+    /// What was streamed, as text.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.borrow()).into_owned()
+    }
+}
+
+/// From here on a streamed command writes into the returned [`Streamed`] instead of the terminal,
+/// until the guard is dropped.
+pub fn capture_stream() -> (Streamed, impl Drop) {
+    let kept = Streamed::default();
+    let writer = kept.clone();
+    ECHO.with(|sink| {
+        *sink.borrow_mut() = Some(Box::new(move |chunk: &[u8]| {
+            writer.0.borrow_mut().extend_from_slice(chunk);
+        }));
+    });
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ECHO.with(|sink| {
+                *sink.borrow_mut() = None;
+            });
+        }
+    }
+    (kept, Restore)
+}
+
 /// What [`run_recorded`] runs: one line the shell parses, or a program with its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandSpec {
@@ -442,9 +496,7 @@ fn pump_loop(
                 let chunk = &buffer[..got as usize];
                 log.write_all(chunk)?;
                 if stream {
-                    let mut stdout = io::stdout();
-                    let _ = stdout.write_all(chunk);
-                    let _ = stdout.flush();
+                    echo(chunk);
                 }
             } else if got == 0 {
                 return Ok(()); // end of the pipe: the command is done writing
@@ -461,9 +513,7 @@ fn pump_loop(
             if !rest.is_empty() {
                 log.write_all(&rest)?;
                 if stream {
-                    let mut stdout = io::stdout();
-                    let _ = stdout.write_all(&rest);
-                    let _ = stdout.flush();
+                    echo(&rest);
                 }
             }
             return Ok(());
@@ -827,8 +877,8 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
 /// The system and release come from `uname` through libc: Python's
 /// `platform.system()` and `platform.release()` read the same two fields, and
 /// `std::env::consts::OS` names them differently ("macos"). std keeps no
-/// compiler version, so a build that wants one recorded sets `RUSTC_VERSION`
-/// in its environment; without it the record says "unknown".
+/// compiler version: `build.rs` asks the compiler and hands the answer on as
+/// `RUSTC_VERSION`; without it the record says "unknown".
 fn platform() -> String {
     let (system, release) = uname();
     format!(

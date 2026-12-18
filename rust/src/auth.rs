@@ -664,7 +664,7 @@ fn read_policy_file(path: &Path, problems: &mut Vec<String>) -> Map<String, Valu
     match config::parse_toml(path, &text) {
         Ok(object) => object,
         Err(error) => {
-            problems.push(format!("{}: {}", path.display(), error.message));
+            problems.push(error.message); // `parse_toml` names the file
             Map::new()
         }
     }
@@ -2241,7 +2241,9 @@ pub fn inspect(
             others.push(reason.clone());
         }
     }
-    let mut reason = why.trim_end_matches(['.', ' ']).to_string();
+    // One wire on its own keeps its sentence as written, trailing period included: only when
+    // others are named does the period give way to the join, as the Python's `rstrip` did.
+    let mut reason = why.clone();
     if !others.is_empty() {
         let joined = others
             .iter()
@@ -2249,7 +2251,7 @@ pub fn inspect(
             .map(|other| other.trim_end_matches(['.', ' ']))
             .collect::<Vec<_>>()
             .join("; ");
-        reason = format!("{}; and also: {}", reason, joined);
+        reason = format!("{}; and also: {}", why.trim_end_matches(['.', ' ']), joined);
     }
     let mut asked = Decision::new(ASK);
     asked.reason = reason;

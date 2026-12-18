@@ -208,6 +208,7 @@ mod tests {
     use crate::memory;
     use crate::testutil::{self, Home};
     use std::fs;
+    use std::path::Path;
 
     fn adopted(home: &Home) -> (Project, PathBuf) {
         let repo = home.dir.path().join("repo");

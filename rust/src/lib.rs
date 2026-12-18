@@ -1,20 +1,24 @@
 //! harness: the engineer kernel behind the `harness` command and its hooks.
+pub mod auth;
 pub mod clock;
 pub mod config;
 pub mod contract;
 pub mod data;
 pub mod evidence;
+pub mod handoff;
 pub mod inbox;
 pub mod journal;
 pub mod leases;
 pub mod lineage;
 pub mod machine;
 pub mod memory;
+pub mod notify;
 pub mod paths;
 pub mod report;
 pub mod retro;
 pub mod rules;
 pub mod shell;
+pub mod tasks;
 pub mod tripwires;
 pub mod util;
 

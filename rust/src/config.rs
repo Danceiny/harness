@@ -574,7 +574,10 @@ impl Default for ProjectAuth {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StateConfig {
-    /// Where task records live, inside the workspace: a handoff is only portable if its location is.
+    /// Where task records used to live, inside the workspace. Tasks belong to the engineer now
+    /// (`paths::tasks_dir()`), so this key no longer decides where tasks are written; it is still
+    /// parsed so old files load, and an old repository's remnant state dir stays excluded from the
+    /// checks that measure what changed.
     pub dir: String,
 }
 

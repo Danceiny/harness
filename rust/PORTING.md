@@ -82,8 +82,8 @@ filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on
 | 1 | environment | `evidence`, `leases`, `lineage` |done |
 | 1 | memory | `memory`, `report`, `retro` |done |
 | 1 | golden | `tests/golden/**`, `tests/golden.rs` |done |
-| 2 | tasks | `tasks`, `handoff` | |
-| 2 | auth | `auth`, `contract`, `notify` | |
+| 2 | tasks | `tasks`, `handoff` | done |
+| 2 | auth | `auth`, `contract`, `notify` | done — reviewed by the lead line by line |
 | 3 | hooks | `hooks`, `brief` | |
 | 3 | orchestration | `route`, `loopx`, `openviking` | |
 | 3 | setup | `bootstrap`, `integrations`, `doctor` | |
@@ -145,6 +145,37 @@ What stays as the Python has it: every file format inside the engineer's home; t
 policy and its rules; the Definition-of-Done items and their wording.
 
 ## Notes for later waves
+
+Written by the lead after reviewing waves 1 and 2; each is something a later lane would otherwise
+rediscover the hard way.
+
+- **The command line is where "is this the human?" is enforced.** `auth::decide`, `withdraw`,
+  `add_grant`, `revoke` and `contract::accept` are library functions and do not ask who is calling.
+  Port Python's `commands._human(action)` and call it first in every one of those commands: with an
+  empty `auth::human_channel()` print `auth::ONLY_HUMAN` and exit 4. The roster commands — `engineer
+  add`, `engineer default`, `engineer remove` — need the same gate. (`auth::tamper_reason` already
+  refuses these verbs when an *agent's* shell runs them; the gate in the command covers a relay that
+  hands the line to a fresh process.)
+- **`harness auth check` is a recorded contract.** Back it with `auth::inspect` and print
+  `Decision::decision_json()`; the 276 recordings in `rust/tests/golden/expected/auth-check.json` are
+  the bytes to match. `auth::python_json` is the Python `json.dumps` dialect whenever a command prints
+  JSON the oracle printed.
+- **Project-level Definition-of-Done items are evaluated for the root project only.** In a workspace
+  whose root is not a repository, `[[dod.item]]` of the repositories below it are not run (each
+  repository's `gates.verify` is). When project checks become the mechanism for architecture rules
+  (0.4), run each repository's own items under its `@<path>` id.
+- **A repository that appears under the root after the task began** is judged as having left a
+  baseline it never had (`tasks::Evaluation::new`); its `committed` verdict says so on pass.
+- **Long single commands are expensive, not dangerous.** Seven built-in wires need the backtracking
+  engine and scan every position of a segment: about 45 ms each at 200 KB. The engine's budget is
+  a billion steps and `auth::trips` refuses when it runs out; a 200 KB segment takes about two
+  seconds to weigh. If hooks ever see such lines often, cut what a wire scans to its first tens of KB
+  unless the pattern names the tail.
+- **Git fixtures in tests must scrub the developer's git configuration** —
+  `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `GIT_TERMINAL_PROMPT` — as `tasks.rs`'s `scrub_git`
+  does; a credential helper in the global configuration makes every fixture commit slow.
+- `tasks::detect_gate` is `bootstrap.detect_gate` waiting for its module; move it there in wave 3
+  and keep `tasks::gate_for` calling it.
 
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
 

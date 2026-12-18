@@ -1,0 +1,843 @@
+//! The per-task handoff document.
+//!
+//! A handoff is what lets a different model, a different agent tool or a cloud
+//! runner continue the task without the conversation that produced it. It lives
+//! next to the task record (`<engineer home>/tasks/<task>/HANDOFF.md`), and refers
+//! to files by workspace-relative path — relative to the task's root — so it reads
+//! the same on every machine. Task records belong to the engineer and are never
+//! written into a repository; `handoff.in_repo` (a later lane) is the one exception,
+//! asked for explicitly.
+//!
+//! The block between the `harness:meta` markers is rewritten by harness from the
+//! task record; everything below it belongs to whoever is doing the work.
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use fancy_regex::Regex as FancyRegex;
+use regex::{NoExpand, Regex};
+
+use crate::paths;
+use crate::tasks::{self, ClosedItem, Task};
+use crate::util::{self, HarnessError, Result};
+
+pub const FILE: &str = "HANDOFF.md";
+pub const META_BEGIN: &str =
+    "<!-- harness:meta:begin — rewritten by `harness`; write below this block -->";
+pub const META_END: &str = "<!-- harness:meta:end -->";
+pub const LOG_HEADING: &str = "## Log";
+
+pub const SECTIONS: [(&str, &str); 4] = [
+    (
+        "## Current state",
+        "_What works, what does not, what was tried. Facts with evidence ids, not narration._",
+    ),
+    ("## Decisions", "_Decision — why — alternatives rejected._"),
+    (
+        "## Next steps",
+        "_Ordered. The first line is what whoever picks this up does next._",
+    ),
+    (
+        "## References",
+        "_Workspace-relative paths, URLs, evidence ids. No absolute paths._",
+    ),
+];
+
+fn meta_block() -> &'static Regex {
+    static BLOCK: OnceLock<Regex> = OnceLock::new();
+    BLOCK.get_or_init(|| {
+        Regex::new(r"(?s)<!-- harness:meta:begin.*?<!-- harness:meta:end -->")
+            .expect("meta block pattern")
+    })
+}
+
+/// Where the handoff of one task lives: next to its record, in the engineer home.
+pub fn path_for(task: &Task) -> PathBuf {
+    tasks::task_dir(&task.id).join(FILE)
+}
+
+/// The managed block, rewritten from the task record.
+pub fn render_meta(task: &Task) -> String {
+    let mut lines = vec![META_BEGIN.to_string()];
+    lines.push("| | |".to_string());
+    lines.push("|---|---|".to_string());
+    lines.push(format!("| Task | `{}` |", task.id));
+    lines.push(format!(
+        "| State | {} · {} |",
+        task.state,
+        tasks::priority(task, None)
+    ));
+    lines.push(format!(
+        "| Due | {} |",
+        task.deadline.as_deref().unwrap_or("none")
+    ));
+    lines.push(format!(
+        "| Owner | {} |",
+        if task.owner.is_empty() {
+            "unassigned"
+        } else {
+            &task.owner
+        }
+    ));
+    if !task.branch.is_empty() {
+        lines.push(format!("| Branch | `{}` |", task.branch));
+    }
+    lines.push(format!("| Updated | {} |", task.updated));
+    if !task.root.is_empty() {
+        // Where the work is on this machine; the repositories below it are named relative to it.
+        lines.push(format!("| Workspace | `{}` |", task.root));
+    }
+    lines.push(String::new());
+    if !task.baselines.is_empty() {
+        let repositories: Vec<String> = task
+            .baselines
+            .iter()
+            .map(|record| {
+                if record.path.is_empty() {
+                    ".".to_string()
+                } else {
+                    record.path.clone()
+                }
+            })
+            .collect();
+        lines.push(format!("**Repositories** — {}", repositories.join(", ")));
+        lines.push(String::new());
+    }
+    if !task.goal.is_empty() {
+        lines.push(format!("**Goal** — {}", task.goal));
+        lines.push(String::new());
+    }
+    if !task.summary.is_empty() {
+        lines.push(format!("**Conclusion** — {}", task.summary));
+        lines.push(String::new());
+    }
+    if let Some(blocked) = &task.blocked {
+        lines.push(format!(
+            "**Blocked** — {} · needs: {}",
+            blocked.reason, blocked.need
+        ));
+        lines.push(String::new());
+    }
+    let mut final_of: HashMap<&str, &ClosedItem> = HashMap::new();
+    if let Some(closing) = &task.result {
+        for entry in &closing.items {
+            final_of.insert(entry.id.as_str(), entry);
+        }
+    }
+    if let Some(closing) = &task.result {
+        let proven: Vec<String> = closing
+            .items
+            .iter()
+            .filter(|entry| entry.status == "pass")
+            .map(|entry| match entry.evidence.is_empty() {
+                true => entry.id.clone(),
+                false => format!("{} [{}]", entry.id, entry.evidence),
+            })
+            .collect();
+        let head: String = closing.head.chars().take(12).collect();
+        lines.push(format!(
+            "**Closed** — at `{}`, {}; passed: {}",
+            if head.is_empty() {
+                "no commit".to_string()
+            } else {
+                head
+            },
+            closing.at,
+            if proven.is_empty() {
+                "nothing".to_string()
+            } else {
+                proven.join(", ")
+            }
+        ));
+        lines.push(String::new());
+    }
+    lines.push(
+        "**Definition of Done** (plus the project's generic items; `harness dod check`)"
+            .to_string(),
+    );
+    if task.dod.is_empty() {
+        lines.push(
+            "- _no task-specific item yet: add acceptance with `harness dod add`_".to_string(),
+        );
+    } else {
+        for item in &task.dod {
+            let verdict = final_of.get(item.id.as_str());
+            let passed = verdict.is_some_and(|verdict| verdict.status == "pass");
+            let mark = if item.status == "attested" || item.status == "waived" || passed {
+                "x"
+            } else {
+                " "
+            };
+            let mut suffix = String::new();
+            if !item.check.is_empty() {
+                suffix = format!(" — check: `{}`", item.check);
+                if passed {
+                    let evidence = verdict
+                        .map(|verdict| verdict.evidence.as_str())
+                        .unwrap_or("");
+                    suffix = if evidence.is_empty() {
+                        format!("{} — passed", suffix)
+                    } else {
+                        format!("{} — passed [{}]", suffix, evidence)
+                    };
+                }
+            }
+            if item.status == "waived" {
+                suffix = format!("{} — waived: {}", suffix, item.why);
+            } else if item.status == "attested" {
+                suffix = format!(
+                    "{} — attested: {}",
+                    suffix,
+                    util::one_line(&item.evidence, 160)
+                );
+            }
+            lines.push(format!(
+                "- [{}] `{}` {}{}",
+                mark, item.id, item.text, suffix
+            ));
+        }
+    }
+    lines.push(META_END.to_string());
+    lines.join("\n")
+}
+
+/// A handoff for a task that has none yet.
+pub fn render_new(task: &Task) -> String {
+    let mut parts = vec![
+        format!("# Handoff — {}", task.title),
+        String::new(),
+        render_meta(task),
+        String::new(),
+    ];
+    for (heading, placeholder) in SECTIONS {
+        parts.push(heading.to_string());
+        parts.push(placeholder.to_string());
+        parts.push(String::new());
+    }
+    parts.push(LOG_HEADING.to_string());
+    parts.push(format!("- {} created", task.created));
+    parts.push(String::new());
+    parts.join("\n")
+}
+
+/// Create the handoff if missing, else rewrite only the managed block.
+pub fn refresh(task: &Task) -> Result<PathBuf> {
+    let path = path_for(task);
+    if !path.is_file() {
+        util::atomic_write(&path, &render_new(task), util::DEFAULT_MODE)?;
+        return Ok(path);
+    }
+    let (text, eol) = read(&path)?;
+    let block = render_meta(task).replace('\n', &eol);
+    let updated = if meta_block().find(&text).is_some() {
+        meta_block()
+            .replacen(text.as_str(), 1, NoExpand(block.as_str()))
+            .into_owned()
+    } else {
+        // Someone deleted the block: put it back under the title.
+        let lines: Vec<&str> = text.split(&eol).collect();
+        let insert_at = if lines.first().is_some_and(|first| first.starts_with("# ")) {
+            1
+        } else {
+            0
+        };
+        let mut out: Vec<String> = lines[..insert_at]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        out.push(String::new());
+        out.push(block);
+        out.push(String::new());
+        out.extend(lines[insert_at..].iter().map(|s| (*s).to_string()));
+        out.join(&eol)
+    };
+    if updated != text {
+        util::atomic_write(&path, &updated, util::DEFAULT_MODE)?;
+    }
+    Ok(path)
+}
+
+/// (text exactly as saved, its line ending): what a person wrote is kept byte for byte.
+fn read(path: &Path) -> Result<(String, String)> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    Ok((text, eol.to_string()))
+}
+
+/// Append one dated line to the log: the cheapest way to keep a handoff current.
+pub fn checkpoint(task: &Task, message: &str) -> Result<PathBuf> {
+    let path = refresh(task)?;
+    let (text, eol) = read(&path)?;
+    let mut text = text.trim_end_matches(['\r', '\n']).to_string();
+    if !text.contains(LOG_HEADING) {
+        text.push_str(&eol.repeat(2));
+        text.push_str(LOG_HEADING);
+    }
+    let entry = format!(
+        "- {} {}",
+        util::iso(util::now()),
+        message.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    util::atomic_write(
+        &path,
+        &format!("{}{}{}{}", text, eol, entry, eol),
+        util::DEFAULT_MODE,
+    )?;
+    Ok(path)
+}
+
+/// The dated lines of a handoff's log.
+pub fn log_entries(text: &str) -> Vec<String> {
+    let Some((_, tail)) = text.split_once(LOG_HEADING) else {
+        return Vec::new();
+    };
+    tail.lines()
+        .filter(|line| line.starts_with("- "))
+        .map(|line| line.to_string())
+        .collect()
+}
+
+// --- portability check -----------------------------------------------------------------
+
+/// Paths people typed for another machine: absolute, under a home, or a drive letter.
+fn absolute_pattern() -> &'static FancyRegex {
+    static PATTERN: OnceLock<FancyRegex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        FancyRegex::new(
+            r#"(?<![\w./:-])(?:/(?:Users|home|root|private|var/folders|tmp|opt|mnt|Volumes)/[^\s`)"']*|~/[^\s`)"']*|[A-Za-z]:\\[^\s`)"']*|file://[^\s`)"']*)"#,
+        )
+        .expect("absolute path pattern")
+    })
+}
+
+/// `[text](target)` — but not an image `![text](target)`.
+fn link_pattern() -> &'static FancyRegex {
+    static PATTERN: OnceLock<FancyRegex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        FancyRegex::new(r#"(?<!\!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#).expect("link pattern")
+    })
+}
+
+fn scheme_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| Regex::new(r"^[A-Za-z][A-Za-z0-9+.-]*:").expect("scheme pattern"))
+}
+
+fn anchor_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| Regex::new(r"(#.*|:\d+(?::\d+)?)$").expect("anchor pattern"))
+}
+
+/// The managed block is blanked, not removed: line numbers stay those of the file.
+fn blank_block(text: &str) -> String {
+    let Some(found) = meta_block().find(text) else {
+        return text.to_string();
+    };
+    let blank = "\n".repeat(found.as_str().matches('\n').count());
+    meta_block()
+        .replacen(text, 1, NoExpand(blank.as_str()))
+        .into_owned()
+}
+
+/// Paths in the engineer home are named relative to it: the records live there, not in a repository.
+fn home_relative(path: &Path) -> String {
+    match util::realpath(path).strip_prefix(util::realpath(&paths::home())) {
+        Ok(relative) => relative.to_string_lossy().into_owned(),
+        Err(_) => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// Problems that would stop another agent, on another machine, from resuming.
+pub fn check(root: &Path, task: &Task) -> Vec<String> {
+    let path = path_for(task);
+    if !path.is_file() {
+        return vec![format!(
+            "{} is missing (run `harness checkpoint -m ...`)",
+            home_relative(&path)
+        )];
+    }
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let body = blank_block(&text);
+    let mut problems = Vec::new();
+    let root = util::realpath(root);
+    let home = paths::user_home();
+    let mut in_fence = false;
+    for (index, line) in body.lines().enumerate() {
+        let number = index + 1;
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+        }
+        // Output pasted in a code fence is evidence, not a reference.
+        if in_fence {
+            continue;
+        }
+        let mut hits: Vec<String> = absolute_pattern()
+            .find_iter(line)
+            .flatten()
+            .map(|found| found.as_str().to_string())
+            .collect();
+        for prefix in [
+            root.to_string_lossy().into_owned(),
+            home.to_string_lossy().into_owned(),
+        ] {
+            if !prefix.is_empty()
+                && line.contains(&prefix)
+                && !hits.iter().any(|hit| hit.starts_with(&prefix))
+            {
+                hits.push(prefix);
+            }
+        }
+        for hit in &hits {
+            problems.push(format!(
+                "line {}: absolute path {} — use a workspace-relative path",
+                number,
+                util::truncate(hit, 60)
+            ));
+        }
+        for found in link_pattern().captures_iter(line).flatten() {
+            let target = found[1].to_string();
+            if scheme_pattern().is_match(&target) || target.starts_with('#') {
+                continue; // URL, mailto:, or an in-page anchor
+            }
+            let clean = anchor_pattern().replace(&target, "").into_owned();
+            if clean.is_empty() || Path::new(&clean).is_absolute() {
+                continue; // absolute targets were reported above
+            }
+            // A reference is resolved against the task's root — that is the workspace another machine sees.
+            if !root.join(&clean).exists() {
+                problems.push(format!(
+                    "line {}: link target {} does not exist in the workspace",
+                    number, clean
+                ));
+            }
+        }
+    }
+    if log_entries(&body).len() < 2 && untouched(&body) {
+        problems.push(
+            "nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`"
+                .to_string(),
+        );
+    }
+    problems
+}
+
+fn untouched(body: &str) -> bool {
+    SECTIONS
+        .iter()
+        .all(|(_heading, placeholder)| body.contains(placeholder))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Home;
+
+    /// A scratch engineer home and a plain workspace root (no repository: the handoff needs none),
+    /// with the task `Add retry` created and the clock pinned to its creation moment.
+    struct World {
+        home: Home,
+        root: PathBuf,
+        task: Task,
+    }
+
+    impl World {
+        fn new() -> Self {
+            let mut home = Home::new("handoff-");
+            home.set_more("HARNESS_PROJECT", "");
+            home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
+            let root = home.dir.path().join("workspace");
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::create_dir_all(paths::home()).unwrap();
+            std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
+            let task = tasks::create(
+                &root,
+                None,
+                "Add retry",
+                "Payments survive a flaky gateway",
+                "",
+                None,
+                true,
+                &[],
+                &[],
+                &[],
+                None,
+            )
+            .unwrap();
+            Self { home, root, task }
+        }
+
+        fn path(&self) -> PathBuf {
+            path_for(&self.task)
+        }
+
+        fn text(&self) -> String {
+            fs::read_to_string(self.path()).unwrap()
+        }
+
+        fn edit(&self, old: &str, new: &str) {
+            let text = self.text();
+            assert!(text.contains(old), "{} not in the handoff", old);
+            fs::write(self.path(), text.replacen(old, new, 1)).unwrap();
+        }
+
+        fn write_section(&self, heading: &str, body: &str) {
+            let placeholder = SECTIONS
+                .iter()
+                .find(|(name, _)| *name == heading)
+                .map(|(_, placeholder)| *placeholder)
+                .unwrap();
+            self.edit(
+                &format!("{}\n{}", heading, placeholder),
+                &format!("{}\n{}", heading, body),
+            );
+        }
+
+        fn problems(&self) -> Vec<String> {
+            check(&self.root, &self.task)
+        }
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            self.home.set_more("HARNESS_NOW", "");
+        }
+    }
+
+    fn split_block(data: &str) -> (String, String, String) {
+        let (head, rest) = data.split_once(META_BEGIN).unwrap();
+        let (block, tail) = rest.split_once(META_END).unwrap();
+        (
+            head.to_string(),
+            format!("{}{}", META_BEGIN, block),
+            tail.to_string(),
+        )
+    }
+
+    // --- a new handoff -------------------------------------------------------------------
+
+    #[test]
+    fn a_new_handoff_has_the_title_the_managed_block_and_every_section() {
+        let world = World::new();
+        let text = world.text();
+        assert!(
+            text.starts_with("# Handoff — Add retry\n"),
+            "{}",
+            &text[..80.min(text.len())]
+        );
+        assert_eq!(text.matches(META_BEGIN).count(), 1);
+        assert_eq!(text.matches(META_END).count(), 1);
+        assert!(text.find(META_BEGIN).unwrap() < text.find(META_END).unwrap());
+        let tail = text.split(META_END).nth(1).unwrap();
+        for (heading, placeholder) in SECTIONS {
+            assert!(
+                tail.contains(&format!("{}\n{}", heading, placeholder)),
+                "{}",
+                heading
+            );
+        }
+        assert!(tail.contains("## Log\n- 2026-03-01T09:00:00Z created"));
+    }
+
+    #[test]
+    fn the_managed_block_carries_the_task_record() {
+        let world = World::new();
+        let block = split_block(&fs::read_to_string(world.path()).unwrap()).1;
+        assert!(block.contains(&format!("| Task | `{}` |", world.task.id)));
+        assert!(block.contains("| State | active · P1 |"));
+        assert!(block.contains("**Goal** — Payments survive a flaky gateway"));
+        assert!(block.contains("**Definition of Done**"));
+    }
+
+    // --- refresh ---------------------------------------------------------------------------
+
+    #[test]
+    fn refresh_rewrites_only_the_managed_block_and_keeps_human_text_byte_for_byte() {
+        let world = World::new();
+        world.write_section(
+            "## Current state",
+            "Retries work for **POST /pay**; refunds untested.  \n\tIndented line ✓",
+        );
+        world.write_section(
+            "## Decisions",
+            "Jitter — 中文说明 — because thundering herds.\n\n\nTrailing blank lines kept.",
+        );
+        world.edit(
+            "# Handoff — Add retry",
+            "# Handoff — Add retry (renamed by a person)",
+        );
+        let before = split_block(&fs::read_to_string(world.path()).unwrap());
+        let mut task = world.task.clone();
+        task.summary = "Retries are live".to_string();
+        task.state = "blocked".to_string();
+        task.blocked = Some(crate::tasks::Blocked {
+            reason: "gateway sandbox down".to_string(),
+            need: "a working sandbox".to_string(),
+            since: String::new(),
+            rest: Default::default(),
+        });
+        refresh(&task).unwrap();
+        let after = split_block(&fs::read_to_string(world.path()).unwrap());
+        assert_eq!(after.0, before.0);
+        assert_eq!(after.2, before.2);
+        assert_ne!(after.1, before.1);
+        assert!(after.1.contains("**Conclusion** — Retries are live"));
+        assert!(after
+            .1
+            .contains("**Blocked** — gateway sandbox down · needs: a working sandbox"));
+    }
+
+    #[test]
+    fn refresh_keeps_the_line_endings_a_person_saved() {
+        let world = World::new();
+        let data = world.text().replace('\n', "\r\n");
+        fs::write(world.path(), &data).unwrap();
+        let before = split_block(&data);
+        let mut task = world.task.clone();
+        task.summary = "Retries are live".to_string();
+        refresh(&task).unwrap();
+        let after = split_block(&fs::read_to_string(world.path()).unwrap());
+        assert_eq!(after.0, before.0);
+        assert_eq!(after.2, before.2);
+    }
+
+    #[test]
+    fn refresh_writes_backslashes_and_group_references_literally() {
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.summary = r"Paths like C:\new\table and \1 or \g<0> stay as typed".to_string();
+        refresh(&task).unwrap();
+        assert!(world
+            .text()
+            .contains(r"**Conclusion** — Paths like C:\new\table and \1 or \g<0> stay as typed"));
+    }
+
+    #[test]
+    fn refresh_of_an_unchanged_task_leaves_the_file_alone() {
+        let world = World::new();
+        let before = fs::read_to_string(world.path()).unwrap();
+        refresh(&world.task).unwrap();
+        assert_eq!(fs::read_to_string(world.path()).unwrap(), before);
+    }
+
+    #[test]
+    fn refresh_puts_a_deleted_managed_block_back_under_the_title() {
+        let world = World::new();
+        let text = world.text();
+        let (head, rest) = text.split_once(META_BEGIN).unwrap();
+        let tail = rest.split_once(META_END).unwrap().1;
+        fs::write(world.path(), format!("{}{}", head, tail)).unwrap();
+        refresh(&world.task).unwrap();
+        let text = world.text();
+        let lines: Vec<&str> = text.split('\n').collect();
+        assert_eq!(lines[0], "# Handoff — Add retry");
+        assert_eq!(lines[2], META_BEGIN);
+        for (heading, _placeholder) in SECTIONS {
+            assert_eq!(world.text().matches(heading).count(), 1, "{}", heading);
+        }
+    }
+
+    #[test]
+    fn refresh_creates_a_missing_handoff() {
+        let world = World::new();
+        fs::remove_file(world.path()).unwrap();
+        refresh(&world.task).unwrap();
+        assert!(world.text().contains(META_BEGIN));
+    }
+
+    // --- checkpoint -------------------------------------------------------------------------
+
+    #[test]
+    fn checkpoint_appends_a_dated_line_to_the_log() {
+        let mut world = World::new();
+        world.home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
+        checkpoint(&world.task, "Plan:\n  three   attempts\twith jitter").unwrap();
+        world.home.set_more("HARNESS_NOW", "2026-03-01T11:30:00Z");
+        checkpoint(&world.task, "Attempts in; refunds next").unwrap();
+        world.home.set_more("HARNESS_NOW", "");
+        assert_eq!(
+            log_entries(&world.text()),
+            vec![
+                "- 2026-03-01T09:00:00Z created".to_string(),
+                "- 2026-03-01T10:00:00Z Plan: three attempts with jitter".to_string(),
+                "- 2026-03-01T11:30:00Z Attempts in; refunds next".to_string(),
+            ]
+        );
+        assert!(world
+            .text()
+            .ends_with("- 2026-03-01T11:30:00Z Attempts in; refunds next\n"));
+    }
+
+    #[test]
+    fn checkpoint_keeps_what_people_wrote() {
+        let world = World::new();
+        world.write_section("## Next steps", "1. Wire refunds\n2. Load test");
+        checkpoint(&world.task, "refunds wired").unwrap();
+        assert!(world
+            .text()
+            .contains("## Next steps\n1. Wire refunds\n2. Load test\n"));
+    }
+
+    #[test]
+    fn checkpoint_brings_back_a_removed_log_heading() {
+        let world = World::new();
+        let text = world.text();
+        let cut = text.find(LOG_HEADING).unwrap();
+        fs::write(world.path(), &text[..cut]).unwrap();
+        checkpoint(&world.task, "log restored").unwrap();
+        assert_eq!(
+            log_entries(&world.text()),
+            vec!["- 2026-03-01T09:00:00Z log restored".to_string()]
+        );
+    }
+
+    // --- check ------------------------------------------------------------------------------
+
+    #[test]
+    fn check_reports_an_absolute_path_and_the_line_it_is_on() {
+        let world = World::new();
+        world.write_section(
+            "## Current state",
+            "Notes are in /Users/someone/notes.txt for now.",
+        );
+        let number = world
+            .text()
+            .split('\n')
+            .position(|line| line == "Notes are in /Users/someone/notes.txt for now.")
+            .unwrap()
+            + 1;
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("absolute path"))
+            .collect();
+        assert_eq!(problems.len(), 1, "{:?}", world.problems());
+        assert!(problems[0].contains("/Users/someone/notes.txt"));
+        assert!(problems[0].starts_with(&format!("line {}: ", number)));
+    }
+
+    #[test]
+    fn check_reports_every_kind_of_machine_specific_path() {
+        for reference in [
+            "/home/ada/work/x.py",
+            "~/notes.md",
+            r"C:\Users\ada\x.txt",
+            "file:///etc/hosts",
+            "/tmp/scratch/out.log",
+            "/Volumes/Disk/data",
+        ] {
+            let world = World::new();
+            world.write_section("## References", &format!("See {} here.", reference));
+            let problems: Vec<String> = world
+                .problems()
+                .into_iter()
+                .filter(|p| p.contains("absolute path"))
+                .collect();
+            assert_eq!(problems.len(), 1, "{}: {:?}", reference, world.problems());
+        }
+    }
+
+    #[test]
+    fn check_reports_the_workspace_path_itself() {
+        let world = World::new();
+        world.write_section(
+            "## References",
+            &format!(
+                "Edited {}/src/app.py",
+                util::realpath(&world.root).display()
+            ),
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("absolute path"))
+            .collect();
+        assert_eq!(problems.len(), 1, "{:?}", world.problems());
+    }
+
+    #[test]
+    fn check_ignores_paths_inside_code_fences() {
+        let world = World::new();
+        world.write_section(
+            "## Current state",
+            "Output:\n```\nwrote /Users/ada/build/out.log\n```\n~~~\nC:\\Users\\ada\\trace.txt\n~~~\nAll clean.",
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("absolute path"))
+            .collect();
+        assert!(problems.is_empty(), "{:?}", problems);
+    }
+
+    #[test]
+    fn check_reports_a_relative_link_to_a_missing_file() {
+        let world = World::new();
+        world.write_section("## References", "See [the design](docs/design.md).");
+        assert!(world
+            .problems()
+            .join(" | ")
+            .contains("link target docs/design.md does not exist in the workspace"));
+    }
+
+    #[test]
+    fn check_accepts_existing_links_urls_and_anchors() {
+        let world = World::new();
+        std::fs::create_dir_all(world.root.join("docs")).unwrap();
+        fs::write(world.root.join("docs/design.md"), "# Design\n").unwrap();
+        std::fs::create_dir_all(world.root.join("src")).unwrap();
+        fs::write(world.root.join("src/app.py"), "print('hi')\n").unwrap();
+        world.write_section(
+            "## References",
+            &[
+                "- [design](docs/design.md) and [its section](docs/design.md#retries)".to_string(),
+                "- [line](src/app.py:12) and [range](src/app.py:3:9)".to_string(),
+                "- [site](https://example.com/x) [mail](mailto:ada@example.com) [up](#current-state)"
+                    .to_string(),
+            ]
+            .join("\n"),
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target"))
+            .collect();
+        assert!(problems.is_empty(), "{:?}", problems);
+    }
+
+    #[test]
+    fn a_fresh_handoff_reports_nothing_recorded_since_creation() {
+        let world = World::new();
+        let problems = world.problems();
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(problems[0].contains("nothing recorded since creation"));
+    }
+
+    #[test]
+    fn a_checkpoint_counts_as_something_recorded() {
+        let world = World::new();
+        checkpoint(&world.task, "plan written").unwrap();
+        assert!(world.problems().is_empty());
+    }
+
+    #[test]
+    fn writing_a_section_counts_as_something_recorded() {
+        let world = World::new();
+        world.write_section(
+            "## Decisions",
+            "Retry three times — the gateway recovers within seconds.",
+        );
+        assert!(world.problems().is_empty());
+    }
+
+    #[test]
+    fn a_missing_handoff_is_reported() {
+        let world = World::new();
+        fs::remove_file(world.path()).unwrap();
+        let problems = world.problems();
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(problems[0].contains("HANDOFF.md is missing"));
+    }
+}

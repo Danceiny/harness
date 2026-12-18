@@ -284,7 +284,9 @@ pub fn create(name: &str, identity: &Identity, force: bool) -> Result<Vec<String
     }
     let policy_file = home.join("policy.toml");
     if !policy_file.is_file() {
-        util::atomic_write(&policy_file, crate::data::POLICY_DEFAULT, 0o600)?;
+        // The overlay with its examples commented out — not the built-in rules, which are compiled in
+        // and must stay one copy that every engineer gets the same.
+        util::atomic_write(&policy_file, crate::auth::POLICY_TEMPLATE, 0o600)?;
         done.push(format!(
             "wrote {} (the authorization policy; everything in it is optional)",
             policy_file.display()

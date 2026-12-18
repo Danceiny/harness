@@ -130,15 +130,6 @@ impl Project {
             .unwrap_or_default()
     }
 
-    /// Where the tasks of this project live, inside the workspace.
-    pub fn tasks_dir(&self) -> PathBuf {
-        self.root.join(
-            self.config()
-                .map(|config| config.state.dir.as_str())
-                .unwrap_or(".harness/tasks"),
-        )
-    }
-
     /// ``owner-repo`` from the origin URL, else the directory name — or the name the contract remembers.
     pub fn id(&self) -> String {
         let mut configured = self
@@ -309,6 +300,15 @@ pub fn journal_dir() -> PathBuf {
 
 pub fn memory_dir() -> PathBuf {
     home().join("memory")
+}
+
+/// The engineer's tasks: one directory per task, holding `task.json` and `HANDOFF.md`.
+///
+/// Tasks belong to the engineer, never to a repository: the board is one place even when the work
+/// spans repositories. Alongside the task directories sit the board's own small files (`focus`,
+/// `index.json`), which [`crate::tasks`] skips when it lists tasks.
+pub fn tasks_dir() -> PathBuf {
+    home().join("tasks")
 }
 
 pub fn lessons_file() -> PathBuf {

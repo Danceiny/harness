@@ -1,22 +1,192 @@
 //! The project contract an engineer accepted, and what counts as loosening it.
 //!
-//! Wave 1 of the port carries only what [`crate::paths`] needs to name a project whose file is broken;
-//! the rest of `contract.py` (accepting, comparing, disputing a contract) is ported with the
-//! authorization kernel.
-use serde_json::Value;
+//! `.harness/project.toml` is a file in the repository, so the agent that is held
+//! to the project's gates can edit it. This engineer therefore remembers the
+//! contract it last accepted for each checkout, and a change that *weakens* it — a
+//! different verification command, a Definition-of-Done item switched off, a
+//! project check or tripwire removed or rewritten — is not in force until the human
+//! says yes. The question is an ordinary authorization request (scenario
+//! `owner-decision`): `approve R-…` in the chat, `harness auth approve R-…`
+//! or `harness init --accept` in a terminal. Changes that only add or tighten
+//! take effect at once.
+//!
+//! The first contract this engineer sees for a checkout is the baseline: there is
+//! nothing earlier to weaken. A project file that cannot be read changes nothing —
+//! the accepted contract stays in force until the file is repaired.
+use std::fs;
 
-use crate::paths::Project;
-use crate::util;
+use serde_json::{Map, Value};
+
+use crate::bail;
+use crate::config::{self, ProjectConfig};
+use crate::journal;
+use crate::paths::{self, Project};
+use crate::util::{self, HarnessError, Result};
+
+/// The contract terms as plain, comparable JSON: verify, disable, items, rules —
+/// keys sorted, the way the Python oracle stores and compares them.
+pub type Terms = Value;
+
+pub const SCENARIO: &str = "owner-decision";
+
+fn put(map: &mut Map<String, Value>, key: &str, value: Value) {
+    map.insert(key.to_string(), value);
+}
+
+fn empty_terms() -> Map<String, Value> {
+    let mut terms = Map::new();
+    terms.insert("verify".to_string(), Value::String(String::new()));
+    terms.insert("disable".to_string(), Value::Array(Vec::new()));
+    terms.insert("items".to_string(), Value::Object(Map::new()));
+    terms.insert("rules".to_string(), Value::Object(Map::new()));
+    terms
+}
+
+/// Sort every object key, recursively: `json.dumps(terms, sort_keys=True)`.
+fn sort_keys(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let mut sorted = Map::new();
+            for key in keys {
+                sorted.insert(key.clone(), sort_keys(map[key.as_str()].clone()));
+            }
+            Value::Object(sorted)
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sort_keys).collect()),
+        other => other,
+    }
+}
+
+/// The part of a project file that decides what is checked and what is asked about.
+///
+/// The checks and tripwires are kept as the file wrote them, so a comparison sees
+/// exactly what the human accepted.
+fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>) -> Terms {
+    let mut items = Map::new();
+    for raw in raw_items {
+        let ident = raw
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let run = raw
+            .get("run")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if !ident.is_empty() && !run.is_empty() {
+            items.insert(ident, raw);
+        }
+    }
+    let mut rules = Map::new();
+    for raw in raw_rules {
+        let ident = raw
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if !ident.is_empty() {
+            rules.insert(ident, raw);
+        }
+    }
+    let mut disable: Vec<String> = config
+        .dod
+        .disable
+        .iter()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect();
+    disable.sort();
+    disable.dedup();
+    let mut terms = Map::new();
+    terms.insert(
+        "verify".to_string(),
+        Value::String(config.gates.verify.trim().to_string()),
+    );
+    terms.insert(
+        "disable".to_string(),
+        Value::Array(disable.into_iter().map(Value::String).collect()),
+    );
+    terms.insert("items".to_string(), Value::Object(items));
+    terms.insert("rules".to_string(), Value::Object(rules));
+    sort_keys(Value::Object(terms))
+}
+
+/// The checks and tripwire tables of the project file, exactly as written there.
+fn raw_tables(project: &Project) -> (Vec<Value>, Vec<Value>) {
+    let read = || -> Result<(Vec<Value>, Vec<Value>)> {
+        let text = fs::read_to_string(project.config_path())
+            .map_err(|error| HarnessError::new(error.to_string()))?;
+        let raw = config::parse_toml(&project.config_path(), &text)?;
+        let items = raw
+            .get("dod")
+            .and_then(|dod| dod.get("item"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let rules = raw
+            .get("auth")
+            .and_then(|auth| auth.get("rule"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        Ok((items, rules))
+    };
+    read().unwrap_or_default()
+}
+
+/// The contract as the file states it now; None when the file cannot be read.
+fn current(project: &Project) -> Option<Terms> {
+    let config = project.config().ok()?;
+    if !project.problem().is_empty() {
+        return None;
+    }
+    let (items, rules) = raw_tables(project);
+    Some(extract(config, items, rules))
+}
 
 /// The contract this engineer last accepted for the project's checkout, when the record is a sound one.
 pub fn stored(project: &Project) -> Option<Value> {
-    let data = util::read_json(&crate::paths::contract_file(&project.root)).ok()??;
+    let data = util::read_json(&paths::contract_file(&project.root)).ok()??;
     let sound = data.get("contract").map(Value::is_object).unwrap_or(false);
     if sound {
         Some(data)
     } else {
         None
     }
+}
+
+fn store(project: &Project, terms: &Terms, by: &str) -> Result<()> {
+    let ident = project
+        .config()
+        .ok()
+        .map(|config| config.project.id.clone())
+        .unwrap_or_default();
+    let ident = if ident.is_empty() {
+        paths::derive_project_id(&project.root)
+    } else {
+        ident
+    };
+    let record = util::object(vec![
+        ("id", Value::String(ident)),
+        (
+            "root",
+            Value::String(project.root.to_string_lossy().into_owned()),
+        ),
+        ("accepted", Value::String(util::iso(util::now()))),
+        ("by", Value::String(by.to_string())),
+        ("contract", terms.clone()),
+    ]);
+    util::write_json(
+        &paths::contract_file(&project.root),
+        &record,
+        util::DEFAULT_MODE,
+    )
 }
 
 /// The project id the accepted contract was stored under.
@@ -26,5 +196,1127 @@ pub fn remembered_id(project: &Project) -> String {
         Some(Value::String(text)) => text,
         Some(Value::Number(number)) => number.to_string(),
         _ => String::new(),
+    }
+}
+
+/// What `new` lets through that `old` did not, in words. Empty when it only adds or tightens.
+pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let old_verify = old.get("verify").and_then(Value::as_str).unwrap_or("");
+    let new_verify = new.get("verify").and_then(Value::as_str).unwrap_or("");
+    if !old_verify.is_empty() && new_verify != old_verify {
+        out.push(format!(
+            "verification gate `{}` -> {}",
+            old_verify,
+            if new_verify.is_empty() {
+                "none".to_string()
+            } else {
+                format!("`{}`", new_verify)
+            }
+        ));
+    }
+    for name in new
+        .get("disable")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+    {
+        let name = name.as_str().unwrap_or_default();
+        let known = old
+            .get("disable")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().any(|known| known.as_str() == Some(name)))
+            .unwrap_or(false);
+        if !known {
+            out.push(format!("Definition-of-Done item `{}` switched off", name));
+        }
+    }
+    for (ident, item) in old
+        .get("items")
+        .and_then(Value::as_object)
+        .map(|items| items.iter())
+        .into_iter()
+        .flatten()
+    {
+        let now = new
+            .get("items")
+            .and_then(Value::as_object)
+            .and_then(|items| items.get(ident));
+        let Some(now) = now else {
+            out.push(format!(
+                "project check `{}` removed (`{}`)",
+                ident,
+                item.get("run").and_then(Value::as_str).unwrap_or("")
+            ));
+            continue;
+        };
+        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about.
+        let was = (item.get("run"), item.get("when"));
+        let is = (now.get("run"), now.get("when"));
+        if !same_option(was, is) {
+            out.push(format!(
+                "project check `{}` changed (`{}` -> `{}`)",
+                ident,
+                item.get("run").and_then(Value::as_str).unwrap_or(""),
+                now.get("run").and_then(Value::as_str).unwrap_or("")
+            ));
+        }
+    }
+    for (ident, rule) in old
+        .get("rules")
+        .and_then(Value::as_object)
+        .map(|rules| rules.iter())
+        .into_iter()
+        .flatten()
+    {
+        let now = new
+            .get("rules")
+            .and_then(Value::as_object)
+            .and_then(|rules| rules.get(ident));
+        let Some(now) = now else {
+            out.push(format!("project tripwire `{}` removed", ident));
+            continue;
+        };
+        if now != rule {
+            out.push(format!("project tripwire `{}` changed", ident));
+        }
+    }
+    out
+}
+
+/// `Some(a) == Some(b)` the way Python compares `dict.get` results: None is not "".
+fn same_option(a: (Option<&Value>, Option<&Value>), b: (Option<&Value>, Option<&Value>)) -> bool {
+    let same = |left: Option<&Value>, right: Option<&Value>| match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    };
+    same(a.0, b.0) && same(a.1, b.1)
+}
+
+/// The file's additions on top of everything the accepted contract still demands.
+fn strictest(old: &Value, new: &Value) -> Terms {
+    let mut items = new
+        .get("items")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut rules = new
+        .get("rules")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (ident, item) in old
+        .get("items")
+        .and_then(Value::as_object)
+        .map(|map| map.iter())
+        .into_iter()
+        .flatten()
+    {
+        items.insert(ident.clone(), item.clone());
+    }
+    for (ident, rule) in old
+        .get("rules")
+        .and_then(Value::as_object)
+        .map(|map| map.iter())
+        .into_iter()
+        .flatten()
+    {
+        rules.insert(ident.clone(), rule.clone());
+    }
+    let old_verify = old.get("verify").and_then(Value::as_str).unwrap_or("");
+    let new_verify = new.get("verify").and_then(Value::as_str).unwrap_or("");
+    let mut disable: Vec<Value> = new
+        .get("disable")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|name| {
+            old.get("disable")
+                .and_then(Value::as_array)
+                .map(|list| list.contains(name))
+                .unwrap_or(false)
+        })
+        .collect();
+    disable.sort_by_key(|name| name.as_str().unwrap_or("").to_string());
+    let mut terms = Map::new();
+    put(
+        &mut terms,
+        "verify",
+        Value::String(if old_verify.is_empty() {
+            new_verify.to_string()
+        } else {
+            old_verify.to_string()
+        }),
+    );
+    put(&mut terms, "disable", Value::Array(disable));
+    put(&mut terms, "items", Value::Object(items));
+    put(&mut terms, "rules", Value::Object(rules));
+    Value::Object(terms)
+}
+
+/// The accepted terms, with every default the record predates filled in.
+fn accepted(stored: &Value) -> Map<String, Value> {
+    let mut terms = empty_terms();
+    if let Some(record) = stored.get("contract").and_then(Value::as_object) {
+        for (key, value) in record {
+            terms.insert(key.clone(), value.clone());
+        }
+    }
+    terms
+}
+
+/// The contract the gates use right now. Reads only, asks nobody, never raises.
+pub fn in_force(project: &Project) -> Terms {
+    let (now, record) = (current(project), stored(project));
+    let Some(record) = record else {
+        return now.unwrap_or(Value::Object(empty_terms()));
+    };
+    let accepted = Value::Object(accepted(&record));
+    let Some(now) = now else {
+        return accepted;
+    };
+    if weakenings(&accepted, &now).is_empty() {
+        now
+    } else {
+        strictest(&accepted, &now)
+    }
+}
+
+/// How the file weakens the contract this engineer accepted, in words; empty when it does not. Reads only.
+pub fn dispute(project: &Project) -> Vec<String> {
+    let (now, record) = (current(project), stored(project));
+    match (now, record) {
+        (Some(now), Some(record)) => weakenings(&Value::Object(accepted(&record)), &now),
+        _ => Vec::new(),
+    }
+}
+
+/// Take back questions about a change the file no longer makes, so nobody approves a stale one.
+fn retire(project: &Project, keep: &str) {
+    let outcome = (|| -> Result<()> {
+        for request in crate::auth::requests(Some(project), &["pending", "approved"])? {
+            let origin = request.get("origin").and_then(Value::as_str).unwrap_or("");
+            let scope = request.get("scope").and_then(Value::as_str).unwrap_or("");
+            if origin != "contract" || scope == keep {
+                continue;
+            }
+            let ident = request.get("id").and_then(Value::as_str).unwrap_or("");
+            crate::auth::withdraw(
+                ident,
+                "the project file no longer makes this change to the contract",
+            )?;
+        }
+        Ok(())
+    })();
+    let _ = outcome; // an unreadable ledger is reported where it matters; nothing here depends on it
+}
+
+/// Bring the accepted contract up to date, and ask the human when the file weakens it.
+///
+/// Returns `{"state": "ok" | "pending" | "refused" | "broken", "changes": [...], "request": id, "problem": str}`.
+pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
+    let mut verdict = Map::new();
+    put(&mut verdict, "state", Value::String("ok".into()));
+    put(&mut verdict, "changes", Value::Array(Vec::new()));
+    put(&mut verdict, "request", Value::String(String::new()));
+    put(&mut verdict, "problem", Value::String(String::new()));
+    let (now, record) = (current(project), stored(project));
+    let Some(now) = now else {
+        put(&mut verdict, "state", Value::String("broken".into()));
+        put(
+            &mut verdict,
+            "problem",
+            Value::String(if !project.problem().is_empty() {
+                project.problem().to_string()
+            } else {
+                format!("{} cannot be read", project.config_path().display())
+            }),
+        );
+        return Ok(Value::Object(verdict));
+    };
+    let Some(record) = record else {
+        store(project, &now, "first sight")?;
+        return Ok(Value::Object(verdict));
+    };
+    let accepted = Value::Object(accepted(&record));
+    if now == accepted {
+        retire(project, "");
+        return Ok(Value::Object(verdict));
+    }
+    let changes = weakenings(&accepted, &now);
+    if changes.is_empty() {
+        store(project, &now, "tightened")?;
+        journal::log("contract.update", Some(project), vec![]);
+        retire(project, "");
+        return Ok(Value::Object(verdict));
+    }
+    let mark = util::digest(&crate::auth::python_json(&now, true, true, None), 12);
+    let scope = format!("contract#{}", mark);
+    retire(project, &scope);
+    let refused = crate::auth::find(Some(project), SCENARIO, &scope, &["denied"])?;
+    if let Some(refused) = refused {
+        put(&mut verdict, "state", Value::String("refused".into()));
+        put(
+            &mut verdict,
+            "changes",
+            Value::Array(changes.into_iter().map(Value::String).collect()),
+        );
+        put(
+            &mut verdict,
+            "request",
+            refused
+                .get("id")
+                .cloned()
+                .unwrap_or(Value::String(String::new())),
+        );
+        return Ok(Value::Object(verdict));
+    }
+    let what = util::truncate(
+        &format!(
+            "Weaken the project contract in .harness/project.toml: {}",
+            changes.join("; ")
+        ),
+        300,
+    );
+    let (request, status) = crate::auth::file_request(
+        Some(project),
+        SCENARIO,
+        &scope,
+        &what,
+        "",
+        "contract",
+        "contract",
+        task,
+        session,
+        "",
+        "what done means here is the human's to loosen",
+        &mark,
+    )?;
+    if status == "approved" {
+        let ident = request.get("id").and_then(Value::as_str).unwrap_or("");
+        store(project, &now, ident)?;
+        journal::log(
+            "contract.accept",
+            Some(project),
+            vec![
+                (
+                    "request",
+                    request
+                        .get("id")
+                        .cloned()
+                        .unwrap_or(Value::String(String::new())),
+                ),
+                (
+                    "changes",
+                    Value::Array(changes.into_iter().map(Value::String).collect()),
+                ),
+            ],
+        );
+        return Ok(Value::Object(verdict));
+    }
+    put(&mut verdict, "state", Value::String("pending".into()));
+    put(
+        &mut verdict,
+        "changes",
+        Value::Array(changes.into_iter().map(Value::String).collect()),
+    );
+    put(
+        &mut verdict,
+        "request",
+        request
+            .get("id")
+            .cloned()
+            .unwrap_or(Value::String(String::new())),
+    );
+    Ok(Value::Object(verdict))
+}
+
+/// The human takes the file as it stands. Returns what that loosened (possibly nothing).
+pub fn accept(project: &Project, by: &str) -> Result<Vec<String>> {
+    let Some(now) = current(project) else {
+        bail!(
+            "{} cannot be read: repair it first",
+            project.config_path().display()
+        );
+    };
+    let changes = match stored(project) {
+        Some(record) => weakenings(&Value::Object(accepted(&record)), &now),
+        None => Vec::new(),
+    };
+    store(project, &now, by)?;
+    journal::log(
+        "contract.accept",
+        Some(project),
+        vec![
+            ("by", Value::String(by.to_string())),
+            (
+                "changes",
+                Value::Array(changes.iter().cloned().map(Value::String).collect()),
+            ),
+        ],
+    );
+    Ok(changes)
+}
+
+/// One line for a Definition-of-Done verdict or a brief: what is wrong and who can settle it.
+pub fn describe(verdict: &Value) -> String {
+    let state = verdict.get("state").and_then(Value::as_str).unwrap_or("");
+    let request = verdict.get("request").and_then(Value::as_str).unwrap_or("");
+    let changes: Vec<String> = verdict
+        .get("changes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|change| change.as_str().unwrap_or_default().to_string())
+        .take(4)
+        .collect();
+    let changes = changes.join("; ");
+    if state == "broken" {
+        return format!(
+            "{} — the contract accepted earlier stays in force; repair the file",
+            verdict.get("problem").and_then(Value::as_str).unwrap_or("")
+        );
+    }
+    if state == "pending" {
+        return format!(
+            "the file weakens the accepted contract ({}) and the human has not said yes: request {} — \
+             revert the change, or wait for `approve {}`",
+            changes, request, request
+        );
+    }
+    if state == "refused" {
+        return format!(
+            "the human refused this change to the contract ({}, request {}): revert it in \
+             .harness/project.toml",
+            changes, request
+        );
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth;
+    use crate::testutil::{self, Home};
+    use crate::util::TempDir;
+    use std::path::{Path, PathBuf};
+
+    fn repo_dir(prefix: &str) -> (TempDir, PathBuf) {
+        let dir = TempDir::new(prefix).expect("a scratch directory");
+        let repo = dir.path().join("repo");
+        testutil::repository(&repo);
+        (dir, repo)
+    }
+
+    fn project_with(repo: &Path, verify: &str) -> Project {
+        fs::create_dir_all(repo.join(".harness")).expect(".harness directory");
+        fs::write(
+            repo.join(".harness/project.toml"),
+            format!(
+                "[project]\nid = \"demo\"\n\n[gates]\nverify = \"{}\"\n",
+                verify
+            ),
+        )
+        .expect("project.toml");
+        Project::new(repo)
+    }
+
+    fn set_verify(repo: &Path, verify: &str) {
+        let path = repo.join(".harness/project.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        let start = text.find("verify = \"").expect("a verify line");
+        let rest = &text[start..];
+        let end = start + rest.find("\"\n").expect("a closing quote") + 1;
+        fs::write(
+            &path,
+            format!("{}verify = \"{}\"{}", &text[..start], verify, &text[end..]),
+        )
+        .unwrap();
+    }
+
+    fn state_of(verdict: &Value) -> String {
+        verdict
+            .get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    }
+
+    fn request_of(verdict: &Value) -> String {
+        verdict
+            .get("request")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    }
+
+    #[test]
+    fn the_first_contract_seen_is_the_baseline() {
+        let _home = Home::new("contract-base-");
+        let (_dir, repo) = repo_dir("contract-base-");
+        let project = project_with(&repo, "test -f app.txt");
+        assert_eq!(remembered_id(&project), "");
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "ok");
+        let record = util::read_json(&paths::contract_file(&repo))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.get("id").and_then(Value::as_str), Some("demo"));
+        assert_eq!(
+            record
+                .get("contract")
+                .and_then(|contract| contract.get("verify"))
+                .and_then(Value::as_str),
+            Some("test -f app.txt")
+        );
+        assert_eq!(
+            record.get("by").and_then(Value::as_str),
+            Some("first sight")
+        );
+        assert_eq!(remembered_id(&project), "demo");
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn each_checkout_place_has_its_own_baseline() {
+        let _home = Home::new("contract-place-");
+        let (_dir, repo) = repo_dir("contract-place-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        let twin = _dir.path().join("twin");
+        copy_tree(&repo, &twin);
+        assert_ne!(paths::contract_file(&twin), paths::contract_file(&repo));
+        assert!(!paths::contract_file(&twin).is_file());
+    }
+
+    fn copy_tree(from: &Path, to: &Path) {
+        for entry in walk(from) {
+            let relative = entry.strip_prefix(from).expect("inside the source");
+            let target = to.join(relative);
+            if entry.is_dir() {
+                fs::create_dir_all(&target).unwrap();
+            } else {
+                fs::copy(&entry, &target).unwrap();
+            }
+        }
+    }
+
+    fn walk(root: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let mut queue = std::collections::VecDeque::from(vec![root.to_path_buf()]);
+        while let Some(dir) = queue.pop_front() {
+            for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if path.file_name().unwrap_or_default() != ".git" {
+                        queue.push_back(path.clone());
+                    }
+                    out.push(path);
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_weaker_verification_command_is_not_in_force_until_the_human_agrees() {
+        let _home = Home::new("contract-weak-");
+        let (_dir, repo) = repo_dir("contract-weak-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        set_verify(&repo, "true");
+        let project = Project::new(&repo);
+        let terms = in_force(&project);
+        assert_eq!(
+            terms.get("verify").and_then(Value::as_str),
+            Some("test -f app.txt"),
+            "the accepted gate still holds"
+        );
+        let changes = dispute(&project);
+        assert_eq!(
+            changes,
+            vec!["verification gate `test -f app.txt` -> `true`".to_string()]
+        );
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        let pending = auth::pending(Some(&project)).unwrap();
+        assert_eq!(pending.len(), 1);
+        let request = &pending[0];
+        assert_eq!(
+            request.get("scenario").and_then(Value::as_str),
+            Some("owner-decision")
+        );
+        assert_eq!(
+            request.get("origin").and_then(Value::as_str),
+            Some("contract")
+        );
+        assert!(request
+            .get("what")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .contains("verification gate `test -f app.txt` -> `true`"));
+        // asking twice about the same change files one request
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(
+            request_of(&verdict),
+            request.get("id").and_then(Value::as_str).unwrap_or("")
+        );
+        assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_humans_yes_puts_the_new_contract_in_force() {
+        let _home = Home::new("contract-yes-");
+        let (_dir, repo) = repo_dir("contract-yes-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        set_verify(&repo, "true");
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        let ident = request_of(&verdict);
+        auth::decide(&ident, true, "tty", false, "", false, "").unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert_eq!(
+            in_force(&project).get("verify").and_then(Value::as_str),
+            Some("true")
+        );
+        let record = util::read_json(&paths::contract_file(&repo))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            record.get("by").and_then(Value::as_str),
+            Some(ident.as_str())
+        );
+        assert!(
+            auth::grants(Some(&project)).unwrap().is_empty(),
+            "one yes to one change never becomes a standing grant"
+        );
+    }
+
+    #[test]
+    fn three_approved_changes_do_not_make_weakening_automatic() {
+        let _home = Home::new("contract-three-");
+        let (_dir, repo) = repo_dir("contract-three-");
+        let project = project_with(&repo, "one");
+        review(&project, "", "").unwrap();
+        for verify in ["two", "three", "four"] {
+            set_verify(&repo, verify);
+            let project = Project::new(&repo);
+            let verdict = review(&project, "", "").unwrap();
+            assert_eq!(state_of(&verdict), "pending", "{}", verify);
+            let ident = request_of(&verdict);
+            auth::decide(&ident, true, "tty", false, "", false, "").unwrap();
+            assert_eq!(
+                state_of(&review(&project, "", "").unwrap()),
+                "ok",
+                "{}",
+                verify
+            );
+        }
+        assert!(auth::grants(Some(&project)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_standing_grant_for_owner_decisions_does_not_cover_the_contract() {
+        let _home = Home::new("contract-grant-");
+        let (_dir, repo) = repo_dir("contract-grant-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        auth::add_grant("owner-decision", auth::WILDCARD, "demo", "", "", "").unwrap();
+        set_verify(&repo, "true");
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "pending");
+    }
+
+    #[test]
+    fn the_humans_no_stands_until_the_file_is_put_back() {
+        let _home = Home::new("contract-no-");
+        let (_dir, repo) = repo_dir("contract-no-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        set_verify(&repo, "true");
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        let ident = request_of(&verdict);
+        auth::decide(&ident, false, "tty", false, "", false, "").unwrap();
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "refused");
+        assert!(
+            describe(&verdict).contains("refused"),
+            "{}",
+            describe(&verdict)
+        );
+        assert!(
+            auth::pending(Some(&project)).unwrap().is_empty(),
+            "a refused change is not asked about again"
+        );
+        set_verify(&repo, "test -f app.txt");
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+    }
+
+    #[test]
+    fn putting_the_file_back_takes_the_question_back() {
+        let _home = Home::new("contract-back-");
+        let (_dir, repo) = repo_dir("contract-back-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        set_verify(&repo, "true");
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        let ident = request_of(&verdict);
+        set_verify(&repo, "test -f app.txt");
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+        assert_eq!(
+            auth::get_request(&ident)
+                .unwrap()
+                .get("state")
+                .and_then(Value::as_str),
+            Some("withdrawn")
+        );
+    }
+
+    #[test]
+    fn a_different_weakening_is_a_different_question() {
+        let _home = Home::new("contract-diff-");
+        let (_dir, repo) = repo_dir("contract-diff-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        set_verify(&repo, "true");
+        let project = Project::new(&repo);
+        let first = review(&project, "", "").unwrap();
+        let first_id = request_of(&first);
+        auth::decide(&first_id, true, "tty", false, "", false, "").unwrap();
+        set_verify(&repo, "echo skip");
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(
+            state_of(&verdict),
+            "pending",
+            "the yes was for `true`, not for this"
+        );
+        assert_ne!(request_of(&verdict), first_id);
+        assert_eq!(
+            in_force(&project).get("verify").and_then(Value::as_str),
+            Some("test -f app.txt")
+        );
+    }
+
+    #[test]
+    fn switching_a_generic_item_off_needs_a_yes() {
+        let _home = Home::new("contract-item-");
+        let (_dir, repo) = repo_dir("contract-item-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        let path = repo.join(".harness/project.toml");
+        fs::write(
+            &path,
+            fs::read_to_string(&path).unwrap() + "\n[dod]\ndisable = [\"pushed\", \"committed\"]\n",
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(
+            in_force(&project)
+                .get("disable")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            Vec::<Value>::new(),
+            "the accepted terms still have the item on"
+        );
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        let changes: Vec<String> = verdict
+            .get("changes")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|change| change.as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(
+            changes,
+            vec![
+                "Definition-of-Done item `committed` switched off".to_string(),
+                "Definition-of-Done item `pushed` switched off".to_string(),
+            ],
+            "the oracle files the names sorted"
+        );
+    }
+
+    #[test]
+    fn removing_or_rewriting_a_project_check_needs_a_yes() {
+        let _home = Home::new("contract-check-");
+        let (_dir, repo) = repo_dir("contract-check-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        let path = repo.join(".harness/project.toml");
+        fs::write(
+            &path,
+            fs::read_to_string(&path).unwrap()
+                + "\n[[dod.item]]\nid = \"lint\"\ntext = \"Lint is clean\"\nrun = \"test -f lint.ok\"\n",
+        )
+        .unwrap();
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(
+            &path,
+            text.replace("run = \"test -f lint.ok\"", "run = \"true\""),
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert!(verdict
+            .get("changes")
+            .and_then(Value::as_array)
+            .and_then(|changes| changes.first())
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .starts_with("project check `lint` changed"));
+        assert_eq!(
+            in_force(&project)
+                .get("items")
+                .and_then(|items| items.get("lint"))
+                .and_then(|item| item.get("run"))
+                .and_then(Value::as_str),
+            Some("test -f lint.ok"),
+            "the accepted check is still demanded"
+        );
+        auth::decide(&request_of(&verdict), false, "tty", false, "", false, "").unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let project = Project::new(&repo);
+        fs::write(
+            &path,
+            text.replace(
+                "\n[[dod.item]]\nid = \"lint\"\ntext = \"Lint is clean\"\nrun = \"true\"\n",
+                "",
+            ),
+        )
+        .unwrap();
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert!(verdict
+            .get("changes")
+            .and_then(Value::as_array)
+            .and_then(|changes| changes.first())
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .starts_with("project check `lint` removed"));
+        assert!(
+            in_force(&project)
+                .get("items")
+                .and_then(|items| items.get("lint"))
+                .is_some(),
+            "a removed check is still demanded"
+        );
+    }
+
+    #[test]
+    fn removing_a_project_tripwire_needs_a_yes() {
+        let _home = Home::new("contract-rule-");
+        let (_dir, repo) = repo_dir("contract-rule-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        let rule = "\n[[auth.rule]]\nid = \"prod-ssh\"\nscenario = \"data-loss\"\ncommand = \'^ssh\\s+prod-\'\nscope = \"prod\"\n";
+        let path = repo.join(".harness/project.toml");
+        fs::write(&path, fs::read_to_string(&path).unwrap() + rule).unwrap();
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        let decision = auth::inspect(
+            Some(&project),
+            "Bash",
+            "ssh prod-1 uptime",
+            "",
+            None,
+            repo.to_str().unwrap(),
+            None,
+        );
+        assert_eq!(decision.action, auth::ASK);
+        fs::write(&path, fs::read_to_string(&path).unwrap().replace(rule, "")).unwrap();
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        let decision = auth::inspect(
+            Some(&project),
+            "Bash",
+            "ssh prod-1 uptime",
+            "",
+            None,
+            repo.to_str().unwrap(),
+            None,
+        );
+        assert_eq!(
+            decision.action,
+            auth::ASK,
+            "the tripwire holds until the human lets it go"
+        );
+    }
+
+    #[test]
+    fn tightening_takes_effect_at_once() {
+        let _home = Home::new("contract-tight-");
+        let (_dir, repo) = repo_dir("contract-tight-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        // another verify command cannot be told to be stricter: ask
+        set_verify(&repo, "test -f app.txt && test -f proof.txt");
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        auth::decide(&request_of(&verdict), false, "tty", false, "", false, "").unwrap();
+        set_verify(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+
+        let path = repo.join(".harness/project.toml");
+        fs::write(
+            &path,
+            fs::read_to_string(&path).unwrap()
+                + "\n[[dod.item]]\nid = \"lint\"\ntext = \"Lint is clean\"\nrun = \"test -f lint.ok\"\n"
+                + "\n[[auth.rule]]\nid = \"prod-ssh\"\nscenario = \"data-loss\"\ncommand = \'^ssh\\s+prod-\'\n",
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+        let terms = in_force(&project);
+        assert!(terms
+            .get("items")
+            .and_then(|items| items.get("lint"))
+            .is_some());
+        assert!(terms
+            .get("rules")
+            .and_then(|rules| rules.get("prod-ssh"))
+            .is_some());
+        let record = util::read_json(&paths::contract_file(&repo))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.get("by").and_then(Value::as_str), Some("tightened"));
+    }
+
+    #[test]
+    fn a_project_without_a_gate_may_gain_one_freely() {
+        let _home = Home::new("contract-gate-");
+        let (_dir, repo) = repo_dir("contract-gate-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        set_verify(&repo, "");
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(
+            state_of(&verdict),
+            "pending",
+            "dropping the gate is a weakening"
+        );
+        auth::decide(&request_of(&verdict), true, "tty", false, "", false, "").unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        set_verify(&repo, "make test");
+        let project = Project::new(&repo);
+        assert_eq!(
+            state_of(&review(&project, "", "").unwrap()),
+            "ok",
+            "from no gate to a gate only tightens"
+        );
+        assert_eq!(
+            in_force(&project).get("verify").and_then(Value::as_str),
+            Some("make test")
+        );
+    }
+
+    #[test]
+    fn an_unreadable_file_changes_nothing() {
+        let _home = Home::new("contract-broken-");
+        let (_dir, repo) = repo_dir("contract-broken-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        fs::write(repo.join(".harness/project.toml"), "[project\nid = \n").unwrap();
+        let lenient = Project::lenient(&repo);
+        assert_eq!(
+            in_force(&lenient).get("verify").and_then(Value::as_str),
+            Some("test -f app.txt")
+        );
+        let verdict = review(&lenient, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "broken");
+        assert!(verdict
+            .get("problem")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .contains("project.toml"));
+        assert_eq!(lenient.id(), "demo", "the project keeps its name");
+        assert!(auth::pending(Some(&lenient)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn accept_is_the_humans_and_takes_the_file_as_it_stands() {
+        let _home = Home::new("contract-accept-");
+        let (_dir, repo) = repo_dir("contract-accept-");
+        let project = project_with(&repo, "test -f app.txt");
+        review(&project, "", "").unwrap();
+        set_verify(&repo, "true");
+        let project = Project::new(&repo);
+        review(&project, "", "").unwrap();
+        let changes = accept(&project, "tty").unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            in_force(&project).get("verify").and_then(Value::as_str),
+            Some("true")
+        );
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(
+            auth::pending(Some(&project)).unwrap().is_empty(),
+            "the question that was open is withdrawn"
+        );
+    }
+
+    #[test]
+    fn accept_without_a_readable_file_is_refused() {
+        let _home = Home::new("contract-accept2-");
+        let (_dir, repo) = repo_dir("contract-accept2-");
+        let project = project_with(&repo, "true");
+        fs::write(repo.join(".harness/project.toml"), "[project\nid = \n").unwrap();
+        let error = accept(&project, "tty").unwrap_err();
+        assert!(
+            error.message.contains("cannot be read"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn describe_names_whats_wrong_and_who_can_settle_it() {
+        let mut verdict: Map<String, Value> = Map::new();
+        put(&mut verdict, "state", Value::String("pending".into()));
+        put(
+            &mut verdict,
+            "changes",
+            Value::Array(vec![Value::String("verification gate `a` -> `b`".into())]),
+        );
+        put(
+            &mut verdict,
+            "request",
+            Value::String("R-20261218-abcdef".into()),
+        );
+        put(&mut verdict, "problem", Value::String(String::new()));
+        let said = describe(&Value::Object(verdict.clone()));
+        assert_eq!(
+            said,
+            "the file weakens the accepted contract (verification gate `a` -> `b`) and the human has \
+             not said yes: request R-20261218-abcdef — revert the change, or wait for `approve \
+             R-20261218-abcdef`"
+        );
+        put(&mut verdict, "state", Value::String("refused".into()));
+        assert!(describe(&Value::Object(verdict.clone())).starts_with(
+            "the human refused this change to the contract (verification gate `a` -> `b`, request \
+             R-20261218-abcdef)"
+        ));
+        put(&mut verdict, "state", Value::String("broken".into()));
+        put(
+            &mut verdict,
+            "problem",
+            Value::String("no gate found".into()),
+        );
+        assert_eq!(
+            describe(&Value::Object(verdict.clone())),
+            "no gate found — the contract accepted earlier stays in force; repair the file"
+        );
+        verdict.clear();
+        put(&mut verdict, "state", Value::String("ok".into()));
+        assert_eq!(describe(&Value::Object(verdict)), "");
+    }
+
+    #[test]
+    fn weakenings_names_only_what_got_looser() {
+        let old = serde_json::json!({
+            "verify": "make test",
+            "disable": ["a"],
+            "items": {"lint": {"id": "lint", "run": "make lint", "when": ["api/**"]}},
+            "rules": {"ssh": {"id": "ssh", "command": "^ssh"}},
+        });
+        // The same terms, differently ordered: no weakening.
+        assert_eq!(
+            weakenings(&old, &old),
+            Vec::<String>::new(),
+            "the same terms weaken nothing"
+        );
+        // A tightening: items and rules added, disable removed, nothing loosens.
+        let new = serde_json::json!({
+            "verify": "make test",
+            "disable": [],
+            "items": {"lint": {"id": "lint", "run": "make lint", "when": ["api/**"]},
+                      "fmt": {"id": "fmt", "run": "make fmt", "when": []}},
+            "rules": {"ssh": {"id": "ssh", "command": "^ssh"},
+                      "db": {"id": "db", "command": "^psql"}},
+        });
+        assert_eq!(
+            weakenings(&old, &new),
+            Vec::<String>::new(),
+            "a tightening loosens nothing"
+        );
+        // Each weakening is named in the oracle's words.
+        let loosened = serde_json::json!({
+            "verify": "",
+            "disable": ["a", "b"],
+            "items": {"lint": {"id": "lint", "run": "true", "when": []}},
+            "rules": {},
+        });
+        assert_eq!(
+            weakenings(&old, &loosened),
+            vec![
+                "verification gate `make test` -> none".to_string(),
+                "Definition-of-Done item `b` switched off".to_string(),
+                "project check `lint` changed (`make lint` -> `true`)".to_string(),
+                "project tripwire `ssh` removed".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn in_force_blends_the_file_with_what_was_accepted() {
+        let _home = Home::new("contract-blend-");
+        let (_dir, repo) = repo_dir("contract-blend-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        // A file that only adds is in force as it stands.
+        let path = repo.join(".harness/project.toml");
+        fs::write(
+            &path,
+            fs::read_to_string(&path).unwrap()
+                + "\n[[auth.rule]]\nid = \"prod-ssh\"\nscenario = \"data-loss\"\ncommand = \'^ssh\'\n",
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(in_force(&project)
+            .get("rules")
+            .and_then(|rules| rules.get("prod-ssh"))
+            .is_some());
+        // A loosened file falls back to the strictest blend.
+        fs::write(
+            &path,
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"\"\n",
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        let terms = in_force(&project);
+        assert_eq!(terms.get("verify").and_then(Value::as_str), Some("true"));
+        assert!(
+            terms
+                .get("rules")
+                .and_then(|rules| rules.get("prod-ssh"))
+                .is_some(),
+            "the accepted tripwire is still demanded"
+        );
     }
 }

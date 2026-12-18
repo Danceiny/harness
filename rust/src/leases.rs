@@ -326,15 +326,12 @@ fn file_size(path: &Path) -> u64 {
 ///
 /// The `tasks` module checks leases for its own Definition of Done, so it cannot
 /// be loaded here (that would be a cycle); the record it reads is read directly.
+/// Tasks belong to the engineer now: the record lives in the engineer home, never in a repository.
 fn task_closed(lease: &Lease) -> bool {
-    if lease.task.is_empty() || lease.root.is_empty() {
+    if lease.task.is_empty() {
         return false;
     }
-    let project = Project::new(Path::new(&lease.root));
-    if !project.initialized() {
-        return false;
-    }
-    let record = project.tasks_dir().join(&lease.task).join("task.json");
+    let record = crate::tasks::task_dir(&lease.task).join("task.json");
     match util::read_json(&record) {
         Ok(Some(record)) => matches!(
             record.get("state").and_then(Value::as_str),
@@ -788,9 +785,9 @@ mod tests {
         !state.is_empty() && !state.starts_with('Z')
     }
 
-    /// The task record the `tasks` wave will own; `task_closed` reads exactly this file.
-    fn make_task(repo: &Path, id: &str, state: &str) {
-        let dir = repo.join(".harness/tasks").join(id);
+    /// The task record the `tasks` wave owns; `task_closed` reads exactly this file.
+    fn make_task(_repo: &Path, id: &str, state: &str) {
+        let dir = crate::tasks::task_dir(id);
         std::fs::create_dir_all(&dir).unwrap();
         util::write_json(
             &dir.join("task.json"),

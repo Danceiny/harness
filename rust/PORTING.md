@@ -45,8 +45,13 @@ At the cutover the crate moves to the repository root and the Python code is ret
    through `util::parse_duration`, `util::parse_when`, `util::human_delta`.
 6. **Regular expressions.** Rule patterns come from people and use PCRE habits (`(?=…)`, `(?!…)`, `(?i)`):
    compile them with `fancy_regex`. Patterns that are harness's own use `regex`.
-7. **Dependencies.** Only what `Cargo.toml` already lists. Adding one needs a reason written here: the
-   binary stays small and its supply chain short.
+7. **Harness stays thin.** What harness keeps is the architecture — what must be true and who decides —
+   and the evolution loop. Everything a maintained tool already does is borrowed and called, never
+   rebuilt: the agent body itself (Claude Code, Codex, ZCode, dsh are driven, never rebuilt), long tasks
+   (LoopX and the agent tools' subagents), memory (OpenViking), argument parsing (`clap`), build, test
+   and deploy (the repository's own tooling). Before writing a module, name the external thing that
+   does it; harness code is only the part that decides and records. A dependency is added by saying
+   here what hand-written wheel it replaces. `docs/design-brief.md`, "What harness is", has the table.
 8. **Tests.** Port the Python tests that exercise the module as `#[cfg(test)]` tests in the same file.
    A test that sets an environment variable holds `testutil::Env` (the environment is process-wide);
    `testutil::Home` gives a scratch engineer home, `testutil::repository` a scratch git repository. Tests
@@ -211,11 +216,11 @@ not depend on the model (`auth-check` 276, `auth` 35, `memory` 23, `report` 17, 
 again once the commands exist (`python3 rust/tests/golden/record.py`, with the Python of tag
 `python-v0.1` as the oracle).
 
-- **No new dependency.** `cli.rs` parses what `cli.py`'s argparse accepts: subcommands and groups,
-  `--flag`, `--option value`, `--option=value`, positionals, abbreviations argparse would not
-  accept either, `--` before a command for `prove` and `verify`, `--help`. A usage error prints
-  what argparse printed for the recorded cases — `usage: …` on stderr and exit 2 — and that is
-  checked against the corpus, not remembered.
+- **`clap` parses.** No argparse emulation: help and usage errors are clap's (a usage error exits 2).
+  The destination names are argparse's, because the command lanes read `args.opt("task")` by them.
+  Python's wording stays the specification for what a command prints as its result and for its error
+  messages; a recorded case that holds argparse's own usage or help text is recorded again after the
+  cutover.
 - **The parsed command is one shape**, so no command waits on the parser: `cli::Args` holds the
   option values by name (`flag("dry_run")`, `opt("task")`, `list("dod")`, `positionals()`), the way
   argparse's `Namespace` did.
@@ -223,10 +228,12 @@ again once the commands exist (`python3 rust/tests/golden/record.py`, with the P
   lane's: the common helpers (`project()`, `task()`, `say`) and the commands for tasks, acceptance,
   the inbox, the handoff, the brief, the board, the clock, setup, init, doctor, integrate, whoami.
   `src/commands/gates.rs` is the `gates` lane's: authorization, evidence (`verify`, `prove`,
-  `evidence`), routing (`tools`, `x`, `route`, `delegate`, `drive`), the report and its companions,
-  memory and lessons, retro, leases and `gc`, LoopX, `hook`, `channel`, `self`, and the two 0.3 adds
-  (`ask add|list|send|answer|withdraw`, `tool note`). `src/cli.rs` and `src/main.rs` are the `cli`
-  lane's, and it is the one that turns the golden areas on.
+  `evidence`), `tools` and `x`, the report and retro, lessons, leases and `gc`, `hook`, `channel`,
+  `self`, and the 0.3 adds (`ask add|list|send|answer|withdraw`, `tool note|learn|generate|check`,
+  `bootstrap`). `src/cli.rs` and `src/main.rs` are the `cli` lane's, and it is the one that turns the
+  golden areas on.
+- **Not ported, on purpose** (ground rule 7): `route`, `delegate`, `drive`, `memory *`, `playbook`,
+  `template`, `loopx *`, and `tool run`. They are what the borrowed tools are for.
 - **`commands::human(action)` comes first** in every command of the gates lane that decides
   something: `auth approve|deny|grant|revoke|withdraw|policy`, `contract` acceptance, `integrate
   --remove`, the roster. With an empty `auth::human_channel()` it refuses with `auth::ONLY_HUMAN`

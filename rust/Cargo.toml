@@ -27,6 +27,7 @@ libc = "0.2"
 sha1 = "0.10"
 sha2 = "0.10"
 unicode-width = "0.2"
+clap = { version = "4", features = ["derive"] }
 
 [profile.dev]
 debug = 0

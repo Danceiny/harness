@@ -98,6 +98,8 @@ imposes ([Integrations](integrations.md)).
 | M12 | Long memory | **built** — facts, feedback and references survive sessions and are recalled in the brief; semantic recall through OpenViking | Memory points to tools; what can run lives in a tool (M14) | — |
 | M13 | Long tasks | **partial** — the handoff, `harness drive`, the LoopX bridge | A large task decomposes into subtasks with dependencies, each with its own Definition of Done; checkpoints carry it across sessions and machines | 0.5 |
 | M14 | How a repository builds, tests and deploys is learned once — and then harness generates and maintains the tools | **partial** — built from 0.3: detection writes a manifest in the repository (`.harness/tools.toml` — the toolchains and their versions, the steps and their order, each with a time limit and a check that skips it when the machine is ready), and harness generates the whole set from it and keeps it: standalone `sh` scripts, skills, a README under `.harness/tools/`; a fix met in a task is learned into it with the two runs that showed the need (`tool learn`), and `tool check` names a file edited by hand. Not yet: a toolchain learned from a session's own failures, before anyone fixes it by hand | **Harness generates the whole set from the manifest and maintains it**: `setup`, `check`, `build`, `test` and `deploy` as scripts an agent, a person or CI runs with nothing but a shell, and the same knowledge as skills, for an agent that has to go beyond the deterministic path. What is learned the hard way is learned into the tool (`tool learn`): a step with its command, its check, and the two runs that showed the need — generated into scripts and skills again. First a skill, then an application: a skill is read by a model every time it is used; the application starts in milliseconds and never reads anything | 0.3 |
+| M15 | Comment Sicko: restating comments become types or lint | **partial** — `comments::scan` flags restatements and keeps decision comments; nothing deletes yet | A reviewer-tier (or human) apply step removes the comment and, when possible, adds the type/lint that replaces it; optional DoD item `comments.clean` | 0.4 |
+| M16 | Formal checks for concurrency and state machines | **partial** — `formal::init` writes a TLA+ skeleton; `formal::check` runs `tlc` when present; off unless the task language suggests it | Opt-in DoD / path globs; prove the check fails on a broken variant before trusting it; toolchain via `.harness/tools.toml` | 0.4 |
 
 ## 2. Harness and authorization
 
@@ -174,9 +176,21 @@ also what makes "one command to install, works for years" true on a server that 
 | Release | What lands |
 |---|---|
 | **0.2 — The kernel in Rust** | Everything 0.1 did, ported with a differential test against the Python version as the oracle; the model corrected (a machine hosts engineers, an engineer works in any repository); asks, claims, the tools harness generates and the evolution loop (A10, A11, M14, M11); ZCode wired to the enforced level; this brief as the honest record |
-| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8); what a core path may depend on (H7); what the generated tools still owe (M14) |
-| **0.4 — Method as mechanism** | Priority with reasons and re-ranking (M1); verification depth by risk × time (M2); the widen-before-you-dig hook (M3); owner maps, architecture rules, call-chain artifacts, the timeline tool, the test ladder, the independent review, the debt ledger (M4–M10) |
+| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8); what a core path may depend on (H7); what the generated tools still owe (M14); **intake** (goal + done + evidence → task draft); **decisions ledger** (each micro-change keep/discard with evidence, dawn `show-work`) |
+| **0.4 — Method as mechanism** | Priority with reasons and re-ranking (M1); verification depth by risk × time (M2); the widen-before-you-dig hook (M3); owner maps, architecture rules, call-chain artifacts, the timeline tool, the test ladder, the independent review, the debt ledger (M4–M10); **Comment Sicko** (M15: restating comments → lint/types); **formal/TLA+** (M16: optional TLC for retry/state-machine tasks); **interrogate** (read-only review where every claim cites a failing run); **correct --prove** (lesson promotion must hang red on a bad tree first) |
 | **0.5 — The organization** | The operations catalogue (H1); evidence kept whole and mirrored (H2); self-improvement by proposal (M11); task decomposition (M13); the MCP server form (A4); a dashboard and other companions as separate packages that talk to the core over its command line |
+
+### Poteto gaps (plain language)
+
+Worked on branch `rust/poteto-gaps` in parallel with the 0.2 port. Library modules land first; CLI wiring waits for the command surface on 0.2.
+
+| Want | Module | When |
+|---|---|---|
+| Dispatch with only goal, done, and evidence | `intake` | 0.3 |
+| Overnight each change is keep or discard; morning one-page review | `decisions` | 0.3 |
+| Delete comments that only restate code | `comments` | 0.4 |
+| TLA+/TLC for concurrency, off by default | `formal` | 0.4 |
+| Cursor support | — | not doing |
 
 ## What is not covered
 

@@ -170,6 +170,36 @@ pub fn problems(task_id: &str) -> Result<Vec<String>> {
     Ok(problems)
 }
 
+/// Upgrade the trailing pending row to keep or discard (same evidence/tree kept).
+pub fn resolve(project: Option<&Project>, task: &Task, verdict: &str, note: &str) -> Result<Decision> {
+    let verdict = verdict.trim();
+    if ![KEEP, DISCARD].contains(&verdict) {
+        bail!("resolve needs keep or discard (got {:?})", verdict);
+    }
+    let rows = list(&task.id)?;
+    let Some(last) = rows.last() else {
+        bail!("no decisions recorded for {}", task.id);
+    };
+    if last.verdict != PENDING {
+        bail!(
+            "last decision for {} is {}, not pending",
+            task.id,
+            last.verdict
+        );
+    }
+    record(
+        project,
+        task,
+        &format!("resolve: {}", last.action),
+        &last.tree,
+        &last.command,
+        last.exit,
+        verdict,
+        if note.is_empty() { "resolved" } else { note },
+        &last.evidence,
+    )
+}
+
 /// Compact dawn review: counts and the last few keeps/discards. No model.
 pub fn show_work(task_id: &str) -> Result<String> {
     let rows = list(task_id)?;
@@ -331,5 +361,15 @@ mod tests {
         let task = scratch_task(&home);
         let error = record(None, &task, "x", "t", "true", 0, "maybe", "", "").unwrap_err();
         assert!(error.to_string().contains("keep, discard, or pending"));
+    }
+
+    #[test]
+    fn resolve_upgrades_pending() {
+        let home = Home::new("decisions-resolve-");
+        let task = scratch_task(&home);
+        record(None, &task, "wip", "t", "true", 0, PENDING, "", "E-9").unwrap();
+        let kept = resolve(None, &task, KEEP, "looks good").unwrap();
+        assert_eq!(kept.verdict, KEEP);
+        assert!(problems(&task.id).unwrap().is_empty());
     }
 }

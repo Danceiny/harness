@@ -1242,12 +1242,22 @@ fn stop(run: &mut Run) -> Result<()> {
     // What the task needs from somebody else is asked for, not waited for (A10). A fix that was
     // made by hand is in the repository's tool before the task is put down (M14). A claim of an
     // outcome in the last message cites the run behind it (A11) — refused once: a second refusal of
-    // the same words teaches nothing, and the later ones are counted for the record.
+    // the same words teaches nothing, and the later ones are counted for the record. A micro-change
+    // left pending, or kept without evidence, is named here too (poteto decisions ledger).
     if let Some(task) = task.as_ref() {
         let unsent = crate::asks::gate_problems(task, None);
         if !unsent.is_empty() {
             marks.push(format!("asks:{}", util::digest(&unsent.join("\n"), 8)));
             reasons.extend(unsent);
+        }
+        if let Ok(decision_gaps) = crate::decisions::problems(&task.id) {
+            if !decision_gaps.is_empty() {
+                marks.push(format!(
+                    "decisions:{}",
+                    util::digest(&decision_gaps.join("\n"), 8)
+                ));
+                reasons.extend(decision_gaps);
+            }
         }
         if task.state == "active" {
             let by_hand = crate::tools::problems(task);

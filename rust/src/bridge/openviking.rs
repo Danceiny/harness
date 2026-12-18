@@ -227,40 +227,25 @@ fn request(method: &str, path: &str, body: Option<&Value>, timeout: Option<f64>)
     })()
     .map_err(|why| HarnessError::new(format!("OpenViking is unreachable ({})", why)))?;
     let (code, raw) = outcome;
-    let text = String::from_utf8_lossy(&raw);
-    if code >= 400 {
-        bail!(
-            "OpenViking answered {} for {} {}",
-            code,
-            path,
-            util::one_line(&text, 200)
-        );
+    match harness_bridge::decode_response(code, &raw) {
+        Ok(value) => Ok(value),
+        Err(message) => {
+            if let Some(rest) = message.strip_prefix("answered ") {
+                // rest is "{code}: {body-snippet}"
+                let (code_text, body) = rest.split_once(": ").unwrap_or((rest, ""));
+                bail!(
+                    "OpenViking answered {} for {} {}",
+                    code_text,
+                    path,
+                    util::one_line(body, 200)
+                );
+            }
+            if message == "returned something that is not JSON" {
+                bail!("OpenViking returned something that is not JSON for {}", path);
+            }
+            bail!("OpenViking: {}", message);
+        }
     }
-    let payload: Value = if text.trim().is_empty() {
-        Value::Object(Map::new())
-    } else {
-        serde_json::from_str(text.trim())
-            .map_err(|_| HarnessError::new(format!("OpenViking returned something that is not JSON for {}", path)))?
-    };
-    if payload.get("status").and_then(Value::as_str) == Some("error") {
-        let error = payload.get("error").cloned().unwrap_or(Value::Null);
-        let message = error
-            .get("message")
-            .and_then(Value::as_str)
-            .map(String::from)
-            .or_else(|| {
-                error
-                    .get("code")
-                    .and_then(Value::as_str)
-                    .map(String::from)
-            })
-            .unwrap_or_else(|| "error".to_string());
-        bail!("OpenViking: {}", message);
-    }
-    Ok(match payload.get("result") {
-        Some(result) => result.clone(),
-        None => payload,
-    })
 }
 
 // --- recall and capture -------------------------------------------------------------------------------------

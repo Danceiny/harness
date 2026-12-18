@@ -60,15 +60,18 @@ adapter's own installer. Do not vendor either into the kernel.
 
 - **Stay:** bind / push / DoD as `--validation-command`; fail-open; one-way lease ownership.
 - **Upgrade:** version matrix (see `loopx::SUPPORTED`); optional read-only status pull.
-- **Externalize:** version matrix lives in workspace crate `harness-bridge`; orchestration stays in
-  `src/bridge/loopx.rs` until bind/push move. The **contract** (todo ↔ task id, validation command,
-  binding file) remains documented and tested.
+- **Externalize:** workspace crate `harness-bridge` owns version matrix, CLI invoke, and the
+  todo add/show argv + response parsers (`loopx_protocol`). Binding files, task links and journals
+  stay in `src/bridge/loopx.rs` (engineer state). The **contract** (todo ↔ task id, validation
+  command, binding file) remains documented and tested.
 - **Not:** a second writable board, or deleting LoopX from the ecosystem table.
 
 ### OpenViking
 
 - Files remain the memory source of truth; the server is best-effort recall/capture.
 - HTTPS is first-class (via `curl` on PATH); plain `http://` keeps the std client for tests.
+- HTTP transport + envelope decode live in `harness-bridge`; recall/capture orchestration stays in
+  `src/bridge/openviking.rs`.
 - Level rises to “bridge verified” only after a live server or vendor mock is exercised.
 - Optional live probe (not part of default `make verify`):
 

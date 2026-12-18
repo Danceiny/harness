@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use serde_json::{Map, Value};
+
 #[derive(Debug)]
 pub struct CurlError(pub String);
 
@@ -255,9 +257,42 @@ pub fn curl_call(
     Ok((code, body_text.as_bytes().to_vec()))
 }
 
+/// Decode an OpenViking HTTP answer: status + body → unwrapped `result`, or an error string.
+///
+/// HTTP ≥400, a non-JSON body, and envelopes with `"status":"error"` all become `Err`.
+pub fn decode_response(code: u16, raw: &[u8]) -> Result<Value, String> {
+    let text = String::from_utf8_lossy(raw);
+    if code >= 400 {
+        let one_line: String = text.chars().take(200).collect::<String>().replace('\n', " ");
+        return Err(format!("answered {code}: {one_line}"));
+    }
+    let payload: Value = if text.trim().is_empty() {
+        Value::Object(Map::new())
+    } else {
+        serde_json::from_str(text.trim()).map_err(|_| {
+            "returned something that is not JSON".to_string()
+        })?
+    };
+    if payload.get("status").and_then(Value::as_str) == Some("error") {
+        let error = payload.get("error").cloned().unwrap_or(Value::Null);
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .or_else(|| error.get("code").and_then(Value::as_str).map(String::from))
+            .unwrap_or_else(|| "error".to_string());
+        return Err(message);
+    }
+    Ok(match payload.get("result") {
+        Some(result) => result.clone(),
+        None => payload,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn split_http_parses_host_port_path() {
@@ -265,5 +300,20 @@ mod tests {
         assert_eq!(host, "127.0.0.1");
         assert_eq!(port, 1933);
         assert_eq!(base, "/v1");
+    }
+
+    #[test]
+    fn decode_response_unwraps_result_and_errors() {
+        let ok = decode_response(200, br#"{"result":{"hits":[]}}"#).unwrap();
+        assert_eq!(ok, json!({"hits":[]}));
+        let bare = decode_response(200, br#"{"hits":[1]}"#).unwrap();
+        assert_eq!(bare, json!({"hits":[1]}));
+        assert!(decode_response(500, b"nope").unwrap_err().contains("500"));
+        assert!(decode_response(
+            200,
+            br#"{"status":"error","error":{"message":"boom"}}"#
+        )
+        .unwrap_err()
+        .contains("boom"));
     }
 }

@@ -92,7 +92,11 @@ do not `cargo clean`. Run `rustfmt` on the files you change.
 | 2 | `tasks`, `handoff`, `auth`, `contract`, `notify` | done |
 | 3 | `hooks`, `brief`, `route`, `loopx`, `openviking`, `bootstrap`, `doctor`, `toml_edit`, `integrations`, `asks`, `claims`, `tools` | done |
 | 4 | `cli`, `main`, `commands/*`: every command the Python had, and the ones 0.3 adds | done |
+<<<<<<< HEAD
 | 5 | `toml_edit` borrowed; `crates/harness-bridge` holds LoopX version/protocol + OV HTTP/HTTPS; orchestration in `src/bridge/`. See `docs/integrations-landscape.md`. | in progress |
+=======
+| 5 | `crates/harness-bridge`: version matrix, LoopX CLI invoke + todo protocol, OV HTTP/HTTPS + envelope decode; engineer-state orchestration remains in `src/bridge/`. Cutover + docs. See `docs/integrations-landscape.md`. | in progress |
+>>>>>>> e4764ab (Extract LoopX protocol and OV envelope into harness-bridge)
 
 The binary serves 98 commands: the 77 the Python had, and 21 that 0.3 adds (`ask add|list|send|answer|
 withdraw|board`, `engineer list|add|default|remove`, `evolve list|order|settle|replay|revert|keep`,

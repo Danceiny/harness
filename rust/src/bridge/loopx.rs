@@ -15,10 +15,8 @@
 //! [`SUPPORTED`]; optional [`status_pull`] reads todo state without claiming.
 use std::fs;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::time::Duration;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -28,7 +26,8 @@ use crate::paths::{self, Project};
 use crate::tasks::{self, Task};
 use crate::util::{self, HarnessError, Result};
 
-pub const PRIORITIES: [&str; 5] = ["P0", "P1", "P2", "P3", "P4"];
+/// LoopX priorities — owned by `harness-bridge`, re-exported for callers.
+pub use harness_bridge::PRIORITIES;
 
 /// LoopX CLI versions this bridge was checked against (lowest first).
 ///
@@ -85,23 +84,12 @@ pub fn status_pull(project: &Project, task: &Task) -> Result<TodoStatus> {
     if bound.goal_id.is_empty() {
         bail!("no LoopX goal is bound to this project: `harness loopx bind <goal-id>`");
     }
-    let args = vec![
-        "todo".to_string(),
-        "--todo-id".to_string(),
-        link.todo.clone(),
-        "show".to_string(),
-    ];
+    let args = harness_bridge::todo_show_args(&link.todo);
     let data = call(&bound, &args, CALL_TIMEOUT)?;
-    let status = data
-        .get("status")
-        .and_then(Value::as_str)
-        .or_else(|| data.get("state").and_then(Value::as_str))
-        .unwrap_or("")
-        .to_string();
     Ok(TodoStatus {
         goal: link.goal,
         todo: link.todo,
-        status,
+        status: harness_bridge::status_from_response(&data),
         raw: data,
     })
 }
@@ -159,36 +147,11 @@ pub fn unbind(project: &Project) {
 
 /// ``git:github.com/owner/repo`` — the credential-free identity LoopX uses for workspace isolation.
 pub fn repository_identity(project: &Project) -> String {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
     let (code, url, _) = util::git(project.root.as_path(), &["config", "--get", "remote.origin.url"]);
     if code != 0 || url.is_empty() {
         return String::new();
     }
-    let pattern = PATTERN.get_or_init(|| {
-        Regex::new(r"(?:@|://)(?:[^@/]*@)?([^:/]+)[:/](.+?)(?:\.git)?/?$").expect("origin pattern")
-    });
-    let Some(found) = pattern.captures(url.trim()) else {
-        return String::new();
-    };
-    format!(
-        "git:{}/{}",
-        &found[1],
-        found[2].trim_start_matches('/')
-    )
-}
-
-/// `shlex.quote`: what the shell reads back as one word.
-fn shell_quote(part: &str) -> String {
-    static UNSAFE: OnceLock<Regex> = OnceLock::new();
-    if part.is_empty() {
-        return "''".to_string();
-    }
-    let unsafe_chars =
-        UNSAFE.get_or_init(|| Regex::new("[^a-zA-Z0-9_@%+=:,./-]").expect("quote pattern"));
-    if !unsafe_chars.is_match(part) {
-        return part.to_string();
-    }
-    format!("'{}'", part.replace('\'', "'\"'\"'"))
+    harness_bridge::repository_identity_from_url(&url)
 }
 
 /// The command that starts this harness, by absolute path — never the PATH entry, which moves with
@@ -203,20 +166,11 @@ fn launcher() -> String {
 
 /// The command LoopX runs (without a shell) before it lets the todo complete.
 pub fn validation_command(project: &Project, task: &Task) -> String {
-    let program = launcher();
-    [
-        program,
-        "-C".to_string(),
-        project.root.to_string_lossy().into_owned(),
-        "dod".to_string(),
-        "check".to_string(),
-        "--task".to_string(),
-        task.id.clone(),
-    ]
-    .iter()
-    .map(|part| shell_quote(part))
-    .collect::<Vec<_>>()
-    .join(" ")
+    harness_bridge::validation_command(
+        &launcher(),
+        &project.root.to_string_lossy(),
+        &task.id,
+    )
 }
 
 /// One answer of the `loopx` CLI, as its JSON envelope.
@@ -289,14 +243,11 @@ pub fn push(project: &Project, task: &mut Task, priority: &str) -> Result<LoopxL
     if let Some(existing) = link_of(task) {
         return Ok(existing);
     }
-    let mut level = if priority.is_empty() {
+    let level = if priority.is_empty() {
         tasks::priority(task, None).to_string()
     } else {
         priority.to_string()
     };
-    if !PRIORITIES.contains(&level.as_str()) {
-        level = "P1".to_string();
-    }
     let text = util::one_line(
         &format!(
             "{} — harness task {}; done when its Definition of Done passes (`harness done`)",
@@ -304,31 +255,15 @@ pub fn push(project: &Project, task: &mut Task, priority: &str) -> Result<LoopxL
         ),
         220,
     );
-    let mut args = vec![
-        "todo".to_string(),
-        "--goal-id".to_string(),
-        bound.goal_id.clone(),
-        "--role".to_string(),
-        "agent".to_string(),
-        "--text".to_string(),
-        text,
-        "--priority".to_string(),
-        level,
-        "--validation-command".to_string(),
-        validation_command(project, task),
-    ];
-    let identity = repository_identity(project);
-    if !identity.is_empty() {
-        args.push("--task-repository".to_string());
-        args.push(identity);
-    }
-    args.push("add".to_string());
+    let args = harness_bridge::todo_add_args(
+        &bound.goal_id,
+        &text,
+        &level,
+        &validation_command(project, task),
+        &repository_identity(project),
+    );
     let data = call(&bound, &args, CALL_TIMEOUT)?;
-    let todo = match data.get("todo_id") {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Number(number)) => number.to_string(),
-        _ => String::new(),
-    };
+    let todo = harness_bridge::todo_id_from_response(&data);
     let link = LoopxLink {
         goal: bound.goal_id.clone(),
         todo,

@@ -32,8 +32,8 @@ Plain-language table in `docs/design-brief.md` under **Poteto gaps**. Cursor sup
 
 ## Still open (wave 5)
 
-- Finish moving bind/push/memory orchestration behind `harness-bridge` traits
-- Drop unused adapters; cutover notes
+- Optional: host traits so bind/push callers need no `Project`/`Task` types in the bridge crate
+- Cutover notes when Python is retired; live OV container when docker is available
 
 ## Tests
 

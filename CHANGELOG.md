@@ -21,6 +21,9 @@ All notable changes to this project are recorded here. The format follows
 - `rsi::adopt` routes `check:*` through `correct`, other targets to owner-decision asks.
 - LoopX / OpenViking live under `bridge/` (crate-root re-exports kept).
 - Workspace crate `harness-bridge`: LoopX version matrix + OpenViking HTTP/HTTPS transport extracted.
+- `harness-bridge::loopx_protocol`: todo add/show argv builders, response parsers, validation-command
+  quoting, repository-identity parsing (bind/push state stays in `src/bridge/loopx.rs`).
+- `harness-bridge::decode_response`: OpenViking envelope unwrap shared with the bridge.
 
 ### Changed
 

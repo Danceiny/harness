@@ -84,12 +84,21 @@ filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on
 | 1 | golden | `tests/golden/**`, `tests/golden.rs` |done |
 | 2 | tasks | `tasks`, `handoff` | done |
 | 2 | auth | `auth`, `contract`, `notify` | done — reviewed by the lead line by line |
-| 3 | hooks | `hooks`, `brief` | |
-| 3 | orchestration | `route`, `loopx`, `openviking` | |
-| 3 | setup | `bootstrap`, `doctor`, `tomledit` (+ `config::set_value`) | |
-| 3 | wiring | `integrations` | |
-| 4 | cli | `cli`, `commands` | |
+| 3 | hooks | `hooks`, `brief` (+ `inbox` per engineer) | done — the lead finished it and wired 0.3 into it |
+| 3 | orchestration | `route`, `loopx`, `openviking` | done — the lead closed a process-environment defect |
+| 3 | setup | `bootstrap`, `doctor`, `toml_edit` (+ `config::set_value`) | done |
+| 3 | wiring | `integrations` | done |
+| 3 | lead | `asks` (A10), `claims` (A11), `tools` (M14); ancestry read fail-closed | done |
+| 4 | cli | `cli`, `main`, golden areas un-ignored | |
+| 4 | commands · work | `commands/mod`, `commands/work` | |
+| 4 | commands · gates | `commands/gates` | |
 | 5 | lead | golden run, cutover, docs | |
+
+The four wave-3 lanes stopped at 15:22 on 2026-12-18 on the account's usage limit, each in its
+last full run. Their files compiled and their tests passed; the lead read the diffs of the shared
+files and of the paths that decide, found three things (a promoted lesson written as one inline
+table instead of a check, a runner's marks set on the harness process, two tests that waited for a
+writer that had landed), closed them, and committed the wave lane by lane.
 
 ## The model (corrected 2026-12-18): machine, engineer, repository
 
@@ -192,6 +201,41 @@ and `GIT_TERMINAL_PROMPT` (see `tasks.rs`'s `scrub_git`).
 **Not in this wave** — port only, add no feature: external asks (A10), claims citing evidence (A11),
 the core-path authorization scenario (H7), token accounting (A3), automatic leases (H3), parallel
 lanes (A8). The lead adds those after the port, with their own tests.
+
+## The wave-4 brief: the command line (shared by its lanes)
+
+The binary has to do what the Python's did, byte for byte where the corpus says so: `tests/golden.rs`
+runs `CARGO_BIN_EXE_harness` and compares its output after normalization. Six areas of the corpus do
+not depend on the model (`auth-check` 276, `auth` 35, `memory` 23, `report` 17, `leases` 16, `setup`
+21) and must pass as recorded. The `-v1` areas were recorded against the old model and are recorded
+again once the commands exist (`python3 rust/tests/golden/record.py`, with the Python of tag
+`python-v0.1` as the oracle).
+
+- **No new dependency.** `cli.rs` parses what `cli.py`'s argparse accepts: subcommands and groups,
+  `--flag`, `--option value`, `--option=value`, positionals, abbreviations argparse would not
+  accept either, `--` before a command for `prove` and `verify`, `--help`. A usage error prints
+  what argparse printed for the recorded cases — `usage: …` on stderr and exit 2 — and that is
+  checked against the corpus, not remembered.
+- **The parsed command is one shape**, so no command waits on the parser: `cli::Args` holds the
+  option values by name (`flag("dry_run")`, `opt("task")`, `list("dod")`, `positionals()`), the way
+  argparse's `Namespace` did.
+- **Three files, three owners.** `src/commands/mod.rs` and `src/commands/work.rs` are the `work`
+  lane's: the common helpers (`project()`, `task()`, `say`) and the commands for tasks, acceptance,
+  the inbox, the handoff, the brief, the board, the clock, setup, init, doctor, integrate, whoami.
+  `src/commands/gates.rs` is the `gates` lane's: authorization, evidence (`verify`, `prove`,
+  `evidence`), routing (`tools`, `x`, `route`, `delegate`, `drive`), the report and its companions,
+  memory and lessons, retro, leases and `gc`, LoopX, `hook`, `channel`, `self`, and the two 0.3 adds
+  (`ask add|list|send|answer|withdraw`, `tool note`). `src/cli.rs` and `src/main.rs` are the `cli`
+  lane's, and it is the one that turns the golden areas on.
+- **`commands::human(action)` comes first** in every command of the gates lane that decides
+  something: `auth approve|deny|grant|revoke|withdraw|policy`, `contract` acceptance, `integrate
+  --remove`, the roster. With an empty `auth::human_channel()` it refuses with `auth::ONLY_HUMAN`
+  and exit 4, exactly as `commands._human` did. `HARNESS_DELEGATED=1` or `HARNESS_DRIVEN=1` refuses
+  first of all.
+- **Output discipline**: a command prints through one writer, so the corpus and a test see the same
+  bytes; a `Refused` is exit 4, a usage error exit 2, a failed check its own code.
+- **Tests** are the Python's, ported: `tests/test_cli.py` and the command tests of every other
+  `tests/test_*.py`, one Rust test per Python test, named for it.
 
 ## Notes for later waves
 

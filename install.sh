@@ -113,15 +113,17 @@ case "$BIN" in /*) ;; *) BIN="$(pwd)/$BIN" ;; esac
 
 # --- where this script runs from: a checkout, an installation, or a pipe ----------------------
 # SELF: a directory holding this script that is a checkout (it can build) or an installation (it
-# keeps a receipt); CHECKOUT says which.
+# keeps a receipt); CHECKOUT says which. SCRIPT: this script as a file, when it was read from one.
 SELF=""
 CHECKOUT=0
+SCRIPT=""
 case "$0" in
   */*) self_dir="$(dirname "$0")" ;;
   install.sh) self_dir="." ;;   # `sh install.sh` from inside the checkout
   *) self_dir="" ;;             # piped into a shell: $0 is the shell itself
 esac
 if [ -n "$self_dir" ] && [ -f "$self_dir/install.sh" ]; then
+  SCRIPT="$self_dir/install.sh"
   if [ -f "$self_dir/rust/Cargo.toml" ]; then SELF="$(cd "$self_dir" && pwd -P)"; CHECKOUT=1
   elif [ -f "$self_dir/.install" ]; then SELF="$(cd "$self_dir" && pwd -P)"
   fi
@@ -305,9 +307,8 @@ esac
 if [ "$MODE" = source ] && [ "$IN_PLACE" -eq 0 ]; then cp "$BUILT" "$HARNESS"; fi
 
 # A copy of this script beside the binary: taking harness out needs no network, and a piped
-# script cannot be read twice. From a checkout it is this file; piped from GitHub, it is fetched
-# at the tag that was installed.
-SCRIPT="$SELF/install.sh"
+# script cannot be read twice. Read from a file, it is that file, wherever it was; piped from
+# GitHub, it is fetched at the tag that was installed.
 if [ ! -f "$SCRIPT" ] && [ -z "$URL" ]; then
   case "$REPO" in
     https://github.com/*/*)

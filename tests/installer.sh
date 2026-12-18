@@ -199,6 +199,16 @@ human_here "$D"
 [ ! -e "$D/elsewhere/bin/harness" ] || fail "--uninstall did not find the command where it went"
 ok "the copy beside the binary finds the command, wherever --bin put it"
 
+D="$(fresh standalone-script)"; release "$D/rel"
+mkdir -p "$D/elsewhere"; cp "$INSTALL" "$D/elsewhere/install.sh"
+# The installer as a file of its own — in no checkout, beside no installation — and a release from
+# somewhere that is not GitHub: later, nothing could fetch this script back to take harness out.
+(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_APPLICATIONS="$D/nowhere" \
+  sh "$D/elsewhere/install.sh" --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate) > "$D/install.out" 2>&1 ||
+  { cat "$D/install.out"; fail "install from a copy of the installer that is on its own"; }
+[ -f "$D/inst/install.sh" ] || fail "a copy of the installer that is on its own is not kept beside the binary"
+ok "the installer kept beside the binary is there when the script ran as a file of its own"
+
 D="$(fresh uninstall-foreign-link)"; release "$D/rel"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --name "Grace" --role "SRE" --no-integrate || fail "install"
 human_here "$D"

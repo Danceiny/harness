@@ -2926,6 +2926,30 @@ pub fn cmd_integrate(
             }
         }
     }
+    // Borrowed adapter path for Gemini / OpenCode / Copilot — never a new in-kernel dialect.
+    let adapter_tools: Vec<&str> = plans
+        .iter()
+        .map(|row| row.item.name)
+        .filter(|name| crate::adapter_wire::ADAPTER_TOOLS.contains(name))
+        .collect();
+    if !adapter_tools.is_empty() {
+        match crate::adapter_wire::wire(&adapter_tools, args.dry_run, args.remove) {
+            Ok(lines) => {
+                for line in &lines {
+                    say(&format!("  adapter: {line}"));
+                }
+                if !args.dry_run && !args.remove {
+                    if let Some((name, _)) = crate::adapter_wire::preferred_adapter() {
+                        let _ = crate::adapter_wire::record_wired(&adapter_tools, name);
+                    }
+                }
+            }
+            Err(error) => {
+                problem(&format!("harness: borrowed adapter: {}", error.message));
+                problems += 1;
+            }
+        }
+    }
     if !args.remove && in_another_home() {
         say("");
         say(&OTHER_HOME_NOTE.replace("{home}", &machine::machine_home().to_string_lossy()));

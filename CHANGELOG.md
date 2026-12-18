@@ -15,7 +15,11 @@ All notable changes to this project are recorded here. The format follows
 - LoopX version matrix (`loopx::SUPPORTED`) and optional read-only `status_pull`.
 - OpenViking `https://` via `curl` on PATH (plain `http://` unchanged).
 - Mem0 reserved as experimental `[memory] backend` (clear refusal until implemented).
-- Poteto CLI: `rsi check`, `loopx status` / `version-ok`; `bridge` façade module for Wave-5 externalization.
+- Poteto CLI: `rsi check|adopt`, `loopx status` / `version-ok`.
+- `adapter_wire`: integrate Gemini/OpenCode/Copilot via agent-hooks or agentseam → `harness hook auto`.
+- `hooks::normalize_borrowed_payload` for agent-hooks lifecycle events.
+- `rsi::adopt` routes `check:*` through `correct`, other targets to owner-decision asks.
+- LoopX / OpenViking live under `bridge/` (crate-root re-exports kept).
 
 ### Changed
 

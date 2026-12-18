@@ -301,7 +301,15 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         };
     }
     let agent = if agent_name.is_empty() || agent_name == "auto" {
-        detect_agent(&payload)
+        let from_adapter = std::env::var("AGENT_HOOKS_HARNESS")
+            .or_else(|_| std::env::var("HARNESS_ADAPTER_AGENT"))
+            .unwrap_or_default();
+        let mapped = map_adapter_agent(&from_adapter);
+        if !mapped.is_empty() {
+            mapped
+        } else {
+            detect_agent(&payload)
+        }
     } else {
         agent_name.to_string()
     };
@@ -426,16 +434,95 @@ fn finish(run: Run) -> Outcome {
     }
 }
 
-/// A payload as text that can be read: anything that is not JSON, or not an object,
-/// is an empty event.
+/// Flatten an agent-hooks (or similar) normalized event into the dialect harness already speaks.
+pub fn normalize_borrowed_payload(payload: Value) -> Value {
+    let lifecycle_type = payload
+        .pointer("/lifecycle/type")
+        .and_then(Value::as_str)
+        .or_else(|| payload.get("type").and_then(Value::as_str))
+        .unwrap_or("");
+    let from_env = std::env::var("AGENT_HOOKS_EVENT").unwrap_or_default();
+    let event_name = if !lifecycle_type.is_empty() {
+        lifecycle_type
+    } else {
+        from_env.as_str()
+    };
+    if event_name.is_empty() && payload.get("hook_event_name").is_some() {
+        return payload;
+    }
+    if event_name.is_empty() {
+        return payload;
+    }
+    let mut out = Map::new();
+    out.insert(
+        "hook_event_name".to_string(),
+        Value::from(event_name.to_string()),
+    );
+    if let Some(session) = payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        out.insert("session_id".to_string(), Value::from(session));
+    }
+    if let Some(cwd) = payload
+        .pointer("/context/cwd")
+        .and_then(Value::as_str)
+        .or_else(|| payload.get("cwd").and_then(Value::as_str))
+        .filter(|s| !s.is_empty())
+    {
+        out.insert("cwd".to_string(), Value::from(cwd));
+    }
+    let data = payload
+        .pointer("/lifecycle/data")
+        .cloned()
+        .or_else(|| payload.get("data").cloned())
+        .unwrap_or(Value::Object(Map::new()));
+    if let Some(tool) = data
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        out.insert("tool_name".to_string(), Value::from(tool));
+    }
+    if let Some(input) = data.get("input").cloned().or_else(|| data.get("tool_input").cloned()) {
+        out.insert("tool_input".to_string(), input);
+    }
+    if let Some(prompt) = data
+        .get("user_prompt")
+        .or_else(|| data.get("prompt"))
+        .and_then(Value::as_str)
+    {
+        out.insert("prompt".to_string(), Value::from(prompt));
+    }
+    // Preserve the rest for debugging without losing fields harness already understands.
+    for (key, value) in payload.as_object().into_iter().flatten() {
+        out.entry(key.clone()).or_insert_with(|| value.clone());
+    }
+    Value::Object(out)
+}
+
+fn map_adapter_agent(name: &str) -> String {
+    match name {
+        "gemini-cli" | "gemini_cli" | "google-gemini" => "gemini".to_string(),
+        "opencode" | "opencode-ai" => "opencode".to_string(),
+        "copilot" | "github-copilot" | "github_copilot" | "copilot-cli" => "copilot".to_string(),
+        "claude-code" | "claude_code" => "claude".to_string(),
+        "codex" | "openai-codex" | "codex-cli" => "codex".to_string(),
+        other if !other.is_empty() => other.to_string(),
+        _ => String::new(),
+    }
+}
+
 fn parse_payload(raw: &str) -> Value {
     if raw.trim().is_empty() {
         return json!({});
     }
-    match serde_json::from_str::<Value>(raw) {
+    let value = match serde_json::from_str::<Value>(raw) {
         Ok(value @ Value::Object(_)) => value,
-        _ => json!({}),
-    }
+        _ => return json!({}),
+    };
+    normalize_borrowed_payload(value)
 }
 
 /// The project a hook works in: the repository `cwd` is in, or `cwd` itself.
@@ -3547,5 +3634,38 @@ mod tests {
             .expect("task created")
             .id
         }
+    }
+}
+
+#[cfg(test)]
+mod borrowed_payload_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn agent_hooks_lifecycle_flattens_into_harness_event() {
+        let raw = json!({
+            "schema_version": 1,
+            "session_id": "sess_1",
+            "harness": "gemini-cli",
+            "context": {"cwd": "/tmp/work"},
+            "lifecycle": {
+                "type": "PreToolUse",
+                "data": {"tool_name": "Bash", "input": {"command": "echo hi"}}
+            }
+        });
+        let flat = normalize_borrowed_payload(raw);
+        assert_eq!(flat["hook_event_name"], "PreToolUse");
+        assert_eq!(flat["session_id"], "sess_1");
+        assert_eq!(flat["cwd"], "/tmp/work");
+        assert_eq!(flat["tool_name"], "Bash");
+        assert_eq!(flat["tool_input"]["command"], "echo hi");
+    }
+
+    #[test]
+    fn map_adapter_agent_names() {
+        assert_eq!(map_adapter_agent("gemini-cli"), "gemini");
+        assert_eq!(map_adapter_agent("github-copilot"), "copilot");
+        assert_eq!(map_adapter_agent("opencode"), "opencode");
     }
 }

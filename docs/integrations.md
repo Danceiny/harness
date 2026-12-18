@@ -245,12 +245,12 @@ Outside one, `[notify] command` takes any program — see
 ## Gemini CLI, OpenCode, GitHub Copilot — `experimental`
 
 Listed so `harness integrate --list` tells the truth: each has a public hook or plugin surface, but
-harness does **not** ship a new in-kernel dialect for them. Wiring is intended through a borrowed
-adapter ([agent-hooks](https://github.com/builtby-win/agent-hooks) or
-[agentseam](https://github.com/open-coder-ai/agentseam)) that speaks harness's stdout-context / exit-2
-dialect. Until that adapter is chosen and verified, `integrate` only installs the shared skill under
-`~/.agents/skills`. OpenCode's in-process plugins are a different shape from Claude/Codex settings
-files — do not pretend settings merge enforces them.
+harness does **not** ship a new in-kernel dialect for them. `harness integrate gemini|opencode|copilot`
+still installs the shared skill, and when **agent-hooks** or **agentseam** is on PATH it also runs
+`adapter_wire::wire` (local hooks → `harness hook auto`, then the adapter's installer for that
+harness). Hook payloads from agent-hooks are normalized in `hooks::normalize_borrowed_payload`.
+Level stays `experimental` until a live end-to-end run against the real CLI is recorded here.
+OpenCode's in-process plugins are covered by agent-hooks' staged plugin bridge — not by settings merge.
 
 ## Landscape, peers, RSI, borrow list
 

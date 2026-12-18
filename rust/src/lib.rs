@@ -3,11 +3,15 @@
 #[cfg(test)]
 mod testutil;
 
+pub mod adapter_wire;
 pub mod asks;
 pub mod auth;
 pub mod bootstrap;
 pub mod bridge;
 pub mod brief;
+
+pub use bridge::loopx;
+pub use bridge::openviking;
 pub mod claims;
 pub mod cli;
 pub mod clock;
@@ -32,12 +36,10 @@ pub mod integrations;
 pub mod journal;
 pub mod leases;
 pub mod lineage;
-pub mod loopx;
 pub mod machine;
 pub mod mem0;
 pub mod memory;
 pub mod notify;
-pub mod openviking;
 pub mod paths;
 pub mod report;
 pub mod retro;

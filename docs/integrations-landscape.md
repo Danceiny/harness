@@ -35,11 +35,11 @@ Preferred hook path: harness keeps one dialect (`context` on stdout / refuse exi
 adapter translates Gemini CLI, OpenCode, Copilot, … into that dialect. Until the adapter is chosen and
 wired, those tools stay at `experimental` or `contract` — honest, not silent-fake enforced.
 
-**Adapter pick (working decision):** prefer [agentseam](https://github.com/open-coder-ai/agentseam)
-for the capability matrix and stdlib-only Python kinship with harness's install story; keep
-[agent-hooks](https://github.com/builtby-win/agent-hooks) as the Rust/shim alternative if install
-latency (&lt;2ms) becomes the binding constraint. Do not vendor either into the kernel — invoke as a
-borrowed installer that points hooks at `harness hook`.
+**Adapter pick (working decision):** prefer [agent-hooks](https://github.com/builtby-win/agent-hooks)
+when on PATH (covers Gemini CLI, OpenCode, Copilot with one `hooks.json` and exit-2 dialect match);
+fall back to [agentseam](https://github.com/open-coder-ai/agentseam). `harness integrate gemini|opencode|copilot`
+calls `adapter_wire::wire`: writes the local hook entry pointing at `harness hook auto`, then runs the
+adapter's own installer. Do not vendor either into the kernel.
 
 ## Agent runtimes (selected)
 

@@ -65,6 +65,44 @@ pub fn problems(path: &str, source: &str) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Remove whole-line suspect comments. Block comments and mid-line `//` are left alone
+/// (too easy to mangle). Returns (new source, lines removed).
+pub fn apply_line_deletions(path: &str, source: &str) -> Result<(String, usize)> {
+    let findings = scan(path, source)?;
+    let kill: std::collections::BTreeSet<usize> = findings
+        .into_iter()
+        .filter(|finding| {
+            source
+                .lines()
+                .nth(finding.line.saturating_sub(1))
+                .is_some_and(|line| {
+                    let trimmed = line.trim_start();
+                    trimmed.starts_with("//")
+                        || trimmed.starts_with('#')
+                        || trimmed.starts_with("--")
+                })
+        })
+        .map(|finding| finding.line)
+        .collect();
+    if kill.is_empty() {
+        return Ok((source.to_string(), 0));
+    }
+    let mut out = Vec::new();
+    let mut removed = 0;
+    for (index, line) in source.lines().enumerate() {
+        if kill.contains(&(index + 1)) {
+            removed += 1;
+            continue;
+        }
+        out.push(line);
+    }
+    let mut text = out.join("\n");
+    if source.ends_with('\n') {
+        text.push('\n');
+    }
+    Ok((text, removed))
+}
+
 fn line_comment_body(trimmed: &str) -> Option<&str> {
     for marker in ["//", "#", "--"] {
         if let Some(rest) = trimmed.strip_prefix(marker) {
@@ -174,5 +212,15 @@ user = load();
 -- invariant: at most one active lease
 "#;
         assert!(scan("x.sh", source).unwrap().is_empty());
+    }
+
+    #[test]
+    fn apply_deletes_whole_line_restatements_only() {
+        let source = "// Increment the counter\ncounter += 1;\n// Why: supplier counts from one\noffset = 1;\n";
+        let (next, removed) = apply_line_deletions("demo.rs", source).unwrap();
+        assert_eq!(removed, 1);
+        assert!(!next.contains("Increment"));
+        assert!(next.contains("Why: supplier"));
+        assert!(next.contains("counter += 1"));
     }
 }

@@ -3686,8 +3686,14 @@ pub fn note_agent(session: &str, agent: &str) {
 /// Why this process is an agent's doing and not the human's own, or ''.
 ///
 /// A terminal proves little by itself: `script`, `expect` and a few lines of
-/// Python all make one.
+/// Python all make one. Neither does a blank answer: when the processes above this one could not be
+/// read, the reason says so, because '' is what the human's own shell gives — and everything that
+/// asks this question lets '' through.
 pub fn agent_origin() -> String {
+    agent_origin_above(lineage::describe)
+}
+
+fn agent_origin_above(lookup: impl Fn(u32) -> Option<(u32, String, String)>) -> String {
     for name in AGENT_MARKERS {
         if let Some(origin) = marker_origin(name) {
             return origin;
@@ -3717,7 +3723,8 @@ pub fn agent_origin() -> String {
             .to_string();
         known.insert((pid, started), entry);
     }
-    for (pid, started, name) in lineage::ancestors(None, lineage::describe) {
+    let (above, stop) = lineage::walk(None, lookup);
+    for (pid, started, name) in above {
         if let Some(entry) = known.get(&(pid, started)) {
             let agent = entry.get("agent").and_then(Value::as_str).unwrap_or("");
             return format!(
@@ -3727,7 +3734,16 @@ pub fn agent_origin() -> String {
             );
         }
     }
-    String::new()
+    match stop {
+        lineage::Stop::Top => String::new(),
+        lineage::Stop::Depth => format!(
+            "this shell sits more than {} processes deep and the top of that was not read, so it is not taken for the human's",
+            lineage::MAX_DEPTH
+        ),
+        lineage::Stop::Unread(pid) => format!(
+            "the processes above this shell could not be read (process {pid} would not answer), so it is not taken for the human's"
+        ),
+    }
 }
 
 /// The chat bridge that vouches for this process (`channel:<name>`), or ''.
@@ -6351,7 +6367,144 @@ mod tests {
             format!(
                 "this shell was started by an agent session (codex, process {})",
                 pid
-            )
+            ),
+            "{}",
+            agent_origin()
+        );
+    }
+
+    #[test]
+    fn an_ancestry_that_cannot_be_read_is_not_taken_for_the_humans() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut home = Home::new("auth-unread-");
+        for marker in AGENT_MARKERS {
+            home.set_more(marker, "");
+        }
+        let state = paths::auth_state();
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        util::write_json(
+            &state,
+            &json!({
+                "requests": {}, "streaks": {}, "grants": [],
+                "agents": [{"pid": 10, "started": "t9", "name": "codex", "agent": "codex",
+                            "session": "S1", "noted": "2026-12-18T10:00:00Z"}]
+            }),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+
+        // Through a table that says everything: the agent's, or the human's own.
+        let me = std::process::id();
+        let table = |entries: Vec<(u32, u32, &str, &str)>| {
+            let mapped: HashMap<u32, (u32, String, String)> = entries
+                .into_iter()
+                .map(|(pid, parent, started, name)| {
+                    (pid, (parent, started.to_string(), name.to_string()))
+                })
+                .collect();
+            move |pid: u32| mapped.get(&pid).cloned()
+        };
+        assert_eq!(
+            agent_origin_above(table(vec![
+                (me, 10, "t3", "python3"),
+                (10, 1, "t9", "codex"),
+                (1, 0, "t0", "launchd"),
+            ])),
+            "this shell was started by an agent session (codex, process 10)"
+        );
+        assert_eq!(
+            agent_origin_above(table(vec![
+                (me, 20, "t3", "python3"),
+                (20, 1, "t5", "Terminal"),
+                (1, 0, "t0", "launchd"),
+            ])),
+            "",
+            "read to the system, and no agent in it"
+        );
+        assert_eq!(
+            agent_origin_above(table(vec![
+                (me, 10, "t3", "python3"),
+                (10, 1, "t8", "zsh"),
+                (1, 0, "t0", "launchd"),
+            ])),
+            "",
+            "a process with the noted number, started at another time, is another process"
+        );
+
+        // Through a table with a hole in it: whatever is above the hole was not seen, and the
+        // answer is not the human's ''.
+        let unreadable = "so it is not taken for the human's";
+        let origin = agent_origin_above(table(vec![]));
+        assert!(
+            origin.starts_with(&format!(
+                "the processes above this shell could not be read (process {me} would not answer), "
+            )) && origin.ends_with(unreadable),
+            "{origin}"
+        );
+        let origin = agent_origin_above(table(vec![(me, 10, "t3", "python3")]));
+        assert!(
+            origin.starts_with(
+                "the processes above this shell could not be read (process 10 would not answer), "
+            ) && origin.ends_with(unreadable),
+            "{origin}"
+        );
+        let deep: Vec<(u32, u32, &str, &str)> = std::iter::once((me, 2, "t3", "python3"))
+            .chain((2..500).map(|pid| (pid, pid + 1, "t", "p")))
+            .collect();
+        let origin = agent_origin_above(table(deep));
+        assert!(
+            origin.starts_with(&format!(
+                "this shell sits more than {} processes deep",
+                lineage::MAX_DEPTH
+            )) && origin.ends_with(unreadable),
+            "{origin}"
+        );
+
+        // The same through the real reading, with nothing to read it with: no `ps` that answers
+        // and no process records where they are looked for.
+        struct Silent {
+            saved_path: std::ffi::OsString,
+            _scratch: TempDir,
+        }
+        impl Drop for Silent {
+            fn drop(&mut self) {
+                lineage::set_proc_root(None);
+                std::env::set_var("PATH", &self.saved_path);
+            }
+        }
+        let scratch = TempDir::new("auth-unread-").expect("a scratch directory");
+        let bin = scratch.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let quiet = bin.join("ps");
+        fs::write(&quiet, "#!/bin/sh\nexit 3\n").unwrap();
+        fs::set_permissions(&quiet, fs::Permissions::from_mode(0o755)).unwrap();
+        let silent = Silent {
+            saved_path: std::env::var_os("PATH").unwrap_or_default(),
+            _scratch: scratch,
+        };
+        lineage::set_proc_root(Some(&bin));
+        std::env::set_var("PATH", &bin);
+        assert_eq!(lineage::describe(std::process::id()), None);
+        let origin = agent_origin();
+        assert!(
+            origin.starts_with(&format!(
+                "the processes above this shell could not be read (process {me} would not answer), "
+            )),
+            "{origin}"
+        );
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        write_engineer_toml(&home, "[auth]\nchannels = [\"test\"]\n");
+        assert_eq!(relay_channel(), "channel:test");
+        assert_eq!(
+            human_channel(),
+            "",
+            "a bridge in a shell whose ancestry cannot be read speaks for nobody"
+        );
+        drop(silent);
+        assert_eq!(
+            human_channel(),
+            "channel:test",
+            "readable again, and the human's bridge speaks for them"
         );
     }
 

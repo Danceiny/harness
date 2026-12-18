@@ -244,32 +244,54 @@ pub fn describe(pid: u32) -> Option<(u32, String, String)> {
     from_proc(pid).or_else(|| from_ps(pid))
 }
 
-/// [(pid, start time, name)] of the processes above `pid` (default: this one), nearest first.
-pub fn ancestors(
+/// Why a walk up the process tree stopped. Only `Top` is an answer. The other two say the tree
+/// above was not seen whole, and whoever decides from it who is speaking must not take what was
+/// not seen for a human's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    /// The system itself: a parent of 0, or a process the walk has already met.
+    Top,
+    /// `MAX_DEPTH` processes up, with no end in sight.
+    Depth,
+    /// This process could not be described: the table could not be read, or the process left.
+    Unread(u32),
+}
+
+/// The processes above `pid` (default: this one), nearest first — and what stopped the walk.
+pub fn walk(
     pid: Option<u32>,
     lookup: impl Fn(u32) -> Option<(u32, String, String)>,
-) -> Vec<(u32, String, String)> {
+) -> (Vec<(u32, String, String)>, Stop) {
     let mut out: Vec<(u32, String, String)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut looking_up = pid.unwrap_or_else(std::process::id);
     loop {
         if out.len() >= MAX_DEPTH {
-            break;
+            return (out, Stop::Depth);
         }
         let Some(found) = lookup(looking_up) else {
-            break;
+            return (out, Stop::Unread(looking_up));
         };
         let parent = found.0;
         if parent == 0 || seen.contains(&parent) {
-            break;
+            return (out, Stop::Top);
         }
         seen.insert(parent);
         // The tuple names the parent: its own start time and name, not the child's.
-        let Some(above) = lookup(parent) else { break };
+        let Some(above) = lookup(parent) else {
+            return (out, Stop::Unread(parent));
+        };
         out.push((parent, above.1, above.2));
         looking_up = parent;
     }
-    out
+}
+
+/// The processes above `pid` (default: this one), nearest first.
+pub fn ancestors(
+    pid: Option<u32>,
+    lookup: impl Fn(u32) -> Option<(u32, String, String)>,
+) -> Vec<(u32, String, String)> {
+    walk(pid, lookup).0
 }
 
 /// A terminal, a multiplexer or the system; `name` arrives lower case.
@@ -354,6 +376,38 @@ mod tests {
             ancestors(Some(4242), &lookup).is_empty(),
             "an unknown process has no known ancestors"
         );
+    }
+
+    #[test]
+    fn a_walk_says_what_stopped_it() {
+        let whole = table(&[
+            (1, 0, "t0", "launchd"),
+            (10, 1, "t1", "Terminal"),
+            (20, 10, "t2", "zsh"),
+            (30, 20, "t3", "python3"),
+        ]);
+        let above = vec![
+            (20, "t2".to_string(), "zsh".to_string()),
+            (10, "t1".to_string(), "Terminal".to_string()),
+            (1, "t0".to_string(), "launchd".to_string()),
+        ];
+        assert_eq!(walk(Some(30), &whole), (above, Stop::Top));
+        // The process itself would not answer.
+        assert_eq!(walk(Some(31), &whole), (Vec::new(), Stop::Unread(31)));
+        // Its parent left between two reads: what is above it was not seen.
+        let orphaned = table(&[
+            (1, 0, "t0", "launchd"),
+            (10, 1, "t1", "Terminal"),
+            (30, 20, "t3", "python3"),
+        ]);
+        assert_eq!(walk(Some(30), &orphaned), (Vec::new(), Stop::Unread(20)));
+        // Deeper than anyone reads.
+        let endless: Vec<(u32, u32, &str, &str)> =
+            (2..500).map(|pid| (pid, pid + 1, "t", "p")).collect();
+        let (above, stop) = walk(Some(2), &table(&endless));
+        assert_eq!((above.len(), stop), (MAX_DEPTH, Stop::Depth));
+        let looped = table(&[(1, 2, "a", "x"), (2, 1, "b", "y")]);
+        assert_eq!(walk(Some(1), &looped).1, Stop::Top);
     }
 
     #[test]
@@ -487,6 +541,11 @@ mod tests {
             "and it reads the same twice"
         );
         assert!(!ancestors(None, describe).is_empty());
+        assert_eq!(
+            walk(None, describe).1,
+            Stop::Top,
+            "from a live process the walk reads its way to the system"
+        );
         assert_eq!(describe(0), None);
         assert!(alive(std::process::id()));
         assert!(

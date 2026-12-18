@@ -1418,11 +1418,23 @@ after = ["build", "learn-1"]
     }
 
     /// Run a generated script from a directory that is not the repository's.
+    ///
+    /// Seen once on a Linux runner: the second script, a second after it was generated and
+    /// after the first had run, was "text file busy" at exec — though nothing of ours writes it
+    /// then. A file in a directory only this test knows does not stay busy, so the spawn is tried
+    /// again; what the test is about is what the script does once it runs.
     fn execute(script: &Path, cwd: &Path) -> std::process::Output {
-        std::process::Command::new(script)
-            .current_dir(cwd)
-            .output()
-            .unwrap()
+        let mut attempts = 0;
+        loop {
+            match std::process::Command::new(script).current_dir(cwd).output() {
+                Ok(outcome) => return outcome,
+                Err(error) if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    attempts += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(error) => panic!("{}: {error}", script.display()),
+            }
+        }
     }
 
     #[test]

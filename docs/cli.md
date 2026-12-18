@@ -146,6 +146,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness loopx unbind` | Stop using it |
 | `harness loopx push` | Add the task to the bound goal as a todo validated by its Definition of Done |
 | `harness loopx show` | The binding and the tasks pushed |
+| `harness loopx status` | Read-only todo status pull (poteto-gaps / Rust; never claims) |
+| `harness loopx version-ok` | Whether the installed LoopX CLI matches `loopx::SUPPORTED` |
+| `harness rsi check` | Validate an RSI candidate directory (`manifest.json` + bad/good evidence) |
 | `harness channel` | Deliver one notify event (JSON on stdin) to a chat; used by `[notify] command` |
 | `harness hook` | Entry point for agent-tool hooks (reads the tool's JSON event on stdin) |
 

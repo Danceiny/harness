@@ -6,6 +6,7 @@ mod testutil;
 pub mod asks;
 pub mod auth;
 pub mod bootstrap;
+pub mod bridge;
 pub mod brief;
 pub mod claims;
 pub mod cli;

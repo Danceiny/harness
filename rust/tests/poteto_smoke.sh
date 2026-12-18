@@ -32,4 +32,14 @@ printf '%s\n' '// Increment the counter' 'x += 1;' >"$SCRATCH/demo.rs"
 grep -qv Increment "$SCRATCH/demo.rs"
 "$BIN" formal init smoke-q
 test -f .harness/formal/smoke-q/spec.tla
+# RSI adapter: candidate + local evidence ids
+EV="$HARNESS_HOME/engineers/default/evidence"
+mkdir -p "$EV" "$SCRATCH/cand"
+printf '%s\n' '{}' >"$EV/ev_bad.json"
+printf '%s\n' '{}' >"$EV/ev_good.json"
+cat >"$SCRATCH/cand/manifest.json" <<'JSON'
+{"schema":"harness.rsi.candidate/v0","id":"cand_smoke","host":"gear","hypothesis":"smoke","targets":["playbook:intake"],"bad_evidence":["ev_bad"],"good_evidence":["ev_good"]}
+JSON
+"$BIN" rsi check "$SCRATCH/cand" | grep -q cand_smoke
+"$BIN" help 2>&1 | grep -q "loopx status"
 echo "poteto smoke ok ($TASK)"

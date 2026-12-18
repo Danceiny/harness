@@ -226,6 +226,43 @@ rediscover the hard way.
 - `tasks::detect_gate` is `bootstrap.detect_gate` waiting for its module; move it there in wave 3
   and keep `tasks::gate_for` calling it.
 
+### What 0.3 adds — the lead's modules, built and waiting for the hooks wave
+
+Three modules are committed ahead of the hooks wave and read by nobody yet:
+
+- **`asks`** (`4768e8a`) — what a task needs from someone else (A10). The brief carries
+  `asks::line(task_id, moment)`; the stop gate adds `asks::gate_problems(task, moment)` to its
+  reasons: a blocked task that has asked nobody, an ask left unsent past its grace.
+- **`claims`** (`74f2791`) — a sentence of the last message that says an outcome is reached must cite
+  an evidence id or a commit, and the citation is checked (A11). The stop gate calls
+  `claims::problems(last_assistant_message, task)` **once per stop sequence** — a second refusal
+  teaches nothing — and journals what was unsupported on the later ones, so the report can count it.
+- **The ancestry is read fail-closed** (`5859131`): `lineage::walk` says what stopped it, and
+  `auth::agent_origin()` answers '' only when the walk reached the system.
+
+**M14 — learned once, then it is a tool** (the owner's correction of 2026-12-18; `docs/design-brief.md`
+has the row). Detection's product is not a note and not a per-engineer cache: it is a manifest in the
+repository, reviewed and versioned with the code, that runs the same way every time with no model in
+the loop.
+
+- `.harness/tools.toml`, `version = 1`: `[[toolchain]]` (`name`, `need` — a version constraint —
+  and `check`, the command whose output says the version), and `[[step]]` in the order they run
+  (`name`, `run`, `timeout`, `after`); steps named `build`, `test` and `deploy` are what the gate,
+  `harness verify` and the release call. What was learned the hard way is a step with a script
+  under `.harness/tools/` (`set -euo pipefail`, idempotent, with a `check` that skips it when the
+  machine is already satisfied).
+- `harness bootstrap` prints the manifest it detects; `--write` writes the manifest and the script
+  skeletons and never overwrites a file that differs — it shows the diff. It is a change like any
+  other: committed with the task.
+- `harness doctor` runs every toolchain's `check` first and fails fast on a version outside `need`,
+  naming the step that fixes it; then it runs the environment checks of the steps.
+- **A fix made by hand becomes a tool change (M11).** For a task, the evidence index is read for
+  the same command that failed and later passed on the same commit. Each such pair is a question the
+  stop gate asks: either `.harness/tools.toml` or a script under `.harness/tools/` changed after the
+  failing run, or the task carries a one-line note that says it was the code (`harness tool note
+  <failed id> <passed id> --because "…"`), stored on the task like an attestation. Neither, and the
+  stop is refused.
+
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
 
 ZCode speaks the Claude Code dialect with three differences the `integrations` and `hooks` lanes must honour:

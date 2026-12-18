@@ -22,14 +22,14 @@ never a coding agent.
 | Harness keeps | Harness borrows |
 |---|---|
 | The record: a task, its Definition of Done, its evidence, its asks, its handoff, the decisions taken on it | The agent body — Claude Code, Codex, ZCode, dsh — driven through their own hook and permission interfaces, never rebuilt |
-| The rules: what done means, what is asked first, what a claim cites, what only the human decides, what is learned into a tool | Delegation, subagents and long tasks: the agent tools' own, and LoopX |
-| The gates that apply the rules — before a tool runs, before a task is put down | Memory: OpenViking's and the agent tools'. Harness keeps lessons, because a lesson becomes a check, and pointers to tools |
-| The evolution loop: perceive from the record, propose, verify on replay and against the parity corpus, keep or revert | Build, test and deploy: the repository's own tooling. Harness writes down what it is and generates the entry points (M14) |
+| The rules: what done means, what is asked first, what a claim cites, what only the human decides, what is learned into a tool | The work itself: harness writes the work order and starts the agent tool's own CLI (`delegate`, `drive`); what comes back is a claim. Long runs are LoopX's and the agent tools' own subagents |
+| The gates that apply the rules — before a tool runs, before a task is put down | Memory: the engineer's notes are files that travel with the engineer, and recall is OpenViking's; the agent tools keep their own |
+| The evolution loop: perceive from the record, propose, verify on replay and against the parity corpus, keep or revert | Build, test and deploy: the repository's own tooling. Harness writes down what it is and generates the entry points (M14); it has no runner of its own |
 | The brief and the report: what the agent and the human are told, in the shape the reader needs | Operations: the organization's own command line. Tokens and cost: what the agents report |
 | | The interface: a dashboard and other companions are separate packages over the command line |
 
 The rule for every module: name the external thing that already does it. Harness code is only the part
-that decides and records.
+that decides, the part that records, and a thin bridge to that thing.
 
 **The evolution loop is the point.** What the self-improving harnesses the project read about have in
 common is one loop, and harness has its ingredients already — the evidence, the journal, the recorded
@@ -39,12 +39,12 @@ rule. *Verify* it on replay, against what was recorded before the proposal exist
 parity corpus, before anything depends on it. *Keep* it as an artifact in the repository, or *revert*
 it. A decision that was right under the same guard is reused (H6), never asked again.
 
-**What this changes in the port.** 0.2 set out to port everything 0.1 did, and for a while it did: a
-12 000-line Python program was becoming a larger Rust one, with its own driver loop, its own memory,
-its own orchestration and its own build runner. It does not now. The kernel above is ported. The
-command surface is cut to what operates on the record and the rules. `route`, `delegate`, `drive`,
-`memory`, `playbook`, `template` and the LoopX commands are not ported: they are what the borrowed
-tools are for. Adapters remain only for the agent tools actually in use.
+**What this changes in the port.** Nothing that 0.1 did is dropped: the Rust binary does all of it. What
+the principle rules out is what the port was growing on the side — a runner of its own for build, test
+and deploy (the generated scripts are the application, M14) — and what it must never grow: a driver of
+models, a memory store beside the engineer's notes, a build system, a client where a maintained one
+exists. Each module is one of three things: a decision, a record, or a thin bridge to a tool that does
+the work.
 
 ## Where it stands
 
@@ -94,10 +94,10 @@ imposes ([Integrations](integrations.md)).
 | M8 | Testing: unit → integration → API → end to end | **partial** — a `[[dod.item]]` with `when` makes a layer a required check, once somebody configures it | `harness init` detects the repository's test tools and writes the four layers; the risk class sets the lowest rung a task must reach, and skipping one needs a waiver on the record | 0.4 |
 | M9 | Coding: readable first; performance as habit | **advice** | The repository's own linters and complexity gates become Definition-of-Done items by detection; a task of medium risk or more requires one independent review on the flagship tier, briefed with the coding playbook; a performance task requires a benchmark before and after | 0.4 |
 | M10 | Long term over quick wins: debt, short-term support | **advice** | A debt ledger: principal, interest, repayment trigger, owner. A short-term arrangement carries an expiry in its code label and a task to remove it; an expired one is on the board until it is paid | 0.4 |
-| M11 | Recursive self-improvement | **partial** — `harness lesson promote` turns a lesson into a check, by hand | What is learned becomes a tool or a check, never only a note in memory (M14). A fix met during a task becomes a change to the tool within that task, with the failing and the passing run as its evidence. The same stall, the same failure or the same correction twice is proposed from harness's own record as a change to a tool — perceived from the evidence, verified by the tool's own check and the gate and by replay against what was recorded before it existed, kept or reverted — and the human approves it as an owner decision | 0.3 (a fix met in a task), 0.5 (proposed from the record) |
-| M12 | Long memory | **built**, borrowed — recall is OpenViking's and the agent tools'; harness keeps lessons, because a lesson becomes a check, and pointers to tools (M14). It keeps no memory of its own | — | — |
-| M13 | Long tasks | **partial** — the handoff carries a task across sessions and tools; long runs are LoopX's and the agent tools' own subagents, not harness's loop | A large task decomposes into subtasks with dependencies, each with its own Definition of Done; checkpoints carry it across sessions and machines | 0.5 |
-| M14 | How a repository builds, tests and deploys is learned once — and then harness generates and maintains the tools | **partial** — `harness init` detects the verification gate and writes it into `project.toml`; a manifest is read and the stop gate asks for a fix met in a task to be put into the tool, but nothing is generated yet and nothing keeps what a session learned about a toolchain | Detection writes a manifest in the repository — the toolchains and their versions, the steps and their order, each with a time limit and a check that skips it when the machine is ready — **and harness generates the whole set from it and maintains it**: `setup`, `check`, `build`, `test` and `deploy` as scripts an agent, a person or CI runs, backed by `harness tool run`, which runs a step the same way every time and records its evidence; and the same knowledge as skills, for an agent that has to go beyond the deterministic path. What is learned the hard way is learned into the tool (`harness tool learn`): a step with its command, its check, and the two runs that showed the need — generated into scripts and skills again. First a skill, then an application: a skill is read by a model every time it is used; the application starts in milliseconds and never reads anything | 0.3 |
+| M11 | Recursive self-improvement | **built in part** (the Rust binary) — the loop is one path: `harness evolve list` reads the signals from the record (a hand fix, a stall met twice, a correction heard twice, a claim sent back, each naming its evidence); `evolve replay` measures a check on the tree of the failing and the passing run, `evolve settle` measures a hand fix on this machine; `evolve keep` writes a verified check where it lives, as an owner decision, and `evolve revert` journals one that failed, so it is not proposed again. `harness lesson promote` stays for a rule that is only text. Not yet: the parity corpus as one of the measurements | What is learned becomes a tool or a check, never only a note in memory (M14). A fix met during a task becomes a change to the tool within that task, with the failing and the passing run as its evidence. The same stall, the same failure or the same correction twice is proposed from harness's own record as a change to a tool — perceived from the evidence, verified by the tool's own check and the gate and by replay against what was recorded before it existed, kept or reverted — and the human approves it as an owner decision | 0.2 (the loop); 0.5 (the parity corpus as a measurement) |
+| M12 | Long memory | **built** — facts, feedback and references survive sessions and are recalled in the brief; semantic recall through OpenViking | Memory points to tools; what can run lives in a tool (M14) | — |
+| M13 | Long tasks | **partial** — the handoff, `harness drive`, the LoopX bridge | A large task decomposes into subtasks with dependencies, each with its own Definition of Done; checkpoints carry it across sessions and machines | 0.5 |
+| M14 | How a repository builds, tests and deploys is learned once — and then harness generates and maintains the tools | **partial** — built from 0.3: detection writes a manifest in the repository (`.harness/tools.toml` — the toolchains and their versions, the steps and their order, each with a time limit and a check that skips it when the machine is ready), and harness generates the whole set from it and keeps it: standalone `sh` scripts, skills, a README under `.harness/tools/`; a fix met in a task is learned into it with the two runs that showed the need (`harness tool learn`), and `harness tool check` names a file edited by hand. Not yet: a toolchain learned from a session's own failures, before anyone fixes it by hand | **Harness generates the whole set from the manifest and maintains it**: `setup`, `check`, `build`, `test` and `deploy` as scripts an agent, a person or CI runs with nothing but a shell, and the same knowledge as skills, for an agent that has to go beyond the deterministic path. What is learned the hard way is learned into the tool (`harness tool learn`): a step with its command, its check, and the two runs that showed the need — generated into scripts and skills again. First a skill, then an application: a skill is read by a model every time it is used; the application starts in milliseconds and never reads anything | 0.3 |
 
 ## 2. Harness and authorization
 
@@ -170,8 +170,8 @@ also what makes "one command to install, works for years" true on a server that 
 
 | Release | What lands |
 |---|---|
-| **0.2 — The kernel in Rust** | The kernel — the record, the rules, the gates, the ingredients of the evolution loop — ported with a differential test against the Python version as the oracle; the command surface cut to what operates on them; ZCode wired to the enforced level; this brief as the honest record |
-| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8); detection that writes a tool, and a fix made by hand that becomes one (M14, with M11) |
+| **0.2 — The kernel in Rust** | Everything 0.1 did, ported with a differential test against the Python version as the oracle; the model corrected (a machine hosts engineers, an engineer works in any repository); asks, claims, the tools harness generates and the evolution loop (A10, A11, M14, M11); ZCode wired to the enforced level; this brief as the honest record |
+| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8); what a core path may depend on (H7); what the generated tools still owe (M14) |
 | **0.4 — Method as mechanism** | Priority with reasons and re-ranking (M1); verification depth by risk × time (M2); the widen-before-you-dig hook (M3); owner maps, architecture rules, call-chain artifacts, the timeline tool, the test ladder, the independent review, the debt ledger (M4–M10) |
 | **0.5 — The organization** | The operations catalogue (H1); evidence kept whole and mirrored (H2); self-improvement by proposal (M11); task decomposition (M13); the MCP server form (A4); a dashboard and other companions as separate packages that talk to the core over its command line |
 

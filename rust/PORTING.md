@@ -15,7 +15,7 @@ kernel as it was; the binary is 1.5 MB and needs no interpreter.
 | Where | What |
 |---|---|
 | `rust/Cargo.toml`, `rust/src/` | the Rust crate (`harness` library + binary) |
-| `rust/PORTING.md` | this file: the rules every module follows |
+| `rust/PORTING.md` | this file: the rules every module follows, and where the port stands |
 | `rust/tests/` | integration tests, including the golden corpus recorded from Python |
 | `src/harness/` (Python) | the oracle. Do not change its behaviour. |
 | `tests/` (Python) | the specification: each test is a sentence about what harness does |
@@ -47,11 +47,15 @@ At the cutover the crate moves to the repository root and the Python code is ret
    compile them with `fancy_regex`. Patterns that are harness's own use `regex`.
 7. **Harness stays thin.** What harness keeps is the architecture — what must be true and who decides —
    and the evolution loop. Everything a maintained tool already does is borrowed and called, never
-   rebuilt: the agent body itself (Claude Code, Codex, ZCode, dsh are driven, never rebuilt), long tasks
-   (LoopX and the agent tools' subagents), memory (OpenViking), argument parsing (`clap`), build, test
-   and deploy (the repository's own tooling). Before writing a module, name the external thing that
-   does it; harness code is only the part that decides and records. A dependency is added by saying
-   here what hand-written wheel it replaces. `docs/design-brief.md`, "What harness is", has the table.
+   rebuilt: the agent body itself (Claude Code, Codex, ZCode, dsh are started through their own CLIs and
+   driven through their hooks, never rebuilt), long runs (LoopX and the agent tools' subagents), recall
+   (OpenViking; the engineer's notes are files), argument parsing (`clap`), build, test and deploy (the
+   repository's own tooling — harness generates the scripts and has no runner). Nothing that 0.1 did is
+   dropped: a module of the Python's is ported unless it was a wheel, and then it is replaced by the
+   thing that does it better. Before writing a module, name the external thing that does it; harness
+   code is only the part that decides, the part that records, and a thin bridge. A dependency is added
+   by saying here what hand-written wheel it replaces. `docs/design-brief.md`, "What harness is", has
+   the table.
 8. **Tests.** Port the Python tests that exercise the module as `#[cfg(test)]` tests in the same file.
    A test that sets an environment variable holds `testutil::Env` (the environment is process-wide);
    `testutil::Home` gives a scratch engineer home, `testutil::repository` a scratch git repository. Tests
@@ -60,50 +64,43 @@ At the cutover the crate moves to the repository root and the Python code is ret
 9. **Style.** Match the Python doc comments' voice: short, plain, saying *why*. A function's Rust name is
    its Python name (`snake_case`); keep the module's public functions public and the rest private. Use
    `bail!("…")` to return an error. Comments explain a decision, never restate the code.
-10. **Ownership.** Each module belongs to one porting lane. Do not edit a module that is not yours; if
-    you need something from it that is not there yet, say so in your report instead of changing it. Do
-    not commit; the lead commits.
+10. **Ownership.** When the work is split between lanes, each module belongs to one lane. A lane does not
+    edit a module that is not its own; if it needs something from it that is not there yet, it says so
+    in its report instead of changing it. The lead commits.
 
 ## Building and testing
 
+It needs a stable Rust toolchain (1.85 or later); recording the golden corpus also needs Python 3.
+
 ```sh
-export PATH=/Users/bytedance/work/hotel-be/.worktrees/harness/bin:$PATH   # cargo wrapper: toolchain + cargo home
 cd rust
 cargo test --lib <module>        # the narrowest filter that covers your change
 cargo test                       # everything, before you report
 cargo build --release            # the binary: ../target/release/harness
 ```
 
-The build directory is shared by every lane: builds queue on cargo's lock, so run the narrowest test
-filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on the files you own.
+The build directory is the repository's `target/` (`rust/.cargo/config.toml`), so builds from several
+checkouts of the crate queue on cargo's lock: run the narrowst test filter you can while iterating, and
+do not `cargo clean`. Run `rustfmt` on the files you change.
 
-## Waves and ownership
+## Where the port stands
 
-| Wave | Lane | Modules | State |
-|---|---|---|---|
-| 0 | lead | `util`, `paths`, `config`, `rules`, `data`, `journal` | done |
-| 1 | shell | `shell`, `tripwires` |done |
-| 1 | state | `inbox`, `clock` |done |
-| 1 | environment | `evidence`, `leases`, `lineage` |done |
-| 1 | memory | `memory`, `report`, `retro` |done |
-| 1 | golden | `tests/golden/**`, `tests/golden.rs` |done |
-| 2 | tasks | `tasks`, `handoff` | done |
-| 2 | auth | `auth`, `contract`, `notify` | done — reviewed by the lead line by line |
-| 3 | hooks | `hooks`, `brief` (+ `inbox` per engineer) | done — the lead finished it and wired 0.3 into it |
-| 3 | orchestration | `route`, `loopx`, `openviking` | done — the lead closed a process-environment defect |
-| 3 | setup | `bootstrap`, `doctor`, `toml_edit` (+ `config::set_value`) | done |
-| 3 | wiring | `integrations` | done |
-| 3 | lead | `asks` (A10), `claims` (A11), `tools` (M14); ancestry read fail-closed | done |
-| 4 | cli | `cli`, `main`, golden areas un-ignored | |
-| 4 | commands · work | `commands/mod`, `commands/work` | |
-| 4 | commands · gates | `commands/gates` | |
-| 5 | lead | golden run; thin out the kernel — delete `route`'s delegate and drive, `loopx`, the memory that is not lessons, the hand-written HTTP client, the adapters of tools nobody uses; cutover; docs | |
+| Wave | Modules | State |
+|---|---|---|
+| 0 | `util`, `paths`, `config`, `rules`, `data`, `journal` | done |
+| 1 | `shell`, `tripwires`, `inbox`, `clock`, `evidence`, `leases`, `lineage`, `memory`, `report`, `retro`, the golden corpus | done |
+| 2 | `tasks`, `handoff`, `auth`, `contract`, `notify` | done |
+| 3 | `hooks`, `brief`, `route`, `loopx`, `openviking`, `bootstrap`, `doctor`, `toml_edit`, `integrations`, `asks`, `claims`, `tools` | done |
+| 4 | `cli`, `main`, `commands/*`: every command the Python had, and the ones 0.3 adds | done |
+| 5 | the hand-written wheels replaced by the maintained crate that does it (the HTTP client, the TOML editor); cutover; docs | in progress |
 
-The four wave-3 lanes stopped at 15:22 on 2026-12-18 on the account's usage limit, each in its
-last full run. Their files compiled and their tests passed; the lead read the diffs of the shared
-files and of the paths that decide, found three things (a promoted lesson written as one inline
-table instead of a check, a runner's marks set on the harness process, two tests that waited for a
-writer that had landed), closed them, and committed the wave lane by lane.
+The binary serves 98 commands: the 77 the Python had, and 21 that 0.3 adds (`ask add|list|send|answer|
+withdraw|board`, `engineer list|add|default|remove`, `evolve list|order|settle|replay|revert|keep`,
+`tool note|learn|generate|check`, `bootstrap`). Each is in the grammar (`cli.rs`) and served by exactly
+one command file. Tests in `commands/mod.rs` and `cli.rs` read those files as text and keep that true:
+every path they serve is in the grammar, every command the Python had is in it and served, every leaf of
+the grammar is served, and every option a command reads is one its grammar defines.
+`rust/tests/golden/README.md` says how the corpus is recorded, replayed and normalized.
 
 ## The model (corrected 2026-12-18): machine, engineer, repository
 
@@ -159,23 +156,11 @@ installed and nothing committed. From wave 2 on, port to this model, not to the 
 What stays as the Python has it: every file format inside the engineer's home; the hook protocol; the
 policy and its rules; the Definition-of-Done items and their wording.
 
-## The wave-3 brief (shared by its lanes)
+## What waves 3 and 4 settled
 
-Wave 3 ports what *drives* the engineer and what installs it. Read this whole file first; the ground
-rules and "The model" are binding. What every wave-3 lane needs beyond them:
-
-**What waves 1 and 2 left for you** (all committed, all green — call them, do not re-port them):
-`machine` (roster, `current()`, `create`), `tasks` (`focused()`, `evaluate(root, task, false)`,
-`gaps`, `summarize`, `create`, `block`, `set_state`), `handoff` (`refresh`, `checkpoint`, `check`),
-`auth` (`gate`, `inspect`, `failsafe`, `pending`, `note_agent`, `agent_origin`, `human_channel`,
-`chat_decisions`, `ONLY_HUMAN`), `contract` (`review`, `accept`, `describe`), `notify::send`,
-`inbox`, `clock`, `memory` (`for_brief`, `for_brief_lessons`), `evidence::run_recorded`, `leases`,
-`lineage`, `journal`, `report`, `retro`, `rules`, `data`, `shell`, `tripwires`.
-
-**Where session state lives now.** Nothing an engineer needs is written into a repository. What the
-Python kept under `<repo>/.harness/local/` — the session files, the stop counter, the evaluation
-cache — belongs in the engineer's home (`paths::home()`): propose a layout under `sessions/` and say
-so in your report. `paths::project_state_dir(project_id)` is the per-repository place in the home.
+Nothing an engineer needs is written into a repository. What the Python kept under `<repo>/.harness/local/`
+— the session files, the stop counter, the evaluation cache — lives in the engineer's home
+(`paths::home()`); `paths::project_state_dir(project_id)` is the per-repository place in the home.
 
 **The task in hand and its root.** A hook finds the task with `tasks::focused()`; the workspace is
 `task.root`; the repository the command runs in is still `paths::find_project(cwd)` (a `Project`).
@@ -186,93 +171,68 @@ false)`.
 name carries no engineer and no repository: `harness hook <event>` resolves the engineer on every
 invocation (`machine::current()`) and the repository from the working directory the event names.
 
-**ZCode is wired in this wave, to the enforced level.** Its contract, verified against its bundle
-(`glm/zcode.cjs`, read-only; see "ZCode's hook contract" below): seven events — `SessionStart`,
-`UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostToolUseFailure`, `Stop`;
-a hook is a process whose stdout must be one strict-JSON object (an unknown key is dropped, a line
-that is not JSON breaks the hook); `PreToolUse` speaks through `hookSpecificOutput.permissionDecision`
-(`allow` | `ask` | `deny`); **a `Stop` hook may refuse at most three times in one turn** — the stop
-gate must count and, on the third, let the turn end with everything still missing said plainly,
-never trap the agent; hooks are off until `~/.zcode/cli/config.json` has `hooks.enabled = true`; a
-ZCode session sets `ZCODE_SESSION_ID`, `ZCODE_PROJECT_DIR`, `ZCODE_ENV` in the shells it runs and
-never `CLAUDECODE`. The working directory arrives as `ZCODE_PROJECT_DIR` / `CLAUDE_PROJECT_DIR` or
-the event's own `cwd`.
+**ZCode is wired, to the enforced level.** Its contract, verified against its bundle (`glm/zcode.cjs`,
+read-only; see "ZCode's hook contract" below): seven events — `SessionStart`, `UserPromptSubmit`,
+`PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostToolUseFailure`, `Stop`; a hook is a process whose
+stdout must be one strict-JSON object (an unknown key is dropped, a line that is not JSON breaks the
+hook); `PreToolUse` speaks through `hookSpecificOutput.permissionDecision` (`allow` | `ask` | `deny`);
+**a `Stop` hook may refuse at most three times in one turn** — the stop gate counts and, on the third,
+lets the turn end with everything still missing said plainly, never traps the agent; hooks are off until
+`~/.zcode/cli/config.json` has `hooks.enabled = true`; a ZCode session sets `ZCODE_SESSION_ID`,
+`ZCODE_PROJECT_DIR`, `ZCODE_ENV` in the shells it runs and never `CLAUDECODE`. The working directory
+arrives as `ZCODE_PROJECT_DIR` / `CLAUDE_PROJECT_DIR` or the event's own `cwd`.
 
 **Tests never touch the real machine.** A test that would write an agent tool's settings, the
 engineer's home or the roster writes under a scratch `HOME` / `HARNESS_HOME` only (`testutil::Home`
 and `Home::set_more("HOME", …)`). Git fixtures scrub `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`
 and `GIT_TERMINAL_PROMPT` (see `tasks.rs`'s `scrub_git`).
 
-**Not in this wave** — port only, add no feature: external asks (A10), claims citing evidence (A11),
-the core-path authorization scenario (H7), token accounting (A3), automatic leases (H3), parallel
-lanes (A8). The lead adds those after the port, with their own tests.
+## The command line
 
-## The wave-4 brief: the command line (shared by its lanes)
-
-The binary has to do what the Python's did, byte for byte where the corpus says so: `tests/golden.rs`
-runs `CARGO_BIN_EXE_harness` and compares its output after normalization. Six areas of the corpus do
-not depend on the model (`auth-check` 276, `auth` 35, `memory` 23, `report` 17, `leases` 16, `setup`
-21) and must pass as recorded. The `-v1` areas were recorded against the old model and are recorded
-again once the commands exist (`python3 rust/tests/golden/record.py`, with the Python of tag
-`python-v0.1` as the oracle).
+The binary does what the Python's did, byte for byte where the corpus says so: `tests/golden.rs`
+runs `CARGO_BIN_EXE_harness` and compares its output after normalization. All ten areas — 517
+cases — were recorded with the Python of tag `python-v0.1` as the oracle and pass as recorded.
 
 - **`clap` parses.** No argparse emulation: help and usage errors are clap's (a usage error exits 2).
-  The destination names are argparse's, because the command lanes read `args.opt("task")` by them.
+  The destination names are argparse's, because the command files read `args.opt("task")` by them.
   Python's wording stays the specification for what a command prints as its result and for its error
-  messages; a recorded case that holds argparse's own usage or help text is recorded again after the
-  cutover.
+  messages; that help and usage are clap's is the first written-down difference of the corpus.
 - **The parsed command is one shape**, so no command waits on the parser: `cli::Args` holds the
   option values by name (`flag("dry_run")`, `opt("task")`, `list("dod")`, `positionals()`), the way
   argparse's `Namespace` did.
-- **Three files, three owners.** `src/commands/mod.rs` and `src/commands/work.rs` are the `work`
-  lane's: the common helpers (`project()`, `task()`, `say`) and the commands for tasks, acceptance,
-  the inbox, the handoff, the brief, the board, the clock, setup, init, doctor, integrate, whoami.
-  `src/commands/gates.rs` is the `gates` lane's: authorization, evidence (`verify`, `prove`,
-  `evidence`), `tools` and `x`, the report and retro, lessons, leases and `gc`, `hook`, `channel`,
-  `self`, and the 0.3 adds (`ask add|list|send|answer|withdraw`, `tool note|learn|generate|check`,
-  `bootstrap`). `src/cli.rs` and `src/main.rs` are the `cli` lane's, and it is the one that turns the
-  golden areas on.
-- **Not ported, on purpose** (ground rule 7): `route`, `delegate`, `drive`, `memory *`, `playbook`,
-  `template`, `loopx *`, and `tool run`. They are what the borrowed tools are for.
-- **`commands::human(action)` comes first** in every command of the gates lane that decides
-  something: `auth approve|deny|grant|revoke|withdraw|policy`, `contract` acceptance, `integrate
-  --remove`, the roster. With an empty `auth::human_channel()` it refuses with `auth::ONLY_HUMAN`
-  and exit 4, exactly as `commands._human` did. `HARNESS_DELEGATED=1` or `HARNESS_DRIVEN=1` refuses
-  first of all.
+- **One file per kind of command**, behind `commands::dispatch`. `commands/mod.rs` holds the pieces
+  every command needs (`say`, `project`, `human`). `work.rs`: tasks, acceptance, the inbox, the
+  handoff, `checkpoint` and `done`, the brief, the board, the clock, setup, init, doctor, integrate,
+  whoami and the roster. `gates.rs`: authorization, evidence, `x` and `tools`, the report and retro,
+  lessons, leases and `gc`, the hook entry point, `channel` and `self`, and the 0.3 adds `ask`,
+  `tool note|learn|generate|check`, `bootstrap`. `evolve.rs`: the evolution loop's commands.
+  `route.rs`, `memory.rs`, `loopx.rs` and `documents.rs`: the bridges to the agent tool, to OpenViking,
+  to LoopX, and the playbooks and templates.
+- **Not ported, on purpose** (ground rule 7): `tool run`. It was never 0.1's — it was a runner the port
+  grew for M14, and the generated scripts are the application. Everything 0.1 did is ported, the
+  thirteen commands a first cut of the surface dropped among them (`route`, `delegate`, `drive`,
+  `memory add|list|show|rm|search`, `playbook`, `template`, `loopx bind|unbind|push|show`).
+- **`commands::human(action)` comes first** in every command that decides something: `auth
+  approve|deny|grant|revoke|withdraw|policy`, `contract` acceptance, `integrate --remove`, the roster.
+  With an empty `auth::human_channel()` it refuses with `auth::ONLY_HUMAN` and exit 4, exactly as
+  `commands._human` did. `HARNESS_DELEGATED=1` or `HARNESS_DRIVEN=1` refuses first of all.
 - **Output discipline**: a command prints through one writer, so the corpus and a test see the same
   bytes; a `Refused` is exit 4, a usage error exit 2, a failed check its own code.
 - **Tests** are the Python's, ported: `tests/test_cli.py` and the command tests of every other
   `tests/test_*.py`, one Rust test per Python test, named for it.
 
-What exists already, so a lane starts from it and not from a blank file:
+## Notes
 
-- `src/cli.rs` has `Args` (`path`, `values`, `positionals`) with `flag`, `opt`, `given`, `number`,
-  `list`, `first`, `set`, and `usage(program, text)`, whose exit code is argparse's 2. `parse` is a
-  stub that refuses: the grammar is the `cli` lane's to write.
-- `src/commands/mod.rs` has the shared pieces: `say` (and `capture`, which a test holds while it
-  reads what a command printed), `project`, `maybe_project`, `task_arg`, `is_agent`, `human`,
-  `not_an_agent` — ported from `commands.py`'s top and held by their tests. Do not copy them into
-  a command file; call them.
-- `src/commands/work.rs` and `src/commands/gates.rs` exist as doc comments and nothing else.
-- `tools::write(root)` is what `bootstrap --write` calls (M14); `tools::note(task, failed, passed,
-  because)` is what `tool note` calls; `asks::add|send|answer|withdraw|open|board|render` are what
-  `ask …` calls.
-- A lane that has to stop writes where it stopped in a file of its own, `rust/PORTING-<lane>.md`:
-  what is ported, what is not, what the last test run said. The lead reads that first.
-
-## Notes for later waves
-
-Written by the lead after reviewing waves 1 and 2; each is something a later lane would otherwise
-rediscover the hard way.
+Each is something a later change would otherwise rediscover the hard way.
 
 - **The command line is where "is this the human?" is enforced.** `auth::decide`, `withdraw`,
   `add_grant`, `revoke` and `contract::accept` are library functions and do not ask who is calling.
-  Port Python's `commands._human(action)` and call it first in every one of those commands: with an
-  empty `auth::human_channel()` print `auth::ONLY_HUMAN` and exit 4. The roster commands — `engineer
-  add`, `engineer default`, `engineer remove` — need the same gate. (`auth::tamper_reason` already
-  refuses these verbs when an *agent's* shell runs them; the gate in the command covers a relay that
-  hands the line to a fresh process.)
-- **`harness auth check` is a recorded contract.** Back it with `auth::inspect` and print
+  Python's `commands._human(action)` is called first in every one of those commands: with an empty
+  `auth::human_channel()` print `auth::ONLY_HUMAN` and exit 4. The roster commands — `engineer add`,
+  `engineer default`, `engineer remove` — need the same gate. (`auth::tamper_reason` already refuses
+  these verbs when an *agent's* shell runs them; the gate in the command covers a relay that hands the
+  line to a fresh process.)
+- **`harness auth check` is a recorded contract.** It is backed by `auth::inspect` and prints
   `Decision::decision_json()`; the 276 recordings in `rust/tests/golden/expected/auth-check.json` are
   the bytes to match. `auth::python_json` is the Python `json.dumps` dialect whenever a command prints
   JSON the oracle printed.
@@ -290,12 +250,10 @@ rediscover the hard way.
 - **Git fixtures in tests must scrub the developer's git configuration** —
   `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `GIT_TERMINAL_PROMPT` — as `tasks.rs`'s `scrub_git`
   does; a credential helper in the global configuration makes every fixture commit slow.
-- `tasks::detect_gate` is `bootstrap.detect_gate` waiting for its module; move it there in wave 3
-  and keep `tasks::gate_for` calling it.
 
-### What 0.3 adds — the lead's modules, built and waiting for the hooks wave
+### What 0.3 adds
 
-Three modules are committed ahead of the hooks wave and read by nobody yet:
+Three modules were built ahead of the hooks and the commands that read them:
 
 - **`asks`** (`4768e8a`) — what a task needs from someone else (A10). The brief carries
   `asks::line(task_id, moment)`; the stop gate adds `asks::gate_problems(task, moment)` to its
@@ -316,22 +274,21 @@ more efficient than a skill". `docs/design-brief.md` has the row.
   `need`, `check`), `[[step]]` in a known order (`name`, `run`, `timeout`, `after`, `check`, and for
   a learned one `why` and `learned_from`, the two evidence ids that showed the need).
   `tools::Manifest` reads it strictly.
-- **Harness generates the set from it**, all under `.harness/tools/` and committed with the code:
-  - `check`, `setup`, `build`, `test`, `deploy` — a script of three lines each, ending in
-    `exec harness tool run <step> "$@"`. They are what any agent, a person or CI runs; nothing in
-    them is left to a reader.
+- **Harness generates the set from it** (`tools::generate`, rendered by `toolgen`), all under
+  `.harness/tools/` and committed with the code:
+  - one standalone `sh` script per step (`check`, `setup`, `build`, `test`, `deploy`) — the
+    application level. Each finds the repository root from its own location, fails fast on a
+    toolchain that is not there, runs what its step names in `after`, then its own command. Nothing
+    in them calls harness and nothing in them is left to a reader: any agent, a person or CI runs
+    `./.harness/tools/test`. A script that is already as it should be is not written again.
   - `skills/<step>.md` — the same knowledge as a skill: what the step is for, what it needs, the
     command it runs, what a failure looks like, and every fix learned into it with its reason. It
     is for an agent that has to go beyond the deterministic path.
   - `README.md` — what the directory is and how it changes: never by editing a generated file; by
     `harness tool learn`, which writes the manifest and generates again.
-- **The application is `harness tool run <step>`**: it reads the manifest, refuses one that does not
-  parse or that names a step waiting for itself, runs the toolchains' checks first and fails fast
-  (`Manifest::environment_problems`), then the step and whatever it names in `after`, in order — a
-  step whose `check` passes is skipped — each through `evidence::run_recorded_env` under the
-  manifest's time limit, and prints the receipt. No model is in this path: it costs one process
-  start plus the command itself, and it is the same every time. A skill is read by a model on every
-  use.
+- **No runner of harness's own.** A `harness tool run <step>` that read the manifest and ran the step
+  through the evidence recorder was dropped on 2026-12-18: the scripts are the application, and a run
+  someone wants recorded goes through `harness prove -- ./.harness/tools/test` like any other command.
 - **Learning is how the tool evolves (M11).** `harness tool learn --failed <id> --passed <id> --what
   "<what was done to the machine>" --run "<the command that does it>" [--check "<true when already
   done>"] [--name <step>]` adds a step with `why` and `learned_from`, generates again, and journals
@@ -343,41 +300,55 @@ more efficient than a skill". `docs/design-brief.md` has the row.
   the repository has none, and never overwrites a manifest that is there — steps learned the hard
   way live in it.
 
-What exists in `rust/src/tools.rs` already and must keep its signature, because the hooks and the
-`gates` lane call it: `Manifest::{parse, load, step, ordered, gate, environment_problems, to_text}`,
-`propose`, `write`, `hand_fixes`, `problems`, `note`, `line`, `SCRIPTS`, `MANIFEST`.
+What `rust/src/tools.rs` offers and what the hooks and the commands call: `Manifest::{parse, load,
+step, ordered, gate, environment_problems, to_text}`, `propose`, `write`, `hand_fixes`, `problems`,
+`note`, `line`, `SCRIPTS`, `MANIFEST`.
 
-**The evolution loop (M11) — one path, not three.** Not built; the lane that builds it reads this.
-Today the loop is three manual commands that share nothing but a file: `retro` looks at a finished
-task, `lesson promote` turns a text into a check by hand, `tool learn` writes a fix into the tool when
-the stop gate asks. What the self-improving harnesses the project read about agree on is a loop with a
-verification step before anything is adopted; harness has every ingredient and no loop. It keeps the
-loop and borrows the rest: git for replay, the gate runner for measuring, the agent for phrasing.
+**The evolution loop (M11) — one path, not three.** Built in `evolve.rs`, which reads the records and
+measures, and `commands/evolve.rs`, its six commands (`evolve list`, `order`, `settle`, `replay`,
+`revert`, `keep`). Before it the loop was three manual commands that shared nothing but a file:
+`retro` looks at a finished task, `lesson promote` turns a text into a check by hand, `tool learn`
+writes a fix into the tool when the stop gate asks. What the self-improving harnesses the project read
+about agree on is a loop with a verification step before anything is adopted. harness keeps the loop
+and borrows the rest: git for replay, the gate runner for measuring, the agent for phrasing.
 
-- **Perceive** (`evolve::candidates(engineer)`): from the records, with no model —
+- **Perceive** (`evolve::candidates()`): from the records, with no model —
   a hand fix (the same command failed and passed on one commit: `tools::hand_fixes` across tasks), a
   stall met twice (`stop.stall` in the journal with the same mark), a correction heard twice (inbox
-  messages triaged `feedback` or `decision` that share a line), a claim sent back
+  messages triaged `feedback` or `decision` with the same content words), a claim sent back
   (`claims.unsupported`). Each candidate names the evidence.
-- **Propose**: a candidate becomes a *task for the agent* — "write a check that fails on the tree of
-  run A and passes on the tree of run B" — because phrasing a check is the agent's work, not
-  harness's. The agent returns a command (and, for a hand fix, the fix as a tool step).
-- **Verify on replay** (`evolve::replay(check, bad, good)`): the two evidence records name two
-  commits; each is checked out into a scratch worktree of the repository (`git worktree`, given back
-  afterwards, as a lease), the candidate check runs on both through `evidence::run_recorded`, and the
-  result is a measurement: fail on `bad`, pass on `good`, and pass on the last tree of the last three
-  finished tasks (no false alarm). Nothing is adopted on an opinion.
+- **Propose**: a candidate becomes a *task for the agent*, because phrasing is the agent's work, not
+  harness's. For everything but a hand fix: "write a check that fails on the tree of run A and passes
+  on the tree of run B". For a hand fix: "write the fix as one tool step, with the command that does
+  it and the check that says when it is done".
+- **Verify** — by what the candidate is, because the two cannot be measured the same way:
+  - *A hand fix is the same tree twice.* The command failed and passed on one commit; only the
+    machine differed, and it is fixed now, so no tree replay can show anything. `evolve::settle`
+    measures the step on this machine, each run recorded: the check passes now (the machine is in
+    the good state, so a check that cannot say "done" of it is the wrong check); the fix exits 0;
+    the check passes again; the fix exits 0 a second time, because `./.harness/tools/test` calls
+    it every time until its check passes. What that proves is no harm, "done" and idempotence. What it cannot prove is that
+    the step repairs the state of the failing run — that is proven the first time it runs on a
+    machine that lacked the fix, and that run belongs beside the two ids.
+  - *Everything else is a tree* (`evolve::replay(check, bad, good, quiet)`): the two evidence
+    records name two commits; each is checked out into a scratch worktree of the repository
+    (`git worktree`, given back afterwards, as a lease), the candidate check runs on both through
+    `evidence::run_recorded`, and the result is a measurement: fail on `bad`, pass on `good`, and
+    pass on the trees of the last runs of the last three finished tasks (no false alarm).
+  Nothing is adopted on an opinion. A rule that is only text is not a check and is not kept here:
+  it is a lesson, and the human decides when it is promoted, as before.
 - **Keep or revert**: a verified check is written where it lives — `[[dod.item]]` in the contract, a
-  step in the tool — as an owner decision asked once (H5), and journaled `evolve.keep` with the
-  measurement; one that fails replay is journaled `evolve.revert`, with the measurement, and is not
-  proposed again for the same evidence.
+  step in the tool — as an owner decision asked once (H5), as row M11 says: `evolve keep` files the
+  request under the existing scenario `owner-decision`, scope `evolve@<project id>`, saying what the
+  check is and what it was measured on; three approvals in a row make it standing, like any scenario.
+  What is kept is journaled `evolve.keep` with the measurement; one that fails its measurement is
+  journaled `evolve.revert`, with the measurement, and is not proposed again for the same evidence.
 - It stays small: reading records, two worktrees, a runner, a journal. What is external stays
   external — no model call, no simulator of harness's own.
 
-**H7 — what a core request path depends on is the human's decision.** Not built yet; the lane that
-builds it reads this. In the benchmark case the agent added two supplier calls to the most critical
-path unasked, and in the other tool sat through sixteen serial approvals of single patches: the rule
-has to be exact, not loud.
+**H7 — what a core request path depends on is the human's decision.** Not built yet. In the benchmark
+case the agent added two supplier calls to the most critical path unasked, and in the other tool sat
+through sixteen serial approvals of single patches: the rule has to be exact, not loud.
 
 - **The repository declares its core paths and what a dependency line looks like**, in
   `project.toml`: a `[core]` table with `path` (globs) and `dependency` (regular expressions; a line
@@ -399,7 +370,7 @@ has to be exact, not loud.
 
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
 
-ZCode speaks the Claude Code dialect with three differences the `integrations` and `hooks` lanes must honour:
+ZCode speaks the Claude Code dialect with three differences, which `integrations` and `hooks` honour:
 
 - **Seven events, no more**: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`,
   `PostToolUse`, `PostToolUseFailure`, `Stop`. There is no `PreCompact`, `SubagentStop`, `SessionEnd` or
@@ -415,7 +386,7 @@ ZCode speaks the Claude Code dialect with three differences the `integrations` a
   `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "…"}}`,
   and a refused stop is `{"decision": "block", "reason": "…"}`.
 - **A stop can be refused at most three times per turn.** The stop gate's stall rule (three refusals
-  without progress, ten against the same gaps) must cap at three here and then say so in the third
+  without progress, ten against the same gaps) caps at three here and then says so in the third
   refusal. The integration level is "enforced, up to three refusals".
 - **Where it is configured**: the `hooks` key of `~/.zcode/cli/config.json` (or the workspace's
   `.zcode/config.json`), shaped `{"enabled": true, "events": {"<Event>": [{"matcher"?, "hooks": […]}]}}`;
@@ -424,5 +395,5 @@ ZCode speaks the Claude Code dialect with three differences the `integrations` a
   (`process` runs without a shell; `timeout` on a `command` hook is in seconds). Hooks always run inline.
 - **A ZCode session is not marked `CLAUDECODE`.** Its environment carries `ZCODE_SESSION_ID`,
   `ZCODE_PROJECT_DIR`, `ZCODE_ENV`, and the Claude-compatible `CLAUDE_SESSION_ID`,
-  `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PROJECT_DIR`. `auth::agent_origin` must recognise the `ZCODE_*`
+  `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PROJECT_DIR`. `auth::agent_origin` recognises the `ZCODE_*`
   markers, or an agent's own shell is taken for the human's and the self-approval guard never fires.

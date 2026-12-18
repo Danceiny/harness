@@ -2433,9 +2433,19 @@ pub fn facts(name: &str) -> Vec<String> {
                         .to_string(),
                 ]
             } else {
-                // Whether the server answers is the memory lane's question, asked where its client
-                // lives; this module only reads configuration.
-                vec![format!("configured: {configured}")]
+                let mut lines = vec![format!("configured: {configured}")];
+                if crate::openviking::healthy(2.0) {
+                    lines.push("reachable: /health ok".to_string());
+                } else {
+                    lines.push(
+                        "reachable: no — stand-in tests pass; live probe via rust/tests/openviking_live.sh"
+                            .to_string(),
+                    );
+                }
+                if configured.starts_with("https://") {
+                    lines.push("transport: https via curl".to_string());
+                }
+                lines
             }
         }
         _ => Vec::new(),

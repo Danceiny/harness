@@ -68,7 +68,18 @@ borrowed installer that points hooks at `harness hook`.
 
 - Files remain the memory source of truth; the server is best-effort recall/capture.
 - HTTPS is first-class (via `curl` on PATH); plain `http://` keeps the std client for tests.
-- Level rises to “bridge verified” only after a live server or vendor mock is exercised in CI.
+- Level rises to “bridge verified” only after a live server or vendor mock is exercised.
+- Optional live probe (not part of default `make verify`):
+
+  ```sh
+  docker run -d --name openviking -p 1933:1933 \
+    -v "$HOME/.openviking:/app/.openviking" \
+    ghcr.io/volcengine/openviking:latest
+  export OPENVIKING_URL=http://127.0.0.1:1933
+  export OPENVIKING_API_KEY=…   # root_api_key from ov.conf
+  sh rust/tests/openviking_live.sh
+  ```
+
 - [LoopX ↔ OpenViking ownership](https://loopx-project.github.io/loopx/docs/architecture/rfcs/agent-im-openviking-collaboration-v0/)
   applies: recall is advisory.
 

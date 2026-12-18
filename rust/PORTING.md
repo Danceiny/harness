@@ -340,6 +340,29 @@ What exists in `rust/src/tools.rs` already and must keep its signature, because 
 `gates` lane call it: `Manifest::{parse, load, step, ordered, gate, environment_problems, to_text}`,
 `propose`, `write`, `hand_fixes`, `problems`, `note`, `line`, `SCRIPTS`, `MANIFEST`.
 
+**H7 — what a core request path depends on is the human's decision.** Not built yet; the lane that
+builds it reads this. In the benchmark case the agent added two supplier calls to the most critical
+path unasked, and in the other tool sat through sixteen serial approvals of single patches: the rule
+has to be exact, not loud.
+
+- **The repository declares its core paths and what a dependency line looks like**, in
+  `project.toml`: a `[core]` table with `path` (globs) and `dependency` (regular expressions; a line
+  of a core-path file that matches one is a dependency of the path — an import of a client package,
+  a call that leaves the process, a queue it publishes to). `ProjectConfig` gains the table with
+  `#[serde(default)]`; a repository that declares nothing is not asked anything.
+- **An edit is judged by what it changes.** In `hooks::pre_tool`, for Write, Edit and MultiEdit on a
+  file under a core path: the lines the edit adds or removes that match a `dependency` pattern. Only
+  when there are such lines is the edit put through `auth::inspect` as the existing scenario
+  `owner-decision`, scope `core-path@<project>` — asked once, remembered like any other scenario
+  (three approvals make it standing). No new scenario: the recorded corpus names the ones there are.
+- **What a shell did is judged at the stop.** A task that changed a core-path file (against its
+  baseline) is asked, in the stop gate, for every dependency line its diff adds or removes that no
+  approval covers: `harness auth request --scenario owner-decision --scope core-path@<project>` and
+  the human's answer, or a note on the task that names the human's message. Neither, and the stop is
+  refused — once per stretch, like claims.
+- The diff is read with `git diff <base>…HEAD` plus the working tree, restricted to the core paths;
+  a pattern that cannot be evaluated counts as a match (fail closed, as `auth::trips` does).
+
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
 
 ZCode speaks the Claude Code dialect with three differences the `integrations` and `hooks` lanes must honour:

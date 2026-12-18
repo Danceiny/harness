@@ -1,0 +1,150 @@
+[
+  {
+    "raw": "/h/golden-root/proj/app.txt",
+    "normalized": "<ROOT>/proj/app.txt"
+  },
+  {
+    "raw": "/h/golden-root/engineer/auth.json",
+    "normalized": "<ROOT>/engineer/auth.json"
+  },
+  {
+    "raw": "/h/golden-root/repo",
+    "normalized": "<ROOT>/repo"
+  },
+  {
+    "raw": "/h/golden-repo/bin/harness",
+    "normalized": "<REPO>/bin/harness"
+  },
+  {
+    "raw": "/h/golden-repo/inner/h/golden-repo/keep",
+    "normalized": "<REPO>/inner<REPO>/keep"
+  },
+  {
+    "raw": "/elsewhere//h/golden-root/proj",
+    "normalized": "/elsewhere/<ROOT>/proj"
+  },
+  {
+    "raw": "R-20261218-a1b2c3",
+    "normalized": "<ID:R>"
+  },
+  {
+    "raw": "E-20261218-000000",
+    "normalized": "<ID:E>"
+  },
+  {
+    "raw": "LS-20261218-deadbe",
+    "normalized": "<ID:LS>"
+  },
+  {
+    "raw": "request R-20261218-a1b2c3 now",
+    "normalized": "request <ID:R> now"
+  },
+  {
+    "raw": "T-20261218-add-retry",
+    "normalized": "T-20261218-add-retry"
+  },
+  {
+    "raw": "R-20261218-a1b2c34",
+    "normalized": "R-20261218-a1b2c34"
+  },
+  {
+    "raw": "XR-20261218-a1b2c3",
+    "normalized": "<ID:XR>"
+  },
+  {
+    "raw": "R-202601-a1b2c3",
+    "normalized": "R-202601-a1b2c3"
+  },
+  {
+    "raw": "demo@b90d2ad5",
+    "normalized": "demo@<PLACE>"
+  },
+  {
+    "raw": "data-loss|demo@b90d2ad5|protected-branch:main#<FP>",
+    "normalized": "data-loss|demo@<PLACE>|protected-branch:main#<FP>"
+  },
+  {
+    "raw": "PASS E-20261218-ab12cd 0.1s @c50771d12dd9  make test",
+    "normalized": "PASS <ID:E> <DUR> @c50771d12dd9  make test"
+  },
+  {
+    "raw": "committed .harness/tasks/T-20261218-add-retry (461f81bab7)",
+    "normalized": "committed .harness/tasks/T-20261218-add-retry (<SHA>)"
+  },
+  {
+    "raw": "done at 461f81bab7",
+    "normalized": "done at 461f81bab7"
+  },
+  {
+    "raw": "disk free: 15.1 GB",
+    "normalized": "disk free: <GB>"
+  },
+  {
+    "raw": "evidence store: 0 B",
+    "normalized": "evidence store: 0 B"
+  },
+  {
+    "raw": "write me@example.com",
+    "normalized": "write me@example.com"
+  },
+  {
+    "raw": "protected-branch:main#0f1e2d3c4b",
+    "normalized": "protected-branch:main#<FP>"
+  },
+  {
+    "raw": "chat:hooks.slack.com/0f1e2d3c",
+    "normalized": "chat:hooks.slack.com/0f1e2d3c"
+  },
+  {
+    "raw": "#0f1e2d3c4b5",
+    "normalized": "#0f1e2d3c4b5"
+  },
+  {
+    "raw": "took 1.25s",
+    "normalized": "took <DUR>"
+  },
+  {
+    "raw": "{\"duration_s\": 0.04, \"exit_code\": 0}",
+    "normalized": "{\"duration_s\": <DUR>, \"exit_code\": 0}"
+  },
+  {
+    "raw": "10.5s",
+    "normalized": "<DUR>"
+  },
+  {
+    "raw": "0.5 seconds",
+    "normalized": "0.5 seconds"
+  },
+  {
+    "raw": "1.25",
+    "normalized": "1.25"
+  },
+  {
+    "raw": "11.25s",
+    "normalized": "<DUR>"
+  },
+  {
+    "raw": "harness 0.1.9",
+    "normalized": "harness <VER>"
+  },
+  {
+    "raw": "Python 3.12.4",
+    "normalized": "Python <VER>"
+  },
+  {
+    "raw": "harness hook pre-tool",
+    "normalized": "harness hook pre-tool"
+  },
+  {
+    "raw": "2026-12-18T10:00:00Z",
+    "normalized": "2026-12-18T10:00:00Z"
+  },
+  {
+    "raw": "a1b2c3d4e5f6 a1b2c3d4",
+    "normalized": "a1b2c3d4e5f6 a1b2c3d4"
+  },
+  {
+    "raw": "due in 3h10m [sprint]",
+    "normalized": "due in 3h10m [sprint]"
+  }
+]

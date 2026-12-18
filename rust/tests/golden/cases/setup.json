@@ -1,0 +1,245 @@
+{
+  "area": "setup",
+  "cases": [
+    {
+      "id": "setup/whoami",
+      "steps": [
+        {
+          "argv": [
+            "whoami"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/whoami-no-engineer",
+      "steps": [
+        {
+          "argv": [
+            "whoami"
+          ]
+        }
+      ],
+      "setup": [
+        "rm -rf $ROOT/engineer"
+      ]
+    },
+    {
+      "id": "setup/again",
+      "steps": [
+        {
+          "argv": [
+            "setup"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/force-delegated-refused",
+      "steps": [
+        {
+          "argv": [
+            "setup",
+            "--name",
+            "Bob",
+            "--force"
+          ],
+          "env": {
+            "HARNESS_DELEGATED": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "setup/doctor",
+      "steps": [
+        {
+          "argv": [
+            "doctor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/doctor-no-engineer",
+      "steps": [
+        {
+          "argv": [
+            "doctor"
+          ]
+        }
+      ],
+      "setup": [
+        "rm -rf $ROOT/engineer"
+      ]
+    },
+    {
+      "id": "setup/doctor-broken-policy",
+      "steps": [
+        {
+          "argv": [
+            "doctor"
+          ]
+        }
+      ],
+      "files": {
+        "$HOME/policy.toml": "this is not toml = = =\n"
+      }
+    },
+    {
+      "id": "setup/doctor-unreadable-ledger",
+      "steps": [
+        {
+          "argv": [
+            "doctor"
+          ]
+        }
+      ],
+      "setup": [
+        "printf '{not json' > $ROOT/engineer/auth.json"
+      ]
+    },
+    {
+      "id": "setup/route",
+      "steps": [
+        {
+          "argv": [
+            "route"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/route-role",
+      "steps": [
+        {
+          "argv": [
+            "route",
+            "coder"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/route-unknown-role",
+      "steps": [
+        {
+          "argv": [
+            "route",
+            "no-such-role"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/integrate-list",
+      "steps": [
+        {
+          "argv": [
+            "integrate",
+            "--list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/integrate-no-tools",
+      "steps": [
+        {
+          "argv": [
+            "integrate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/integrate-dry-run",
+      "steps": [
+        {
+          "argv": [
+            "integrate",
+            "--dry-run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/integrate-remove-refused",
+      "steps": [
+        {
+          "argv": [
+            "integrate",
+            "--remove"
+          ],
+          "env": {
+            "HARNESS_DELEGATED": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "setup/version",
+      "steps": [
+        {
+          "argv": [
+            "version"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/tools-no-project",
+      "steps": [
+        {
+          "argv": [
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/clock-no-task",
+      "steps": [
+        {
+          "argv": [
+            "clock"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/delegate-needs-project",
+      "steps": [
+        {
+          "argv": [
+            "delegate",
+            "--dry-run",
+            "write the retry test"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/usage-error",
+      "steps": [
+        {
+          "argv": [
+            "frobnicate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup/unknown-flag",
+      "steps": [
+        {
+          "argv": [
+            "task",
+            "new",
+            "--no-such-flag"
+          ]
+        }
+      ]
+    }
+  ]
+}

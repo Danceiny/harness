@@ -1,0 +1,427 @@
+{
+  "area": "memory",
+  "cases": [
+    {
+      "id": "memory/add",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/add-named-typed",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "--name",
+            "deploy-rule",
+            "--type",
+            "feedback",
+            "Deploy with make deploy-staging; staging mirrors prod; when touching deploy/"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/add-everywhere-flag",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "--everywhere",
+            "The release checklist lives in RELEASE.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/add-no-text",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/add-from-needs-project",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "--from",
+            "M-1",
+            "text"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/list",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "add",
+            "The API base URL is on the wiki"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/list-empty",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/list-typed",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "add",
+            "--name",
+            "deploy-rule",
+            "--type",
+            "feedback",
+            "Never deploy on Friday"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "list",
+            "--type",
+            "feedback"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/list-all",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "list",
+            "--all"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/show",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "add",
+            "--name",
+            "deploy-rule",
+            "--type",
+            "feedback",
+            "Never deploy on Friday"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "show",
+            "deploy-rule"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/show-missing",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "show",
+            "no-such-note"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/rm",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "--name",
+            "deploy-rule",
+            "old rule"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "rm",
+            "deploy-rule"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/rm-missing",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "rm",
+            "no-such-note"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/search-hit",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "add",
+            "The frontend is moving to Vite"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "search",
+            "postgres"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/search-miss",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "search",
+            "kafka"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/search-limit",
+      "steps": [
+        {
+          "argv": [
+            "memory",
+            "add",
+            "Postgres is the session store"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "add",
+            "postgres connections are pooled by pgbouncer"
+          ]
+        },
+        {
+          "argv": [
+            "memory",
+            "search",
+            "postgres",
+            "--limit",
+            "1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/lesson-add",
+      "steps": [
+        {
+          "argv": [
+            "lesson",
+            "add",
+            "Forgot the changelog; update it in the same PR; when merging"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/lesson-recurred",
+      "steps": [
+        {
+          "argv": [
+            "lesson",
+            "add",
+            "Forgot the changelog; update it in the same PR; when merging"
+          ],
+          "capture": {
+            "L": "out:L-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lesson",
+            "add",
+            "--same",
+            "$L",
+            "Forgot the changelog again"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/lesson-list",
+      "steps": [
+        {
+          "argv": [
+            "lesson",
+            "add",
+            "Forgot the changelog; update it in the same PR; when merging"
+          ]
+        },
+        {
+          "argv": [
+            "lesson",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/lesson-list-empty",
+      "steps": [
+        {
+          "argv": [
+            "lesson",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/lesson-rm",
+      "steps": [
+        {
+          "argv": [
+            "lesson",
+            "add",
+            "Forgot the changelog; update it in the same PR; when merging"
+          ],
+          "capture": {
+            "L": "out:L-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lesson",
+            "rm",
+            "$L"
+          ]
+        },
+        {
+          "argv": [
+            "lesson",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/retro",
+      "steps": [
+        {
+          "argv": [
+            "retro"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory/retro-all",
+      "steps": [
+        {
+          "argv": [
+            "retro",
+            "--days",
+            "30",
+            "--all"
+          ]
+        }
+      ]
+    }
+  ]
+}

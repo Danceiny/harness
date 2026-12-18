@@ -1,0 +1,314 @@
+{
+  "area": "leases",
+  "cases": [
+    {
+      "id": "leases/add",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/add-ttl-note-cleanup",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242",
+            "--ttl",
+            "2h",
+            "--cleanup",
+            "kill 4242",
+            "--note",
+            "dev server on 4242"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/add-path",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "path",
+            "$ROOT/tmp/dev-server",
+            "--ttl",
+            "30m"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/add-worktree",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "worktree",
+            "$ROOT/tmp/wt",
+            "--ttl",
+            "1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/add-bad-kind",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "widget",
+            "x"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/add-no-ref",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/list",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242"
+          ],
+          "capture": {
+            "LS": "out:LS-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lease",
+            "add",
+            "path",
+            "$ROOT/tmp/cache",
+            "--ttl",
+            "30m"
+          ]
+        },
+        {
+          "argv": [
+            "lease",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/list-empty",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/list-all",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242"
+          ],
+          "capture": {
+            "LS": "out:LS-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lease",
+            "list",
+            "--all"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/list-expired",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242",
+            "--ttl",
+            "1m"
+          ],
+          "capture": {
+            "LS": "out:LS-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lease",
+            "list"
+          ],
+          "now": "2026-12-18T12:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "leases/release",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242"
+          ],
+          "capture": {
+            "LS": "out:LS-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lease",
+            "release",
+            "$LS"
+          ]
+        },
+        {
+          "argv": [
+            "lease",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/release-missing",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "release",
+            "LS-20261218-ffffff"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/gc-nothing",
+      "steps": [
+        {
+          "argv": [
+            "gc"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/gc-dry-run-expired",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242",
+            "--ttl",
+            "1m"
+          ]
+        },
+        {
+          "argv": [
+            "gc",
+            "--dry-run"
+          ],
+          "now": "2026-12-18T12:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "leases/gc-releases",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242",
+            "--ttl",
+            "1m"
+          ],
+          "capture": {
+            "LS": "out:LS-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "gc"
+          ],
+          "now": "2026-12-18T12:00:00Z"
+        },
+        {
+          "argv": [
+            "lease",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases/gc-release-all",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "process",
+            "4242"
+          ],
+          "capture": {
+            "LS": "out:LS-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "gc",
+            "--release-all"
+          ]
+        },
+        {
+          "argv": [
+            "lease",
+            "list"
+          ]
+        }
+      ]
+    }
+  ]
+}

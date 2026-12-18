@@ -1,0 +1,366 @@
+{
+  "area": "memory",
+  "cases": {
+    "memory/add": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/add-named-typed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as deploy-rule (feedback, everywhere)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/add-everywhere-flag": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as the-release-checklist-lives-in-release-md (project, everywhere)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/add-no-text": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: a memory needs text: the fact, and for feedback the why and when to apply it\n"
+        }
+      ],
+      "after": {}
+    },
+    "memory/add-from-needs-project": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: --from needs a project (the message log is per project)\n"
+        }
+      ],
+      "after": {}
+    },
+    "memory/list": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Remembered as the-api-base-url-is-on-the-wiki (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "postgres-is-the-session-store project   *          Postgres is the session store\nthe-api-base-url-is-on-the-wiki project   *          The API base URL is on the wiki\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/list-empty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Nothing remembered yet. `harness memory add --type feedback \"<rule; why; when>\"`\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/list-typed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Remembered as deploy-rule (feedback, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "deploy-rule                  feedback  *          Never deploy on Friday\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/list-all": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "postgres-is-the-session-store project   *          Postgres is the session store\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/show": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Remembered as deploy-rule (feedback, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "deploy-rule \u2014 feedback \u2014 * \u2014 updated 2026-12-18T10:00:00Z\n\nNever deploy on Friday\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/show-missing": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no memory named no-such-note (see `harness memory list`)\n"
+        }
+      ],
+      "after": {}
+    },
+    "memory/rm": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as deploy-rule (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Forgot deploy-rule.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Nothing remembered yet. `harness memory add --type feedback \"<rule; why; when>\"`\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/rm-missing": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no memory named no-such-note\n"
+        }
+      ],
+      "after": {}
+    },
+    "memory/search-hit": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Remembered as the-frontend-is-moving-to-vite (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "postgres-is-the-session-store [project] Postgres is the session store\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/search-miss": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Nothing matches 'kafka'.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/search-limit": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Remembered as postgres-is-the-session-store (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Remembered as postgres-connections-are-pooled-by-pgbouncer (project, everywhere)\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "postgres-connections-are-pooled-by-pgbouncer [project] postgres connections are pooled by pgbouncer\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/lesson-add": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "L-1 noted. If it happens again: `harness lesson add --same L-1`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/lesson-recurred": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "L-1 noted. If it happens again: `harness lesson add --same L-1`.\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no lesson $L (see `harness lesson list`)\n"
+        }
+      ],
+      "after": {}
+    },
+    "memory/lesson-list": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "L-1 noted. If it happens again: `harness lesson add --same L-1`.\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "L-1   seen 1\u00d7          Forgot the changelog; update it in the same PR; when merging\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/lesson-list-empty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "No lessons yet. `harness lesson add \"<what went wrong; the rule that prevents it>\"`\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/lesson-rm": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "L-1 noted. If it happens again: `harness lesson add --same L-1`.\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no lesson $L\n"
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "L-1   seen 1\u00d7          Forgot the changelog; update it in the same PR; when merging\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/retro": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Retro \u2014 last 7 day(s)\nTasks: 0 opened, 0 done, 0 cancelled, 0 blocked, 0 stalled\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "memory/retro-all": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Retro \u2014 last 30 day(s)\nTasks: 0 opened, 0 done, 0 cancelled, 0 blocked, 0 stalled\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    }
+  }
+}

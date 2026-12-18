@@ -1,0 +1,185 @@
+{
+  "area": "init-v1",
+  "cases": {
+    "init-v1/init": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        }
+      ],
+      "after": {
+        ".harness/project.toml": "# The project contract: what \"verified\" and \"done\" mean in this repository.\n# Loaded by every engineer that works here; it can make an engineer stricter,\n# never more permissive. An engineer remembers the contract it accepted: an edit\n# that loosens it (another verify command, a check removed or switched off) is\n# not in force until the human approves it.\n\n[project]\nid = \"demo\"\nname = \"proj\"\n\n[gates]\n# The one command that says this tree is good. Set by `harness init --verify`.\nverify = \"test -f app.txt\"\ntimeout_minutes = 30\n\n# Extra Definition-of-Done items for every task in this repository.\n# `when` limits an item to changes that touch matching paths.\n# [[dod.item]]\n# id = \"api-tests\"\n# text = \"Backend API tests pass\"\n# run = \"make test-api\"\n# when = [\"api/**\", \"server/**\"]\n\n# The project's operations, one discoverable entry each: `harness tools`,\n# `harness x <name>`. Name the scenario when an operation cannot be undone.\n# [tools.deploy-staging]\n# run = \"make deploy-staging\"\n# about = \"Deploy the current commit to staging\"\n#\n# [tools.prod-migrate]\n# run = \"make migrate-prod\"\n# about = \"Apply pending migrations to production\"\n# scenario = \"data-loss\"\n\n# Project-specific irreversible actions (added to the built-in scenarios).\n# `command` is tried on each simple command of a line; `^` is its first word.\n# [[auth.rule]]\n# id = \"prod-ssh\"\n# scenario = \"data-loss\"\n# command = '^ssh\\s+(?:\\S+@)?prod-'\n# scope = \"prod\"\n",
+        ".harness/.gitignore": "# Per-checkout runtime state is never committed.\nlocal/\n"
+      }
+    },
+    "init-v1/init-twice": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 1,
+          "out": "",
+          "err": "harness: .harness/project.toml already exists (edit it, or pass --force to rewrite it)\n"
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/init-nothing-detected": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: Nothing detected: set `verify` under `[gates]` in `.harness/project.toml`, or tasks close without a verification run.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/init-derived-id": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/accept-refused": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 4,
+          "out": "",
+          "err": "harness: Accepting a change to the project contract is the human's decision: run it in your own terminal (this process has no terminal). In a chat, send `approve <request id>` or `deny <request id>` as a message of its own instead.\n"
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/accept-nothing-loosened": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Accepted: .harness/project.toml as it stands is the contract. Nothing was loosened.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/project-rule-asks": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        },
+        {
+          "step": 5,
+          "exit": 0,
+          "out": "What can be undone is never asked about. Scenarios that are:\n  data-loss         ask   Data or history is destroyed \u2014 standing after 3 approvals\n  exposure          ask   Private data or credentials are exposed \u2014 standing after 3 approvals\n  external-message  ask   A message reaches a real person \u2014 standing after 3 approvals\n  money             ask   Real money moves \u2014 standing after 3 approvals\n  owner-decision    ask   The decision belongs to the owner \u2014 standing after 3 approvals\n  publish           ask   Something is published and cannot be recalled \u2014 standing after 3 approvals\nTripwires (a command must be covered for every one it trips; a standing grant made by counting covers the same command, the same target or the whole rule, as marked):\n  data-loss.git-force-push-protected     data-loss         ask    scope=protected-branch per command  [built-in]\n  data-loss.git-delete-protected-branch  data-loss         ask    scope=protected-branch per command  [built-in]\n  data-loss.rm-root                      data-loss         ask    scope=filesystem per command  [built-in]\n  data-loss.block-device                 data-loss         ask    scope=block-device per command  [built-in]\n  data-loss.sql-drop-remote              data-loss         ask    scope=database per command  [built-in]\n  data-loss.redis-flush-remote           data-loss         ask    scope=redis per command  [built-in]\n  data-loss.infra-destroy                data-loss         ask    scope=infrastructure per command  [built-in]\n  data-loss.cloud-delete                 data-loss         ask    scope=cloud per command  [built-in]\n  data-loss.repo-delete                  data-loss         ask    scope=repository per command  [built-in]\n  exposure.repo-public                   exposure          ask    scope=public-repository per command  [built-in]\n  exposure.bucket-public                 exposure          ask    scope=public-bucket per command  [built-in]\n  exposure.secret-upload                 exposure          ask    scope=secret-file per command  [built-in]\n  publish.registry                       publish           ask    scope=package-registry per command  [built-in]\n  publish.release                        publish           ask    scope=release per command  [built-in]\n  external-message.mail                  external-message  ask    scope=email per target  [built-in]\n  external-message.sms                   external-message  ask    scope=sms per target  [built-in]\n  external-message.chat-webhook          external-message  ask    scope=chat per target  [built-in]\n  external-message.mcp                   external-message  ask    scope=mcp-message per target  [built-in]\n  money.live-key                         money             ask    scope=payment-live-key per command  [built-in]\n  money.cloud-purchase                   money             ask    scope=cloud-purchase per command  [built-in]\n  money.crypto-send                      money             ask    scope=crypto-transfer per command  [built-in]\n  money.mcp                              money             ask    scope=mcp-payment per command  [built-in]\n  prod-ssh                               data-loss         ask    scope=prod per command  [project.toml]\nTune it: `harness auth policy --edit` (<ROOT>/engineer/policy.toml).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/project-rule-cannot-allow": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "What can be undone is never asked about. Scenarios that are:\n  data-loss         ask   Data or history is destroyed \u2014 standing after 3 approvals\n  exposure          ask   Private data or credentials are exposed \u2014 standing after 3 approvals\n  external-message  ask   A message reaches a real person \u2014 standing after 3 approvals\n  money             ask   Real money moves \u2014 standing after 3 approvals\n  owner-decision    ask   The decision belongs to the owner \u2014 standing after 3 approvals\n  publish           ask   Something is published and cannot be recalled \u2014 standing after 3 approvals\nTripwires (a command must be covered for every one it trips; a standing grant made by counting covers the same command, the same target or the whole rule, as marked):\n  data-loss.git-force-push-protected     data-loss         ask    scope=protected-branch per command  [built-in]\n  data-loss.git-delete-protected-branch  data-loss         ask    scope=protected-branch per command  [built-in]\n  data-loss.rm-root                      data-loss         ask    scope=filesystem per command  [built-in]\n  data-loss.block-device                 data-loss         ask    scope=block-device per command  [built-in]\n  data-loss.sql-drop-remote              data-loss         ask    scope=database per command  [built-in]\n  data-loss.redis-flush-remote           data-loss         ask    scope=redis per command  [built-in]\n  data-loss.infra-destroy                data-loss         ask    scope=infrastructure per command  [built-in]\n  data-loss.cloud-delete                 data-loss         ask    scope=cloud per command  [built-in]\n  data-loss.repo-delete                  data-loss         ask    scope=repository per command  [built-in]\n  exposure.repo-public                   exposure          ask    scope=public-repository per command  [built-in]\n  exposure.bucket-public                 exposure          ask    scope=public-bucket per command  [built-in]\n  exposure.secret-upload                 exposure          ask    scope=secret-file per command  [built-in]\n  publish.registry                       publish           ask    scope=package-registry per command  [built-in]\n  publish.release                        publish           ask    scope=release per command  [built-in]\n  external-message.mail                  external-message  ask    scope=email per target  [built-in]\n  external-message.sms                   external-message  ask    scope=sms per target  [built-in]\n  external-message.chat-webhook          external-message  ask    scope=chat per target  [built-in]\n  external-message.mcp                   external-message  ask    scope=mcp-message per target  [built-in]\n  money.live-key                         money             ask    scope=payment-live-key per command  [built-in]\n  money.cloud-purchase                   money             ask    scope=cloud-purchase per command  [built-in]\n  money.crypto-send                      money             ask    scope=crypto-transfer per command  [built-in]\n  money.mcp                              money             ask    scope=mcp-payment per command  [built-in]\nproblem: project.toml rule let-me: a project rule cannot allow; ignored\nTune it: `harness auth policy --edit` (<ROOT>/engineer/policy.toml).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/brief-unadopted": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nThis directory has not adopted harness: `harness init` in the repository.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/brief-after-init": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri.\nNo task in hand. A piece of work starts with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\nMethod: `harness playbook` lists the engineering playbooks; load the one that fits before you start. Done is `harness done`, never a sentence.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "init-v1/local-state": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are local to this checkout\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        }
+      ],
+      "after": {
+        ".harness/.gitignore": "# Per-checkout runtime state is never committed.\nlocal/\ntasks/\n"
+      }
+    }
+  }
+}

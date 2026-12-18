@@ -1,0 +1,2591 @@
+{
+  "area": "tasks-v1",
+  "cases": [
+    {
+      "id": "tasks-v1/refused-without-init",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/new",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "show",
+            "T-20261218-add-retry"
+          ]
+        }
+      ],
+      "after": [
+        ".harness/tasks/T-20261218-add-retry/task.json",
+        ".harness/tasks/T-20261218-add-retry/HANDOFF.md"
+      ]
+    },
+    {
+      "id": "tasks-v1/new-queued",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven",
+            "--no-focus"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/new-duplicate-slug",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/new-with-from",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "Please add a retry to the payment client"
+          }
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven",
+            "--from",
+            "M-1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/list",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "Changelog mentions it",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/list-json",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "list",
+            "--json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/list-empty",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/show-json",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "show",
+            "--json",
+            "T-20261218-add-retry"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/show-missing",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "show",
+            "T-20261218-no-such-task"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/focus-needs-the-humans-word",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "focus",
+            "T-20261218-update-the-changelog"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/focus-on-the-humans-word",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "switch to the changelog task first"
+          }
+        },
+        {
+          "argv": [
+            "task",
+            "focus",
+            "T-20261218-update-the-changelog",
+            "--from",
+            "M-1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/focus-taking-next-needs-no-word",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "done the thing"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m work && git push -q"
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added and proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "focus",
+            "T-20261218-update-the-changelog"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/pause-refused",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "pause",
+            "--why",
+            "will come back to it"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/pause-on-the-humans-word",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "leave the retry work, the vendor changed their mind"
+          }
+        },
+        {
+          "argv": [
+            "task",
+            "pause",
+            "--why",
+            "the vendor changed their mind",
+            "--from",
+            "M-1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/pause-human-terminal",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "pause",
+            "--why",
+            "not this week"
+          ],
+          "env": {
+            "HARNESS_HUMAN_CHANNEL": "test"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/pause-from-older-message",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "stop everything"
+          }
+        },
+        {
+          "argv": [
+            "inbox",
+            "triage",
+            "M-1",
+            "--kind",
+            "other"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ],
+          "now": "2026-12-19T10:00:00Z"
+        },
+        {
+          "argv": [
+            "task",
+            "cancel",
+            "T-20261218-add-retry",
+            "--why",
+            "they said stop",
+            "--from",
+            "M-1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/block",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Rotate key",
+            "--dod",
+            "Key rotated"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "block",
+            "--reason",
+            "The vendor console needs a login",
+            "--need",
+            "the vendor login"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/unblock",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Rotate key",
+            "--dod",
+            "Key rotated"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "block",
+            "--reason",
+            "The vendor console needs a login",
+            "--need",
+            "the vendor login"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "unblock"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/unblock-not-blocked",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "unblock"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/unblock-queues-behind",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Rotate key",
+            "--dod",
+            "Key rotated"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "block",
+            "--reason",
+            "The vendor console needs a login",
+            "--need",
+            "the vendor login"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "unblock",
+            "--task",
+            "T-20261218-rotate-key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/cancel-refused",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "cancel",
+            "T-20261218-add-retry",
+            "--why",
+            "no longer needed"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/cancel-own-queued-task",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Idea for later",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "cancel",
+            "T-20261218-idea-for-later",
+            "--why",
+            "turned out to be unnecessary"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/cancel-asks-word",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "cancel",
+            "T-20261218-add-retry"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/due-set-and-clear",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "due",
+            "18:00"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "due",
+            "none"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "due",
+            "2d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/edit",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "edit",
+            "--title",
+            "Add retry with jitter"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "edit",
+            "--goal",
+            "Stop the double charge for good"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "edit",
+            "--not-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/edit-nothing",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "edit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-add",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "add",
+            "Docs updated",
+            "--check",
+            "test -f docs.md"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "add",
+            "Reviewed by a second engineer"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-rm",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "rm",
+            "D2",
+            "--why",
+            "the scope no longer includes it"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-waive",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "waive",
+            "D1",
+            "--why",
+            "no retries land this week"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-waive-unknown",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "waive",
+            "D9",
+            "--why",
+            "x"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-attest",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "check",
+            "--no-run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-check-open",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "check"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-check-json",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "check",
+            "--json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/dod-check-closed-verdict",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "done the thing"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m work && git push -q"
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added and proven"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "check"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/done",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "done the thing"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m work && git push -q"
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added and proven"
+          ]
+        }
+      ],
+      "after": [
+        ".harness/tasks/T-20261218-add-retry/task.json"
+      ]
+    },
+    {
+      "id": "tasks-v1/done-refused-open",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added; double charge gone"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/done-short-summary",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "ok"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/done-already",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "done the thing"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m work && git push -q"
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added and proven"
+          ]
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Once more, for luck"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/checkpoint",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "retries in, the vendor confirmed"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/checkpoint-sync",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "retries in",
+            "--sync"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/handoff",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "handoff"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/handoff-path",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "handoff",
+            "--path"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/handoff-check",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "handoff",
+            "--check"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/handoff-check-stale",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "sh": "touch app.txt && git add -A && git commit -q -m change && git push -q"
+        },
+        {
+          "argv": [
+            "handoff",
+            "--check"
+          ],
+          "now": "2026-12-18T10:05:00Z"
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/sync",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "sync"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/sync-no-push",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "sync",
+            "--no-push"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/inbox-flow",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "Please add a retry to the payment client"
+          }
+        },
+        {
+          "argv": [
+            "inbox",
+            "list"
+          ]
+        },
+        {
+          "argv": [
+            "inbox",
+            "show",
+            "M-1"
+          ]
+        },
+        {
+          "argv": [
+            "inbox",
+            "triage",
+            "M-1",
+            "--kind",
+            "task",
+            "--note",
+            "wants the retry we discussed"
+          ]
+        },
+        {
+          "argv": [
+            "inbox",
+            "list",
+            "--all"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/inbox-triage-stop",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "stop, drop this for now"
+          }
+        },
+        {
+          "argv": [
+            "inbox",
+            "triage",
+            "M-1",
+            "--kind",
+            "stop"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "show",
+            "T-20261218-add-retry"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/inbox-list-empty",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "inbox",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/inbox-show-missing",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "inbox",
+            "show",
+            "M-9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/board",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Rotate key",
+            "--dod",
+            "Key rotated",
+            "--no-focus",
+            "--urgent"
+          ]
+        },
+        {
+          "argv": [
+            "board"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/brief",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "how is it going?"
+          }
+        },
+        {
+          "argv": [
+            "brief"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/brief-no-task",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "brief"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/clock",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "clock"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/clock-other-task",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus",
+            "--due",
+            "2d"
+          ]
+        },
+        {
+          "argv": [
+            "clock",
+            "--task",
+            "T-20261218-update-the-changelog"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/verify",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "verify"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/verify-no-task",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "verify"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/delegate-dry-run",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "delegate",
+            "--dry-run",
+            "--role",
+            "coder",
+            "Write the retry integration test"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/lesson-promote",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "lesson",
+            "add",
+            "Forgot the changelog; update it in the same PR"
+          ],
+          "capture": {
+            "L": "out:L-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lesson",
+            "add",
+            "--same",
+            "$L",
+            "Forgot the changelog again"
+          ]
+        },
+        {
+          "argv": [
+            "lesson",
+            "promote",
+            "$L",
+            "--check",
+            "test -f CHANGELOG.md",
+            "--item",
+            "changelog",
+            "--text",
+            "The changelog mentions the change"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/report-skeleton-with-task",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "report",
+            "--for",
+            "lead"
+          ]
+        }
+      ]
+    }
+  ]
+}

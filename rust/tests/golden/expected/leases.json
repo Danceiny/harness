@@ -1,0 +1,247 @@
+{
+  "area": "leases",
+  "cases": {
+    "leases/add": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        }
+      ],
+      "after": {}
+    },
+    "leases/add-ttl-note-cleanup": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        }
+      ],
+      "after": {}
+    },
+    "leases/add-path": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "<ID:LS> holds path <ROOT>/tmp/dev-server until 2026-12-18T10:30:00Z\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/add-worktree": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "<ID:LS> holds worktree <ROOT>/tmp/wt until 2026-12-19T10:00:00Z\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/add-bad-kind": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 64,
+          "out": "",
+          "err": "usage: harness lease add [-h] [--ttl DURATION] [--cleanup COMMAND]\n                         [--note NOTE] [--task ID]\n                         {process,path,container,worktree,other} ref\nharness lease add: argument kind: invalid choice: 'widget' (choose from process, path, container, worktree, other)\n"
+        }
+      ],
+      "after": {}
+    },
+    "leases/add-no-ref": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 64,
+          "out": "",
+          "err": "usage: harness lease add [-h] [--ttl DURATION] [--cleanup COMMAND]\n                         [--note NOTE] [--task ID]\n                         {process,path,container,worktree,other} ref\nharness lease add: the following arguments are required: ref\n"
+        }
+      ],
+      "after": {}
+    },
+    "leases/list": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "<ID:LS> holds path <ROOT>/tmp/cache until 2026-12-18T10:30:00Z\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "<ID:LS> path      <ROOT>/tmp/cache \u2014 gone, expires in 30m\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/list-empty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/list-all": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/list-expired": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/release": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        },
+        {
+          "step": 1,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no lease $LS (see `harness lease list`)\n"
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/release-missing": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no lease <ID:LS> (see `harness lease list`)\n"
+        }
+      ],
+      "after": {}
+    },
+    "leases/gc-nothing": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Nothing to reclaim.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/gc-dry-run-expired": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Nothing to reclaim.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/gc-releases": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Nothing to reclaim.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/gc-release-all": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no running process with pid 4242\n"
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "Nothing to reclaim.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    }
+  }
+}

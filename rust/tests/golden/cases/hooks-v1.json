@@ -1,0 +1,1729 @@
+{
+  "area": "hooks-v1",
+  "cases": [
+    {
+      "id": "hooks-v1/silent-unadopted",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "source": "startup"
+          }
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ],
+      "setup": [
+        "rm -rf .harness"
+      ]
+    },
+    {
+      "id": "hooks-v1/kill-switch",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "env": {
+            "HARNESS_HOOKS": "off"
+          }
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "env": {
+            "HARNESS_HOOKS": "0"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/not-json",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": "not json"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": ""
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": "[1, 2]"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": "null"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/native-event-name",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "auto",
+          "agent": "auto",
+          "stdin": {
+            "hook_event_name": "Stop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/session-start-brief",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "source": "startup"
+          }
+        }
+      ],
+      "after": [
+        ".harness/local/sessions/S1.json"
+      ]
+    },
+    {
+      "id": "hooks-v1/session-start-resume",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "source": "resume"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/session-start-delegated",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "source": "startup"
+          },
+          "env": {
+            "HARNESS_DELEGATED": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/session-start-no-task",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "source": "startup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/session-start-contract",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "source": "startup"
+          }
+        },
+        {
+          "sh": "cat >> .harness/project.toml <<'EOF'\n\n[dod]\ndisable = [\"pushed\"]\nEOF\n"
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "source": "startup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/prompt-logs-message",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "Please add a retry to the payment client"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "Also log every attempt"
+          }
+        }
+      ],
+      "after": [
+        "$ROOT/engineer/inbox/demo.jsonl"
+      ]
+    },
+    {
+      "id": "hooks-v1/prompt-own-text",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "[harness] Do not stop here."
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "[harness] keep going"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/prompt-delegated",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "do the thing"
+          },
+          "env": {
+            "HARNESS_DELEGATED": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-ordinary",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "make test"
+            },
+            "tool_use_id": "t1"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Read",
+            "tool_input": {
+              "file_path": "/etc/hosts"
+            },
+            "tool_use_id": "t2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-refusal",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          }
+        }
+      ],
+      "after": [
+        "$ROOT/engineer/auth.json"
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-same-action-one-request",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-tamper",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "harness auth approve R-1"
+            },
+            "tool_use_id": "t1"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "echo x > $ROOT/engineer/auth.json"
+            },
+            "tool_use_id": "t2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-native-prompt",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "push it"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-native-away",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "push it when the build is green"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "now": "2026-12-18T13:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-native-delegated",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "push it"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "env": {
+            "HARNESS_DELEGATED": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/post-tool-grant",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "push it"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "a1"
+          }
+        },
+        {
+          "hook": "post-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "a1"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "a2"
+          }
+        },
+        {
+          "hook": "post-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "a2"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "a3"
+          }
+        },
+        {
+          "hook": "post-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "a3"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "a9"
+          }
+        }
+      ],
+      "after": [
+        "$ROOT/engineer/auth.json"
+      ]
+    },
+    {
+      "id": "hooks-v1/chat-approve",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/chat-approve-always",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R always"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/chat-deny",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "拒绝 $R"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/chat-answer-not-alone",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R and then carry on with the docs"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "what does this mean?\n\napprove $R"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/chat-approval-off",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R"
+          }
+        }
+      ],
+      "files": {
+        "$HOME/engineer.toml": "# Who this engineer is. One harness home is one engineer.\n# Edit freely; `harness whoami` shows the result, `harness doctor` checks it.\n\n[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name\nrole = \"backend engineer\"\n# what this engineer is strongest at\nfocus = []\n# language for reports to people; empty follows the person\nlanguage = \"\"\n# one line on how this engineer works\nbio = \"\"\n\n# Model tiers: the flagship thinks (design, review, hard debugging); the flash\n# tier does (most execution). `harness route <role>` resolves a role to a tier.\n[tiers.flagship]\nagent = \"claude\"\nmodel = \"opus\"\n\n[tiers.flash]\nagent = \"claude\"\nmodel = \"haiku\"\n\n# How to reach the human when the engineer is not in a foreground chat:\n# the command receives one JSON event on stdin (see docs/configuration.md).\n[notify]\ncommand = \"\"\n\n# Verification evidence is kept at least 90 days; raise it if you need more.\n[retention]\nevidence_days = 90\n\n# Long-term memory: the files under memory/ always; an OpenViking server too when\n# one is configured (backend = \"auto\" finds the `ov` CLI's config by itself).\n[memory]\n# auto | files | openviking\nbackend = \"auto\"\n\n# Headless runners used by `harness delegate` and `harness drive`. The defaults start\n# Claude Code and Codex in their own safe modes; add flags you have decided on, e.g.\n# [runners.claude]\n# extra = [\"--permission-mode\", \"acceptEdits\"]\n\n[auth]\nchannels = [\"test\"]\nchat_approval = false\n"
+      }
+    },
+    {
+      "id": "hooks-v1/stop-open-dod",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-untriaged",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "Can you look at the flaky login test?"
+          }
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        },
+        {
+          "argv": [
+            "inbox",
+            "triage",
+            "M-1",
+            "--kind",
+            "question",
+            "--note",
+            "wants a diagnosis of the flaky login test"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-finished",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "done the thing"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m work && git push -q"
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added and proven"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-blocked",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Rotate key",
+            "--dod",
+            "Key rotated"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "block",
+            "--reason",
+            "The vendor console needs a login",
+            "--need",
+            "the vendor login"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-queue-nudge",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "done the thing"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m work && git push -q"
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added and proven"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-queue-off",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "done the thing"
+          ]
+        },
+        {
+          "argv": [
+            "dod",
+            "attest",
+            "D1",
+            "--evidence",
+            "integration test passes against the sandbox"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m work && git push -q"
+        },
+        {
+          "argv": [
+            "done",
+            "--summary",
+            "Retries added and proven"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ],
+      "files": {
+        "$HOME/engineer.toml": "# Who this engineer is. One harness home is one engineer.\n# Edit freely; `harness whoami` shows the result, `harness doctor` checks it.\n\n[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name\nrole = \"backend engineer\"\n# what this engineer is strongest at\nfocus = []\n# language for reports to people; empty follows the person\nlanguage = \"\"\n# one line on how this engineer works\nbio = \"\"\n\n# Model tiers: the flagship thinks (design, review, hard debugging); the flash\n# tier does (most execution). `harness route <role>` resolves a role to a tier.\n[tiers.flagship]\nagent = \"claude\"\nmodel = \"opus\"\n\n[tiers.flash]\nagent = \"claude\"\nmodel = \"haiku\"\n\n# How to reach the human when the engineer is not in a foreground chat:\n# the command receives one JSON event on stdin (see docs/configuration.md).\n[notify]\ncommand = \"\"\n\n# Verification evidence is kept at least 90 days; raise it if you need more.\n[retention]\nevidence_days = 90\n\n# Long-term memory: the files under memory/ always; an OpenViking server too when\n# one is configured (backend = \"auto\" finds the `ov` CLI's config by itself).\n[memory]\n# auto | files | openviking\nbackend = \"auto\"\n\n# Headless runners used by `harness delegate` and `harness drive`. The defaults start\n# Claude Code and Codex in their own safe modes; add flags you have decided on, e.g.\n# [runners.claude]\n# extra = [\"--permission-mode\", \"acceptEdits\"]\n\n[auth]\nchannels = [\"test\"]\n\n[stop]\nadvance_queue = false\n"
+      }
+    },
+    {
+      "id": "hooks-v1/stop-blocked-idles",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Rotate key",
+            "--dod",
+            "Key rotated"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Update the changelog",
+            "--dod",
+            "x",
+            "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "block",
+            "--reason",
+            "The vendor console needs a login",
+            "--need",
+            "the vendor login"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-report-pyramid",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": {
+            "last_assistant_message": "First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. First I looked at the logs. "
+          }
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": {
+            "last_assistant_message": "Yes — it is on line 12."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-stalled",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ],
+      "files": {
+        "$HOME/engineer.toml": "# Who this engineer is. One harness home is one engineer.\n# Edit freely; `harness whoami` shows the result, `harness doctor` checks it.\n\n[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name\nrole = \"backend engineer\"\n# what this engineer is strongest at\nfocus = []\n# language for reports to people; empty follows the person\nlanguage = \"\"\n# one line on how this engineer works\nbio = \"\"\n\n# Model tiers: the flagship thinks (design, review, hard debugging); the flash\n# tier does (most execution). `harness route <role>` resolves a role to a tier.\n[tiers.flagship]\nagent = \"claude\"\nmodel = \"opus\"\n\n[tiers.flash]\nagent = \"claude\"\nmodel = \"haiku\"\n\n# How to reach the human when the engineer is not in a foreground chat:\n# the command receives one JSON event on stdin (see docs/configuration.md).\n[notify]\ncommand = \"cat >> $ROOT/notified.jsonl\"\n\n# Verification evidence is kept at least 90 days; raise it if you need more.\n[retention]\nevidence_days = 90\n\n# Long-term memory: the files under memory/ always; an OpenViking server too when\n# one is configured (backend = \"auto\" finds the `ov` CLI's config by itself).\n[memory]\n# auto | files | openviking\nbackend = \"auto\"\n\n# Headless runners used by `harness delegate` and `harness drive`. The defaults start\n# Claude Code and Codex in their own safe modes; add flags you have decided on, e.g.\n# [runners.claude]\n# extra = [\"--permission-mode\", \"acceptEdits\"]\n\n[auth]\nchannels = [\"test\"]\n"
+      },
+      "after": [
+        "$ROOT/notified.jsonl",
+        ".harness/tasks/T-20261218-add-retry/task.json"
+      ]
+    },
+    {
+      "id": "hooks-v1/stop-enforce-off",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude"
+        }
+      ],
+      "files": {
+        "$HOME/engineer.toml": "# Who this engineer is. One harness home is one engineer.\n# Edit freely; `harness whoami` shows the result, `harness doctor` checks it.\n\n[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name\nrole = \"backend engineer\"\n# what this engineer is strongest at\nfocus = []\n# language for reports to people; empty follows the person\nlanguage = \"\"\n# one line on how this engineer works\nbio = \"\"\n\n# Model tiers: the flagship thinks (design, review, hard debugging); the flash\n# tier does (most execution). `harness route <role>` resolves a role to a tier.\n[tiers.flagship]\nagent = \"claude\"\nmodel = \"opus\"\n\n[tiers.flash]\nagent = \"claude\"\nmodel = \"haiku\"\n\n# How to reach the human when the engineer is not in a foreground chat:\n# the command receives one JSON event on stdin (see docs/configuration.md).\n[notify]\ncommand = \"\"\n\n# Verification evidence is kept at least 90 days; raise it if you need more.\n[retention]\nevidence_days = 90\n\n# Long-term memory: the files under memory/ always; an OpenViking server too when\n# one is configured (backend = \"auto\" finds the `ov` CLI's config by itself).\n[memory]\n# auto | files | openviking\nbackend = \"auto\"\n\n# Headless runners used by `harness delegate` and `harness drive`. The defaults start\n# Claude Code and Codex in their own safe modes; add flags you have decided on, e.g.\n# [runners.claude]\n# extra = [\"--permission-mode\", \"acceptEdits\"]\n\n[auth]\nchannels = [\"test\"]\n\n[stop]\nenforce = false\n"
+      }
+    },
+    {
+      "id": "hooks-v1/stop-delegated",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "env": {
+            "HARNESS_DELEGATED": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-compact",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "also log the attempt number"
+          }
+        },
+        {
+          "hook": "pre-compact",
+          "agent": "claude",
+          "stdin": {
+            "trigger": "auto"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-compact-codex",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "hook": "pre-compact",
+          "agent": "codex",
+          "stdin": {
+            "trigger": "auto"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/session-end-keeps-transcript",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "session-start",
+          "agent": "claude",
+          "stdin": {
+            "transcript_path": "$ROOT/home/session.jsonl"
+          }
+        },
+        {
+          "hook": "session-end",
+          "agent": "claude",
+          "stdin": {
+            "reason": "exit"
+          }
+        }
+      ],
+      "files": {
+        "$ROOT/home/session.jsonl": "{\"role\": \"user\"}\n"
+      },
+      "after": [
+        "$ROOT/engineer/evidence/demo/*/sessions/S1.jsonl",
+        ".harness/local/sessions/S1.json"
+      ]
+    },
+    {
+      "id": "hooks-v1/other-session-message",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "Can you look at the flaky login test?",
+            "session_id": "S-other"
+          }
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": {
+            "session_id": "S-other"
+          }
+        },
+        {
+          "hook": "stop",
+          "agent": "claude",
+          "stdin": {
+            "session_id": "S-mine"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,342 @@
+{
+  "area": "evidence-v1",
+  "cases": {
+    "evidence-v1/verify": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "PASS verify [<ID:E>] <DUR>\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/verify-fail": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f missing.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 2,
+          "out": "FAIL verify [<ID:E>] exit 1 \u2014 `test -f missing.txt`\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/verify-after-change": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "PASS verify [<ID:E>] <DUR>\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "PASS verify [<ID:E>] <DUR>\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/prove": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "hello\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo hello\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/prove-label": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "smoke\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo smoke\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/prove-failing": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 3,
+          "out": "out\nerr\n\n<ID:E> FAIL(3) <DUR> @d7f2c4626d  sh -c 'echo out; echo err >&2; exit 3'\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/prove-no-command": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 1,
+          "out": "",
+          "err": "harness: give the command after `--`: harness prove -- <command> [args]\n"
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/prove-artifact": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "kept\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo kept\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/list": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "one\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo one\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "two\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo two\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "<ID:E> 2026-12-18T10:00:00Z exit=0 <DUR> @d7f2c4626d9b  \u2014 echo one\n<ID:E> 2026-12-18T10:00:00Z exit=0 <DUR> @d7f2c4626d9b  \u2014 echo two\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/list-empty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/show": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "receipt\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo receipt\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "<ID:E> PASS <DUR> @d7f2c4626d  echo receipt\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.2.0 / python 3.12.14\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nreceipt\n(the end of the output; `harness evidence show <ID:E> --log` prints all of it)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/show-log": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "full\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo full\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "<ID:E> PASS <DUR> @d7f2c4626d  echo full\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.2.0 / python 3.12.14\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nfull\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/show-missing": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no evidence <ID:E> for project demo (expired or from another engineer?)\n"
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/tools-registered": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 1,
+          "out": "",
+          "err": "harness: .harness/project.toml already exists (edit it, or pass --force to rewrite it)\n"
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "hello  Say hello\n       $ echo hello from the tool\n\nRun one with `harness x <name> [args]`: it is authorized, recorded as evidence, and returns its exit code.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/x-run": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 1,
+          "out": "",
+          "err": "harness: .harness/project.toml already exists (edit it, or pass --force to rewrite it)\n"
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "hello from the tool\n\n<ID:E> PASS <DUR> @d7f2c4626d+dirty  echo hello from the tool\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/x-unknown": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 1,
+          "out": "",
+          "err": "harness: no operation named 'no-such-op' (see `harness tools`)\n"
+        }
+      ],
+      "after": {}
+    },
+    "evidence-v1/x-needs-approval": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 1,
+          "out": "",
+          "err": "harness: .harness/project.toml already exists (edit it, or pass --force to rewrite it)\n"
+        },
+        {
+          "step": 4,
+          "exit": 3,
+          "out": "Waiting for the human: <ID:R> [pending] data-loss/prod-migrate#<FP> \u2014 Apply the migrations\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R>` as a message of its own in the chat, or run `harness auth approve <ID:R>` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    }
+  }
+}

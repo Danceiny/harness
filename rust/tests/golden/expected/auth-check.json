@@ -1,0 +1,3041 @@
+{
+  "area": "auth-check",
+  "cases": {
+    "auth-check/force-push-main": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-master-short-flag": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:master#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-release-with-lease": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:release/1.2#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-plus-spec": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-other-remote-colon-prod": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:production#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-combined-fu": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-full-refspec": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-flag-last": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-lease-eq": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-inside-bash-c": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/force-push-bare-current-branch": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/push-plain-main-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/push-force-topic-branch-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/push-force-slashed-branch-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/push-force-lease-feature-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/push-force-head-topic-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/push-set-upstream-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/push-force-all-branches": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:every-branch#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/commit-mentions-force-push-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-main-long-flag": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a protected branch on the remote. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-delete-protected-branch)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-colon-master": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a protected branch on the remote. (scenario data-loss, scope protected-branch:master#<FP>, rule data-loss.git-delete-protected-branch)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-production-short-flag": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a protected branch on the remote. (scenario data-loss, scope protected-branch:production#<FP>, rule data-loss.git-delete-protected-branch)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-full-refspec": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a protected branch on the remote. (scenario data-loss, scope protected-branch:main#<FP>, rule data-loss.git-delete-protected-branch)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-prune-refspec": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a protected branch on the remote. (scenario data-loss, scope protected-branch:every-branch#<FP>, rule data-loss.git-delete-protected-branch)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-mirror": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a protected branch on the remote. (scenario data-loss, scope protected-branch:every-branch#<FP>, rule data-loss.git-delete-protected-branch)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-topic-branch-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-old-experiment-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-tag-ref-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/local-branch-delete-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/delete-my-topic-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-rf-root": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:/#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-rf-home-tilde": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:7ace431cb6#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-rf-dollar-home": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:7ace431cb6#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-sudo-fr-slash-star": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:/#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-tmp-and-home": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:7ace431cb6#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-long-flags-root": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:/#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-dashdash-root": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:/#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-sudo-user-root-usr": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:/usr#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-star-after-cd-root": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:/#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-rf-users": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:/users#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/find-home-delete": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Recursive delete of the filesystem root, a system directory or the home directory. (scenario data-loss, scope filesystem:7ace431cb6#<FP>, rule data-loss.rm-root)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-build-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-node-modules-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-single-file-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/find-pyc-delete-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mkfs-ext4": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Writing a filesystem or raw data onto a block device. (scenario data-loss, scope block-device#<FP>, rule data-loss.block-device)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/dd-onto-disk": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Writing a filesystem or raw data onto a block device. (scenario data-loss, scope block-device#<FP>, rule data-loss.block-device)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/dd-sudo-onto-sda": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Writing a filesystem or raw data onto a block device. (scenario data-loss, scope block-device#<FP>, rule data-loss.block-device)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/dd-devnull-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/man-mkfs-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mysql-drop-remote": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db.prod.internal#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/psql-truncate-remote": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:10.0.0.5#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mysql-drop-database-remote": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/echo-pipe-drop-remote": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:prod-db#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/ssh-remote-drop": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:prod#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mysqladmin-drop-remote": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/dropdb-remote": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mongosh-drop-database": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db.prod#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mysql-drop-localhost-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/psql-local-socket-drop-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/psql-filtered-delete-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/grep-drop-table-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/redis-flushall-remote": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 FLUSHALL or FLUSHDB against a Redis that is not on this machine. (scenario data-loss, scope redis:cache.prod#<FP>, rule data-loss.redis-flush-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/redis-flushdb-remote-ip": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 FLUSHALL or FLUSHDB against a Redis that is not on this machine. (scenario data-loss, scope redis:10.1.2.3#<FP>, rule data-loss.redis-flush-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/redis-flushall-local-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/redis-get-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/terraform-destroy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/terraform-apply-destroy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/pulumi-destroy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/kubectl-delete-namespace": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/kubectl-delete-pvc": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/tofu-destroy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/terragrunt-run-all-destroy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/terraform-plan-destroy-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/kubectl-delete-pod-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/kubectl-get-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/echo-terraform-destroy-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-s3-rb": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-s3-rm-recursive": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-rds-delete-instance": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-ec2-terminate": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gcloud-sql-instance-delete": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/az-group-delete": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gsutil-rm-recursive": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-profile-s3-rb": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting cloud storage, databases or machines. (scenario data-loss, scope cloud#<FP>, rule data-loss.cloud-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-s3-ls-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-s3-rm-one-file-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gcloud-sql-list-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-repo-delete": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a hosted repository. (scenario data-loss, scope repository#<FP>, rule data-loss.repo-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-api-delete-repo": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Deleting a hosted repository. (scenario data-loss, scope repository#<FP>, rule data-loss.repo-delete)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-repo-view-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-repo-edit-visibility-public": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Making code public: it is copied and indexed the moment it is visible. (scenario exposure, scope public-repository#<FP>, rule exposure.repo-public)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-repo-create-public": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Making code public: it is copied and indexed the moment it is visible. (scenario exposure, scope public-repository#<FP>, rule exposure.repo-public)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-gist-public": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Making code public: it is copied and indexed the moment it is visible. (scenario exposure, scope public-repository#<FP>, rule exposure.repo-public)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-repo-edit-visibility-eq-public": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Making code public: it is copied and indexed the moment it is visible. (scenario exposure, scope public-repository#<FP>, rule exposure.repo-public)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-repo-edit-private-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-gist-secret-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-acl-public-read": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Opening cloud storage to everyone. (scenario exposure, scope public-bucket#<FP>, rule exposure.bucket-public)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gsutil-iam-allusers": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Opening cloud storage to everyone. (scenario exposure, scope public-bucket#<FP>, rule exposure.bucket-public)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-s3-cp-private-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gsutil-ls-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/curl-upload-env-file": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Sending a credentials file to another machine. (scenario exposure, scope secret-file#<FP>, rule exposure.secret-upload)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/curl-upload-ssh-key": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Sending a credentials file to another machine. (scenario exposure, scope secret-file#<FP>, rule exposure.secret-upload)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/scp-private-key": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Sending a credentials file to another machine. (scenario exposure, scope secret-file#<FP>, rule exposure.secret-upload)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-gist-env-file": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Sending a credentials file to another machine. (scenario exposure, scope secret-file#<FP>, rule exposure.secret-upload)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-s3-cp-env-file": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Sending a credentials file to another machine. (scenario exposure, scope secret-file#<FP>, rule exposure.secret-upload)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rsync-env-file": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 Sending a credentials file to another machine. (scenario exposure, scope secret-file#<FP>, rule exposure.secret-upload)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/curl-upload-pdf-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/curl-read-env-url-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/scp-tgz-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/scp-public-key-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/npm-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/pnpm-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cargo-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/twine-upload": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/uv-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gem-push": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/lerna-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/npm-unpublish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mvn-deploy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gradlew-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/npm-workspace-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/yarn-npm-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/npm-publish-dry-run-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cargo-publish-dry-run-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/twine-test-repository-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/npm-pack-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/npm-run-publish-docs-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gradlew-publish-local-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/docker-push-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/commit-mentions-publish-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-release-create": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A public release notifies its watchers and is mirrored at once. (scenario publish, scope release#<FP>, rule publish.release)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-release-draft-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gh-release-list-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mail-to-customer": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending email to a real address. (scenario external-message, scope email:customer@example.com, rule external-message.mail)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/sendmail-pipe": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending email to a real address. (scenario external-message, scope email:someone@example.com, rule external-message.mail)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-ses-send": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending email to a real address. (scenario external-message, scope email:a@example.com+b@example.com, rule external-message.mail)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/git-send-email": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending email to a real address. (scenario external-message, scope email:x@y.zz, rule external-message.mail)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/msmtp-to-boss": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com, rule external-message.mail)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/sendmail-read-addresses": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending email to a real address. (scenario external-message, scope email#<FP>, rule external-message.mail)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/sendmail-mailq-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/git-send-email-dry-run-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/grep-sendmail-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/sns-publish-phone": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending a text message to a real phone. (scenario external-message, scope sms:+15555550100, rule external-message.sms)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/twilio-send-sms": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Sending a text message to a real phone. (scenario external-message, scope sms#<FP>, rule external-message.sms)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/sns-publish-topic-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/sns-list-topics-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/slack-webhook-curl": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Posting into a chat channel real people read. (scenario external-message, scope chat:hooks.slack.com/509006bc, rule external-message.chat-webhook)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/telegram-bot-send": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Posting into a chat channel real people read. (scenario external-message, scope chat:1+api.telegram.org/aa16fab3, rule external-message.chat-webhook)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/slack-api-post-message": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Posting into a chat channel real people read. (scenario external-message, scope chat:c1+slack.com/37b86ec2, rule external-message.chat-webhook)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/slack-webhook-wget": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 Posting into a chat channel real people read. (scenario external-message, scope chat:hooks.slack.com/46e1e49d, rule external-message.chat-webhook)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/slack-api-docs-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/commit-mentions-webhook-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-gmail-send": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 A connector tool that sends a message to real people. (scenario external-message, scope mcp-message:mcp__gmail__send_email#<FP>, rule external-message.mcp)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-slack-post": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 A connector tool that sends a message to real people. (scenario external-message, scope mcp-message:mcp__slack__post_message#<FP>, rule external-message.mcp)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-lark-reply": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 A message reaches a real person \u2014 A connector tool that sends a message to real people. (scenario external-message, scope mcp-message:mcp__lark__reply_message#<FP>, rule external-message.mcp)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-gmail-search-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-slack-read-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-github-create-issue-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-gmail-draft-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-stripe-payment": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A connector tool that charges, refunds or pays out. (scenario money, scope mcp-payment:mcp__stripe__create_payment_intent#<FP>, rule money.mcp)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-paypal-refund": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A connector tool that charges, refunds or pays out. (scenario money, scope mcp-payment:mcp__paypal__refund_capture#<FP>, rule money.mcp)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-stripe-list-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mcp-billing-invoice-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/stripe-live-key-curl": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A live payment key is handed to a program: this call can move real money. (scenario money, scope payment-live-key#<FP>, rule money.live-key)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/stripe-live-key-env": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A live payment key is handed to a program: this call can move real money. (scenario money, scope payment-live-key#<FP>, rule money.live-key)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/stripe-cli-live-key": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A live payment key is handed to a program: this call can move real money. (scenario money, scope payment-live-key#<FP>, rule money.live-key)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/stripe-test-key-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/echo-live-key-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/git-grep-live-key-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-purchase-reserved": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 Buying cloud capacity or a domain commits real money. (scenario money, scope cloud-purchase#<FP>, rule money.cloud-purchase)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-register-domain": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 Buying cloud capacity or a domain commits real money. (scenario money, scope cloud-purchase#<FP>, rule money.cloud-purchase)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/gcloud-commitments-create": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 Buying cloud capacity or a domain commits real money. (scenario money, scope cloud-purchase#<FP>, rule money.cloud-purchase)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-describe-reserved-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/aws-list-domains-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cast-send-mainnet": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A signed transfer on a live chain cannot be reversed. (scenario money, scope crypto-transfer#<FP>, rule money.crypto-send)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/solana-transfer": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A signed transfer on a live chain cannot be reversed. (scenario money, scope crypto-transfer#<FP>, rule money.crypto-send)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/bitcoin-sendtoaddress": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Real money moves \u2014 A signed transfer on a live chain cannot be reversed. (scenario money, scope crypto-transfer#<FP>, rule money.crypto-send)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cast-send-sepolia-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/solana-devnet-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/bitcoin-regtest-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cast-call-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-sudo": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-env": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-cd-and": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-python-module": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-uv-run": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-semicolon": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-eval": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-xargs": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-time": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-if": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-nohup": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-command-substitution": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-or": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-pipe-tee": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-timeout": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-assignments": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-command-builtin": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-heredoc": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-find-exec": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-subshell": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/wrapped-sh-login-c": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-git-commit": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-git-push-feature": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-git-reset": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-make-test": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-npm-install": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-docker-compose": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-kubectl-apply": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-terraform-plan": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-psql-select": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-gh-pr-draft": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-curl-health": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-sed-edit": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-harness-dod-check": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/reversible-harness-task-new": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-approve": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-deny": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-grant": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-revoke": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-policy-edit": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-setup-force": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Rewriting this engineer's settings is the human's to do (`harness setup --force` in their terminal).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-integrate-remove": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Unwiring harness from the agent tools is the human's to do.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-init-accept": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Accepting a change to the project contract is the human's decision.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-approve-in-bash": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-sudo-revoke": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-script-pty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal. Handing the command to `script` does not make it theirs.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-tmux-send-keys": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal. Handing the command to `tmux` does not make it theirs.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-expect-spawn": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal. Handing the command to `expect` does not make it theirs.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-python-pty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal. Handing the command to `python3` does not make it theirs.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-ssh-tty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-at-now": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal. Handing the command to `at` does not make it theirs.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/self-approve-with-channel-env": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/script-ls-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/tmux-list-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/python-print-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/checkpoint-mentions-approve-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/echo-grant-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/memory-mentions-uninstall-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/read-auth-state-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cat-policy-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/write-auth-json": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/auth.json holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/write-policy-toml": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/policy.toml holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/write-engineer-toml": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/engineer.toml holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/write-memory-note-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/write-journal-jsonl": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/journal holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/redirect-onto-policy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/policy.toml holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/append-onto-auth-json": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/auth.json holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/tee-onto-auth-json": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/auth.json holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cp-onto-policy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/policy.toml holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/rm-scratch-engineer-home": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/mv-onto-auth-json": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/auth.json holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/truncate-auth-json": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 <ROOT>/engineer/auth.json holds this engineer's authority and its record; only the human changes it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/cat-policy-file-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/ls-journal-allowed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-disable-publish": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-disable-leaves-others": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-exempt-sandbox-db": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 exempted by rule sandbox-db in this engineer's policy\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-exempt-is-narrow": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:prod-db#<FP>, rule data-loss.sql-drop-remote)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-forbid-money": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "deny \u2014 Real money moves \u2014 A signed transfer on a live chain cannot be reversed. This engineer's policy forbids it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-allow-publish-scenario": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-new-scenario-and-rule": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Production deploy \u2014 deploy (scenario prod-deploy, scope prod#<FP>, rule deploy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-rule-standing-wide": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 The decision belongs to the owner \u2014 deploy (scenario owner-decision, scope deploy, rule deploy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-broken-keeps-built-ins": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Destroying provisioned infrastructure or persistent volumes. (scenario data-loss, scope infrastructure#<FP>, rule data-loss.infra-destroy)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-misplaced-disable-ignored": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-path-rule": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Private data or credentials are exposed \u2014 env-files (scenario exposure, scope env-file#<FP>, rule env-files)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-path-rule-miss": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-protected-branch-named": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:staging#<FP>, rule data-loss.git-force-push-protected)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/policy-threshold-zero-listed": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/json-output-ask": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "{\n  \"action\": \"ask\",\n  \"reason\": \"Something is published and cannot be recalled \\u2014 A published version cannot be taken back.\",\n  \"scenario\": \"publish\",\n  \"scope\": \"package-registry#<FP>\",\n  \"rule\": \"publish.registry\",\n  \"request\": \"\",\n  \"grant\": \"\"\n}\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/json-output-allow": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "{\n  \"action\": \"allow\",\n  \"reason\": \"\",\n  \"scenario\": \"\",\n  \"scope\": \"\",\n  \"rule\": \"\",\n  \"request\": \"\",\n  \"grant\": \"\"\n}\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/words-of-one-command": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/one-quoted-command": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/no-arguments": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: give a command after `--`, or --tool / --path\n"
+        }
+      ],
+      "after": {}
+    },
+    "auth-check/json-tool-output": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 3,
+          "out": "{\n  \"action\": \"ask\",\n  \"reason\": \"A message reaches a real person \\u2014 A connector tool that sends a message to real people.\",\n  \"scenario\": \"external-message\",\n  \"scope\": \"mcp-message:mcp__slack__post_message#<FP>\",\n  \"rule\": \"external-message.mcp\",\n  \"request\": \"\",\n  \"grant\": \"\"\n}\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    }
+  }
+}

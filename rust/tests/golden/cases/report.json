@@ -1,0 +1,212 @@
+{
+  "area": "report",
+  "cases": [
+    {
+      "id": "report/audiences",
+      "steps": [
+        {
+          "argv": [
+            "report"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/skeleton-lead",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "--for",
+            "lead"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/skeleton-business",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "--for",
+            "business"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/skeleton-unknown-audience",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "--for",
+            "nope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/bad-action",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "frobnicate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/lint-pyramid-stdin",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "lint",
+            "-"
+          ],
+          "stdin": "**The retry limit is now three attempts with jitter, and the payment client no longer double-charges.**\n\n- **Why:** the vendor retried our webhooks, and we retried ours, so one order was charged twice.\n- **What changed:** the client caps attempts at three, sleeps with jitter between them, and only on idempotent calls.\n- **Proof:** the new integration test replays the vendor's double-webhook against the sandbox and the ledger shows one charge.\n\nDetail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. "
+        }
+      ]
+    },
+    {
+      "id": "report/lint-buried-stdin",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "lint",
+            "-"
+          ],
+          "stdin": "First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. "
+        }
+      ]
+    },
+    {
+      "id": "report/lint-short-conclusion",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "lint",
+            "-"
+          ],
+          "stdin": "We fixed it.\n\nDetail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. Detail without a bolded point. "
+        }
+      ]
+    },
+    {
+      "id": "report/lint-file",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "lint",
+            "draft.md"
+          ]
+        }
+      ],
+      "files": {
+        "draft.md": "**The retry limit is now three attempts with jitter, and the payment client no longer double-charges.**\n\n- **Why:** the vendor retried our webhooks, and we retried ours, so one order was charged twice.\n- **What changed:** the client caps attempts at three, sleeps with jitter between them, and only on idempotent calls.\n- **Proof:** the new integration test replays the vendor's double-webhook against the sandbox and the ledger shows one charge.\n\nDetail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. "
+      }
+    },
+    {
+      "id": "report/lint-file-buried",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "lint",
+            "draft.md"
+          ]
+        }
+      ],
+      "files": {
+        "draft.md": "First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. First I looked at the logs and then I looked at the code and then I compared them and wrote it all down. "
+      }
+    },
+    {
+      "id": "report/lint-file-for-budget",
+      "steps": [
+        {
+          "argv": [
+            "report",
+            "lint",
+            "draft.md",
+            "--for",
+            "business"
+          ]
+        }
+      ],
+      "files": {
+        "draft.md": "**The retry limit is now three attempts with jitter, and the payment client no longer double-charges.**\n\n- **Why:** the vendor retried our webhooks, and we retried ours, so one order was charged twice.\n- **What changed:** the client caps attempts at three, sleeps with jitter between them, and only on idempotent calls.\n- **Proof:** the new integration test replays the vendor's double-webhook against the sandbox and the ledger shows one charge.\n\nDetail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. Detail. "
+      }
+    },
+    {
+      "id": "report/playbook-list",
+      "steps": [
+        {
+          "argv": [
+            "playbook"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/playbook-show",
+      "steps": [
+        {
+          "argv": [
+            "playbook",
+            "coding"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/playbook-missing",
+      "steps": [
+        {
+          "argv": [
+            "playbook",
+            "no-such"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/template-list",
+      "steps": [
+        {
+          "argv": [
+            "template"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/template-show",
+      "steps": [
+        {
+          "argv": [
+            "template",
+            "adr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report/template-missing",
+      "steps": [
+        {
+          "argv": [
+            "template",
+            "no-such"
+          ]
+        }
+      ]
+    }
+  ]
+}

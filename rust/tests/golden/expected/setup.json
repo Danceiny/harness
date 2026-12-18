@@ -1,0 +1,236 @@
+{
+  "area": "setup",
+  "cases": {
+    "setup/whoami": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Ada (ada-test) \u2014 backend engineer\nHome: <ROOT>/engineer\nTier flagship: claude / opus\nTier flash: claude / haiku\nAuthorization: 0 standing grant(s); a grant after 3 approvals in a row\nMemory: 0 note(s), 0 lesson(s)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/whoami-no-engineer": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "bytedance-grvj4vdpxx \u2014 fullstack engineer\nHome: <ROOT>/engineer (not set up: `harness setup`)\nTier flagship: claude / opus\nTier flash: claude / haiku\nAuthorization: 0 standing grant(s); a grant after 3 approvals in a row\nMemory: 0 note(s), 0 lesson(s)\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/again": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "kept <ROOT>/engineer/engineer.toml (edit it, or pass --force to rewrite it)\n\nEngineer: Ada (ada-test) \u2014 backend engineer\nNext: `harness integrate` wires it into the agent tools on this machine; `harness init` adopts a repository; `harness doctor` checks everything.\nThis engineer lives at <ROOT>/engineer, not in the default home. An agent session works as this engineer only when the agent is started with HARNESS_HOME=<ROOT>/engineer in its environment; without it, sessions belong to the engineer in ~/.harness.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/force-delegated-refused": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "",
+          "err": "harness: Rewriting this engineer's settings is the human's to do, in a terminal of their own (this is a delegated or driven session).\n"
+        }
+      ],
+      "after": {}
+    },
+    "setup/doctor": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "harness <VER>\n\nRuntime\n  OK   Python <VER>\n  OK   git found\n  WARN `harness` is not on PATH \u2014 run install.sh, or link <REPO>/bin/harness into a directory on PATH\n  OK   the hook launcher starts outside this shell too (PATH=/usr/bin:/bin)\n\nEngineer\n  OK   Ada (ada-test), backend engineer \u2014 <ROOT>/engineer\n  WARN no notify channel \u2014 approval requests and stalls reach you only in the chat; set [notify] command\n  OK   evidence kept 90 days\n\nAuthorization\n  OK   6 scenarios, 22 rules; standing grant after 3 approvals in a row\n  OK   0 standing grant(s), 0 request(s) waiting\n  OK   the human answers at their own terminal, in the chat (`approve <id>` as a message of its own), or through: test\n\nProject\n  WARN <ROOT>/proj has not adopted harness \u2014 run `harness init` there\n\nAgent tools\n  --   Claude Code [enforced]: not found on this machine\n  --   Codex CLI (ChatGPT) [documented]: not found on this machine\n  --   ZCode [contract]: not found on this machine\n  --   Qoder [contract]: not found on this machine\n  --   MiniMax Code [contract]: not found on this machine\n  WARN AGENTS.md and shared skills (any other agent tool) [contract]: present, not wired in \u2014 run `harness integrate agents`\n  OK   Orca [coexist]: /Applications/Orca.app\n\nModel tiers\n  WARN flagship \u2192 claude / opus \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n  WARN flash \u2192 claude / haiku \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n\nHealth\n  OK   no hook errors in the last 7 days\n  OK   evidence store: 0 B\n  OK   disk free: <GB>\n\n0 failure(s), 6 warning(s).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/doctor-no-engineer": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "harness <VER>\n\nRuntime\n  OK   Python <VER>\n  OK   git found\n  WARN `harness` is not on PATH \u2014 run install.sh, or link <REPO>/bin/harness into a directory on PATH\n  OK   the hook launcher starts outside this shell too (PATH=/usr/bin:/bin)\n\nEngineer\n  FAIL no engineer at <ROOT>/engineer \u2014 run `harness setup`\n\nAuthorization\n  OK   6 scenarios, 22 rules; standing grant after 3 approvals in a row\n  OK   0 standing grant(s), 0 request(s) waiting\n  OK   the human answers at their own terminal, in the chat (`approve <id>` as a message of its own)\n\nProject\n  WARN <ROOT>/proj has not adopted harness \u2014 run `harness init` there\n\nAgent tools\n  --   Claude Code [enforced]: not found on this machine\n  --   Codex CLI (ChatGPT) [documented]: not found on this machine\n  --   ZCode [contract]: not found on this machine\n  --   Qoder [contract]: not found on this machine\n  --   MiniMax Code [contract]: not found on this machine\n  WARN AGENTS.md and shared skills (any other agent tool) [contract]: present, not wired in \u2014 run `harness integrate agents`\n  OK   Orca [coexist]: /Applications/Orca.app\n\nModel tiers\n  WARN flagship \u2192 claude / opus \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n  WARN flash \u2192 claude / haiku \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n\nHealth\n  OK   no hook errors in the last 7 days\n  OK   disk free: <GB>\n\n1 failure(s), 5 warning(s).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/doctor-broken-policy": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "harness <VER>\n\nRuntime\n  OK   Python <VER>\n  OK   git found\n  WARN `harness` is not on PATH \u2014 run install.sh, or link <REPO>/bin/harness into a directory on PATH\n  OK   the hook launcher starts outside this shell too (PATH=/usr/bin:/bin)\n\nEngineer\n  OK   Ada (ada-test), backend engineer \u2014 <ROOT>/engineer\n  WARN no notify channel \u2014 approval requests and stalls reach you only in the chat; set [notify] command\n  OK   evidence kept 90 days\n\nAuthorization\n  OK   6 scenarios, 22 rules; standing grant after 3 approvals in a row\n  FAIL <ROOT>/engineer/policy.toml: Expected '=' after a key in a key/value pair (at line 1, column 6) \u2014 fix <ROOT>/engineer/policy.toml (`harness auth policy` shows what is in force)\n  OK   0 standing grant(s), 0 request(s) waiting\n  OK   the human answers at their own terminal, in the chat (`approve <id>` as a message of its own), or through: test\n\nProject\n  WARN <ROOT>/proj has not adopted harness \u2014 run `harness init` there\n\nAgent tools\n  --   Claude Code [enforced]: not found on this machine\n  --   Codex CLI (ChatGPT) [documented]: not found on this machine\n  --   ZCode [contract]: not found on this machine\n  --   Qoder [contract]: not found on this machine\n  --   MiniMax Code [contract]: not found on this machine\n  WARN AGENTS.md and shared skills (any other agent tool) [contract]: present, not wired in \u2014 run `harness integrate agents`\n  OK   Orca [coexist]: /Applications/Orca.app\n\nModel tiers\n  WARN flagship \u2192 claude / opus \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n  WARN flash \u2192 claude / haiku \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n\nHealth\n  OK   no hook errors in the last 7 days\n  OK   evidence store: 0 B\n  OK   disk free: <GB>\n\n1 failure(s), 6 warning(s).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/doctor-unreadable-ledger": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "harness <VER>\n\nRuntime\n  OK   Python <VER>\n  OK   git found\n  WARN `harness` is not on PATH \u2014 run install.sh, or link <REPO>/bin/harness into a directory on PATH\n  OK   the hook launcher starts outside this shell too (PATH=/usr/bin:/bin)\n\nEngineer\n  OK   Ada (ada-test), backend engineer \u2014 <ROOT>/engineer\n  WARN no notify channel \u2014 approval requests and stalls reach you only in the chat; set [notify] command\n  OK   evidence kept 90 days\n\nAuthorization\n  OK   6 scenarios, 22 rules; standing grant after 3 approvals in a row\n  FAIL the record of approvals cannot be read \u2014 every action that needs one is refused: <ROOT>/engineer/auth.json is not valid JSON (Expecting property name enclosed in double quotes: line 1 column 2 (char 1)) \u2014 restore <ROOT>/engineer/auth.json, or move it away to start an empty one\n  OK   the human answers at their own terminal, in the chat (`approve <id>` as a message of its own), or through: test\n\nProject\n  WARN <ROOT>/proj has not adopted harness \u2014 run `harness init` there\n\nAgent tools\n  --   Claude Code [enforced]: not found on this machine\n  --   Codex CLI (ChatGPT) [documented]: not found on this machine\n  --   ZCode [contract]: not found on this machine\n  --   Qoder [contract]: not found on this machine\n  --   MiniMax Code [contract]: not found on this machine\n  WARN AGENTS.md and shared skills (any other agent tool) [contract]: present, not wired in \u2014 run `harness integrate agents`\n  OK   Orca [coexist]: /Applications/Orca.app\n\nModel tiers\n  WARN flagship \u2192 claude / opus \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n  WARN flash \u2192 claude / haiku \u2014 the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n\nHealth\n  OK   no hook errors in the last 7 days\n  OK   evidence store: 0 B\n  OK   disk free: <GB>\n\n1 failure(s), 6 warning(s).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/route": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Think with the flagship, do with the flash tier.\n  tier flagship  claude / opus  (runner not on PATH)\n  tier flash     claude / haiku  (runner not on PATH)\n  role architect \u2192 flagship  Design only: boundaries, dependencies, trade-offs, and one decision with its reason. Write no code.\n  role debugger  \u2192 flagship  Find the root cause: reproduce, build the timeline, test one hypothesis at a time. Fix only once the cause is proven.\n  role planner   \u2192 flagship  Turn the goal into ordered, independently verifiable steps with an acceptance check each. Write no code.\n  role reviewer  \u2192 flagship  Review independently. Read the diff and the acceptance, not the author's story. Verdict ACCEPT or REWORK, findings ranked, each with file and line.\n  role coder     \u2192 flash     Implement exactly what the order says, in the style of the surrounding code. Run the narrowest check that proves it.\n  role runner    \u2192 flash     Run the commands and report raw outcomes with evidence ids. Change nothing.\n  role scribe    \u2192 flash     Write or update the documents the order names. Facts from the code and the evidence only.\n  role tester    \u2192 flash     Write or run the tests the order names. Report raw outcomes; do not fix product code unless told to.\nHand work down: `harness delegate --role coder \"<instruction>\"`. Hold a loop: `harness drive`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/route-role": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "coder \u2192 flash tier \u2192 claude / haiku  (runner not on PATH)\nImplement exactly what the order says, in the style of the surrounding code. Run the narrowest check that proves it.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/route-unknown-role": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: unknown role or tier 'no-such-role' (roles: architect, coder, debugger, planner, reviewer, runner, scribe, tester; tiers: flagship, flash)\n"
+        }
+      ],
+      "after": {}
+    },
+    "setup/integrate-list": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "claude      [enforced]   Claude Code\n                         session brief, message log, authorization gate, stop gate, compaction and transcript hooks; skill; contract (not found here)\ncodex       [documented] Codex CLI (ChatGPT)\n                         the same hooks through Codex's hooks.json; skill; contract in AGENTS.md (not found here)\nzcode       [contract]   ZCode\n                         skill and AGENTS.md contract; hooks through its Claude-format plugin loader are experimental (not found here)\nqoder       [contract]   Qoder\n                         skill, AGENTS.md contract and a project rule file (not found here)\nminimax     [contract]   MiniMax Code\n                         skill and AGENTS.md contract (not found here)\ndsh         [contract]   dsh\n                         AGENTS.md contract; `harness drive` once a runner is configured (not found here)\nagents      [contract]   AGENTS.md and shared skills (any other agent tool)\n                         the contract in AGENTS.md and the skill in ~/.agents/skills, for tools that read either\nloopx       [bridge]     LoopX\n                         long-running goals: a task is pushed as a LoopX todo whose completion is validated by the task's Definition of Done (verified against loopx 2.3.0) (not found here)\nopenviking  [bridge]     OpenViking\n                         long-term memory: semantic recall in the brief and in `harness memory search`; remembered facts and closed-task case records are committed as sessions (built from the published HTTP API) (not found here)\norca        [coexist]    Orca\n                         runs agents in panes with its own hooks; harness merges around them and records the pane per session\ncc-switch   [coexist]    CC Switch\n                         decides which provider and model sit behind an alias; harness routes by alias and never writes its files (not found here)\nkey         [channel]    Key (HappyClaw-family chat workspace)\n                         approval requests, stalls and standing grants reach the human in their chat (not found here)\n\n  enforced     hooks installed and exercised end to end\n  documented   hooks installed from the tool's published contract; not exercised end to end here\n  experimental a plausible route, not verified\n  contract     instructions and skill only; nothing enforces them \u2014 pair with `harness drive`\n  bridge       state is exchanged through the tool's own CLI or API\n  coexist      nothing to install; harness stays out of its way\n  channel      a way to reach the human\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/integrate-no-tools": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "AGENTS.md and shared skills (any other agent tool) [contract] \u2014 scope: user\n  linked the skill at ~/.agents/skills/harness\nOrca [coexist]\n  runs agents in panes with its own hooks; harness merges around them and records the pane per session\n\nThis engineer lives at <ROOT>/engineer, not in the default home. An agent session works as this engineer only when the agent is started with HARNESS_HOME=<ROOT>/engineer in its environment; without it, sessions belong to the engineer in ~/.harness.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/integrate-dry-run": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "AGENTS.md and shared skills (any other agent tool) [contract] \u2014 scope: user\n  skill in ~/.agents/skills/harness: would be written\nOrca [coexist]\n  runs agents in panes with its own hooks; harness merges around them and records the pane per session\n\nThis engineer lives at <ROOT>/engineer, not in the default home. An agent session works as this engineer only when the agent is started with HARNESS_HOME=<ROOT>/engineer in its environment; without it, sessions belong to the engineer in ~/.harness.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/integrate-remove-refused": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 4,
+          "out": "",
+          "err": "harness: Unwiring harness from the agent tools is the human's to do, in a terminal of their own (this is a delegated or driven session).\n"
+        }
+      ],
+      "after": {}
+    },
+    "setup/version": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "harness <VER>\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/tools-no-project": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "No operations registered. Add them to .harness/project.toml (or engineer.toml):\n  [tools.deploy-staging]\n  run = \"make deploy-staging\"\n  about = \"Deploy the current commit to staging\"\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/clock-no-task": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "Now: 2026-12-18 10:00 +00 Fri (2026-12-18T10:00:00Z)\nTask: none in hand\nMode: open \u2014 wait for a human at most 2h before taking the branch that can be undone\n  - No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "setup/delegate-needs-project": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 1,
+          "out": "",
+          "err": "harness: <ROOT>/proj has no .harness/project.toml yet: run `harness init` there\n"
+        }
+      ],
+      "after": {}
+    },
+    "setup/usage-error": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 64,
+          "out": "",
+          "err": "usage: harness [-h] [--version] <command> ...\nharness: argument <command>: invalid choice: 'frobnicate' (choose from setup, init, integrate, doctor, whoami, version, brief, clock, board, task, dod, done, checkpoint, handoff, sync, inbox, auth, verify, prove, evidence, tools, x, route, delegate, drive, report, playbook, template, memory, lesson, retro, lease, gc, loopx, hook, channel, self)\n"
+        }
+      ],
+      "after": {}
+    },
+    "setup/unknown-flag": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 64,
+          "out": "",
+          "err": "usage: harness task new [-h] [--goal GOAL] [--due WHEN] [--dod TEXT]\n                        [--check \"TEXT :: COMMAND\"] [--urgent] [--not-urgent]\n                        [--important] [--not-important] [--from M-n]\n                        [--no-focus]\n                        title\nharness task new: the following arguments are required: title\n"
+        }
+      ],
+      "after": {}
+    }
+  }
+}

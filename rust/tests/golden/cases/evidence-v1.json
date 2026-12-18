@@ -1,0 +1,484 @@
+{
+  "area": "evidence-v1",
+  "cases": [
+    {
+      "id": "evidence-v1/verify",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "verify"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/verify-fail",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f missing.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "argv": [
+            "verify"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/verify-after-change",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "verify"
+          ]
+        },
+        {
+          "sh": "echo more >> app.txt"
+        },
+        {
+          "argv": [
+            "verify"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/prove",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove",
+            "--",
+            "echo",
+            "hello"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/prove-label",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove",
+            "--label",
+            "smoke",
+            "--",
+            "echo",
+            "smoke"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/prove-failing",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove",
+            "--",
+            "sh",
+            "-c",
+            "echo out; echo err >&2; exit 3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/prove-no-command",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/prove-artifact",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove",
+            "--artifact",
+            "app.txt",
+            "--",
+            "echo",
+            "kept"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/list",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove",
+            "--",
+            "echo",
+            "one"
+          ]
+        },
+        {
+          "argv": [
+            "prove",
+            "--",
+            "echo",
+            "two"
+          ]
+        },
+        {
+          "argv": [
+            "evidence",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/list-empty",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "evidence",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/show",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove",
+            "--",
+            "echo",
+            "receipt"
+          ],
+          "capture": {
+            "E": "out:E-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "evidence",
+            "show",
+            "$E"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/show-log",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "prove",
+            "--",
+            "echo",
+            "full"
+          ],
+          "capture": {
+            "E": "out:E-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "evidence",
+            "show",
+            "$E",
+            "--log"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/show-missing",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "evidence",
+            "show",
+            "E-20261218-ffffff"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/tools-registered",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "sh": "mkdir -p .harness && cat >> .harness/project.toml <<'EOF'\n\n[tools.hello]\nrun = \"echo hello from the tool\"\nabout = \"Say hello\"\nEOF\n"
+        },
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "argv": [
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/x-run",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "sh": "mkdir -p .harness && cat >> .harness/project.toml <<'EOF'\n\n[tools.hello]\nrun = \"echo hello from the tool\"\nabout = \"Say hello\"\nEOF\n"
+        },
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "argv": [
+            "x",
+            "hello"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/x-unknown",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "argv": [
+            "x",
+            "no-such-op"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-v1/x-needs-approval",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "sh": "mkdir -p .harness && cat >> .harness/project.toml <<'EOF'\n\n[tools.prod-migrate]\nrun = \"echo migrating the schema\"\nabout = \"Apply the migrations\"\nscenario = \"data-loss\"\nEOF\n"
+        },
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "argv": [
+            "x",
+            "prod-migrate"
+          ]
+        }
+      ]
+    }
+  ]
+}

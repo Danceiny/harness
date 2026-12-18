@@ -1,0 +1,257 @@
+{
+  "area": "init-v1",
+  "cases": [
+    {
+      "id": "init-v1/init",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        }
+      ],
+      "after": [
+        ".harness/project.toml",
+        ".harness/.gitignore"
+      ]
+    },
+    {
+      "id": "init-v1/init-twice",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "init-v1/init-nothing-detected",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--id",
+            "demo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "init-v1/init-derived-id",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt"
+          ]
+        }
+      ],
+      "setup": [
+        "git remote remove origin"
+      ]
+    },
+    {
+      "id": "init-v1/accept-refused",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "init",
+            "--accept"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "init-v1/accept-nothing-loosened",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "init",
+            "--accept"
+          ],
+          "env": {
+            "HARNESS_HUMAN_CHANNEL": "test"
+          }
+        }
+      ]
+    },
+    {
+      "id": "init-v1/project-rule-asks",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "sh": "cat >> .harness/project.toml <<'EOF'\n\n[[auth.rule]]\nid = \"prod-ssh\"\nscenario = \"data-loss\"\ncommand = '^ssh\\\\s+prod-'\nscope = \"prod\"\nEOF\n"
+        },
+        {
+          "argv": [
+            "auth",
+            "check",
+            "--",
+            "ssh prod-1 uptime"
+          ]
+        },
+        {
+          "argv": [
+            "auth",
+            "check",
+            "--",
+            "ssh other-1 uptime"
+          ]
+        },
+        {
+          "argv": [
+            "auth",
+            "policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "init-v1/project-rule-cannot-allow",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "sh": "cat >> .harness/project.toml <<'EOF'\n\n[[auth.rule]]\nid = \"let-me\"\ndecision = \"allow\"\ncommand = 'npm publish'\nEOF\n"
+        },
+        {
+          "argv": [
+            "auth",
+            "check",
+            "--",
+            "npm publish"
+          ]
+        },
+        {
+          "argv": [
+            "auth",
+            "policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "init-v1/brief-unadopted",
+      "steps": [
+        {
+          "argv": [
+            "brief"
+          ]
+        }
+      ],
+      "setup": [
+        "rm -rf .harness"
+      ]
+    },
+    {
+      "id": "init-v1/brief-after-init",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "brief"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "init-v1/local-state",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo",
+            "--local-state"
+          ]
+        }
+      ],
+      "after": [
+        ".harness/.gitignore"
+      ]
+    }
+  ]
+}

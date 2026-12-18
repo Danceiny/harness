@@ -20,6 +20,7 @@ All notable changes to this project are recorded here. The format follows
 - `hooks::normalize_borrowed_payload` for agent-hooks lifecycle events.
 - `rsi::adopt` routes `check:*` through `correct`, other targets to owner-decision asks.
 - LoopX / OpenViking live under `bridge/` (crate-root re-exports kept).
+- Workspace crate `harness-bridge`: LoopX version matrix + OpenViking HTTP/HTTPS transport extracted.
 
 ### Changed
 

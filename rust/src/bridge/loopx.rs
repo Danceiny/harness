@@ -32,9 +32,8 @@ pub const PRIORITIES: [&str; 5] = ["P0", "P1", "P2", "P3", "P4"];
 
 /// LoopX CLI versions this bridge was checked against (lowest first).
 ///
-/// Newer patch lines are accepted when [`version_ok`] can parse a matching
-/// major.minor; a major jump needs an explicit matrix edit and a re-verify.
-pub const SUPPORTED: &[&str] = &["2.3.0"];
+/// Owned by `harness-bridge`; re-exported here for callers.
+pub use harness_bridge::SUPPORTED;
 
 /// One `loopx` invocation may take this long before harness gives up on it.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
@@ -88,33 +87,10 @@ pub fn version() -> String {
 }
 
 /// Digits `major.minor.patch` from a `loopx --version` line, when present.
-pub fn parse_version_line(line: &str) -> Option<(u32, u32, u32)> {
-    let re = version_re();
-    let caps = re.captures(line)?;
-    Some((
-        caps.get(1)?.as_str().parse().ok()?,
-        caps.get(2)?.as_str().parse().ok()?,
-        caps.get(3)?.as_str().parse().ok()?,
-    ))
-}
-
-fn version_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(\d+)\.(\d+)\.(\d+)").expect("version regex"))
-}
+pub use harness_bridge::parse_version_line;
 
 /// Whether the installed LoopX line is in [`SUPPORTED`] (same major.minor, patch ≥).
-pub fn version_ok(line: &str) -> bool {
-    let Some((major, minor, patch)) = parse_version_line(line) else {
-        return false;
-    };
-    SUPPORTED.iter().any(|supported| {
-        let Some((s_maj, s_min, s_pat)) = parse_version_line(supported) else {
-            return false;
-        };
-        major == s_maj && minor == s_min && patch >= s_pat
-    })
-}
+pub use harness_bridge::version_ok;
 
 /// Read-only snapshot of a pushed LoopX todo (never claims or completes).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -360,6 +360,7 @@ dependencies = [
  "chrono",
  "clap",
  "fancy-regex",
+ "harness-bridge",
  "libc",
  "regex",
  "serde",
@@ -370,6 +371,13 @@ dependencies = [
  "toml_edit",
  "unicode-width",
  "ureq",
+]
+
+[[package]]
+name = "harness-bridge"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -17,13 +17,16 @@
 //!
 //! Built from OpenViking's published HTTP API (`/api/v1/search/find`,
 //! `/api/v1/sessions`, `.../messages`, `.../commit`); exercised here against a
-//! contract test server, not a live deployment. The requests go through `ureq`,
-//! built without its TLS feature: a server URL is plain `http://`.
+//! contract test server, not a live deployment. Plain `http://` uses a minimal
+//! HTTP/1.1 client on `std::net` (no HTTP crate). `https://` is sent through
+//! `curl` on PATH so TLS works without adding a Rust TLS dependency — `curl`
+//! missing is reported as unreachable, never as a panic.
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
-use ureq::RequestBuilder;
 
 use crate::bail;
 use crate::config::OpenVikingConfig;
@@ -180,55 +183,53 @@ pub fn enabled() -> bool {
     settings().map(|found| found.is_some()).unwrap_or(false)
 }
 
-// --- the HTTP client ---------------------------------------------------------------------------------------
-
-/// The headers every call of the published API carries.
-fn headed<T>(call: RequestBuilder<T>, bearer: &str) -> RequestBuilder<T> {
-    let call = call.header("Accept", "application/json");
-    if bearer.is_empty() {
-        call
-    } else {
-        call.header("Authorization", bearer)
-    }
-}
+// --- the HTTP client (owned by harness-bridge) -------------------------------------------------------------
 
 /// One call of the published API, unwrapped from the envelope.
-///
-/// The client is `ureq`'s, not harness's (ground rule 7). Every status is an answer — the body of
-/// an error is part of what the engineer is told — and only a failure to reach the server, or to
-/// read what it sent, is "unreachable".
 fn request(method: &str, path: &str, body: Option<&Value>, timeout: Option<f64>) -> Result<Value> {
     let conf = settings()?.ok_or_else(|| HarnessError::new("OpenViking is not configured"))?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs_f64(
-            timeout.unwrap_or(conf.timeout).max(0.001),
-        )))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let url = format!("{}{}", conf.url, path);
-    let bearer = if conf.key.is_empty() {
-        String::new()
-    } else {
-        format!("Bearer {}", conf.key)
-    };
-    let not_reached =
-        |why: &dyn std::fmt::Display| HarnessError::new(format!("OpenViking is unreachable ({why})"));
-    let mut response = match (method, body) {
-        ("GET", None) => headed(agent.get(&url), &bearer).call(),
-        ("POST", Some(body)) => headed(agent.post(&url), &bearer).send_json(body),
-        ("POST", None) => headed(agent.post(&url), &bearer).send_empty(),
-        _ => bail!(
-            "OpenViking is asked for a {method} with{} a body, which the bridge never does",
-            if body.is_some() { "" } else { "out" }
-        ),
+    let mut headers: Vec<(String, String)> = Vec::new();
+    if !conf.key.is_empty() {
+        headers.push(("Authorization".to_string(), format!("Bearer {}", conf.key)));
     }
-    .map_err(|error| not_reached(&error))?;
-    let code = response.status().as_u16();
-    let text = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|error| not_reached(&error))?;
+    let payload = body
+        .map(|body| {
+            serde_json::to_string(body).map_err(|error| HarnessError::new(error.to_string()))
+        })
+        .transpose()?
+        .map(String::into_bytes);
+    let timeout = Duration::from_secs_f64(timeout.unwrap_or(conf.timeout).max(0.001));
+    let outcome = (|| -> std::result::Result<(u16, Vec<u8>), String> {
+        if conf.url.starts_with("https://") {
+            return harness_bridge::ov_http::curl_call(
+                &conf.url,
+                method,
+                path,
+                &headers,
+                payload.as_deref(),
+                timeout,
+            )
+            .map_err(|error| error.0);
+        }
+        if !conf.url.starts_with("http://") {
+            return Err(format!(
+                "OpenViking URL must be http:// or https://; got {:?}",
+                conf.url
+            ));
+        }
+        let (host, port, base_path) = harness_bridge::split_http_url(&conf.url)?;
+        harness_bridge::http_call(
+            (&host, port, &base_path),
+            method,
+            path,
+            &headers,
+            payload.as_deref(),
+            timeout,
+        )
+    })()
+    .map_err(|why| HarnessError::new(format!("OpenViking is unreachable ({})", why)))?;
+    let (code, raw) = outcome;
+    let text = String::from_utf8_lossy(&raw);
     if code >= 400 {
         bail!(
             "OpenViking answered {} for {} {}",
@@ -508,8 +509,7 @@ mod tests {
     use crate::util::TempDir;
     use std::collections::HashMap;
     use std::fs;
-    use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
+    use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -650,13 +650,15 @@ mod tests {
     }
 
     fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-        haystack.windows(needle.len()).position(|window| window == needle)
+        if needle.len() > haystack.len() {
+            return None;
+        }
+        haystack
+            .windows(needle.len())
+            .position(|window| window == needle)
     }
 
     fn read_request(stream: &mut TcpStream) -> Option<Record> {
-        // The listener accepts without blocking; the connection itself waits for the request,
-        // however long the client takes to write it.
-        stream.set_nonblocking(false).ok()?;
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .ok()?;
@@ -1029,6 +1031,53 @@ mod tests {
             error.message
         );
         assert!(!enabled());
+        let _ = home;
+    }
+
+    #[test]
+    fn https_urls_are_routed_through_curl_on_path() {
+        let mut home = Home::new("ov-https-");
+        home.set_more("OPENVIKING_API_KEY", API_KEY);
+        home.set_more("OPENVIKING_CLI_CONFIG_FILE", "");
+        home.set_more("HARNESS_PROJECT", "");
+        std::fs::create_dir_all(paths::home()).unwrap();
+        let scratch = TempDir::new("ov-https-").unwrap();
+        home.set_more("HOME", scratch.path().to_str().expect("utf-8 path"));
+        let bin = scratch.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let log = scratch.path().join("curl.log");
+        fs::write(
+            bin.join("curl"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{log}'\nprintf '%s\\n' '{{\"status\":\"ok\",\"result\":{{\"hits\":[]}}}}'\nprintf '%s\\n' '200'\n",
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(bin.join("curl"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .collect::<Vec<_>>();
+        path.insert(0, bin);
+        home.set_more(
+            "PATH",
+            &std::env::join_paths(path)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        );
+        fs::write(
+            paths::engineer_config(),
+            "[memory.openviking]\nurl = \"https://ov.example.test\"\n",
+        )
+        .unwrap();
+        crate::config::forget();
+        find("anything", 3, "", "", None).unwrap();
+        let logged = fs::read_to_string(&log).unwrap();
+        assert!(logged.contains("https://ov.example.test"), "{logged}");
+        assert!(logged.contains("--request"), "{logged}");
         let _ = home;
     }
 

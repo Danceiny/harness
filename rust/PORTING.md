@@ -86,7 +86,8 @@ filter you can and avoid `cargo clean`. `rustfmt` is on the same PATH: run it on
 | 2 | auth | `auth`, `contract`, `notify` | done — reviewed by the lead line by line |
 | 3 | hooks | `hooks`, `brief` | |
 | 3 | orchestration | `route`, `loopx`, `openviking` | |
-| 3 | setup | `bootstrap`, `integrations`, `doctor` | |
+| 3 | setup | `bootstrap`, `doctor`, `tomledit` (+ `config::set_value`) | |
+| 3 | wiring | `integrations` | |
 | 4 | cli | `cli`, `commands` | |
 | 5 | lead | golden run, cutover, docs | |
 
@@ -143,6 +144,54 @@ installed and nothing committed. From wave 2 on, port to this model, not to the 
 
 What stays as the Python has it: every file format inside the engineer's home; the hook protocol; the
 policy and its rules; the Definition-of-Done items and their wording.
+
+## The wave-3 brief (shared by its lanes)
+
+Wave 3 ports what *drives* the engineer and what installs it. Read this whole file first; the ground
+rules and "The model" are binding. What every wave-3 lane needs beyond them:
+
+**What waves 1 and 2 left for you** (all committed, all green — call them, do not re-port them):
+`machine` (roster, `current()`, `create`), `tasks` (`focused()`, `evaluate(root, task, false)`,
+`gaps`, `summarize`, `create`, `block`, `set_state`), `handoff` (`refresh`, `checkpoint`, `check`),
+`auth` (`gate`, `inspect`, `failsafe`, `pending`, `note_agent`, `agent_origin`, `human_channel`,
+`chat_decisions`, `ONLY_HUMAN`), `contract` (`review`, `accept`, `describe`), `notify::send`,
+`inbox`, `clock`, `memory` (`for_brief`, `for_brief_lessons`), `evidence::run_recorded`, `leases`,
+`lineage`, `journal`, `report`, `retro`, `rules`, `data`, `shell`, `tripwires`.
+
+**Where session state lives now.** Nothing an engineer needs is written into a repository. What the
+Python kept under `<repo>/.harness/local/` — the session files, the stop counter, the evaluation
+cache — belongs in the engineer's home (`paths::home()`): propose a layout under `sessions/` and say
+so in your report. `paths::project_state_dir(project_id)` is the per-repository place in the home.
+
+**The task in hand and its root.** A hook finds the task with `tasks::focused()`; the workspace is
+`task.root`; the repository the command runs in is still `paths::find_project(cwd)` (a `Project`).
+Evidence is recorded against that `Project`; the Definition of Done is `tasks::evaluate(&root, &task,
+false)`.
+
+**Agent tools are wired once per machine, not per repository.** The hook command a tool's settings
+name carries no engineer and no repository: `harness hook <event>` resolves the engineer on every
+invocation (`machine::current()`) and the repository from the working directory the event names.
+
+**ZCode is wired in this wave, to the enforced level.** Its contract, verified against its bundle
+(`glm/zcode.cjs`, read-only; see "ZCode's hook contract" below): seven events — `SessionStart`,
+`UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostToolUseFailure`, `Stop`;
+a hook is a process whose stdout must be one strict-JSON object (an unknown key is dropped, a line
+that is not JSON breaks the hook); `PreToolUse` speaks through `hookSpecificOutput.permissionDecision`
+(`allow` | `ask` | `deny`); **a `Stop` hook may refuse at most three times in one turn** — the stop
+gate must count and, on the third, let the turn end with everything still missing said plainly,
+never trap the agent; hooks are off until `~/.zcode/cli/config.json` has `hooks.enabled = true`; a
+ZCode session sets `ZCODE_SESSION_ID`, `ZCODE_PROJECT_DIR`, `ZCODE_ENV` in the shells it runs and
+never `CLAUDECODE`. The working directory arrives as `ZCODE_PROJECT_DIR` / `CLAUDE_PROJECT_DIR` or
+the event's own `cwd`.
+
+**Tests never touch the real machine.** A test that would write an agent tool's settings, the
+engineer's home or the roster writes under a scratch `HOME` / `HARNESS_HOME` only (`testutil::Home`
+and `Home::set_more("HOME", …)`). Git fixtures scrub `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`
+and `GIT_TERMINAL_PROMPT` (see `tasks.rs`'s `scrub_git`).
+
+**Not in this wave** — port only, add no feature: external asks (A10), claims citing evidence (A11),
+the core-path authorization scenario (H7), token accounting (A3), automatic leases (H3), parallel
+lanes (A8). The lead adds those after the port, with their own tests.
 
 ## Notes for later waves
 

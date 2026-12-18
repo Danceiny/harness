@@ -2322,8 +2322,13 @@ pub fn present(name: &str) -> String {
             }
         }
         "orca" => {
+            // An app bundle is the one thing looked for outside the home and `PATH`; where, is
+            // this machine's to say (`HARNESS_APPLICATIONS`, for a seat: nowhere).
+            let applications = std::env::var_os("HARNESS_APPLICATIONS")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/Applications"));
             for candidate in [
-                PathBuf::from("/Applications/Orca.app"),
+                applications.join("Orca.app"),
                 paths::user_home().join(".orca"),
             ] {
                 if candidate.exists() {
@@ -3121,6 +3126,28 @@ mod tests {
     use serde_json::json;
 
     const SECRET: &str = "sk-ant-THIS-MUST-NEVER-BE-PRINTED-0123456789";
+
+    /// The one probe outside the home and `PATH` follows `HARNESS_APPLICATIONS`, so a seat can
+    /// say this machine has no app bundle, whatever is installed on the real one.
+    #[test]
+    fn orca_is_looked_for_where_the_applications_are() {
+        let mut home = Home::new("harness-applications");
+        let user = home.dir.path().join("user");
+        fs::create_dir_all(&user).unwrap();
+        home.set_more("HOME", user.to_str().unwrap());
+        let nowhere = home.dir.path().join("nowhere");
+        home.set_more("HARNESS_APPLICATIONS", nowhere.to_str().unwrap());
+        assert_eq!(present("orca"), "");
+        let installed = home.dir.path().join("Applications");
+        fs::create_dir_all(installed.join("Orca.app")).unwrap();
+        home.set_more("HARNESS_APPLICATIONS", installed.to_str().unwrap());
+        assert_eq!(present("orca"), short(&installed.join("Orca.app")));
+        // With the home's own marker it is found even where no app bundle is.
+        fs::remove_dir_all(installed.join("Orca.app")).unwrap();
+        home.set_more("HARNESS_APPLICATIONS", nowhere.to_str().unwrap());
+        fs::create_dir_all(user.join(".orca")).unwrap();
+        assert_eq!(present("orca"), short(&user.join(".orca")));
+    }
 
     fn orca_hook() -> Value {
         json!({"hooks": [{"type": "command", "command": "~/.orca/agent-hooks/claude-hook.sh"}]})

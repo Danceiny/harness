@@ -1,21 +1,20 @@
 # The Rust binary
 
-`harness` as one binary, ported from the Python in `src/harness/` with the Python as the oracle:
-the same command-line text, the same exit codes, the same hook protocol, the same files. It
-serves every command 0.1 had — and what 0.3 adds — and is proven against the Python by replaying
-a recorded corpus through the real binary.
+`harness` as one binary: the same command-line text, the same exit codes, the same hook protocol,
+the same files as the Python it was ported from — and what 0.3 adds. It is proven by its unit tests
+and by a recorded corpus replayed through the real binary: 500-odd cases of argv in, stdout,
+stderr and exit out.
 
 ```sh
-cargo test --all-targets      # unit tests, and the golden corpus against target/debug/harness
-cargo build --release         # the binary: ../target/release/harness
+cargo test --workspace --all-targets   # unit tests, and the golden corpus against target/debug/harness
+cargo build --release                  # the binary: ../target/release/harness
 ```
 
 It needs a stable Rust toolchain (1.85 or later) and nothing else; replaying the corpus also needs
-`git` and `ps`. To record the corpus again against the Python of tag `python-v0.1`, or on a machine
-other than the one it was recorded on, run `make rust-test` from the repository root: it records
-first and then replays.
+`git` and `ps`. From the repository root, `make rust-test` is the same run, and `make verify` adds
+the documentation test.
 
 - [`PORTING.md`](PORTING.md) — the rules every module follows, the model (machine, engineer,
   repository), and where the port stands.
-- [`tests/golden/README.md`](tests/golden/README.md) — how the corpus is recorded, replayed and
-  normalized, and every difference from the Python that is deliberate.
+- [`tests/golden/README.md`](tests/golden/README.md) — how the corpus is replayed, accepted and
+  normalized, and every difference from the old recordings that is deliberate.

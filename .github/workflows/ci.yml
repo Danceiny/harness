@@ -14,7 +14,22 @@ concurrency:
 
 jobs:
   verify:
-    name: verify (Linux, Python ${{ matrix.python }})
+    name: verify (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # Only the documentation test still reads a Python interpreter: the standard library, nothing more.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: make verify
+        run: make verify PYTHON=python
+
+  # The Python tree the binary was ported from is historical. Its own suite still runs, on every
+  # interpreter it supported, so that the tree does not rot unnoticed until it is removed.
+  legacy:
+    name: the historical Python tree (Linux, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -23,7 +38,7 @@ jobs:
         python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
         os: [ubuntu-latest]
         include:
-          # No Python 3.9 is built for the newest Ubuntu: the oldest version harness supports runs on the LTS before it.
+          # No Python 3.9 is built for the newest Ubuntu: the oldest version the tree supports runs on the LTS before it.
           - python: "3.9"
             os: ubuntu-24.04
     steps:
@@ -31,22 +46,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: make verify
-        run: make verify PYTHON=python
-
-  # The Python is the oracle: the corpus is recorded on the runner first, because a few recorded
-  # lines say what the recording machine has installed, and then replayed against the binary.
-  rust:
-    name: the Rust binary against the Python oracle (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: make rust-test
-        run: make rust-test PYTHON=python
+      - name: make test
+        run: make test PYTHON=python
 
   install:
     name: install.sh (Linux)

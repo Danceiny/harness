@@ -276,6 +276,7 @@ command comes out of an agent's shell.
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
 | `HARNESS_PYTHON` | The interpreter the launcher should use |
 | `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |
+| `HARNESS_APPLICATIONS` | Where app bundles are looked for (default `/Applications`) — a seat points it at an empty directory |
 | `HARNESS_FORCE_MINITOML=1` | Use the built-in TOML parser even where `tomllib` exists — for tests |
 | `HARNESS_SESSION`, `HARNESS_DELEGATED`, `HARNESS_DRIVEN`, `HARNESS_ROLE` | Set by harness for the processes it starts; not for you to set |
 

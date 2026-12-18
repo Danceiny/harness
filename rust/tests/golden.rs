@@ -1,14 +1,16 @@
-//! The golden corpus: what the Python harness (the oracle) does on the wire, replayed here.
+//! The golden corpus: what the `harness` binary does on the wire, replayed against the results
+//! recorded for it.
 //!
-//! The cases and their recorded results live in `tests/golden/`; the recorder is
-//! `tests/golden/record.py`. One test per area, so a failure names the area. Every area runs
-//! with the rest of the suite: the binary is the port, and this is the proof.
+//! The cases and their recorded results live in `tests/golden/`. One test per area, so a failure
+//! names the area. Every area runs with the rest of the suite: the binary is the product, and
+//! this is the proof that a change changed only what it meant to.
 //!
-//! What the Rust does differently from the Python on purpose is written down once, in
-//! `support::decided` — each difference with the decision behind it — and the seat maps the
-//! Python's paths onto where the Rust keeps the same things. Everything else is compared byte
-//! for byte after normalization. Set `HARNESS_GOLDEN_DUMP=<dir>` to keep both sides of a
-//! failing comparison as they were compared.
+//! What the binary does differently from what was recorded on purpose is written down once, in
+//! `support::decided` — each difference with the decision behind it. Everything else is compared
+//! byte for byte after normalization. Set `HARNESS_GOLDEN_DUMP=<dir>` to keep both sides of a
+//! failing comparison as they were compared, and `HARNESS_GOLDEN_ACCEPT=<case id, …>` to make
+//! what the binary printed the recorded result of the cases named (`*` for every case, a glob
+//! for a family): read the `git diff` of `expected/` before you commit it.
 
 mod support;
 
@@ -20,13 +22,8 @@ use support::{load_area, run_case, Case, Template};
 #[test]
 fn normalizer_matches_the_recorded_samples() {
     let path = support::golden_dir().join("normalize_samples.json");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!(
-            "cannot read {} (run the recorder first): {}",
-            path.display(),
-            e
-        )
-    });
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("cannot read {}: {}", path.display(), e));
     let samples: Vec<Value> = serde_json::from_str(&text).expect("parse normalize_samples.json");
     assert!(
         !samples.is_empty(),
@@ -48,12 +45,19 @@ fn normalizer_matches_the_recorded_samples() {
         );
         assert_eq!(
             ours, normalized,
-            "the normalizer disagrees with the recorder on {:?}",
+            "the normalizer disagrees with the recording on {:?}",
             raw
         );
         checked += 1;
     }
     println!("normalizer: {} sample pair(s) agree", checked);
+}
+
+/// How one case came out: as recorded; differing, and made the recorded result; differing.
+enum Verdict {
+    Same,
+    Accepted(Value),
+    Differs(String),
 }
 
 /// Replays one area's cases against the harness binary and prints `golden <area>: …` at the end.
@@ -62,26 +66,39 @@ fn replay(area: &str) {
     let (cases, expected) = load_area(area);
     assert!(!cases.is_empty(), "area {} has no cases", area);
     let template = Template::build(bin);
+    let mut accepted: Vec<(String, Value)> = Vec::new();
     let (mut pass, mut failures): (usize, Vec<String>) = (0, Vec::new());
     for case in &cases {
         match replay_case(&template, bin, case, &expected) {
-            Ok(()) => pass += 1,
-            Err(problem) => failures.push(format!("FAIL {}\n{}", case.id, problem)),
+            Verdict::Same => pass += 1,
+            Verdict::Accepted(entry) => accepted.push((case.id.clone(), entry)),
+            Verdict::Differs(problem) => failures.push(format!("FAIL {}\n{}", case.id, problem)),
         }
     }
     for failure in &failures {
         println!("{}", failure);
     }
+    if !accepted.is_empty() {
+        support::record(area, &accepted).unwrap_or_else(|e| panic!("golden {}: {}", area, e));
+        let ids: Vec<&str> = accepted.iter().map(|(id, _)| id.as_str()).collect();
+        println!(
+            "golden {}: accepted {} case(s) — read the diff of expected/{}.json: {}",
+            area,
+            ids.len(),
+            area,
+            ids.join(", ")
+        );
+    }
     println!(
         "golden {}: {} pass, {} fail of {}",
         area,
-        pass,
+        pass + accepted.len(),
         failures.len(),
-        pass + failures.len()
+        pass + accepted.len() + failures.len()
     );
     if !failures.is_empty() {
         panic!(
-            "golden {}: {} case(s) differ from the Python oracle",
+            "golden {}: {} case(s) differ from what was recorded",
             area,
             failures.len()
         );
@@ -93,40 +110,67 @@ fn replay_case(
     bin: &str,
     case: &Case,
     expected: &serde_json::Map<String, Value>,
-) -> Result<(), String> {
-    let recorded = match expected.get(&case.id) {
-        Some(recorded) => recorded,
-        None => {
-            let failed = format!("__failed__:{}", case.id);
-            return match expected.get(&failed).and_then(Value::as_object) {
-                Some(error) => Err(format!(
-                    "  the recorder failed on this case: {}",
-                    error.get("error").and_then(Value::as_str).unwrap_or("?")
-                )),
-                None => Err(
-                    "  no recorded result (run the recorder: python3 rust/tests/golden/record.py)"
-                        .into(),
-                ),
-            };
+) -> Verdict {
+    let recorded = expected.get(&case.id);
+    let failed = expected
+        .get(&format!("__failed__:{}", case.id))
+        .and_then(Value::as_object);
+    // A difference is a failure, or — for a case `HARNESS_GOLDEN_ACCEPT` names — the new recorded
+    // result. `run` is what this replay produced, when it got that far.
+    let verdict = |problem: String, run: Option<(Vec<Value>, Value)>| -> Verdict {
+        if !accepts(&case.id) {
+            return Verdict::Differs(problem);
+        }
+        let run = match run {
+            Some(run) => Some(run),
+            None => run_case(template.path(), bin, case).ok(),
+        };
+        match run {
+            Some((expect, after)) => {
+                Verdict::Accepted(serde_json::json!({ "expect": expect, "after": after }))
+            }
+            None => Verdict::Differs(format!(
+                "{}\n  and it cannot be accepted: the replay could not run",
+                problem
+            )),
         }
     };
+    let Some(recorded) = recorded else {
+        let problem = match failed {
+            Some(error) => format!(
+                "  the recorder failed on this case: {}",
+                error.get("error").and_then(Value::as_str).unwrap_or("?")
+            ),
+            None => "  no recorded result (accept it: HARNESS_GOLDEN_ACCEPT=<case id>)".to_string(),
+        };
+        return verdict(problem, None);
+    };
     if let Some(error) = recorded.get("error").and_then(Value::as_str) {
-        return Err(format!("  the recorder failed on this case: {}", error));
+        return verdict(
+            format!("  the recorder failed on this case: {}", error),
+            None,
+        );
     }
-    let (expect, after) = run_case(template.path(), bin, case)
-        .map_err(|e| format!("  the replay could not run: {}", e))?;
+    let (expect, after) = match run_case(template.path(), bin, case) {
+        Ok(run) => run,
+        Err(e) => return Verdict::Differs(format!("  the replay could not run: {}", e)),
+    };
+    let run = Some((expect.clone(), after.clone()));
     let want_expect = recorded
         .get("expect")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
     if expect.len() != want_expect.len() {
-        return Err(format!(
-            "  {} step result(s), the recording has {}\n{}",
-            expect.len(),
-            want_expect.len(),
-            steps_summary(&case.raw)
-        ));
+        return verdict(
+            format!(
+                "  {} step result(s), the recording has {}\n{}",
+                expect.len(),
+                want_expect.len(),
+                steps_summary(&case.raw)
+            ),
+            run,
+        );
     }
     for (want, got) in want_expect.iter().zip(expect.iter()) {
         let at = want.get("step").and_then(Value::as_i64).unwrap_or_default();
@@ -136,16 +180,25 @@ fn replay_case(
             if let Some(dir) = std::env::var_os("HARNESS_GOLDEN_DUMP") {
                 let name = format!("{}__step{}", case.id.replace('/', "__"), at);
                 let _ = std::fs::create_dir_all(&dir);
-                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.want.json")), want.to_string());
-                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.got.json")), got.to_string());
+                let _ = std::fs::write(
+                    Path::new(&dir).join(format!("{name}.want.json")),
+                    want.to_string(),
+                );
+                let _ = std::fs::write(
+                    Path::new(&dir).join(format!("{name}.got.json")),
+                    got.to_string(),
+                );
             }
-            return Err(format!(
-                "  step {} ({}):\n{}\n{}",
-                at,
-                kind,
-                problem,
-                steps_summary(&case.raw)
-            ));
+            return verdict(
+                format!(
+                    "  step {} ({}):\n{}\n{}",
+                    at,
+                    kind,
+                    problem,
+                    steps_summary(&case.raw)
+                ),
+                run,
+            );
         }
     }
     let want_after = recorded
@@ -154,9 +207,12 @@ fn replay_case(
         .cloned()
         .unwrap_or_default();
     for (path, want) in &want_after {
-        let got = after
-            .get(path)
-            .ok_or_else(|| format!("  after {:?}: the replay produced no such file", path))?;
+        let Some(got) = after.get(path) else {
+            return verdict(
+                format!("  after {:?}: the replay produced no such file", path),
+                run,
+            );
+        };
         let (want, got) = match (want.as_str(), got.as_str()) {
             (Some(want), Some(got)) => (
                 Value::String(support::decided::text(want)),
@@ -164,23 +220,30 @@ fn replay_case(
             ),
             _ => (want.clone(), got.clone()),
         };
-        if want != got {
-            let (expected_text, actual_text) =
-                (want.as_str().unwrap_or(""), got.as_str().unwrap_or(""));
-            if let Some(dir) = std::env::var_os("HARNESS_GOLDEN_DUMP") {
-                let _ = std::fs::create_dir_all(&dir);
-                let name = format!("{}__after", case.id.replace('/', "__"));
-                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.want.txt")), expected_text);
-                let _ = std::fs::write(Path::new(&dir).join(format!("{name}.got.txt")), actual_text);
-            }
-            return Err(format!(
+        if want == got {
+            continue;
+        }
+        let (expected_text, actual_text) =
+            (want.as_str().unwrap_or(""), got.as_str().unwrap_or(""));
+        if let Some(dir) = std::env::var_os("HARNESS_GOLDEN_DUMP") {
+            let _ = std::fs::create_dir_all(&dir);
+            let name = format!("{}__after", case.id.replace('/', "__"));
+            let _ = std::fs::write(
+                Path::new(&dir).join(format!("{name}.want.txt")),
+                expected_text,
+            );
+            let _ = std::fs::write(Path::new(&dir).join(format!("{name}.got.txt")), actual_text);
+        }
+        return verdict(
+            format!(
                 "  after {:?}:\n{}",
                 path,
                 support::diff("after", expected_text, actual_text).replace('\n', "\n  ")
-            ));
-        }
+            ),
+            run,
+        );
     }
-    Ok(())
+    Verdict::Same
 }
 
 fn step_kind(case: &Value, at: i64) -> &'static str {
@@ -225,6 +288,19 @@ fn steps_summary(case: &Value) -> String {
         })
         .unwrap_or_default();
     steps.join("\n")
+}
+
+/// Whether `HARNESS_GOLDEN_ACCEPT` names this case: itself, a glob over the area's cases, or `*`.
+fn accepts(case_id: &str) -> bool {
+    std::env::var("HARNESS_GOLDEN_ACCEPT")
+        .map(|selected| {
+            selected
+                .split(',')
+                .map(str::trim)
+                .filter(|pattern| !pattern.is_empty())
+                .any(|pattern| pattern == "*" || harness::util::glob_match(case_id, pattern))
+        })
+        .unwrap_or(false)
 }
 
 #[test]

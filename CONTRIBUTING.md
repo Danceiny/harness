@@ -7,7 +7,7 @@ reliable without making harness harder to trust.
 
 ```sh
 git clone https://github.com/Danceiny/harness.git && cd harness
-make verify            # byte-compile and run the whole suite: standard library only, nothing to install
+make verify            # the Rust binary's tests and the documentation test: a Rust toolchain and Python 3.9+
 ./bin/harness doctor   # run it from the checkout
 ```
 
@@ -48,7 +48,8 @@ machine-specific paths. If you rename a command, the suite tells you where it is
 - Open an issue first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
-- `make verify` must pass on your interpreter; CI runs it on Linux with Python 3.9 through 3.15.
+- `make verify` must pass; CI runs it on Linux. The historical Python tree keeps its own suite, `make test`,
+  which CI runs on Linux with Python 3.9 through 3.15.
 - Add a line to `CHANGELOG.md` under "Unreleased".
 
 ## Adding an integration

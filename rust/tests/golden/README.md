@@ -8,14 +8,21 @@ do not bend Rust only to match old Python. There is no cutover gate and no Pytho
 From the checkout root, with a stable Rust toolchain on `PATH`:
 
 ```sh
-# Optional legacy re-record from a Python checkout; prefer editing fixtures when Rust changes
-python3 rust/tests/golden/record.py
-python3 rust/tests/golden/record.py --area auth
-python3 rust/tests/golden/record.py --case auth/show-expired
-(cd rust && cargo test --test golden)               # replay against the Rust binary
+(cd rust && cargo test --test golden)                        # every area, against the Rust binary
+(cd rust && cargo test --test golden -- golden_setup)         # one area
+# The binary changed on purpose and a case differs: make what it printed the recorded result,
+# then read the diff of expected/ before committing it.
+(cd rust && HARNESS_GOLDEN_ACCEPT='setup/*' cargo test --test golden -- golden_setup)
 ```
 
-Do not run the recorder and the replay at the same time: both work in the same seats.
+`HARNESS_GOLDEN_ACCEPT` names cases by id, by glob, or `*` for every case; a case it names is not
+failed for differing — its result is written into `expected/<area>.json`, in place, in the format
+the file already has. A second run, without it, must pass: if it does not, the case is not
+deterministic — find what varies before committing.
+
+Cases run in fixed seats, so two replays at once work in the same directories: run one at a time.
+The recorder that produced the first fixtures (`record.py`, against the Python 0.1) is kept as
+history; nothing in the gate runs it.
 
 Every area runs with the rest of `cargo test` (about eight minutes: each case builds a seat with
 git and runs the real binary), and a failing area ends its output with
@@ -24,8 +31,8 @@ of a failing comparison, as they were compared, under that directory.
 
 ## What a case is
 
-One JSON entry in `cases/<area>.json` (several cases per file). The recorder fills in the results
-and writes `expected/<area>.json`:
+One JSON entry in `cases/<area>.json` (several cases per file); its result is recorded in
+`expected/<area>.json` under the same id:
 
 ```json
 {
@@ -56,7 +63,8 @@ repository on `main` with one commit, a bare `origin`, and an engineer (`harness
 --role "backend engineer" --id ada-test`, plus `[auth] channels = ["test"]`, which is what lets a
 step speak as the human with `HARNESS_HUMAN_CHANNEL=test`). Each step's environment is built from
 nothing — `PATH=/usr/bin:/bin`, `HOME=<seat>/user-home`, `LANG`, `TZ=UTC`, `TMPDIR`, `HARNESS_HOME`,
-`HARNESS_NOW`, and a pinned git identity and commit date — so nothing of the machine leaks in.
+`HARNESS_NOW`, `HARNESS_APPLICATIONS`, and a pinned git identity and commit date — so nothing of the
+machine leaks in, not even an app bundle in `/Applications`.
 
 The clock is pinned with `HARNESS_NOW=2026-12-18T10:00:00Z`; a step advances it with `"now"`.
 
@@ -67,8 +75,7 @@ against.
 
 ## Normalization
 
-The same rules are implemented twice — in `record.py` (`normalize`) and in
-`rust/tests/support/mod.rs` (`normalize`). In order:
+The rules are in `rust/tests/support/mod.rs` (`normalize`). In order:
 
 | Rule | Pattern | Becomes |
 |---|---|---|
@@ -92,15 +99,18 @@ commits. Only the hash of harness's *own* record commit — its tree carries ran
 ids — is normalized to `(<SHA>)`.
 
 `normalize_samples.json` holds one `{"raw", "normalized"}` pair per rule branch, including near
-misses that must stay as they are; the Rust test asserts its normalizer reproduces every pair.
+misses that must stay as they are; the test asserts the normalizer reproduces every pair. The
+first pairs came from the legacy recorder's normalizer; a rule added since brings its pairs.
 
 ## The command list
 
-`commands-v0.1.txt` is every command the Python's own parser has, one per line, written by
-`python3 rust/tests/golden/record.py --commands` (77 today). Two tests in `rust/src/cli.rs` read it
-and the grammar: each of these paths is in the Rust grammar and served by a command file, and every
-leaf of the grammar is served — a command the port lost, or one whose help lists it while nothing
-dispatches it, fails there.
+`commands-v0.1.txt` is every command the Python of 0.1 had, one per line (77): a frozen list, so
+that the binary cannot lose one. Two tests in `rust/src/cli.rs` read it and the grammar: each of
+these paths is in the Rust grammar and served by a command file, and every leaf of the grammar is
+served — a command the port lost, or one whose help lists it while nothing dispatches it, fails
+there. What the binary has beyond it is `rust/command-line.txt`, written from the grammar by
+`cargo test --lib write_the_file -- --ignored`, and the document test reads it: every `harness …`
+the documentation names must be on the Rust command line.
 
 ## Areas
 
@@ -158,8 +168,8 @@ and `.harness/local/sessions` are under it, and the engineer's directory is writ
 
 1. Add an entry to the area's file in `cases/` (or a new area file; add a `replay` test to
    `golden.rs` for a new area).
-2. Prefer editing `expected/` to match the Rust binary you intend, or run the legacy recorder and
-   read what came out before committing.
+2. Write its result in `expected/` to match the binary you intend, or run it once with
+   `HARNESS_GOLDEN_ACCEPT=<case id>` and read the diff.
 3. Re-run the area and check `git diff` is empty; if it is not, the case is nondeterministic —
    find what varies before you commit it.
 
@@ -169,10 +179,9 @@ human's route (`HARNESS_HUMAN_CHANNEL=test`) rather than dropping either.
 ## What the corpus deliberately leaves out
 
 - `harness` with no arguments, `--help` and `self path`: they print this checkout's docs path.
-- `harness doctor` and `integrate --list` reflect what the recording machine has installed: with
-  the pinned `PATH=/usr/bin:/bin` no runner or agent CLI is ever found, but an app installed in
-  `/Applications` still shows up as present. Record on the machine you replay on, or expect those
-  two lines to differ.
+- what the machine has installed. `harness doctor` and `integrate --list` say the same on every
+  machine: with the pinned `PATH` and `HOME` no runner or agent CLI is found, and with
+  `HARNESS_APPLICATIONS` pointing nowhere no app bundle is either.
 - `harness setup --force` as the human: the rewritten identity would embed the login and hostname.
   The corpus records the agent's refusal (exit 4) instead.
 - `report lint <missing file>`: v0.1 crashes with a Python traceback that names the interpreter's

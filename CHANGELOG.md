@@ -8,6 +8,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `HARNESS_APPLICATIONS`: where app bundles are looked for (default `/Applications`).
 - Integration landscape and RSI adapter draft (`docs/integrations-landscape.md`, `docs/rsi-adapter.md`):
   MECE planes, borrow list, peer harness coexist rules, evidence-only RSI submissions (`rust/src/rsi.rs`).
 - Experimental integrate entries for Gemini CLI, OpenCode, and GitHub Copilot (skill only until a
@@ -27,6 +28,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **The Python is out of the gate.** `make verify` is the Rust binary's own tests and the documentation test.
+  The golden corpus replays without recording anything first: a case that differs because the product changed
+  on purpose takes what the binary printed as its recorded result (`HARNESS_GOLDEN_ACCEPT=<case id>`), and a
+  seat pins where app bundles are looked for (`HARNESS_APPLICATIONS`), so a replay says the same on every
+  machine. The historical tree's own suite is `make test`.
 - **The documentation is checked against the Rust command line.** `rust/command-line.txt` is written from the
   grammar, and every `harness …` the documentation names must be in it with those options.
 - **Rust is the product.** No Python oracle and no cutover gate: the legacy `src/harness/` tree is

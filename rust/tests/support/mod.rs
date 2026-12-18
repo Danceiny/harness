@@ -1,8 +1,8 @@
-//! The Rust half of the golden corpus: the normalizer, the scratch world, and the case runner.
+//! The Rust half of the golden corpus: the normalizer, the scratch world, the case runner, and the
+//! writer that makes what the binary printed a case's recorded result.
 //!
-//! The Python recorder (`tests/golden/record.py`) is the other half. The normalization rules and
-//! the shape of a step must stay the same on both sides; `normalize_samples.json` pins the
-//! normalizer together, and every case is compared by running both.
+//! The first recordings came from the Python of 0.1 (`tests/golden/record.py`, kept as history),
+//! and the file format is still the one it wrote. `normalize_samples.json` pins the normalizer.
 
 use regex::Regex;
 use serde_json::Value;
@@ -30,7 +30,7 @@ pub fn golden_dir() -> PathBuf {
 }
 
 /// The checkout the harness lives in, which a few commands print (`harness doctor` names its
-/// launcher). The recorder normalizes it away the same way.
+/// launcher); the normalizer writes it as `<REPO>`.
 pub fn repo_dir() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -41,7 +41,7 @@ pub fn repo_dir() -> String {
 
 // --- normalization ---------------------------------------------------------------------------
 
-/// The rules that make one run of the oracle comparable with another: paths first, then the
+/// The rules that make one run of the binary comparable with a recording: paths first, then the
 /// identifiers whose tail is random or whose value is the machine's, then measurements. Everything
 /// else compares byte for byte — the point of the corpus is to catch wording differences.
 pub fn normalize(text: &str, root: &str, repo: &str) -> String {
@@ -127,7 +127,7 @@ fn realpath_or_self(path: &str) -> String {
 
 // --- what differs from the Python on purpose --------------------------------------------------
 
-/// The decisions that make the Rust's behaviour on the wire differ from the Python oracle's.
+/// The decisions that make the Rust's behaviour on the wire differ from the old recordings'.
 /// Every difference the replay accepts is written here with the decision behind it; a difference
 /// that is not here fails the area it shows in.
 ///
@@ -374,8 +374,7 @@ pub struct World {
 
 /// Where a case runs. A fixed seat, not a fresh temp name: harness ties grants to where a
 /// repository lives (`demo@<digest of the path>` lands in its records) and the commit hashes of
-/// its own commits cover those records, so the replay must see the same paths the recorder saw.
-/// The recorder (`tests/golden/record.py`) uses the same seat; never run both at once.
+/// its own commits cover those records, so the replay must see the same paths the recording saw.
 pub fn seat(case_id: &str) -> PathBuf {
     PathBuf::from("/tmp/harness-golden").join(case_id.replace('/', "__"))
 }
@@ -411,8 +410,8 @@ impl World {
 
     /// A case's own text — a file's content, a setup line, command words — with the Python's
     /// paths in this world's places: the engineer's home, and what moved out of the repository
-    /// into it (the task records, a session's state). `$HOME` stays as written, as the recorder
-    /// left it: only a file's *path* anchors there.
+    /// into it (the task records, a session's state). `$HOME` stays as written, as the recordings
+    /// have it: only a file's *path* anchors there.
     fn seat(&self, text: &str) -> String {
         let engineer = self.engineer().to_string_lossy().into_owned();
         text.replace("$ROOT/engineer", &engineer)
@@ -424,7 +423,7 @@ impl World {
             )
     }
 
-    /// What a step printed, with the engineer's home written as the recorder wrote it
+    /// What a step printed, with the engineer's home written as the recordings have it
     /// (`<root>/engineer`), so the normalizer sees on both sides what it saw when recording.
     fn unfold(&self, text: &str) -> String {
         let engineer = self.engineer().to_string_lossy().into_owned();
@@ -446,6 +445,8 @@ impl World {
         command.env("TMPDIR", self.root.join("tmp"));
         command.env("HARNESS_HOME", self.root.join("engineer"));
         command.env("HARNESS_NOW", now);
+        // No app bundle: what a machine has in `/Applications` is not the seat's to know.
+        command.env("HARNESS_APPLICATIONS", self.root.join("applications"));
         command.env("GIT_CONFIG_NOSYSTEM", "1");
         command.env("GIT_CONFIG_GLOBAL", "/dev/null");
         command.env("GIT_TERMINAL_PROMPT", "0");
@@ -960,13 +961,8 @@ fn match_segment(base: &Path, tail: &str, out: &mut Vec<PathBuf>, directory: boo
 pub fn load_area(area: &str) -> (Vec<Case>, serde_json::Map<String, Value>) {
     let read = |sub: &str| -> String {
         let path = golden_dir().join(sub).join(format!("{}.json", area));
-        fs::read_to_string(&path).unwrap_or_else(|e| {
-            panic!(
-                "cannot read {}: {} (run the recorder first)",
-                path.display(),
-                e
-            )
-        })
+        fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {}", path.display(), e))
     };
     let parsed = |text: String, what: &str| -> Value {
         serde_json::from_str(&text)
@@ -1086,5 +1082,281 @@ pub fn compare(step_kind: &str, want: &Value, got: &Value) -> Result<(), String>
         Ok(())
     } else {
         Err(format!("  [{}] {}", step_kind, problems.join("\n  ")))
+    }
+}
+// --- recording what the binary prints ---------------------------------------------------------
+
+/// Rewrites the recorded result of each entry (case id → `{"expect": …, "after": …}`) in the
+/// area's `expected/<area>.json`: one that exists in place, one that does not at the end of the
+/// area's cases.
+pub fn record(area: &str, entries: &[(String, Value)]) -> Result<(), String> {
+    let path = golden_dir().join("expected").join(format!("{}.json", area));
+    record_in(&path, entries)
+}
+
+/// [`record`] on one file. The file keeps the format the corpus was recorded in — Python's
+/// `json.dumps(…, indent=2)`, everything outside ASCII escaped — so that accepting one case
+/// changes one entry in `git diff`.
+pub fn record_in(path: &Path, entries: &[(String, Value)]) -> Result<(), String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {}", path.display(), e))?;
+    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+    let newline = lines.last().is_some_and(|line| line.is_empty());
+    if newline {
+        lines.pop();
+    }
+    // The area's cases close with `  }`, the file with `}`: a new entry goes before the former.
+    let mut close = lines
+        .len()
+        .checked_sub(2)
+        .filter(|&close| lines.get(close).map(String::as_str) == Some("  }"))
+        .ok_or_else(|| format!("{} does not end with the area's cases", path.display()))?;
+    for (id, entry) in entries {
+        let mut rendered: Vec<String> = python_entry(id, entry)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        match entry_lines(&lines, id)? {
+            Some((from, to)) => {
+                if lines[to].ends_with(',') {
+                    rendered
+                        .last_mut()
+                        .expect("an entry is written in lines")
+                        .push(',');
+                }
+                close = close + rendered.len() - (to - from + 1);
+                lines.splice(from..=to, rendered);
+            }
+            None => {
+                // What was the last entry of the area is no longer: it needs a comma now.
+                if !lines[close - 1].ends_with(',') {
+                    lines[close - 1].push(',');
+                }
+                lines.splice(close..close, rendered);
+                close += 1;
+            }
+        }
+    }
+    let mut out = lines.join("\n");
+    if newline {
+        out.push('\n');
+    }
+    fs::write(path, out).map_err(|e| format!("cannot write {}: {}", path.display(), e))
+}
+
+/// Where the recorded result of `id` is in `lines`: the line it opens on (`    "<id>": {`) and
+/// the line its closing brace is on. `None` when the area has no result for it.
+fn entry_lines(lines: &[String], id: &str) -> Result<Option<(usize, usize)>, String> {
+    let head = format!("    {}: {{", python_string(id));
+    let Some(from) = lines.iter().position(|line| *line == head) else {
+        return Ok(None);
+    };
+    // What the entry holds may put any character inside a string, so strings are skipped and
+    // not counted.
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (offset, line) in lines[from..].iter().enumerate() {
+        for c in line.chars() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    in_string = false;
+                }
+            } else {
+                match c {
+                    '"' => in_string = true,
+                    '{' | '[' => depth += 1,
+                    '}' | ']' => {
+                        depth = depth.checked_sub(1).ok_or_else(|| {
+                            format!("the recorded result of {:?} does not open", id)
+                        })?;
+                        if depth == 0 {
+                            return Ok(Some((from, from + offset)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Err(format!("the recorded result of {:?} does not close", id))
+}
+
+/// One recorded result as it takes its place in the area's file: the line that names the case,
+/// what it holds, and a closing brace without a comma.
+fn python_entry(id: &str, entry: &Value) -> String {
+    let member = |out: &mut String, indent: usize, key: &str, value: &str, comma: bool| {
+        out.push_str(&" ".repeat(indent));
+        out.push_str(&python_string(key));
+        out.push_str(": ");
+        out.push_str(value);
+        if comma {
+            out.push(',');
+        }
+        out.push('\n');
+    };
+    let mut out = format!("    {}: {{\n", python_string(id));
+    let steps = entry
+        .get("expect")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if steps.is_empty() {
+        member(&mut out, 6, "expect", "[]", true);
+    } else {
+        member(&mut out, 6, "expect", "[", false);
+        for (at, step) in steps.iter().enumerate() {
+            out.push_str("        {\n");
+            let keys = [
+                ("step", step.get("step").cloned().unwrap_or(Value::Null)),
+                ("exit", step.get("exit").cloned().unwrap_or(Value::Null)),
+                ("out", step.get("out").cloned().unwrap_or(Value::Null)),
+                ("err", step.get("err").cloned().unwrap_or(Value::Null)),
+            ];
+            for (at, (key, value)) in keys.iter().enumerate() {
+                member(
+                    &mut out,
+                    10,
+                    key,
+                    &python_scalar(value),
+                    at + 1 < keys.len(),
+                );
+            }
+            out.push_str("        }");
+            if at + 1 < steps.len() {
+                out.push(',');
+            }
+            out.push('\n');
+        }
+        out.push_str("      ],\n");
+    }
+    let after = entry
+        .get("after")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if after.is_empty() {
+        member(&mut out, 6, "after", "{}", false);
+    } else {
+        member(&mut out, 6, "after", "{", false);
+        for (at, (path, content)) in after.iter().enumerate() {
+            member(
+                &mut out,
+                8,
+                path,
+                &python_scalar(content),
+                at + 1 < after.len(),
+            );
+        }
+        out.push_str("      }\n");
+    }
+    out.push_str("    }");
+    out
+}
+
+/// A scalar as Python's `json.dumps` writes it: a string, a number, or null.
+fn python_scalar(value: &Value) -> String {
+    match value {
+        Value::String(text) => python_string(text),
+        Value::Number(number) => number.to_string(),
+        Value::Null => "null".to_string(),
+        other => format!("<not a scalar: {}>", other),
+    }
+}
+
+/// A string as Python's `json.dumps` writes it by default: the quote and the backslash escaped,
+/// the short escapes, and everything outside printable ASCII as `\uXXXX` (a character outside
+/// the BMP as its surrogate pair).
+fn python_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            ' '..='~' => out.push(c),
+            _ => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{unit:04x}"));
+                }
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod recording {
+    use super::{entry_lines, python_entry, python_string, record_in};
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    const FILE: &str = "{\n  \"area\": \"one\",\n  \"cases\": {\n    \"one/a\": {\n      \"expect\": [\n        {\n          \"step\": 0,\n          \"exit\": 0,\n          \"out\": \"a{b}c\\\"\",\n          \"err\": \"\"\n        }\n      ],\n      \"after\": {}\n    },\n    \"one/b\": {\n      \"expect\": [],\n      \"after\": {\n        \"x/y.json\": \"{}\"\n      }\n    }\n  }\n}\n";
+
+    #[test]
+    fn a_string_is_written_as_python_writes_it() {
+        assert_eq!(python_string("plain"), "\"plain\"");
+        assert_eq!(
+            python_string("a\"b\\c\n\t\u{8}\u{c}\r"),
+            "\"a\\\"b\\\\c\\n\\t\\b\\f\\r\""
+        );
+        assert_eq!(python_string("\u{7f}"), "\"\\u007f\"");
+        assert_eq!(python_string("—≤"), "\"\\u2014\\u2264\"");
+        assert_eq!(python_string("\u{1f600}"), "\"\\ud83d\\ude00\"");
+    }
+
+    #[test]
+    fn an_entry_is_found_by_its_braces_not_by_what_its_strings_say() {
+        let lines: Vec<String> = FILE.split('\n').map(str::to_string).collect();
+        assert_eq!(entry_lines(&lines, "one/a"), Ok(Some((3, 13))));
+        assert_eq!(entry_lines(&lines, "one/b"), Ok(Some((14, 19))));
+        assert_eq!(entry_lines(&lines, "one/c"), Ok(None));
+    }
+
+    #[test]
+    fn an_entry_is_written_the_way_the_recorder_wrote_it() {
+        let entry =
+            json!({"expect": [{"step": 0, "exit": 2, "out": "new", "err": ""}], "after": {}});
+        assert_eq!(
+            python_entry("one/a", &entry),
+            "    \"one/a\": {\n      \"expect\": [\n        {\n          \"step\": 0,\n          \"exit\": 2,\n          \"out\": \"new\",\n          \"err\": \"\"\n        }\n      ],\n      \"after\": {}\n    }"
+        );
+    }
+
+    #[test]
+    fn recording_rewrites_one_entry_in_place_and_adds_one_at_the_end() {
+        let path = PathBuf::from(std::env::temp_dir())
+            .join(format!("harness-golden-record-{}.json", std::process::id()));
+        std::fs::write(&path, FILE).unwrap();
+        record_in(
+            &path,
+            &[
+                (
+                    "one/a".to_string(),
+                    json!({"expect": [{"step": 0, "exit": 2, "out": "new", "err": ""}], "after": {}}),
+                ),
+                (
+                    "one/c".to_string(),
+                    json!({"expect": [], "after": {"p": "—"}}),
+                ),
+            ],
+        )
+        .unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            written,
+            "{\n  \"area\": \"one\",\n  \"cases\": {\n    \"one/a\": {\n      \"expect\": [\n        {\n          \"step\": 0,\n          \"exit\": 2,\n          \"out\": \"new\",\n          \"err\": \"\"\n        }\n      ],\n      \"after\": {}\n    },\n    \"one/b\": {\n      \"expect\": [],\n      \"after\": {\n        \"x/y.json\": \"{}\"\n      }\n    },\n    \"one/c\": {\n      \"expect\": [],\n      \"after\": {\n        \"p\": \"\\u2014\"\n      }\n    }\n  }\n}\n"
+        );
     }
 }

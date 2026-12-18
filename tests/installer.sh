@@ -257,9 +257,16 @@ else
   ok "from a checkout the binary is built with cargo and installed"
 
   D="$(fresh piped-source)"
+  # The remote holds the tree as it is on disk, in a repository of its own: a shallow checkout (what CI
+  # has) cannot be pushed as it is — "shallow update not allowed".
+  mkdir -p "$D/tree"
+  tar -c -C "$REPO" --exclude=.git --exclude=target --exclude=.install . | tar -x -C "$D/tree"
   git init -q --bare "$D/remote.git"
-  git -C "$REPO" push -q "$D/remote.git" "HEAD:refs/heads/main"
-  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" \
+  (cd "$D/tree" && git init -q && git add -A &&
+    GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid \
+    git commit -qm "the tree" && git push -q "$D/remote.git" HEAD:refs/heads/main)
+  # shellcheck disable=SC2086 # each of the toolchain's homes is one `NAME=directory` word
+  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" $TOOLCHAIN \
     sh -s -- --source --repo "file://$D/remote.git" --ref main --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate \
     < "$INSTALL") > "$D/install.out" 2>&1 || { tail -5 "$D/install.out"; fail "the piped installer clones and builds"; }
   [ -x "$D/inst/bin/harness" ] && [ -L "$D/bin/harness" ] || fail "the piped --source installed nothing"

@@ -36,6 +36,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- CI on every push and pull request: `make verify` on Linux with Python 3.9 through 3.15, and an install,
+  `harness doctor` and uninstall in a throwaway home; on macOS too once the repository is public.
 - `harness auth approve --always` and `approve R-… always` in the chat; `harness auth grant --like R-…`.
 - Tripwire `publish.release` (a non-draft `gh release create`); `git push --mirror` and `+branch` refspecs.
 - `[auth] protected_branches`, `chat_approval`, `channels`; `[stop] advance_queue`; rule keys `detect`,

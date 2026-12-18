@@ -177,9 +177,8 @@ HARNESS_HOME=~/.harness-sre claude      # 这是 Grace 的会话；不带它启�
 
 ## 状态
 
-0.1 —— 内核已完成，有 900 多项测试，在 macOS 的 Python 3.9、3.11、3.12 上全部通过。Linux 上还没有跑过全量；
-为 Linux 做过的检查是：安装脚本在 `dash` 下跑通，全量测试在大小写敏感的文件系统上跑通。
-各集成的级别见上表；不支持 Windows。
+0.1 —— 内核已完成，有 900 多项测试，在 macOS 的 Python 3.9、3.11、3.12 上全部通过；每次推送，CI 还会在 Linux 的
+Python 3.9 到 3.15 上全量跑一遍，并完整地安装、卸载一次。各集成的级别见上表；不支持 Windows。
 威胁模型见 [SECURITY.md](SECURITY.md)：harness 约束的是过于积极的 agent，不是防恶意 agent 的沙箱。
 
 ## 参与和许可

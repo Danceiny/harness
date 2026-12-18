@@ -192,8 +192,8 @@ and where each one lives: [docs/design-brief.md](docs/design-brief.md).
 ## Status
 
 0.1 — the kernel is complete and covered by more than 900 tests. They pass on macOS with Python 3.9, 3.11 and
-3.12. On Linux the suite has not been run yet; what was checked for it is the installer under `dash` and the
-suite on a case-sensitive file system. Integration levels are in the table above; Windows is not supported. Read [SECURITY.md](SECURITY.md) for the threat model: harness restrains an over-eager agent,
+3.12, and CI runs them on Linux with Python 3.9 through 3.15 on every push, together with a full install and
+uninstall. Integration levels are in the table above; Windows is not supported. Read [SECURITY.md](SECURITY.md) for the threat model: harness restrains an over-eager agent,
 it is not a sandbox against a hostile one.
 
 ## Contributing and license

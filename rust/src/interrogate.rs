@@ -168,6 +168,46 @@ pub fn summary_line(task_id: &str) -> Option<String> {
     }
 }
 
+/// Whether this task asked for an adversarial review in its goal/DoD text.
+pub fn required(task: &Task) -> bool {
+    let mut hay = task.goal.to_lowercase();
+    for item in &task.dod {
+        hay.push(' ');
+        hay.push_str(&item.text.to_lowercase());
+    }
+    hay.contains("interrogate")
+        || hay.contains("adversarial")
+        || hay.contains("搞崩")
+        || hay.contains("try to break")
+}
+
+/// Stop-gate problems when an interrogate was required.
+pub fn gate_problems(task: &Task) -> Vec<String> {
+    if !required(task) {
+        return Vec::new();
+    }
+    let path = file_of(&task.id);
+    let Ok(Some(value)) = util::read_json(&path) else {
+        return vec![
+            "this task requires interrogate, but there is no report — run `harness interrogate` with challenges that cite failing evidence (or conclude none found)"
+                .to_string(),
+        ];
+    };
+    let Ok(report) = serde_json::from_value::<Report>(value) else {
+        return vec![format!(
+            "interrogate report at {} is not readable",
+            path.display()
+        )];
+    };
+    if report.findings.is_empty() {
+        return Vec::new();
+    }
+    vec![format!(
+        "interrogate left {} finding(s) — fix them or record why they stand, then re-run",
+        report.findings.len()
+    )]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,5 +302,17 @@ mod tests {
         let report = run(&project, &task, &[]).unwrap();
         assert!(report.none_found);
         assert!(render(&report).contains("none found"));
+    }
+
+    #[test]
+    fn gate_requires_report_when_goal_asks_for_interrogate() {
+        let (_home, project, mut task) = world("interrogate-gate-");
+        task.goal = "interrogate the change before done".into();
+        assert!(required(&task));
+        let gaps = gate_problems(&task);
+        assert_eq!(gaps.len(), 1);
+        assert!(gaps[0].contains("no report"));
+        let _ = run(&project, &task, &[]).unwrap();
+        assert!(gate_problems(&task).is_empty());
     }
 }

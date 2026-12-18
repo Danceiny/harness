@@ -1259,8 +1259,14 @@ fn stop(run: &mut Run) -> Result<()> {
                 reasons.extend(decision_gaps);
             }
         }
-        if let Some(line) = crate::interrogate::summary_line(&task.id) {
-            // Informational: findings do not block the stop by themselves; the human asked for them.
+        let interrogate_gaps = crate::interrogate::gate_problems(task);
+        if !interrogate_gaps.is_empty() {
+            marks.push(format!(
+                "interrogate:{}",
+                util::digest(&interrogate_gaps.join("\n"), 8)
+            ));
+            reasons.extend(interrogate_gaps);
+        } else if let Some(line) = crate::interrogate::summary_line(&task.id) {
             quiet("interrogate", || {
                 journal::log(
                     "interrogate.summary",

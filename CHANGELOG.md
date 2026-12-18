@@ -27,6 +27,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **The documentation is checked against the Rust command line.** `rust/command-line.txt` is written from the
+  grammar, and every `harness …` the documentation names must be in it with those options.
 - **Rust is the product.** No Python oracle and no cutover gate: the legacy `src/harness/` tree is
   historical only. Golden fixtures are regression captures, not a truth to match. See `rust/PORTING.md`.
 - **Tripwires read a command line the way a shell runs it** — split into simple commands, looked into

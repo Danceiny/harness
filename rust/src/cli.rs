@@ -1856,6 +1856,48 @@ fn tree() -> &'static Command {
     })
 }
 
+/// The command line as a reader sees it: one line per command — its path, a tab, the options it
+/// takes — the root's own line first.
+///
+/// `rust/command-line.txt` holds it, so a test that has no Rust can hold every `harness …` a text
+/// names to what the binary serves: `tests/test_docs.py` reads the file instead of a parser of the
+/// retired Python's. Two tests of this module keep the file equal to the grammar.
+pub fn command_line_text() -> String {
+    let mut lines: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for spec in specs().iter() {
+        let mut options = Vec::new();
+        for arg in &spec.args {
+            let long = if arg.long.is_empty() {
+                arg.id.replace('_', "-")
+            } else {
+                arg.long.to_string()
+            };
+            options.push(format!("--{long}"));
+            if let Some(short) = arg.short {
+                options.push(format!("-{short}"));
+            }
+        }
+        options.sort();
+        lines.insert(spec.path, options);
+    }
+    // The root takes `-C`/`--cwd` by hand before the grammar, and clap's own `--help` and `--version`.
+    let mut own = ["-C", "-V", "-h", "--cwd", "--help", "--version"]
+        .iter()
+        .map(|option| option.to_string())
+        .collect::<Vec<_>>();
+    own.sort();
+    lines.insert("harness", own);
+    let mut out = String::new();
+    let root = lines.remove("harness").expect("the root's own line");
+    for (path, options) in std::iter::once(("harness", root)).chain(lines) {
+        out.push_str(path);
+        out.push('\t');
+        out.push_str(&options.join(" "));
+        out.push('\n');
+    }
+    out
+}
+
 // --- parsing ---------------------------------------------------------------------------------
 
 /// What parsing ended with: an [`Args`] to run, clap's `--help`/`--version` to print on stdout, or
@@ -2691,6 +2733,70 @@ mod tests {
             "in the grammar but dispatched by nobody: {}",
             dead.join(", ")
         );
+    }
+
+    mod command_line {
+        use super::*;
+
+        fn file() -> std::path::PathBuf {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("command-line.txt")
+        }
+
+        const WRITE: &str = "write it again with `cargo test --lib write_the_file -- --ignored`";
+
+        #[test]
+        fn the_file_says_what_the_grammar_says() {
+            let path = file();
+            let have = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error} — {WRITE}", path.display()));
+            assert_eq!(
+                have,
+                command_line_text(),
+                "{} is behind the grammar; {WRITE}",
+                path.display()
+            );
+        }
+
+        #[test]
+        #[ignore = "writes rust/command-line.txt from the grammar; run with --ignored when the grammar changes"]
+        fn write_the_file() {
+            std::fs::write(file(), command_line_text()).unwrap();
+        }
+
+        #[test]
+        fn every_command_of_the_grammar_is_in_the_file_with_its_options() {
+            let read: BTreeMap<String, Vec<String>> = command_line_text()
+                .lines()
+                .map(|line| {
+                    let (path, options) = line.split_once('\t').expect("a path, a tab, options");
+                    (
+                        path.to_string(),
+                        options.split(' ').map(str::to_string).collect(),
+                    )
+                })
+                .collect();
+            assert!(
+                read["harness"].contains(&"-C".to_string()),
+                "the root's own options are there"
+            );
+            for spec in specs().iter() {
+                let options = read.get(spec.path).unwrap_or_else(|| {
+                    panic!("`{}` is in the grammar and not in the file", spec.path)
+                });
+                if let Some(first) = spec.args.first() {
+                    let long = if first.long.is_empty() {
+                        first.id.replace('_', "-")
+                    } else {
+                        first.long.to_string()
+                    };
+                    assert!(
+                        options.contains(&format!("--{long}")),
+                        "`{}` takes `--{long}`, and the file does not say so",
+                        spec.path
+                    );
+                }
+            }
+        }
     }
 
     #[test]

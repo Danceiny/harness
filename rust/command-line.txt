@@ -1,0 +1,133 @@
+harness	--cwd --help --version -C -V -h
+ask	
+ask add	--by --for --task --who --why -t
+ask answer	--task -t
+ask board	
+ask list	--task -t
+ask send	--channel --note --task --where -t
+ask withdraw	--task --why -t
+auth	
+auth approve	--always --note --once
+auth check	--json --path --tool
+auth deny	--note
+auth grant	--all-projects --expires --like --note --project --scope
+auth grants	
+auth list	--all --everywhere -a
+auth policy	--edit
+auth request	--command --scope --task --wait --what -t
+auth revoke	
+auth show	
+auth wait	--timeout
+auth withdraw	--why
+board	
+bootstrap	--write
+brief	--source
+channel	
+checkpoint	--message --sync --task -m -t
+clock	--task -t
+comments	
+comments apply	
+comments scan	
+correct	--bad --check --good --lesson --promote
+decision	
+decision record	--action --command --evidence --exit --note --verdict
+decision resolve	--note --verdict
+decision show	
+delegate	--dry-run --quiet --role --task --timeout -q -r -t
+doctor	
+dod	
+dod add	--check --task --when -t
+dod attest	--evidence --task -t
+dod check	--json --no-run --task -t
+dod list	--task -t
+dod rm	--task --why -t
+dod waive	--task --why -t
+done	--no-sync --summary --task -m -t
+drive	--max-iterations --quiet --role --task --time-limit -q -r -t
+economics	
+economics diff	--after --before --json
+economics score	--json --task -t
+engineer	
+engineer add	--bio --focus --force --id --language --name --role
+engineer default	
+engineer list	
+engineer remove	--yes
+evidence	
+evidence list	--limit --task -t
+evidence show	--log
+evolve	
+evolve keep	--bad --baseline --check --good --quiet --run
+evolve list	--kind
+evolve order	
+evolve replay	--bad --check --good --quiet
+evolve revert	--bad --check --good --quiet --run
+evolve settle	--check --run
+formal	
+formal check	
+formal init	
+gc	--all --dry-run --release-all --task -a -t
+handoff	--check --path --task -t
+hook	--agent
+inbox	
+inbox list	--all --limit -a
+inbox show	
+inbox triage	--kind --note --task -k -t
+init	--accept --force --id --local-state --name --verify
+intake	--commit --done --due --evidence
+integrate	--dry-run --list --remove --scope
+interrogate	--claim --command --evidence
+lease	
+lease add	--cleanup --note --task --ttl -t
+lease list	--all -a
+lease release	
+lesson	
+lesson add	--everywhere --same
+lesson list	--all -a
+lesson promote	--check --item --text --when
+lesson rm	
+loopx	
+loopx bind	--registry --runtime-root
+loopx push	--task -t
+loopx show	
+loopx status	--task -t
+loopx unbind	
+loopx version-ok	
+memory	
+memory add	--everywhere --from --name --type
+memory list	--all --type -a
+memory rm	
+memory search	--limit
+memory show	
+playbook	
+prove	--artifact --label --task --timeout -t
+report	--for --task -t
+retro	--all --days -a
+route	
+rsi	
+rsi adopt	--baseline --manifest
+rsi check	--manifest
+self	
+setup	--bio --focus --force --id --language --name --role
+sync	--no-push --task -t
+task	
+task block	--need --reason --task -t
+task cancel	--from --why
+task due	--task -t
+task edit	--goal --important --not-important --not-urgent --task --title --urgent -t
+task focus	--from
+task list	--all --json -a
+task new	--check --dod --due --from --goal --important --no-focus --not-important --not-urgent --urgent
+task pause	--from --task --why -t
+task show	--json
+task unblock	--note --task -t
+template	
+tool	
+tool check	
+tool generate	
+tool learn	--check --failed --name --passed --run --task --what -t
+tool note	--because --task -t
+tools	
+verify	--task -t
+version	
+whoami	
+x	

@@ -1,4 +1,10 @@
-"""The words must match the product: every command a document names exists, every link resolves."""
+"""The words must match the product: every command a document names exists, every link resolves.
+
+The product is the Rust binary. Its command line — every command, with the options it takes — is
+`rust/command-line.txt`, which the binary's own tests keep equal to its grammar; a `harness …` a
+text names is checked against that. The Python CLI under `src/harness/` is historical: nothing
+here is held to it any more but its own help.
+"""
 from __future__ import annotations
 
 import re
@@ -9,6 +15,7 @@ from harness import cli
 from tests import support
 
 ROOT = support.ROOT
+COMMAND_LINE = ROOT / "rust" / "command-line.txt"
 TEXT_SUFFIXES = (".md", ".py", ".toml", ".sh", ".json", ".yml", ".yaml")
 SKIP_DIRS = {".git", "tests", "__pycache__", "build", "dist", ".harness"}
 
@@ -120,10 +127,35 @@ def subcommands(parser) -> dict:
     return {}
 
 
+class Command:
+    """One node of the product's command line: the options it takes, the actions it hosts."""
+
+    def __init__(self):
+        self.options = set()
+        self.actions = {}
+
+    def at(self, path) -> "Command":
+        node = self
+        for word in path.split():
+            node = node.actions.setdefault(word, Command())
+        return node
+
+
+def product_command_line() -> Command:
+    """The Rust binary's command line, as `rust/command-line.txt` states it: a path, a tab, its options."""
+    root = Command()
+    for line in COMMAND_LINE.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        path, _, options = line.partition("\t")
+        root.at(path.strip()).options = set(options.split())
+    return root
+
+
 class CommandMentionsTest(unittest.TestCase):
     SPAN = re.compile(r"`(harness(?: [^`\n]*)?)`")
 
-    def problems_in(self, span: str, parser) -> list:
+    def problems_in(self, span: str, command: Command) -> list:
         body = span.split(" -- ")[0]
         body = re.sub(r"\"[^\"]*\"|'[^']*'|\\\"[^\"]*\\\"", "X", body)  # quoted arguments are not commands
         for noise in ("[", "]", "…", "...", "\\"):
@@ -133,7 +165,7 @@ class CommandMentionsTest(unittest.TestCase):
             tokens = tokens[2:]
         if not tokens:
             return []
-        current, choices, depth, index = parser, subcommands(parser), 0, 0
+        current, choices, depth, index = command, command.actions, 0, 0
         while choices and index < len(tokens):
             token = tokens[index]
             if token.startswith("-"):
@@ -147,39 +179,39 @@ class CommandMentionsTest(unittest.TestCase):
             if len(alternatives) > 1:
                 return []
             current = choices[alternatives[0]]
-            choices = subcommands(current)
+            choices = current.actions
             depth += 1
             index += 1
         problems = []
         for token in tokens[index:]:
             if token.startswith("--") or re.fullmatch(r"-[A-Za-z]", token):
                 name = token.split("=")[0].rstrip(".,;:)")
-                if name not in current._option_string_actions:
+                if name not in current.options:
                     problems.append("unknown option %s" % name)
         return problems
 
     def test_every_command_a_text_names_exists_with_those_options(self):
-        parser = cli.build_parser()
+        command = product_command_line()
         problems, mentions = [], 0
         for path in shipped_files():
             text = path.read_text(encoding="utf-8", errors="replace")
             for match in self.SPAN.finditer(text):
                 mentions += 1
                 line = text.count("\n", 0, match.start()) + 1
-                for problem in self.problems_in(match.group(1), parser):
+                for problem in self.problems_in(match.group(1), command):
                     problems.append("%s:%d `%s` — %s" % (path.relative_to(ROOT), line, match.group(1), problem))
         self.assertGreater(mentions, 300, "the scan found suspiciously few mentions; did the pattern break?")
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
     def test_every_command_in_a_code_block_exists_with_those_options(self):
-        parser = cli.build_parser()
+        command = product_command_line()
         problems, mentions = [], 0
         for path in shipped_files():
             if path.suffix != ".md":
                 continue
             for line, call in commands_in_blocks(path.read_text(encoding="utf-8")):
                 mentions += 1
-                for problem in self.problems_in(call, parser):
+                for problem in self.problems_in(call, command):
                     problems.append("%s:%d %s — %s" % (path.relative_to(ROOT), line, call, problem))
         self.assertGreater(mentions, 40, "the scan found suspiciously few commands; did the pattern break?")
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
@@ -206,15 +238,19 @@ class CommandMentionsTest(unittest.TestCase):
             (9, 'harness done --summary "x"')])
 
     def test_the_checker_itself_catches_a_wrong_command(self):
-        parser = cli.build_parser()
-        self.assertEqual(self.problems_in("harness checkpoint -m \"x\"", parser), [])
-        self.assertEqual(self.problems_in("harness checkpoint -z \"x\"", parser), ["unknown option -z"])
-        self.assertEqual(self.problems_in("harness task new \"x\" --due 2h", parser), [])
-        self.assertEqual(self.problems_in("harness task create \"x\"", parser), ["unknown action 'create'"])
-        self.assertEqual(self.problems_in("harness finish", parser), ["unknown command 'finish'"])
-        self.assertEqual(self.problems_in("harness done --message x", parser), ["unknown option --message"])
-        self.assertEqual(self.problems_in("harness dod add|rm", parser), [])
-        self.assertEqual(self.problems_in("harness dod add|drop", parser), ["unknown action 'drop'"])
+        command = product_command_line()
+        self.assertEqual(self.problems_in("harness checkpoint -m \"x\"", command), [])
+        self.assertEqual(self.problems_in("harness checkpoint -z \"x\"", command), ["unknown option -z"])
+        self.assertEqual(self.problems_in("harness task new \"x\" --due 2h", command), [])
+        self.assertEqual(self.problems_in("harness task create \"x\"", command), ["unknown action 'create'"])
+        self.assertEqual(self.problems_in("harness finish", command), ["unknown command 'finish'"])
+        self.assertEqual(self.problems_in("harness done --message x", command), ["unknown option --message"])
+        self.assertEqual(self.problems_in("harness dod add|rm", command), [])
+        self.assertEqual(self.problems_in("harness dod add|drop", command), ["unknown action 'drop'"])
+        # What only the Rust binary has is a command like any other.
+        self.assertEqual(self.problems_in("harness economics score --task T-1", command), [])
+        self.assertEqual(self.problems_in("harness rsi check|adopt", command), [])
+        self.assertEqual(self.problems_in("harness economics score --message x", command), ["unknown option --message"])
 
 
 class HelpTest(support.Sandbox):

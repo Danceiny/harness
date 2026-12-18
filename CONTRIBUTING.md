@@ -38,9 +38,10 @@ export HARNESS_HOME="$(mktemp -d)" && ./bin/harness setup --name Test
 
 ## Documentation is tested
 
-`tests/test_docs.py` checks that every `harness …` command written in the documentation exists with those
-options, that links between documents resolve, and that shipped text contains no machine-specific paths. If
-you rename a command, the suite tells you where it is mentioned.
+`tests/test_docs.py` checks that every `harness …` command written in the documentation is on the Rust
+command line (`rust/command-line.txt`, written from the grammar by `cargo test --lib write_the_file --
+--ignored`) with those options, that links between documents resolve, and that shipped text contains no
+machine-specific paths. If you rename a command, the suite tells you where it is mentioned.
 
 ## Making a change
 

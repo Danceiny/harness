@@ -17,16 +17,13 @@
 //!
 //! Built from OpenViking's published HTTP API (`/api/v1/search/find`,
 //! `/api/v1/sessions`, `.../messages`, `.../commit`); exercised here against a
-//! contract test server, not a live deployment. The requests go over a minimal
-//! HTTP/1.1 client on `std::net` — the crate takes no HTTP dependency — so a
-//! server URL must be plain `http://`; for an `https://` server, put a local
-//! plain-http proxy in front.
-use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+//! contract test server, not a live deployment. The requests go through `ureq`,
+//! built without its TLS feature: a server URL is plain `http://`.
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use ureq::RequestBuilder;
 
 use crate::bail;
 use crate::config::OpenVikingConfig;
@@ -179,187 +176,53 @@ pub fn enabled() -> bool {
 
 // --- the HTTP client ---------------------------------------------------------------------------------------
 
-/// One request over plain HTTP/1.1: connect, send, read the whole answer, close.
-///
-/// The answer is (status code, body bytes). Every failure is a string for
-/// `OpenViking is unreachable (…)`.
-fn http_call(
-    base: (&str, u16, &str),
-    method: &str,
-    path: &str,
-    headers: &[(String, String)],
-    body: Option<&[u8]>,
-    timeout: Duration,
-) -> std::result::Result<(u16, Vec<u8>), String> {
-    let (host, port, base_path) = base;
-    let address = (host, port)
-        .to_socket_addrs()
-        .map_err(|error| error.to_string())?
-        .next()
-        .ok_or_else(|| format!("{} resolves to no address", host))?;
-    let mut stream = TcpStream::connect_timeout(&address, timeout).map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|error| error.to_string())?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|error| error.to_string())?;
-    let mut request = format!(
-        "{} {}{} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\nAccept: application/json\r\n",
-        method, base_path, path, host, port
-    );
-    for (name, value) in headers {
-        request.push_str(&format!("{}: {}\r\n", name, value));
+/// The headers every call of the published API carries.
+fn headed<T>(call: RequestBuilder<T>, bearer: &str) -> RequestBuilder<T> {
+    let call = call.header("Accept", "application/json");
+    if bearer.is_empty() {
+        call
+    } else {
+        call.header("Authorization", bearer)
     }
-    let body = body.unwrap_or(&[]);
-    if !body.is_empty() {
-        request.push_str("Content-Type: application/json\r\n");
-        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
-    }
-    // The empty line that ends the header block, with or without a body.
-    request.push_str("\r\n");
-    let mut wire = request.into_bytes();
-    wire.extend_from_slice(body);
-    stream
-        .write_all(&wire)
-        .map_err(|error| error.to_string())?;
-    let mut raw = Vec::new();
-    match stream.read_to_end(&mut raw) {
-        Ok(_) => {}
-        Err(error)
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-            ) =>
-        {
-            return Err("timed out".to_string());
-        }
-        Err(error) => return Err(error.to_string()),
-    }
-    parse_response(&raw)
-}
-
-fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.len() > haystack.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
-fn parse_response(raw: &[u8]) -> std::result::Result<(u16, Vec<u8>), String> {
-    let split = find_sub(raw, b"\r\n\r\n").ok_or("the answer has no header block")?;
-    let head = String::from_utf8_lossy(&raw[..split]);
-    let status_line = head.lines().next().ok_or("the answer is empty")?;
-    let code = status_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|code| code.parse::<u16>().ok())
-        .ok_or_else(|| format!("unreadable status line {:?}", status_line))?;
-    let mut content_length: Option<usize> = None;
-    let mut chunked = false;
-    for line in head.lines().skip(1) {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let name = name.trim().to_ascii_lowercase();
-        let value = value.trim();
-        if name == "content-length" {
-            content_length = value.parse().ok();
-        }
-        if name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked") {
-            chunked = true;
-        }
-    }
-    let mut body = raw[split + 4..].to_vec();
-    if chunked {
-        body = dechunk(&body)?;
-    } else if let Some(length) = content_length {
-        body.truncate(length.min(body.len()));
-    }
-    Ok((code, body))
-}
-
-fn dechunk(body: &[u8]) -> std::result::Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    let mut rest = body;
-    loop {
-        let Some(line_end) = find_sub(rest, b"\r\n") else {
-            break;
-        };
-        let size_text = String::from_utf8_lossy(&rest[..line_end]);
-        let size = usize::from_str_radix(
-            size_text.trim().split(';').next().unwrap_or("0"),
-            16,
-        )
-        .map_err(|_| format!("bad chunk size {:?}", size_text))?;
-        if size == 0 {
-            break;
-        }
-        rest = &rest[line_end + 2..];
-        if rest.len() < size {
-            return Err("a chunk was cut short".to_string());
-        }
-        out.extend_from_slice(&rest[..size]);
-        rest = &rest[size..];
-        if rest.starts_with(b"\r\n") {
-            rest = &rest[2..];
-        }
-    }
-    Ok(out)
-}
-
-/// `http://host[:port]/base` as (host, port, base path); anything else is unreachable for this build.
-fn split_url(url: &str) -> std::result::Result<(String, u16, String), String> {
-    let Some(rest) = url.strip_prefix("http://") else {
-        return Err(format!(
-            "no plain-http client is built in (only http://); asked for {:?} — serve OpenViking over http, e.g. behind a local proxy",
-            url
-        ));
-    };
-    let (hostport, base) = match rest.find('/') {
-        Some(at) => (&rest[..at], rest[at..].to_string()),
-        None => (rest, String::new()),
-    };
-    let (host, port) = match hostport.rsplit_once(':') {
-        Some((host, port)) => (
-            host.to_string(),
-            port.parse::<u16>().map_err(|_| format!("bad port in {:?}", url))?,
-        ),
-        None => (hostport.to_string(), 80),
-    };
-    Ok((host, port, base))
 }
 
 /// One call of the published API, unwrapped from the envelope.
+///
+/// The client is `ureq`'s, not harness's (ground rule 7). Every status is an answer — the body of
+/// an error is part of what the engineer is told — and only a failure to reach the server, or to
+/// read what it sent, is "unreachable".
 fn request(method: &str, path: &str, body: Option<&Value>, timeout: Option<f64>) -> Result<Value> {
     let conf = settings()?.ok_or_else(|| HarnessError::new("OpenViking is not configured"))?;
-    let mut headers: Vec<(String, String)> = Vec::new();
-    if !conf.key.is_empty() {
-        headers.push(("Authorization".to_string(), format!("Bearer {}", conf.key)));
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs_f64(
+            timeout.unwrap_or(conf.timeout).max(0.001),
+        )))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let url = format!("{}{}", conf.url, path);
+    let bearer = if conf.key.is_empty() {
+        String::new()
+    } else {
+        format!("Bearer {}", conf.key)
+    };
+    let not_reached =
+        |why: &dyn std::fmt::Display| HarnessError::new(format!("OpenViking is unreachable ({why})"));
+    let mut response = match (method, body) {
+        ("GET", None) => headed(agent.get(&url), &bearer).call(),
+        ("POST", Some(body)) => headed(agent.post(&url), &bearer).send_json(body),
+        ("POST", None) => headed(agent.post(&url), &bearer).send_empty(),
+        _ => bail!(
+            "OpenViking is asked for a {method} with{} a body, which the bridge never does",
+            if body.is_some() { "" } else { "out" }
+        ),
     }
-    let payload = body
-        .map(|body| {
-            serde_json::to_string(body).map_err(|error| HarnessError::new(error.to_string()))
-        })
-        .transpose()?
-        .map(String::into_bytes);
-    let timeout = Duration::from_secs_f64(timeout.unwrap_or(conf.timeout).max(0.001));
-    let outcome = (|| -> std::result::Result<(u16, Vec<u8>), String> {
-        let (host, port, base_path) = split_url(&conf.url)?;
-        http_call(
-            (&host, port, &base_path),
-            method,
-            path,
-            &headers,
-            payload.as_deref(),
-            timeout,
-        )
-    })()
-    .map_err(|why| HarnessError::new(format!("OpenViking is unreachable ({})", why)))?;
-    let (code, raw) = outcome;
-    let text = String::from_utf8_lossy(&raw);
+    .map_err(|error| not_reached(&error))?;
+    let code = response.status().as_u16();
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|error| not_reached(&error))?;
     if code >= 400 {
         bail!(
             "OpenViking answered {} for {} {}",
@@ -639,7 +502,8 @@ mod tests {
     use crate::util::TempDir;
     use std::collections::HashMap;
     use std::fs;
-    use std::net::TcpListener;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -779,7 +643,14 @@ mod tests {
         }
     }
 
+    fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack.windows(needle.len()).position(|window| window == needle)
+    }
+
     fn read_request(stream: &mut TcpStream) -> Option<Record> {
+        // The listener accepts without blocking; the connection itself waits for the request,
+        // however long the client takes to write it.
+        stream.set_nonblocking(false).ok()?;
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .ok()?;

@@ -92,7 +92,7 @@ do not `cargo clean`. Run `rustfmt` on the files you change.
 | 2 | `tasks`, `handoff`, `auth`, `contract`, `notify` | done |
 | 3 | `hooks`, `brief`, `route`, `loopx`, `openviking`, `bootstrap`, `doctor`, `toml_edit`, `integrations`, `asks`, `claims`, `tools` | done |
 | 4 | `cli`, `main`, `commands/*`: every command the Python had, and the ones 0.3 adds | done |
-| 5 | the hand-written wheels replaced by the maintained crate that does it (the HTTP client, the TOML editor); cutover; docs | in progress |
+| 5 | the hand-written wheels replaced by the maintained crate that does it: `ureq` for the HTTP client, `toml_edit` for the editor | done — the cutover is the owner's to call |
 
 The binary serves 98 commands: the 77 the Python had, and 21 that 0.3 adds (`ask add|list|send|answer|
 withdraw|board`, `engineer list|add|default|remove`, `evolve list|order|settle|replay|revert|keep`,
@@ -101,6 +101,15 @@ one command file. Tests in `commands/mod.rs` and `cli.rs` read those files as te
 every path they serve is in the grammar, every command the Python had is in it and served, every leaf of
 the grammar is served, and every option a command reads is one its grammar defines.
 `rust/tests/golden/README.md` says how the corpus is recorded, replayed and normalized.
+
+Two hand-written wheels were replaced in wave 5, each by the maintained crate that does it
+(ground rule 7). `ureq` takes the place of the HTTP/1.1 client `openviking.rs` carried: 218 lines
+of connecting, writing, reading and de-chunking are 68, built without TLS as before, so a server
+URL is plain `http://`. `toml_edit` takes the place of the line editor of `toml_edit.rs`: the
+scanner for strings, comments and brackets and its three regular expressions are gone, and a table
+written with dotted keys, a quoted header or an inline table — which the Python's line editor
+could only tell the human to edit by hand — is edited in place. What stays harness's own is where
+a new line or a new table goes.
 
 ## The model (corrected 2026-12-18): machine, engineer, repository
 

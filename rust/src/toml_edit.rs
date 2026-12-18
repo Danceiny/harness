@@ -11,12 +11,16 @@
 //! emits: a value as TOML writes it, a bare-or-quoted key, and one `[table]` block for a human to
 //! paste. A string that would stay readable as a literal keeps its single quotes, so regexes and
 //! Windows paths survive an edit.
+//!
+//! The reading is `toml_edit`'s (ground rule 7: a parser where a maintained one exists is borrowed,
+//! not rebuilt); what is harness's own is the writing — where a new line or a new table goes.
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
 use serde_json::{Map, Value};
+use toml_edit::{Decor, DocumentMut, Item, Table, Value as TomlValue};
 
 use crate::bail;
 use crate::config;
@@ -127,97 +131,207 @@ fn render_table_block(opening: &str, values: &Map<String, Value>) -> Result<Stri
 
 // --- the editor -----------------------------------------------------------------------------------------
 
-/// For each line: does a new statement start here (true), or is it inside a multi-line value (false)?
+/// Why [`rewrite`] changed nothing.
+enum Stopped {
+    /// The file is not TOML to begin with; the `toml` crate says where, in its own words.
+    Broken(String),
+    /// The path names something a key cannot join: an array of tables, or a value that is not an
+    /// inline table.
+    NotATable,
+}
+
+/// What the path's last part holds.
+#[derive(PartialEq)]
+enum Found {
+    Missing,
+    Table,
+    Value,
+    Other,
+}
+
+fn toml_error(text: &str) -> String {
+    toml::from_str::<toml::Value>(text)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_else(|| "not TOML".to_string())
+}
+
+/// The table at `parents` (each one there), or nothing: something on the way is not a table.
+fn table_at<'a>(root: &'a Table, parents: &[&str]) -> Option<&'a Table> {
+    let mut at = root;
+    for part in parents {
+        at = at.get(*part)?.as_table()?;
+    }
+    Some(at)
+}
+
+fn table_at_mut<'a>(root: &'a mut Table, parents: &[&str]) -> Option<&'a mut Table> {
+    let mut at = root;
+    for part in parents {
+        at = at.get_mut(*part)?.as_table_mut()?;
+    }
+    Some(at)
+}
+
+fn found_at(root: &Table, parents: &[&str], last: &str) -> Found {
+    match table_at(root, parents).and_then(|at| at.get(last)) {
+        None => Found::Missing,
+        Some(Item::Table(_)) => Found::Table,
+        Some(Item::Value(_)) => Found::Value,
+        Some(_) => Found::Other,
+    }
+}
+
+/// Whether `name` is the last table of the file and holds only keys and values: what follows its
+/// last line is the end of the document.
+fn is_last_in_document(doc: &DocumentMut, name: &str) -> bool {
+    doc.as_table().iter().last().is_some_and(|(found, item)| {
+        found == name
+            && !item.as_table().is_some_and(|table| {
+                table
+                    .iter()
+                    .any(|(_, item)| item.is_table() || item.is_array_of_tables())
+            })
+    })
+}
+
+/// The comments at the end of the file, which a line joining the last table goes below: what comes
+/// before that line, and what the file ends with after it. `None` when the file ends without a
+/// comment.
+fn comments_at_the_end(doc: &DocumentMut) -> Option<(String, String)> {
+    let trailing = doc.trailing().as_str().unwrap_or("");
+    let mut end_of_comments = 0usize;
+    let mut at = 0usize;
+    for line in trailing.split_inclusive('\n') {
+        if line.trim_start().starts_with('#') {
+            end_of_comments = at + line.len();
+        }
+        at += line.len();
+    }
+    if end_of_comments == 0 {
+        return None;
+    }
+    let mut before = trailing[..end_of_comments].to_string();
+    if !before.ends_with('\n') {
+        before.push('\n');
+    }
+    Some((before, trailing[end_of_comments..].to_string()))
+}
+
+/// What goes before a table appended to the end of `doc`: the comment lines at the very end of
+/// the file, each on its own line, and a blank line — or nothing at all when the file holds
+/// nothing yet.
+fn what_ends_the_document(doc: &DocumentMut) -> String {
+    let mut prefix = comments_at_the_end(doc)
+        .map(|(comments, _)| comments)
+        .unwrap_or_default();
+    if !doc.as_table().is_empty() || !prefix.is_empty() {
+        prefix.push('\n');
+    }
+    prefix
+}
+
+/// The text of the file with `key` of `[table]` set to `value`, or why nothing was changed.
 ///
-/// Enough of TOML to tell: strings in all four forms, comments, and the brackets of arrays and
-/// inline tables. A `[` at the start of a statement is a table header; anywhere inside a value it
-/// is an array.
-fn statement_starts(lines: &[&str]) -> Vec<bool> {
-    let mut starts = Vec::with_capacity(lines.len());
-    let mut depth: usize = 0;
-    // '', '"', "'" or the triple forms: the string the scan is inside, if any.
-    let mut string = String::new();
-    for line in lines {
-        starts.push(depth == 0 && string.is_empty());
-        let chars: Vec<char> = line.chars().collect();
-        let mut index = 0usize;
-        if *starts.last().expect("just pushed") && line.trim_start().starts_with('[') {
-            continue; // a table header: its brackets open nothing
-        }
-        while index < chars.len() {
-            let char = chars[index];
-            if !string.is_empty() {
-                let quote_char = string.chars().next().expect("a string has a quote");
-                let triple = string.chars().count() == 3;
-                let closes_here = triple
-                    && index + 3 <= chars.len()
-                    && chars[index..index + 3].iter().all(|&c| c == quote_char);
-                if closes_here {
-                    index += 3;
-                    string.clear();
-                    continue;
-                }
-                if char == '\\' && (triple && quote_char == '"' || !triple && string == "\"") {
-                    index += 1;
-                } else if !triple && string.len() == 1 && quote_char == char {
-                    string.clear();
-                }
-            } else if char == '"' || char == '\'' {
-                let opens_triple =
-                    index + 3 <= chars.len() && chars[index..index + 3].iter().all(|&c| c == char);
-                string = if opens_triple {
-                    char.to_string().repeat(3)
-                } else {
-                    char.to_string()
-                };
-                index += string.chars().count() - 1;
-            } else if char == '#' {
-                break;
-            } else if char == '[' || char == '{' {
-                depth += 1;
-            } else if char == ']' || char == '}' {
-                depth = depth.saturating_sub(1);
-            }
-            index += 1;
-        }
-        if string.chars().count() == 1 {
-            // A one-line string cannot run on: the file is broken there, do not make it worse.
-            string.clear();
-        }
-    }
-    starts
-}
-
-/// The table a header line opens (`''` when the line is not a plain `[table]` header).
-fn header_of(line: &str, statement_start: bool) -> String {
-    static HEADER: OnceLock<Regex> = OnceLock::new();
-    static SPACED_DOT: OnceLock<Regex> = OnceLock::new();
-    if !statement_start {
-        return String::new();
-    }
-    let header = HEADER.get_or_init(|| {
-        // The brackets stay escaped inside the class: unlike Python's re, the regex crate nests
-        // character classes, so a bare `[` there would open another one.
-        Regex::new(r"^\s*(\[\[?)\s*([^\[\]#]*?)\s*\]\]?\s*(?:#.*)?$").expect("table header pattern")
-    });
-    let Some(caps) = header.captures(line) else {
-        return String::new();
+/// `toml_edit` reads and keeps: every key, value and comment it did not touch prints as it was
+/// read. Three things are decided here, because this is how a person writes them: a new key joins
+/// the end of its table, below the comments at the end of the file; a missing table comes after
+/// them, with one blank line before it; and the file does not keep the blank lines it happened to
+/// end with before a new table.
+fn rewrite(
+    text: &str,
+    table: &str,
+    key: &str,
+    value: &str,
+) -> std::result::Result<String, Stopped> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|_| Stopped::Broken(toml_error(text)))?;
+    let new: TomlValue = value.parse().expect("format_value writes a TOML value");
+    let parts: Vec<&str> = table.split('.').filter(|part| !part.is_empty()).collect();
+    let Some((last, parents)) = parts.split_last() else {
+        return Err(Stopped::NotATable);
     };
-    let name = SPACED_DOT
-        .get_or_init(|| Regex::new(r"\s*\.\s*").expect("spaced dot pattern"))
-        .replace_all(&caps[2], ".")
-        .into_owned();
-    if &caps[1] == "[[" {
-        format!("[[{}]]", name)
-    } else {
-        name
+    // A parent that is not there yet is written without a header of its own.
+    {
+        let mut at = doc.as_table_mut();
+        for part in parents {
+            match at.get(*part) {
+                Some(Item::Table(_)) => {}
+                None => {
+                    let mut parent = Table::new();
+                    parent.set_implicit(true);
+                    at.insert(part, Item::Table(parent));
+                }
+                Some(_) => return Err(Stopped::NotATable),
+            }
+            at = at
+                .get_mut(*part)
+                .and_then(Item::as_table_mut)
+                .ok_or(Stopped::NotATable)?;
+        }
     }
-}
-
-/// `\s*(?:key|"key"|'key')\s*=`, anchored like Python's `re.match`.
-fn key_pattern(key: &str) -> Regex {
-    let escaped = regex::escape(key);
-    Regex::new(&format!("^\\s*(?:{0}|\"{0}\"|'{0}')\\s*=", escaped)).expect("key pattern")
+    let found = found_at(doc.as_table(), parents, last);
+    match found {
+        Found::Missing => {
+            // Only a table at the top level is the last thing in the file.
+            let prefix = if parents.is_empty() {
+                let prefix = what_ends_the_document(&doc);
+                doc.set_trailing("");
+                prefix
+            } else {
+                "\n".to_string()
+            };
+            let mut made = Table::new();
+            *made.decor_mut() = Decor::new(prefix, "");
+            table_at_mut(doc.as_table_mut(), parents)
+                .ok_or(Stopped::NotATable)?
+                .insert(last, Item::Table(made));
+        }
+        // An inline table is a value: the key is set inside it and it stays on its line.
+        Found::Value => {
+            let inline = table_at_mut(doc.as_table_mut(), parents)
+                .and_then(|at| at.get_mut(*last))
+                .and_then(Item::as_value_mut)
+                .and_then(TomlValue::as_inline_table_mut)
+                .ok_or(Stopped::NotATable)?;
+            inline.insert(key, new);
+            return Ok(doc.to_string());
+        }
+        Found::Table => {}
+        Found::Other => return Err(Stopped::NotATable),
+    }
+    // Decided from the document before anything under the header changes.
+    let comments_above =
+        (parents.is_empty() && found == Found::Table && is_last_in_document(&doc, last))
+            .then(|| comments_at_the_end(&doc))
+            .flatten();
+    let target = table_at_mut(doc.as_table_mut(), parents)
+        .and_then(|at| at.get_mut(*last))
+        .and_then(Item::as_table_mut)
+        .ok_or(Stopped::NotATable)?;
+    let mut new = new;
+    match target.get_mut(key) {
+        Some(Item::Value(old)) => {
+            *new.decor_mut() = old.decor().clone();
+            *old = new;
+        }
+        _ => {
+            target.insert(key, Item::Value(new));
+            if let Some((before, _)) = &comments_above {
+                // The comments go in the key's own margin, each on the line it had; the crate
+                // ends the line before it and the file after it by itself.
+                *target
+                    .key_mut(key)
+                    .expect("the key was just inserted")
+                    .leaf_decor_mut() = Decor::new(before.clone(), " ");
+            }
+        }
+    }
+    if let Some((_, after)) = comments_above {
+        doc.set_trailing(after);
+    }
+    Ok(doc.to_string())
 }
 
 /// The value at `[table] key` after the edit, `Null` when the path leads nowhere.
@@ -252,62 +366,28 @@ fn toml_to_json(value: &toml::Value) -> Value {
 /// it was, and the human is told what to add by hand.
 pub fn set_value(path: &Path, table: &str, key: &str, value: &Value) -> Result<()> {
     let text = fs::read_to_string(path).unwrap_or_default();
-    let rows: Vec<&str> = text.split('\n').collect();
-    let starts = statement_starts(&rows);
-    let line = format!("{} = {}", format_key(key), format_value(value)?);
-
-    let mut start: Option<usize> = None;
-    for (index, row) in rows.iter().enumerate() {
-        if header_of(row, starts[index]) == table {
-            start = Some(index);
-            break;
-        }
-    }
-    let updated = match start {
-        None => {
-            let prefix = text.trim_end_matches('\n');
-            let mut out = String::new();
-            if !prefix.is_empty() {
-                out.push_str(prefix);
-                out.push_str("\n\n");
-            }
-            out.push_str(&format!("[{}]\n{}\n", table, line));
-            out
-        }
-        Some(start) => {
-            let mut lines: Vec<String> = rows.iter().map(|row| (*row).to_string()).collect();
-            let mut end = lines.len();
-            for index in start + 1..lines.len() {
-                if starts[index] && lines[index].trim_start().starts_with('[') {
-                    end = index;
-                    break;
-                }
-            }
-            let pattern = key_pattern(key);
-            let mut replaced = false;
-            for index in start + 1..end {
-                if starts[index] && pattern.is_match(&lines[index]) {
-                    let mut stop = index + 1;
-                    while stop < end && !starts[stop] {
-                        stop += 1; // the rest of a value written over several lines
-                    }
-                    lines.splice(index..stop, [line.clone()]);
-                    replaced = true;
-                    break;
-                }
-            }
-            if !replaced {
-                let mut insert_at = end;
-                while insert_at > start + 1 && lines[insert_at - 1].trim().is_empty() {
-                    insert_at -= 1;
-                }
-                lines.insert(insert_at, line.clone());
-            }
-            lines.join("\n")
-        }
+    let written = format_value(value)?;
+    let line = format!("{} = {}", format_key(key), written);
+    let by_hand = format!("add `{}` under `[{}]` by hand", line, table);
+    let updated = match rewrite(&text, table, key, &written) {
+        Ok(updated) => updated,
+        Err(Stopped::Broken(error)) => bail!(
+            "{}: could not set [{}] {} without breaking the file ({}); it is unchanged — {}",
+            path.display(),
+            table,
+            key,
+            error,
+            by_hand
+        ),
+        Err(Stopped::NotATable) => bail!(
+            "{}: could not set [{}] {}; the file is unchanged — {}",
+            path.display(),
+            table,
+            key,
+            by_hand
+        ),
     };
 
-    let by_hand = format!("add `{}` under `[{}]` by hand", line, table);
     let parsed: toml::Value = match toml::from_str(&updated) {
         Ok(parsed) => parsed,
         Err(error) => bail!(
@@ -588,19 +668,148 @@ mod tests {
 
     #[test]
     fn a_file_it_cannot_edit_safely_is_left_exactly_as_it_was() {
-        for original in [
-            "notify.command = \"old\"\n", // the table is spelled with dotted keys
-            "[\"notify\"]\ncommand = \"old\"\n", // a quoted header
-            "notify = { command = \"old\" }\n", // an inline table
-            "[notify\ncommand = \"old\"\n", // already broken
+        for (original, table, key) in [
+            ("[notify\ncommand = \"old\"\n", "notify", "command"), // already broken
+            ("[[dod.item]]\nid = 1\n", "dod.item", "text"), // an array of tables is not a table
+            ("[notify]\ncommand = \"old\"\n", "notify.command", "x"), // a key is not a table
         ] {
-            let message = edit_err(original, "notify", "command", &Value::from("new"));
-            assert!(
-                message.contains("command = \"new\"") && message.contains("by hand"),
-                "{}",
-                message
-            );
+            let message = edit_err(original, table, key, &Value::from("new"));
+            assert!(message.contains("by hand"), "{}", message);
         }
+        // A broken file is reported where the parser stopped, in the parser's own words.
+        let message = edit_err(
+            "[notify\ncommand = \"old\"\n",
+            "notify",
+            "command",
+            &Value::from("new"),
+        );
+        assert!(
+            message.contains("without breaking the file (TOML parse error"),
+            "{}",
+            message
+        );
+    }
+
+    #[test]
+    fn a_table_written_with_dotted_keys_a_quoted_header_or_an_inline_table_is_edited_in_place() {
+        // The line editor the Python had refused these shapes; a TOML parser does not need to.
+        assert_eq!(
+            edit(
+                "notify.command = \"old\"\n",
+                "notify",
+                "command",
+                &Value::from("new")
+            ),
+            "notify.command = \"new\"\n"
+        );
+        assert_eq!(
+            edit(
+                "[\"notify\"]\ncommand = \"old\"\n",
+                "notify",
+                "command",
+                &Value::from("new")
+            ),
+            "[\"notify\"]\ncommand = \"new\"\n"
+        );
+        assert_eq!(
+            edit(
+                "notify = { command = \"old\" }\n",
+                "notify",
+                "command",
+                &Value::from("new")
+            ),
+            "notify = { command = \"new\" }\n"
+        );
+    }
+
+    #[test]
+    fn a_missing_table_comes_after_the_comment_at_the_end_of_the_file() {
+        let five = Value::from(5);
+        assert_eq!(
+            edit(
+                "[a]\nb = 1\n# trailing comment\n",
+                "report",
+                "max_highlights",
+                &five
+            ),
+            "[a]\nb = 1\n# trailing comment\n\n[report]\nmax_highlights = 5\n"
+        );
+        assert_eq!(
+            edit("[a]\nb = 1\n\n\n\n", "report", "max_highlights", &five),
+            "[a]\nb = 1\n\n[report]\nmax_highlights = 5\n"
+        );
+        assert_eq!(
+            edit(
+                "[a]\nb = 1\n\n# trailing comment\n",
+                "report",
+                "max_highlights",
+                &five
+            ),
+            "[a]\nb = 1\n\n# trailing comment\n\n[report]\nmax_highlights = 5\n"
+        );
+        assert_eq!(
+            edit("# only a comment\n", "report", "max_highlights", &five),
+            "# only a comment\n\n[report]\nmax_highlights = 5\n"
+        );
+    }
+
+    #[test]
+    fn a_new_key_goes_below_the_comment_at_the_end_of_its_table() {
+        let on = Value::Bool(true);
+        assert_eq!(
+            edit(
+                "[notify]\ncommand = \"x\"\n# trailing\n",
+                "notify",
+                "quiet",
+                &on
+            ),
+            "[notify]\ncommand = \"x\"\n# trailing\nquiet = true\n"
+        );
+        assert_eq!(
+            edit(
+                "[notify]\ncommand = \"x\"\n\n# trailing\n",
+                "notify",
+                "quiet",
+                &on
+            ),
+            "[notify]\ncommand = \"x\"\n\n# trailing\nquiet = true\n"
+        );
+        assert_eq!(
+            edit(
+                "[notify]\ncommand = \"x\"\n# trailing\n\n\n",
+                "notify",
+                "quiet",
+                &on
+            ),
+            "[notify]\ncommand = \"x\"\n# trailing\nquiet = true\n\n\n"
+        );
+        // A comment that belongs to the next table stays above that table.
+        assert_eq!(
+            edit(
+                "[notify]\n# for later\n\n[memory]\nbackend = \"auto\"\n",
+                "notify",
+                "quiet",
+                &on
+            ),
+            "[notify]\nquiet = true\n# for later\n\n[memory]\nbackend = \"auto\"\n"
+        );
+    }
+
+    #[test]
+    fn a_missing_sub_table_is_written_under_its_parent() {
+        let text = edit(
+            "[tiers]\norder = 1\n\n[notify]\ncommand = \"\"\n",
+            "tiers.flash",
+            "model",
+            &Value::from("new"),
+        );
+        let parsed: toml::Value = toml::from_str(&text).unwrap();
+        assert_eq!(parsed["tiers"]["flash"]["model"].as_str(), Some("new"));
+        assert_eq!(parsed["notify"]["command"].as_str(), Some(""));
+        assert!(
+            text.find("[tiers.flash]").unwrap() < text.find("[notify]").unwrap(),
+            "{text}"
+        );
     }
 
     #[test]

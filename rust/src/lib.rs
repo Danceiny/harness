@@ -21,6 +21,7 @@ pub mod retro;
 pub mod rules;
 pub mod shell;
 pub mod tasks;
+pub mod tools;
 pub mod tripwires;
 pub mod util;
 

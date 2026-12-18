@@ -1,0 +1,878 @@
+//! Learned once, then it is a tool.
+//!
+//! In the task this module was born from, every new session — and every change of tool — learned the
+//! repository's toolchain again: a compiler version that did not fit the test framework, link-name
+//! flags, an old RPC compiler built from source, repair scripts for module metadata. Each discovery
+//! was written down as a note, and the next reader paid for it again.
+//!
+//! A note is read by a model and re-interpreted; a tool is run. So what is learned about a repository
+//! becomes a manifest in the repository — [`MANIFEST`]: the toolchains it needs and their versions, an
+//! environment check that fails fast, and timed steps for setup, build, test and deploy, each a
+//! command or a script under [`SCRIPTS`]. It is reviewed and versioned with the code it serves, and
+//! it runs the same way every time, with no model in the loop.
+//!
+//! The other half of the rule is about keeping it true. When a command fails and later passes on the
+//! same commit, what changed was the machine, not the code: somebody fixed the environment by hand.
+//! That fix belongs in the tool — [`hand_fixes`] finds every such pair for a task, and
+//! [`problems`] asks for a change under the tool since the failing run, or a note that says it was
+//! the code after all.
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::bail;
+use crate::evidence;
+use crate::paths::Project;
+use crate::tasks::{self, Task};
+use crate::util::{self, HarnessError, Result};
+
+/// The tool's manifest, at the root of the repository.
+pub const MANIFEST: &str = ".harness/tools.toml";
+
+/// The scripts a step can run; what was learned the hard way lives here, as code.
+pub const SCRIPTS: &str = ".harness/tools";
+
+/// The steps every tool names, in the order a reader expects them; the gate runs up to `test`.
+pub const STEPS: [&str; 4] = ["setup", "build", "test", "deploy"];
+
+/// How long a toolchain's check may take.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One thing the repository needs installed before anything runs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Toolchain {
+    pub name: String,
+    /// A version constraint: `>=1.27`, `1.27` (that prefix), `=1.27.3`.
+    pub need: String,
+    /// The command whose output says the version; empty is `<name> --version`.
+    pub check: String,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+/// One step of the tool: a command, how long it may take, and what runs before it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Step {
+    pub name: String,
+    pub run: String,
+    /// `10m`, `90s`, `1h`; empty is no limit.
+    pub timeout: Option<String>,
+    pub after: Vec<String>,
+    /// When this passes, the step is skipped: the machine is already satisfied.
+    pub check: Option<String>,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Manifest {
+    pub version: u32,
+    #[serde(rename = "toolchain")]
+    pub toolchains: Vec<Toolchain>,
+    #[serde(rename = "step")]
+    pub steps: Vec<Step>,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Manifest {
+    /// Parse the manifest's text.
+    pub fn parse(text: &str) -> Result<Manifest> {
+        let manifest: Manifest = toml::from_str(text)
+            .map_err(|error| HarnessError::new(format!("{MANIFEST}: {error}")))?;
+        if manifest.version != 1 {
+            bail!(
+                "{MANIFEST}: version {} is not one this harness reads (it reads 1)",
+                manifest.version
+            );
+        }
+        for step in &manifest.steps {
+            if step.name.is_empty() || step.run.is_empty() {
+                bail!("{MANIFEST}: a step has a name and a command to run; one of them has not");
+            }
+            if step
+                .timeout
+                .as_deref()
+                .is_some_and(|limit| seconds(limit).is_none())
+            {
+                bail!(
+                    "{MANIFEST}: step {}: {:?} is not a time limit (10m, 90s, 1h)",
+                    step.name,
+                    step.timeout
+                );
+            }
+        }
+        manifest.ordered()?;
+        Ok(manifest)
+    }
+
+    /// The manifest of the repository at `root`, when it has one.
+    pub fn load(root: &Path) -> Result<Option<Manifest>> {
+        let path = root.join(MANIFEST);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+        Self::parse(&text).map(Some)
+    }
+
+    pub fn step(&self, name: &str) -> Option<&Step> {
+        self.steps.iter().find(|step| step.name == name)
+    }
+
+    /// The steps in the order they may run: what a step names in `after` comes first. A step that
+    /// waits for itself, directly or through others, is refused.
+    pub fn ordered(&self) -> Result<Vec<&Step>> {
+        let mut named: BTreeMap<&str, &Step> = BTreeMap::new();
+        for step in &self.steps {
+            if named.insert(step.name.as_str(), step).is_some() {
+                bail!("{MANIFEST}: step {} is named twice", step.name);
+            }
+        }
+        for step in &self.steps {
+            let unknown: Vec<&str> = step
+                .after
+                .iter()
+                .map(String::as_str)
+                .filter(|other| !named.contains_key(*other))
+                .collect();
+            if !unknown.is_empty() {
+                bail!(
+                    "{MANIFEST}: step {} runs after {}, which the tool does not have",
+                    step.name,
+                    unknown.join(", ")
+                );
+            }
+        }
+        // Steps that become ready together run in the order a reader expects: setup, build, test,
+        // deploy; a step of another name keeps its place in the file.
+        let rank = |name: &str| {
+            STEPS
+                .iter()
+                .position(|known| *known == name)
+                .unwrap_or(STEPS.len())
+        };
+        let mut out: Vec<&Step> = Vec::new();
+        let mut done: Vec<&str> = Vec::new();
+        while out.len() < self.steps.len() {
+            let ready_from = done.clone();
+            let mut ready: Vec<&Step> = self
+                .steps
+                .iter()
+                .filter(|step| {
+                    !done.contains(&step.name.as_str())
+                        && step
+                            .after
+                            .iter()
+                            .all(|other| ready_from.contains(&other.as_str()))
+                })
+                .collect();
+            if ready.is_empty() {
+                let waiting: Vec<&str> = self
+                    .steps
+                    .iter()
+                    .map(|step| step.name.as_str())
+                    .filter(|name| !done.contains(name))
+                    .collect();
+                bail!(
+                    "{MANIFEST}: steps {} wait for one another",
+                    waiting.join(", ")
+                );
+            }
+            ready.sort_by_key(|step| rank(&step.name));
+            for step in ready {
+                done.push(step.name.as_str());
+                out.push(step);
+            }
+        }
+        Ok(out)
+    }
+
+    /// What the gate runs, in order: every step up to and including `test`, and whatever they name
+    /// in `after`. A tool without a `test` step verifies nothing.
+    pub fn gate(&self) -> Result<Vec<&Step>> {
+        if self.step("test").is_none() {
+            return Ok(Vec::new());
+        }
+        let mut wanted = vec!["test"];
+        let mut index = 0;
+        while index < wanted.len() {
+            for other in &self.step(wanted[index]).expect("named above").after {
+                if !wanted.contains(&other.as_str()) {
+                    wanted.push(other.as_str());
+                }
+            }
+            index += 1;
+        }
+        Ok(self
+            .ordered()?
+            .into_iter()
+            .filter(|step| wanted.contains(&step.name.as_str()))
+            .collect())
+    }
+
+    /// What is wrong with this machine for this tool, in the order to fix it: a toolchain whose
+    /// version is outside what the tool needs, or whose check did not run.
+    pub fn environment_problems(&self) -> Vec<String> {
+        self.toolchains
+            .iter()
+            .filter_map(|toolchain| toolchain_problem(toolchain))
+            .collect()
+    }
+}
+
+/// `10m`, `90s`, `1h`, `1h30m`, a bare number of seconds, or `2.5`.
+fn seconds(limit: &str) -> Option<f64> {
+    let text = limit.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Ok(plain) = text.parse::<f64>() {
+        return (plain > 0.0).then_some(plain);
+    }
+    let mut total = 0.0;
+    let mut digits = String::new();
+    for ch in text.chars() {
+        match ch {
+            '0'..='9' | '.' => digits.push(ch),
+            's' | 'm' | 'h' => {
+                let number: f64 = digits.parse().ok()?;
+                total += number
+                    * match ch {
+                        's' => 1.0,
+                        'm' => 60.0,
+                        _ => 3600.0,
+                    };
+                digits.clear();
+            }
+            _ => return None,
+        }
+    }
+    (digits.is_empty() && total > 0.0).then_some(total)
+}
+
+/// The first version in a command's output: three numbers at most, as `go1.27.3` and `v1.27` print them.
+fn version_in(text: &str) -> Option<(u64, u64, u64)> {
+    let mut digits = String::new();
+    let mut parts: Vec<u64> = Vec::new();
+    for ch in text.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+            continue;
+        }
+        if digits.is_empty() {
+            continue;
+        }
+        parts.push(digits.parse().unwrap_or(0));
+        digits.clear();
+        if ch != '.' || parts.len() == 3 {
+            break;
+        }
+    }
+    (!parts.is_empty()).then(|| {
+        (
+            parts[0],
+            *parts.get(1).unwrap_or(&0),
+            *parts.get(2).unwrap_or(&0),
+        )
+    })
+}
+
+/// Whether a version is what a constraint needs.
+pub fn satisfies(have: (u64, u64, u64), need: &str) -> bool {
+    let need = need.trim();
+    if need.is_empty() {
+        return true;
+    }
+    let (at_least, rest) = match need
+        .split_once(char::is_whitespace)
+        .map_or(need, |(head, _)| head)
+    {
+        trimmed => match trimmed.strip_prefix(">=") {
+            Some(rest) => (true, rest),
+            None => (false, trimmed.strip_prefix('=').unwrap_or(trimmed)),
+        },
+    };
+    let Some(want) = version_in(rest) else {
+        return true; // a constraint that names no version constrains nothing
+    };
+    let given: Vec<u64> = rest
+        .split('.')
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    let same_prefix = have.0 == want.0
+        && (given.len() < 2 || have.1 == want.1)
+        && (given.len() < 3 || have.2 == want.2);
+    if at_least {
+        have >= want
+    } else {
+        same_prefix
+    }
+}
+
+/// Why this machine cannot run the tool for one toolchain, or None when it can.
+fn toolchain_problem(toolchain: &Toolchain) -> Option<String> {
+    let check = if toolchain.check.trim().is_empty() {
+        format!("{} --version", toolchain.name)
+    } else {
+        toolchain.check.clone()
+    };
+    let (code, out, _) = util::capture(
+        &util::strings(&["sh", "-c", &check]),
+        &std::env::temp_dir(),
+        CHECK_TIMEOUT,
+        &[],
+    );
+    if code != 0 {
+        return Some(format!(
+            "{}: `{}` did not run (exit code {code}) — install it, or write a `setup` step that does",
+            toolchain.name, check
+        ));
+    }
+    let Some(have) = version_in(&out) else {
+        return Some(format!(
+            "{}: `{}` printed no version — say in `check` the command that does",
+            toolchain.name, check
+        ));
+    };
+    if !satisfies(have, &toolchain.need) {
+        return Some(format!(
+            "{}: this machine has {}.{}.{}, the tool needs {}",
+            toolchain.name, have.0, have.1, have.2, toolchain.need
+        ));
+    }
+    None
+}
+
+// --- a fix made by hand -------------------------------------------------------------------------
+
+/// A command that failed and later passed on the same commit: the machine changed in between.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandFix {
+    pub repo: PathBuf,
+    pub command: String,
+    pub head: String,
+    /// The failing run.
+    pub failed: String,
+    /// The passing run that followed it.
+    pub passed: String,
+    /// When the failing run started.
+    pub at: String,
+}
+
+/// Every hand fix of a task, oldest first.
+pub fn hand_fixes(task: &Task) -> Vec<HandFix> {
+    let mut found = Vec::new();
+    for repo in repos(task) {
+        let project = Project::new(&repo);
+        // (command, commit) -> the runs, in the order they were made.
+        let mut groups: BTreeMap<(String, String), Vec<Value>> = BTreeMap::new();
+        for run in evidence::entries(&project, 0, &task.id) {
+            let (Some(command), Some(head)) = (
+                run.get("command").and_then(Value::as_str),
+                run.get("head").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            if command.is_empty() || head.is_empty() {
+                continue;
+            }
+            groups
+                .entry((command.to_string(), head.to_string()))
+                .or_default()
+                .push(run);
+        }
+        for ((command, head), runs) in groups {
+            let mut failed: Option<&Value> = None;
+            for run in &runs {
+                let code = run.get("exit_code").and_then(Value::as_i64);
+                match (failed, code) {
+                    (None, Some(code)) if code != 0 => failed = Some(run),
+                    (Some(earlier), Some(0)) => {
+                        let id = |run: &Value| {
+                            run.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string()
+                        };
+                        found.push(HandFix {
+                            repo: repo.clone(),
+                            command: util::one_line(&command, 120),
+                            head: head.clone(),
+                            failed: id(earlier),
+                            passed: id(run),
+                            at: earlier
+                                .get("at")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                        });
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    found.sort_by(|one, other| one.at.cmp(&other.at));
+    found
+}
+
+/// The repositories a task's evidence can be filed under: its root, and every repository under it.
+fn repos(task: &Task) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if task.root.is_empty() {
+        return out;
+    }
+    let root = Path::new(&task.root);
+    out.push(root.to_path_buf());
+    for baseline in &task.baselines {
+        if !baseline.path.is_empty() {
+            out.push(root.join(&baseline.path));
+        }
+    }
+    out
+}
+
+/// The newest moment anything under `path` was written.
+fn newest(path: &Path, visits: &mut usize) -> Option<SystemTime> {
+    *visits -= 1;
+    if *visits == 0 {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    let mut latest = meta.modified().ok();
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path).ok()?.flatten() {
+            if let Some(found) = newest(&entry.path(), visits) {
+                latest = latest.max(Some(found));
+            }
+        }
+    }
+    latest
+}
+
+/// Whether the tool of the repository at `root` was written after `moment`.
+fn tool_changed_since(root: &Path, moment: SystemTime) -> bool {
+    let mut visits = 20_000usize;
+    newest(&root.join(MANIFEST), &mut visits).is_some_and(|written| written > moment)
+        || newest(&root.join(SCRIPTS), &mut visits).is_some_and(|written| written > moment)
+}
+
+/// The notes that say a hand fix was a change of code: `task.tool_notes`.
+fn notes(task: &Task) -> &[Value] {
+    task.rest
+        .get("tool_notes")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+/// Say that a hand fix was the code after all, and what changed. Kept on the task like an
+/// attestation: visible, with its reason.
+pub fn note(task: &mut Task, failed: &str, passed: &str, because: &str) -> Result<()> {
+    let because = util::one_line(because, 300);
+    if because.chars().count() < 8 {
+        bail!(
+            "say what changed between the two runs: `harness tool note {failed} {passed} --because \"<the change, in a sentence>\"`"
+        );
+    }
+    let pair = hand_fixes(task)
+        .into_iter()
+        .find(|fix| fix.failed == failed && fix.passed == passed)
+        .ok_or_else(|| {
+            HarnessError::new(format!(
+                "no run {failed} failed and then passed as {passed} on the same commit in this task (`harness evidence list`)"
+            ))
+        })?;
+    let entry = util::object(vec![
+        ("failed", Value::String(pair.failed.clone())),
+        ("passed", Value::String(pair.passed.clone())),
+        ("because", Value::String(because)),
+        ("at", Value::String(util::iso(util::now()))),
+    ]);
+    let mut list = notes(task).to_vec();
+    list.push(entry);
+    task.rest
+        .insert("tool_notes".to_string(), Value::Array(list));
+    tasks::save(task)
+}
+
+/// What the stop gate asks of a task's hand fixes: each is answered by a change to the repository's
+/// tool since the failing run, or by a note that says it was the code.
+pub fn problems(task: &Task) -> Vec<String> {
+    let mut out = Vec::new();
+    for fix in hand_fixes(task) {
+        let noted = notes(task).iter().any(|note| {
+            note.get("failed").and_then(Value::as_str) == Some(fix.failed.as_str())
+                && note.get("passed").and_then(Value::as_str) == Some(fix.passed.as_str())
+        });
+        if noted {
+            continue;
+        }
+        let since = util::parse_iso(&fix.at)
+            .map(SystemTime::from)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        if tool_changed_since(&fix.repo, since) {
+            continue;
+        }
+        out.push(format!(
+            "`{command}` failed at {at} ({failed}) and passed later ({passed}) on the same commit {head}: what changed was the machine, not the code. A fix made by hand is learned again by the next session — put it in the tool. Write it as a step in `{manifest}` (a script under `{scripts}/` that does it, with a `check` that skips it when the machine is already satisfied), and cite both runs. If it was the code after all, say what changed: `harness tool note {failed} {passed} --because \"<the change, in a sentence>\"`.",
+            command = fix.command,
+            at = fix.at,
+            failed = fix.failed,
+            passed = fix.passed,
+            head = fix.head,
+            manifest = MANIFEST,
+            scripts = SCRIPTS,
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::evidence::CommandSpec;
+    use crate::paths;
+    use crate::testutil::{self, Home};
+
+    struct World {
+        repo: PathBuf,
+        project: Project,
+        task: Task,
+        _home: Home,
+    }
+
+    fn world(prefix: &str) -> World {
+        let home = Home::new(prefix);
+        let repo = home.dir.path().join("repo");
+        testutil::repository(&repo);
+        std::fs::create_dir_all(paths::home()).unwrap();
+        std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
+        let project = Project::new(&repo);
+        let task = tasks::create(
+            &repo,
+            None,
+            "Ship the filter",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        World {
+            repo,
+            project,
+            task,
+            _home: home,
+        }
+    }
+
+    fn prove(world: &World, command: &str) -> evidence::Evidence {
+        evidence::run_recorded(
+            &world.project,
+            &CommandSpec::Shell(command.to_string()),
+            "",
+            &world.task.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap()
+    }
+
+    const TOOL: &str = r#"
+version = 1
+
+[[toolchain]]
+name = "go"
+need = ">=1.27"
+
+[[toolchain]]
+name = "node"
+need = "22"
+check = "node --version"
+
+[[step]]
+name = "setup"
+run = ".harness/tools/setup.sh"
+check = "test -x build/bin/old-rpc"
+
+[[step]]
+name = "test"
+run = "make test"
+timeout = "20m"
+after = ["build"]
+
+[[step]]
+name = "build"
+run = "make build"
+after = ["setup"]
+
+[[step]]
+name = "deploy"
+run = "build/deploy/uat.sh"
+timeout = "1h30m"
+after = ["build"]
+"#;
+
+    #[test]
+    fn a_tool_says_what_it_needs_and_in_what_order_it_runs() {
+        let tool = Manifest::parse(TOOL).unwrap();
+        let names: Vec<&str> = tool
+            .ordered()
+            .unwrap()
+            .iter()
+            .map(|step| step.name.as_str())
+            .collect();
+        assert_eq!(names, ["setup", "build", "test", "deploy"]);
+        let gate: Vec<&str> = tool
+            .gate()
+            .unwrap()
+            .iter()
+            .map(|step| step.name.as_str())
+            .collect();
+        assert_eq!(
+            gate,
+            ["setup", "build", "test"],
+            "the gate runs up to test, and what test waits for"
+        );
+        assert_eq!(
+            tool.step("deploy").unwrap().timeout.as_deref(),
+            Some("1h30m")
+        );
+        assert!(
+            Manifest::parse("version = 1\n")
+                .unwrap()
+                .gate()
+                .unwrap()
+                .is_empty(),
+            "no test step verifies nothing"
+        );
+    }
+
+    #[test]
+    fn a_tool_that_cannot_run_is_refused_when_it_is_read() {
+        let unknown_version = "version = 2\n".to_string();
+        assert!(Manifest::parse(&unknown_version)
+            .unwrap_err()
+            .message
+            .contains("version 2"));
+        let waits_for_itself = "version = 1\n[[step]]\nname = \"a\"\nrun = \"x\"\nafter = [\"b\"]\n[[step]]\nname = \"b\"\nrun = \"y\"\nafter = [\"a\"]\n";
+        assert!(Manifest::parse(waits_for_itself)
+            .unwrap_err()
+            .message
+            .contains("wait for one another"));
+        let missing = "version = 1\n[[step]]\nname = \"a\"\nrun = \"x\"\nafter = [\"gone\"]\n";
+        assert!(Manifest::parse(missing)
+            .unwrap_err()
+            .message
+            .contains("which the tool does not have"));
+        let slow = "version = 1\n[[step]]\nname = \"a\"\nrun = \"x\"\ntimeout = \"soon\"\n";
+        assert!(Manifest::parse(slow)
+            .unwrap_err()
+            .message
+            .contains("not a time limit"));
+        let twice = "version = 1\n[[step]]\nname = \"a\"\nrun = \"x\"\n[[step]]\nname = \"a\"\nrun = \"y\"\n";
+        assert!(Manifest::parse(twice)
+            .unwrap_err()
+            .message
+            .contains("named twice"));
+    }
+
+    #[test]
+    fn a_time_limit_is_read_the_way_a_person_writes_it() {
+        assert_eq!(seconds("10m"), Some(600.0));
+        assert_eq!(seconds("90s"), Some(90.0));
+        assert_eq!(seconds("1h"), Some(3600.0));
+        assert_eq!(seconds("1h30m"), Some(5400.0));
+        assert_eq!(seconds("2.5"), Some(2.5));
+        assert_eq!(seconds("soon"), None);
+        assert_eq!(seconds(""), None);
+        assert_eq!(seconds("0"), None);
+    }
+
+    #[test]
+    fn a_version_is_judged_against_what_the_tool_needs() {
+        assert_eq!(
+            version_in("go version go1.27.3 darwin/arm64"),
+            Some((1, 27, 3))
+        );
+        assert_eq!(version_in("v22.11.0"), Some((22, 11, 0)));
+        assert_eq!(version_in("1.27"), Some((1, 27, 0)));
+        assert_eq!(version_in("no numbers here"), None);
+        assert!(satisfies((1, 27, 3), ">=1.27"));
+        assert!(satisfies((1, 28, 0), ">=1.27"));
+        assert!(!satisfies((1, 26, 9), ">=1.27"));
+        assert!(satisfies((22, 11, 0), "22"));
+        assert!(!satisfies((20, 11, 0), "22"));
+        assert!(satisfies((1, 27, 3), "=1.27.3"));
+        assert!(!satisfies((1, 27, 4), "=1.27.3"));
+        assert!(
+            satisfies((9, 9, 9), ""),
+            "a toolchain with no constraint is satisfied by any"
+        );
+    }
+
+    #[test]
+    fn a_machine_without_what_the_tool_needs_is_told_what_to_fix() {
+        let tool = Manifest::parse(TOOL).unwrap();
+        // `node --version` does not run everywhere a test runs; the check must not assume it does.
+        let tool = Manifest {
+            toolchains: vec![
+                Toolchain {
+                    name: "sh".to_string(),
+                    need: ">=1".to_string(),
+                    check: "echo sh 1.2.3".to_string(),
+                    ..Toolchain::default()
+                },
+                Toolchain {
+                    name: "ghost".to_string(),
+                    need: String::new(),
+                    check: "harness-no-such-command-xyz --version".to_string(),
+                    ..Toolchain::default()
+                },
+                Toolchain {
+                    name: "old".to_string(),
+                    need: ">=2".to_string(),
+                    check: "echo old 1.0".to_string(),
+                    ..Toolchain::default()
+                },
+            ],
+            ..tool
+        };
+        let problems = tool.environment_problems();
+        assert_eq!(problems.len(), 2, "{problems:#?}");
+        assert!(
+            problems[0].contains("ghost") && problems[0].contains("did not run"),
+            "{}",
+            problems[0]
+        );
+        assert!(
+            problems[1].contains("this machine has 1.0.0, the tool needs >=2"),
+            "{}",
+            problems[1]
+        );
+        assert_eq!(
+            Manifest::default().environment_problems(),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_command_that_failed_and_passed_on_the_same_commit_is_a_fix_made_by_hand() {
+        let world = world("tools-hand-");
+        assert!(hand_fixes(&world.task).is_empty());
+        let failed = prove(&world, "test -f ready");
+        assert_eq!(failed.exit_code, 1);
+        assert!(
+            hand_fixes(&world.task).is_empty(),
+            "a failure alone fixes nothing"
+        );
+        std::fs::write(world.repo.join("ready"), "").unwrap();
+        let passed = prove(&world, "test -f ready");
+        assert_eq!(passed.exit_code, 0);
+
+        let fixes = hand_fixes(&world.task);
+        assert_eq!(fixes.len(), 1, "{fixes:#?}");
+        assert_eq!(
+            (fixes[0].failed.as_str(), fixes[0].passed.as_str()),
+            (failed.id.as_str(), passed.id.as_str())
+        );
+        assert_eq!(fixes[0].command, "test -f ready");
+
+        let asked = problems(&world.task);
+        assert_eq!(asked.len(), 1, "{asked:#?}");
+        assert!(
+            asked[0].contains(&failed.id) && asked[0].contains(&passed.id),
+            "{}",
+            asked[0]
+        );
+        assert!(asked[0].contains(MANIFEST), "{}", asked[0]);
+
+        // The fix written into the tool: the question is answered.
+        std::fs::create_dir_all(world.repo.join(SCRIPTS)).unwrap();
+        std::fs::write(
+            world.repo.join(SCRIPTS).join("setup.sh"),
+            "#!/bin/sh\ntouch ready\n",
+        )
+        .unwrap();
+        assert!(problems(&world.task).is_empty());
+
+        // A failure answered by a commit is the code's own business: the two runs are on different
+        // commits, and nobody asks.
+        let failed_again = prove(&world, "test -f later");
+        std::fs::write(world.repo.join("later"), "").unwrap();
+        testutil::git(&world.repo, &["git", "add", "-A"]);
+        testutil::git(
+            &world.repo,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "later",
+            ],
+        );
+        std::fs::write(world.repo.join("later"), "again\n").unwrap();
+        let passed_again = prove(&world, "test -f later");
+        assert_ne!(failed_again.head, passed_again.head);
+        assert_eq!(
+            hand_fixes(&world.task).len(),
+            1,
+            "only the pair on one commit"
+        );
+        assert!(problems(&world.task).is_empty());
+    }
+
+    #[test]
+    fn a_note_says_it_was_the_code_and_is_kept_on_the_task() {
+        let world = world("tools-note-");
+        let failed = prove(&world, "test -f ready");
+        std::fs::write(world.repo.join("ready"), "").unwrap();
+        let passed = prove(&world, "test -f ready");
+        let mut task = tasks::load(&world.task.id).unwrap();
+        assert!(note(&mut task, &failed.id, &passed.id, "code")
+            .unwrap_err()
+            .message
+            .contains("say what changed"));
+        assert!(note(
+            &mut task,
+            &passed.id,
+            &failed.id,
+            "the order is the other way round"
+        )
+        .is_err());
+        note(
+            &mut task,
+            &failed.id,
+            &passed.id,
+            "the fixture file was missing from the commit; added",
+        )
+        .unwrap();
+        assert!(problems(&task).is_empty());
+        let kept = tasks::load(&world.task.id).unwrap();
+        assert_eq!(notes(&kept).len(), 1);
+        assert_eq!(
+            notes(&kept)[0].get("because").and_then(Value::as_str),
+            Some("the fixture file was missing from the commit; added")
+        );
+    }
+}

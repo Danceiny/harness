@@ -1,0 +1,542 @@
+//! A claim that something is done cites the run that shows it.
+//!
+//! In the task this module was born from, twenty of the human's corrections followed a message in
+//! which the agent said that something was done, fixed or published — and was wrong every time:
+//! "you did none of it", "two days and zero output". The words cost nothing; the run behind them
+//! is what a reader can check.
+//!
+//! So the last message of a turn is read for claims: sentences that say an outcome is reached —
+//! done, fixed, passing, merged, deployed. Every claim must cite an evidence id, which is a command
+//! that went through harness with its output, exit code and commit kept, or a commit of a
+//! repository the task works on. A citation is checked, not counted: the run must exist, must have
+//! passed, and must have been made on the tree as it stands.
+//!
+//! What a change consists of — "fixed the gateway dropping two fields" — is not a claim. The
+//! commit is its evidence, and the Definition of Done asks for that.
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::SystemTime;
+
+use regex::Regex;
+
+use crate::evidence::{self, Evidence};
+use crate::paths::Project;
+use crate::tasks::Task;
+use crate::util::{self};
+
+/// One sentence of a final message that says an outcome is reached, with what its line cites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Claim {
+    /// The sentence, as the stop gate quotes it.
+    pub said: String,
+    /// The evidence ids the sentence's line cites.
+    pub evidence: Vec<String>,
+    /// The commits the sentence's line cites.
+    pub commits: Vec<String>,
+}
+
+/// "is done", "was fixed", "tests pass", "no errors", a terse "Done." — the words an outcome is
+/// announced with. A line is read sentence by sentence; a hit in any sentence makes the line a claim.
+const SAYS: [&str; 9] = [
+    r"(?i)\b(?:is|are|was|were|has been|have been|now|'s|’s)\s+(?:now\s+|all\s+)?(?:done|fixed|complete[d]?|resolved|in place|merged|deployed|published|pushed|verified|tested|covered|green|working|live)\b",
+    r"(?i)\b(?:tests?|checks?|build|lint|gates?|suite|ci|e2e|specs?|types?|compil\w+)\b[^.;!?]{0,60}?\b(?:pass(?:es|ed)?|green|succeed(?:s|ed)?|clean)\b",
+    r"(?i)\b(?:all|everything|every test|both)\b[^.;!?]{0,40}\b(?:pass(?:es|ed)?|green|clean|covered|done|fixed|working|verified|good)\b",
+    r"(?i)\b(?:no (?:errors?|failures?|warnings?|issues?|problems?|failing tests?)|nothing (?:fails|is broken|broke)|zero (?:failures?|errors?))\b",
+    r"(?i)^\s*(?:all\s+)?(?:done|fixed|ready|shipped|complete[d]?|resolved|all (?:good|green|clear|passing)|it works|working now)\s*[.!]?\s*$",
+    r"(?i)\b(?:it|everything|the (?:fix|build|test|page|feature|api|endpoint|flow|login))\s+(?:now\s+)?works\b",
+    r"(?i)^\s*(?:i\s+|we\s+)?(?:pushed|merged|deployed|published|shipped|released|landed)\b",
+    r"已(?:经)?(?:完成|修复|修好|搞定|合并|部署|上线|实现|验证|提交|通过)|(?:完成|修复|修好|搞定|合并|部署|上线|实现|提交|验证)了",
+    r"(?:测试|用例|检查|构建|门禁|单测|回归|编译|验证)[^，。；]{0,20}(?:通过|成功|没问题|正常)|(?:全部|都|均|皆)(?:通过|完成|好了|正常)|(?:没问题|可以|正常|好了)了|(?:功能|接口|页面|服务|路由|构建|部署|上线)(?:已经?|都|均)?(?:可用|正常|跑通|通了|成功)",
+];
+
+/// "not done", "cannot verify", "will be", a condition, a plan: the same words, saying something
+/// else. A sentence with one of these is not a claim.
+const GUARDS: [&str; 2] = [
+    r"(?i)\b(?:not|isn't|aren't|wasn't|weren't|don't|doesn't|didn't|won't|cannot|can't|can not|could not|couldn't|unable|fails?|failed|failure|failing|broken|missing|still|yet|will|would|should|shall|must|may|might|could|plans?|planned|going|needs?|has to|have to|to be|pending|todo|tbd|if|when|until|unless|why|how|whether)\b",
+    r"未|没有|无法|不能|尚未|还没|待|需要|将要|计划|如果|为什么|怎么|是否|不过|但是|可是|然而|应该|建议",
+];
+
+/// An evidence id, as `harness prove` prints it.
+const EVIDENCE_ID: &str = r"\bE-\d{8}-[0-9a-f]{6}\b";
+
+/// A commit, abbreviated or whole.
+const COMMIT: &str = r"\b[0-9a-f]{7,40}\b";
+
+struct Rules {
+    says: Vec<Regex>,
+    guards: Vec<Regex>,
+    evidence: Regex,
+    commit: Regex,
+}
+
+fn compiled(texts: &[&str]) -> Vec<Regex> {
+    texts
+        .iter()
+        .map(|text| Regex::new(text).expect("a claim pattern compiles"))
+        .collect()
+}
+
+fn rules() -> &'static Rules {
+    static RULES: OnceLock<Rules> = OnceLock::new();
+    RULES.get_or_init(|| Rules {
+        says: compiled(&SAYS),
+        guards: compiled(&GUARDS),
+        evidence: Regex::new(EVIDENCE_ID).expect("the evidence id pattern compiles"),
+        commit: Regex::new(COMMIT).expect("the commit pattern compiles"),
+    })
+}
+
+fn found(pattern: &Regex, text: &str) -> Vec<String> {
+    pattern
+        .find_iter(text)
+        .map(|found| found.as_str().to_string())
+        .collect()
+}
+
+/// The line without its list marker and its table cells' edges.
+fn bare(line: &str) -> &str {
+    let line = line.trim_start_matches(['-', '*', '+', '|']).trim();
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 {
+        return line;
+    }
+    line[digits..].trim_start_matches(['.', ')']).trim_start()
+}
+
+fn is_separator(line: &str) -> bool {
+    let kept: String = line
+        .chars()
+        .filter(|ch| !matches!(ch, '|' | '-' | ':' | ' '))
+        .collect();
+    line.contains('-') && kept.is_empty()
+}
+
+/// A sentence ends at a full stop, or at a comma followed by a space: a clause is as far as one
+/// claim reaches.
+fn sentences(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let chars: Vec<(usize, char)> = line.char_indices().collect();
+    let mut start = 0;
+    for (index, (at, ch)) in chars.iter().enumerate() {
+        let next = chars.get(index + 1).map(|(_, next)| *next);
+        let cut = match ch {
+            '。' | '！' | '？' | '；' | '，' => true,
+            '.' | '!' | '?' | ';' => next.map_or(true, char::is_whitespace),
+            ',' => next.is_some_and(char::is_whitespace),
+            _ => false,
+        };
+        if !cut {
+            continue;
+        }
+        let end = at + ch.len_utf8();
+        if end > start {
+            out.push(&line[start..end]);
+        }
+        start = end;
+    }
+    if start < line.len() {
+        out.push(&line[start..]);
+    }
+    out
+}
+
+/// The claims of `message`, in the order it makes them. Code fences, headings, a table's rule line
+/// and a quotation are not read.
+pub fn claims(message: &str) -> Vec<Claim> {
+    let rules = rules();
+    let mut out = Vec::new();
+    let mut fenced = false;
+    for raw in message.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || line.is_empty() || line.starts_with(['#', '>']) || is_separator(line) {
+            continue;
+        }
+        let evidence = found(&rules.evidence, line);
+        let commits = {
+            let rest = rules.evidence.replace_all(line, "");
+            found(&rules.commit, &rest)
+                .into_iter()
+                // A run of digits alone is a number, not a commit.
+                .filter(|found| found.chars().any(|ch| matches!(ch, 'a'..='f')))
+                .collect::<Vec<String>>()
+        };
+        for sentence in sentences(bare(line)) {
+            let sentence = sentence.trim();
+            if sentence.is_empty() || sentence.contains(['?', '？']) {
+                continue;
+            }
+            if rules.guards.iter().any(|guard| guard.is_match(sentence)) {
+                continue;
+            }
+            if rules.says.iter().any(|says| says.is_match(sentence)) {
+                out.push(Claim {
+                    said: util::truncate(sentence, 160),
+                    evidence: evidence.clone(),
+                    commits: commits.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The repositories a task's evidence can be filed under: its root, and every repository under it.
+fn projects(task: &Task) -> Vec<Project> {
+    let mut out = Vec::new();
+    if task.root.is_empty() {
+        return out;
+    }
+    let root = Path::new(&task.root);
+    out.push(Project::new(root));
+    for baseline in &task.baselines {
+        if baseline.path.is_empty() {
+            continue;
+        }
+        out.push(Project::new(root.join(&baseline.path)));
+    }
+    out
+}
+
+/// Where a cited id was recorded, with its record.
+fn find(task: &Task, id: &str) -> Option<(Project, Evidence)> {
+    projects(task).into_iter().find_map(|project| {
+        evidence::load(&project, id)
+            .ok()
+            .map(|meta| (project, meta))
+    })
+}
+
+fn has_commit(task: &Task, commit: &str) -> bool {
+    projects(task).into_iter().any(|project| {
+        util::git(
+            &project.root,
+            &["cat-file", "-e", &format!("{commit}^{{commit}}")],
+        )
+        .0 == 0
+    })
+}
+
+/// The newest moment anything under `path` was written: a directory's own time moves only when an
+/// entry is added, not when a file in it is edited.
+fn newest(path: &Path, visits: &mut usize) -> Option<SystemTime> {
+    *visits -= 1;
+    if *visits == 0 {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    let mut latest = meta.modified().ok();
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path).ok()?.flatten() {
+            if entry.file_name().to_string_lossy() == ".git" {
+                continue;
+            }
+            if let Some(found) = newest(&entry.path(), visits) {
+                latest = latest.max(Some(found));
+            }
+        }
+    }
+    latest
+}
+
+/// The first ten of a commit, the way git prints it short.
+fn short(sha: &str) -> String {
+    sha.chars().take(10).collect()
+}
+
+/// Why a passed run no longer stands for the tree: it ran before a commit was made, or before a
+/// file that is still uncommitted was written.
+fn stale(meta: &Evidence, project: &Project) -> Option<String> {
+    let root = &project.root;
+    let head = util::git_head(root);
+    if !head.is_empty() && !meta.head.is_empty() && head != meta.head {
+        return Some(format!(
+            "it ran on {} and the repository is at {}",
+            short(&meta.head),
+            short(&head)
+        ));
+    }
+    let Ok(started) = util::parse_iso(&meta.started) else {
+        return None;
+    };
+    let started: SystemTime = started.into();
+    let entries = util::git_status(root)?;
+    let mut visits = 20_000usize;
+    let touched: Vec<&str> = entries
+        .iter()
+        .filter(|entry| {
+            newest(&root.join(&entry.path), &mut visits).is_some_and(|written| written > started)
+        })
+        .map(|entry| entry.path.as_str())
+        .collect();
+    if touched.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} was written after it",
+        match touched.len() {
+            1 => touched[0].to_string(),
+            _ => format!("{} and {} more", touched[0], touched.len() - 1),
+        }
+    ))
+}
+
+/// What is wrong with the claims of `message`, for `task`: empty when each is supported by a run
+/// that exists, passed, and was made on the tree as it stands.
+pub fn problems(message: &str, task: &Task) -> Vec<String> {
+    let mut out = Vec::new();
+    for claim in claims(message) {
+        if claim.evidence.is_empty() && claim.commits.is_empty() {
+            out.push(format!(
+                "“{}” says an outcome is reached and cites no evidence. Run the check through harness — `harness prove -- <command>` keeps its output, exit code and commit — and cite the id it prints.",
+                claim.said
+            ));
+            continue;
+        }
+        for id in &claim.evidence {
+            let Some((project, meta)) = find(task, id) else {
+                out.push(format!(
+                    "cites {id}: no run recorded for this task's repositories produced it"
+                ));
+                continue;
+            };
+            if meta.timed_out {
+                out.push(format!(
+                    "cites {id}, and that run timed out: a run that did not end supports nothing"
+                ));
+            } else if meta.exit_code != 0 {
+                out.push(format!(
+                    "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
+                    meta.exit_code
+                ));
+            } else if let Some(why) = stale(&meta, &project) {
+                out.push(format!(
+                    "cites {id}, but {why}: run it again on the tree as it stands"
+                ));
+            }
+        }
+        for commit in &claim.commits {
+            if !has_commit(task, commit) {
+                out.push(format!(
+                    "cites {commit}: no repository of this task has that commit"
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::evidence::CommandSpec;
+    use crate::paths;
+    use crate::tasks;
+    use crate::testutil::{self, Home};
+
+    struct World {
+        repo: PathBuf,
+        project: Project,
+        task: Task,
+        _home: Home,
+    }
+
+    fn world(prefix: &str) -> World {
+        let home = Home::new(prefix);
+        let repo = home.dir.path().join("repo");
+        testutil::repository(&repo);
+        std::fs::create_dir_all(paths::home()).unwrap();
+        std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
+        let project = Project::new(&repo);
+        let task = tasks::create(
+            &repo,
+            None,
+            "Ship the filter",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        World {
+            repo,
+            project,
+            task,
+            _home: home,
+        }
+    }
+
+    fn prove(world: &World, command: &str) -> Evidence {
+        evidence::run_recorded(
+            &world.project,
+            &CommandSpec::Shell(command.to_string()),
+            "",
+            &world.task.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap()
+    }
+
+    fn commit(world: &World, name: &str) -> String {
+        std::fs::write(world.repo.join(name), "one more line\n").unwrap();
+        testutil::git(&world.repo, &["git", "add", "-A"]);
+        testutil::git(
+            &world.repo,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                name,
+            ],
+        );
+        util::git_head(&world.repo)
+    }
+
+    fn said(message: &str) -> Vec<String> {
+        claims(message)
+            .into_iter()
+            .map(|claim| claim.said)
+            .collect()
+    }
+
+    fn strs(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn an_outcome_is_heard_in_english_and_in_chinese() {
+        assert_eq!(
+            said("The migration is done. All tests pass. No errors."),
+            strs(&["The migration is done.", "All tests pass.", "No errors."])
+        );
+        assert_eq!(
+            said("- Pushed 1a2b3c4 to origin.\n- It was deployed an hour ago."),
+            strs(&["Pushed 1a2b3c4 to origin.", "It was deployed an hour ago."])
+        );
+        assert_eq!(said("Done."), strs(&["Done."]));
+        assert_eq!(
+            said("- fixed the login flow; E2E passes."),
+            strs(&["E2E passes."])
+        );
+        assert_eq!(
+            said("迁移已完成，测试全部通过。"),
+            strs(&["迁移已完成，", "测试全部通过。"])
+        );
+        assert_eq!(said("接口已经可用。"), strs(&["接口已经可用。"]));
+        assert_eq!(
+            said("The build is green (412 tests)."),
+            strs(&["The build is green (412 tests)."])
+        );
+    }
+
+    #[test]
+    fn what_is_not_an_outcome_is_not_a_claim() {
+        let quiet = [
+            "The migration is not done.",
+            "It cannot be verified here.",
+            "The tests will pass once the fixture lands.",
+            "Is the migration done?",
+            "I'll fix the gateway next.",
+            "The gateway drops two fields; here is the call chain.",
+            "未完成，测试还没通过。",
+            "迁移什么时候完成？",
+            "## Done",
+            "```sh\ncargo test\n```",
+            "| check | result |\n|---|---|\n",
+            "> the human wrote: it is done when the page works",
+            "I fixed the null reference in the login flow.",
+            "E-20261218-abc123 PASS 12.3s @abc123def45  cargo test",
+        ];
+        for message in quiet {
+            assert!(claims(message).is_empty(), "{message:?}");
+        }
+    }
+
+    #[test]
+    fn a_claim_borrows_what_its_line_cites() {
+        let message = "- The build is green: E-20261218-abc123\n- Pushed 1a2b3c4 to origin.\n- Everything is covered.";
+        let found = claims(message);
+        assert_eq!(found.len(), 3, "{found:#?}");
+        assert_eq!(found[0].evidence, ["E-20261218-abc123"]);
+        assert_eq!(found[1].commits, ["1a2b3c4"]);
+        assert!(found[2].evidence.is_empty() && found[2].commits.is_empty());
+    }
+
+    #[test]
+    fn a_claim_without_a_run_behind_it_is_named() {
+        let world = world("claims-none-");
+        let problems = problems("All tests pass. The page works.", &world.task);
+        assert_eq!(problems.len(), 2, "{problems:#?}");
+        assert!(
+            problems[0].starts_with("“All tests pass.” says an outcome is reached"),
+            "{}",
+            problems[0]
+        );
+        assert!(problems[0].contains("harness prove --"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn a_cited_run_must_exist_have_passed_and_still_stand() {
+        let world = world("claims-run-");
+        let passing = prove(&world, "true");
+        let failing = prove(&world, "false");
+        let good = format!("All tests pass ({})", passing.id);
+        assert!(problems(&good, &world.task).is_empty(), "{}", passing.id);
+
+        let unknown = problems("All tests pass (E-19990101-000000).", &world.task);
+        assert_eq!(unknown.len(), 1, "{unknown:#?}");
+        assert!(unknown[0].contains("no run recorded"), "{}", unknown[0]);
+
+        let failed = problems(&format!("All tests pass ({}).", failing.id), &world.task);
+        assert_eq!(failed.len(), 1, "{failed:#?}");
+        assert!(failed[0].contains("failed (exit code 1)"), "{}", failed[0]);
+
+        // The tree moved under it: a file still uncommitted, written after the run.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(world.repo.join("late.txt"), "written after the run\n").unwrap();
+        let late = problems(&good, &world.task);
+        assert_eq!(late.len(), 1, "{late:#?}");
+        assert!(
+            late[0].contains("late.txt was written after it"),
+            "{}",
+            late[0]
+        );
+
+        // And committed: the run's commit is no longer the repository's.
+        let head = commit(&world, "late");
+        let moved = problems(&good, &world.task);
+        assert_eq!(moved.len(), 1, "{moved:#?}");
+        assert!(
+            moved[0].contains(&format!("the repository is at {}", &head[..10])),
+            "{}",
+            moved[0]
+        );
+
+        // A new run on the tree as it stands stands.
+        let again = prove(&world, "true");
+        assert!(problems(&format!("All tests pass ({}).", again.id), &world.task).is_empty());
+        assert!(problems(&format!("Pushed {head}."), &world.task).is_empty());
+        let ghost = problems("Pushed deadbee.", &world.task);
+        assert_eq!(ghost.len(), 1, "{ghost:#?}");
+        assert!(
+            ghost[0].contains("no repository of this task has that commit"),
+            "{}",
+            ghost[0]
+        );
+    }
+}

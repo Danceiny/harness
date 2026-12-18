@@ -276,6 +276,10 @@ Three modules were built ahead of the hooks and the commands that read them:
 - **The ancestry is read fail-closed** (`5859131`): `lineage::walk` says what stopped it, and
   `auth::agent_origin()` answers '' only when the walk reached the system.
 
+The commands the sections below name — `tool …`, `evolve …`, `bootstrap` — are the Rust binary's; the
+Python has none of them, and its own test holds every `` `harness …` `` written in the repository to
+its command line. So they are written without the program's name.
+
 **M14 — harness generates and maintains the tools.** The owner's correction of 2026-12-18, twice:
 first "remembering is not enough, it has to be a deterministic tool", then "harness itself generates
 and maintains a whole set of build and deploy scripts — first a skill, then an application, which is
@@ -296,18 +300,18 @@ more efficient than a skill". `docs/design-brief.md` has the row.
     command it runs, what a failure looks like, and every fix learned into it with its reason. It
     is for an agent that has to go beyond the deterministic path.
   - `README.md` — what the directory is and how it changes: never by editing a generated file; by
-    `harness tool learn`, which writes the manifest and generates again.
-- **No runner of harness's own.** A `harness tool run <step>` that read the manifest and ran the step
+    `tool learn`, which writes the manifest and generates again.
+- **No runner of harness's own.** A `tool run <step>` command that read the manifest and ran the step
   through the evidence recorder was dropped on 2026-12-18: the scripts are the application, and a run
   someone wants recorded goes through `harness prove -- ./.harness/tools/test` like any other command.
-- **Learning is how the tool evolves (M11).** `harness tool learn --failed <id> --passed <id> --what
+- **Learning is how the tool evolves (M11).** `tool learn --failed <id> --passed <id> --what
   "<what was done to the machine>" --run "<the command that does it>" [--check "<true when already
   done>"] [--name <step>]` adds a step with `why` and `learned_from`, generates again, and journals
   `tool.learn` with both ids. The stop gate's question about a fix made by hand (`tools::problems`)
-  is answered by it — or by `harness tool note` when it was the code after all.
-- **Drift is named.** `harness tool check` compares every generated file with what the manifest
-  generates now; one that differs was edited by hand. `harness tool generate` writes the set again.
-- `harness bootstrap` prints what detection finds; `--write` writes the manifest and the set where
+  is answered by it — or by `tool note` when it was the code after all.
+- **Drift is named.** `tool check` compares every generated file with what the manifest
+  generates now; one that differs was edited by hand. `tool generate` writes the set again.
+- `bootstrap` prints what detection finds; `--write` writes the manifest and the set where
   the repository has none, and never overwrites a manifest that is there — steps learned the hard
   way live in it.
 
@@ -373,7 +377,7 @@ through sixteen serial approvals of single patches: the rule has to be exact, no
   (three approvals make it standing). No new scenario: the recorded corpus names the ones there are.
 - **What a shell did is judged at the stop.** A task that changed a core-path file (against its
   baseline) is asked, in the stop gate, for every dependency line its diff adds or removes that no
-  approval covers: `harness auth request --scenario owner-decision --scope core-path@<project>` and
+  approval covers: `harness auth request owner-decision "<file>: <the line>" --scope core-path --wait 15m` and
   the human's answer, or a note on the task that names the human's message. Neither, and the stop is
   refused — once per stretch, like claims.
 - The diff is read with `git diff <base>…HEAD` plus the working tree, restricted to the core paths;

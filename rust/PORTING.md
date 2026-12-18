@@ -347,6 +347,33 @@ What exists in `rust/src/tools.rs` already and must keep its signature, because 
 `gates` lane call it: `Manifest::{parse, load, step, ordered, gate, environment_problems, to_text}`,
 `propose`, `write`, `hand_fixes`, `problems`, `note`, `line`, `SCRIPTS`, `MANIFEST`.
 
+**The evolution loop (M11) — one path, not three.** Not built; the lane that builds it reads this.
+Today the loop is three manual commands that share nothing but a file: `retro` looks at a finished
+task, `lesson promote` turns a text into a check by hand, `tool learn` writes a fix into the tool when
+the stop gate asks. What the self-improving harnesses the project read about agree on is a loop with a
+verification step before anything is adopted; harness has every ingredient and no loop. It keeps the
+loop and borrows the rest: git for replay, the gate runner for measuring, the agent for phrasing.
+
+- **Perceive** (`evolve::candidates(engineer)`): from the records, with no model —
+  a hand fix (the same command failed and passed on one commit: `tools::hand_fixes` across tasks), a
+  stall met twice (`stop.stall` in the journal with the same mark), a correction heard twice (inbox
+  messages triaged `feedback` or `decision` that share a line), a claim sent back
+  (`claims.unsupported`). Each candidate names the evidence.
+- **Propose**: a candidate becomes a *task for the agent* — "write a check that fails on the tree of
+  run A and passes on the tree of run B" — because phrasing a check is the agent's work, not
+  harness's. The agent returns a command (and, for a hand fix, the fix as a tool step).
+- **Verify on replay** (`evolve::replay(check, bad, good)`): the two evidence records name two
+  commits; each is checked out into a scratch worktree of the repository (`git worktree`, given back
+  afterwards, as a lease), the candidate check runs on both through `evidence::run_recorded`, and the
+  result is a measurement: fail on `bad`, pass on `good`, and pass on the last tree of the last three
+  finished tasks (no false alarm). Nothing is adopted on an opinion.
+- **Keep or revert**: a verified check is written where it lives — `[[dod.item]]` in the contract, a
+  step in the tool — as an owner decision asked once (H5), and journaled `evolve.keep` with the
+  measurement; one that fails replay is journaled `evolve.revert`, with the measurement, and is not
+  proposed again for the same evidence.
+- It stays small: reading records, two worktrees, a runner, a journal. What is external stays
+  external — no model call, no simulator of harness's own.
+
 **H7 — what a core request path depends on is the human's decision.** Not built yet; the lane that
 builds it reads this. In the benchmark case the agent added two supplier calls to the most critical
 path unasked, and in the other tool sat through sixteen serial approvals of single patches: the rule

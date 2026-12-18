@@ -75,17 +75,21 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           asset="harness-${{ steps.tag.outputs.name }}-$TARGET.tar.gz"
-          mkdir -p "pack/$TARGET"
+          mkdir -p "pack/$TARGET" dist
           cp "target/$TARGET/release/harness" "pack/$TARGET/harness"
-          tar -czf "dist-$asset" -C "pack/$TARGET" harness
-          ( cd pack && { sha256sum "../dist-$asset" 2>/dev/null || shasum -a 256 "../dist-$asset"; } | sed 's|  .*/|  |' > "$asset.sha256" )
+          tar -czf "dist/$asset" -C "pack/$TARGET" harness
+          # `<checksum>  <asset>`: the line install.sh finds the asset by. It is written with the name
+          # the release gives the archive — a checksum that names it otherwise is a release nobody
+          # can install.
+          ( cd dist && { sha256sum "$asset" 2>/dev/null || shasum -a 256 "$asset"; } |
+            awk -v asset="$asset" '{ print $1 "  " asset }' > "../pack/$asset.sha256" )
           cat "pack/$asset.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
           path: |
-            dist-harness-*.tar.gz
+            dist/*.tar.gz
             pack/*.sha256
           if-no-files-found: error
 

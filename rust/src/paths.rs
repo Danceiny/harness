@@ -289,33 +289,7 @@ pub fn project_state_dir(project_id: &str) -> PathBuf {
 mod tests {
     use super::*;
 
-    struct Home(Vec<(String, String)>);
-
-    /// Environment variables are process-wide: tests that set them run one at a time, on one thread.
-    static SERIAL: Mutex<()> = Mutex::new(());
-
-    impl Home {
-        fn set(vars: &[(&str, &str)]) -> Self {
-            let mut saved = Vec::new();
-            for (key, value) in vars {
-                saved.push((key.to_string(), std::env::var(key).unwrap_or_default()));
-                std::env::set_var(key, value);
-            }
-            Self(saved)
-        }
-    }
-
-    impl Drop for Home {
-        fn drop(&mut self) {
-            for (key, value) in &self.0 {
-                if value.is_empty() {
-                    std::env::remove_var(key);
-                } else {
-                    std::env::set_var(key, value);
-                }
-            }
-        }
-    }
+    // The environment is process-wide: every test here that sets it holds the one lock, in `testutil`.
 
     use std::fs;
 
@@ -325,9 +299,8 @@ mod tests {
 
     #[test]
     fn a_project_is_found_from_any_directory_inside_its_repository() {
-        let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
         let scratch = util::TempDir::new("paths-").unwrap();
-        let _home = Home::set(&[("HARNESS_HOME", scratch.path().join("home").to_str().unwrap()), ("HARNESS_PROJECT", "")]);
+        let _home = crate::testutil::Env::set(&[("HARNESS_HOME", scratch.path().join("home").to_str().unwrap()), ("HARNESS_PROJECT", "")]);
         let repo = scratch.path().join("repo");
         fs::create_dir_all(repo.join("src/deep")).unwrap();
         git(&repo, &["git", "init", "-q"]);

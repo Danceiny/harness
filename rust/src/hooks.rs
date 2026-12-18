@@ -48,6 +48,7 @@ use crate::brief::{self, MARK};
 use crate::clock;
 use crate::config;
 use crate::contract;
+use crate::core;
 use crate::evidence;
 use crate::inbox::{self, Message};
 use crate::journal;
@@ -594,6 +595,8 @@ struct StopState {
     lint_blocks: i64,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
+    /// Refusals for a dependency line of a core path with no yes behind it: the same.
+    core_blocks: i64,
     nudged: bool,
     /// Refusals of this turn, whatever the wall: the ZCode ceiling counts them.
     refused: i64,
@@ -976,16 +979,73 @@ fn acting_in(run: &Run, segments: &[Segment], path: &str) -> Project {
 }
 
 /// The native ask the tool shows its human: one object, whatever the dialect.
-fn native_ask(reason: &str, scenario: &str, scope: &str) -> Value {
+fn native_ask(reason: &str, scenario: &str, scope: &str, lead: &str) -> Value {
     json!({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "ask",
         "permissionDecisionReason": format!(
-            "harness: this cannot be undone — {} (scenario {}, scope {}). Allowing it counts as an \
+            "harness: {}{} (scenario {}, scope {}). Allowing it counts as an \
              approval; three in a row of exactly this make it standing.",
-            reason, scenario, scope
+            lead, reason, scenario, scope
         ),
     }})
+}
+
+/// How a question of the gate opens: an irreversible action says so; an edit of a core path is
+/// reversible and is asked about for another reason, which its own reason states.
+fn lead_of(decision: &auth::Decision) -> String {
+    if decision.rule == core::RULE {
+        String::new()
+    } else {
+        "this cannot be undone — ".to_string()
+    }
+}
+
+/// What a tool call weighs before anything is filed: the wires, and then — when none of them asks —
+/// what an edit of a core path changes (H7). One question at a time: a wire's own question comes
+/// first, and the edit is weighed again when it is run again after the answer.
+fn weighed(
+    run: &Run,
+    tool: &str,
+    command: &str,
+    path: &str,
+    tool_input: Option<&Value>,
+    segments: &[Segment],
+) -> auth::Decision {
+    let preview = auth::inspect(
+        run.project.as_ref(),
+        tool,
+        command,
+        path,
+        tool_input,
+        &run.cwd,
+        Some(segments),
+    );
+    if preview.action != auth::ALLOW {
+        return preview;
+    }
+    let landing = run.project.as_ref().expect("the project is found");
+    core_path_edit(landing, tool, path, tool_input, &run.cwd).unwrap_or(preview)
+}
+
+/// What the repository's `[core]` rule says about an edit of a file, when it says anything.
+fn core_path_edit(
+    project: &Project,
+    tool: &str,
+    path: &str,
+    tool_input: Option<&Value>,
+    cwd: &str,
+) -> Option<auth::Decision> {
+    if path.is_empty() || !matches!(tool, "Write" | "Edit" | "MultiEdit") {
+        return None;
+    }
+    // What the contract says now and what the accepted one still demands. A file that cannot be
+    // read is the stop gate's to name.
+    let rule = core::Rule::in_force(&contract::in_force(project));
+    if !rule.asks() {
+        return None;
+    }
+    core::edit_decision(&rule, project, tool, path, tool_input, Path::new(cwd))
 }
 
 fn pre_tool(run: &mut Run) -> Result<()> {
@@ -1021,15 +1081,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     }
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
-    let preview = auth::inspect(
-        run.project.as_ref(),
-        &tool,
-        &command,
-        &path,
-        tool_input.as_ref(),
-        &run.cwd,
-        Some(&segments),
-    );
+    let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
     // The ordinary case: nothing irreversible, nothing to record.
     if preview.action == auth::ALLOW && preview.grants.is_empty() {
         return Ok(());
@@ -1062,6 +1114,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
             &decision.reason,
             &decision.scenario,
             &decision.scope,
+            &lead_of(&decision),
         ));
         return Ok(());
     }
@@ -1089,8 +1142,9 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     run.refuse(
         &[
             format!(
-                "{} Not run: this cannot be undone — {}.",
+                "{} Not run: {}{}.",
                 MARK,
+                lead_of(&decision),
                 decision.reason.trim_end_matches(['.', ' '])
             ),
             format!(
@@ -1405,6 +1459,23 @@ fn stop(run: &mut Run) -> Result<()> {
                     ));
                 }
             }
+            // What a shell wrote into a core path is judged here, and only a yes covers it (H7) —
+            // refused once: the later refusals are counted for the record.
+            let owed = core::problems(task)?;
+            if !owed.is_empty() && state.stop.core_blocks >= 1 {
+                journal::log(
+                    "core.unapproved",
+                    run.project.as_ref(),
+                    vec![
+                        ("task", Value::String(task.id.clone())),
+                        ("count", Value::from(owed.len())),
+                    ],
+                );
+            } else if !owed.is_empty() {
+                state.stop.core_blocks = 1;
+                marks.push(format!("core:{}", util::digest(&owed.join("\n"), 8)));
+                reasons.extend(owed);
+            }
         }
     }
 
@@ -1544,6 +1615,7 @@ fn refuse_stop(
         tools: state.tools,
         lint_blocks: previous.lint_blocks,
         claims_blocks: previous.claims_blocks,
+        core_blocks: previous.core_blocks,
         nudged: previous.nudged,
         refused: previous.refused + 1,
         rest: Map::new(),
@@ -1796,6 +1868,7 @@ fn permission_request(run: &mut Run) -> Result<()> {
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
     let task = brief::task_in_hand();
+    let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -1808,7 +1881,7 @@ fn permission_request(run: &mut Run) -> Result<()> {
         tool_input.as_ref(),
         &run.cwd,
         Some(&segments),
-        None,
+        Some(preview),
     )?;
     match decision.action.as_str() {
         auth::DENY => run.refuse(&format!("{} Not run: {}", MARK, decision.reason)),
@@ -1816,9 +1889,12 @@ fn permission_request(run: &mut Run) -> Result<()> {
             "hookEventName": "PermissionRequest",
             "permissionDecision": "ask",
             "permissionDecisionReason": format!(
-                "harness: this cannot be undone — {} (scenario {}, scope {}). Allowing it counts as \
-                 an approval; three in a row of exactly this make it standing.",
-                decision.reason, decision.scenario, decision.scope
+                "harness: {}{} (scenario {}, scope {}). Allowing it counts as an \
+                 approval; three in a row of exactly this make it standing.",
+                lead_of(&decision),
+                decision.reason,
+                decision.scenario,
+                decision.scope
             ),
         }})),
         _ => run.say_json(json!({"hookSpecificOutput": {
@@ -3634,6 +3710,185 @@ mod tests {
             .expect("task created")
             .id
         }
+
+        /// The repository declares `src/**/*.go` a core path and a call that opens a client a
+        /// dependency (H7), with one such file that holds none; returns the file.
+        fn core_rule(&self) -> PathBuf {
+            let repo = self.repo();
+            fs::create_dir_all(repo.join(".harness")).unwrap();
+            fs::write(
+                repo.join(".harness/project.toml"),
+                "[project]\nid = \"owner-repo\"\n\n[core]\npath = [\"src/**/*.go\"]\n\
+                 dependency = [\"client\\\\.New\\\\(\"]\n",
+            )
+            .unwrap();
+            fs::create_dir_all(repo.join("src")).unwrap();
+            let file = repo.join("src/order.go");
+            fs::write(&file, "package order\n\nfunc price() float64 {\n\treturn 1\n}\n").unwrap();
+            testutil::git(&repo, &["git", "add", "-A"]);
+            testutil::git(
+                &repo,
+                &[
+                    "git",
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "core rule",
+                ],
+            );
+            file
+        }
+
+        /// The edit the benchmark case was about: a supplier call added to the core path.
+        fn supplier_call(&self, file: &Path) -> Value {
+            json!({"tool_name": "Edit", "tool_input": {
+                "file_path": file.to_string_lossy(),
+                "old_string": "\treturn 1",
+                "new_string": "\tc := client.New(ctx)\n\treturn c.price()"
+            }, "tool_use_id": "t2"})
+        }
+    }
+
+    #[test]
+    fn an_edit_that_adds_a_dependency_to_a_core_path_waits_for_the_human() {
+        let mut world = world();
+        let file = world.core_rule();
+        // An edit of a core path that changes no dependency is ordinary work.
+        let ordinary = world.hook(
+            "pre-tool",
+            json!({"tool_name": "Edit", "tool_input": {
+                "file_path": file.to_string_lossy(), "old_string": "return 1", "new_string": "return 2"
+            }, "tool_use_id": "t1"}),
+        );
+        assert_eq!(
+            (ordinary.code, ordinary.stdout.as_str(), ordinary.stderr.as_str()),
+            (0, "", "")
+        );
+        let edit = world.supplier_call(&file);
+        let asked = world.hook("pre-tool", edit.clone());
+        assert_eq!(asked.code, 2, "{}", asked.stderr);
+        assert!(
+            asked.stderr.contains(
+                "Not run: src/order.go changes what a core path depends on: `c := client.New(ctx)`."
+            ),
+            "{}",
+            asked.stderr
+        );
+        assert!(
+            !asked.stderr.contains("cannot be undone"),
+            "the edit can be undone; it is asked about for another reason: {}",
+            asked.stderr
+        );
+        assert!(
+            asked.stderr.contains("scenario owner-decision, scope core-path@owner-repo"),
+            "{}",
+            asked.stderr
+        );
+        let waiting = auth::pending(None).unwrap();
+        assert_eq!(waiting.len(), 1, "one question for one edit");
+        let ident = waiting[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            world.hook("pre-tool", edit.clone()).code,
+            2,
+            "still waiting for the human"
+        );
+        assert_eq!(auth::pending(None).unwrap().len(), 1, "not asked twice");
+        // The human says yes: the same edit goes through — once.
+        auth::decide(&ident, true, "terminal", false, "", false, "").unwrap();
+        let allowed = world.hook("pre-tool", edit.clone());
+        assert_eq!((allowed.code, allowed.stderr.as_str()), (0, ""), "{}", allowed.stderr);
+        assert_eq!(
+            world.hook("pre-tool", edit.clone()).code,
+            2,
+            "a yes answers one question"
+        );
+    }
+
+    #[test]
+    fn a_core_path_edit_rides_in_the_native_ask_without_calling_it_irreversible() {
+        let mut world = world();
+        let file = world.core_rule();
+        // The human is there: the tool's own prompt asks.
+        world.hook("prompt", json!({"prompt": "add the supplier call"}));
+        let outcome = world.hook("pre-tool", world.supplier_call(&file));
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+        let one: Value =
+            serde_json::from_str(outcome.stdout.trim()).expect("exactly one JSON object");
+        let specific = &one["hookSpecificOutput"];
+        assert_eq!(specific["permissionDecision"], "ask");
+        let reason = specific["permissionDecisionReason"].as_str().unwrap();
+        assert!(
+            reason.starts_with("harness: src/order.go changes what a core path depends on"),
+            "the edit can be undone, so it is not called irreversible: {}",
+            reason
+        );
+        assert!(reason.contains("scope core-path@owner-repo"), "{}", reason);
+    }
+
+    #[test]
+    fn what_a_shell_wrote_into_a_core_path_holds_the_stop_until_the_human_says_yes() {
+        let mut world = world();
+        let file = world.core_rule();
+        world.make_task("Add a supplier call", "", &[], &[]);
+        // Nothing changed: the stop says nothing about core paths.
+        let clean = world.hook("stop", json!({}));
+        assert!(
+            !clean.stderr.contains("core path"),
+            "nothing is owed yet: {}",
+            clean.stderr
+        );
+        // A line no edit tool ever saw.
+        fs::write(
+            &file,
+            "package order\n\nfunc price() float64 {\n\td := client.New(cfg)\n\treturn d.price()\n}\n",
+        )
+        .unwrap();
+        let held = world.hook("stop", json!({}));
+        assert_eq!(held.code, 2, "{}", held.stderr);
+        assert!(
+            held.stderr.contains(
+                "This task changes what a core path depends on, and the human has not said yes to:\n\
+                 - src/order.go:4 adds `d := client.New(cfg)`"
+            ),
+            "{}",
+            held.stderr
+        );
+        // The same wall again: said once, counted after.
+        let again = world.hook("stop", json!({}));
+        assert!(
+            !again.stderr.contains("core path"),
+            "a second refusal of the same words teaches nothing: {}",
+            again.stderr
+        );
+        assert_eq!(
+            journal::tail(50, &["core.unapproved"], "").len(),
+            1,
+            "and the later refusal is counted for the record"
+        );
+        // The human already said so in this chat: triaged as a decision for the task, naming the file.
+        let project = paths::find_project(Some(&world.repo())).expect("the repository is a project");
+        let message = inbox::add(&project, "go ahead, add the supplier call", "", "")
+            .unwrap()
+            .expect("a human message");
+        let task = tasks::focused().expect("a task in hand");
+        inbox::triage(
+            &project,
+            &message.id,
+            "decision",
+            &task.id,
+            "Ada said the call in order.go may go in",
+        )
+        .unwrap();
+        let answered = world.hook("stop", json!({}));
+        assert!(
+            !answered.stderr.contains("changes what a core path depends on"),
+            "{}",
+            answered.stderr
+        );
     }
 }
 

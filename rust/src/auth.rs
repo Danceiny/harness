@@ -1887,6 +1887,24 @@ fn find_grant(state: &Value, scenario: &str, scope: &str, key: &str, kind: &str)
         .cloned()
 }
 
+/// The standing grant that covers a tripwire's question of this scenario and scope, when the human
+/// gave one. `Err` when the record of approvals cannot be read: nothing that needs one can run.
+pub fn standing(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+) -> Result<Option<Value>, HarnessError> {
+    let mut state = read_state()?;
+    normalise(&mut state)?;
+    Ok(find_grant(
+        &state,
+        scenario,
+        scope,
+        &project_key(project),
+        "tripwire",
+    ))
+}
+
 // --- the gate ----------------------------------------------------------------------------
 
 /// One authorization decision: what happens and why.
@@ -2052,6 +2070,11 @@ fn mark_for(tool: &str, command: &str, path: &str, tool_input: Option<&Value>) -
         ),
         16,
     )
+}
+
+/// What a one-time approval of an edit is bound to: exactly that edit.
+pub fn edit_mark(tool: &str, path: &str, tool_input: Option<&Value>) -> String {
+    mark_for(tool, "", path, tool_input)
 }
 
 /// What the human is asked about: the part that tripped the wire first, then the line it sits in.

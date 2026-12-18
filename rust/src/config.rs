@@ -44,7 +44,9 @@ const ENGINEER_TABLES: &[&str] = &[
     "brief",
     "run",
 ];
-const PROJECT_TABLES: &[&str] = &["project", "gates", "dod", "tools", "auth", "state", "sync"];
+const PROJECT_TABLES: &[&str] = &[
+    "project", "gates", "dod", "tools", "auth", "state", "sync", "core",
+];
 
 // --- the engineer ---------------------------------------------------------------------------------------
 
@@ -607,6 +609,19 @@ impl Default for SyncConfig {
     }
 }
 
+/// The `[core]` table: the paths whose dependencies are the human's to decide (H7). A repository
+/// that declares nothing is asked nothing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CoreConfig {
+    /// Globs against a file's path from the repository's root: `*` stops at a `/`, `**` does not.
+    pub path: Vec<String>,
+    /// Regular expressions, each tried against one line of a core-path file at a time. A line that
+    /// matches one is a dependency of the path: an import of a client package, a call that leaves
+    /// the process, a queue it publishes to.
+    pub dependency: Vec<String>,
+}
+
 /// `<repo>/.harness/project.toml`, with every default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -618,6 +633,7 @@ pub struct ProjectConfig {
     pub auth: ProjectAuth,
     pub state: StateConfig,
     pub sync: SyncConfig,
+    pub core: CoreConfig,
 }
 
 impl Default for ProjectConfig {
@@ -630,6 +646,7 @@ impl Default for ProjectConfig {
             auth: ProjectAuth::default(),
             state: StateConfig::default(),
             sync: SyncConfig::default(),
+            core: CoreConfig::default(),
         }
     }
 }

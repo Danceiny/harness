@@ -360,27 +360,40 @@ and borrows the rest: git for replay, the gate runner for measuring, the agent f
 - It stays small: reading records, two worktrees, a runner, a journal. What is external stays
   external — no model call, no simulator of harness's own.
 
-**H7 — what a core request path depends on is the human's decision.** Not built yet. In the benchmark
-case the agent added two supplier calls to the most critical path unasked, and in the other tool sat
-through sixteen serial approvals of single patches: the rule has to be exact, not loud.
+**H7 — what a core request path depends on is the human's decision.** Built in `core.rs`, which
+`hooks` asks at the two places a change can be seen. In the benchmark case the agent added two
+supplier calls to the most critical path unasked, and in the other tool sat through sixteen serial
+approvals of single patches: the rule is exact, not loud.
 
 - **The repository declares its core paths and what a dependency line looks like**, in
-  `project.toml`: a `[core]` table with `path` (globs) and `dependency` (regular expressions; a line
-  of a core-path file that matches one is a dependency of the path — an import of a client package,
-  a call that leaves the process, a queue it publishes to). `ProjectConfig` gains the table with
-  `#[serde(default)]`; a repository that declares nothing is not asked anything.
-- **An edit is judged by what it changes.** In `hooks::pre_tool`, for Write, Edit and MultiEdit on a
-  file under a core path: the lines the edit adds or removes that match a `dependency` pattern. Only
-  when there are such lines is the edit put through `auth::inspect` as the existing scenario
-  `owner-decision`, scope `core-path@<project>` — asked once, remembered like any other scenario
-  (three approvals make it standing). No new scenario: the recorded corpus names the ones there are.
-- **What a shell did is judged at the stop.** A task that changed a core-path file (against its
-  baseline) is asked, in the stop gate, for every dependency line its diff adds or removes that no
-  approval covers: `harness auth request owner-decision "<file>: <the line>" --scope core-path --wait 15m` and
-  the human's answer, or a note on the task that names the human's message. Neither, and the stop is
-  refused — once per stretch, like claims.
-- The diff is read with `git diff <base>…HEAD` plus the working tree, restricted to the core paths;
-  a pattern that cannot be evaluated counts as a match (fail closed, as `auth::trips` does).
+  `project.toml`:
+
+  ```toml
+  [core]
+  path = ["src/trade/service/**/*.go"]
+  dependency = ['^\s*import\s+".*/client/supplier', "client\\.New\\(", "queue\\.Publish\("]
+  ```
+
+  A path is a glob against a file's path from the repository's root (`*` stays in one directory,
+  `**` does not). A pattern is tried against one line of a core-path file at a time; a line that
+  matches one is a dependency of the path. A repository that declares nothing is asked nothing. A
+  pattern that cannot be compiled makes every changed line a dependency, and the stop names it.
+- **An edit is judged by what it changes** (`core::edit`, from `hooks::pre_tool` and from
+  `permission-request`): `Write`, `Edit` and `MultiEdit` on a file under a core path, by the
+  dependency lines they add or remove. A line counts when the file holds it more often, or less
+  often, than before; a line that stays, moves or changes its neighbours does not. Only then is the
+  edit asked about — through the authorization there is: no new scenario and no new gate. The
+  decision is filed as `owner-decision`, scope `core-path@<project>`, by `auth::gate` as for any
+  wire: asked once, a yes answers exactly that edit, and three yeses in a row make it standing. A
+  wire's own question comes first; the edit is weighed again after its answer.
+- **What a shell did is judged at the stop** (`core::problems`, from the stop gate): for every
+  repository of the task whose contract declares core paths, the change since the task began —
+  `git diff` from the commit the task started at (the merge base, after a rebase), the working tree
+  included, a file the change brought read whole — restricted to the core paths. Each dependency
+  line it adds or removes must be covered, by an approved request whose words name the file and
+  the line, or by the human's own message triaged as a decision for this task whose text or note
+  names the file. Neither, and the stop is refused — once: the later refusals are journaled
+  `core.unapproved`, as the claims' are.
 
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
 

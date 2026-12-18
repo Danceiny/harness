@@ -177,6 +177,10 @@ dir = ".harness/tasks"       # task records and handoffs; must stay inside the w
 auto_commit = true           # commit the task record when it changes state
 auto_push = true
 message = "chore(harness): {action} {task} — {summary}"
+
+[core]
+path = ["src/trade/service/**/*.go"]                  # the paths whose dependencies are the human's to decide
+dependency = ['^\s*import\s+".*/supplier', "client\\.New\\("]   # a line of a core path that matches one is a dependency
 ```
 
 `when` limits an item to tasks that changed a matching path. "Changed" means everything that differs —
@@ -187,6 +191,15 @@ and on the default branch alike. Without `when`, an item applies to every task.
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.
+
+`[core]` names the paths whose dependencies are the human's to decide: a `path` is a glob from the
+repository's root, a `dependency` a regular expression tried against one line at a time. An edit that adds
+or removes a line matching one there is asked about like an action that cannot be undone — once per edit;
+three yeses in a row make it standing. What a shell wrote is judged when the agent tries to stop: the task
+cannot close until each such line is covered by an approved
+`harness auth request owner-decision "<file>: <the line>" --scope core-path`, or by the human's own message
+triaged as a decision for the task (`--kind decision`, naming the file). A repository that declares nothing
+is asked nothing.
 
 ### The contract is accepted, not just read
 

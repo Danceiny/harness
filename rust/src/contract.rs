@@ -24,7 +24,9 @@ use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
 
 /// The contract terms as plain, comparable JSON: verify, disable, items, rules —
-/// keys sorted, the way the Python oracle stores and compares them.
+/// keys sorted, the way the Python oracle stores and compares them — and `core`, the
+/// paths whose dependencies are the human's to decide (H7), which the Python does not have
+/// and ignores.
 pub type Terms = Value;
 
 pub const SCENARIO: &str = "owner-decision";
@@ -39,7 +41,28 @@ fn empty_terms() -> Map<String, Value> {
     terms.insert("disable".to_string(), Value::Array(Vec::new()));
     terms.insert("items".to_string(), Value::Object(Map::new()));
     terms.insert("rules".to_string(), Value::Object(Map::new()));
+    terms.insert("core".to_string(), empty_core());
     terms
+}
+
+/// The `[core]` rule as terms: no path and no pattern.
+fn empty_core() -> Value {
+    Value::Object(Map::from_iter([
+        ("paths".to_string(), Value::Array(Vec::new())),
+        ("patterns".to_string(), Value::Array(Vec::new())),
+    ]))
+}
+
+/// A list of the contract's, as the file wrote it: trimmed, without repeats, sorted.
+fn listed(values: &[String]) -> Vec<Value> {
+    let mut out: Vec<String> = values
+        .iter()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect();
+    out.sort();
+    out.dedup();
+    out.into_iter().map(Value::String).collect()
 }
 
 /// Sort every object key, recursively: `json.dumps(terms, sort_keys=True)`.
@@ -114,6 +137,13 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     );
     terms.insert("items".to_string(), Value::Object(items));
     terms.insert("rules".to_string(), Value::Object(rules));
+    let mut core = Map::new();
+    core.insert("paths".to_string(), Value::Array(listed(&config.core.path)));
+    core.insert(
+        "patterns".to_string(),
+        Value::Array(listed(&config.core.dependency)),
+    );
+    terms.insert("core".to_string(), Value::Object(core));
     sort_keys(Value::Object(terms))
 }
 
@@ -281,6 +311,23 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             out.push(format!("project tripwire `{}` changed", ident));
         }
     }
+    // What a core path may depend on is the human's decision: a path or a pattern taken away
+    // takes the question away with it.
+    for (key, what) in [("paths", "core path"), ("patterns", "core dependency pattern")] {
+        let of = |terms: &Value| {
+            terms
+                .get("core")
+                .and_then(|core| core.get(key))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
+        for value in of(old) {
+            if !of(new).contains(&value) {
+                out.push(format!("{} `{}` removed", what, value.as_str().unwrap_or("")));
+            }
+        }
+    }
     out
 }
 
@@ -340,6 +387,27 @@ fn strictest(old: &Value, new: &Value) -> Terms {
         })
         .collect();
     disable.sort_by_key(|name| name.as_str().unwrap_or("").to_string());
+    let mut core = Map::new();
+    for key in ["paths", "patterns"] {
+        let mut values: Vec<Value> = new
+            .get("core")
+            .and_then(|core| core.get(key))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for value in old
+            .get("core")
+            .and_then(|core| core.get(key))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+        {
+            if !values.contains(value) {
+                values.push(value.clone());
+            }
+        }
+        core.insert(key.to_string(), Value::Array(values));
+    }
     let mut terms = Map::new();
     put(
         &mut terms,
@@ -353,6 +421,7 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     put(&mut terms, "disable", Value::Array(disable));
     put(&mut terms, "items", Value::Object(items));
     put(&mut terms, "rules", Value::Object(rules));
+    put(&mut terms, "core", Value::Object(core));
     Value::Object(terms)
 }
 
@@ -1318,5 +1387,45 @@ mod tests {
                 .is_some(),
             "the accepted tripwire is still demanded"
         );
+    }
+
+    #[test]
+    fn a_core_rule_taken_out_of_the_contract_is_a_weakening_and_stays_in_force() {
+        let _home = Home::new("contract-core-");
+        let (_dir, repo) = repo_dir("contract-core-");
+        let path = repo.join(".harness/project.toml");
+        let rule = "[project]\nid = \"owner-repo\"\n\n[core]\npath = [\"src/**/*.go\"]\n\
+                    dependency = [\"client\\\\.New\\\\(\"]\n";
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, rule).unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        // The rule taken out of the file: a question for the human, and the accepted rule holds.
+        fs::write(&path, "[project]\nid = \"owner-repo\"\n").unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(
+            dispute(&project),
+            vec![
+                "core path `src/**/*.go` removed".to_string(),
+                "core dependency pattern `client\\.New\\(` removed".to_string(),
+            ]
+        );
+        let held = crate::core::Rule::in_force(&in_force(&project));
+        assert!(held.asks(), "the accepted rule stays in force until the human says yes");
+        assert!(held.is_core("src/order.go"));
+        // A pattern added only tightens: in force at once, and nothing is asked.
+        fs::write(
+            &path,
+            "[project]\nid = \"owner-repo\"\n\n[core]\npath = [\"src/**/*.go\"]\n\
+             dependency = [\"client\\\\.New\\\\(\", \"queue\\\\.Publish\\\\(\"]\n",
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        assert!(dispute(&project).is_empty());
+        let widened = crate::core::Rule::in_force(&in_force(&project));
+        assert!(widened.dependency("queue.Publish(e)").is_some());
+        // A record the Python wrote has no `core` at all: it declares nothing.
+        let bare = serde_json::json!({"verify": "true", "disable": [], "items": {}, "rules": {}});
+        assert!(!crate::core::Rule::in_force(&bare).asks());
     }
 }

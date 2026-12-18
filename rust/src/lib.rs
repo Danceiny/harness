@@ -19,6 +19,7 @@ pub mod commands;
 pub mod comments;
 pub mod config;
 pub mod contract;
+pub mod core;
 pub mod correct;
 pub mod data;
 pub mod decisions;

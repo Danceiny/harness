@@ -112,7 +112,7 @@ imposes ([Integrations](integrations.md)).
 | H4 | Reversible actions are allowed | **built** — nothing that can be undone is asked about or recorded | — | — |
 | H5 | Irreversible actions: per scenario, remembered, tunable by the human | **built** — six scenarios, tripwires that read a command line the way a shell runs it, standing grants, `policy.toml` for the human | — | — |
 | H6 | The same ask approved three times in a row becomes automatic | **built** — a streak per scenario × scope × project; a denial resets it; grants are listed and revocable | — | — |
-| H7 | What a core request path depends on is the human's decision | **not built** — nothing notices that a change adds or removes a downstream call on a hot path; in the benchmark case the agent added two supplier calls to the most critical path unasked | A rule in the repository's contract names its core paths; a change that adds or removes a call there is an authorization scenario like any other — asked once, remembered | 0.3 |
+| H7 | What a core request path depends on is the human's decision | **built** (the Rust binary) — the contract's `[core]` table names the core paths and what a dependency line looks like; an edit that adds or removes such a line is asked about through the authorization there is, and what a shell wrote is held at the stop until an approval or the human's own triaged words cover it; a repository that declares nothing is asked nothing | A rule in the repository's contract names its core paths; a change that adds or removes a call there is an authorization scenario like any other — asked once, remembered | 0.3 |
 
 ## 3. How to express
 

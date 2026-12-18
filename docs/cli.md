@@ -124,6 +124,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone |
+| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--json` for machines |
+| `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
+| `harness rsi check` | Validate an outer RSI candidate directory (manifest + evidence ids); nothing is kept |
+| `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config become owner asks |
 
 ## Keep the machine clean
 

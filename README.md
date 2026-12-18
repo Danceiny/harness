@@ -2,7 +2,7 @@
 
 **An engineer that finishes the job — in any repository, with any coding agent.**
 
-[简体中文](README.zh-CN.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
+[简体中文](README.zh-CN.md) · [Documentation](docs/README.md) · [Economics](docs/economics.md) · [Changelog](CHANGELOG.md)
 
 Coding agents are capable, and unreliable in the same few ways: they stop early ("next, I would…"), they
 report success instead of proving it, they ask permission for everything or for nothing, they lose the

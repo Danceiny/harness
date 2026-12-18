@@ -1176,6 +1176,69 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("days", "7", ""), flag("all", "every project").with_short('a')],
             vec![],
         );
+        entry(
+            &mut all,
+            "economics",
+            "Evaluation: reward indicators and cost ledgers; fitness for evolve keep.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics score",
+            "Score a task on the four reward indicators and cost ledgers.",
+            false,
+            vec![task_opt(), flag("json", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics diff",
+            "ΔScore between two baselines (JSON from `harness economics score --json`); refuses keep on reward regression.",
+            false,
+            vec![
+                opt("before", "baseline Score JSON").with_value_name("PATH"),
+                opt("after", "later Score JSON").with_value_name("PATH"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "rsi",
+            "Outer RSI hosts submit candidates; harness validates and prepares adoption.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "rsi check",
+            "Validate a candidate directory (manifest shape + evidence ids). Nothing is kept.",
+            false,
+            vec![
+                opt("manifest", "filename inside the directory (default: manifest.json)")
+                    .with_value_name("NAME"),
+            ],
+            vec![text("dir", "candidate directory")],
+        );
+        entry(
+            &mut all,
+            "rsi adopt",
+            "After validation: check:* → evolve instructions; playbook/tool/config → owner-decision ask. Optional economics baseline.",
+            false,
+            vec![
+                opt("manifest", "filename inside the directory (default: manifest.json)")
+                    .with_value_name("NAME"),
+                opt(
+                    "baseline",
+                    "economics Score JSON from before the change; refuse if reward indicators regressed",
+                )
+                .with_value_name("PATH"),
+            ],
+            vec![text("dir", "candidate directory")],
+        );
 
         // --- environment ---
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
@@ -1396,6 +1459,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("bad", "the run whose tree the check must fail on"),
                 opt("good", "the run whose tree the check must pass on"),
                 append("quiet", "RUN", "a run whose tree the check must leave alone"),
+                opt(
+                    "baseline",
+                    "economics Score JSON from before the change; refuse keep if reward indicators regressed",
+                )
+                .with_value_name("PATH"),
             ],
             vec![text("id", "")],
         );

@@ -5,7 +5,9 @@ let travellers filter hotels by amenities and book rates that carry negotiated b
 repositories in three languages — was developed with two coding agents under one person's supervision.
 It is not finished. The owner's expectation for the same task under harness is **two hours**. This page
 records what happened, measured from the records rather than remembered, and what each finding asks of
-harness. Names, internal addresses and repository names are left out on purpose.
+harness. Names, internal addresses and repository names are left out on purpose. How the same numbers
+price [session tax, maintenance tax, human attention cost and coordination cost](economics.md) is
+on the economics page.
 
 ## What was asked, and what "done" meant
 

@@ -27,7 +27,9 @@ use crate::commands::{
     maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK,
 };
 use crate::config::{self, Tool};
+use crate::economics;
 use crate::evidence::{self, CommandSpec};
+use crate::rsi;
 use crate::hooks;
 use crate::integrations;
 use crate::journal;
@@ -1465,6 +1467,90 @@ pub fn cmd_retro(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+// --- RSI adapter ---------------------------------------------------------------------------------
+
+pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
+    let dir = args.first("");
+    if dir.is_empty() {
+        bail!("usage: harness rsi check <dir> [--manifest NAME]");
+    }
+    let candidate = rsi::check_dir(Path::new(&dir), args.opt("manifest"))?;
+    say(&format!(
+        "ok {} host={} targets={} bad={} good={}",
+        candidate.id,
+        candidate.host,
+        candidate.targets.len(),
+        candidate.bad_evidence.len(),
+        candidate.good_evidence.len()
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
+    let dir = args.first("");
+    if dir.is_empty() {
+        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH]");
+    }
+    let project = project()?;
+    let candidate = rsi::check_dir(Path::new(&dir), args.opt("manifest"))?;
+    let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
+    let report = rsi::adopt(&project, &candidate, baseline)?;
+    say(&format!("adopted prep for {}", report.candidate_id));
+    for step in &report.steps {
+        say(&format!("  · {step}"));
+    }
+    if report.needs_owner {
+        say("owner decision still required — harness did not write playbooks/tools/config");
+        return Ok(EXIT_NOT_DONE);
+    }
+    Ok(EXIT_OK)
+}
+
+// --- economics (evaluation) ----------------------------------------------------------------------
+
+pub fn cmd_economics(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?;
+    let scored = economics::score(&task, None)?;
+    if args.flag("json") {
+        say(&auth::python_json(&scored.to_json()?, false, false, Some(2)));
+    } else {
+        for line in scored.render_lines() {
+            say(&line);
+        }
+    }
+    Ok(if scored.reward_ok() {
+        EXIT_OK
+    } else {
+        EXIT_NOT_DONE
+    })
+}
+
+pub fn cmd_economics_diff(args: &Args) -> Result<i32> {
+    let before_path = args.opt("before");
+    let after_path = args.opt("after");
+    if before_path.is_empty() || after_path.is_empty() {
+        bail!(
+            "compare two Score JSON files: `harness economics diff --before <path> --after <path>` \
+             (write them with `harness economics score --json`)"
+        );
+    }
+    let before = economics::load_score(Path::new(before_path))?;
+    let after = economics::load_score(Path::new(after_path))?;
+    let delta = economics::diff(&before, &after);
+    if args.flag("json") {
+        say(&auth::python_json(&delta.to_json()?, false, false, Some(2)));
+    } else {
+        for line in delta.render_lines() {
+            say(&line);
+        }
+    }
+    Ok(if delta.allow_keep {
+        EXIT_OK
+    } else {
+        EXIT_NOT_DONE
+    })
+}
+
 // --- leases and reclamation ------------------------------------------------------------------------
 
 pub fn cmd_lease_add(args: &Args) -> Result<i32> {
@@ -1970,6 +2056,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "x" => cmd_x,
         "report" => cmd_report,
         "retro" => cmd_retro,
+        "economics score" => cmd_economics,
+        "economics diff" => cmd_economics_diff,
+        "rsi check" => cmd_rsi_check,
+        "rsi adopt" => cmd_rsi_adopt,
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,

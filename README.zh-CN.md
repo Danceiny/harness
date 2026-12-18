@@ -2,7 +2,7 @@
 
 **一个把活干完的工程师 —— 任何仓库，任何 coding agent。**
 
-[English](README.md) · [文档](docs/README.md) · [更新记录](CHANGELOG.md)
+[English](README.md) · [文档](docs/README.md) · [经济学](docs/economics.md) · [更新记录](CHANGELOG.md)
 
 Coding agent 能力很强，但不可靠的地方总是那几样：干到一半就停（“接下来我会……”）；嘴上说完成而不是拿证据证明；
 要么事事请示，要么什么都不问；换个会话就断片；一小时的修复和一周的项目用同一种干法。

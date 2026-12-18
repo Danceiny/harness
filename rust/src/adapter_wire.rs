@@ -430,4 +430,49 @@ mod tests {
             "{lines:?}"
         );
     }
+
+    #[test]
+    fn wire_runs_agent_hooks_install_for_experimental_tools() {
+        let mut home = Home::new("adapter-install-");
+        let ah = home.dir.path().join("agent-hooks-home");
+        home.set_more("AGENT_HOOKS_HOME", ah.to_str().unwrap());
+        let bin = home.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let log = home.dir.path().join("ah-install.log");
+        fs::write(
+            bin.join("harness"),
+            "#!/bin/sh\nexit 0\n",
+        )
+        .unwrap();
+        fs::write(
+            bin.join("agent-hooks"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{log}'\nexit 0\n",
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for name in ["harness", "agent-hooks"] {
+                fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        home.set_more("PATH", bin.to_str().unwrap());
+        let lines = wire(&["gemini", "copilot"], false, false).unwrap();
+        assert!(
+            lines.iter().any(|l| l.contains("hooks.json") || l.contains("wrote")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("gemini-cli")),
+            "{lines:?}"
+        );
+        let logged = fs::read_to_string(&log).unwrap();
+        assert!(logged.contains("install"), "{logged}");
+        assert!(logged.contains("gemini-cli"), "{logged}");
+        assert!(logged.contains("copilot"), "{logged}");
+        assert!(ah.join("hooks.json").is_file());
+    }
 }

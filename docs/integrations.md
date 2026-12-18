@@ -214,11 +214,13 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 With `backend = "auto"` and no `url`, harness uses the server the `ov` CLI is configured for. A server that is
 down never stops the work: the files remain the source of truth.
 
-**Built from** OpenViking's published HTTP API and tested against a stand-in server implementing those
-endpoints. Plain `http://` uses the std client; `https://` goes through `curl` on PATH (no Rust TLS
-dependency). **Not verified** against a running OpenViking server — level stays honest until a live
-or vendor mock lands in CI. Mem0 is reserved as an experimental second backend only; see
-[landscape](integrations-landscape.md).
+**Verified (contract mock):** published HTTP API exercised by the in-crate stand-in server in
+`bridge::openviking` tests (find/sessions/commit). Plain `http://` uses the std client; `https://`
+goes through `curl` on PATH (no Rust TLS dependency) — covered by
+`https_urls_are_routed_through_curl_on_path`. **Live server:** optional
+`rust/tests/openviking_live.sh` against `OPENVIKING_URL` (official container
+`ghcr.io/volcengine/openviking`); not part of default `make verify`. Mem0 is reserved as an
+experimental second backend only; see [landscape](integrations-landscape.md).
 
 ## Orca and CC Switch — `coexist`
 

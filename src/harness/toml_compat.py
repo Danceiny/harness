@@ -9,6 +9,10 @@ it does not read; write them as strings.
 It is as strict as ``tomllib``: a file that loads on 3.9 must load on 3.13, and
 the other way round. ``HARNESS_FORCE_MINITOML=1`` forces the small parser, so
 the test suite can hold it to the same answers as ``tomllib``.
+
+Python 3.15's ``tomllib`` reads TOML 1.1, which 3.9 to 3.14 refuse. Where it
+does, the small parser checks the file as well, so that what one engineer's
+machine reads, every other machine reads too: a team shares its project file.
 """
 from __future__ import annotations
 
@@ -25,12 +29,31 @@ class TomlError(ValueError):
     """The text is not valid TOML (or uses a feature the small parser lacks)."""
 
 
+def _reads_toml_1_1() -> bool:
+    """Whether this ``tomllib`` reads TOML 1.1 (Python 3.15 does): it then takes what older ones refuse."""
+    try:
+        _tomllib.loads("a = {b = 1,}")
+    except _tomllib.TOMLDecodeError:
+        return False
+    return True
+
+
+_TOMLLIB_READS_1_1 = _tomllib is not None and _reads_toml_1_1()
+
+
 def loads(text: str) -> dict:
     if _tomllib is not None and not os.environ.get("HARNESS_FORCE_MINITOML"):
         try:
-            return _tomllib.loads(text)
+            data = _tomllib.loads(text)
         except _tomllib.TOMLDecodeError as exc:
             raise TomlError(str(exc)) from None
+        if _TOMLLIB_READS_1_1:
+            try:
+                _MiniParser(text, check_only=True).parse()
+            except TomlError as exc:
+                raise TomlError("%s (TOML 1.1, which Python 3.14 and older cannot read: write it the TOML 1.0 way, "
+                                "so that the file reads on every machine)" % exc) from None
+        return data
     return _MiniParser(text).parse()
 
 
@@ -118,16 +141,24 @@ _NUMBER = re.compile(r"""
     | (?P<special>[+-]?(?:inf|nan))
     | (?P<dec>[+-]?(?:0|[1-9](?:_?\d)*)(?P<frac>\.\d(?:_?\d)*)?(?P<exp>[eE][+-]?\d(?:_?\d)*)?)
 """, re.VERBOSE)
+# A date or time as TOML 1.0 writes it (seconds required), for checking a file's syntax only.
+_DATE_TIME = re.compile(r"""
+      \d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])
+      (?:[Tt\ ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?
+    | (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?
+""", re.VERBOSE)
 _ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
 _AFTER_VALUE = " \t\n,]}#"
 _DOUBLE, _SINGLE = '"', "'"
 
 
 class _MiniParser:
-    def __init__(self, text: str):
+    def __init__(self, text: str, check_only: bool = False):
         self.s = text.replace("\r\n", "\n")
         self.i = 0
         self.n = len(self.s)
+        # Checking the syntax only, for a tomllib that read the values: a TOML 1.0 date or time passes, as text.
+        self._check_only = check_only
         # What a later line may not do to a table, by identity of the table:
         self._declared = set()      # opened with a [header]: not opened again, not extended by a dotted key
         self._dotted = set()        # made by a dotted key: a [header] may not open it
@@ -297,6 +328,12 @@ class _MiniParser:
                 self.i += len(word)
                 self._require_end_of_value("unsupported value")
                 return value
+        if self._check_only:
+            match = _DATE_TIME.match(self.s, self.i)
+            if match:
+                self.i = match.end()
+                self._require_end_of_value("unsupported value")
+                return match.group(0)
         match = _NUMBER.match(self.s, self.i)
         if not match:
             self._fail("unsupported value")

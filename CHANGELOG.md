@@ -47,6 +47,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Under Python 3.15, whose `tomllib` reads TOML 1.1, harness still refuses what TOML 1.1 added (a trailing
+  comma or a line break in an inline table, the `\x` and `\e` escapes, a time without seconds): a project
+  file that reads on one engineer's machine reads on every other.
 - A crash in the authorization gate no longer lets a built-in tripwire through; a crash in the stop gate no
   longer lets the agent go. An unreadable record of approvals refuses what needs one instead of allowing it.
 - A project file or task record that cannot be read is a reason to refuse the stop, not a reason to open.

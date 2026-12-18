@@ -101,7 +101,9 @@ have.
 **Why.** "One command to install, works for years" does not survive a dependency tree. It also keeps hook
 start-up fast: a hook runs on every tool call.
 
-**Cost.** A small TOML reader for Python 3.9 and 3.10, held to `tomllib`'s answers by the test suite.
+**Cost.** A small TOML reader for Python 3.9 and 3.10, held to `tomllib`'s answers by the test suite. Where
+`tomllib` reads TOML 1.1 (Python 3.15), the same reader checks each file too, so that a file one machine reads,
+every machine reads.
 
 ### Two state roots
 

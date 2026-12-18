@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import sys
 import unittest
 from unittest import mock
 
@@ -24,6 +25,14 @@ except ImportError:  # Python 3.9 / 3.10: only the built-in parser exists
 def mini(text: str) -> dict:
     """Read with the built-in parser, whatever the interpreter offers."""
     return toml_compat._MiniParser(text).parse()
+
+
+def tomllib_reads(text: str) -> bool:
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
 
 
 _EXAMPLE = re.compile(r"\[\[?[A-Za-z0-9_.\-\"' ]+\]\]?\s*(#.*)?|[A-Za-z0-9_-]+\s*=\s*\S.*")
@@ -385,12 +394,12 @@ class SameAnswerAsTomllibTest(ReadsAs):
     REJECTED = (
         "a = 007", "a = 08", "a = 0_1", "a = 1__0", "a = 1_", "a = .5", "a = 5.", "a = 1.e3", "a = 1e", "a = -",
         "a = 0x", "a = +0x1", "a = nan1", "a = truely", "a = 1 2",
-        "a = {b = 1, b = 2}", "a = {b = 1,}", "a = {b.c = 1, b = 2}",
+        "a = {b = 1, b = 2}", "a = {b.c = 1, b = 2}",
         "[a]\nx = 1\n[a]\ny = 2", "a = {}\n[a]\nb = 1", "a = {b = 1}\na.c = 2", "a = {b = {c = 1}}\na.b.d = 2",
         "a.b = 1\n[a]\nc = 2", "[a.b]\nx = 1\n[a]\nb.y = 2",
         "a = [1]\n[[a]]\nb = 1", "[[a]]\n[a]", "[a]\n[[a]]",
         "a = \"x\x7fy\"", "a = 'x\x01y'", "a = 1 # c\x00", "a = \"x\"\r",
-        "a = \"\\ud800\"", "a = \"\\x41\"", "a = " + Q3 + "x\\ y" + Q3, "a = " + Q3 + "x" + Q3 + '""" ',
+        "a = \"\\ud800\"", "a = " + Q3 + "x\\ y" + Q3, "a = " + Q3 + "x" + Q3 + '""" ',
         "a = 1\na = 2", "[a\nb = 1", "a = [1 2]", "a = \"unterminated", "= 1",
     )
 
@@ -407,6 +416,75 @@ class SameAnswerAsTomllibTest(ReadsAs):
                 if tomllib is not None:
                     with self.assertRaises(tomllib.TOMLDecodeError):
                         tomllib.loads(text)
+
+    # What TOML 1.1 added. Python 3.15's tomllib reads it; 3.9 to 3.14 do not, so harness refuses it everywhere.
+    TOML_1_1 = (
+        "a = {b = 1,}", "a = {\n  b = 1\n}", "a = {b = 1, # one\n}", "a = \"\\x41\"", "a = \"\\e\"",
+        "t = 07:32", "d = 1979-05-27T07:32Z", "d = 1979-05-27 07:32",
+    )
+    # TOML 1.0 dates and times: tomllib reads them on every Python that has it, so the check must let them through.
+    DATES = (
+        "d = 1979-05-27", "d = 1979-05-27T07:32:00Z", "d = 1979-05-27t07:32:00z", "d = 1979-05-27 07:32:00",
+        "d = 1979-05-27T00:32:00.999999-07:00", "d = 1979-05-27T07:32:00+05:30", "t = 07:32:00",
+        "t = 00:32:00.5", "a = [1979-05-27, 07:32:00]", "a = {d = 1979-05-27T07:32:00Z, n = 1}",
+        "d = 1979-05-27 # a comment",
+    )
+
+    def test_what_toml_1_1_added_is_refused_on_every_python(self):
+        """A file one engineer's Python reads must read on the next engineer's machine."""
+        for text in self.TOML_1_1:
+            with self.subTest(text=text):
+                with self.assertRaises(toml_compat.TomlError):
+                    mini(text)
+                with self.assertRaises(toml_compat.TomlError):
+                    toml_compat._MiniParser(text, check_only=True).parse()
+                with mock.patch.dict(os.environ, {"HARNESS_FORCE_MINITOML": ""}):
+                    with self.assertRaises(toml_compat.TomlError) as caught:
+                        toml_compat.loads(text)
+                if tomllib is not None and tomllib_reads(text):  # refused by the check, not by tomllib itself
+                    self.assertIn("TOML 1.1", str(caught.exception))
+                    self.assertIn("line ", str(caught.exception), "the message still names the line")
+
+    def test_the_check_lets_every_toml_1_0_date_and_time_through(self):
+        for text in self.DATES:
+            with self.subTest(text=text):
+                toml_compat._MiniParser(text, check_only=True).parse()
+                with self.assertRaises(toml_compat.TomlError, msg="the parser that returns values still refuses dates"):
+                    mini(text)
+                if tomllib is not None:
+                    with mock.patch.dict(os.environ, {"HARNESS_FORCE_MINITOML": ""}):
+                        self.assertEqual(toml_compat.loads(text), tomllib.loads(text))
+
+    def test_the_check_still_refuses_what_toml_1_0_refuses_around_a_date(self):
+        for text in ("d = 1979-05-27T07:32:00Z x", "d = 1979-05-27T25:00:00", "d = 1979-13-01", "t = 07:32:00:00",
+                     "a = {d = 1979-05-27,}", "d = 1979-05-27\nd = 1979-05-28"):
+            with self.subTest(text=text):
+                with self.assertRaises(toml_compat.TomlError):
+                    toml_compat._MiniParser(text, check_only=True).parse()
+
+    def test_where_tomllib_reads_toml_1_1_harness_still_refuses_it(self):
+        """What Python 3.15 does, on any Python: a tomllib that takes a trailing comma in an inline table."""
+        class Lenient:
+            class TOMLDecodeError(ValueError):
+                pass
+
+            @staticmethod
+            def loads(text):
+                return {"a": {"b": 1}}
+
+        with mock.patch.object(toml_compat, "_tomllib", Lenient), \
+                mock.patch.object(toml_compat, "_TOMLLIB_READS_1_1", True), \
+                mock.patch.dict(os.environ, {"HARNESS_FORCE_MINITOML": ""}):
+            with self.assertRaises(toml_compat.TomlError) as caught:
+                toml_compat.loads("a = {b = 1,}\n")
+            self.assertIn("line 1", str(caught.exception))
+            self.assertIn("TOML 1.1", str(caught.exception))
+            self.assertEqual(toml_compat.loads("a = {b = 1}\n"), {"a": {"b": 1}}, "TOML 1.0 still reads")
+            self.assertTrue(toml_compat._reads_toml_1_1())
+
+    def test_whether_tomllib_reads_toml_1_1_is_found_out_not_assumed(self):
+        expected = tomllib is not None and sys.version_info >= (3, 15)
+        self.assertEqual(toml_compat._TOMLLIB_READS_1_1, expected)
 
     def test_integers_in_every_base_and_the_special_floats(self):
         parsed = mini("a = 0x1F\nb = 0o17\nc = 0b101\nd = inf\ne = -inf\nf = nan")

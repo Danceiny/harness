@@ -1,0 +1,887 @@
+//! What a task needs from someone else.
+//!
+//! The longest waits in an engineer's life are not the work; they are what other people have to do
+//! first — an account, a permission, a route, a dataset, a review. In the task this module was born
+//! from, a dependency found on day two was escalated on day seventeen and was still open on day
+//! twenty-five, because it was waited for where the work reached it instead of being asked for when
+//! it was found.
+//!
+//! So an ask is a record with a rule attached: **asked for when it is discovered, sent at once, and
+//! on the board until it is answered.** A task that is blocked has asked somebody; an ask that was
+//! written but not sent is a problem the stop gate names; time waiting on others is reported apart
+//! from work remaining. The record lives with its task (`asks.json` beside `task.json`), so it never
+//! depends on which agent or which tool carries the work.
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::bail;
+use crate::tasks::{self, Task};
+use crate::util::{self, HarnessError, Result};
+
+/// An ask nobody has received yet: written, not sent.
+pub const DRAFT: &str = "draft";
+/// Sent, and not answered yet.
+pub const ASKED: &str = "asked";
+pub const ANSWERED: &str = "answered";
+pub const WITHDRAWN: &str = "withdrawn";
+
+/// How an ask leaves the engineer: through the engineer's own `[notify] command` (`notify`), put in
+/// front of the human to send (`human`), or some other way the record names (`other`).
+pub const CHANNELS: [&str; 3] = ["notify", "human", "other"];
+
+/// How long a written ask may stay unsent before the stop gate refuses to let the task be put down:
+/// a turn writes several and sends them together; nobody needs hours.
+pub const DRAFT_GRACE_MINUTES: i64 = 30;
+
+fn draft_grace() -> chrono::TimeDelta {
+    chrono::TimeDelta::minutes(DRAFT_GRACE_MINUTES)
+}
+
+/// One thing somebody else has to do before this task can be done.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ask {
+    pub id: String,
+    /// What must be done, in one sentence a stranger can act on.
+    pub what: String,
+    /// Who does it: a person, a team, a channel.
+    pub who: String,
+    /// What it unblocks: a Definition-of-Done item, a scenario, a step.
+    pub needed_for: String,
+    /// Why it cannot be done here.
+    pub why: String,
+    /// When it is needed, as the record keeps it (ISO 8601); empty is "as soon as possible".
+    pub by: Option<String>,
+    pub created: String,
+    pub status: String,
+    pub sent: Option<Sent>,
+    pub answer: Option<Answer>,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sent {
+    pub at: String,
+    pub channel: String,
+    /// Where it went: a message link, a ticket, a thread — whatever lets someone find it again.
+    pub reference: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Answer {
+    pub at: String,
+    pub what: String,
+}
+
+impl Default for Ask {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            what: String::new(),
+            who: String::new(),
+            needed_for: String::new(),
+            why: String::new(),
+            by: None,
+            created: String::new(),
+            status: DRAFT.to_string(),
+            sent: None,
+            answer: None,
+            rest: Map::new(),
+        }
+    }
+}
+
+fn file_of(task_id: &str) -> PathBuf {
+    tasks::task_dir(task_id).join("asks.json")
+}
+
+fn read(task_id: &str) -> Result<Vec<Ask>> {
+    let value = util::read_json_or(
+        &file_of(task_id),
+        util::object(vec![("asks", Value::Array(Vec::new()))]),
+    )?;
+    let Some(list) = value.get("asks") else {
+        bail!(
+            "{}: the ask record has no `asks` list",
+            file_of(task_id).display()
+        );
+    };
+    serde_json::from_value::<Vec<Ask>>(list.clone())
+        .map_err(|error| HarnessError::new(format!("{}: {}", file_of(task_id).display(), error)))
+}
+
+fn write(task_id: &str, asks: &[Ask]) -> Result<()> {
+    util::write_json(
+        &file_of(task_id),
+        &util::object(vec![(
+            "asks",
+            serde_json::to_value(asks).map_err(|error| HarnessError::new(error.to_string()))?,
+        )]),
+        util::DEFAULT_MODE,
+    )
+}
+
+fn edit(task_id: &str, change: impl FnOnce(&mut Vec<Ask>) -> Result<()>) -> Result<()> {
+    let mut asks = read(task_id)?;
+    change(&mut asks)?;
+    write(task_id, &asks)
+}
+
+fn one_line(text: &str, limit: usize) -> String {
+    util::one_line(text, limit)
+}
+
+fn find<'a>(asks: &'a [Ask], ask_id: &str) -> Result<&'a Ask> {
+    asks.iter().find(|ask| ask.id == ask_id).ok_or_else(|| {
+        HarnessError::new(format!(
+            "no ask {} in this task (`harness ask list`)",
+            ask_id
+        ))
+    })
+}
+
+fn find_mut<'a>(asks: &'a mut [Ask], ask_id: &str) -> Result<&'a mut Ask> {
+    asks.iter_mut().find(|ask| ask.id == ask_id).ok_or_else(|| {
+        HarnessError::new(format!(
+            "no ask {} in this task (`harness ask list`)",
+            ask_id
+        ))
+    })
+}
+
+/// The asks of a task, oldest first.
+pub fn load(task_id: &str) -> Result<Vec<Ask>> {
+    let mut asks = read(task_id)?;
+    asks.sort_by(|a, b| a.created.cmp(&b.created));
+    Ok(asks)
+}
+
+/// Record what somebody else has to do. It is a draft until it is sent.
+pub fn add(
+    task_id: &str,
+    what: &str,
+    who: &str,
+    needed_for: &str,
+    why: &str,
+    by: Option<&str>,
+) -> Result<Ask> {
+    let what = one_line(what, 300);
+    let who = one_line(who, 120);
+    if what.is_empty() || who.is_empty() {
+        bail!("an ask says what must be done and who does it: `harness ask add \"<what>\" --who \"<person or team>\"`");
+    }
+    let moment = util::now();
+    let by = match by.map(str::trim).filter(|by| !by.is_empty()) {
+        Some(by) => Some(util::iso(util::parse_when(by, Some(moment))?)),
+        None => None,
+    };
+    let ask = Ask {
+        id: util::new_id("Q")?,
+        what,
+        who,
+        needed_for: one_line(needed_for, 160),
+        why: one_line(why, 300),
+        by,
+        created: util::iso(moment),
+        ..Ask::default()
+    };
+    edit(task_id, |asks| {
+        asks.push(ask.clone());
+        Ok(())
+    })?;
+    journal(task_id, "ask.add", &ask, "");
+    Ok(ask)
+}
+
+fn journal(task_id: &str, kind: &str, ask: &Ask, extra: &str) {
+    crate::journal::log(
+        kind,
+        None,
+        vec![
+            ("task", Value::String(task_id.to_string())),
+            ("ask", Value::String(ask.id.clone())),
+            ("who", Value::String(ask.who.clone())),
+            ("status", Value::String(ask.status.clone())),
+            ("what", Value::String(util::one_line(&ask.what, 160))),
+            ("detail", Value::String(extra.to_string())),
+        ],
+    );
+}
+
+/// The ask as the person who receives it reads it.
+pub fn render(task_id: &str, ask: &Ask) -> String {
+    let mut lines = vec![format!("{} needs something from {}:", task_id, ask.who)];
+    lines.push(format!("  what: {}", ask.what));
+    if !ask.needed_for.is_empty() {
+        lines.push(format!("  for: {}", ask.needed_for));
+    }
+    if !ask.why.is_empty() {
+        lines.push(format!("  why it cannot be done here: {}", ask.why));
+    }
+    match &ask.by {
+        Some(by) if !by.is_empty() => lines.push(format!("  needed by: {}", by)),
+        _ => lines.push("  needed by: as soon as possible".to_string()),
+    }
+    lines.join("\n")
+}
+
+/// Send an ask: through the engineer's notify command, into the human's hands, or by a way the
+/// record names. A sent ask is on the board until it is answered.
+pub fn send(
+    task_id: &str,
+    ask_id: &str,
+    channel: &str,
+    reference: &str,
+    note: &str,
+) -> Result<Ask> {
+    if !CHANNELS.contains(&channel) {
+        bail!(
+            "an ask is sent `notify` (through this engineer's notify command), `human` (for the human to send) or `other` (say where): `{}` is none of these",
+            channel
+        );
+    }
+    tasks::load(task_id)?; // the ask belongs to a task that exists
+    let ask = find(&read(task_id)?, ask_id)?.clone();
+    if ask.status != DRAFT {
+        bail!(
+            "ask {} was already {} at {}",
+            ask_id,
+            ask.status,
+            ask.sent
+                .as_ref()
+                .map(|sent| sent.at.as_str())
+                .unwrap_or("?")
+        );
+    }
+    if channel == "notify" {
+        let delivered = crate::notify::send(
+            "ask",
+            &format!("Asked of {}: {}", ask.who, ask.what),
+            &format!(
+                "{}\n\nReply: harness ask answer {} \"<what was done>\"",
+                render(task_id, &ask),
+                ask_id
+            ),
+            None,
+            task_id,
+            "",
+            false,
+        )?;
+        if !delivered {
+            bail!(
+                "ask {} was not sent: this engineer has no notify command that took it (set `[notify] command` in engineer.toml), or send it another way (`--channel human` or `--channel other --where \"<where>\"`)",
+                ask_id
+            );
+        }
+    }
+    let moment = util::now();
+    let mut sent = ask.clone();
+    sent.status = ASKED.to_string();
+    sent.sent = Some(Sent {
+        at: util::iso(moment),
+        channel: channel.to_string(),
+        reference: one_line(reference, 200),
+        note: one_line(note, 300),
+    });
+    edit(task_id, |asks| {
+        *find_mut(asks, ask_id)? = sent.clone();
+        Ok(())
+    })?;
+    journal(task_id, "ask.send", &sent, channel);
+    Ok(sent)
+}
+
+/// Send every draft of a task the same way; the first failure stops and is reported.
+pub fn send_all(task_id: &str, channel: &str, reference: &str, note: &str) -> Result<Vec<Ask>> {
+    let drafts: Vec<String> = load(task_id)?
+        .into_iter()
+        .filter(|ask| ask.status == DRAFT)
+        .map(|ask| ask.id)
+        .collect();
+    let mut sent = Vec::new();
+    for id in drafts {
+        sent.push(send(task_id, &id, channel, reference, note)?);
+    }
+    Ok(sent)
+}
+
+/// The answer came.
+pub fn answer(task_id: &str, ask_id: &str, what: &str) -> Result<Ask> {
+    let what = one_line(what, 300);
+    if what.is_empty() {
+        bail!(
+            "say what the answer was: `harness ask answer {} \"<what was done, or said>\"`",
+            ask_id
+        );
+    }
+    let mut done = find(&read(task_id)?, ask_id)?.clone();
+    if done.status == ANSWERED || done.status == WITHDRAWN {
+        bail!("ask {} is already {}", ask_id, done.status);
+    }
+    done.status = ANSWERED.to_string();
+    done.answer = Some(Answer {
+        at: util::iso(util::now()),
+        what,
+    });
+    edit(task_id, |asks| {
+        *find_mut(asks, ask_id)? = done.clone();
+        Ok(())
+    })?;
+    journal(task_id, "ask.answer", &done, "");
+    Ok(done)
+}
+
+/// The ask is no longer needed — say why.
+pub fn withdraw(task_id: &str, ask_id: &str, why: &str) -> Result<Ask> {
+    let why = one_line(why, 300);
+    if why.chars().count() < 8 {
+        bail!("say why it is no longer needed: `harness ask withdraw {} --why \"<the route taken, in a sentence>\"`", ask_id);
+    }
+    let mut gone = find(&read(task_id)?, ask_id)?.clone();
+    if gone.status == ANSWERED || gone.status == WITHDRAWN {
+        bail!("ask {} is already {}", ask_id, gone.status);
+    }
+    gone.status = WITHDRAWN.to_string();
+    let withdrawn_at = util::iso(util::now());
+    gone.rest
+        .insert("withdrawn_at".to_string(), Value::String(withdrawn_at));
+    gone.rest
+        .insert("withdrawn_why".to_string(), Value::String(why.clone()));
+    edit(task_id, |asks| {
+        *find_mut(asks, ask_id)? = gone.clone();
+        Ok(())
+    })?;
+    journal(task_id, "ask.withdraw", &gone, &why);
+    Ok(gone)
+}
+
+/// The asks still waiting on somebody: written or sent, not answered.
+pub fn open(task_id: &str) -> Result<Vec<Ask>> {
+    Ok(load(task_id)?
+        .into_iter()
+        .filter(|ask| matches!(ask.status.as_str(), DRAFT | ASKED))
+        .collect())
+}
+
+/// Sent asks whose time has come and gone.
+pub fn overdue(task_id: &str, moment: Option<util::Moment>) -> Result<Vec<Ask>> {
+    let moment = moment.unwrap_or_else(util::now);
+    Ok(load(task_id)?
+        .into_iter()
+        .filter(|ask| ask.status == ASKED)
+        .filter(|ask| match &ask.by {
+            Some(by) => util::parse_iso(by).map(|by| by < moment).unwrap_or(false),
+            None => false,
+        })
+        .collect())
+}
+
+/// Every open ask of the engineer's open tasks: the task that matters most first, and within it the
+/// ask that has waited longest.
+pub fn board() -> Result<Vec<(Task, Ask)>> {
+    let mut out: Vec<(Task, Ask)> = Vec::new();
+    for task in tasks::all_tasks()?
+        .into_iter()
+        .filter(|task| task.state != "done" && task.state != "cancelled")
+    {
+        for ask in open(&task.id)? {
+            out.push((task.clone(), ask));
+        }
+    }
+    out.sort_by(|(one, a), (other, b)| {
+        tasks::sort_key(one, None)
+            .cmp(&tasks::sort_key(other, None))
+            .then_with(|| a.created.cmp(&b.created))
+    });
+    Ok(out)
+}
+
+/// How long the task has waited on others: the wall time in which at least one sent ask was open —
+/// from when it was sent to when it was answered or withdrawn, or to `moment` while it is still open.
+/// Two asks open over the same hour are one hour of waiting, not two: the clock a report takes this
+/// from was stopped once. The time an ask sat unsent is the engineer's own and is not counted here.
+pub fn waiting(task_id: &str, moment: Option<util::Moment>) -> Result<chrono::TimeDelta> {
+    let moment = moment.unwrap_or_else(util::now);
+    let mut spans: Vec<(util::Moment, util::Moment)> = Vec::new();
+    for ask in load(task_id)? {
+        let until = match &ask.answer {
+            Some(answer) => util::parse_iso(&answer.at).unwrap_or(moment),
+            None if ask.status == ASKED => moment,
+            None if ask.status == WITHDRAWN => match ask.rest.get("withdrawn_at") {
+                Some(Value::String(at)) => util::parse_iso(at).unwrap_or(moment),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        let Some(sent) = &ask.sent else {
+            continue;
+        };
+        let Ok(from) = util::parse_iso(&sent.at) else {
+            continue; // a sent time that does not parse is not a span
+        };
+        if until > from {
+            spans.push((from, until));
+        }
+    }
+    spans.sort();
+    let mut waited = chrono::TimeDelta::zero();
+    let mut covered_until: Option<util::Moment> = None;
+    for (from, until) in spans {
+        let start = covered_until.map_or(from, |end| from.max(end));
+        if until > start {
+            waited = waited + (until - start);
+        }
+        covered_until = Some(covered_until.map_or(until, |end| end.max(until)));
+    }
+    Ok(waited)
+}
+
+/// The line a brief carries: what is waiting on others and what is written but not sent — the two
+/// numbers that tell the reader whether the task is moving or held.
+pub fn line(task_id: &str, moment: Option<util::Moment>) -> Result<String> {
+    const REMINDER: &str = "if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`";
+    let moment = moment.unwrap_or_else(util::now);
+    let asks = load(task_id)?;
+    let drafts = asks.iter().filter(|ask| ask.status == DRAFT).count();
+    let sent = asks.iter().filter(|ask| ask.status == ASKED).count();
+    if sent == 0 && drafts == 0 {
+        let answered = asks.iter().filter(|ask| ask.status == ANSWERED).count();
+        return Ok(if answered == 0 {
+            format!("Asks: none recorded — {REMINDER}")
+        } else {
+            format!("Asks: none waiting on others ({answered} answered)")
+        });
+    }
+    if sent == 0 {
+        return Ok(format!(
+            "Asks: {drafts} written and not sent — send {} in this turn (`harness ask send`)",
+            if drafts > 1 { "them" } else { "it" }
+        ));
+    }
+    let late = overdue(task_id, Some(moment))?.len();
+    let oldest = asks
+        .iter()
+        .filter(|ask| ask.status == ASKED)
+        .filter_map(|ask| ask.sent.as_ref())
+        .filter_map(|sent| util::parse_iso(&sent.at).ok())
+        .min();
+    let mut text = format!(
+        "Asks: {sent} waiting on others{}",
+        if drafts > 0 {
+            format!(", {drafts} written and not sent")
+        } else {
+            String::new()
+        }
+    );
+    if let Some(oldest) = oldest {
+        text += &format!(
+            " (the longest since {})",
+            util::human_delta(moment - oldest)
+        );
+    }
+    if late > 0 {
+        text += &format!(", {late} past the time it was needed");
+    }
+    Ok(text)
+}
+
+/// What the stop gate refuses on. Empty when the task may be put down.
+///
+/// - A blocked task has asked somebody: a block names what is needed, and a need nobody has received
+///   is a wait that will never end.
+/// - A written ask is sent: it may sit unsent for a short grace, because a turn writes several and
+///   sends them together — not for hours.
+pub fn gate_problems(task: &Task, moment: Option<util::Moment>) -> Vec<String> {
+    let moment = moment.unwrap_or_else(util::now);
+    let mut problems = Vec::new();
+    let Ok(asks) = load(&task.id) else {
+        return problems; // an unreadable record is reported by the task's own gate, not twice
+    };
+    if let Some(blocked) = &task.blocked {
+        if !asks.iter().any(|ask| ask.status == ASKED) {
+            problems.push(format!(
+                "blocked on “{}” but nobody has been asked: `harness ask add \"{}\" --who \"<who can do it>\"` and send it (`harness ask send <id> --channel …`)",
+                util::one_line(&blocked.need, 120),
+                util::one_line(&blocked.need, 120)
+            ));
+        }
+    }
+    for ask in asks.iter().filter(|ask| ask.status == DRAFT) {
+        if let Ok(written) = util::parse_iso(&ask.created) {
+            if moment - written > draft_grace() {
+                problems.push(format!(
+                    "ask {} to {} was written {} ago and is still not sent: send it (`harness ask send {} --channel …`) or withdraw it",
+                    ask.id,
+                    ask.who,
+                    util::human_delta(moment - written),
+                    ask.id
+                ));
+            }
+        }
+    }
+    problems
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Home;
+    use crate::util::TempDir;
+
+    // The environment is process-wide: every test here holds the one lock, in `testutil`.
+
+    struct World {
+        home: Home,
+        _dir: TempDir,
+        task: Task,
+    }
+
+    fn world(prefix: &str, at: &str) -> World {
+        let mut home = Home::new(prefix);
+        home.set_more("HARNESS_NOW", at);
+        home.set_more("HARNESS_PROJECT", "");
+        let dir = TempDir::new(prefix).unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let task = tasks::create(
+            &work,
+            None,
+            "Ship the benefits filter",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        World {
+            home,
+            _dir: dir,
+            task,
+        }
+    }
+
+    fn at(home: &mut Home, moment: &str) {
+        home.set_more("HARNESS_NOW", moment);
+    }
+
+    #[test]
+    fn an_ask_says_what_and_who_and_is_a_draft_until_sent() {
+        let world = world("asks-add-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        assert!(line(id, None).unwrap().starts_with("Asks: none recorded"));
+        let error = add(id, "", "the routing team", "", "", None).unwrap_err();
+        assert!(error.message.contains("who does it"), "{}", error.message);
+        let ask = add(
+            id,
+            "Route the gift endpoint so the test lane can reach it",
+            "the routing team",
+            "S08 — benefits on a rate",
+            "the route table is editable only by that team",
+            Some("24h"),
+        )
+        .unwrap();
+        assert!(ask.id.starts_with("Q-20261218-"));
+        assert_eq!(ask.status, DRAFT);
+        assert_eq!(ask.by.as_deref(), Some("2026-12-19T10:00:00Z"));
+        assert_eq!(load(id).unwrap(), vec![ask.clone()]);
+        assert!(
+            line(id, None).unwrap().contains("1 written and not sent"),
+            "{}",
+            line(id, None).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_sent_ask_is_on_the_board_and_an_answer_takes_it_off() {
+        let mut world = world("asks-send-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        let first = add(
+            id,
+            "Give the test account the supplier's benefit flag",
+            "the supplier's support desk",
+            "S12",
+            "",
+            None,
+        )
+        .unwrap();
+        add(
+            id,
+            "A lane in the right region",
+            "infra",
+            "deploy",
+            "",
+            None,
+        )
+        .unwrap();
+        assert_eq!(open(id).unwrap().len(), 2);
+
+        let error = send(id, &first.id, "pigeon", "", "").unwrap_err();
+        assert!(
+            error.message.contains("is none of these"),
+            "{}",
+            error.message
+        );
+        // Without a notify command the notify channel cannot deliver: the ask stays a draft and it shows.
+        let error = send(id, &first.id, "notify", "", "").unwrap_err();
+        assert!(error.message.contains("was not sent"), "{}", error.message);
+        assert_eq!(get_status(id, &first.id), DRAFT);
+
+        at(&mut world.home, "2026-12-18T10:20:00Z");
+        let sent = send(
+            id,
+            &first.id,
+            "human",
+            "",
+            "handed to the human in the front desk",
+        )
+        .unwrap();
+        assert_eq!(sent.status, ASKED);
+        assert_eq!(
+            sent.sent.as_ref().map(|sent| sent.at.as_str()),
+            Some("2026-12-18T10:20:00Z")
+        );
+        assert_eq!(
+            send(id, &first.id, "human", "", "")
+                .unwrap_err()
+                .message
+                .contains("already asked"),
+            true
+        );
+        assert_eq!(
+            send_all(id, "other", "ticket OPS-123", "").unwrap().len(),
+            1,
+            "only the remaining draft goes"
+        );
+        assert!(
+            line(id, None)
+                .unwrap()
+                .starts_with("Asks: 2 waiting on others"),
+            "{}",
+            line(id, None).unwrap()
+        );
+
+        at(&mut world.home, "2026-12-18T11:00:00Z");
+        let done = answer(id, &first.id, "Account configured; retest").unwrap();
+        assert_eq!(done.status, ANSWERED);
+        assert_eq!(
+            answer(id, &first.id, "again")
+                .unwrap_err()
+                .message
+                .contains("already answered"),
+            true
+        );
+        assert_eq!(open(id).unwrap().len(), 1);
+        // Twenty minutes as a draft are the engineer's own; then forty waiting — for both asks at
+        // once, and two asks open over the same forty minutes are forty, not eighty.
+        assert_eq!(waiting(id, None).unwrap().num_minutes(), 40);
+        assert!(render(id, &done).starts_with(&format!(
+            "{} needs something from the supplier's support desk:",
+            id
+        )));
+
+        // The second stays open for half an hour more, covering all of the first's waiting.
+        at(&mut world.home, "2026-12-18T11:30:00Z");
+        let second = open(id).unwrap().remove(0);
+        answer(id, &second.id, "Lane ready").unwrap();
+        assert_eq!(waiting(id, None).unwrap().num_minutes(), 70);
+        assert_eq!(
+            line(id, None).unwrap(),
+            "Asks: none waiting on others (2 answered)"
+        );
+    }
+
+    #[test]
+    fn an_ask_past_its_time_is_named_and_a_withdrawal_says_why() {
+        let mut world = world("asks-late-", "2026-12-16T09:00:00Z");
+        let id = &world.task.id;
+        let ask = add(
+            id,
+            "Grant the publish permission",
+            "the release owner",
+            "merge",
+            "",
+            Some("2h"),
+        )
+        .unwrap();
+        send(id, &ask.id, "other", "MR !2847 comment", "").unwrap();
+        assert!(overdue(id, None).unwrap().is_empty());
+        at(&mut world.home, "2026-12-16T12:00:00Z");
+        assert_eq!(overdue(id, None).unwrap().len(), 1);
+        assert!(
+            line(id, None)
+                .unwrap()
+                .contains("1 past the time it was needed"),
+            "{}",
+            line(id, None).unwrap()
+        );
+        assert_eq!(
+            withdraw(id, &ask.id, "not now")
+                .unwrap_err()
+                .message
+                .contains("say why"),
+            true
+        );
+        let gone = withdraw(id, &ask.id, "the release owner merged it by hand instead").unwrap();
+        assert_eq!(gone.status, WITHDRAWN);
+        assert!(open(id).unwrap().is_empty());
+        assert_eq!(overdue(id, None).unwrap().len(), 0);
+        // Three hours were waited, and they stay on the clock after the ask is withdrawn.
+        assert_eq!(waiting(id, None).unwrap().num_minutes(), 180);
+    }
+
+    #[test]
+    fn the_gate_refuses_a_block_nobody_heard_of_and_an_ask_left_unsent() {
+        let mut world = world("asks-gate-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        assert!(
+            gate_problems(&world.task, None).is_empty(),
+            "nothing blocked, nothing written"
+        );
+        let mut task = tasks::load(id).unwrap();
+        tasks::block(
+            &mut task,
+            "the lane routes to the wrong region",
+            "a route for the test lane",
+        )
+        .unwrap();
+        let problems = gate_problems(&task, None);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("but nobody has been asked"),
+            "{}",
+            problems[0]
+        );
+
+        let ask = add(id, "A route for the test lane", "infra", "deploy", "", None).unwrap();
+        assert_eq!(gate_problems(&task, None).len(), 1, "written is not sent");
+        at(&mut world.home, "2026-12-18T10:10:00Z");
+        assert_eq!(
+            gate_problems(&task, None).len(),
+            1,
+            "ten minutes unsent is within the grace"
+        );
+        at(&mut world.home, "2026-12-18T10:45:00Z");
+        let problems = gate_problems(&task, None);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems[1].contains("45m ago and is still not sent"),
+            "{}",
+            problems[1]
+        );
+        send(id, &ask.id, "human", "", "").unwrap();
+        assert!(gate_problems(&task, None).is_empty(), "asked, and sent");
+    }
+
+    #[test]
+    fn the_board_keeps_each_tasks_asks_together_in_the_tasks_order() {
+        let mut world = world("asks-board-", "2026-12-18T10:00:00Z");
+        add(&world.task.id, "A route", "infra", "", "", None).unwrap();
+        add(&world.task.id, "An account", "the supplier", "", "", None).unwrap();
+        at(&mut world.home, "2026-12-18T10:05:00Z");
+        // A task that matters more comes first, with all of its asks under it.
+        let urgent = tasks::create(
+            world._dir.path(),
+            None,
+            "Write the notes",
+            "",
+            "4h",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        add(
+            &urgent.id,
+            "A dataset of hotels with benefits",
+            "data",
+            "S17",
+            "",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            shown(),
+            vec![
+                (urgent.id.clone(), "data".to_string()),
+                (world.task.id.clone(), "infra".to_string()),
+                (world.task.id.clone(), "the supplier".to_string()),
+            ]
+        );
+
+        // Two tasks that tie on everything are still kept apart: the id decides between them, never
+        // the times of their asks.
+        let same = tasks::create(
+            world._dir.path(),
+            None,
+            "Add the notes to the portal",
+            "",
+            "4h",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        at(&mut world.home, "2026-12-18T10:20:00Z");
+        add(&same.id, "A reviewer for the notes", "review", "", "", None).unwrap();
+        let first = if same.id < urgent.id { &same } else { &urgent };
+        let second = if first.id == same.id { &urgent } else { &same };
+        assert_eq!(
+            shown(),
+            vec![
+                (
+                    first.id.clone(),
+                    if first.id == same.id {
+                        "review"
+                    } else {
+                        "data"
+                    }
+                    .to_string()
+                ),
+                (
+                    second.id.clone(),
+                    if second.id == same.id {
+                        "review"
+                    } else {
+                        "data"
+                    }
+                    .to_string()
+                ),
+                (world.task.id.clone(), "infra".to_string()),
+                (world.task.id.clone(), "the supplier".to_string()),
+            ]
+        );
+    }
+
+    fn shown() -> Vec<(String, String)> {
+        board()
+            .unwrap()
+            .into_iter()
+            .map(|(task, ask)| (task.id, ask.who))
+            .collect()
+    }
+
+    fn get_status(task_id: &str, ask_id: &str) -> String {
+        load(task_id)
+            .unwrap()
+            .into_iter()
+            .find(|ask| ask.id == ask_id)
+            .map(|ask| ask.status)
+            .unwrap()
+    }
+}

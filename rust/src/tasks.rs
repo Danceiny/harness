@@ -651,12 +651,17 @@ pub fn priority(task: &Task, moment: Option<DateTime<Utc>>) -> &'static str {
     }
 }
 
-/// Priority first, then deadline (none last), then age.
-pub fn sort_key(task: &Task, moment: Option<DateTime<Utc>>) -> (String, DateTime<Utc>, String) {
+/// Priority first, then deadline (none last), then age — and the id last, so that two tasks never
+/// tie: a board that sorted by this key keeps each task's rows together whatever was created when.
+pub fn sort_key(
+    task: &Task,
+    moment: Option<DateTime<Utc>>,
+) -> (String, DateTime<Utc>, String, String) {
     (
         priority(task, moment).to_string(),
         deadline_of(task).unwrap_or(DateTime::<Utc>::MAX_UTC),
         task.created.clone(),
+        task.id.clone(),
     )
 }
 

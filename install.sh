@@ -269,6 +269,21 @@ case "$MODE" in
     chmod 755 "$HARNESS"
     ;;
   source)
+    # A rustup toolchain is found through HOME: its proxies live in ~/.cargo/bin and read ~/.rustup. A shell
+    # whose HOME is not the one it was installed for — an agent's, a test's — has neither, so the toolchain's
+    # homes are named for it, from the home the user actually has.
+    if [ -z "${RUSTUP_HOME:-}" ] && [ ! -d "$HOME/.rustup" ]; then
+      installed_home="$(cd "$(eval echo "~$(id -un)" 2>/dev/null)" 2>/dev/null && pwd -P)"
+      if [ -n "$installed_home" ] && [ -d "$installed_home/.rustup" ]; then
+        RUSTUP_HOME="$installed_home/.rustup"; export RUSTUP_HOME
+      fi
+    fi
+    if [ -z "${CARGO_HOME:-}" ] && [ ! -d "$HOME/.cargo" ]; then
+      installed_home="$(cd "$(eval echo "~$(id -un)" 2>/dev/null)" 2>/dev/null && pwd -P)"
+      if [ -n "$installed_home" ] && [ -d "$installed_home/.cargo" ]; then
+        CARGO_HOME="$installed_home/.cargo"; export CARGO_HOME
+      fi
+    fi
     command -v cargo >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/cargo" ] ||
       die "building from source needs the Rust toolchain (cargo 1.85 or later): https://rustup.rs"
     command -v cargo >/dev/null 2>&1 || PATH="$HOME/.cargo/bin:$PATH"

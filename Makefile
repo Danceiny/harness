@@ -4,13 +4,14 @@ help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 16
 
 # The gate: the Rust binary's own tests — the unit tests, the golden corpus replayed through the
-# real binary, and the documentation held to the binary's command line.
+# real binary, and the documentation held to the binary's command line. `--no-fail-fast`: a red
+# part hides no other (with the documentation red, the corpus did not run at all).
 verify: rust-test ## everything a change must pass (what CI runs)
 
 test: rust-test ## the same as verify
 
 rust-test: ## the Rust binary: unit tests, the golden corpus, the documentation
-	cd rust && cargo test --workspace --all-targets
+	cd rust && cargo test --workspace --all-targets --no-fail-fast
 
 install-test: ## the installer, run for real in a home of its own (FAST=1 skips the source builds)
 	cd rust && cargo build --locked

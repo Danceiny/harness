@@ -300,28 +300,45 @@ Three modules are committed ahead of the hooks wave and read by nobody yet:
 - **The ancestry is read fail-closed** (`5859131`): `lineage::walk` says what stopped it, and
   `auth::agent_origin()` answers '' only when the walk reached the system.
 
-**M14 — learned once, then it is a tool** (the owner's correction of 2026-12-18; `docs/design-brief.md`
-has the row). Detection's product is not a note and not a per-engineer cache: it is a manifest in the
-repository, reviewed and versioned with the code, that runs the same way every time with no model in
-the loop.
+**M14 — harness generates and maintains the tools.** The owner's correction of 2026-12-18, twice:
+first "remembering is not enough, it has to be a deterministic tool", then "harness itself generates
+and maintains a whole set of build and deploy scripts — first a skill, then an application, which is
+more efficient than a skill". `docs/design-brief.md` has the row.
 
-- `.harness/tools.toml`, `version = 1`: `[[toolchain]]` (`name`, `need` — a version constraint —
-  and `check`, the command whose output says the version), and `[[step]]` in the order they run
-  (`name`, `run`, `timeout`, `after`); steps named `build`, `test` and `deploy` are what the gate,
-  `harness verify` and the release call. What was learned the hard way is a step with a script
-  under `.harness/tools/` (`set -euo pipefail`, idempotent, with a `check` that skips it when the
-  machine is already satisfied).
-- `harness bootstrap` prints the manifest it detects; `--write` writes the manifest and the script
-  skeletons and never overwrites a file that differs — it shows the diff. It is a change like any
-  other: committed with the task.
-- `harness doctor` runs every toolchain's `check` first and fails fast on a version outside `need`,
-  naming the step that fixes it; then it runs the environment checks of the steps.
-- **A fix made by hand becomes a tool change (M11).** For a task, the evidence index is read for
-  the same command that failed and later passed on the same commit. Each such pair is a question the
-  stop gate asks: either `.harness/tools.toml` or a script under `.harness/tools/` changed after the
-  failing run, or the task carries a one-line note that says it was the code (`harness tool note
-  <failed id> <passed id> --because "…"`), stored on the task like an attestation. Neither, and the
-  stop is refused.
+- **The manifest is the source.** `.harness/tools.toml`, `version = 1`: `[[toolchain]]` (`name`,
+  `need`, `check`), `[[step]]` in a known order (`name`, `run`, `timeout`, `after`, `check`, and for
+  a learned one `why` and `learned_from`, the two evidence ids that showed the need).
+  `tools::Manifest` reads it strictly.
+- **Harness generates the set from it**, all under `.harness/tools/` and committed with the code:
+  - `check`, `setup`, `build`, `test`, `deploy` — a script of three lines each, ending in
+    `exec harness tool run <step> "$@"`. They are what any agent, a person or CI runs; nothing in
+    them is left to a reader.
+  - `skills/<step>.md` — the same knowledge as a skill: what the step is for, what it needs, the
+    command it runs, what a failure looks like, and every fix learned into it with its reason. It
+    is for an agent that has to go beyond the deterministic path.
+  - `README.md` — what the directory is and how it changes: never by editing a generated file; by
+    `harness tool learn`, which writes the manifest and generates again.
+- **The application is `harness tool run <step>`**: it reads the manifest, refuses one that does not
+  parse or that names a step waiting for itself, runs the toolchains' checks first and fails fast
+  (`Manifest::environment_problems`), then the step and whatever it names in `after`, in order — a
+  step whose `check` passes is skipped — each through `evidence::run_recorded_env` under the
+  manifest's time limit, and prints the receipt. No model is in this path: it costs one process
+  start plus the command itself, and it is the same every time. A skill is read by a model on every
+  use.
+- **Learning is how the tool evolves (M11).** `harness tool learn --failed <id> --passed <id> --what
+  "<what was done to the machine>" --run "<the command that does it>" [--check "<true when already
+  done>"] [--name <step>]` adds a step with `why` and `learned_from`, generates again, and journals
+  `tool.learn` with both ids. The stop gate's question about a fix made by hand (`tools::problems`)
+  is answered by it — or by `harness tool note` when it was the code after all.
+- **Drift is named.** `harness tool check` compares every generated file with what the manifest
+  generates now; one that differs was edited by hand. `harness tool generate` writes the set again.
+- `harness bootstrap` prints what detection finds; `--write` writes the manifest and the set where
+  the repository has none, and never overwrites a manifest that is there — steps learned the hard
+  way live in it.
+
+What exists in `rust/src/tools.rs` already and must keep its signature, because the hooks and the
+`gates` lane call it: `Manifest::{parse, load, step, ordered, gate, environment_problems, to_text}`,
+`propose`, `write`, `hand_fixes`, `problems`, `note`, `line`, `SCRIPTS`, `MANIFEST`.
 
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
 

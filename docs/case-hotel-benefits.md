@@ -64,13 +64,13 @@ mechanism is new — something the original brief did not name — the row says 
 | 10 | **State was scattered.** | 32 checkouts; the main clones 8 to 129 commits behind their own branches; one 580 commits ahead and unpushed; nineteen takeover handoffs | One task, one workspace root, one clone per repository, every checkout a lease that is reclaimed; the handoff is a file the next agent reads, whatever the tool (A5, A7, H3) | 0.3 |
 | 11 | **Approval went both ways.** | sixteen serial approvals of individual patches in one tool — and, in the other, the agent added two supplier calls to the most critical path unasked and was corrected three times: *you do not add or remove calls on this path on your own* | Reversible actions never asked; irreversible ones by scenario, remembered; **and a new scenario**: changing what a core request path depends on is the human's decision (H4–H6) | 0.3 (new: H7) |
 | 12 | **The report was unreadable.** | "do not use `1000400`, I understand none of it"; a 220 kB test report; a 16 kB handoff | Pyramid at every stop, judged for its reader (X1, X2) | 0.3 |
-| 13 | **The toolchain was re-learned every time.** | a compiler version that does not fit the test framework; link-name flags; a build of an old RPC compiler from source; module-metadata repair scripts; a clone rate limit | **Learned once, then it is a tool.** What a repository needs to build, test and deploy is detected once and written as a manifest in the repository — pinned toolchains, an environment check that fails fast, timed commands — that runs the same way every time with no model in the loop. An environment problem met during a task ends as a change to that tool, with the failing and the passing run as its evidence: never as a note | 0.2 (detect), 0.3 (new: M14) |
+| 13 | **The toolchain was re-learned every time.** | a compiler version that does not fit the test framework; link-name flags; a build of an old RPC compiler from source; module-metadata repair scripts; a clone rate limit | **Learned once, then harness generates and maintains the tools.** What a repository needs is written as a manifest in the repository — toolchains and versions, steps in order, with checks and time limits — and from it harness generates `setup`, `check`, `build`, `test` and `deploy` as scripts that run the same way for every agent, person and machine, plus the same knowledge as skills for what needs judgment. A fix met during a task is learned into the tool with the failing and the passing run as its reason: never a note | 0.2 (detect), 0.3 (new: M14) |
 
 Four of these rows are new requirements the brief did not have: external asks first (A10), claims that
 cite evidence (A11), a core-path change as an authorization scenario (H7), and the environment named in
 every record (H2, strengthened). A fifth came from the owner's reading of row 13: remembering is not
-enough, what is learned has to be a deterministic tool, and self-improvement has to include the tools
-themselves (M14).
+enough — harness has to generate and maintain the tools itself, first as skills, then as
+applications (M14).
 
 ## What two hours can mean
 

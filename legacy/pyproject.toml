@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "danceiny-harness"
+dynamic = ["version"]
+description = "An engineer that finishes the job: Definition of Done, evidence, authorization, a clock and a handoff for any coding agent."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Danceiny" }]
+keywords = ["ai", "agents", "coding-agent", "harness", "developer-tools", "claude-code", "codex"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Danceiny/harness"
+Documentation = "https://github.com/Danceiny/harness/tree/main/docs"
+Issues = "https://github.com/Danceiny/harness/issues"
+Changelog = "https://github.com/Danceiny/harness/blob/main/CHANGELOG.md"
+
+[project.scripts]
+harness = "harness.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "harness.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+harness = ["data/*.md", "data/*.toml", "data/playbooks/*.md", "data/templates/*.md", "data/skill/*.md"]

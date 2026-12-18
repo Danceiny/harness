@@ -1,10 +1,10 @@
 # The kernel in Rust
 
 `harness` **is** the Rust binary (`rust/src/*.rs`); the text it ships is compiled in from
-`rust/data/`. Rust is the implementation to extend. The Python tree it was ported from is gone from
-the working tree (read it at tag `python-v0.1`) and is **historical only** — useful as archaeology,
-**not** an oracle and not a truth to match. When Rust and that tree disagree, fix or evolve **Rust**
-(and its tests); do not treat Python as the spec.
+`rust/data/`. Rust is the implementation to extend. The Python tree it was ported from is kept under
+`legacy/`, verbatim, and is **historical only** — useful as archaeology and to compare the two,
+**not** an oracle and not a truth to match. Nothing builds, tests or installs it. When Rust and that
+tree disagree, fix or evolve **Rust** (and its tests); do not treat Python as the spec.
 
 Why Rust: the hooks run on every tool call of every agent session, for years. Measured on one machine,
 the same minimal hook takes 3.9 ms in Rust, 6.0 ms in Go, 15.6 ms on Bun and 77–132 ms in the Python
@@ -17,12 +17,12 @@ kernel as it was; the binary is 1.5 MB and needs no interpreter.
 | `rust/Cargo.toml`, `rust/src/` | the product: `harness` library + binary |
 | `rust/PORTING.md` | this file: rules and where the waves stand |
 | `rust/tests/` | tests, including a golden corpus of recorded wire cases (regression fixtures) |
-| `src/harness/` (Python) | frozen legacy; do not grow it; safe to ignore for new work |
-| `tests/` (Python) | legacy suite around that tree; not authoritative for Rust behaviour |
-| `data` | embedded into the binary through `rust/src/data.rs` |
+| `data/` | the text the binary ships, embedded through `rust/src/data.rs` |
+| `../legacy/src/harness/` (Python) | frozen; do not grow it; safe to ignore for new work |
+| `../legacy/tests/` (Python) | the suite around that tree; not authoritative for Rust behaviour |
 
-Moving the crate to the repository root (and deleting the Python tree) can happen whenever the layout
-is inconvenient — it is housekeeping, not a gated "cutover".
+Moving the crate to the repository root, or dropping `legacy/`, can happen whenever — it is
+housekeeping, not a gated "cutover".
 
 ## Ground rules
 
@@ -71,7 +71,7 @@ is inconvenient — it is housekeeping, not a gated "cutover".
 
 ## Building and testing
 
-It needs a stable Rust toolchain (1.85 or later); recording the golden corpus also needs Python 3.
+It needs a stable Rust toolchain (1.85 or later) and nothing else.
 
 ```sh
 cd rust

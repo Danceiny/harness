@@ -110,6 +110,10 @@ compiled binary starts in about 4 ms where the Python kernel took 77–132 ms.
 **Cost.** A release is built for each platform (`.github/workflows/release.yml`), and a machine with another
 one builds from source with the Rust toolchain.
 
+**What stays.** The Python the binary replaced is kept under `legacy/`, verbatim, as what the binary is
+compared with — a hook's time, a command's output. Nothing builds, tests or installs it, and where the two
+disagree the binary is right (`rust/PORTING.md`).
+
 ### Two state roots
 
 **Decision.** Authority and memory live with the engineer; tasks and handoffs live with the repository.

@@ -38,9 +38,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
-- **The Python is gone.** `src/harness/`, its tests, `pyproject.toml` and the Python launcher are removed;
-  the text the binary ships is compiled in from `rust/data/`. Read the old tree at tag `python-v0.1`.
-  `make verify` is `cargo test --workspace --all-targets`.
+- **The Python is out of the product.** `make verify` is `cargo test --workspace --all-targets`, the
+  installer installs the binary, and the plugin's `bin/harness` launches it. The Python the binary was
+  ported from is kept verbatim under `legacy/` as a reference, to compare the two; nothing builds, tests
+  or installs it. The text the binary ships is compiled in from `rust/data/`.
 - **The documentation is tested in Rust** (`rust/tests/docs.rs`): every `harness …` it names is on the
   binary's command line (`rust/command-line.txt`, written from the grammar) with those options, links
   resolve, no machine's path and no person's address ships, what every session loads stays within its

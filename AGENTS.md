@@ -6,8 +6,9 @@ This repository is the harness itself. If you are an agent changing it:
   replayed through the real binary, and the documentation held to the binary's command line. It needs a Rust
   toolchain (1.85 or later), `git` and `ps`, nothing else. `tests/installer.sh` runs the installer for real
   in a home of its own (`--fast` skips the source builds).
-- The product is one Rust binary (`rust/`), with the text it ships compiled in (`rust/data/`). The Python it
-  was ported from is gone from the tree; read it at tag `python-v0.1`.
+- The product is one Rust binary (`rust/`), with the text it ships compiled in (`rust/data/`). The Python
+  it was ported from is kept under `legacy/` as a reference, to compare the two: nothing builds, tests or
+  installs it, and it is not the spec.
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) for the rules of the codebase, and
   [docs/architecture.md](docs/architecture.md) for why things are the way they are.
 - A Rust test builds its own scratch home (`testutil::Home`). Never point a test — or an experiment — at the

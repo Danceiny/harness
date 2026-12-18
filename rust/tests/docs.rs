@@ -39,9 +39,11 @@ fn root() -> PathBuf {
 }
 
 const TEXT_SUFFIXES: [&str; 6] = [".md", ".toml", ".sh", ".json", ".yml", ".yaml"];
-const SKIP_DIRS: [&str; 9] = [
+const SKIP_DIRS: [&str; 10] = [
     ".git",
     "tests",
+    // The Python the binary was ported from, kept to be compared with: not documentation.
+    "legacy",
     "__pycache__",
     "build",
     "dist",

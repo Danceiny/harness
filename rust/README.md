@@ -3,8 +3,8 @@
 `harness` is one binary. Everything it ships is compiled in (`data/`): the policy, the contract, the
 skill, the playbooks, the templates. It is proven by its unit tests, by a recorded corpus replayed
 through the real binary (500-odd cases of argv in, stdout, stderr and exit out), and by the
-documentation held to its command line (`tests/docs.rs`). The Python it was ported from is gone from
-the tree; read it at tag `python-v0.1`.
+documentation held to its command line (`tests/docs.rs`). The Python it was ported from is kept under
+`../legacy/` as a reference, to compare the two; nothing uses it.
 
 ```sh
 cargo test --workspace --all-targets   # unit tests, the golden corpus and the documentation, against the debug binary

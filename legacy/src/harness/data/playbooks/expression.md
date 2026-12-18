@@ -1,0 +1,45 @@
+---
+name: expression
+title: Conclusion-First Writing for Every Audience
+load_when: writing any report, status update, PR description, root-cause report, handoff summary or message to a human
+---
+# Conclusion-First Writing for Every Audience
+
+Lead with the conclusion, then two to five key points, then the evidence, in the reader's language (the pyramid principle). If you cannot state the conclusion in one line of about 140 characters, you have not finished thinking.
+
+## Method
+1. **Pick the audience and start from its template**: `harness report --for <audience>`, one of programmer, architect, quality, lead, product-logic, product-design, visual, business. Several audiences means several reports or clearly labelled sections. Produces: skeleton.
+2. **Write the conclusion line** (≤ ~140 characters): the outcome, its status (done, blocked, at risk, TODO) and the one number that matters. Produces: line 1.
+3. **Write 2–5 key points**, one sentence each, non-overlapping, ordered by what this reader needs most. Produces: key points.
+4. **Attach evidence under the points**: evidence ids, commands with exit codes, links, numbers with units, time window and source. Produces: evidence section.
+5. **Write at the audience's altitude.** Produces: audience-specific body.
+   - programmer (micro): exact files and functions, commands, exit codes, how to reproduce.
+   - architect (macro): boundaries, data ownership, contracts, trade-offs, the rejected alternative.
+   - quality: what changed, stability, forward and backward compatibility, what was tested at which level, and what was not.
+   - lead: the conclusion, risk, ETA, and the support or decision requested, in five lines or fewer.
+   - product-logic: the core business rules, written as condition → result.
+   - product-design: the solution and its user flow, step by step.
+   - visual: the UI/UX effect: before and after screenshots; empty, loading and error states.
+   - business: business impact, result-oriented: who, how much, how long.
+6. **Use plain words**: spell out or drop internal names; give numbers a unit and a window ("312 failed orders per day, 2026-12-01 to 2026-12-07 UTC"); write absolute dates with a timezone, never "yesterday"; for readers who are not programmers, keep PR numbers, SHAs and gate names in the evidence section. Produces: readable text.
+7. **Declare the unverified**: a short "Not verified" list, each item with the check that would settle it. Produces: unknowns list.
+8. **Distill**: delete every sentence the reader would not act on; bold at most three phrases; cap a status update at 10 lines and a PR description at 40; move the investigation narrative to the handoff. Produces: final text.
+9. **Lint**: run `harness report lint <file>` and fix every finding. Produces: a clean report.
+
+## Checks
+- Is the first line the conclusion, ≤ ~140 characters, with a status?
+- Could the reader act after reading only the first three lines?
+- Does every number carry a unit, a time window and a source?
+- Is what was not verified stated explicitly?
+- Is the body written at this audience's altitude (micro for the programmer, macro for the architect, impact for the business)?
+- Did `harness report lint` pass?
+
+## Anti-patterns
+- A chronological narrative ("first I looked at ...") → conclusion first; the narrative goes to the handoff.
+- PR numbers, SHAs, gate names and codenames in a note to a lead or PM → the plain outcome; IDs stay in the evidence section.
+- Bold everywhere → at most three highlights.
+- "Improved performance" → "p99 on /search fell from 1.8 s to 0.4 s over 7 days".
+- The ask buried at the end → the decision requested, with your default, in the first three lines.
+- A to-do list under a "done" headline → state TODO or blocked plainly.
+- Bad news hidden in an appendix → state it once in the body; details may go to the appendix.
+- One text for every audience → one report per audience, or labelled sections.

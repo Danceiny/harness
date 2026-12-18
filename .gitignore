@@ -5,3 +5,5 @@ dist/
 /.install
 /target
 rust/target/
+# what running the Python under legacy/ leaves behind
+__pycache__/

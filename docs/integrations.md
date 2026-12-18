@@ -239,13 +239,24 @@ pointing at the flagship (or the reverse) is worth knowing.
 ## Key — `channel`
 
 Inside a Key workspace (a HappyClaw-family chat workspace), `harness integrate key` points the `[notify]`
-channel at it: approval requests, stalls and new standing grants reach you in your chat. You answer where the
-agent is listening — `approve <id>` typed in its conversation reaches harness through the agent tool's
-message hook — or with `harness auth approve <id>` in a terminal.
+channel at it: approval requests, stalls and new standing grants are handed to the workspace's message tool.
+Key's host takes a message to a chat outside the web page only when the message names that chat, so the
+channel names the one the workspace is answering (`HAPPYCLAW_CHAT_JID`); from the web page, where there is
+no other chat, the message lands on the page.
 
-**Verified** with a stand-in for the workspace's message tool; not exercised in a live workspace.
+You answer with `harness auth approve <id>` in a terminal. `approve <id>` typed in the conversation is your
+answer only where that chat is a registered channel (see
+[configuration](configuration.md#notify-reaching-the-human)): a session the agent's SDK starts takes a
+prompt for a program's, and Key does not yet mark the turns that carry a person's message.
 
-Outside one, `[notify] command` takes any program — see
+**Verified** against a live host on 2026-12-19 — a scratch instance of a Key host, and the real
+`happyclaw-tool`. `harness integrate key` wrote the channel from inside a workspace; an approval request
+reached the workspace's queue and the host took it, and kept it for the web page because it named no chat.
+The host's own rule was read for the rest: outside a turn, a message reaches a chat only by naming one the
+workspace is bound to. Not exercised: a message delivered to a real IM chat, and a turn run by an agent
+under harness.
+
+Outside a workspace, `[notify] command` takes any program — see
 [configuration](configuration.md#notify-reaching-the-human).
 
 ## Gemini CLI, OpenCode, GitHub Copilot — `experimental`

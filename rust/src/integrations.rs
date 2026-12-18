@@ -2223,9 +2223,12 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
         "key" => {
             if !present(name).is_empty() {
                 vec![
-                    "Decisions typed in the chat (`approve <request id>`) reach harness through the agent tool's \
-                     prompt hook; a relay that calls `harness auth approve` itself must be listed under [auth] \
-                     channels and set HARNESS_HUMAN_CHANNEL to that name."
+                    "Messages name the chat the workspace is answering (HAPPYCLAW_CHAT_JID): outside a turn, \
+                     Key keeps one for the web page unless it names a chat. Decisions typed in the chat \
+                     (`approve <request id>`) are the human's only where that chat is registered: list it \
+                     under [auth] channels, and have the workspace set HARNESS_HUMAN_CHANNEL to that name on \
+                     the turns that carry a person's message. A session an SDK starts takes a prompt for a \
+                     program's until then; they answer with `harness auth approve` in a terminal."
                         .to_string(),
                 ]
             } else {
@@ -3032,14 +3035,21 @@ pub fn channel_key(event: &Value) -> i32 {
         .get("urgent")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let argv: Vec<String> = [
+    let mut argv: Vec<String> = vec![
         "happyclaw-tool".to_string(),
         "send_message".to_string(),
         "--stdin".to_string(),
-    ]
-    .into_iter()
-    .chain(urgent.then(|| "--urgent".to_string()))
-    .collect();
+    ];
+    if urgent {
+        argv.push("--urgent".to_string());
+    }
+    // Key's host takes a message to a chat a person reads outside the web page only when the
+    // message names that chat: one that names none stays on the web page whenever no turn is
+    // running — a stall, an approval asked for after the turn, a task that needs someone.
+    if let Some(chat) = key_chat() {
+        argv.push("--channel".to_string());
+        argv.push(chat);
+    }
     let payload = lines.join("\n");
     match run_with_stdin(&argv, payload.as_bytes(), Duration::from_secs(20)) {
         Ok((code, errors)) => {
@@ -3053,6 +3063,17 @@ pub fn channel_key(event: &Value) -> i32 {
             1
         }
     }
+}
+
+/// The chat a Key workspace is answering, when it is one a person reads outside the web page.
+///
+/// It is in `HAPPYCLAW_CHAT_JID`, set by the workspace's host for the turn. The web page's own
+/// chat (`web:<folder>`) is where an unnamed message goes anyway, and is not one a message can
+/// be sent to by name.
+fn key_chat() -> Option<String> {
+    let chat = std::env::var("HAPPYCLAW_CHAT_JID").ok()?;
+    let chat = chat.trim();
+    (!chat.is_empty() && !chat.starts_with("web:")).then(|| chat.to_string())
 }
 
 /// `argv` with `input` on its stdin, to the end or the timeout, whichever comes first.
@@ -5038,12 +5059,11 @@ mod tests {
 
     // --- the Key channel adapter -------------------------------------------------------------
 
-    #[test]
-    fn the_key_channel_hands_the_event_to_the_workspace_tool() {
-        let mut world = World::new("integ-channel");
+    /// A `happyclaw-tool` that notes its arguments and swallows what it is given: the workspace's
+    /// message tool, as far as the channel can tell.
+    fn workspace_tool(world: &mut World, sink: &Path) {
         let bin = world.user.join("bin");
         fs::create_dir_all(&bin).unwrap();
-        let sink = world.user.join("sent.txt");
         let tool = bin.join("happyclaw-tool");
         fs::write(
             &tool,
@@ -5061,6 +5081,13 @@ mod tests {
             std::env::var("PATH").unwrap_or_default()
         );
         world.home.set_more("PATH", &path);
+    }
+
+    #[test]
+    fn the_key_channel_hands_the_event_to_the_workspace_tool() {
+        let mut world = World::new("integ-channel");
+        let sink = world.user.join("sent.txt");
+        workspace_tool(&mut world, &sink);
         let event = json!({
             "kind": "approval",
             "title": "Approval needed: Real money moves (refund)",
@@ -5075,10 +5102,39 @@ mod tests {
         assert_eq!(code, 0);
         let sent = fs::read_to_string(&sink).unwrap();
         assert!(
-            sent.contains("args: send_message --stdin --urgent"),
-            "{sent}"
+            sent.contains("args: send_message --stdin --urgent\n"),
+            "a chat nobody names: {sent}"
         );
         assert!(sent.contains("[Ada] Approval needed"), "{sent}");
         assert!(sent.contains("R-20260101-abcdef"), "{sent}");
+    }
+
+    #[test]
+    fn the_key_channel_names_the_chat_a_person_reads_and_never_the_web_page() {
+        // Outside a turn, the workspace's host keeps a message for the web page unless it names
+        // the chat it is for. `web:<folder>` is the web page: an unnamed message goes there anyway,
+        // and the host takes none to it by name.
+        let cases: [(&str, &str, bool); 4] = [
+            ("feishu:oc_7f3a9c", "feishu:oc_7f3a9c", true),
+            ("telegram:-100123456", "telegram:-100123456", true),
+            ("web:main", "", false),
+            ("  ", "", false),
+        ];
+        for (index, (chat, named, is_named)) in cases.into_iter().enumerate() {
+            let mut world = World::new(&format!("integ-channel-chat-{index}"));
+            let sink = world.user.join("sent.txt");
+            workspace_tool(&mut world, &sink);
+            world.home.set_more("HAPPYCLAW_CHAT_JID", chat);
+            let event =
+                json!({ "title": "Stalled: waiting for the registry", "engineer_name": "Ada" });
+            assert_eq!(channel_key(&event), 0);
+            let sent = fs::read_to_string(&sink).unwrap();
+            let wanted = if is_named {
+                format!("args: send_message --stdin --channel {named}\n")
+            } else {
+                "args: send_message --stdin\n".to_string()
+            };
+            assert!(sent.contains(&wanted), "{chat:?}: {sent}");
+        }
     }
 }

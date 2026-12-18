@@ -2892,7 +2892,11 @@ pub fn decide(
                 if state_name != "pending" {
                     bail!("request {} is already {}", request_id, state_name);
                 }
-                if !within.is_empty() && holder != within {
+                // A request filed in a project is answered there: a conversation elsewhere is not
+                // the place to say yes to it. One filed outside every project — from a repository
+                // that carries no project file — belongs to nowhere in particular, and is answered
+                // from wherever the human is, a chat included.
+                if !within.is_empty() && holder != within && holder != NO_PROJECT {
                     bail!(
                         "request {} belongs to {}, not to this project: answer it there, or with \
                      `harness auth approve {}` in a terminal",
@@ -5744,6 +5748,41 @@ mod tests {
             gate_cmd(&work, "gh repo edit o/r --visibility public", "t3").action,
             ALLOW,
             "the second half on its own was never the question"
+        );
+    }
+
+    #[test]
+    fn a_request_that_belongs_to_no_project_is_answered_from_any_chat() {
+        // Declared from a repository that carries no project file, a request belongs to no project.
+        // A human who has only a chat answers it from the conversation they are in, and that
+        // conversation is in a project: it must not read as answering another project's request.
+        let _home = Home::new("auth-no-project-");
+        let (request, status) = file_request(
+            None,
+            "owner-decision",
+            "registry",
+            "Publish the package",
+            "",
+            "",
+            "declared",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        assert_eq!(status, "pending");
+        let ident = request
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
+        let elsewhere = project_key(Some(&Project::new("/nowhere")));
+        decide(&ident, true, "chat", false, "", false, &elsewhere).unwrap();
+        assert_eq!(
+            get_request(&ident).unwrap()["state"],
+            Value::String("approved".into())
         );
     }
 

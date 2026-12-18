@@ -101,6 +101,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Key's channel names the chat it answers.** A Key host keeps a workspace message for the web page unless
+  it names the chat it is for, so an approval asked for outside a turn never reached an IM chat. The channel
+  passes the chat in `HAPPYCLAW_CHAT_JID`.
+- **A request that belongs to no project is answered from any chat.** Declared from a repository that carries
+  no project file, it was refused from a conversation in a project — "belongs to no project, not to this
+  project" — though the human there had only that chat.
 - Under Python 3.15, whose `tomllib` reads TOML 1.1, harness still refuses what TOML 1.1 added (a trailing
   comma or a line break in an inline table, the `\x` and `\e` escapes, a time without seconds): a project
   file that reads on one engineer's machine reads on every other.

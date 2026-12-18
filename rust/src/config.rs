@@ -1,0 +1,1008 @@
+//! Configuration: built-in defaults, overlaid by the engineer's and the project's files.
+//!
+//! Everything a person may want to tune is a key in one of two TOML files:
+//!
+//! * `$HARNESS_HOME/engineer.toml` — who this engineer is and how it works.
+//! * `<repo>/.harness/project.toml` — what "verified" and "done" mean here.
+//!
+//! A project file can make this engineer stricter but never more permissive: it is content from a
+//! repository, and opening a repository must not grant authority.
+//!
+//! A file is read as a whole and then deep-merged onto the defaults, so a table a person writes in part
+//! (`[tiers.flash]` alone) keeps every default it does not name. Keys this module does not model are
+//! kept out of the way rather than refused: a file written by a newer harness still loads.
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::bail;
+use crate::paths::{self, Project};
+use crate::rules::Rule;
+use crate::util::{self, HarnessError, Result};
+
+/// Verification trails are kept at least three months.
+pub const EVIDENCE_FLOOR_DAYS: i64 = 90;
+
+const ENGINEER_TABLES: &[&str] = &[
+    "engineer", "tiers", "roles", "runners", "notify", "retention", "auth", "stop", "memory", "loopx", "inbox", "report",
+    "brief", "run",
+];
+const PROJECT_TABLES: &[&str] = &["project", "gates", "dod", "tools", "auth", "state", "sync"];
+
+// --- the engineer ---------------------------------------------------------------------------------------
+
+/// Who this engineer is. One harness home is one engineer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Identity {
+    pub id: String,
+    pub name: String,
+    /// backend, frontend, fullstack, sre, qa, data, mobile, architect … any role you can name
+    pub role: String,
+    /// What this engineer is strongest at.
+    pub focus: Vec<String>,
+    pub level: String,
+    /// Language for reports to people; empty follows the person.
+    pub language: String,
+    /// One line on how this engineer works.
+    pub bio: String,
+}
+
+impl Default for Identity {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            role: "fullstack".to_string(),
+            focus: Vec::new(),
+            level: String::new(),
+            language: String::new(),
+            bio: String::new(),
+        }
+    }
+}
+
+/// A model tier: any agent CLI and any model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tier {
+    pub agent: String,
+    /// An alias the agent CLI resolves, or an exact model id; empty is the CLI's own default.
+    pub model: String,
+}
+
+impl Default for Tier {
+    fn default() -> Self {
+        Self { agent: "claude".to_string(), model: String::new() }
+    }
+}
+
+/// How `harness delegate` and `harness drive` start one agent headless.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Runner {
+    /// The command line, with `{prompt}` and `{model}` where they go.
+    pub command: Vec<String>,
+    pub extra: Vec<String>,
+}
+
+impl Default for Runner {
+    fn default() -> Self {
+        Self { command: Vec::new(), extra: Vec::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notify {
+    /// The command that receives one JSON event on stdin; empty reaches nobody.
+    pub command: String,
+    pub timeout_seconds: u64,
+}
+
+impl Default for Notify {
+    fn default() -> Self {
+        Self { command: String::new(), timeout_seconds: 15 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Retention {
+    pub evidence_days: i64,
+}
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self { evidence_days: EVIDENCE_FLOOR_DAYS }
+    }
+}
+
+/// Authorization: how often the same yes makes a standing grant, and who may answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuthConfig {
+    /// Consecutive approvals of the same thing after which the approval becomes a standing grant.
+    pub auto_after: i64,
+    pub request_ttl_hours: i64,
+    pub approval_ttl_hours: i64,
+    /// `auto`, `always` or `never`: whether the agent tool's own permission prompt may ask for harness.
+    pub native_prompt: String,
+    /// Chat bridges allowed to relay the human's decisions (`HARNESS_HUMAN_CHANNEL=<name>`).
+    pub channels: Vec<String>,
+    /// An `approve R-…` typed in the agent's chat counts as the human's answer.
+    pub chat_approval: bool,
+    /// Branches a force-push or a delete must be approved for; the remote's default branch always is.
+    pub protected_branches: Vec<String>,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for AuthConfig {
+    fn default() -> Self {
+        Self {
+            auto_after: 3,
+            request_ttl_hours: 24,
+            approval_ttl_hours: 4,
+            native_prompt: "auto".to_string(),
+            channels: Vec::new(),
+            chat_approval: true,
+            protected_branches: [
+                "main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod", "production",
+            ]
+            .iter()
+            .map(|branch| branch.to_string())
+            .collect(),
+            rest: Map::new(),
+        }
+    }
+}
+
+/// The stop gate, and the way out of a wall the agent cannot get past.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StopConfig {
+    pub enforce: bool,
+    /// After this many refusals without progress the task is marked stalled, the human is told, and the session may stop.
+    pub max_blocks_without_progress: i64,
+    pub max_blocks_same_gaps: i64,
+    /// With nothing in hand and tasks waiting, a stop is refused once with the next task named.
+    pub advance_queue: bool,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for StopConfig {
+    fn default() -> Self {
+        Self { enforce: true, max_blocks_without_progress: 3, max_blocks_same_gaps: 10, advance_queue: true, rest: Map::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenVikingConfig {
+    pub url: String,
+    pub api_key_env: String,
+    pub config_file: String,
+    pub timeout_seconds: u64,
+}
+
+impl Default for OpenVikingConfig {
+    fn default() -> Self {
+        Self { url: String::new(), api_key_env: "OPENVIKING_API_KEY".to_string(), config_file: String::new(), timeout_seconds: 4 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryConfig {
+    /// `auto`, `files` or `openviking`.
+    pub backend: String,
+    pub recall_in_brief: bool,
+    pub recall_limit: i64,
+    pub openviking: OpenVikingConfig,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for MemoryConfig {
+    fn default() -> Self {
+        Self { backend: "auto".to_string(), recall_in_brief: true, recall_limit: 3, openviking: OpenVikingConfig::default(), rest: Map::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoopxConfig {
+    pub mirror: bool,
+}
+
+impl Default for LoopxConfig {
+    fn default() -> Self {
+        Self { mirror: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InboxConfig {
+    /// A session may not stop while one of the human's messages is not triaged.
+    pub require_triage: bool,
+    pub max_chars: i64,
+}
+
+impl Default for InboxConfig {
+    fn default() -> Self {
+        Self { require_triage: true, max_chars: 4000 }
+    }
+}
+
+/// The shape of a report, checked by `harness report lint` and, at the stop, on the last message.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReportConfig {
+    pub enforce_on_stop: bool,
+    /// Messages up to this width are not judged.
+    pub lint_over_chars: i64,
+    pub lead_max_chars: i64,
+    pub max_chars: i64,
+    pub max_highlights: i64,
+}
+
+impl Default for ReportConfig {
+    fn default() -> Self {
+        Self { enforce_on_stop: true, lint_over_chars: 800, lead_max_chars: 240, max_chars: 6000, max_highlights: 7 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BriefConfig {
+    pub max_chars: i64,
+}
+
+impl Default for BriefConfig {
+    fn default() -> Self {
+        Self { max_chars: 1500 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunConfig {
+    pub max_iterations: i64,
+    /// How long `harness drive` may keep an agent on one task.
+    pub time_limit: String,
+}
+
+impl Default for RunConfig {
+    fn default() -> Self {
+        Self { max_iterations: 6, time_limit: "2h".to_string() }
+    }
+}
+
+/// `$HARNESS_HOME/engineer.toml`, with every default filled in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EngineerConfig {
+    pub engineer: Identity,
+    /// Model tiers by name. The flagship thinks (design, review, hard debugging); the flash tier does (most execution).
+    pub tiers: BTreeMap<String, Tier>,
+    /// A role names the tier that does its work.
+    pub roles: BTreeMap<String, String>,
+    pub runners: BTreeMap<String, Runner>,
+    pub notify: Notify,
+    pub retention: Retention,
+    pub auth: AuthConfig,
+    pub stop: StopConfig,
+    pub memory: MemoryConfig,
+    pub loopx: LoopxConfig,
+    pub inbox: InboxConfig,
+    pub report: ReportConfig,
+    pub brief: BriefConfig,
+    pub run: RunConfig,
+}
+
+impl Default for EngineerConfig {
+    fn default() -> Self {
+        let mut tiers = BTreeMap::new();
+        tiers.insert("flagship".to_string(), Tier { agent: "claude".to_string(), model: "opus".to_string() });
+        tiers.insert("flash".to_string(), Tier { agent: "claude".to_string(), model: "haiku".to_string() });
+        let roles = [
+            ("architect", "flagship"),
+            ("planner", "flagship"),
+            ("reviewer", "flagship"),
+            ("debugger", "flagship"),
+            ("coder", "flash"),
+            ("tester", "flash"),
+            ("runner", "flash"),
+            ("scribe", "flash"),
+        ]
+        .into_iter()
+        .map(|(role, tier)| (role.to_string(), tier.to_string()))
+        .collect();
+        let mut runners = BTreeMap::new();
+        runners.insert(
+            "claude".to_string(),
+            Runner {
+                command: ["claude", "-p", "{prompt}", "--model", "{model}"].iter().map(|s| s.to_string()).collect(),
+                extra: Vec::new(),
+            },
+        );
+        runners.insert(
+            "codex".to_string(),
+            Runner {
+                command: ["codex", "exec", "-m", "{model}", "-s", "workspace-write", "{prompt}"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+                extra: Vec::new(),
+            },
+        );
+        Self {
+            engineer: Identity::default(),
+            tiers,
+            roles,
+            runners,
+            notify: Notify::default(),
+            retention: Retention::default(),
+            auth: AuthConfig::default(),
+            stop: StopConfig::default(),
+            memory: MemoryConfig::default(),
+            loopx: LoopxConfig::default(),
+            inbox: InboxConfig::default(),
+            report: ReportConfig::default(),
+            brief: BriefConfig::default(),
+            run: RunConfig::default(),
+        }
+    }
+}
+
+// --- the project ----------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectIdentity {
+    /// ``owner-repo``; empty derives it from the origin URL.
+    pub id: String,
+    pub name: String,
+    /// The branch a task's change is measured from; empty is the remote's default.
+    pub base: String,
+}
+
+impl Default for ProjectIdentity {
+    fn default() -> Self {
+        Self { id: String::new(), name: String::new(), base: String::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gates {
+    /// The one command that says this tree is good; empty closes tasks without a verification run.
+    pub verify: String,
+    pub timeout_minutes: i64,
+}
+
+impl Default for Gates {
+    fn default() -> Self {
+        Self { verify: String::new(), timeout_minutes: 30 }
+    }
+}
+
+/// An extra Definition-of-Done item for every task in the repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectItem {
+    pub id: String,
+    pub text: String,
+    /// The command that decides it; empty is one the agent must attest with evidence.
+    pub run: String,
+    /// Limits the item to changes that touch matching paths; empty is every task.
+    #[serde(rename = "when")]
+    pub when: Vec<String>,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for ProjectItem {
+    fn default() -> Self {
+        Self { id: String::new(), text: String::new(), run: String::new(), when: Vec::new(), rest: Map::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DodConfig {
+    /// Generic items switched off here, by name.
+    pub disable: Vec<String>,
+    pub item: Vec<ProjectItem>,
+}
+
+impl Default for DodConfig {
+    fn default() -> Self {
+        Self { disable: Vec::new(), item: Vec::new() }
+    }
+}
+
+/// One of the project's operations: `harness x <name>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tool {
+    pub run: String,
+    pub about: String,
+    /// The scenario when the operation cannot be undone; empty is "it can".
+    pub scenario: String,
+    pub scope: String,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for Tool {
+    fn default() -> Self {
+        Self { run: String::new(), about: String::new(), scenario: String::new(), scope: String::new(), rest: Map::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectAuth {
+    /// Project-specific irreversible actions, added to the built-in scenarios.
+    pub rule: Vec<Rule>,
+    pub protected_branches: Vec<String>,
+}
+
+impl Default for ProjectAuth {
+    fn default() -> Self {
+        Self { rule: Vec::new(), protected_branches: Vec::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StateConfig {
+    /// Where task records live, inside the workspace: a handoff is only portable if its location is.
+    pub dir: String,
+}
+
+impl Default for StateConfig {
+    fn default() -> Self {
+        Self { dir: ".harness/tasks".to_string() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncConfig {
+    pub auto_commit: bool,
+    pub auto_push: bool,
+    pub message: String,
+}
+
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            auto_commit: true,
+            auto_push: true,
+            message: "chore(harness): {action} {task} — {summary}".to_string(),
+        }
+    }
+}
+
+/// `<repo>/.harness/project.toml`, with every default filled in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectConfig {
+    pub project: ProjectIdentity,
+    pub gates: Gates,
+    pub dod: DodConfig,
+    pub tools: BTreeMap<String, Tool>,
+    pub auth: ProjectAuth,
+    pub state: StateConfig,
+    pub sync: SyncConfig,
+}
+
+impl Default for ProjectConfig {
+    fn default() -> Self {
+        Self {
+            project: ProjectIdentity::default(),
+            gates: Gates::default(),
+            dod: DodConfig::default(),
+            tools: BTreeMap::new(),
+            auth: ProjectAuth::default(),
+            state: StateConfig::default(),
+            sync: SyncConfig::default(),
+        }
+    }
+}
+
+// --- reading --------------------------------------------------------------------------------------------
+
+thread_local! {
+    static LENIENT: Cell<bool> = const { Cell::new(false) };
+    static CACHE: RefCell<BTreeMap<PathBuf, EngineerConfig>> = RefCell::new(BTreeMap::new());
+    static PROBLEMS: RefCell<BTreeMap<PathBuf, String>> = RefCell::new(BTreeMap::new());
+}
+
+/// Hooks read engineer.toml leniently: a broken file means the defaults and a [`problem`], not a dead
+/// gate. Returns the previous setting; whatever was loaded under the other setting is forgotten.
+pub fn lenient(on: bool) -> bool {
+    let previous = LENIENT.with(|cell| cell.replace(on));
+    if previous != on {
+        CACHE.with(|cache| cache.borrow_mut().clear());
+    }
+    previous
+}
+
+/// Why engineer.toml could not be read the last time it was loaded leniently, or ``.
+pub fn problem() -> String {
+    let _ = load_engineer();
+    PROBLEMS.with(|problems| problems.borrow().get(&paths::engineer_config()).cloned().unwrap_or_default())
+}
+
+/// Nothing cached survives: call it after the file changed.
+pub fn forget() {
+    CACHE.with(|cache| cache.borrow_mut().clear());
+    PROBLEMS.with(|problems| problems.borrow_mut().clear());
+}
+
+pub fn load_engineer() -> Result<EngineerConfig> {
+    let path = paths::engineer_config();
+    if let Some(cached) = CACHE.with(|cache| cache.borrow().get(&path).cloned()) {
+        return Ok(cached);
+    }
+    let loaded = read_engineer(&path, LENIENT.with(|cell| cell.get()));
+    PROBLEMS.with(|problems| {
+        let mut problems = problems.borrow_mut();
+        match loaded.as_ref().ok().map(|read| read.problem.as_str()).unwrap_or("") {
+            "" => {
+                problems.remove(&path);
+            }
+            problem => {
+                problems.insert(path.clone(), problem.to_string());
+            }
+        }
+    });
+    let config = loaded?.config;
+    CACHE.with(|cache| cache.borrow_mut().insert(path, config.clone()));
+    Ok(config)
+}
+
+/// The file as it is now, not as it was.
+pub fn reload_engineer() -> Result<EngineerConfig> {
+    forget();
+    load_engineer()
+}
+
+pub fn engineer_exists() -> bool {
+    paths::engineer_config().is_file()
+}
+
+struct Read {
+    config: EngineerConfig,
+    problem: String,
+}
+
+fn read_engineer(path: &Path, lenient: bool) -> Result<Read> {
+    let mut raw = Map::new();
+    let mut problem = String::new();
+    if path.is_file() {
+        let read = fs::read_to_string(path)
+            .map_err(|error| HarnessError::new(error.to_string()))
+            .and_then(|text| toml_object(&text, ENGINEER_TABLES));
+        match read {
+            Ok(found) => raw = found,
+            Err(error) => {
+                let why = format!("{}: {}", path.display(), error.message);
+                if !lenient {
+                    return Err(HarnessError::new(why));
+                }
+                problem = why;
+            }
+        }
+    }
+    let mut merged = serde_json::to_value(EngineerConfig::default()).map_err(|error| HarnessError::new(error.to_string()))?;
+    deep_merge(&mut merged, &Value::Object(raw));
+    let config: EngineerConfig = match serde_json::from_value(merged) {
+        Ok(config) => config,
+        Err(error) => {
+            let why = format!("{}: {}", path.display(), error);
+            if !lenient {
+                return Err(HarnessError::new(why));
+            }
+            problem = why;
+            EngineerConfig::default()
+        }
+    };
+    Ok(Read { config: finish(config), problem })
+}
+
+/// The defaults a file leaves alone: a name for an engineer that has none, and the retention floor.
+fn finish(mut config: EngineerConfig) -> EngineerConfig {
+    if config.engineer.id.is_empty() {
+        let id = default_engineer_id(&config.engineer.name);
+        config.engineer.id = id.clone();
+        if config.engineer.name.is_empty() {
+            config.engineer.name = id;
+        }
+    }
+    config.retention.evidence_days = config.retention.evidence_days.max(EVIDENCE_FLOOR_DAYS);
+    config
+}
+
+/// ``<name or login>-<host>``: two engineers on one machine, or one name on two machines, stay apart.
+pub fn default_engineer_id(name: &str) -> String {
+    static NON_ALNUM: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let mut who = String::new();
+    if !name.trim().is_empty() {
+        // A short name ("Li", "Bo") is still a name; only one with no Latin letters gets a digest.
+        let lower = name.to_lowercase();
+        let dashed = NON_ALNUM.get_or_init(|| Regex::new(r"[^a-z0-9]+").expect("name pattern")).replace_all(&lower, "-");
+        let mut latin: String = dashed.trim_matches('-').chars().take(24).collect();
+        while latin.ends_with('-') {
+            latin.pop();
+        }
+        who = if latin.chars().count() >= 2 || (!latin.is_empty() && name.is_ascii()) { latin } else { util::slugify(name, 24) };
+    }
+    if who.is_empty() {
+        who = login_name();
+    }
+    let mut host = hostname();
+    if host.is_empty() {
+        host = "host".to_string();
+    }
+    util::slugify(&format!("{}-{}", who, host), 48)
+}
+
+fn login_name() -> String {
+    for key in ["USER", "LOGNAME"] {
+        if let Ok(name) = std::env::var(key) {
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    "engineer".to_string()
+}
+
+fn hostname() -> String {
+    let mut buffer = [0u8; 256];
+    // SAFETY: the buffer is writable for its whole length, and gethostname terminates what it writes.
+    let code = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
+    if code != 0 {
+        return String::new();
+    }
+    let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(buffer.len());
+    String::from_utf8_lossy(&buffer[..end]).split('.').next().unwrap_or("").to_string()
+}
+
+/// `<repo>/.harness/project.toml` of one project, with every default filled in.
+pub fn load_project(project: &Project) -> Result<ProjectConfig> {
+    let path = project.config_path();
+    let mut raw = Map::new();
+    if path.is_file() {
+        let text = fs::read_to_string(&path).map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+        raw = toml_object(&text, PROJECT_TABLES).map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error.message)))?;
+    }
+    let mut merged = serde_json::to_value(ProjectConfig::default()).map_err(|error| HarnessError::new(error.to_string()))?;
+    deep_merge(&mut merged, &Value::Object(raw));
+    let mut config: ProjectConfig =
+        serde_json::from_value(merged).map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    // State must stay inside the workspace: a handoff is only portable if its location is.
+    let mut dir = config.state.dir.clone();
+    if dir.is_empty() {
+        dir = ".harness/tasks".to_string();
+    }
+    let escapes = Path::new(&dir).is_absolute() || dir.replace('\\', "/").split('/').any(|part| part == "..");
+    if escapes {
+        bail!("{}: [state] dir must be a path inside the workspace", path.display());
+    }
+    config.state.dir = dir.trim_start_matches('/').to_string();
+    Ok(config)
+}
+
+/// A TOML file as a JSON object. A settings table written as a plain value is an error.
+fn toml_object(text: &str, tables: &[&str]) -> Result<Map<String, Value>> {
+    let value: toml::Value = toml::from_str(text).map_err(|error| HarnessError::new(error.to_string()))?;
+    let Value::Object(object) = toml_to_json(&value) else { unreachable!("a TOML document is a table") };
+    for table in tables {
+        if let Some(found) = object.get(*table) {
+            if !found.is_object() {
+                bail!("a settings table is written as a plain value (`{}`)", table);
+            }
+        }
+    }
+    Ok(object)
+}
+
+fn toml_to_json(value: &toml::Value) -> Value {
+    match value {
+        toml::Value::String(text) => Value::String(text.clone()),
+        toml::Value::Integer(number) => Value::from(*number),
+        toml::Value::Float(number) => Value::from(*number),
+        toml::Value::Boolean(flag) => Value::Bool(*flag),
+        toml::Value::Datetime(when) => Value::String(when.to_string()),
+        toml::Value::Array(items) => Value::Array(items.iter().map(toml_to_json).collect()),
+        toml::Value::Table(table) => Value::Object(table.iter().map(|(key, item)| (key.to_string(), toml_to_json(item))).collect()),
+    }
+}
+
+/// Every key of `overlay` into `base`; a table on both sides is merged key by key, anything else replaced.
+pub fn deep_merge(base: &mut Value, overlay: &Value) {
+    match (base, overlay) {
+        (Value::Object(base), Value::Object(overlay)) => {
+            for (key, value) in overlay {
+                match base.get_mut(key) {
+                    Some(existing) if existing.is_object() && value.is_object() => deep_merge(existing, value),
+                    _ => {
+                        base.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        (base, overlay) => *base = overlay.clone(),
+    }
+}
+
+// --- writing --------------------------------------------------------------------------------------------
+
+/// A value as TOML writes it: `true`, `90`, `"text"`, `["a", "b"]`.
+pub fn toml_text(value: &Value) -> Result<String> {
+    Ok(match value {
+        Value::Bool(flag) => if *flag { "true".to_string() } else { "false".to_string() },
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => serde_json::to_string(text).map_err(|error| HarnessError::new(error.to_string()))?,
+        Value::Array(items) => {
+            let parts = items.iter().map(toml_text).collect::<Result<Vec<_>>>()?;
+            format!("[{}]", parts.join(", "))
+        }
+        other => bail!("cannot write {} as TOML", other),
+    })
+}
+
+/// A key as TOML writes it: bare when it can be, quoted when it holds a dot, a space or anything else.
+pub fn toml_key(key: &str) -> String {
+    static BARE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let bare = BARE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_-]+$").expect("bare key pattern"));
+    if bare.is_match(key) {
+        key.to_string()
+    } else {
+        serde_json::to_string(key).unwrap_or_else(|_| format!("\"{}\"", key))
+    }
+}
+
+/// A new engineer's file.
+pub fn engineer_toml(identity: &Identity) -> String {
+    let value = |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
+    let focus = toml_text(&Value::Array(identity.focus.iter().map(|f| Value::String(f.clone())).collect())).expect("a list is always TOML");
+    [
+        "# Who this engineer is. One harness home is one engineer.".to_string(),
+        "# Edit freely; `harness whoami` shows the result, `harness doctor` checks it.".to_string(),
+        String::new(),
+        "[engineer]".to_string(),
+        format!("id = {}", value(&identity.id)),
+        format!("name = {}", value(&identity.name)),
+        "# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name".to_string(),
+        format!("role = {}", value(if identity.role.is_empty() { "fullstack" } else { &identity.role })),
+        "# what this engineer is strongest at".to_string(),
+        format!("focus = {}", focus),
+        "# language for reports to people; empty follows the person".to_string(),
+        format!("language = {}", value(&identity.language)),
+        "# one line on how this engineer works".to_string(),
+        format!("bio = {}", value(&identity.bio)),
+        String::new(),
+        "# Model tiers: the flagship thinks (design, review, hard debugging); the flash".to_string(),
+        "# tier does (most execution). `harness route <role>` resolves a role to a tier.".to_string(),
+        "[tiers.flagship]".to_string(),
+        "agent = \"claude\"".to_string(),
+        "model = \"opus\"".to_string(),
+        String::new(),
+        "[tiers.flash]".to_string(),
+        "agent = \"claude\"".to_string(),
+        "model = \"haiku\"".to_string(),
+        String::new(),
+        "# How to reach the human when the engineer is not in a foreground chat:".to_string(),
+        "# the command receives one JSON event on stdin (see docs/configuration.md).".to_string(),
+        "[notify]".to_string(),
+        "command = \"\"".to_string(),
+        String::new(),
+        "# Verification evidence is kept at least 90 days; raise it if you need more.".to_string(),
+        "[retention]".to_string(),
+        "evidence_days = 90".to_string(),
+        String::new(),
+        "# Long-term memory: the files under memory/ always; an OpenViking server too when".to_string(),
+        "# one is configured (backend = \"auto\" finds the `ov` CLI's config by itself).".to_string(),
+        "[memory]".to_string(),
+        "# auto | files | openviking".to_string(),
+        "backend = \"auto\"".to_string(),
+        String::new(),
+        "# Headless runners used by `harness delegate` and `harness drive`. The defaults start".to_string(),
+        "# Claude Code and Codex in their own safe modes; add flags you have decided on, e.g.".to_string(),
+        "# [runners.claude]".to_string(),
+        "# extra = [\"--permission-mode\", \"acceptEdits\"]".to_string(),
+        String::new(),
+    ]
+    .join("\n")
+}
+
+/// A new project's file.
+pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &str) -> String {
+    let quoted = |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
+    [
+        "# The project contract: what \"verified\" and \"done\" mean in this repository.".to_string(),
+        "# Loaded by every engineer that works here; it can make an engineer stricter,".to_string(),
+        "# never more permissive. An engineer remembers the contract it accepted: an edit".to_string(),
+        "# that loosens it (another verify command, a check removed or switched off) is".to_string(),
+        "# not in force until the human approves it.".to_string(),
+        String::new(),
+        "[project]".to_string(),
+        format!("id = {}", quoted(project_id)),
+        format!("name = {}", quoted(name)),
+        String::new(),
+        "[gates]".to_string(),
+        format!("# The one command that says this tree is good. {}", verify_reason),
+        format!("verify = {}", quoted(verify)),
+        "timeout_minutes = 30".to_string(),
+        String::new(),
+        "# Extra Definition-of-Done items for every task in this repository.".to_string(),
+        "# `when` limits an item to changes that touch matching paths.".to_string(),
+        "# [[dod.item]]".to_string(),
+        "# id = \"api-tests\"".to_string(),
+        "# text = \"Backend API tests pass\"".to_string(),
+        "# run = \"make test-api\"".to_string(),
+        "# when = [\"api/**\", \"server/**\"]".to_string(),
+        String::new(),
+        "# The project's operations, one discoverable entry each: `harness tools`,".to_string(),
+        "# `harness x <name>`. Name the scenario when an operation cannot be undone.".to_string(),
+        "# [tools.deploy-staging]".to_string(),
+        "# run = \"make deploy-staging\"".to_string(),
+        "# about = \"Deploy the current commit to staging\"".to_string(),
+        "#".to_string(),
+        "# [tools.prod-migrate]".to_string(),
+        "# run = \"make migrate-prod\"".to_string(),
+        "# about = \"Apply pending migrations to production\"".to_string(),
+        "# scenario = \"data-loss\"".to_string(),
+        String::new(),
+        "# Project-specific irreversible actions (added to the built-in scenarios).".to_string(),
+        "# `command` is tried on each simple command of a line; `^` is its first word.".to_string(),
+        "# [[auth.rule]]".to_string(),
+        "# id = \"prod-ssh\"".to_string(),
+        "# scenario = \"data-loss\"".to_string(),
+        "# command = '^ssh\\s+(?:\\S+@)?prod-'".to_string(),
+        "# scope = \"prod\"".to_string(),
+        String::new(),
+    ]
+    .join("\n")
+}
+
+/// Set `key` in `[table]` of a TOML file, keeping every other line as the human wrote it.
+///
+/// Not ported yet: the one caller (`harness integrate` wiring a notify command) is ported in the second
+/// wave. Until then this says so instead of touching the file.
+pub fn set_value(_path: &Path, _table: &str, _key: &str, _value: &Value) -> Result<()> {
+    Err(HarnessError::new("setting one key of a TOML file is not ported yet"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn the_defaults_describe_one_working_engineer() {
+        let config = EngineerConfig::default();
+        assert_eq!(config.tiers["flagship"].model, "opus");
+        assert_eq!(config.roles["coder"], "flash");
+        assert_eq!(config.runners["claude"].command[0], "claude");
+        assert_eq!(config.auth.auto_after, 3);
+        assert_eq!(config.stop.max_blocks_same_gaps, 10);
+        assert_eq!(config.retention.evidence_days, EVIDENCE_FLOOR_DAYS);
+        let project = ProjectConfig::default();
+        assert_eq!(project.state.dir, ".harness/tasks");
+        assert!(project.gates.verify.is_empty());
+    }
+
+    #[test]
+    fn a_table_written_in_part_keeps_the_defaults_it_does_not_name() {
+        let scratch = util::TempDir::new("config-").unwrap();
+        let path = scratch.path().join("engineer.toml");
+        write(&path, "[engineer]\nname = \"Ada Lovelace\"\n\n[tiers.flash]\nmodel = \"gemini-flash\"\n\n[auth]\nauto_after = 5\n");
+        let mut merged = serde_json::to_value(EngineerConfig::default()).unwrap();
+        let raw = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap();
+        deep_merge(&mut merged, &Value::Object(raw));
+        let config: EngineerConfig = serde_json::from_value(merged).unwrap();
+        let config = finish(config);
+        assert_eq!(config.engineer.name, "Ada Lovelace");
+        assert!(config.engineer.id.starts_with("ada-lovelace-"));
+        assert_eq!(config.tiers.len(), 2, "flagship is still there");
+        assert_eq!(config.tiers["flash"].model, "gemini-flash");
+        assert_eq!(config.tiers["flash"].agent, "claude");
+        assert_eq!(config.auth.auto_after, 5);
+        assert_eq!(config.auth.chat_approval, true);
+    }
+
+    #[test]
+    fn a_settings_table_written_as_a_value_and_a_lower_floor_are_both_caught() {
+        let scratch = util::TempDir::new("config-").unwrap();
+        let path = scratch.path().join("engineer.toml");
+        write(&path, "stop = false\n");
+        let error = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap_err();
+        assert!(error.message.contains("a settings table is written as a plain value (`stop`)"), "{}", error.message);
+        write(&path, "[retention]\nevidence_days = 7\n");
+        let mut merged = serde_json::to_value(EngineerConfig::default()).unwrap();
+        let raw = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap();
+        deep_merge(&mut merged, &Value::Object(raw));
+        assert_eq!(finish(serde_json::from_value(merged).unwrap()).retention.evidence_days, EVIDENCE_FLOOR_DAYS);
+        write(&path, "[auth]\nauto_after = \"three\"\n");
+        assert!(toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).is_ok());
+        let mut merged = serde_json::to_value(EngineerConfig::default()).unwrap();
+        let raw = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap();
+        deep_merge(&mut merged, &Value::Object(raw));
+        assert!(serde_json::from_value::<EngineerConfig>(merged).is_err(), "a word where a number belongs does not load");
+    }
+
+    #[test]
+    fn a_short_or_non_latin_name_still_names_the_engineer() {
+        assert!(default_engineer_id("Li").contains('-'));
+        assert!(default_engineer_id("Bo").contains('-'));
+        assert!(default_engineer_id("张三").len() > 7);
+        assert!(default_engineer_id("").contains('-'));
+        assert_eq!(default_engineer_id("Ada Lovelace"), util::slugify(&format!("ada-lovelace-{}", hostname()), 48));
+    }
+
+    #[test]
+    fn the_templates_are_valid_toml() {
+        let identity = Identity { id: "ada-x".to_string(), name: "Ada".to_string(), focus: vec!["api".to_string(), "a \"quoted\" focus".to_string()], ..Identity::default() };
+        let text = engineer_toml(&identity);
+        toml::from_str::<toml::Value>(&text).expect("engineer.toml template");
+        assert!(text.contains("focus = [\"api\", \"a \\\"quoted\\\" focus\"]"));
+        assert!(text.contains("acceptEdits"));
+        let text = project_toml("danceiny-harness", "harness", "make verify", "It is the gate.");
+        let value: toml::Value = toml::from_str(&text).expect("project.toml template");
+        assert_eq!(value["gates"]["verify"].as_str(), Some("make verify"));
+        assert!(text.contains("prod-ssh"));
+    }
+
+    #[test]
+    fn project_state_must_stay_inside_the_workspace() {
+        let scratch = util::TempDir::new("config-").unwrap();
+        let repo = scratch.path().join("repo");
+        write(&repo.join(".harness/project.toml"), "[state]\ndir = \"/etc\"\n");
+        assert!(load_project(&Project::new(&repo)).is_err());
+        write(&repo.join(".harness/project.toml"), "[state]\ndir = \"../elsewhere/tasks\"\n");
+        assert!(load_project(&Project::new(&repo)).is_err());
+        write(&repo.join(".harness/project.toml"), "[state]\ndir = \"notes/tasks\"\n\n[[dod.item]]\nid = \"lint\"\ntext = \"Lint passes\"\nrun = \"make lint\"\nwhen = [\"api/**\"]\n");
+        let config = load_project(&Project::new(&repo)).unwrap();
+        assert_eq!(config.state.dir, "notes/tasks");
+        assert_eq!(config.dod.item.len(), 1);
+        assert_eq!(config.dod.item[0].when, vec!["api/**".to_string()]);
+        assert_eq!(config.gates.timeout_minutes, 30);
+    }
+
+    #[test]
+    fn lenient_reads_report_instead_of_failing() {
+        let scratch = util::TempDir::new("config-").unwrap();
+        let path = scratch.path().join("engineer.toml");
+        write(&path, "[engineer\n");
+        assert!(read_engineer(&path, false).is_err());
+        let lenient = read_engineer(&path, true).unwrap();
+        assert!(lenient.problem.contains("engineer.toml"));
+        assert_eq!(lenient.config, finish(EngineerConfig::default()));
+        assert!(!lenient.config.engineer.id.is_empty());
+        write(&path, "[auth]\nauto_after = \"three\"\n");
+        assert!(read_engineer(&path, false).is_err());
+        assert!(read_engineer(&path, true).unwrap().problem.contains("engineer.toml"));
+        fs::remove_file(&path).unwrap();
+        assert!(read_engineer(&path, false).unwrap().problem.is_empty());
+    }
+
+}

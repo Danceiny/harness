@@ -1,0 +1,3 @@
+# Build artefacts stay at the repository root while the crate lives in rust/ (they move with it at cutover).
+[build]
+target-dir = "../target"

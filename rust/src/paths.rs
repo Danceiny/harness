@@ -1,0 +1,376 @@
+//! Where state lives.
+//!
+//! Two roots, on purpose:
+//!
+//! * the **engineer home** (`$HARNESS_HOME`, default `~/.harness`) is the engineer itself: identity,
+//!   authority, memory, evidence. One home is one engineer; two machines are two engineers.
+//! * the **project** (`<repo>/.harness`) is the work: the project contract and the tasks with their
+//!   handoffs, shared through git like any other file.
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use regex::Regex;
+
+use crate::bail;
+use crate::config::{self, ProjectConfig};
+use crate::util::{self, HarnessError, Result};
+
+pub const PROJECT_DIR: &str = ".harness";
+pub const PROJECT_CONFIG: &str = "project.toml";
+
+/// The operating system user's home directory.
+pub fn user_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// `~` and `~/…` as the user's home; anything else as written.
+pub fn expand_user(path: &str) -> PathBuf {
+    if path == "~" {
+        return user_home();
+    }
+    match path.strip_prefix("~/") {
+        Some(rest) => user_home().join(rest),
+        None => PathBuf::from(path),
+    }
+}
+
+/// The engineer home: `$HARNESS_HOME`, else `~/.harness`.
+pub fn home() -> PathBuf {
+    match std::env::var("HARNESS_HOME") {
+        Ok(chosen) if !chosen.is_empty() => expand_user(&chosen),
+        _ => user_home().join(".harness"),
+    }
+}
+
+/// A workspace: a directory that carries (or may carry) `.harness/project.toml`.
+pub struct Project {
+    pub root: PathBuf,
+    /// Hooks read the project leniently: a broken project.toml must not switch the gates off, so they go
+    /// on with the defaults and say what is wrong ([`Project::problem`]) instead of failing. Set it before
+    /// the first read of the configuration.
+    pub lenient: bool,
+    loaded: OnceCell<std::result::Result<Loaded, HarnessError>>,
+}
+
+struct Loaded {
+    config: ProjectConfig,
+    problem: String,
+}
+
+impl Project {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into(), lenient: false, loaded: OnceCell::new() }
+    }
+
+    /// A project hooks read: a broken configuration means the defaults and a problem, never a dead gate.
+    pub fn lenient(root: impl Into<PathBuf>) -> Self {
+        Self { lenient: true, ..Self::new(root) }
+    }
+
+    /// The directory of harness's own files in the workspace.
+    pub fn dir(&self) -> PathBuf {
+        self.root.join(PROJECT_DIR)
+    }
+
+    pub fn config_path(&self) -> PathBuf {
+        self.dir().join(PROJECT_CONFIG)
+    }
+
+    pub fn initialized(&self) -> bool {
+        self.config_path().is_file()
+    }
+
+    /// Per-checkout runtime state; never committed.
+    pub fn local_dir(&self) -> PathBuf {
+        self.dir().join("local")
+    }
+
+    /// The project contract, or why it cannot be read (strict), or the defaults and a problem (lenient).
+    pub fn config(&self) -> Result<&ProjectConfig> {
+        match self.loaded.get_or_init(|| self.load()) {
+            Ok(loaded) => Ok(&loaded.config),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
+    fn load(&self) -> Result<Loaded> {
+        match config::load_project(self) {
+            Ok(config) => Ok(Loaded { config, problem: String::new() }),
+            // The file that names the project cannot be read: go on with the defaults and say so.
+            Err(error) if self.lenient => Ok(Loaded { config: ProjectConfig::default(), problem: error.message }),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Why `project.toml` could not be read, when this project is lenient and the file is broken.
+    pub fn problem(&self) -> String {
+        self.loaded
+            .get()
+            .and_then(|loaded| loaded.as_ref().ok())
+            .map(|loaded| loaded.problem.clone())
+            .unwrap_or_default()
+    }
+
+    /// Where the tasks of this project live, inside the workspace.
+    pub fn tasks_dir(&self) -> PathBuf {
+        self.root.join(self.config().map(|config| config.state.dir.as_str()).unwrap_or(".harness/tasks"))
+    }
+
+    /// ``owner-repo`` from the origin URL, else the directory name — or the name the contract remembers.
+    pub fn id(&self) -> String {
+        let mut configured = self.config().map(|config| config.project.id.clone()).unwrap_or_default();
+        if configured.is_empty() && !self.problem().is_empty() {
+            // The file that names the project cannot be read: keep the name it had when it last could.
+            configured = crate::contract::remembered_id(self);
+        }
+        if configured.is_empty() {
+            derive_project_id(&self.root)
+        } else {
+            configured
+        }
+    }
+
+    /// ``path`` as a workspace-relative POSIX string when it is inside the workspace.
+    pub fn relative(&self, path: &Path) -> String {
+        match util::realpath(path).strip_prefix(util::realpath(&self.root)) {
+            Ok(relative) => relative.to_string_lossy().into_owned(),
+            Err(_) => path.to_string_lossy().into_owned(),
+        }
+    }
+}
+
+/// ``owner-repo`` from the origin URL, else the directory name.
+pub fn derive_project_id(root: &Path) -> String {
+    static ORIGIN: OnceLock<Regex> = OnceLock::new();
+    let (code, url, _) = util::git(root, &["config", "--get", "remote.origin.url"]);
+    if code == 0 && !url.is_empty() {
+        let found = ORIGIN
+            .get_or_init(|| Regex::new(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$").expect("origin url pattern"))
+            .captures(&url);
+        if let Some(found) = found {
+            return util::slugify(&format!("{}-{}", &found[1], &found[2]), 60);
+        }
+    }
+    util::slugify(
+        &util::realpath(root).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
+        60,
+    )
+}
+
+/// Where a checkout lives on this machine, as a short digest.
+///
+/// Worktrees of one repository share a place; a copy of the repository somewhere else is another place.
+/// What this engineer remembers about a project (standing grants, the accepted contract) is tied to the
+/// place, so a repository cannot inherit it by copying a file that names another project.
+pub fn place(root: &Path) -> String {
+    static PLACES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let key = root.to_string_lossy().into_owned();
+    let places = PLACES.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut places = places.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    places
+        .entry(key)
+        .or_insert_with_key(|key| {
+            let mut anchor = PathBuf::from(key);
+            let (code, out, _) = util::git(Path::new(key), &["rev-parse", "--git-common-dir"]);
+            if code == 0 && !out.is_empty() {
+                let common = PathBuf::from(&out);
+                anchor = if common.is_absolute() { common } else { Path::new(key).join(common) };
+            }
+            util::digest(&util::realpath(&anchor).to_string_lossy(), 8)
+        })
+        .clone()
+}
+
+/// Is `directory/.harness` the engineer home? With `HARNESS_HOME` unset, the home directory's is.
+pub fn holds_engineer_home(directory: &Path) -> bool {
+    util::realpath(&directory.join(PROJECT_DIR)) == util::realpath(&home())
+}
+
+/// The project that owns `cwd`.
+///
+/// The nearest `.harness/project.toml` wins, but the search never leaves the git repository `cwd` is in:
+/// a submodule is its own project. Outside any repository the search walks up to the filesystem root. A
+/// directory whose `.harness` is the engineer home is never a project, whatever it holds.
+pub fn find_project(cwd: Option<&Path>) -> Option<Project> {
+    if let Ok(chosen) = std::env::var("HARNESS_PROJECT") {
+        if !chosen.is_empty() {
+            let root = expand_user(&chosen);
+            return if holds_engineer_home(&root) { None } else { Some(Project::new(root)) };
+        }
+    }
+    let here = cwd.map(Path::to_path_buf).or_else(|| std::env::current_dir().ok()).unwrap_or_else(|| PathBuf::from("."));
+    let start = util::realpath(&here);
+    let boundary = util::git_toplevel(&start).map(|top| util::realpath(&top));
+    let mut current = start;
+    loop {
+        if current.join(PROJECT_DIR).join(PROJECT_CONFIG).is_file() && !holds_engineer_home(&current) {
+            return Some(Project::new(current));
+        }
+        if boundary.as_ref() == Some(&current) {
+            break;
+        }
+        match current.parent() {
+            Some(parent) if parent != current => current = parent.to_path_buf(),
+            _ => break,
+        }
+    }
+    boundary.filter(|top| !holds_engineer_home(top)).map(Project::new)
+}
+
+/// The project `cwd` belongs to; an error that says what to run when there is none.
+pub fn require_project(cwd: Option<&Path>, initialized: bool) -> Result<Project> {
+    let project = find_project(cwd)
+        .ok_or_else(|| HarnessError::new("not inside a project: cd into a repository, then run `harness init`"))?;
+    if initialized && !project.initialized() {
+        bail!(
+            "{} has no {}/{} yet: run `harness init` there",
+            project.root.display(),
+            PROJECT_DIR,
+            PROJECT_CONFIG
+        );
+    }
+    Ok(project)
+}
+
+// --- engineer home layout ---------------------------------------------------------------------------
+
+pub fn engineer_config() -> PathBuf {
+    home().join("engineer.toml")
+}
+
+pub fn policy_file() -> PathBuf {
+    home().join("policy.toml")
+}
+
+pub fn auth_state() -> PathBuf {
+    home().join("auth.json")
+}
+
+pub fn leases_file() -> PathBuf {
+    home().join("leases.json")
+}
+
+pub fn journal_dir() -> PathBuf {
+    home().join("journal")
+}
+
+pub fn memory_dir() -> PathBuf {
+    home().join("memory")
+}
+
+pub fn lessons_file() -> PathBuf {
+    home().join("lessons.jsonl")
+}
+
+pub fn evidence_dir(project_id: &str) -> PathBuf {
+    home().join("evidence").join(project_id)
+}
+
+pub fn inbox_file(project_id: &str) -> PathBuf {
+    home().join("inbox").join(format!("{}.jsonl", project_id))
+}
+
+/// The project contract this engineer last accepted for the checkout at `root`.
+pub fn contract_file(root: &Path) -> PathBuf {
+    home().join("contracts").join(format!("{}.json", place(root)))
+}
+
+/// Engineer-side notes about a project (the task index across checkouts).
+pub fn project_state_dir(project_id: &str) -> PathBuf {
+    home().join("projects").join(project_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Home(Vec<(String, String)>);
+
+    /// Environment variables are process-wide: tests that set them run one at a time, on one thread.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    impl Home {
+        fn set(vars: &[(&str, &str)]) -> Self {
+            let mut saved = Vec::new();
+            for (key, value) in vars {
+                saved.push((key.to_string(), std::env::var(key).unwrap_or_default()));
+                std::env::set_var(key, value);
+            }
+            Self(saved)
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            for (key, value) in &self.0 {
+                if value.is_empty() {
+                    std::env::remove_var(key);
+                } else {
+                    std::env::set_var(key, value);
+                }
+            }
+        }
+    }
+
+    use std::fs;
+
+    fn git(dir: &Path, args: &[&str]) {
+        util::capture(&util::strings(args), dir, util::GIT_TIMEOUT, &[]);
+    }
+
+    #[test]
+    fn a_project_is_found_from_any_directory_inside_its_repository() {
+        let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let scratch = util::TempDir::new("paths-").unwrap();
+        let _home = Home::set(&[("HARNESS_HOME", scratch.path().join("home").to_str().unwrap()), ("HARNESS_PROJECT", "")]);
+        let repo = scratch.path().join("repo");
+        fs::create_dir_all(repo.join("src/deep")).unwrap();
+        git(&repo, &["git", "init", "-q"]);
+        let bare = find_project(Some(&repo)).expect("inside a repository the root is the project, adopted or not");
+        assert!(!bare.initialized(), "no .harness/project.toml yet");
+        fs::create_dir_all(repo.join(".harness")).unwrap();
+        assert!(!find_project(Some(&repo)).unwrap().initialized(), "a .harness directory alone adopts nothing");
+        assert!(require_project(Some(&repo), true).is_err());
+        fs::create_dir_all(repo.join(".harness")).unwrap();
+        fs::write(repo.join(".harness/project.toml"), "[project]\nid = \"x\"\n").unwrap();
+        let found = find_project(Some(&repo.join("src/deep"))).unwrap();
+        assert!(found.initialized());
+        assert_eq!(found.root, util::realpath(&repo));
+        assert_eq!(found.config().unwrap().project.id, "x");
+        assert_eq!(found.relative(&repo.join("src/deep")), "src/deep");
+        assert!(require_project(Some(&repo.join("src")), false).is_ok());
+    }
+
+    #[test]
+    fn a_broken_contract_is_an_error_unless_the_project_is_lenient() {
+        let scratch = util::TempDir::new("paths-").unwrap();
+        let repo = scratch.path().join("repo");
+        fs::create_dir_all(repo.join(".harness")).unwrap();
+        fs::write(repo.join(".harness/project.toml"), "[project\n").unwrap();
+        let strict = Project::new(&repo);
+        assert!(strict.config().is_err());
+        let lenient = Project::lenient(&repo);
+        assert_eq!(lenient.config().unwrap().gates.timeout_minutes, 30, "the defaults");
+        assert!(lenient.problem().contains("project.toml"));
+    }
+
+    #[test]
+    fn the_id_comes_from_the_origin_or_the_directory() {
+        let scratch = util::TempDir::new("paths-").unwrap();
+        let repo = scratch.path().join("My Repo");
+        fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["git", "init", "-q"]);
+        let named = derive_project_id(&repo);
+        git(&repo, &["git", "remote", "add", "origin", "git@github.com:Danceiny/harness.git"]);
+        assert_eq!(derive_project_id(&repo), "danceiny-harness");
+        assert_eq!(named, "my-repo");
+        let digest = place(&repo);
+        assert_eq!(digest.len(), 8);
+        assert_eq!(place(&repo), digest);
+    }
+}

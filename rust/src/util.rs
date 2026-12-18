@@ -1,0 +1,995 @@
+//! Small shared helpers: time, ids, atomic files, locks, git.
+//!
+//! Every module stands on this one, so it stays free of harness concepts: a
+//! function here either answers a question about the clock or the file system, or
+//! it is a wrapper an engineer would otherwise write five times.
+use std::collections::HashMap;
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, FixedOffset, Local, NaiveDate, TimeZone, Timelike, Utc};
+use regex::Regex;
+use serde_json::{Map, Value};
+use sha2::Digest;
+use unicode_width::UnicodeWidthChar;
+
+pub const EXIT_OK: i32 = 0;
+pub const EXIT_ERROR: i32 = 1;
+/// A hook refused: the agent tool takes exit 2 as "do not run it", with stderr as the reason.
+pub const EXIT_REFUSED: i32 = 2;
+/// An action needs the human's yes.
+pub const EXIT_ASK: i32 = 3;
+/// Denied — and the only code for "only the human may do this".
+pub const EXIT_DENY: i32 = 4;
+pub const EXIT_USAGE: i32 = 64;
+
+/// A moment in time, always UTC; the seconds are whole, as they are everywhere harness writes a time.
+pub type Moment = DateTime<Utc>;
+
+/// A user-facing error: the CLI prints the message and exits with `exit_code`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessError {
+    pub message: String,
+    pub exit_code: i32,
+}
+
+impl HarnessError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self { message: message.into(), exit_code: EXIT_ERROR }
+    }
+
+    /// Only the human may do this. Exit 4, like a denied authorization: refused, not failed.
+    pub fn refused(message: impl Into<String>) -> Self {
+        Self { message: message.into(), exit_code: EXIT_DENY }
+    }
+
+    pub fn with_exit(exit_code: i32, message: impl Into<String>) -> Self {
+        Self { message: message.into(), exit_code }
+    }
+
+    /// The same error with another exit code.
+    pub fn at(self, exit_code: i32) -> Self {
+        Self { exit_code, ..self }
+    }
+}
+
+impl fmt::Display for HarnessError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for HarnessError {}
+
+impl From<io::Error> for HarnessError {
+    fn from(error: io::Error) -> Self {
+        Self::new(error.to_string())
+    }
+}
+
+pub type Result<T, E = HarnessError> = std::result::Result<T, E>;
+
+/// Return a [`HarnessError`] built from a format string.
+#[macro_export]
+macro_rules! bail {
+    ($($arg:tt)*) => { return Err($crate::util::HarnessError::new(format!($($arg)*))) };
+}
+
+// --- time ---------------------------------------------------------------------------------------------
+
+/// The whole seconds of a moment, as harness records them.
+pub fn truncate_seconds<Tz: TimeZone>(moment: DateTime<Tz>) -> DateTime<Tz> {
+    moment.with_nanosecond(0).unwrap_or(moment)
+}
+
+/// Current UTC time. `HARNESS_NOW` (ISO 8601) pins it, for tests and replays.
+///
+/// An invalid `HARNESS_NOW` is a broken environment rather than a condition a caller can handle: it is
+/// reported and ends the process, as it was when harness was written in Python.
+pub fn now() -> Moment {
+    match try_now() {
+        Ok(moment) => moment,
+        Err(error) => {
+            eprintln!("harness: {}", error);
+            std::process::exit(EXIT_ERROR);
+        }
+    }
+}
+
+pub fn try_now() -> Result<Moment> {
+    match std::env::var("HARNESS_NOW") {
+        Ok(fake) if !fake.is_empty() => parse_iso(&fake),
+        _ => Ok(truncate_seconds(Utc::now())),
+    }
+}
+
+/// ``2026-12-17T13:40:00Z`` — the one form harness writes.
+pub fn iso(moment: Moment) -> String {
+    moment.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+struct Split {
+    naive: chrono::NaiveDateTime,
+    /// Seconds east of UTC; `None` when the text names no offset (a wall-clock reading).
+    offset: Option<i32>,
+}
+
+fn split_iso(raw: &str) -> Option<Split> {
+    let (date, rest) = raw.split_once(['T', 't', ' ']).unwrap_or((raw, ""));
+    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    if rest.is_empty() {
+        return Some(Split { naive: date.and_hms_opt(0, 0, 0)?, offset: None });
+    }
+    let (clock, offset) = match rest.find(['Z', 'z', '+', '-']) {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, ""),
+    };
+    let fields: Vec<&str> = clock.split(':').collect();
+    let (hours, minutes, seconds) = match fields[..] {
+        [h] => (h, "0", "0"),
+        [h, m] => (h, m, "0"),
+        [h, m, s] => (h, m, s),
+        _ => return None,
+    };
+    let (whole, fraction) = match seconds.split_once(['.', ',']) {
+        Some((w, f)) => (w, f),
+        None => (seconds, ""),
+    };
+    let hour: u32 = hours.parse().ok()?;
+    let minute: u32 = minutes.parse().ok()?;
+    let second: u32 = whole.parse().ok()?;
+    let mut nanos = 0u32;
+    for (index, digit) in fraction.chars().take(9).enumerate() {
+        nanos += digit.to_digit(10)? * 10u32.pow(8 - index as u32);
+    }
+    let naive = date.and_hms_nano_opt(hour, minute, second, nanos)?;
+    let offset = match offset.trim_start_matches(['Z', 'z']) {
+        "" if !offset.is_empty() => Some(0),
+        "" => None,
+        signed => {
+            let sign = if signed.starts_with('-') { -1 } else { 1 };
+            let digits: String = signed.trim_start_matches(['+', '-']).chars().filter(|c| *c != ':').collect();
+            let (hours, rest) = digits.split_at(2.min(digits.len()));
+            let hours: i32 = hours.parse().ok()?;
+            let minutes: i32 = rest.get(..2).and_then(|m| m.parse().ok()).unwrap_or(0);
+            let secs: i32 = rest.get(2..).and_then(|s| s.split('.').next()).and_then(|s| s.parse().ok()).unwrap_or(0);
+            Some(sign * (hours * 3600 + minutes * 60 + secs))
+        }
+    };
+    Some(Split { naive, offset })
+}
+
+/// An ISO 8601 time as UTC. A reading without an offset is a wall clock on this machine.
+pub fn parse_iso(text: &str) -> Result<Moment> {
+    let message = || HarnessError::new(format!("not an ISO 8601 time: {:?}", text));
+    let split = split_iso(text.trim()).ok_or_else(message)?;
+    let moment = match split.offset {
+        Some(seconds) => FixedOffset::east_opt(seconds)
+            .and_then(|zone| zone.from_local_datetime(&split.naive).single())
+            .map(|m| m.with_timezone(&Utc)),
+        None => Local.from_local_datetime(&split.naive).earliest().map(|m| m.with_timezone(&Utc)),
+    }
+    .ok_or_else(message)?;
+    Ok(truncate_seconds(moment))
+}
+
+/// A wall-clock reading on this machine, as UTC — with the offset in force on that day, not today's.
+pub fn from_wall_clock(naive: chrono::NaiveDateTime) -> Option<Moment> {
+    Local.from_local_datetime(&naive).earliest().map(|m| truncate_seconds(m.with_timezone(&Utc)))
+}
+
+/// The wall clock of this machine for a moment.
+pub fn to_wall_clock(moment: Moment) -> chrono::NaiveDateTime {
+    moment.with_timezone(&Local).naive_local()
+}
+
+/// ``2026-12-17 21:40 +08 Thu`` — what a person reads off a wall clock.
+pub fn local_stamp(moment: Moment) -> String {
+    let local = moment.with_timezone(&Local);
+    let offset = local.format("%z").to_string();
+    let short = if offset.ends_with("00") { offset[..3].to_string() } else { format!("{}:{}", &offset[..3], &offset[3..]) };
+    format!("{} {} {}", local.format("%Y-%m-%d %H:%M"), short, local.format("%a"))
+}
+
+fn duration_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| Regex::new(r"(\d+(?:\.\d+)?)\s*(w|d|h|m|s)").expect("duration pattern"))
+}
+
+fn unit_seconds(unit: &str) -> f64 {
+    match unit.to_ascii_lowercase().as_str() {
+        "w" => 604800.0,
+        "d" => 86400.0,
+        "h" => 3600.0,
+        "m" => 60.0,
+        _ => 1.0,
+    }
+}
+
+/// ``90m``, ``1h30m``, ``2d``, ``1.5h``.
+pub fn parse_duration(text: &str) -> Result<chrono::TimeDelta> {
+    let raw = text.trim().to_lowercase();
+    let (mut position, mut seconds) = (0usize, 0f64);
+    for found in duration_pattern().captures_iter(&raw) {
+        let whole = found.get(0).expect("group 0 always matches");
+        if !raw[position..whole.start()].trim().is_empty() {
+            break;
+        }
+        let (_, [amount, unit]) = found.extract();
+        seconds += amount.parse::<f64>().unwrap_or(0.0) * unit_seconds(unit);
+        position = whole.end();
+    }
+    if position == 0 || !raw[position..].trim().is_empty() {
+        bail!("not a duration: {:?} (try 90m, 1h30m, 2d)", text);
+    }
+    time_delta(seconds as i64)
+}
+
+/// Whole seconds as a delta that can be added to a moment; more than time itself holds is an error.
+pub fn time_delta(seconds: i64) -> Result<chrono::TimeDelta> {
+    chrono::TimeDelta::try_seconds(seconds).ok_or_else(|| HarnessError::new("that is more time than there is"))
+}
+
+fn time_of_day(raw: &str) -> Option<(u32, u32)> {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    let found = PATTERN.get_or_init(|| Regex::new(r"^\d{1,2}:\d{2}$").expect("time of day")).captures(raw)?;
+    let mut parts = found[0].split(':');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// A deadline: a duration from now, ``HH:MM`` local (today, else tomorrow), or ISO.
+pub fn parse_when(text: &str, base: Option<Moment>) -> Result<Moment> {
+    let base = base.unwrap_or_else(now);
+    let raw = text.trim();
+    if let Some((hour, minute)) = time_of_day(raw) {
+        let bad = || HarnessError::new(format!("not a time of day: {:?}", text));
+        if hour > 23 || minute > 59 {
+            return Err(bad());
+        }
+        // Wall-clock arithmetic: "09:00" tomorrow is 09:00 on the clock even when the clocks change tonight.
+        let today = to_wall_clock(base).date();
+        let mut target = today.and_hms_opt(hour, minute, 0).ok_or_else(bad)?;
+        if target <= to_wall_clock(base) {
+            target = today.succ_opt().and_then(|d| d.and_hms_opt(hour, minute, 0)).ok_or_else(bad)?;
+        }
+        return from_wall_clock(target).ok_or_else(bad);
+    }
+    static SEQUENCE: OnceLock<Regex> = OnceLock::new();
+    if SEQUENCE.get_or_init(|| Regex::new(r"^(\d+(?:\.\d+)?\s*[wdhmsWDHMS]\s*)+$").expect("duration sequence")).is_match(raw) {
+        return base.checked_add_signed(parse_duration(raw)?).ok_or_else(|| HarnessError::new("that is more time than there is"));
+    }
+    parse_iso(raw)
+}
+
+/// ``42m``, ``3h10m``, ``2d4h``; negative deltas get a leading minus.
+pub fn human_delta(delta: chrono::TimeDelta) -> String {
+    let mut seconds = delta.num_seconds();
+    let sign = if seconds < 0 { "-" } else { "" };
+    seconds = seconds.abs();
+    if seconds < 60 {
+        return format!("{}{}s", sign, seconds);
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return format!("{}{}m", sign, minutes);
+    }
+    let (hours, minutes) = (minutes / 60, minutes % 60);
+    if hours < 24 {
+        return format!("{}{}h{}", sign, hours, if minutes != 0 { format!("{}m", minutes) } else { String::new() });
+    }
+    let (days, hours) = (hours / 24, hours % 24);
+    format!("{}{}d{}", sign, days, if hours != 0 { format!("{}h", hours) } else { String::new() })
+}
+
+// --- text and ids --------------------------------------------------------------------------------------
+
+pub const DEFAULT_DIGEST_LENGTH: usize = 12;
+
+/// ``add-retry-to-the-payment-client``: lower case, runs of other characters as one dash.
+pub fn slugify(text: &str, limit: usize) -> String {
+    static NON_ALNUM: OnceLock<Regex> = OnceLock::new();
+    let lower = text.to_lowercase();
+    let dashed = NON_ALNUM.get_or_init(|| Regex::new(r"[^a-z0-9]+").expect("slug pattern")).replace_all(&lower, "-");
+    let mut slug: String = dashed.trim_matches('-').chars().take(limit).collect();
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    // e.g. a title written entirely in CJK
+    if slug.chars().count() < 3 {
+        return hex(&sha1::Sha1::digest(text.as_bytes()))[..6].to_string();
+    }
+    slug
+}
+
+/// The first ``length`` characters of the SHA-256 of ``text``.
+pub fn digest(text: &str, length: usize) -> String {
+    hex(&sha2::Sha256::digest(text.as_bytes()))[..length].to_string()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn random_bytes(count: usize) -> Result<Vec<u8>> {
+    let mut bytes = vec![0u8; count];
+    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// ``E-20261217-ab12cd``: sortable by day, unique without a shared counter.
+pub fn new_id(prefix: &str) -> Result<String> {
+    Ok(format!("{}-{}-{}", prefix, now().format("%Y%m%d"), hex(&random_bytes(3)?)))
+}
+
+/// At most ``limit`` characters, the last one an ellipsis when something was cut.
+pub fn truncate(text: &str, limit: usize) -> String {
+    if limit == 0 {
+        return String::new();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return text.to_string();
+    }
+    let mut head: String = chars[..limit - 1].iter().collect();
+    let kept = head.trim_end().len();
+    head.truncate(kept);
+    head.push('…');
+    head
+}
+
+pub const DEFAULT_LINE: usize = 200;
+
+/// Whitespace collapsed, then truncated.
+pub fn one_line(text: &str, limit: usize) -> String {
+    truncate(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)
+}
+
+/// Display units: a CJK character counts two, so a budget means the same in any language.
+pub fn display_width(text: &str) -> usize {
+    text.chars().map(|c| c.width().unwrap_or(0)).sum()
+}
+
+/// Path glob where ``**`` spans directories and ``*`` stays inside one.
+pub fn glob_match(path: &str, pattern: &str) -> bool {
+    fn compile(pattern: &str) -> Regex {
+        let chars: Vec<char> = pattern.chars().collect();
+        let starts = |i: usize, want: &str| chars[i..].iter().collect::<String>().starts_with(want);
+        let mut out = String::from("^");
+        let mut i = 0;
+        while i < chars.len() {
+            if starts(i, "**/") {
+                out.push_str("(?:.*/)?");
+                i += 3;
+            } else if starts(i, "**") {
+                out.push_str(".*");
+                i += 2;
+            } else if chars[i] == '*' {
+                out.push_str("[^/]*");
+                i += 1;
+            } else if chars[i] == '?' {
+                out.push_str("[^/]");
+                i += 1;
+            } else {
+                out.push_str(&regex::escape(&chars[i].to_string()));
+                i += 1;
+            }
+        }
+        out.push('$');
+        Regex::new(&out).expect("glob pattern")
+    }
+    static CACHE: OnceLock<Mutex<HashMap<String, Regex>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.entry(pattern.to_string()).or_insert_with(|| compile(pattern)).is_match(path)
+}
+
+// --- files ---------------------------------------------------------------------------------------------
+
+pub const DEFAULT_MODE: u32 = 0o644;
+pub const PRIVATE_MODE: u32 = 0o600;
+
+/// Write ``text`` so that ``path`` is either the old content or the new one, whatever happens in between.
+pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    fs::create_dir_all(&parent)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp = parent.join(format!(".{}.{}.{}.tmp", name, hex(&random_bytes(4)?), std::process::id()));
+    let outcome = (|| -> io::Result<()> {
+        let mut handle = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+        handle.write_all(text.as_bytes())?;
+        drop(handle);
+        // chmod, not the creation mode: the umask must not decide what a person can read.
+        fs::set_permissions(&temp, fs::Permissions::from_mode(mode))?;
+        fs::rename(&temp, path)
+    })();
+    if let Err(error) = outcome {
+        let _ = fs::remove_file(&temp);
+        return Err(HarnessError::new(format!("{}: {}", path.display(), error)));
+    }
+    Ok(())
+}
+
+/// A JSON file; missing is ``None``, unreadable or malformed is an error that names the file.
+pub fn read_json(path: &Path) -> Result<Option<Value>> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(HarnessError::new(format!("{}: {}", path.display(), error))),
+    };
+    Ok(Some(parse_json(&text, &path.display().to_string())?))
+}
+
+/// A JSON file, or ``fallback`` when it does not exist.
+pub fn read_json_or(path: &Path, fallback: Value) -> Result<Value> {
+    Ok(read_json(path)?.unwrap_or(fallback))
+}
+
+pub fn parse_json(text: &str, what: &str) -> Result<Value> {
+    serde_json::from_str(text).map_err(|error| HarnessError::new(format!("{} is not valid JSON ({})", what, error)))
+}
+
+/// Pretty JSON, keys in the order they were given, a newline at the end — the way every harness file reads.
+pub fn json_text(value: &Value) -> Result<String> {
+    let mut text = serde_json::to_string_pretty(value).map_err(|error| HarnessError::new(error.to_string()))?;
+    text.push('\n');
+    Ok(text)
+}
+
+pub fn write_json(path: &Path, value: &Value, mode: u32) -> Result<()> {
+    atomic_write(path, &json_text(value)?, mode)
+}
+
+/// One record as one JSON line.
+pub fn json_line(value: &Value) -> Result<String> {
+    let mut line = serde_json::to_string(value).map_err(|error| HarnessError::new(error.to_string()))?;
+    line.push('\n');
+    Ok(line)
+}
+
+/// An exclusive advisory lock on ``<path>.lock``; many agents share one home.
+pub struct LockGuard {
+    file: File,
+}
+
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        // SAFETY: `file` is an open descriptor that outlives the call.
+        unsafe {
+            libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
+}
+
+pub const LOCK_TIMEOUT: Duration = Duration::from_secs(15);
+
+pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
+    let lock = PathBuf::from(format!("{}.lock", path.display()));
+    if let Some(parent) = lock.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new().read(true).write(true).create(true).mode(0o644).open(&lock)?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        // SAFETY: `file` is an open descriptor that outlives the call.
+        let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        if taken {
+            return Ok(LockGuard { file });
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != ErrorKind::WouldBlock {
+            return Err(HarnessError::new(format!("{}: {}", lock.display(), error)));
+        }
+        if Instant::now() > deadline {
+            bail!("another harness process holds {}", lock.display());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Lock, load, let ``edit`` change it, save.
+pub fn update_json(path: &Path, fallback: Value, mode: u32, edit: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
+    let _guard = locked(path, LOCK_TIMEOUT)?;
+    let mut value = read_json_or(path, fallback)?;
+    edit(&mut value)?;
+    write_json(path, &value, mode)
+}
+
+/// Append one record. One write of an append-only file is atomic for these sizes on local filesystems.
+pub fn append_jsonl(path: &Path, record: &Value) -> Result<()> {
+    append_text(path, &json_line(record)?)
+}
+
+/// Append ``text`` to a file without reading it first.
+pub fn append_text(path: &Path, text: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    OpenOptions::new().append(true).create(true).open(path)?.write_all(text.as_bytes())?;
+    Ok(())
+}
+
+/// Every record of a JSON Lines file. A torn line does not take the whole log down.
+pub fn read_jsonl(path: &Path) -> Vec<Value> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    text.lines().filter_map(|line| serde_json::from_str(line.trim()).ok()).collect()
+}
+
+/// Bytes held by the files under ``path``, symbolic links counted by themselves.
+pub fn dir_size(path: &Path) -> u64 {
+    fn walk(path: &Path, total: &mut u64) {
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_dir() => {
+                for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+                    walk(&entry.path(), total);
+                }
+            }
+            Ok(meta) => *total += meta.len(),
+            Err(_) => {}
+        }
+    }
+    let mut total = 0;
+    walk(path, &mut total);
+    total
+}
+
+/// ``12 B``, ``1.5 KB``, ``230.0 MB``.
+pub fn human_size(size: u64) -> String {
+    let mut size = size as f64;
+    for unit in ["B", "KB", "MB", "GB"] {
+        if size < 1024.0 || unit == "GB" {
+            return if unit == "B" { format!("{} {}", size as u64, unit) } else { format!("{:.1} {}", size, unit) };
+        }
+        size /= 1024.0;
+    }
+    unreachable!("GB is the last unit")
+}
+
+/// The path with every symbolic link resolved, as far as it exists.
+pub fn realpath(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// A directory nobody else is using, under the system temp directory, removed when this value drops.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    pub fn new(prefix: &str) -> Result<Self> {
+        let base = std::env::temp_dir();
+        for _ in 0..100 {
+            let candidate = base.join(format!("{}{}-{}", prefix, hex(&random_bytes(6)?), std::process::id()));
+            match fs::create_dir(&candidate) {
+                Ok(()) => return Ok(Self(candidate)),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        bail!("no free name for a temporary directory under {}", base.display())
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl AsRef<Path> for TempDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+// --- running commands ----------------------------------------------------------------------------------
+
+/// The outcome of one command: exit code, standard output, standard error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Captured {
+    /// Negative when a signal ended it; `127` when it could not start or ran out of time.
+    pub code: i32,
+    pub out: Vec<u8>,
+    pub err: Vec<u8>,
+}
+
+impl Captured {
+    /// Both streams decoded and stripped at the ends, the way the shell shows them.
+    pub fn text(self) -> (i32, String, String) {
+        let decode = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
+        (self.code, decode(&self.out), decode(&self.err))
+    }
+}
+
+pub fn strings(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| part.to_string()).collect()
+}
+
+/// Run a command to the end, capturing both streams.
+pub fn capture_raw(argv: &[String], cwd: &Path, timeout: Duration, extra_env: &[(String, String)]) -> Captured {
+    let mut command = Command::new(&argv[0]);
+    command.args(&argv[1..]).current_dir(cwd).stdin(Stdio::null());
+    for (key, value) in extra_env {
+        command.env(key, value);
+    }
+    match run_timed(&mut command, timeout) {
+        Ok(captured) => captured,
+        Err(why) => Captured { code: 127, out: Vec::new(), err: why.into_bytes() },
+    }
+}
+
+/// The text form of [`capture_raw`]: ``(exit code, stdout, stderr)``, never failing on the command's own failure.
+pub fn capture(argv: &[String], cwd: &Path, timeout: Duration, extra_env: &[(String, String)]) -> (i32, String, String) {
+    capture_raw(argv, cwd, timeout, extra_env).text()
+}
+
+/// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
+/// parent waits, so a hung child costs no more than the timeout.
+fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out = std::thread::spawn(move || drain(stdout));
+    let err = std::thread::spawn(move || drain(stderr));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out.join();
+                let _ = err.join();
+                return Err(format!("timed out after {} seconds", timeout.as_secs()));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out.join();
+                let _ = err.join();
+                return Err(error.to_string());
+            }
+        }
+    };
+    Ok(Captured { code: exit_code(&status), out: out.join().unwrap_or_default(), err: err.join().unwrap_or_default() })
+}
+
+fn drain(mut stream: Option<impl Read>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Some(stream) = stream.as_mut() {
+        let _ = stream.read_to_end(&mut bytes);
+    }
+    bytes
+}
+
+fn exit_code(status: &std::process::ExitStatus) -> i32 {
+    match (status.code(), signal_of(status)) {
+        (Some(code), _) => code,
+        (None, Some(signal)) => -signal,
+        (None, None) => 1,
+    }
+}
+
+#[cfg(unix)]
+fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
+}
+
+// --- git -------------------------------------------------------------------------------------------------
+
+pub const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn git_raw(root: &Path, args: &[&str], timeout: Duration, extra_env: &[(String, String)]) -> Captured {
+    let mut argv = strings(&["git", "-C", &root.to_string_lossy()]);
+    argv.extend(strings(args));
+    capture_raw(&argv, root, timeout, extra_env)
+}
+
+/// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.
+pub fn git(root: &Path, args: &[&str]) -> (i32, String, String) {
+    git_timed(root, args, GIT_TIMEOUT, &[])
+}
+
+pub fn git_timed(root: &Path, args: &[&str], timeout: Duration, extra_env: &[(String, String)]) -> (i32, String, String) {
+    git_raw(root, args, timeout, extra_env).text()
+}
+
+pub fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
+    let (code, out, _) = git(cwd, &["rev-parse", "--show-toplevel"]);
+    (code == 0 && !out.is_empty()).then(|| PathBuf::from(out))
+}
+
+pub fn git_head(root: &Path) -> String {
+    let (code, out, _) = git(root, &["rev-parse", "HEAD"]);
+    if code == 0 { out } else { String::new() }
+}
+
+pub fn git_branch(root: &Path) -> String {
+    let (code, out, _) = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    if code == 0 { out } else { String::new() }
+}
+
+/// One changed path: the two status letters, and the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusEntry {
+    pub code: String,
+    pub path: String,
+}
+
+/// Every changed or untracked path, or `None` when git could not look (never "clean").
+///
+/// Read from ``--porcelain -z``: paths arrive unquoted, a rename names its new path, and the leading
+/// blank of a status code is not lost to trimming.
+pub fn git_status(root: &Path) -> Option<Vec<StatusEntry>> {
+    let captured = git_raw(root, &["status", "--porcelain=v1", "-z", "--untracked-files=all"], GIT_TIMEOUT, &[]);
+    if captured.code != 0 {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&captured.out).into_owned();
+    let parts: Vec<&str> = text.split('\0').collect();
+    let mut entries = Vec::new();
+    let mut index = 0;
+    while index < parts.len() {
+        let part = parts[index];
+        index += 1;
+        let chars: Vec<char> = part.chars().collect();
+        if chars.len() < 4 {
+            continue;
+        }
+        entries.push(StatusEntry { code: chars[..2].iter().collect(), path: chars[3..].iter().collect() });
+        if chars[0] == 'R' || chars[0] == 'C' || chars[1] == 'R' || chars[1] == 'C' {
+            index += 1; // the next field is the path it was renamed or copied from
+        }
+    }
+    Some(entries)
+}
+
+/// One line per changed path (``XY path``), or `None` when git could not look.
+pub fn git_status_lines(root: &Path) -> Option<Vec<String>> {
+    git_status(root).map(|entries| entries.iter().map(|e| format!("{} {}", e.code, e.path)).collect())
+}
+
+pub fn git_has_remote(root: &Path) -> bool {
+    let (code, out, _) = git(root, &["remote"]);
+    code == 0 && !out.trim().is_empty()
+}
+
+pub fn git_is_pushed(root: &Path) -> bool {
+    let (code, out, _) = git(root, &["branch", "-r", "--contains", "HEAD"]);
+    code == 0 && !out.trim().is_empty()
+}
+
+/// The commit a task's change is measured from: merge-base with the default branch.
+pub fn git_base(root: &Path, configured: &str) -> String {
+    let mut candidates: Vec<String> = Vec::new();
+    if !configured.is_empty() {
+        candidates.push(configured.to_string());
+    }
+    let (code, out, _) = git(root, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
+    if code == 0 && !out.is_empty() {
+        candidates.push(out.replacen("refs/remotes/", "", 1));
+    }
+    candidates.extend(["origin/main", "origin/master", "main", "master"].iter().map(|s| s.to_string()));
+    for reference in candidates {
+        let (code, out, _) = git(root, &["merge-base", "HEAD", &reference]);
+        if code == 0 && !out.is_empty() {
+            return out;
+        }
+    }
+    String::new()
+}
+
+/// Paths that differ from ``base`` including uncommitted and untracked ones.
+pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
+    if base.is_empty() {
+        return None;
+    }
+    let captured = git_raw(root, &["diff", "--name-only", "-z", &format!("{}...HEAD", base)], GIT_TIMEOUT, &[]);
+    if captured.code != 0 {
+        return None;
+    }
+    let mut files: Vec<String> = String::from_utf8_lossy(&captured.out)
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(|path| path.to_string())
+        .collect();
+    files.extend(git_status(root)?.into_iter().map(|entry| entry.path));
+    files.sort();
+    files.dedup();
+    Some(files)
+}
+
+/// A tree id for the working tree as it stands (committed or not).
+///
+/// The same content yields the same id before and after it is committed, so a check that passed on it need
+/// not run again. ``exclude`` keeps harness's own bookkeeping from invalidating that.
+pub fn git_content_id(root: &Path, exclude: &str) -> String {
+    let (code, index_path, _) = git(root, &["rev-parse", "--git-path", "index"]);
+    if code != 0 {
+        return String::new();
+    }
+    let source = PathBuf::from(&index_path);
+    let source = if source.is_absolute() { source } else { root.join(source) };
+    let Ok(scratch) = TempDir::new("harness-index-") else { return String::new() };
+    let temp_index = scratch.path().join("index");
+    if source.is_file() && fs::copy(&source, &temp_index).is_err() {
+        return String::new();
+    }
+    let env = vec![("GIT_INDEX_FILE".to_string(), temp_index.to_string_lossy().into_owned())];
+    let mut args = vec!["add", "-A", "--", "."];
+    let exclusion;
+    if !exclude.is_empty() {
+        exclusion = format!(":(exclude){}", exclude);
+        args.push(&exclusion);
+    }
+    if git_timed(root, &args, Duration::from_secs(300), &env).0 != 0 {
+        return String::new();
+    }
+    if !exclude.is_empty() {
+        git_timed(root, &["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", exclude], GIT_TIMEOUT, &env);
+    }
+    let (code, out, _) = git_timed(root, &["write-tree"], Duration::from_secs(120), &env);
+    if code == 0 { out } else { String::new() }
+}
+
+/// A JSON object, in the order the keys are given.
+pub fn object(entries: Vec<(&str, Value)>) -> Value {
+    Value::Object(entries.into_iter().map(|(key, value)| (key.to_string(), value)).collect::<Map<String, Value>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn moment(text: &str) -> Moment {
+        parse_iso(text).unwrap()
+    }
+
+    fn run(parts: &[&str], dir: &Path) {
+        capture(&strings(parts), dir, GIT_TIMEOUT, &[]);
+    }
+
+    #[test]
+    fn iso_round_trips_and_accepts_the_forms_people_write() {
+        let text = "2026-12-17T13:40:59Z";
+        assert_eq!(iso(moment(text)), text);
+        for variant in ["2026-12-17T13:40:59+00:00", "2026-12-17 13:40:59z", " 2026-12-17T13:40:59.987Z "] {
+            assert_eq!(iso(parse_iso(variant).unwrap()), text, "{}", variant);
+        }
+        assert_eq!(iso(moment("2026-12-17T21:40:59+08:00")), text);
+        assert_eq!(iso(moment("2026-12-17T21:40:59+0800")), text);
+        assert_eq!(iso(moment("2026-12-17T13:40:59+00:00:00")), text);
+        assert!(parse_iso("yesterday").is_err());
+        assert!(parse_iso("2026-13-40").is_err());
+    }
+
+    #[test]
+    fn durations_add_up_and_refuse_the_rest() {
+        assert_eq!(parse_duration("90m").unwrap().num_seconds(), 5400);
+        assert_eq!(parse_duration("1h30m").unwrap().num_seconds(), 5400);
+        assert_eq!(parse_duration("2D").unwrap().num_seconds(), 172800);
+        assert_eq!(parse_duration("1.5h").unwrap().num_seconds(), 5400);
+        assert!(parse_duration("1h junk 30m").is_err());
+        assert!(parse_duration("soon").is_err());
+        assert_eq!(human_delta(chrono::TimeDelta::seconds(3661)), "1h1m");
+        assert_eq!(human_delta(chrono::TimeDelta::seconds(-(2 * 86400 + 4 * 3600))), "-2d4h");
+        assert_eq!(human_delta(chrono::TimeDelta::seconds(42)), "42s");
+        assert_eq!(human_delta(chrono::TimeDelta::seconds(5 * 60)), "5m");
+    }
+
+    #[test]
+    fn a_time_of_day_is_today_or_tomorrow_on_the_wall_clock() {
+        let base = moment("2026-12-17T10:00:00Z");
+        let today = to_wall_clock(base).date();
+        let expected = from_wall_clock(today.and_hms_opt(23, 30, 0).unwrap()).unwrap();
+        assert_eq!(parse_when("23:30", Some(base)).unwrap(), expected);
+        let tomorrow = today.succ_opt().unwrap();
+        assert_eq!(parse_when("09:00", Some(base)).unwrap(), from_wall_clock(tomorrow.and_hms_opt(9, 0, 0).unwrap()).unwrap());
+        assert!(parse_when("25:00", Some(base)).is_err());
+        assert_eq!(parse_when("2h", Some(base)).unwrap(), base + chrono::TimeDelta::hours(2));
+    }
+
+    #[test]
+    fn slugs_names_and_digests() {
+        assert_eq!(slugify("Add Retry: to the Payment Client!", 40), "add-retry-to-the-payment-client");
+        assert_eq!(slugify("a", 40).len(), 6);
+        assert_eq!(slugify("支付", 40), "9a2dba");
+        assert_eq!(digest("abc", 12), "ba7816bf8f01");
+        assert_eq!(truncate("abcdef", 4), "abc…");
+        assert_eq!(truncate("abc", 4), "abc");
+        assert_eq!(truncate("ab c ", 4), "ab…");
+        assert_eq!(one_line("  a\n b  ", DEFAULT_LINE), "a b");
+        assert!(new_id("E").unwrap().starts_with("E-"));
+        assert_eq!(display_width("ab支付"), 6);
+    }
+
+    #[test]
+    fn globs_span_directories_only_with_two_stars() {
+        assert!(glob_match("api/service/pay.go", "api/**/*.go"));
+        assert!(glob_match("api/pay.go", "api/**/*.go"));
+        assert!(!glob_match("api/service/pay.go", "api/*.go"));
+        assert!(glob_match("api/pay.go", "api/p?y.go"));
+    }
+
+    #[test]
+    fn json_files_round_trip_in_order() {
+        let dir = TempDir::new("util-").unwrap();
+        let path = dir.path().join("state.json");
+        assert_eq!(read_json(&path).unwrap(), None);
+        let value = serde_json::json!({"z": 1, "a": [1, 2], "nested": {"k": "v"}});
+        write_json(&path, &value, PRIVATE_MODE).unwrap();
+        assert_eq!(read_json(&path).unwrap(), Some(value.clone()));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "{\n  \"z\": 1,\n  \"a\": [\n    1,\n    2\n  ],\n  \"nested\": {\n    \"k\": \"v\"\n  }\n}\n"
+        );
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(dir_size(dir.path()), fs::metadata(&path).unwrap().len());
+        fs::write(&path, "{broken").unwrap();
+        assert!(read_json(&path).unwrap_err().message.contains("is not valid JSON"));
+    }
+
+    #[test]
+    fn jsonl_skips_what_is_torn() {
+        let dir = TempDir::new("util-").unwrap();
+        let path = dir.path().join("log.jsonl");
+        append_jsonl(&path, &serde_json::json!({"n": 1})).unwrap();
+        append_text(&path, "{\"broken\"\n").unwrap();
+        append_jsonl(&path, &serde_json::json!({"n": 2})).unwrap();
+        let records = read_jsonl(&path);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[1]["n"], 2);
+    }
+
+    #[test]
+    fn a_lock_is_exclusive_and_released() {
+        let dir = TempDir::new("util-").unwrap();
+        let path = dir.path().join("ledger.json");
+        let held = locked(&path, Duration::from_millis(100)).unwrap();
+        assert!(locked(&path, Duration::from_millis(100)).is_err());
+        drop(held);
+        assert!(locked(&path, Duration::from_millis(100)).is_ok());
+    }
+
+    #[test]
+    fn human_sizes() {
+        assert_eq!(human_size(12), "12 B");
+        assert_eq!(human_size(1536), "1.5 KB");
+        assert_eq!(human_size(230 * 1024 * 1024), "230.0 MB");
+    }
+
+    #[test]
+    fn git_reads_a_repository() {
+        let dir = TempDir::new("util-").unwrap();
+        run(&["git", "init", "-q"], dir.path());
+        run(&["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "c"], dir.path());
+        assert_eq!(git_head(dir.path()).len(), 40);
+        assert_eq!(git_status(dir.path()).unwrap().len(), 0);
+        fs::write(dir.path().join("new.txt"), "x").unwrap();
+        assert_eq!(git_status_lines(dir.path()).unwrap(), vec!["?? new.txt".to_string()]);
+        let id = git_content_id(dir.path(), ".harness");
+        assert_eq!(id.len(), 40);
+        fs::write(dir.path().join(".harness"), "").unwrap();
+        assert_eq!(git_content_id(dir.path(), ".harness"), id);
+        let (code, out, _) = capture(&strings(&["sh", "-c", "echo hi; exit 3"]), dir.path(), GIT_TIMEOUT, &[]);
+        assert_eq!((code, out.as_str()), (3, "hi"));
+        assert_eq!(capture(&strings(&["no-such-command-xyz"]), dir.path(), GIT_TIMEOUT, &[]).0, 127);
+    }
+}

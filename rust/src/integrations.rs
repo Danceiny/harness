@@ -2347,9 +2347,40 @@ pub fn present(name: &str) -> String {
     }
 }
 
+/// Borrowed hook adapters on PATH (never vendored into the kernel).
+pub fn borrowed_hook_adapters() -> Vec<String> {
+    let mut found = Vec::new();
+    for (program, label) in [
+        ("agentseam", "agentseam (preferred)"),
+        ("agent-hooks", "agent-hooks"),
+        ("agenthooks", "agenthooks"),
+        ("hitch", "hitch"),
+    ] {
+        if which(program).is_some() {
+            found.push(label.to_string());
+        }
+    }
+    found
+}
+
 /// Things worth showing in `harness doctor` that need no action.
 pub fn facts(name: &str) -> Vec<String> {
     match name {
+        "gemini" | "opencode" | "copilot" => {
+            let adapters = borrowed_hook_adapters();
+            if adapters.is_empty() {
+                vec![
+                    "no borrowed hook adapter on PATH yet (agentseam / agent-hooks); \
+                     experimental skill-only wiring — see docs/integrations-landscape.md"
+                        .to_string(),
+                ]
+            } else {
+                vec![format!(
+                    "borrowed adapter available: {}; point it at `harness hook` (not yet auto-wired)",
+                    adapters.join(", ")
+                )]
+            }
+        }
         "claude" | "cc-switch" => model_aliases(&claude_home().join("settings.json")),
         "orca" => {
             let mut found = Vec::new();
@@ -3454,6 +3485,33 @@ mod tests {
         }
         assert_eq!(tool("gemini").unwrap().level, "experimental");
         assert_eq!(TOOLS.len(), 15);
+    }
+
+    #[test]
+    fn experimental_agents_mention_borrowed_adapters_in_facts() {
+        let mut world = World::new("integ-borrow");
+        let empty = world.home.dir.path().join("empty-path");
+        fs::create_dir_all(&empty).unwrap();
+        world.home.set_more("PATH", empty.to_str().unwrap());
+        let lines = facts("gemini");
+        assert!(
+            lines.iter().any(|line| line.contains("agentseam")),
+            "{lines:?}"
+        );
+        let bin = world.home.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("agentseam"), "#!/bin/sh\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(bin.join("agentseam"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        world.home.set_more("PATH", bin.to_str().unwrap());
+        assert_eq!(borrowed_hook_adapters(), vec!["agentseam (preferred)".to_string()]);
+        let lines = facts("opencode");
+        assert!(
+            lines.iter().any(|line| line.contains("agentseam (preferred)")),
+            "{lines:?}"
+        );
     }
 
     // --- removing ----------------------------------------------------------------------------

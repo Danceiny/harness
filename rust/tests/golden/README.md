@@ -182,6 +182,9 @@ human's route (`HARNESS_HUMAN_CHANNEL=test`) rather than dropping either.
 - what the machine has installed. `harness doctor` and `integrate --list` say the same on every
   machine: with the pinned `PATH` and `HOME` no runner or agent CLI is found, and with
   `HARNESS_APPLICATIONS` pointing nowhere no app bundle is either.
+- the platform a record names. `harness evidence show` writes the operating system, its kernel
+  release and the runtime that ran; it compares as `platform: <PLATFORM>`, so one corpus replays
+  on macOS and on Linux.
 - `harness setup --force` as the human: the rewritten identity would embed the login and hostname.
   The corpus records the agent's refusal (exit 4) instead.
 - `report lint <missing file>`: v0.1 crashes with a Python traceback that names the interpreter's

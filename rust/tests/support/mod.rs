@@ -329,10 +329,13 @@ pub mod decided {
 
         // --- one binary, no interpreter ---
 
+        // The platform a record names is the machine's and the build's: the operating system
+        // with its kernel release, and the runtime that ran — the Python's interpreter or the
+        // Rust compiler that built the binary. One corpus replays on both, so none of it compares.
         out = every(
             &out,
-            r"platform: (\S+ \S+) / (?:python|rust) [\w.]+",
-            "platform: $1 / <runtime>",
+            r"platform: \S+ \S+ / (?:python|rust) [\w.]+",
+            "platform: <PLATFORM>",
         );
         out = drop_lines(&out, r"^  OK   Python <VER>");
         // The binary is its own launcher: there is no hook launcher to start from another shell.

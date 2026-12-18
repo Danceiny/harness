@@ -887,7 +887,10 @@ fn store_prefix(name: &str) -> &'static [&'static str] {
 /// Whether a path names a credentials file.
 pub fn is_secret(path: &str) -> bool {
     // A pattern that cannot run is not a "no": a detector that must not fail open asks the human.
-    !matches!(secret_pattern().is_match(path.trim_end_matches('/')), Ok(false)) && !path.ends_with(".pub")
+    !matches!(
+        secret_pattern().is_match(path.trim_end_matches('/')),
+        Ok(false)
+    ) && !path.ends_with(".pub")
 }
 
 /// The file a curl data argument reads: `@file`, `name=@file`, `name@file`, `name=<file`.

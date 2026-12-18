@@ -13,15 +13,24 @@ use serde_json::{Map, Value};
 pub mod one_or_many {
     use super::*;
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<String>, D::Error> {
         use serde::de::Error;
         match Value::deserialize(deserializer)? {
             Value::String(text) => Ok(vec![text]),
             Value::Array(items) => items
                 .into_iter()
-                .map(|item| item.as_str().map(str::to_string).ok_or_else(|| D::Error::custom("expected a string")))
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| D::Error::custom("expected a string"))
+                })
                 .collect(),
-            other => Err(D::Error::custom(format!("expected a string or a list of strings, got {}", other))),
+            other => Err(D::Error::custom(format!(
+                "expected a string or a list of strings, got {}",
+                other
+            ))),
         }
     }
 }
@@ -48,13 +57,19 @@ pub struct Rule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// Globs over the file a tool writes.
-    #[serde(deserialize_with = "one_or_many::deserialize", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        deserialize_with = "one_or_many::deserialize",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub path: Vec<String>,
     /// How wide a standing grant made by counting is: exactly this command (the default), the same recipient (`target`), or this rule (`rule`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
     /// Where the recipient is written: regular expressions with one group.
-    #[serde(deserialize_with = "one_or_many::deserialize", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        deserialize_with = "one_or_many::deserialize",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub target: Vec<String>,
     /// Keys of a connector tool's input that name the recipient.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -106,7 +121,12 @@ pub struct Scenario {
 
 impl Default for Scenario {
     fn default() -> Self {
-        Self { title: String::new(), about: String::new(), mode: "ask".to_string(), rest: Map::new() }
+        Self {
+            title: String::new(),
+            about: String::new(),
+            mode: "ask".to_string(),
+            rest: Map::new(),
+        }
     }
 }
 
@@ -126,7 +146,13 @@ pub struct Policy {
 
 impl Default for Policy {
     fn default() -> Self {
-        Self { defaults: PolicyDefaults::default(), scenario: BTreeMap::new(), rule: Vec::new(), disable: Vec::new(), rest: Map::new() }
+        Self {
+            defaults: PolicyDefaults::default(),
+            scenario: BTreeMap::new(),
+            rule: Vec::new(),
+            disable: Vec::new(),
+            rest: Map::new(),
+        }
     }
 }
 
@@ -142,7 +168,10 @@ pub struct PolicyDefaults {
 
 impl Default for PolicyDefaults {
     fn default() -> Self {
-        Self { auto_after: 3, rest: Map::new() }
+        Self {
+            auto_after: 3,
+            rest: Map::new(),
+        }
     }
 }
 
@@ -152,23 +181,44 @@ mod tests {
 
     #[test]
     fn the_built_in_policy_parses_with_every_rule_intact() {
-        let policy: Policy = toml::from_str(crate::data::POLICY_DEFAULT).expect("policy.default.toml");
-        assert_eq!(policy.rule.len(), 22, "the number of built-in tripwires is a documented fact");
+        let policy: Policy =
+            toml::from_str(crate::data::POLICY_DEFAULT).expect("policy.default.toml");
+        assert_eq!(
+            policy.rule.len(),
+            22,
+            "the number of built-in tripwires is a documented fact"
+        );
         assert_eq!(policy.scenario.len(), 6);
         assert_eq!(policy.defaults.auto_after, 3);
-        let mail = policy.rule.iter().find(|r| r.id == "external-message.mail").unwrap();
+        let mail = policy
+            .rule
+            .iter()
+            .find(|r| r.id == "external-message.mail")
+            .unwrap();
         assert_eq!(mail.standing.as_deref(), Some("target"));
         assert_eq!(mail.target.len(), 1);
-        let webhook = policy.rule.iter().find(|r| r.id == "external-message.chat-webhook").unwrap();
+        let webhook = policy
+            .rule
+            .iter()
+            .find(|r| r.id == "external-message.chat-webhook")
+            .unwrap();
         assert_eq!(webhook.target.len(), 2, "a target may be a list");
         assert!(policy.rule.iter().filter(|r| r.detect.is_some()).count() >= 5);
-        assert!(policy.rule.iter().all(|r| !r.id.is_empty() && !r.reason.is_empty() && !r.scope.is_empty()));
+        assert!(policy
+            .rule
+            .iter()
+            .all(|r| !r.id.is_empty() && !r.reason.is_empty() && !r.scope.is_empty()));
     }
 
     #[test]
     fn a_rule_keeps_what_it_does_not_name() {
-        let rule: Rule = toml::from_str("id = 'x'\nscenario = 'money'\ncommand = '^pay'\nnotify = 'urgent'\n").unwrap();
-        assert_eq!(rule.rest.get("notify").and_then(Value::as_str), Some("urgent"));
+        let rule: Rule =
+            toml::from_str("id = 'x'\nscenario = 'money'\ncommand = '^pay'\nnotify = 'urgent'\n")
+                .unwrap();
+        assert_eq!(
+            rule.rest.get("notify").and_then(Value::as_str),
+            Some("urgent")
+        );
         let bad = toml::from_str::<Rule>("id = 'x'\ncommand = 3\n");
         assert!(bad.is_err());
     }

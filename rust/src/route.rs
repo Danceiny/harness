@@ -336,6 +336,19 @@ pub fn continue_prompt(
             util::one_line(&gap.detail, 300)
         ));
     }
+    if let Ok(decision_gaps) = crate::decisions::problems(&task.id) {
+        if !decision_gaps.is_empty() {
+            lines.push(String::new());
+            lines.push("Decisions still open:".to_string());
+            for gap in decision_gaps {
+                lines.push(format!("- {gap}"));
+            }
+            lines.push(
+                "Resolve with `harness decision resolve --verdict keep|discard` before stopping."
+                    .to_string(),
+            );
+        }
+    }
     lines.extend([
         String::new(),
         "Work until every item passes, then run `harness done --summary \"<one line: the outcome>\"`."

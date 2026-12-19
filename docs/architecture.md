@@ -74,7 +74,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
 | `loopx`, `openviking`, `notify` | Bridges and the notify channel |
 | `report`, `retro`, `journal` | Report shapes and lint; the retrospective; the append-only log |
-| `evolve`, `economics`, `rsi` | Inner keep loop; Score / ΔScore fitness; outer RSI candidate seam |
+| `evolve`, `economics`, `rsi` | Meta/org self-iteration: inner keep loop, fitness, RSI seam ([meta-harness](meta-harness.md)) |
 | `toml_compat`, `util` | TOML on Python 3.9/3.10; time, text, git and file helpers |
 
 ## Decisions

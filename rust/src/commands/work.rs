@@ -612,6 +612,216 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_task_fork(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut parent = tasks::resolve(args.opt("task"))?;
+    let title = args.first("");
+    let child = tasks::fork(
+        &mut parent,
+        &title,
+        args.opt("goal"),
+        args.opt("due"),
+        urgency(args),
+        !args.flag("not_important"),
+        &args
+            .list("dod")
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        &args
+            .list("check")
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        if args.flag("no_focus") {
+            Some(false)
+        } else {
+            None
+        },
+    )?;
+    say(&format!(
+        "fork {} — {} (parent {})",
+        child.id, child.title, parent.id
+    ));
+    say(&format!(
+        "  handoff: {}",
+        project.relative(&handoff::path_for(&child))
+    ));
+    if child.state == "active" {
+        say("  focus: on the fork — parent stays open; `harness done` writebacks then you can refocus the parent");
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_recall_bridge(_args: &Args) -> Result<i32> {
+    use std::io::Read;
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    let body: Value = serde_json::from_str(input.trim()).map_err(|error| {
+        HarnessError::new(format!("task recall bridge expects JSON on stdin: {error}"))
+    })?;
+    let out = crate::task_recall::handle_bridge(&body)?;
+    let text =
+        serde_json::to_string(&out).map_err(|error| HarnessError::new(error.to_string()))?;
+    use std::io::Write;
+    std::io::stdout()
+        .write_all(text.as_bytes())
+        .and_then(|_| std::io::stdout().write_all(b"\n"))
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_relate(args: &Args) -> Result<i32> {
+    let mut task = tasks::resolve(args.opt("task"))?;
+    let reference = args.first("");
+    let other = tasks::resolve(&reference)?;
+    tasks::relate(&mut task, &reference)?;
+    say(&format!(
+        "{} now relates to {} (inquire on this task will load both)",
+        task.id, other.id
+    ));
+    if !task.related.is_empty() {
+        say(&format!("  related: {}", task.related.join(", ")));
+    }
+    Ok(EXIT_OK)
+}
+
+fn merge_suggested_context(
+    title: &str,
+    goal: &str,
+    extra: &[String],
+    suggest: bool,
+) -> Result<Vec<String>> {
+    let mut merged = extra.to_vec();
+    if !suggest {
+        return Ok(merged);
+    }
+    let query = [title, goal]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    for hit in tasks::suggest_inquiry_context(&query, 8)? {
+        if !merged.iter().any(|id| id == &hit.task_id) {
+            merged.push(hit.task_id);
+        }
+    }
+    Ok(merged)
+}
+
+pub fn cmd_task_suggest_context(args: &Args) -> Result<i32> {
+    let query = args.first("");
+    let limit: i64 = args
+        .opt("limit")
+        .parse()
+        .unwrap_or(8);
+    let suggestions = tasks::suggest_inquiry_context(&query, limit)?;
+    if args.flag("json") {
+        let value = serde_json::to_value(&suggestions)
+            .map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+        return Ok(EXIT_OK);
+    }
+    if suggestions.is_empty() {
+        say("No local tasks in semantic recall for that query — try broader wording or explicit `task relate`.");
+        return Ok(EXIT_OK);
+    }
+    say(&format!(
+        "Semantic suggestions for: {}",
+        util::one_line(&query, 120)
+    ));
+    for hit in &suggestions {
+        say(&format!(
+            "  {} — {} — {}",
+            hit.task_id,
+            util::one_line(&hit.title, 80),
+            util::one_line(&hit.snippet, 100)
+        ));
+    }
+    say("Use: `harness task inquire \"...\" --context <id>` or `harness task relate <id>`");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_inquire(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut parent = tasks::resolve(args.opt("task"))?;
+    if parent.state != "done" {
+        bail!(
+            "{} is {} — inquire is for done tasks; use `harness task fork` while work is open",
+            parent.id,
+            parent.state
+        );
+    }
+    let title = args.first("");
+    let merged_context = merge_suggested_context(
+        &title,
+        args.opt("goal"),
+        &args.list("context"),
+        args.flag("suggest"),
+    )?;
+    let child = tasks::inquire(
+        &mut parent,
+        &title,
+        args.opt("goal"),
+        args.opt("due"),
+        urgency(args),
+        !args.flag("not_important"),
+        &args
+            .list("dod")
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        &args
+            .list("check")
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        if args.flag("no_focus") {
+            Some(false)
+        } else {
+            None
+        },
+        &merged_context
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    )?;
+    say(&format!(
+        "inquiry {} — {} (on closed {})",
+        child.id, child.title, parent.id
+    ));
+    if child.context_tasks.len() > 1 {
+        say(&format!("  context tasks: {}", child.context_tasks.join(", ")));
+    }
+    say(&format!(
+        "  handoff: {}",
+        project.relative(&handoff::path_for(&child))
+    ));
+    say("  prior Q&A from the parent is in Current state; `harness done` appends this answer to the parent's inquiry archive");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let mut child = task_for(args)?;
+    let parent_id = child
+        .parent
+        .clone()
+        .ok_or_else(|| HarnessError::new(format!("{} has no parent — writeback applies to forks only", child.id)))?;
+    tasks::writeback_to_parent(&mut child)?;
+    say(&format!(
+        "writeback {} → parent {}",
+        child.id, parent_id
+    ));
+    say(&format!(
+        "  parent handoff: {}",
+        project.relative(&handoff::path_for(&tasks::load(&parent_id)?))
+    ));
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_task_list(args: &Args) -> Result<i32> {
     let all = args.flag("all");
     let moment = util::now();
@@ -685,6 +895,21 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     }
     if !task.origin.is_empty() {
         say(&format!("From: {}", task.origin.join(", ")));
+    }
+    if let Some(parent) = &task.parent {
+        say(&format!("Parent: {parent}"));
+    }
+    if !task.related.is_empty() {
+        say(&format!("Related: {}", task.related.join(", ")));
+    }
+    if !task.context_tasks.is_empty() {
+        say(&format!("Context tasks: {}", task.context_tasks.join(", ")));
+    }
+    if !task.forks.is_empty() {
+        say(&format!("Forks: {}", task.forks.join(", ")));
+    }
+    if let Some(at) = &task.writeback_at {
+        say(&format!("Writeback: {at}"));
     }
     say(&format!(
         "Handoff: {}",
@@ -1259,6 +1484,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     let notes = std::fs::read_to_string(handoff::path_for(&task)).unwrap_or_default();
     tasks::close(&root, &mut task, &summary, &results)?;
+    let _ = crate::task_recall::index_closed_task(Some(&project), &task, &notes);
     // The commit the checks ran on: the same one the task record and the handoff name.
     let head = task
         .result
@@ -1645,6 +1871,12 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "clock" => cmd_clock,
         "board" => cmd_board,
         "task new" => cmd_task_new,
+        "task fork" => cmd_task_fork,
+        "task-recall bridge" => cmd_task_recall_bridge,
+        "task relate" => cmd_task_relate,
+        "task suggest-context" => cmd_task_suggest_context,
+        "task inquire" => cmd_task_inquire,
+        "task writeback" => cmd_task_writeback,
         "task list" => cmd_task_list,
         "task show" => cmd_task_show,
         "task focus" => cmd_task_focus,

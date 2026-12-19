@@ -15,6 +15,7 @@ This page is the contract. Rust surface: `harness::rsi`. CLI: `harness rsi check
 | Playbook / skill text | method pages under data/playbooks | owner-decision ask → human edits |
 | Tool notes / generated tools | `tools.toml`, M14 artifacts | owner-decision ask → `tool note` / generate |
 | DoD check proposals | new check ids with replay evidence | instruct `harness evolve` replay/keep |
+| Org pack / skill drafts (0.5) | `pack:<id>` targets in manifest | owner-decision → org pack worktree + `rev` bump |
 | Hook policy parameters | tripwire standing, recall limits | owner-decision ask → config diff |
 
 ## What an RSI host must not do

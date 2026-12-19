@@ -33,6 +33,7 @@ use crate::inbox;
 use crate::journal;
 use crate::leases;
 use crate::paths::{self, Project};
+use crate::task_recall;
 use crate::util::{self, HarnessError, Result};
 
 pub const STATES: [&str; 7] = [
@@ -111,6 +112,24 @@ pub struct Task {
     pub root: String,
     /// Where every git repository under the root stood when the task began.
     pub baselines: Vec<Baseline>,
+    /// Parent task when this record was created with `harness task fork`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Fork ids registered on this parent (best-effort list; also discoverable via `parent`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forks: Vec<String>,
+    /// When this fork last wrote its conclusion into the parent's handoff.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writeback_at: Option<String>,
+    /// `fork` while the parent is open; `inquiry` after the parent is `done` (follow-up Q&A).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lineage_kind: Option<String>,
+    /// Other tasks that belong to the same story (loaded on inquire / recall).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<String>,
+    /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub context_tasks: Vec<String>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -143,9 +162,21 @@ impl Default for Task {
             removed: Vec::new(),
             root: String::new(),
             baselines: Vec::new(),
+            parent: None,
+            forks: Vec::new(),
+            writeback_at: None,
+            lineage_kind: None,
+            related: Vec::new(),
+            context_tasks: Vec::new(),
             rest: Map::new(),
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineageKind {
+    Fork,
+    Inquiry,
 }
 
 /// One Definition-of-Done item of the task's own.
@@ -449,11 +480,17 @@ pub fn all_tasks() -> Result<Vec<Task>> {
 fn index(task: &Task) {
     let path = paths::tasks_dir().join("index.json");
     let id = task.id.clone();
-    let entry = json!({
+    let mut entry = json!({
         "title": task.title, "state": task.state, "deadline": task.deadline,
         "urgent": task.urgent, "important": task.important,
         "root": task.root, "branch": task.branch, "updated": task.updated,
     });
+    if let Some(parent) = &task.parent {
+        entry["parent"] = json!(parent);
+    }
+    if !task.related.is_empty() {
+        entry["related"] = json!(task.related);
+    }
     let _ = util::update_json(&path, json!({}), util::DEFAULT_MODE, move |value| {
         if let Some(book) = value.as_object_mut() {
             book.insert(id, entry);
@@ -649,6 +686,478 @@ pub fn priority(task: &Task, moment: Option<DateTime<Utc>>) -> &'static str {
     }
 }
 
+/// Build the stem of a task id before collision suffix (`-2`, `-3`, …).
+///
+/// Shape: `T-{project}-{YYYYMMDD}-{semantic-slug}`. Project scopes recall across repos; date sorts
+/// in `ls` and journal; slug comes from the title (or goal, or digest for non-Latin titles).
+pub fn task_id_base(project_id: &str, title: &str, goal: &str, yyyymmdd: &str) -> String {
+    const PROJECT_SLUG_MAX: usize = 16;
+    let proj = util::slugify(project_id, PROJECT_SLUG_MAX);
+    let proj = if proj.is_empty() { "work".to_string() } else { proj };
+    let slug = title_slug_for_id(title, goal);
+    format!("T-{}-{}-{}", proj, yyyymmdd, slug)
+}
+
+fn title_slug_for_id(title: &str, goal: &str) -> String {
+    const TITLE_SLUG_MAX: usize = 32;
+    let has_ascii_word = title.chars().any(|ch| ch.is_ascii_alphabetic());
+    let mut slug = if has_ascii_word {
+        util::slugify(title, TITLE_SLUG_MAX)
+    } else {
+        String::new()
+    };
+    if slug.chars().count() < 3 {
+        let goal_trim = goal.trim();
+        if !goal_trim.is_empty() {
+            let from_goal = util::slugify(goal_trim, 20);
+            if from_goal.chars().count() >= 3 {
+                slug = from_goal;
+            }
+        }
+        if slug.chars().count() < 3 {
+            slug = util::digest(title, 8);
+        }
+    }
+    slug
+}
+
+/// Fork ids hang off the parent id for prefix recall: `rg 'T-demo-…-F-'`.
+pub fn task_id_fork(parent_id: &str, title: &str, goal: &str) -> String {
+    const FORK_SLUG_MAX: usize = 24;
+    let mut slug = title_slug_for_id(title, goal);
+    if slug.chars().count() > FORK_SLUG_MAX {
+        slug = slug.chars().take(FORK_SLUG_MAX).collect();
+    }
+    format!("{parent_id}-F-{slug}")
+}
+
+/// Follow-up id on a **closed** parent: `rg '…-Q-'` lists every later question thread.
+pub fn task_id_inquire(parent_id: &str, title: &str, goal: &str) -> String {
+    const INQUIRE_SLUG_MAX: usize = 24;
+    let mut slug = title_slug_for_id(title, goal);
+    if slug.chars().count() > INQUIRE_SLUG_MAX {
+        slug = slug.chars().take(INQUIRE_SLUG_MAX).collect();
+    }
+    format!("{parent_id}-Q-{slug}")
+}
+
+fn lineage_base_id(kind: LineageKind, parent_id: &str, title: &str, goal: &str) -> String {
+    match kind {
+        LineageKind::Fork => task_id_fork(parent_id, title, goal),
+        LineageKind::Inquiry => task_id_inquire(parent_id, title, goal),
+    }
+}
+
+/// Branch a sub-task from `parent`: same workspace anchor, lighter DoD, conclusions write back on close.
+pub fn fork(
+    parent: &mut Task,
+    title: &str,
+    goal: &str,
+    due: &str,
+    urgent: Option<bool>,
+    important: bool,
+    dod: &[&str],
+    checks: &[&str],
+    focus: Option<bool>,
+) -> Result<Task> {
+    spawn_lineage(
+        parent,
+        LineageKind::Fork,
+        title,
+        goal,
+        due,
+        urgent,
+        important,
+        dod,
+        checks,
+        focus,
+        &[],
+    )
+}
+
+/// Answer a later question about a **done** task; conclusions append to the parent's inquiry archive.
+pub fn inquire(
+    parent: &mut Task,
+    title: &str,
+    goal: &str,
+    due: &str,
+    urgent: Option<bool>,
+    important: bool,
+    dod: &[&str],
+    checks: &[&str],
+    focus: Option<bool>,
+    extra_context: &[&str],
+) -> Result<Task> {
+    spawn_lineage(
+        parent,
+        LineageKind::Inquiry,
+        title,
+        goal,
+        due,
+        urgent,
+        important,
+        dod,
+        checks,
+        focus,
+        extra_context,
+    )
+}
+
+/// Link another task into this one's recall story (`related`); used when inquiries span multiple tasks.
+pub fn relate(task: &mut Task, reference: &str) -> Result<()> {
+    let other = resolve(reference)?;
+    if other.id == task.id {
+        bail!("a task cannot relate to itself");
+    }
+    if task.related.contains(&other.id) {
+        return Ok(());
+    }
+    task.related.push(other.id.clone());
+    note(
+        task,
+        &format!("related `{}` — {}", other.id, util::one_line(&other.title, 120)),
+    );
+    save(task)?;
+    journal::log(
+        "task.relate",
+        project_of(task).as_ref(),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            ("related", Value::String(other.id.clone())),
+        ],
+    );
+    Ok(())
+}
+
+/// Ordered task ids whose conclusions and inquiry archives feed an inquire prefix.
+pub fn inquiry_context_ids(parent: &Task, extra: &[&str]) -> Result<Vec<String>> {
+    let mut ids = Vec::new();
+    let mut push = |id: &str| {
+        if !ids.iter().any(|seen| seen == id) {
+            ids.push(id.to_string());
+        }
+    };
+    push(&parent.id);
+    for related in &parent.related {
+        push(related);
+    }
+    for reference in extra {
+        if reference.trim().is_empty() {
+            continue;
+        }
+        let task = resolve(reference)?;
+        push(&task.id);
+    }
+    Ok(ids)
+}
+
+/// One task suggested for multi-task inquire context (from semantic recall, not structural rules).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContextSuggestion {
+    pub task_id: String,
+    pub title: String,
+    pub snippet: String,
+    pub score: Value,
+}
+
+/// Resolve related tasks by **meaning** via the [task recall bridge](task_recall.rs).
+///
+/// Structural links stay explicit: `task relate`. The kernel does not auto-graph by `root` or date.
+pub fn suggest_inquiry_context(query: &str, limit: i64) -> Result<Vec<ContextSuggestion>> {
+    task_recall::suggest_tasks(query, limit, None)
+}
+
+/// Pull `T-…` handles out of recall text (case records cite task id in the indexed body).
+pub fn extract_task_ids(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index + 2 < bytes.len() {
+        if bytes[index] == b'T' && bytes[index + 1] == b'-' {
+            let start = index;
+            index += 2;
+            while index < bytes.len() {
+                let byte = bytes[index];
+                if byte.is_ascii_alphanumeric() || byte == b'-' {
+                    index += 1;
+                } else {
+                    break;
+                }
+            }
+            while index > start + 2 && bytes[index - 1] == b'-' {
+                index -= 1;
+            }
+            let id = &text[start..index];
+            if id.len() > 2 && !ids.iter().any(|seen: &String| seen == id) {
+                ids.push(id.to_string());
+            }
+        } else {
+            index += 1;
+        }
+    }
+    ids
+}
+
+fn spawn_lineage(
+    parent: &mut Task,
+    kind: LineageKind,
+    title: &str,
+    goal: &str,
+    due: &str,
+    urgent: Option<bool>,
+    important: bool,
+    dod: &[&str],
+    checks: &[&str],
+    focus: Option<bool>,
+    extra_context: &[&str],
+) -> Result<Task> {
+    match kind {
+        LineageKind::Fork if matches!(parent.state.as_str(), "done" | "cancelled") => {
+            bail!(
+                "cannot fork {}: parent is {} — use `harness task inquire` on closed work, or start a new task",
+                parent.id,
+                parent.state
+            );
+        }
+        LineageKind::Inquiry if parent.state != "done" => {
+            bail!(
+                "inquire is for done tasks ({} is {}) — use `harness task fork` while work is open",
+                parent.id,
+                parent.state
+            );
+        }
+        _ => {}
+    }
+    let title = util::one_line(title, 160);
+    if title.is_empty() {
+        bail!("a lineage task needs a title (the question or thread name)");
+    }
+    let moment = util::now();
+    let root = PathBuf::from(&parent.root);
+    if !root.is_dir() {
+        bail!("parent workspace {} is missing", parent.root);
+    }
+    let base = lineage_base_id(kind, &parent.id, &title, goal.trim());
+    let mut task_id = base.clone();
+    let mut suffix = 2;
+    while task_dir(&task_id).exists() {
+        task_id = format!("{}-{}", base, suffix);
+        suffix += 1;
+    }
+    let current = focused();
+    let take_focus = focus.unwrap_or(true);
+    let mut child = Task {
+        id: task_id.clone(),
+        title: title.clone(),
+        goal: goal.trim().to_string(),
+        state: if take_focus {
+            "active".to_string()
+        } else {
+            "queued".to_string()
+        },
+        urgent: urgent.or(parent.urgent),
+        important,
+        created: util::iso(moment),
+        started: if take_focus {
+            Some(util::iso(moment))
+        } else {
+            None
+        },
+        updated: util::iso(moment),
+        closed: None,
+        deadline: if due.is_empty() {
+            parent.deadline.clone()
+        } else {
+            Some(util::iso(util::parse_when(due, Some(moment))?))
+        },
+        owner: me()?,
+        branch: parent.branch.clone(),
+        base: util::git_head(&root),
+        origin: vec![format!(
+            "{}:{}",
+            match kind {
+                LineageKind::Fork => "fork",
+                LineageKind::Inquiry => "inquiry",
+            },
+            parent.id
+        )],
+        dod: Vec::new(),
+        blocked: None,
+        summary: String::new(),
+        result: None,
+        history: Vec::new(),
+        hold: None,
+        removed: Vec::new(),
+        root: parent.root.clone(),
+        baselines: parent.baselines.clone(),
+        parent: Some(parent.id.clone()),
+        forks: Vec::new(),
+        writeback_at: None,
+        lineage_kind: Some(
+            match kind {
+                LineageKind::Fork => "fork",
+                LineageKind::Inquiry => "inquiry",
+            }
+            .to_string(),
+        ),
+        related: Vec::new(),
+        context_tasks: Vec::new(),
+        rest: Map::new(),
+    };
+    if kind == LineageKind::Inquiry {
+        child.context_tasks = inquiry_context_ids(parent, extra_context)?;
+    }
+    for text in dod {
+        if text.contains(" :: ") {
+            bail!(
+                "--dod states what must be true; an item proven by a command is --check \"<item> :: <command>\" (got {})",
+                repr(text)
+            );
+        }
+        add_item(&mut child, text, "", &[])?;
+    }
+    for spec in checks {
+        let Some((text, command)) = spec.split_once("::") else {
+            bail!(
+                "--check wants '<acceptance item> :: <command>', got {}",
+                repr(spec)
+            );
+        };
+        if command.trim().is_empty() {
+            bail!(
+                "--check wants '<acceptance item> :: <command>', got {}",
+                repr(spec)
+            );
+        }
+        add_item(&mut child, text, command, &[])?;
+    }
+    if kind == LineageKind::Inquiry && child.dod.is_empty() {
+        add_item(
+            &mut child,
+            "Answer captured in handoff and archived on the parent task",
+            "",
+            &[],
+        )?;
+    }
+    let child_base = child.base.clone();
+    let kind_word = match kind {
+        LineageKind::Fork => "fork",
+        LineageKind::Inquiry => "inquiry",
+    };
+    note(
+        &mut child,
+        &format!("{kind_word} from {} at {}", parent.id, child_base),
+    );
+    if take_focus {
+        if let Some(mut active) = current {
+            if active.state == "active" && active.id != parent.id {
+                active.state = "paused".to_string();
+                note(
+                    &mut active,
+                    &format!("paused: focus moved to {kind_word} {task_id}"),
+                );
+                save_touch(&mut active, true)?;
+            }
+        }
+        if kind == LineageKind::Fork && parent.state == "active" {
+            set_state(parent, "paused", &format!("focus on fork {task_id}"), None)?;
+        }
+    }
+    save_touch(&mut child, false)?;
+    if take_focus {
+        set_focus(&task_id)?;
+    }
+    if !parent.forks.contains(&child.id) {
+        parent.forks.push(child.id.clone());
+        note(
+            parent,
+            &format!("{kind_word} {} — {}", child.id, child.title),
+        );
+        save(parent)?;
+    }
+    if kind == LineageKind::Inquiry {
+        let prefix = handoff::multi_inquiry_context(&child.context_tasks)?;
+        handoff::seed_inquiry_context(&child, parent, &prefix)?;
+    } else {
+        handoff::checkpoint(
+            &child,
+            &format!("fork of `{}` — scope this thread; write back on close", parent.id),
+        )?;
+    }
+    let project = Project::new(&root);
+    journal::log(
+        if kind == LineageKind::Inquiry {
+            "task.inquire"
+        } else {
+            "task.fork"
+        },
+        Some(&project),
+        vec![
+            ("task", Value::String(child.id.clone())),
+            ("parent", Value::String(parent.id.clone())),
+            ("title", Value::String(child.title.clone())),
+            (
+                "kind",
+                Value::String(child.lineage_kind.clone().unwrap_or_default()),
+            ),
+        ],
+    );
+    Ok(child)
+}
+
+/// Merge a fork's conclusion into its parent's handoff (idempotent via `writeback_at`).
+pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
+    let parent_id = match child.parent.as_deref() {
+        Some(id) if !id.is_empty() => id.to_string(),
+        _ => return Ok(()),
+    };
+    if child.writeback_at.is_some() {
+        return Ok(());
+    }
+    let mut parent = load(&parent_id)?;
+    let headline = if child.summary.is_empty() {
+        child.title.clone()
+    } else {
+        child.summary.clone()
+    };
+    let extra = handoff::section_excerpt(child, "## Current state")
+        .map(|text| util::one_line(&text, 240))
+        .filter(|text| !text.is_empty())
+        .map(|text| format!(" · state: {text}"))
+        .unwrap_or_default();
+    let is_inquiry = child.lineage_kind.as_deref() == Some("inquiry")
+        || child.origin.iter().any(|o| o.starts_with("inquiry:"));
+    if is_inquiry {
+        handoff::append_inquiry_entry(&parent, child, &headline)?;
+    }
+    let label = if is_inquiry { "inquiry" } else { "fork" };
+    let message = format!(
+        "writeback from {label} `{id}` ({state}): {headline}{extra}",
+        id = child.id,
+        state = child.state,
+        headline = headline,
+        extra = extra,
+    );
+    handoff::checkpoint(&parent, &message)?;
+    note(
+        &mut parent,
+        &format!("writeback ← {} ({})", child.id, child.state),
+    );
+    save(&mut parent)?;
+    child.writeback_at = Some(util::iso(util::now()));
+    save(child)?;
+    journal::log(
+        "task.writeback",
+        project_of(child).as_ref(),
+        vec![
+            ("task", Value::String(child.id.clone())),
+            ("parent", Value::String(parent_id)),
+            ("state", Value::String(child.state.clone())),
+        ],
+    );
+    Ok(())
+}
+
 /// Priority first, then deadline (none last), then age — and the id last, so that two tasks never
 /// tie: a board that sorted by this key keeps each task's rows together whatever was created when.
 pub fn sort_key(
@@ -710,10 +1219,15 @@ pub fn create(
     }
     let moment = util::now();
     let chosen = choose_root(cwd, root);
-    let base = format!(
-        "T-{}-{}",
-        moment.format("%Y%m%d"),
-        util::slugify(&title, 40)
+    let project_id = paths::find_project(Some(cwd))
+        .filter(|project| project.initialized())
+        .and_then(|project| config::load_project(&project).ok().map(|cfg| cfg.project.id))
+        .unwrap_or_else(|| "work".to_string());
+    let base = task_id_base(
+        &project_id,
+        &title,
+        goal.trim(),
+        &moment.format("%Y%m%d").to_string(),
     );
     let mut task_id = base.clone();
     let mut suffix = 2;
@@ -764,6 +1278,12 @@ pub fn create(
         removed: Vec::new(),
         root: chosen.to_string_lossy().into_owned(),
         baselines: baselines(&chosen),
+        parent: None,
+        forks: Vec::new(),
+        writeback_at: None,
+        lineage_kind: None,
+        related: Vec::new(),
+        context_tasks: Vec::new(),
         rest: Map::new(),
     };
     for text in dod {
@@ -2132,7 +2652,11 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
         rest: Map::new(),
     });
     let summary = task.summary.clone();
-    set_state(task, "done", &summary, None)
+    set_state(task, "done", &summary, None)?;
+    if task.parent.is_some() {
+        writeback_to_parent(task)?;
+    }
+    Ok(())
 }
 
 // --- what "verified" means -------------------------------------------------------------------------------
@@ -2345,20 +2869,185 @@ mod tests {
     // --- ids and creation ----------------------------------------------------------------------
 
     #[test]
+    fn extract_task_ids_finds_handles_in_recall_text() {
+        let text = "see T-demo-20260301-add-retry and T-payments-20260301-timeout-F-spike";
+        let ids = extract_task_ids(text);
+        assert!(ids.contains(&"T-demo-20260301-add-retry".to_string()));
+        assert!(ids.contains(&"T-payments-20260301-timeout-F-spike".to_string()));
+    }
+
+    #[test]
+    fn suggest_inquiry_context_requires_openviking() {
+        let error = suggest_inquiry_context("why was timeout 800ms", 5).unwrap_err();
+        assert!(
+            error.message.contains("task recall") || error.message.contains("relate"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn fork_id_hangs_off_the_parent_for_prefix_recall() {
+        let parent = "T-demo-20260301-add-retry-to-the-payment-client";
+        let fork = task_id_fork(parent, "Spike circuit breaker", "");
+        assert!(fork.starts_with(&format!("{parent}-F-")));
+        assert_eq!(
+            fork,
+            "T-demo-20260301-add-retry-to-the-payment-client-F-spike-circuit-breaker"
+        );
+    }
+
+    #[test]
+    fn inquiry_archive_chains_as_prefix_for_the_next_question() {
+        let (mut home, root) = sandbox("tasks-inquire-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let mut parent = new_task(&root, "Add retry to the payment client", NewTask::default());
+        let parent_id = parent.id.clone();
+        close(&root, &mut parent, "Retries shipped and verified", &[]).unwrap();
+        let parent = load(&parent_id).unwrap();
+        assert_eq!(parent.state, "done");
+
+        let mut parent = load(&parent_id).unwrap();
+        let mut first = inquire(
+            &mut parent,
+            "Why not hedging strategy B?",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            Some(true),
+            &[],
+        )
+        .unwrap();
+        first.summary = "Latency budget ruled it out".to_string();
+        close(&root, &mut first, "Latency budget ruled it out", &[]).unwrap();
+
+        let parent_handoff = std::fs::read_to_string(handoff::path_for(&load(&parent_id).unwrap())).unwrap();
+        assert!(parent_handoff.contains("## Inquiry archive"));
+        assert!(parent_handoff.contains("Latency budget ruled it out"));
+
+        let mut parent = load(&parent_id).unwrap();
+        let second = inquire(
+            &mut parent,
+            "Who signed off on the timeout value?",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            Some(true),
+            &[],
+        )
+        .unwrap();
+        let second_handoff = std::fs::read_to_string(handoff::path_for(&second)).unwrap();
+        assert!(
+            second_handoff.contains("Latency budget ruled it out"),
+            "second inquire should see first answer as prefix: {second_handoff}"
+        );
+        assert!(second.id.contains("-Q-"));
+    }
+
+    #[test]
+    fn inquire_loads_context_from_multiple_related_tasks() {
+        let (mut home, root) = sandbox("tasks-multi-ctx-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let mut payment = new_task(&root, "Add payment retry", NewTask::default());
+        let payment_id = payment.id.clone();
+        close(&root, &mut payment, "Payment retry shipped", &[]).unwrap();
+
+        let mut gateway = new_task(&root, "Gateway timeout rollout", NewTask::default());
+        let gateway_id = gateway.id.clone();
+        close(&root, &mut gateway, "Gateway timeout is 800ms", &[]).unwrap();
+
+        let mut gateway = load(&gateway_id).unwrap();
+        relate(&mut gateway, &payment_id).unwrap();
+
+        let mut gateway = load(&gateway_id).unwrap();
+        let inquiry = inquire(
+            &mut gateway,
+            "How do retry and gateway timeout interact?",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            Some(true),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            inquiry.context_tasks,
+            vec![gateway_id.clone(), payment_id.clone()]
+        );
+        let text = std::fs::read_to_string(handoff::path_for(&inquiry)).unwrap();
+        assert!(text.contains("Payment retry shipped"));
+        assert!(text.contains("Gateway timeout is 800ms"));
+    }
+
+    #[test]
+    fn a_fork_writebacks_into_the_parent_on_close() {
+        let (mut home, root) = sandbox("tasks-fork-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let mut parent = new_task(&root, "Add retry to the payment client", NewTask::default());
+        let parent_id = parent.id.clone();
+        let mut child = fork(
+            &mut parent,
+            "Spike hedging library",
+            "try one library in isolation",
+            "",
+            None,
+            true,
+            &["Spike note in handoff"],
+            &[],
+            Some(true),
+        )
+        .unwrap();
+        assert_eq!(child.parent.as_deref(), Some(parent_id.as_str()));
+        handoff::checkpoint(&child, "tested foo").unwrap();
+        let mut handoff_child = std::fs::read_to_string(handoff::path_for(&child)).unwrap();
+        if !handoff_child.contains("## Current state") {
+            handoff_child.push_str("\n## Current state\nCircuit breaker fits.\n");
+            std::fs::write(handoff::path_for(&child), handoff_child).unwrap();
+        }
+        child.summary = "Circuit breaker fits".to_string();
+        close(&root, &mut child, "Circuit breaker fits", &[]).unwrap();
+        let parent = load(&parent_id).unwrap();
+        let parent_handoff = std::fs::read_to_string(handoff::path_for(&parent)).unwrap();
+        assert!(
+            parent_handoff.contains("writeback from fork"),
+            "{parent_handoff}"
+        );
+        assert!(child.writeback_at.is_some());
+    }
+
+    #[test]
+    fn task_id_base_uses_eight_hex_for_non_latin_title_without_goal() {
+        let id = task_id_base("demo", "给支付客户端加重试", "", "20260301");
+        assert!(id.starts_with("T-demo-20260301-"));
+        assert_eq!(id.len(), "T-demo-20260301-".len() + 8);
+    }
+
+    #[test]
     fn an_id_reads_like_the_title() {
         let (mut home, root) = sandbox("tasks-");
         at(&mut home, "2026-03-01T09:00:00Z");
         let first = new_task(&root, "Add retry to the payment client", NewTask::default());
         let second = new_task(&root, "Add retry to the payment client", NewTask::default());
         let chinese = new_task(&root, "给支付客户端加重试", NewTask::default());
-        assert_eq!(first.id, "T-20260301-add-retry-to-the-payment-client");
+        assert_eq!(
+            first.id,
+            "T-demo-20260301-add-retry-to-the-payment-client"
+        );
         assert_ne!(
             first.id, second.id,
             "the same title twice must not overwrite the first task"
         );
-        assert!(
-            chinese.id.starts_with("T-20260301-") && chinese.id.len() == "T-20260301-".len() + 6
-        );
+        assert!(chinese.id.starts_with("T-demo-20260301-"));
+        assert_eq!(chinese.id.len(), "T-demo-20260301-".len() + 8);
     }
 
     #[test]

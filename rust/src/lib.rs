@@ -37,6 +37,7 @@ pub mod route;
 pub mod rsi;
 pub mod rules;
 pub mod shell;
+pub mod task_recall;
 pub mod tasks;
 pub mod toml_edit;
 pub mod toolgen;

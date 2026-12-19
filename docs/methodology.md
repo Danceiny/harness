@@ -66,9 +66,12 @@ What cannot be checked stays advice, on the page where it is needed.
 
 ## Writing your own
 
-A playbook is a Markdown file with three lines of front matter (`name`, `title`, `load_when`) in
-`src/harness/data/playbooks/`. The test suite holds every playbook to a size budget and requires that it
-names at least one harness command that puts it into practice — a playbook that only exhorts is not one.
+**Universal** craft: PR to **Danceiny/harness** — `src/harness/data/playbooks/` (front matter
+`name`, `title`, `load_when`; budget + must name a harness command).
 
-Project-specific method belongs in the project: `.harness/project.toml` for what can be checked, the
-repository's own `AGENTS.md` for what cannot.
+**Non-universal** craft / stack / domain: **not** in harness or product repos. Scaffold with
+`harness template pack-*`, fill with `harness pack create` (template + creator), manage with
+`pack sync` / `manifest.toml` — [data organization](data-organization.md).
+
+**Site** method belongs in the product repo: `.harness/project.toml` for checks,
+`AGENTS.md` for what cannot be checked.

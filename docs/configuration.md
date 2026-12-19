@@ -107,6 +107,13 @@ api_key_env = "OPENVIKING_API_KEY"
 config_file = ""
 timeout_seconds = 4
 
+# --- task recall (default: lark-cli + local corpus; docs/task-recall-bridge.md) ---
+[task_recall]
+provider = "auto"
+suggest = "harness task-recall bridge"
+index = "harness task-recall bridge"
+timeout_seconds = 8
+
 [loopx]
 mirror = true                # add every new task of a bound project to its LoopX goal
 
@@ -119,10 +126,11 @@ evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 max_iterations = 6
 time_limit = "2h"
 
-# --- operations available in every project -----------------------------------------------------
+# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
 # [tools.vpn-up]
 # run = "sudo wg-quick up office"
 # about = "Bring the office VPN up"
+# scenario = "infra"           # 0.5: maps to auth.policy scenario
 ```
 
 The tiers are the token-efficiency lever. A tier is any agent CLI and any model: point `flash` at a local
@@ -136,6 +144,15 @@ and `harness doctor` warns when a tier's runner is not on `PATH`.
 id = "payments"              # stable across machines; names the evidence and inbox of this project
 name = "Payments"
 base = ""                    # the branch changes are measured against; empty: the remote's default branch
+
+# Org-tier pack git (skill bodies); harness manages checkout — see docs/data-organization.md
+# [packs]
+# remote = "git@example.com:org/acme-packs.git"
+# rev = "2026.12.18"
+# [domains]
+# ids = ["payments", "acme-payments"]
+# [stacks]
+# ids = ["go"]
 
 [gates]
 verify = "make verify"       # the one command that says this tree is good

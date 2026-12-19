@@ -276,6 +276,30 @@ impl Default for LoopxConfig {
     }
 }
 
+/// Runtime bridge for semantic **task** recall (`task suggest-context`, `inquire --suggest`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskRecallConfig {
+    /// `auto` | `none` | `openviking` | `command`
+    pub provider: String,
+    /// Shell: JSON request on stdin, JSON response on stdout (`suggest_tasks`).
+    pub suggest: String,
+    /// Shell: optional `index_task` JSON on stdin when a task closes (best effort).
+    pub index: String,
+    pub timeout_seconds: u64,
+}
+
+impl Default for TaskRecallConfig {
+    fn default() -> Self {
+        Self {
+            provider: "auto".to_string(),
+            suggest: "harness task-recall bridge".to_string(),
+            index: "harness task-recall bridge".to_string(),
+            timeout_seconds: 8,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InboxConfig {
@@ -366,6 +390,7 @@ pub struct EngineerConfig {
     pub report: ReportConfig,
     pub brief: BriefConfig,
     pub run: RunConfig,
+    pub task_recall: TaskRecallConfig,
 }
 
 impl Default for EngineerConfig {
@@ -442,6 +467,7 @@ impl Default for EngineerConfig {
             report: ReportConfig::default(),
             brief: BriefConfig::default(),
             run: RunConfig::default(),
+            task_recall: TaskRecallConfig::default(),
         }
     }
 }
@@ -1043,6 +1069,12 @@ pub fn engineer_toml(identity: &Identity) -> String {
         "[memory]".to_string(),
         "# auto | files | openviking".to_string(),
         "backend = \"auto\"".to_string(),
+        String::new(),
+        "# Task semantic recall — default Feishu search via lark-cli (docs/task-recall-bridge.md).".to_string(),
+        "[task_recall]".to_string(),
+        "provider = \"auto\"".to_string(),
+        "suggest = \"harness task-recall bridge\"".to_string(),
+        "index = \"harness task-recall bridge\"".to_string(),
         String::new(),
         "# Headless runners used by `harness delegate` and `harness drive`. The defaults start".to_string(),
         "# Claude Code and Codex in their own safe modes; add flags you have decided on, e.g.".to_string(),

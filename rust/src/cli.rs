@@ -517,6 +517,78 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task fork",
+            "Branch a sub-task (same workspace); conclusions write back when the fork closes.",
+            false,
+            vec![
+                opt("goal", "why this thread exists, in a sentence"),
+                opt("due", "2h, 3d, 18:00, tomorrow, 2026-01-31T18:00 ...").with_value_name("WHEN"),
+                append("dod", "TEXT", "fork acceptance (repeatable; keep it small)"),
+                append(
+                    "check",
+                    "TEXT :: COMMAND",
+                    "a fork item proven by a command (repeatable)",
+                ),
+                flag("not_important", "").with_long("not-important"),
+                flag("no_focus", "queue the fork; keep focus on the parent").with_long("no-focus"),
+                task_opt(),
+            ],
+            vec![text("title", "")],
+        );
+        entry(
+            &mut all,
+            "task inquire",
+            "Ask a follow-up question about a done task; answers chain in the parent's inquiry archive.",
+            false,
+            vec![
+                opt("goal", "extra detail on what the asker needs"),
+                opt("due", "2h, 3d ...").with_value_name("WHEN"),
+                append("dod", "TEXT", "acceptance for this answer (optional)"),
+                append("check", "TEXT :: COMMAND", "command-checked acceptance (repeatable)"),
+                append(
+                    "context",
+                    "TASK",
+                    "extra task id to load (repeatable; parent.related is always included)",
+                ),
+                flag(
+                    "suggest",
+                    "merge OpenViking semantic task suggestions into --context (no auto relate)",
+                ),
+                flag("not_important", "").with_long("not-important"),
+                flag("no_focus", "queue the inquiry").with_long("no-focus"),
+                task_opt(),
+            ],
+            vec![text("title", "the question, in one line")],
+        );
+        entry(
+            &mut all,
+            "task relate",
+            "Link another closed or open task into this one's story (multi-task inquire context).",
+            false,
+            vec![task_opt()],
+            vec![text("task", "the other task id or unique substring")],
+        );
+        entry(
+            &mut all,
+            "task suggest-context",
+            "Semantic task ids for a question (OpenViking); use with inquire --context or task relate.",
+            false,
+            vec![
+                opt("limit", "max recall hits to scan (default 8)"),
+                flag("json", ""),
+            ],
+            vec![text("query", "the follow-up question in natural language")],
+        );
+        entry(
+            &mut all,
+            "task writeback",
+            "Push this fork's conclusion into its parent handoff now (normally automatic on `done`).",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
             "task list",
             "List tasks by priority.",
             false,
@@ -1482,6 +1554,22 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![text("id", "")],
         );
 
+        entry(
+            &mut all,
+            "task-recall",
+            "Task semantic recall bridge (default: Feishu docs via lark-cli).",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "task-recall bridge",
+            "JSON stdin/stdout hook for [task_recall] suggest and index (normally invoked by harness, not by hand).",
+            false,
+            vec![],
+            vec![],
+        );
         // --- bridges ---
         entry(&mut all, "loopx", "LoopX bridge: long-running goals.", true, vec![], vec![]);
         entry(
@@ -1844,7 +1932,7 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
-  task         new · list · show · focus · pause · block · unblock · cancel · due · edit
+  task         new · fork · inquire · relate · suggest-context · writeback · list · show · focus · pause · block · unblock · cancel · due · edit
   dod          the Definition of Done: list · add · rm · waive · attest · check
   checkpoint   note progress in the task's handoff
   handoff      print or check the handoff

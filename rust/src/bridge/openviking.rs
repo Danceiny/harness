@@ -413,6 +413,7 @@ pub fn capture_task(
             "Case record of a finished engineering task (project {}).",
             project.id()
         ),
+        format!("Task id: {}", task.id),
         format!("Task: {}", task.title),
     ];
     if !task.goal.is_empty() {

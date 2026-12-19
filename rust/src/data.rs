@@ -1,9 +1,10 @@
-//! The files harness ships inside the binary: the built-in policy, the contract, the skill, the playbooks
-//! and the templates.
+//! Universal harness data compiled into the binary: policy, contract, skill, playbooks, templates.
 //!
 //! They are compiled in, so one file is the whole install and nothing can go missing on a machine. They
 //! live in `rust/data` (the skill is also linked at `skills/harness` for the agent plugin); the paths
 //! change in this file and nowhere else.
+//! **Non-universal** org skill bodies live in org pack git (managed by harness, not this repo).
+//! See `docs/data-organization.md`.
 
 pub const POLICY_DEFAULT: &str = include_str!("../data/policy.default.toml");
 pub const CONTRACT: &str = include_str!("../data/contract.md");
@@ -81,7 +82,8 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Document templates by name: `adr`, `design`, `rca`, `status`, `task-brief`, `test-plan`.
+/// Document templates by name: `adr`, `design`, `rca`, `status`, `task-brief`, `test-plan`,
+/// `pack-repo`, `pack-domain`, `pack-stack` (org pack scaffolding — not shipped as org content).
 pub const TEMPLATES: &[(&str, &str)] = &[
     (
         "adr",
@@ -106,6 +108,22 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     (
         "test-plan",
         include_str!("../data/templates/test-plan.md"),
+    ),
+    (
+        "pack-repo",
+        include_str!("../data/templates/pack-repo.md"),
+    ),
+    (
+        "pack-domain",
+        include_str!("../data/templates/pack-domain.md"),
+    ),
+    (
+        "pack-stack",
+        include_str!("../data/templates/pack-stack.md"),
+    ),
+    (
+        "task-recall-bridge",
+        include_str!("../data/templates/task-recall-bridge.md"),
     ),
 ];
 

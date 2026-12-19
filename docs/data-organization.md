@@ -1,0 +1,145 @@
+# Data organization
+
+How **general harness** partitions data. Skill **kind** (craft / stack / domain / site) is a
+second axis — [skills and levels](skills-and-levels.md).
+
+**Core rule — partition 3 has exactly two homes (no third pack repo):**
+
+| Home | What |
+|------|------|
+| **Danceiny/harness** | 跨组织通用：`rust/data/` → compiled with the binary (playbooks, contract, policy, skill, **templates**). **There is no sibling “universal packs” git** — do not split another remote for the same job. |
+| **Org pack git** (one remote per org) | 组织非通用：craft / stack / domain bodies. **Not** in harness or product repos; harness **manages** pin, sync, manifest, create, evolve. |
+
+“不进 harness 仓” = **组织 pack 正文 only**. 通用内容跟内核 **同一个仓** 发行。
+
+DB / queues / partners are outside harness.
+
+The universal core is the **meta harness**: it **manages** and **creates** each org’s **非通用
+harness** (org pack + pins + evolution) without putting org bodies in Danceiny/harness —
+[meta harness](meta-harness.md).
+
+## Four partitions (MECE)
+
+| # | Partition | Question | Harness role |
+|---|-----------|----------|--------------|
+| 1 | **Runtime** | Who is working; what is hot? | R/W engineer home |
+| 2 | **Contract** | What must this checkout obey? | R/W `.harness/` (**site** only) |
+| 3 | **General knowledge** | What reusable skill applies? | **Harness repo** (通用) + **one org pack remote** (组织) |
+| 4 | **Archive egress** | What leaves on task close? | Optional EKB adapter |
+
+```text
+  Partition 3 — two homes only
+  ┌─────────────────────────┐     ┌──────────────────────────┐
+  │ Danceiny/harness (通用)  │     │ org pack git @ rev (组织) │
+  │ embed + templates       │     │ pack sync → ~/.harness/…  │
+  └───────────┬─────────────┘     └────────────┬─────────────┘
+              └──────── brief: harness data ────┴─ org ids ──► site
+```
+
+## 通用 — Danceiny/harness（与内核同仓，无兄弟 pack 仓）
+
+```text
+rust/data/
+  policy.default.toml
+  contract.md
+  skill/SKILL.md
+  playbooks/*.md
+  templates/*.md          # task docs + pack-repo | pack-domain | pack-stack
+```
+
+Cross-org craft changes = PR to **Danceiny/harness**. No org names or product facts here.
+
+**0.2:** `rust/src/data.rs` embeds this tree for a single install with no extra clone.
+
+## 组织 — org pack git（可管理，不进 harness）
+
+Org skill bodies live in a **dedicated remote**. Harness is the control plane:
+
+| Concern | Mechanism |
+|---------|-----------|
+| **Pin** | `project.toml` `[packs] remote` + `rev` |
+| **Materialize** | `~/.harness/packs/org/<project-id>/<rev>/` (checkout cache) |
+| **Sync** | a pack sync command is planned for 0.5; until then, check the org pack out by hand |
+| **Index** | `manifest.toml` in the org remote |
+| **Inspect** | the manifest at the pack's root: `manifest.toml` names every pack's id, kind, scope and path |
+| **Create** | `harness template pack-repo` (and the domain and stack templates), filled in by hand; a creator command is planned for 0.5 |
+| **Evolve** | `evolve keep --kind …` → **org pack** worktree (not harness repo) |
+| **Health** | `harness doctor` — pin resolved, manifest valid |
+
+Product repos declare ids only — never vendor pack trees into `docs/`:
+
+```toml
+# .harness/project.toml
+[packs]
+remote = "git@example.com:org/acme-packs.git"
+rev = "2026.12.18"
+
+[domains]
+ids = ["acme-payments"]
+
+[stacks]
+ids = ["go"]
+```
+
+Org pack layout (layered — detail in [org layers](org-layers.md)):
+
+```text
+acme-packs/
+  manifest.toml
+  craft/
+  stacks/go/
+  domains/shared/<id>/
+  domains/custom/<line>/bindings/
+```
+
+## 1. Runtime — engineer home
+
+`HARNESS_HOME`: tasks (0.2), evidence, auth, memory, inbox, and **org pack checkouts** under
+`packs/org/…`.
+
+## 2. Contract — product repository
+
+Site gates, tools, DoD — no org pack **bodies**, only **pins** and id lists.
+
+## Archive egress (partition 4)
+
+EKB on close when configured. Durable org lessons → `evolve keep` → org pack git.
+
+## Kind × where bodies live
+
+| Kind | Danceiny/harness (`data/`) | Org pack git | Site |
+|------|----------------------------|--------------|------|
+| craft | ✓ playbooks | org extensions | — |
+| stack | only if added here via harness PR | ✓ usual case | — |
+| domain | — | ✓ `domains/shared` + `custom` | cite only |
+| site | — | — | `.harness/` |
+
+Cross-org stack/domain in harness **same repo** only when maintainers promote generic pieces via
+PR — never a second pack remote for “universal”. Industry-shaped rules stay in org pack
+`domains/shared/` until such a promote.
+
+## Terms
+
+| Term | Meaning |
+|------|---------|
+| **组织 pack** | One org remote — **not** in Danceiny/harness |
+| **可管理** | Pin, sync, manifest, cache, creator — harness CLI |
+| **通用** | **Same repo** as harness kernel (`rust/data`), not a sibling packs git |
+| **`general` in evolve** | Craft **kind** alias |
+
+## Locked
+
+| # | Decision |
+|---|----------|
+| 1 | 跨组织通用 = **only** Danceiny/harness (`rust/data`); **no** separate universal pack repository. |
+| 2 | 组织通用 = **one org pack git** per org; harness manages; never copied into harness source or product trees. |
+| 3 | Product repos pin org `rev` + ids only. |
+| 4 | Four partitions; runtime hot, archive cold. |
+
+## Related
+
+- [Meta harness](meta-harness.md) — org-level self-iteration under the universal core
+- [Enterprise R&D stack](enterprise-stack.md) — connect IM, CI, planning, data, org CLIs
+- [Configuration](configuration.md) — `[packs]` on project
+- [Methodology](methodology.md)
+- [Architecture](architecture.md)

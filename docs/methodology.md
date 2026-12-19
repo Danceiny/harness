@@ -69,6 +69,12 @@ What cannot be checked stays advice, on the page where it is needed.
 A playbook is a Markdown file with three lines of front matter (`name`, `title`, `load_when`) in
 `rust/data/playbooks/`. The test suite holds every playbook to a size budget and requires that it
 names at least one harness command that puts it into practice — a playbook that only exhorts is not one.
+**Universal** craft is proposed to the harness repository itself; what one organization keeps to itself lives
+in its own pack (see [data organization](data-organization.md)).
 
-Project-specific method belongs in the project: `.harness/project.toml` for what can be checked, the
-repository's own `AGENTS.md` for what cannot.
+**Non-universal** craft / stack / domain: **not** in harness or product repos. Scaffold with
+`harness template pack-*` and fill it in by hand; the pack's `manifest.toml` names what it holds. A
+creator and a sync command are planned for 0.5 — [data organization](data-organization.md).
+
+**Site** method belongs in the product repo: `.harness/project.toml` for checks,
+`AGENTS.md` for what cannot be checked.

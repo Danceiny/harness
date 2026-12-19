@@ -29,20 +29,20 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         },
         {
           "step": 4,
@@ -99,20 +99,20 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         }
       ],
       "after": {}
@@ -128,13 +128,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: T-20261218-add-retry [active P0] \u2014 Add retry \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nMethod: `harness playbook` lists the engineering playbooks; load the one that fits before you start. Done is `harness done`, never a sentence.\n",
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: T-demo-20261218-add-retry [active P0] \u2014 Add retry \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nMethod: `harness playbook` lists the engineering playbooks; load the one that fits before you start. Done is `harness done`, never a sentence.\n",
           "err": ""
         }
       ],
@@ -153,13 +153,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nThis session was resumed: trust the handoff and this brief over what you remember.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: T-20261218-add-retry [active P0] \u2014 Add retry \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nMethod: `harness playbook` lists the engineering playbooks; load the one that fits before you start. Done is `harness done`, never a sentence.\n",
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nThis session was resumed: trust the handoff and this brief over what you remember.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: T-demo-20261218-add-retry [active P0] \u2014 Add retry \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nMethod: `harness playbook` lists the engineering playbooks; load the one that fits before you start. Done is `harness done`, never a sentence.\n",
           "err": ""
         }
       ],
@@ -170,13 +170,13 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -649,20 +649,20 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         }
       ],
       "after": {}
@@ -707,19 +707,19 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "Noted in .harness/tasks/T-20261218-add-retry/HANDOFF.md\n",
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n",
           "err": ""
         },
         {
@@ -731,14 +731,14 @@
         {
           "step": 6,
           "exit": 2,
-          "out": "Definition of Done \u2014 T-20261218-add-retry (9/10)\n  PASS  acceptance  The task states its own acceptance\n  PASS  inbox       Every human message is triaged\n  PASS  approvals   No authorization request for this task is still pending\n  PASS  handoff     The handoff is current and portable\n  PASS  verify      The project's verification passes on this tree [<ID:E>]\n  PASS  committed   The work is committed (no stray changes)\n  PASS  pushed      HEAD is on a remote branch\n  PASS  leases      Nothing started for this task is still held\n  PASS  D1          Retries proven\n        attested: integration test passes against the sandbox\n  FAIL  D2          Retry file [<ID:E>]\n        \u2192 exit 1 \u2014 `test -f retry.txt`\n\nNot done: 1 item(s) open. Nothing was closed.\n",
+          "out": "Definition of Done \u2014 T-demo-20261218-add-retry (7/8)\n  PASS  acceptance  The task states its own acceptance\n  PASS  inbox       Every human message is triaged\n  PASS  approvals   No authorization request for this task is still pending\n  PASS  handoff     The handoff is current and portable\n  PASS  untouched   The repository is untouched since the task began\n  PASS  leases      Nothing started for this task is still held\n  PASS  D1          Retries proven\n        attested: integration test passes against the sandbox\n  FAIL  D2          Retry file [<ID:E>]\n        \u2192 exit 1 \u2014 `test -f retry.txt`\n\nNot done: 1 item(s) open. Nothing was closed.\n",
           "err": ""
         },
         {
           "step": 7,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         }
       ],
       "after": {}
@@ -748,26 +748,26 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-rotate-key \u2014 Rotate key\n  active P1 \u00b7 no deadline [open]\n  handoff: .harness/tasks/T-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "T-demo-20261218-rotate-key \u2014 Rotate key\n  active P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "committed .harness/tasks/T-20261218-rotate-key (<SHA>)\npushed\nBlocked T-20261218-rotate-key. Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "out": "Blocked T-demo-20261218-rotate-key. Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
           "err": ""
         },
         {
           "step": 4,
-          "exit": 0,
+          "exit": 2,
           "out": "",
-          "err": ""
+          "err": "[harness] Do not stop here.\nblocked on \u201cthe vendor login\u201d but nobody has been asked: `harness ask add \"the vendor login\" --who \"<who can do it>\"` and send it (`harness ask send <id> --channel \u2026`)\n"
         }
       ],
       "after": {}
@@ -777,25 +777,25 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P1 \u00b7 no deadline [open]\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "T-20261218-update-the-changelog \u2014 Update the changelog\n  queued P1 \u00b7 no deadline [open]\n  handoff: .harness/tasks/T-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "T-demo-20261218-update-the-changelog \u2014 Update the changelog\n  queued P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "Noted in .harness/tasks/T-20261218-add-retry/HANDOFF.md\n",
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n",
           "err": ""
         },
         {
@@ -807,14 +807,14 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE T-20261218-add-retry @c50771d12dd9 \u2014 Retries added and proven\n  evidence: <ID:E>\n  committed .harness/tasks/T-20261218-add-retry (<SHA>)\n  pushed\nNext by priority: T-20261218-update-the-changelog \u2014 Update the changelog (`harness task focus T-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
+          "out": "DONE T-demo-20261218-add-retry @d7f2c4626d9b \u2014 Retries added and proven\nNext by priority: T-demo-20261218-update-the-changelog \u2014 Update the changelog (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
           "err": ""
         },
         {
           "step": 8,
           "exit": 2,
           "out": "",
-          "err": "[harness] 1 task(s) are waiting in the queue and nothing is in hand. Next by priority: T-20261218-update-the-changelog \"Update the changelog\" (P1, no deadline [open]). Take it: `harness task focus T-20261218-update-the-changelog`. Stop instead only if the human asked for no more than what you just did \u2014 then say so in your reply.\n"
+          "err": "[harness] 1 task(s) are waiting in the queue and nothing is in hand. Next by priority: T-demo-20261218-update-the-changelog \"Update the changelog\" (P1, no deadline [open]). Take it: `harness task focus T-demo-20261218-update-the-changelog`. Stop instead only if the human asked for no more than what you just did \u2014 then say so in your reply.\n"
         },
         {
           "step": 9,
@@ -830,25 +830,25 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P1 \u00b7 no deadline [open]\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "T-20261218-update-the-changelog \u2014 Update the changelog\n  queued P1 \u00b7 no deadline [open]\n  handoff: .harness/tasks/T-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "T-demo-20261218-update-the-changelog \u2014 Update the changelog\n  queued P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "Noted in .harness/tasks/T-20261218-add-retry/HANDOFF.md\n",
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n",
           "err": ""
         },
         {
@@ -860,7 +860,7 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE T-20261218-add-retry @c50771d12dd9 \u2014 Retries added and proven\n  evidence: <ID:E>\n  committed .harness/tasks/T-20261218-add-retry (<SHA>)\n  pushed\nNext by priority: T-20261218-update-the-changelog \u2014 Update the changelog (`harness task focus T-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
+          "out": "DONE T-demo-20261218-add-retry @d7f2c4626d9b \u2014 Retries added and proven\nNext by priority: T-demo-20261218-update-the-changelog \u2014 Update the changelog (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
           "err": ""
         },
         {
@@ -877,32 +877,32 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-rotate-key \u2014 Rotate key\n  active P1 \u00b7 no deadline [open]\n  handoff: .harness/tasks/T-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "T-demo-20261218-rotate-key \u2014 Rotate key\n  active P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "T-20261218-update-the-changelog \u2014 Update the changelog\n  queued P1 \u00b7 no deadline [open]\n  handoff: .harness/tasks/T-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "T-demo-20261218-update-the-changelog \u2014 Update the changelog\n  queued P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "committed .harness/tasks/T-20261218-rotate-key (<SHA>)\npushed\nBlocked T-20261218-rotate-key. Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "out": "Blocked T-demo-20261218-rotate-key. Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
           "err": ""
         },
         {
           "step": 5,
           "exit": 2,
           "out": "",
-          "err": "[harness] 1 task(s) are waiting in the queue and nothing is in hand. T-20261218-rotate-key waits for the human; that is no reason to idle. Next by priority: T-20261218-update-the-changelog \"Update the changelog\" (P1, no deadline [open]). Take it: `harness task focus T-20261218-update-the-changelog`. Stop instead only if the human asked for no more than what you just did \u2014 then say so in your reply.\n"
+          "err": "[harness] Do not stop here.\nblocked on \u201cthe vendor login\u201d but nobody has been asked: `harness ask add \"the vendor login\" --who \"<who can do it>\"` and send it (`harness ask send <id> --channel \u2026`)\n"
         }
       ],
       "after": {}
@@ -912,26 +912,26 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         },
         {
           "step": 4,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         }
       ],
       "after": {}
@@ -941,32 +941,32 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         },
         {
           "step": 4,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         },
         {
           "step": 5,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nTask T-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- verify The project's verification passes on this tree \u2014 not run on this tree yet\n- pushed HEAD is on a remote branch \u2014 HEAD is not on any remote branch: `git push`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
+          "err": "[harness] Do not stop here.\nTask T-demo-20261218-add-retry \"Add retry\" is not done \u2014 due in 3h [sprint] \u00b7 0% of the time used. Open Definition-of-Done items:\n- handoff The handoff is current and portable \u2014 nothing recorded since creation: run `harness checkpoint -m \"<state, decisions, next>\"`\n- D1 Retries proven \u2014 no check command: `harness dod attest D1 --evidence \"<what you did, where the proof is>\"`\n- D2 Retry file \u2014 not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`.\n"
         },
         {
           "step": 6,
@@ -976,8 +976,8 @@
         }
       ],
       "after": {
-        "$ROOT/notified.jsonl": "{\"kind\": \"stalled\", \"title\": \"Stalled: Add retry\", \"body\": \"The agent stopped 4 times against the same open items: D1, D2, handoff, pushed, verify.\\nLook: harness board\", \"urgent\": true, \"engineer\": \"ada-test\", \"engineer_name\": \"Ada\", \"project\": \"demo\", \"task\": \"T-20261218-add-retry\", \"request\": \"\", \"at\": \"2026-12-18T10:00:00Z\"}",
-        ".harness/tasks/T-20261218-add-retry/task.json": "{\n  \"id\": \"T-20261218-add-retry\",\n  \"title\": \"Add retry\",\n  \"goal\": \"Stop the double charge\",\n  \"state\": \"stalled\",\n  \"urgent\": null,\n  \"important\": true,\n  \"created\": \"2026-12-18T10:00:00Z\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"updated\": \"2026-12-18T10:00:00Z\",\n  \"closed\": null,\n  \"deadline\": \"2026-12-18T13:00:00Z\",\n  \"owner\": \"ada-test\",\n  \"branch\": \"main\",\n  \"base\": \"d7f2c4626d9b1b4016850bcb55b10272ebb12224\",\n  \"origin\": [],\n  \"dod\": [\n    {\n      \"id\": \"D1\",\n      \"text\": \"Retries proven\",\n      \"check\": \"\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    },\n    {\n      \"id\": \"D2\",\n      \"text\": \"Retry file\",\n      \"check\": \"test -f retry.txt\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    }\n  ],\n  \"blocked\": null,\n  \"summary\": \"\",\n  \"result\": null,\n  \"history\": [\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"created\"\n    },\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"active -> stalled: stopped 4 times against the same open items: D1, D2, handoff, pushed, verify\"\n    }\n  ]\n}\n"
+        "$ROOT/notified.jsonl": "{\"kind\": \"stalled\", \"title\": \"Stalled: Add retry\", \"body\": \"The agent stopped 4 times against the same open items: D1, D2, handoff.\\nLook: harness board\", \"urgent\": true, \"engineer\": \"ada-test\", \"engineer_name\": \"Ada\", \"project\": \"demo\", \"task\": \"T-demo-20261218-add-retry\", \"request\": \"\", \"at\": \"2026-12-18T10:00:00Z\"}",
+        ".harness/tasks/T-demo-20261218-add-retry/task.json": "{\n  \"id\": \"T-demo-20261218-add-retry\",\n  \"title\": \"Add retry\",\n  \"goal\": \"Stop the double charge\",\n  \"state\": \"stalled\",\n  \"urgent\": null,\n  \"important\": true,\n  \"created\": \"2026-12-18T10:00:00Z\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"updated\": \"2026-12-18T10:00:00Z\",\n  \"closed\": null,\n  \"deadline\": \"2026-12-18T13:00:00Z\",\n  \"owner\": \"ada-test\",\n  \"branch\": \"main\",\n  \"base\": \"d7f2c4626d9b1b4016850bcb55b10272ebb12224\",\n  \"origin\": [],\n  \"dod\": [\n    {\n      \"id\": \"D1\",\n      \"text\": \"Retries proven\",\n      \"check\": \"\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    },\n    {\n      \"id\": \"D2\",\n      \"text\": \"Retry file\",\n      \"check\": \"test -f retry.txt\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    }\n  ],\n  \"blocked\": null,\n  \"summary\": \"\",\n  \"result\": null,\n  \"history\": [\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"created\"\n    },\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"active -> stalled: stopped 4 times against the same open items: D1, D2, handoff\"\n    }\n  ],\n  \"root\": \"<ROOT>/proj\",\n  \"baselines\": [\n    {\n      \"path\": \"\",\n      \"place\": \"4adbd274\",\n      \"head\": \"d7f2c4626d9b1b4016850bcb55b10272ebb12224\",\n      \"tree\": \"ee636f0a8ba616aefdcbaf28bc137b41afbd9b69\",\n      \"branch\": \"main\"\n    }\n  ]\n}\n"
       }
     },
     "hooks-v1/stop-enforce-off": {
@@ -985,13 +985,13 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -1008,13 +1008,13 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -1031,25 +1031,25 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 T-20261218-add-retry [active P0] \"Add retry\" \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 T-demo-20261218-add-retry [active P0] \"Add retry\" \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "[harness] When you summarize this conversation, keep these verbatim:\n- the task id T-20261218-add-retry and its handoff path .harness/tasks/T-20261218-add-retry/HANDOFF.md\n- open acceptance items: D1 Retries proven; D2 Retry file\n- untriaged human messages: M-1\n- decisions the human made and corrections they gave, in their words\nAfter compaction: run `harness brief` and read the handoff before acting.\n",
+          "out": "[harness] When you summarize this conversation, keep these verbatim:\n- the task id T-demo-20261218-add-retry and its handoff path <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n- open acceptance items: D1 Retries proven; D2 Retry file\n- untriaged human messages: M-1\n- decisions the human made and corrections they gave, in their words\nAfter compaction: run `harness brief` and read the handoff before acting.\n",
           "err": ""
         }
       ],
@@ -1060,13 +1060,13 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 0,
-          "out": "T-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: .harness/tasks/T-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {

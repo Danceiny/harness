@@ -27,6 +27,7 @@ pub const META_BEGIN: &str =
     "<!-- harness:meta:begin — rewritten by `harness`; write below this block -->";
 pub const META_END: &str = "<!-- harness:meta:end -->";
 pub const LOG_HEADING: &str = "## Log";
+pub const INQUIRY_ARCHIVE: &str = "## Inquiry archive";
 
 pub const SECTIONS: [(&str, &str); 4] = [
     (
@@ -63,6 +64,39 @@ pub fn render_meta(task: &Task) -> String {
     lines.push("| | |".to_string());
     lines.push("|---|---|".to_string());
     lines.push(format!("| Task | `{}` |", task.id));
+    if let Some(parent) = &task.parent {
+        lines.push(format!("| Parent | `{}` |", parent));
+    }
+    if !task.related.is_empty() {
+        lines.push(format!(
+            "| Related | {} |",
+            task.related
+                .iter()
+                .map(|id| format!("`{id}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if !task.context_tasks.is_empty() && task.context_tasks.len() > 1 {
+        lines.push(format!(
+            "| Context tasks | {} |",
+            task.context_tasks
+                .iter()
+                .map(|id| format!("`{id}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if !task.forks.is_empty() {
+        lines.push(format!(
+            "| Forks | {} |",
+            task.forks
+                .iter()
+                .map(|id| format!("`{id}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     lines.push(format!(
         "| State | {} · {} |",
         task.state,
@@ -286,6 +320,192 @@ pub fn checkpoint(task: &Task, message: &str) -> Result<PathBuf> {
         util::DEFAULT_MODE,
     )?;
     Ok(path)
+}
+
+/// Prior Q&A on a closed task — becomes the prefix context for the next `task inquire`.
+pub fn inquiry_prefix(parent: &Task) -> String {
+    let path = path_for(parent);
+    let Ok(text) = fs::read_to_string(&path) else {
+        return String::new();
+    };
+    section_excerpt_text(&text, INQUIRY_ARCHIVE).unwrap_or_default()
+}
+
+/// Stitch conclusions and inquiry archives from several tasks (ordered).
+pub fn multi_inquiry_context(task_ids: &[String]) -> Result<String> {
+    let mut parts = Vec::new();
+    for id in task_ids {
+        let task = tasks::load(id)?;
+        let mut block = format!("#### `{}` — {}", task.id, task.title);
+        if !task.summary.is_empty() {
+            block.push_str(&format!("\n**Conclusion:** {}", task.summary));
+        }
+        let archive = inquiry_prefix(&task);
+        if !archive.is_empty() {
+            block.push_str(&format!("\n**Inquiry archive:**\n{archive}"));
+        }
+        if task.summary.is_empty() && archive.is_empty() {
+            block.push_str("\n_(no conclusion or inquiry archive yet)_");
+        }
+        parts.push(block);
+    }
+    Ok(parts.join("\n\n"))
+}
+
+/// Seed a new inquiry thread with accumulated context from the parent archive.
+pub fn seed_inquiry_context(child: &Task, parent: &Task, prior: &str) -> Result<PathBuf> {
+    let path = refresh(child)?;
+    let (text, eol) = read(&path)?;
+    let mut context = format!(
+        "Follow-up on closed task `{}` (parent conclusion: {}).",
+        parent.id,
+        if parent.summary.is_empty() {
+            "see parent handoff"
+        } else {
+            parent.summary.as_str()
+        }
+    );
+    if !prior.is_empty() {
+        context.push_str(&format!(
+            "{}{}**Context from related tasks (conclusions + prior Q&A):**{}{}{}",
+            eol,
+            eol,
+            eol,
+            prior,
+            eol
+        ));
+    }
+    let updated = replace_section_placeholder(&text, "## Current state", &context, &eol);
+    util::atomic_write(&path, &updated, util::DEFAULT_MODE)?;
+    checkpoint(
+        child,
+        &format!(
+            "inquiry on `{}` — answer then `harness done`; archives on parent",
+            parent.id
+        ),
+    )
+}
+
+/// Append one Q&A pair to the parent's inquiry archive (grows the prefix for the next inquire).
+pub fn append_inquiry_entry(parent: &Task, child: &Task, answer: &str) -> Result<PathBuf> {
+    let path = refresh(parent)?;
+    let (text, eol) = read(&path)?;
+    let question = if child.goal.is_empty() {
+        child.title.clone()
+    } else {
+        format!("{} — {}", child.title, child.goal)
+    };
+    let entry = format!(
+        "### {} — `{}`{}{}**Q:** {}{}{}**A:** {}{}",
+        util::iso(util::now()),
+        child.id,
+        eol,
+        eol,
+        question,
+        eol,
+        eol,
+        util::one_line(answer, 2000),
+        eol
+    );
+    let updated = if text.contains(INQUIRY_ARCHIVE) {
+        insert_after_heading_block(&text, INQUIRY_ARCHIVE, &entry, &eol)
+    } else {
+        insert_before_log(
+            &text,
+            &format!("{INQUIRY_ARCHIVE}{eol}{eol}_Follow-up Q&A after the task closed. Each entry is context for the next inquire._{eol}{eol}{entry}"),
+            &eol,
+        )
+    };
+    util::atomic_write(&path, &updated, util::DEFAULT_MODE)?;
+    Ok(path)
+}
+
+fn insert_before_log(text: &str, block: &str, eol: &str) -> String {
+    if let Some(index) = text.find(LOG_HEADING) {
+        let mut out = String::new();
+        out.push_str(&text[..index]);
+        out.push_str(block);
+        if !block.ends_with(eol) {
+            out.push_str(eol);
+        }
+        out.push_str(&text[index..]);
+        out
+    } else {
+        format!("{text}{}{block}{eol}", eol.repeat(2))
+    }
+}
+
+fn insert_after_heading_block(text: &str, heading: &str, block: &str, eol: &str) -> String {
+    let Some(start) = text.find(heading) else {
+        return insert_before_log(text, &format!("{heading}{eol}{eol}{block}"), eol);
+    };
+    let body_start = start + heading.len();
+    let rest = &text[body_start..];
+    let end = rest
+        .find("\n## ")
+        .map(|i| body_start + i)
+        .unwrap_or(text.len());
+    let mut out = String::new();
+    out.push_str(&text[..end]);
+    if !out.ends_with(eol) {
+        out.push_str(eol);
+    }
+    out.push_str(block);
+    if !block.ends_with(eol) {
+        out.push_str(eol);
+    }
+    out.push_str(&text[end..]);
+    out
+}
+
+fn replace_section_placeholder(text: &str, heading: &str, body: &str, eol: &str) -> String {
+    let Some(start) = text.find(heading) else {
+        return text.to_string();
+    };
+    let body_start = start + heading.len();
+    let rest = &text[body_start..];
+    let end = rest
+        .find("\n## ")
+        .map(|i| body_start + i)
+        .unwrap_or(text.len());
+    format!(
+        "{}{}{}{}{}",
+        &text[..body_start],
+        eol,
+        eol,
+        body,
+        &text[end..]
+    )
+}
+
+/// The prose under one `##` heading until the next heading (or end of file).
+pub fn section_excerpt(task: &Task, heading: &str) -> Option<String> {
+    let path = path_for(task);
+    let text = fs::read_to_string(&path).ok()?;
+    section_excerpt_text(&text, heading)
+}
+
+pub fn section_excerpt_text(text: &str, heading: &str) -> Option<String> {
+    let (_, body) = text.split_once(heading)?;
+    let mut lines = Vec::new();
+    for line in body.lines() {
+        if line.starts_with("## ") {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('_') {
+            continue;
+        }
+        lines.push(trimmed);
+        if lines.len() >= 6 {
+            break;
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join(" "))
+    }
 }
 
 /// The dated lines of a handoff's log.

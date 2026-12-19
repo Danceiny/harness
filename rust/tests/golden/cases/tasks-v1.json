@@ -64,8 +64,8 @@
         }
       ],
       "after": [
-        ".harness/tasks/T-20261218-add-retry/task.json",
-        ".harness/tasks/T-20261218-add-retry/HANDOFF.md"
+        ".harness/tasks/T-demo-20261218-add-retry/task.json",
+        ".harness/tasks/T-demo-20261218-add-retry/HANDOFF.md"
       ]
     },
     {
@@ -1575,7 +1575,7 @@
         }
       ],
       "after": [
-        ".harness/tasks/T-20261218-add-retry/task.json"
+        ".harness/tasks/T-demo-20261218-add-retry/task.json"
       ]
     },
     {

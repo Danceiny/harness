@@ -95,8 +95,15 @@ works for a cancelled task too, on their word only. An agent decides alone only 
 idea and never started. Work on the side needs no switch at all: do it, and close it with
 `harness done --task <id>`.
 
-Task records live in `.harness/tasks/<id>/` and are committed with the code, so the board is the same on
-every machine. (`harness init --local-state` keeps them out of git for repositories that prefer that.)
+Task ids are generated for readability — see [task ids](task-ids.md). Records live in the
+**engineer home** (`$HARNESS_HOME/tasks/<id>/` in 0.2). Optional warm mirror under
+`.harness/tasks/<id>/` in the product repo is for git handoff between machines only.
+
+**Dynamic granularity:** one parent task can spawn unlimited **forks** (`harness task fork`) for
+side threads while it is open; each fork closes with its own DoD and **writebacks** into the parent's
+handoff. After the parent is **done**, unlimited **inquiries** (`harness task inquire`) answer
+later questions; each answer is archived on the parent and becomes **context for the next ask**. →
+[task lineage](task-lineage.md).
 
 ## Definition of Done
 

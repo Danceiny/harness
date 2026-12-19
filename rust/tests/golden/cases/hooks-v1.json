@@ -1482,7 +1482,7 @@
       },
       "after": [
         "$ROOT/notified.jsonl",
-        ".harness/tasks/T-20261218-add-retry/task.json"
+        ".harness/tasks/T-demo-20261218-add-retry/task.json"
       ]
     },
     {

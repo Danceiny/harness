@@ -105,9 +105,11 @@ pub fn cmd_template(args: &Args) -> Result<i32> {
     if wanted.is_empty() {
         say("Templates (`harness template <name>`):");
         for (name, text) in &found {
-            let first = text
+            // A template may open with front matter for tools to read; the list shows its heading.
+            let (_meta, body) = front_matter(text);
+            let first = body
                 .lines()
-                .next()
+                .find(|line| !line.trim().is_empty())
                 .unwrap_or("")
                 .trim_start_matches(['#', ' '])
                 .trim();
@@ -238,7 +240,7 @@ mod tests {
         assert!(out_of(&cell).is_empty());
         assert_eq!(
             error.message,
-            "no template 'sonnet' (have: adr, design, rca, status, task-brief, test-plan)"
+            "no template 'sonnet' (have: adr, design, pack-domain, pack-repo, pack-stack, rca, status, task-brief, task-recall-bridge, test-plan)"
         );
     }
 }

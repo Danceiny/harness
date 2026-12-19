@@ -110,9 +110,13 @@ jobs:
         run: |
           cat dist/*.sha256 > dist/SHA256SUMS
           cat dist/SHA256SUMS
+      # No checkout here, so nothing that needs a git repository: `--verify-tag` would look for
+      # the tag locally and fail, and without a checkout the repository has to be named. The tag
+      # exists by construction — this job runs on its push.
       - name: The release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "harness $GITHUB_REF_NAME" --generate-notes \
+          gh release create "$GITHUB_REF_NAME" --title "harness $GITHUB_REF_NAME" --generate-notes \
             dist/harness-*.tar.gz dist/SHA256SUMS

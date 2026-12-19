@@ -81,16 +81,17 @@ jobs:
           # `<checksum>  <asset>`: the line install.sh finds the asset by. It is written with the name
           # the release gives the archive — a checksum that names it otherwise is a release nobody
           # can install.
+          # The checksum sits beside its archive, in the one directory that is uploaded: two
+          # directories are uploaded with their names kept, and the release job would then look
+          # for `dist/*.sha256` where `dist/pack/*.sha256` landed.
           ( cd dist && { sha256sum "$asset" 2>/dev/null || shasum -a 256 "$asset"; } |
-            awk -v asset="$asset" '{ print $1 "  " asset }' > "../pack/$asset.sha256" )
-          cat "pack/$asset.sha256"
+            awk -v asset="$asset" '{ print $1 "  " asset }' > "$asset.sha256" )
+          cat "dist/$asset.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: |
-            dist/*.tar.gz
-            pack/*.sha256
+          path: dist
           if-no-files-found: error
 
   release:

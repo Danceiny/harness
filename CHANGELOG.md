@@ -124,6 +124,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
 - **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
   compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every
   run and `harness doctor` kept reporting the tool as out of date. `examples/policy-reinforcement.patch` adds

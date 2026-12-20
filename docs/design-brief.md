@@ -5,6 +5,8 @@ page keeps that brief next to the code. **Each requirement of the brief, what en
 where nothing does — the mechanism that will, and when.** Nothing here is counted as covered because a
 page mentions it.
 
+The org shape of that goal — leaders stay, seats run on tokens — is [Org](org.md).
+
 The goal behind all of it, in the owner's words: *a general harness that replaces me for 100% of the
 development work* — installed once per machine, hosting any number of engineers, each able to take work
 of any size from a person of any engineering background and carry it to done, in any number of

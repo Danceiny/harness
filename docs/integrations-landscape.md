@@ -52,7 +52,8 @@ adapter's own installer. Do not vendor either into the kernel.
 | OpenCode | `experimental` | In-process plugins; not settings merge |
 | GitHub Copilot (CLI/IDE hooks) | `experimental` | Expand via borrowed adapter |
 | Cursor | ignored here | Product choice; not in this landscape's install set |
-| Qoder / MiniMax / dsh / AGENTS.md | `contract` | Pair with an outer runner when enforcement is required |
+| Qoder / MiniMax / AGENTS.md | `contract` | Pair with an outer runner when enforcement is required |
+| dsh | `contract` | Runtime: `AGENTS.md`, skills roots, headless JSON, official Claude/Codex hook bridges. Live gates not proven here — see [integrations](integrations.md#dsh--contract) |
 
 ## Bridges
 

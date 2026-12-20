@@ -2219,8 +2219,10 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
             skill_tool_note(name),
         ],
         "dsh" => vec![
-            "dsh exposes no hook or skill surface that harness knows. The contract rides in AGENTS.md; add a \
-             [runners.dsh] command to engineer.toml to let `harness drive` hold the loop."
+            "dsh reads AGENTS.md and the shared skills root ~/.agents/skills. Official Claude/Codex hook \
+             bridges exist upstream; they are not wired here, and a live session has not hit harness gates. \
+             Level stays contract. Add a [runners.dsh] command to engineer.toml to let `harness drive` hold \
+             the loop, for example [\"dsh\", \"--profile\", \"headless\", \"{prompt}\"]."
                 .to_string(),
         ],
         "loopx" => vec![
@@ -3222,6 +3224,10 @@ mod tests {
                 "ORCA_PANE_KEY",
                 // an agent's markers must not leak in from the developer's own shell
                 "CLAUDECODE",
+                "CODEX_SANDBOX",
+                "CODEX_SANDBOX_NETWORK_DISABLED",
+                "GEMINI_CLI",
+                "CURSOR_AGENT",
                 "ZCODE_SESSION_ID",
                 "ZCODE_PROJECT_DIR",
                 "ZCODE_ENV",

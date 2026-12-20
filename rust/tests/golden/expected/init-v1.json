@@ -162,7 +162,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri.\nNo task in hand. A piece of work starts with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\nMethod: `harness playbook` lists the engineering playbooks; load the one that fits before you start. Done is `harness done`, never a sentence.\n",
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri.\nNo task in hand. A piece of work starts with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nSkills: craft: harness playbooks (`harness playbook`); site: this repo's `.harness/tools`.\nMethod: `harness playbook` lists craft playbooks; stack/domain packs load by project. Levels run through P9 (platform). See docs/skills-and-levels.md. Done is `harness done`, never a sentence.\n",
           "err": ""
         }
       ],

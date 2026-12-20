@@ -444,7 +444,7 @@ pub struct BriefConfig {
 
 impl Default for BriefConfig {
     fn default() -> Self {
-        Self { max_chars: 1500 }
+        Self { max_chars: 2000 }
     }
 }
 

@@ -241,7 +241,7 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
-        1500
+        2000
     };
     let task = task_in_hand();
     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];

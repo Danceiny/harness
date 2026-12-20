@@ -104,7 +104,7 @@ max_chars = 6000
 max_highlights = 7           # bold key points: more than this and nothing is key
 
 [brief]
-max_chars = 1500             # budget of the session brief
+max_chars = 2000             # budget of the session brief
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]

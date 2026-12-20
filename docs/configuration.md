@@ -26,9 +26,20 @@ id = "ada-buildbox"          # unique per engineer; in every journal line and ev
 name = "Ada"
 role = "backend engineer"    # any role you can name: frontend, SRE, QA, data, mobile, architect ...
 focus = ["go", "postgres", "payments"]
-level = ""                   # optional seniority label, shown before the role
+level = ""                   # display shorthand (e.g. P5); structured grade below
 language = ""                # language for reports to people; empty follows the person
 bio = ""                     # one line on how this engineer works
+
+[engineer.grade]             # normative layer; ladder tops at P9 (platform)
+layer = ""                   # entry | task | module | system | cross_org | platform
+label = ""                   # P5 … P9
+
+# Channel grades by problem-domain × stack (optional)
+# [[profiles]]
+# domain = "payments"
+# stack = "go"
+# layer = "module"
+# label = "P6"
 
 # --- model tiers: which model does which kind of work -------------------------------------
 [tiers.flagship]             # architecture, planning, review, hard debugging
@@ -93,7 +104,7 @@ max_chars = 6000
 max_highlights = 7           # bold key points: more than this and nothing is key
 
 [brief]
-max_chars = 1500             # budget of the session brief
+max_chars = 2000             # budget of the session brief
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]
@@ -117,6 +128,25 @@ timeout_seconds = 8
 
 [loopx]
 mirror = true                # add every new task of a bound project to its LoopX goal
+
+# --- closed-task archive (enterprise knowledge base) ---------------------------------------------
+# On `harness done`, publish a closed-task snapshot when configured.
+# Built-in Feishu/Lark: backend = "lark-cli" (needs lark-cli on PATH, authenticated).
+# Custom: set command (stdin JSON + HARNESS_EKB_* env); command wins over backend.
+# See docs/ekb-lark-cli.md and docs/data-organization.md
+[archive]
+on_close = true
+backend = ""                 # "lark-cli" for built-in publisher
+command = ""
+timeout_seconds = 60
+
+[archive.lark]
+parent_position = ""        # preferred: wiki node where closed-task docs land
+# folder_token = ""         # or --parent-token for a folder
+# wiki_token = ""
+doc_format = "markdown"
+as_identity = ""
+dry_run = false
 
 # --- evidence ----------------------------------------------------------------------------------
 [retention]
@@ -198,7 +228,36 @@ message = "chore(harness): {action} {task} — {summary}"
 [core]
 path = ["src/trade/service/**/*.go"]                  # the paths whose dependencies are the human's to decide
 dependency = ['^\s*import\s+".*/supplier', "client\\.New\\("]   # a line of a core path that matches one is a dependency
+
+# Problem domains and stacks this repo participates in (see docs/skills-and-levels.md).
+[domains]
+ids = []                     # e.g. ["hotel-distribution", "payments"]
+
+[stacks]
+ids = []                     # e.g. ["go", "typescript"]
+
+[org.ladder]                 # display map; normative layers still use English ids
+id = "alibaba-p-series"
+entry = "入职门槛"
+task = "P5"
+module = "P6"
+cross_module = "P7"
+cross_org = "P8"
+platform = "P9"              # formal top of the ladder
+
+[org.ladder.aliases]         # ByteDance comparison column — not official
+task = "1-2"
+module = "2-1"
+cross_module = "2-2"
+cross_org = "3-1"
+platform = "3-2"
+
+# Separate git repo of org packs — see docs/data-organization.md
+[packs]
+remote = ""                  # git remote of the org-packs repo
+rev = ""                     # tag or commit on the org-packs repo
 ```
+
 
 `when` limits an item to tasks that changed a matching path. "Changed" means everything that differs —
 committed or not — from where the task began, or from where the branch left the default branch, whichever

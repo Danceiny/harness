@@ -1,4 +1,7 @@
 harness	--cwd --help --version -C -V -h
+archive	
+archive check	--task -t
+archive publish	--force --strict --task -t
 ask	
 ask add	--by --for --task --who --why -t
 ask answer	--task -t
@@ -43,7 +46,7 @@ dod check	--json --no-run --task -t
 dod list	--task -t
 dod rm	--task --why -t
 dod waive	--task --why -t
-done	--no-sync --summary --task -m -t
+done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
 economics diff	--after --before --json
@@ -57,7 +60,7 @@ evidence
 evidence list	--limit --task -t
 evidence show	--log
 evolve	
-evolve keep	--bad --baseline --check --good --quiet --run
+evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
 evolve list	--kind
 evolve order	
 evolve replay	--bad --check --good --quiet

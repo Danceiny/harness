@@ -26,8 +26,8 @@ use crate::cli::Args;
 use crate::commands::{
     maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK,
 };
-use crate::config::{self, Tool};
 use crate::economics;
+use crate::config::{self, Tool};
 use crate::evidence::{self, CommandSpec};
 use crate::rsi;
 use crate::hooks;

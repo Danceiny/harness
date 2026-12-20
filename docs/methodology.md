@@ -78,3 +78,7 @@ creator and a sync command are planned for 0.5 — [data organization](data-orga
 
 **Site** method belongs in the product repo: `.harness/project.toml` for checks,
 `AGENTS.md` for what cannot be checked.
+
+Playbooks here are **craft**. Language pits are **stack** packs; business invariants are **domain**
+packs; repo commands are **site**. Career layers run through **P9** (`platform`). See
+[Skills and levels](skills-and-levels.md).

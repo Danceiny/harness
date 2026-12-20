@@ -131,9 +131,10 @@ pub struct Task {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
     /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org` or
-    /// `platform` (P5–P9). Empty means not stated. Kept out of the record when empty so older
-    /// records stay byte for byte as they were.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    /// `platform` (P5–P9), as `docs/org-layers.md` names them. Empty means not stated (the readers
+    /// in `brief` and `archive` treat an empty layer as `task`). Kept out of the record when empty so
+    /// older records stay byte for byte as they were.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layer: String,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
@@ -171,6 +172,11 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
     };
     if let Some(name) = by_code {
         return Ok(name.to_string());
+    }
+    // `cross_module` is the ladder's name for P7 in `levels::Layer`; a task stores the layer as
+    // `system`, the name `docs/org-layers.md` gives it.
+    if layer == "cross_module" {
+        return Ok("system".to_string());
     }
     if LAYERS.contains(&layer.as_str()) {
         return Ok(layer);
@@ -4924,6 +4930,8 @@ mod tests {
     fn a_layer_is_named_or_its_code_and_an_unknown_one_is_refused() {
         assert_eq!(normalize_layer("system").unwrap(), "system");
         assert_eq!(normalize_layer("P7").unwrap(), "system");
+        assert_eq!(normalize_layer("cross_module").unwrap(), "system");
+        assert_eq!(normalize_layer("cross-module").unwrap(), "system");
         assert_eq!(normalize_layer(" p8 ").unwrap(), "cross_org");
         assert_eq!(normalize_layer("cross-org").unwrap(), "cross_org");
         assert_eq!(normalize_layer("platform").unwrap(), "platform");

@@ -18,6 +18,7 @@ use crate::config;
 use crate::handoff;
 use crate::inbox::{self, Message};
 use crate::leases;
+use crate::levels::{self, Layer};
 use crate::paths::Project;
 use crate::tasks::{self, Task};
 use crate::util::{self, Moment, Result};
@@ -240,7 +241,7 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
-        1500
+        2000
     };
     let task = task_in_hand();
     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];
@@ -290,6 +291,16 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
         if !economics.is_empty() {
             body.push(format!("  {}", economics));
         }
+        let layer = if task.layer.is_empty() {
+            Layer::Task
+        } else {
+            Layer::parse(&task.layer).unwrap_or(Layer::Task)
+        };
+        let ladder = config::load_project(project)
+            .map(|cfg| cfg.org.ladder)
+            .unwrap_or_default();
+        body.push(format!("  {}", levels::brief_grade_line(layer, &ladder)));
+        body.push(format!("  {}", levels::brief_problem_identify_line()));
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
                 body.push(format!(
@@ -412,7 +423,13 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
     }
     // The LoopX reminder and the OpenViking recall ride here in the Python; both modules are
     // the orchestration lane's to port, and the lines come back at this place in the order.
-    tail.push("Method: `harness playbook` lists the engineering playbooks; load the one that fits before you start. \
+    let (domains, stacks) = match config::load_project(project) {
+        Ok(cfg) => (cfg.domains.ids, cfg.stacks.ids),
+        Err(_) => (Vec::new(), Vec::new()),
+    };
+    tail.push(levels::brief_skill_hints(&domains, &stacks));
+    tail.push("Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
+               Levels run through P9 (platform). See docs/skills-and-levels.md. \
                Done is `harness done`, never a sentence."
         .to_string());
 
@@ -928,6 +945,75 @@ mod tests {
         );
         assert!(
             brief.contains("Done is `harness done`, never a sentence."),
+            "{}",
+            brief
+        );
+    }
+
+    #[test]
+    fn the_session_brief_names_the_ladder_through_p9() {
+        let world = world();
+        fs::write(
+            world.home.engineer().join("engineer.toml"),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n\
+             [brief]\nmax_chars = 3000\n",
+        )
+        .unwrap();
+        config::forget();
+        let project = world.project();
+        let repo = world.dir.path().join("repo");
+        std::fs::create_dir_all(repo.join(".harness")).unwrap();
+        std::fs::write(
+            repo.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[org.ladder]\nplatform = \"P9\"\n\n[domains]\nids = [\"payments\"]\n\n[stacks]\nids = [\"go\"]\n",
+        )
+        .unwrap();
+        config::forget();
+        let mut task = world.make_task("Wallet hold audit", "3h");
+        task.layer = "platform".to_string();
+        tasks::save(&mut task).unwrap();
+        let brief = session_brief(&project, "").unwrap();
+        assert!(
+            brief.contains("Level:") && brief.contains("P9") && brief.contains("platform"),
+            "{}",
+            brief
+        );
+        assert!(
+            brief.contains("ladder tops at P9"),
+            "{}",
+            brief
+        );
+        assert!(
+            brief.contains("escalate before more code"),
+            "{}",
+            brief
+        );
+        assert!(brief.contains("domain packs: payments"), "{}", brief);
+        assert!(brief.contains("stack packs: go"), "{}", brief);
+    }
+
+    #[test]
+    fn the_brief_keeps_a_system_layer_as_p7_not_p5() {
+        let world = world();
+        fs::write(
+            world.home.engineer().join("engineer.toml"),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n\
+             [brief]\nmax_chars = 3000\n",
+        )
+        .unwrap();
+        config::forget();
+        let project = world.project();
+        let mut task = world.make_task("Route the gift endpoint", "3h");
+        task.layer = "system".to_string();
+        tasks::save(&mut task).unwrap();
+        let brief = session_brief(&project, "").unwrap();
+        assert!(
+            brief.contains("Level: P7 (2-2) — P7 [layer=system]"),
+            "{}",
+            brief
+        );
+        assert!(
+            brief.contains("Layer: P7 system"),
             "{}",
             brief
         );

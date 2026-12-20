@@ -130,6 +130,9 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
+    /// Normative career layer for this task (`task` … `platform` / P9). Empty means `task`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub layer: String,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -168,6 +171,7 @@ impl Default for Task {
             lineage_kind: None,
             related: Vec::new(),
             context_tasks: Vec::new(),
+            layer: String::new(),
             rest: Map::new(),
         }
     }
@@ -1002,6 +1006,7 @@ fn spawn_lineage(
         ),
         related: Vec::new(),
         context_tasks: Vec::new(),
+        layer: parent.layer.clone(),
         rest: Map::new(),
     };
     if kind == LineageKind::Inquiry {
@@ -1284,6 +1289,7 @@ pub fn create(
         lineage_kind: None,
         related: Vec::new(),
         context_tasks: Vec::new(),
+        layer: String::new(),
         rest: Map::new(),
     };
     for text in dod {

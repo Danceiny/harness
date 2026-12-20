@@ -4,6 +4,7 @@
 //! the one way a command prints, so a test and the recorded corpus see the same bytes. [`human`]
 //! is the gate in front of every decision that is the human's: the library decides nothing about
 //! who is calling, so the command must ask first.
+pub mod archive;
 pub mod documents;
 pub mod evolve;
 pub mod gates;
@@ -31,6 +32,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| loopx::dispatch(name, args))
         .or_else(|| documents::dispatch(name, args))
         .or_else(|| poteto::dispatch(name, args))
+        .or_else(|| archive::dispatch(name, args))
 }
 
 /// Exit codes, as the Python's were.
@@ -172,7 +174,8 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 8] = [
+    let sources: [(&str, &str); 9] = [
+        ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
         ("gates.rs", include_str!("gates.rs")),

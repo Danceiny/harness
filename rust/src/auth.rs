@@ -6375,6 +6375,7 @@ mod tests {
         let mut home = Home::new("auth-origin-");
         for marker in [
             "CLAUDECODE",
+            "CURSOR_AGENT",
             "ZCODE_SESSION_ID",
             "ZCODE_PROJECT_DIR",
             "ZCODE_ENV",

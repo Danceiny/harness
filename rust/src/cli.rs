@@ -786,6 +786,8 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required("summary", "the outcome in one line: what is now true").with_short('m'),
                 flag("no_sync", "do not commit the task record").with_long("no-sync"),
+                flag("ekb_strict", "fail close when EKB publish fails")
+                    .with_long("ekb-strict"),
                 task_opt(),
             ],
             vec![],
@@ -1545,6 +1547,16 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "economics Score JSON from before the change; refuse keep if reward indicators regressed",
                 )
                 .with_value_name("PATH"),
+                opt(
+                    "kind",
+                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P9)",
+                ),
+                opt("stack", "stack pack id when --kind stack (e.g. go, java)"),
+                opt("domain", "problem-domain pack id when --kind domain (not a git path)"),
+                opt(
+                    "scope",
+                    "when --kind domain: shared (通用域) or custom (定制域, default); never \"general\"",
+                ),
             ],
             vec![text("id", "")],
         );
@@ -1780,6 +1792,34 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![],
             vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "archive",
+            "Closed-task EKB: publish the snapshot, check its sidecar (lark-cli or [archive] command).",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "archive publish",
+            "Publish a closed task snapshot to the enterprise knowledge base (EKB).",
+            false,
+            vec![
+                flag("force", "publish again even when ekb.json exists"),
+                flag("strict", "error when archive is not configured"),
+                task_opt(),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "archive check",
+            "Show the EKB sidecar for a task (ekb.json).",
+            false,
+            vec![task_opt()],
+            vec![],
         );
         entry(
             &mut all,
@@ -2193,6 +2233,7 @@ Bridges
   evolve       what the record proposes, measured before anything is kept: keep · list · order · replay · revert · settle
   rsi          RSI adapter: check · adopt (candidates + bad/good evidence only)
   channel      deliver a notify event to a chat (used by [notify] command)
+  archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks
   self         path · update
 

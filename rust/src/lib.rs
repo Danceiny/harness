@@ -4,6 +4,7 @@
 mod testutil;
 
 pub mod adapter_wire;
+pub mod archive;
 pub mod asks;
 pub mod auth;
 pub mod bootstrap;
@@ -36,6 +37,7 @@ pub mod inbox;
 pub mod integrations;
 pub mod journal;
 pub mod leases;
+pub mod levels;
 pub mod lineage;
 pub mod machine;
 pub mod mem0;

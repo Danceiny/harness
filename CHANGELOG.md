@@ -117,6 +117,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
+  compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every
+  run and `harness doctor` kept reporting the tool as out of date. `examples/policy-reinforcement.patch` adds
+  a deploy-script tripwire and the `tweets` match to an existing `policy.toml`.
 - **Key's channel names the chat it answers.** A Key host keeps a workspace message for the web page unless
   it names the chat it is for, so an approval asked for outside a turn never reached an IM chat. The channel
   passes the chat in `HAPPYCLAW_CHAT_JID`.

@@ -574,7 +574,7 @@ impl HooksFile {
                                 .and_then(Value::as_str)
                                 .unwrap_or_default()
                                 .to_string(),
-                            hook.get("timeout").and_then(Value::as_i64),
+                            self.hook_timeout(hook),
                         );
                         found
                             .entry(native.clone())
@@ -634,6 +634,22 @@ impl HooksFile {
             }
         }
         count
+    }
+
+    fn hook_timeout(&self, hook: &Value) -> Option<i64> {
+        if self.process {
+            hook.get("timeoutMs")
+                .and_then(Value::as_i64)
+                .and_then(|millis| {
+                    if millis % 1000 == 0 {
+                        Some(millis / 1000)
+                    } else {
+                        None
+                    }
+                })
+        } else {
+            hook.get("timeout").and_then(Value::as_i64)
+        }
     }
 
     fn desired(&self) -> BTreeMap<String, Vec<HookKey>> {
@@ -4337,6 +4353,14 @@ mod tests {
         let snapshot: Vec<Vec<u8>> = files.iter().map(|path| world.bytes(path)).collect();
         world.integrate(&["zcode"]);
         assert!(world.out.iter().any(|line| line.contains("up to date")));
+        let rows = status_rows(None);
+        let zcode = rows.iter().find(|row| row.item.name == "zcode").unwrap();
+        assert_eq!(
+            wiring(&zcode.item, &zcode.states)
+                .get("user")
+                .map(String::as_str),
+            Some("wired")
+        );
         for (path, before) in files.iter().zip(&snapshot) {
             assert_eq!(&world.bytes(path), before, "{path:?}");
         }

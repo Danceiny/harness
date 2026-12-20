@@ -1,0 +1,22 @@
+--- policy.toml
++++ policy.toml
+@@ -129,6 +129,13 @@
+ reason = "supabase db push / functions deploy 会把变更应用到线上。"
+ command = '^supabase{options}\s+(?:db\s+push|functions\s+deploy|deploy)\b'
+ 
++[[rule]]
++id = "production-deploy.script"
++scenario = "production-deploy"
++scope = "production"
++reason = "部署脚本入口可能直接发布到线上，按生产部署处理。"
++command = '^(?:make|just|task)\s+(?:deploy|release|publish)\b|^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:deploy|release|publish)\b|^(?:deploy|release|publish)\.sh$'
++
+ # 对外承诺：把合同、报价、发票或公开内容发出去。
+ [[rule]]
+ id = "external-commitment.contract"
+@@ -142,4 +149,4 @@
+ scenario = "external-commitment"
+ scope = "public-post"
+ reason = "公开发布的产品公告、营销文案、投资人更新无法收回。"
+-command = '^curl\b.*\b(?:api\.twitter\.com|api\.x\.com|linkedin\.com|graph\.facebook\.com|api\.weibo\.com|oauth\.reddit\.com)\b.*\b(?:statuses|shares|feed|submit|ugcPosts|post)\b'
++command = '^curl\b.*\b(?:api\.twitter\.com|api\.x\.com|linkedin\.com|graph\.facebook\.com|api\.weibo\.com|oauth\.reddit\.com)\b.*\b(?:statuses|tweets|shares|feed|submit|ugcPosts|post)\b'

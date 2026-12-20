@@ -12,6 +12,7 @@ accept; `harness doctor` shows what each tier resolves to.
 | [`engineer-backend.toml`](engineer-backend.toml) | A backend engineer: flagship for design and review, a fast tier for execution |
 | [`engineer-sre.toml`](engineer-sre.toml) | A second engineer with a different role, stricter authorization and a longer evidence retention — two homes, two engineers |
 | [`policy-strict.toml`](policy-strict.toml) | An authorization policy: money never automatic, publishing denied, a custom scenario with its tripwire, one exemption |
+| [`policy-reinforcement.patch`](policy-reinforcement.patch) | A patch for an existing `policy.toml`: deploy script tripwire plus the `tweets` public-post match |
 | [`notify-desktop.sh`](notify-desktop.sh) | A notify channel: desktop notification on macOS or Linux |
 | [`notify-webhook.sh`](notify-webhook.sh) | A notify channel: post the event to a chat webhook |
 

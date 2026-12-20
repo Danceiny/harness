@@ -70,14 +70,19 @@ pub struct Home {
 impl Home {
     pub fn new(prefix: &str) -> Self {
         let dir = util::TempDir::new(prefix).expect("a scratch directory");
-        let env = Env::set(&[
-            (
-                "HARNESS_HOME",
-                dir.path().join("home").to_str().expect("utf-8 path"),
-            ),
+        let home = dir.path().join("home");
+        let home = home.to_str().expect("utf-8 path");
+        let mut vars = vec![
+            ("HARNESS_HOME", home),
             ("HARNESS_NOW", ""),
             ("HARNESS_ENGINEER", ""),
-        ]);
+        ];
+        // Agent markers from the shell that started `cargo test` must not decide
+        // whether a scratch engineer is the human.
+        for marker in crate::auth::AGENT_MARKERS {
+            vars.push((marker, ""));
+        }
+        let env = Env::set(&vars);
         Self { dir, _env: env }
     }
 

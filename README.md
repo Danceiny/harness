@@ -1,17 +1,23 @@
 # harness
 
-**An engineer that finishes the job — in any repository, with any coding agent.**
+**Keep the leaders. Run the bench on tokens.**
 
-[简体中文](README.zh-CN.md) · [Documentation](docs/README.md) · [Economics](docs/economics.md) · [Changelog](CHANGELOG.md)
+Working brand: **org**. The command line, the home directory and this repository stay `harness` until
+the install name is migrated. The first sentence is for the founder: you do not staff a development
+team before you can ship. You keep the people who can lead, and execution seats run on tokens.
 
-Coding agents are capable, and unreliable in the same few ways: they stop early ("next, I would…"), they
-report success instead of proving it, they ask permission for everything or for nothing, they lose the
-thread between sessions, and they treat a one-hour fix and a one-week project the same way.
+[简体中文](README.zh-CN.md) · [Org](docs/org.md) · [Documentation](docs/README.md) · [Economics](docs/economics.md) · [Changelog](CHANGELOG.md)
 
-harness is the layer that fixes those, for whichever agent you use. Install it on a machine and that machine
-has a named engineer: it owns each task until a **machine-checked Definition of Done** passes, keeps
-**evidence** of every verification, asks you **only about what cannot be undone**, works to a **clock**, and
-leaves a **handoff** any other agent, model or machine can continue from.
+A runtime (dsh, Claude Code, Codex) lets a model call tools. A workbench (Orca) lets several agents
+run in parallel. A skill pack writes senior habits for a model to follow. None of those is a staff.
+When the session ends, identity, authority, evidence, lessons and unfinished work do not remain as
+an engineer who can continue.
+
+harness is that staff, as a system. Install it on a machine and that machine has a named engineer:
+it owns each task until a **machine-checked Definition of Done** passes, keeps **evidence** of every
+verification, asks you **only about what cannot be undone**, works to a **clock**, and leaves a
+**handoff** any other agent, model or machine can continue from. The leader stays at the front desk.
+The seat finishes the job — in any repository, with any coding agent.
 
 - One small CLI, `harness`: a single binary for macOS and Linux. No interpreter, no daemon, no service, no account.
 - State is plain files: yours to read, edit, commit and move.
@@ -153,7 +159,8 @@ Every command, with recipes: [docs/cli.md](docs/cli.md). Files to copy from: [ex
 |---|---|---|
 | Claude Code | enforced | Hooks (brief, message log, authorization gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode · Qoder · MiniMax Code · dsh · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| dsh | contract | `AGENTS.md` and the shared skills root; Claude/Codex hook bridges exist upstream and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by the task's Definition of Done |
 | OpenViking | bridge | Semantic recall in the brief and in search; facts and closed tasks are committed as sessions |
 | Orca · CC Switch | coexist | Nothing to install; their hooks and files are left untouched |

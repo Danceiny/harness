@@ -228,6 +228,8 @@ session tax, human attention cost and coordination cost sit on the same page.
 **Why.** "Supports twelve tools" is worth nothing when nine of them are an instruction file. Saying so lets
 people pair the contract-level tools with `harness drive` and know where enforcement really exists.
 
+The org object those parts form — leaders, seats, institution, sites — is [Org](org.md).
+
 ## What harness deliberately is not
 
 - **Not an agent or a model router.** It starts agents through their own CLIs and routes by tier name.

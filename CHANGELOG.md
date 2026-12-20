@@ -24,6 +24,11 @@ All notable changes to this project are recorded here. The format follows
 - **Layer scoreboard (P8 evaluation).** `harness economics score --layer <name|P5–P9>` scores every task
   at that ownership layer across the engineers on this machine, read-only, holding the four reward
   indicators for the layer as a whole — the `R_layer` unit the economics page names.
+- **Org technical shape** (`docs/org.md`): founder thesis, leaders vs token seats, objects, state, control loop, and honest gaps. Working brand **org**. The command line stays `harness` until the install name is migrated.
+- **Founder positioning** on the README: keep the leaders, run the bench on tokens. Runtime, workbench and skill packs are named as neighbouring planes, not as this product.
+- **dsh integration notes** now name skills roots, headless JSON, and the official hook bridges. Level stays `contract` after a 2026-12-20 probe.
+- **Orca coexist notes** record a pane probe: harness session state stored the Orca pane key; Claude settings already held both hook sets.
+- **Scratch test homes clear agent markers.** `CURSOR_AGENT` and the other markers no longer leak from the shell that started `cargo test` into `integrate --remove` checks.
 - **`install.sh` installs the binary.** A release is downloaded for the machine (macOS on Apple Silicon and
   Intel, Linux on x86_64 and arm64) and its checksum verified; with the Rust toolchain (1.85 or later) the
   binary is built from source instead — from a checkout, or through the same one-liner with `--source`. It

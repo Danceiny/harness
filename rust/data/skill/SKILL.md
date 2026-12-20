@@ -100,9 +100,12 @@ harness drive                                   # hold a headless agent on the t
 
 ## Saying it
 
-Conclusion first, in one line. Then the few points that matter, marked. Then stop. `harness report --for
-<audience>` gives the shape for that reader — programmer, architect, quality, lead, product-logic,
-product-design, visual, business — and `harness report lint <file>` checks a draft.
+First line: the outcome, in one sentence. Then one layer at a time — what it means for the reader, the
+evidence, the next step — and stop. Plain words: no internal names or abbreviations; a term you must use
+gets one line of explanation. At most five bold points. The stop gate checks the shape of every final
+message and sends it back until it fits. `harness report --for <audience>` gives the shape for that reader
+— programmer, architect, quality, lead, product-logic, product-design, visual, business — and `harness
+report lint <file>` checks a draft.
 
 ## Memory
 

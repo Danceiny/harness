@@ -494,6 +494,49 @@ fn replace_section_placeholder(text: &str, heading: &str, body: &str, eol: &str)
     )
 }
 
+/// The heading a handoff's owner map is written under: one row per owner a change touches,
+/// with who consumes it, who decides and the evidence (`behavior | owner | consumers | decider | evidence`).
+pub const OWNER_MAP: &str = "## Owner map";
+
+/// The owners a handoff's owner map names, or `None` when the handoff has no such section.
+///
+/// Each table row is `behavior | owner | consumers | decider | evidence`; the owner is the second
+/// cell. A row that is not a table row is read as the first cell, so a map written as a list still
+/// names its owner.
+pub fn owner_map_names(task: &Task) -> Option<Vec<String>> {
+    let text = fs::read_to_string(path_for(task)).ok()?;
+    let (_, body) = text.split_once(OWNER_MAP)?;
+    let mut found = Vec::new();
+    for line in body.lines() {
+        if line.starts_with("## ") {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('_') || trimmed.starts_with("|-") {
+            continue;
+        }
+        let cells: Vec<&str> = trimmed
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        // Skip the header row and the separator row of a table.
+        if cells.len() >= 2
+            && cells
+                .iter()
+                .all(|cell| cell.is_empty() || cell.chars().all(|c| c == '-' || c == ':' || c == ' '))
+        {
+            continue;
+        }
+        let owner = if cells.len() >= 2 { cells[1] } else { cells[0] };
+        if owner.is_empty() || owner.eq_ignore_ascii_case("owner") {
+            continue;
+        }
+        found.push(owner.to_string());
+    }
+    Some(found)
+}
+
 /// The prose under one `##` heading until the next heading (or end of file).
 pub fn section_excerpt(task: &Task, heading: &str) -> Option<String> {
     let path = path_for(task);

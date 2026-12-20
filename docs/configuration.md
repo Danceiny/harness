@@ -277,6 +277,13 @@ cannot close until each such line is covered by an approved
 triaged as a decision for the task (`--kind decision`, naming the file). A repository that declares nothing
 is asked nothing.
 
+`[[owners.area]]` says which team owns which directory tree (`owner = "payments"`, `path = ["payments/**"]`,
+one glob or a list). When a change touches two owners or more, the task's Definition of Done gains an
+`owners` item: the handoff needs an `## Owner map` section with one row per owner touched
+(`behavior | owner | consumers | decider | evidence` — see the `business-architecture` playbook). A
+project that declares no areas is asked nothing, and `[dod] disable = ["owners"]` switches the item off.
+→ [Org layers](org-layers.md)
+
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it

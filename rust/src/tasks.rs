@@ -2506,6 +2506,14 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // Who owns what this change touches (M4). A project that declares no owners is asked nothing;
+    // one that declares them under `[[owners.area]]` demands an owner map in the handoff when the
+    // change crosses two owners or more — the system mirrors the organization, so a change that
+    // crosses an owner boundary is agreed, not stumbled across.
+    if !disabled.contains(&"owners".to_string()) && !cfg.owners.areas.is_empty() {
+        results.push(owners_result(task, &cfg.owners, ev.changed()));
+    }
+
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the
     // Python did: the gate still runs against the root, the git items are skipped.
@@ -2762,9 +2770,108 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // A generic item the human switched off for the project is not among the verdicts at all.
+    let generic: Vec<String> = BUILTIN_ITEMS
+        .iter()
+        .map(|(id, _)| id.to_string())
+        .chain(std::iter::once(OWNERS_ITEM.to_string()))
+        .collect();
+    results.retain(|item| {
+        // A per-repository verdict carries its repository as a suffix: `pushed@api`.
+        let base = item.id.split('@').next().unwrap_or(&item.id);
+        !(generic.iter().any(|known| known == base) && disabled.iter().any(|off| off == base))
+    });
+
     ev.finish(root)?;
     remember(root, task, &results, &ev.content)?;
     Ok(results)
+}
+
+/// The Definition-of-Done item id of the owner map: `owners`.
+pub const OWNERS_ITEM: &str = "owners";
+/// What the item demands.
+pub const OWNERS_TEXT: &str = "A change across two owners carries an owner map in the handoff";
+
+/// The owners whose areas a changed file belongs to, in the order the project declared them.
+pub fn owners_of<'a>(owners: &'a config::OwnersConfig, path: &str) -> Vec<&'a str> {
+    owners
+        .areas
+        .iter()
+        .filter(|area| area.path.iter().any(|glob| util::glob_match(path, glob)))
+        .map(|area| area.owner.as_str())
+        .collect()
+}
+
+/// The owners touched by a change, and the verdict on its owner map.
+fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec<String>>) -> ItemResult {
+    let text = OWNERS_TEXT;
+    let Some(changed) = changed else {
+        return result(
+            OWNERS_ITEM,
+            text,
+            "generic",
+            "skip",
+            "cannot tell which files changed, so no owner boundary can be seen",
+            "",
+        );
+    };
+    // In the order the project declared them, whatever order the files came in.
+    let touched: Vec<&str> = owners
+        .areas
+        .iter()
+        .filter(|area| {
+            changed
+                .iter()
+                .any(|path| owners_of(owners, path).contains(&area.owner.as_str()))
+        })
+        .map(|area| area.owner.as_str())
+        .collect();
+    if touched.len() < 2 {
+        let what = match touched.len() {
+            0 => "touches no owner's area".to_string(),
+            _ => format!("stays inside {}'s area", touched.join(", ")),
+        };
+        return result(
+            OWNERS_ITEM,
+            text,
+            "generic",
+            "pass",
+            &format!("this change {}", what),
+            "",
+        );
+    }
+    let named = handoff::owner_map_names(task).unwrap_or_default();
+    let missing: Vec<&str> = touched
+        .iter()
+        .copied()
+        .filter(|owner| !named.iter().any(|name| name.eq_ignore_ascii_case(owner)))
+        .collect();
+    if missing.is_empty() {
+        result(
+            OWNERS_ITEM,
+            text,
+            "generic",
+            "pass",
+            &format!("owner map names {}", touched.join(", ")),
+            "",
+        )
+    } else {
+        result(
+            OWNERS_ITEM,
+            text,
+            "generic",
+            "fail",
+            &format!(
+                "this change crosses {} and the handoff does not map {} — add a `{}` section to \
+                 the handoff with one row per owner (behavior | owner | consumers | decider | \
+                 evidence), then agree the contract between them before shipping",
+                touched.join(", "),
+                missing.join(", "),
+                handoff::OWNER_MAP
+            ),
+            "",
+        )
+    }
 }
 
 /// `None` when the session name is empty: no session answers for anything.
@@ -3898,6 +4005,129 @@ mod tests {
         assert!(verdicts(&results, "D1")
             .detail
             .contains("not run on this tree yet"));
+    }
+
+    /// A repository that declares two owners, `payments` and `platform`, by directory.
+    fn owners_repo(home: &Home, extra: &str) -> PathBuf {
+        repo(
+            home,
+            "root",
+            &format!(
+                "\n[[owners.area]]\nowner = \"payments\"\npath = [\"payments/**\"]\n\n\
+                 [[owners.area]]\nowner = \"platform\"\npath = \"infra/**\"\n{}",
+                extra
+            ),
+        )
+    }
+
+    #[test]
+    fn a_project_that_declares_no_owners_is_asked_for_no_owner_map() {
+        let (home, _root) = sandbox("tasks-owners-none-");
+        let root = repo(&home, "root", "");
+        let task = new_task(&root, "Anywhere", NewTask::default());
+        let results = evaluate(&root, &task, true).unwrap();
+        assert!(!results.iter().any(|result| result.id == OWNERS_ITEM));
+    }
+
+    #[test]
+    fn a_change_that_crosses_two_owners_needs_an_owner_map_in_the_handoff() {
+        let (home, _root) = sandbox("tasks-owners-map-");
+        let root = owners_repo(&home, "");
+        let task = new_task(&root, "Charge through the platform", NewTask::default());
+        // Inside one owner's area: nothing to agree, the item passes and says why.
+        std::fs::create_dir_all(root.join("payments")).unwrap();
+        std::fs::write(root.join("payments/charge.go"), "package payments\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        let one = verdicts(&results, OWNERS_ITEM);
+        assert_eq!(one.status, "pass", "{}", one.detail);
+        assert!(one.detail.contains("payments"), "{}", one.detail);
+        // Across the boundary: refused until the handoff maps both owners.
+        std::fs::create_dir_all(root.join("infra")).unwrap();
+        std::fs::write(root.join("infra/queue.go"), "package infra\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        let across = verdicts(&results, OWNERS_ITEM);
+        assert_eq!(across.status, "fail", "{}", across.detail);
+        assert!(across.detail.contains("payments, platform"), "{}", across.detail);
+        assert!(across.detail.contains(handoff::OWNER_MAP), "{}", across.detail);
+        // A map that names only one of the two is not a map of the change.
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(
+            &task,
+            handoff::OWNER_MAP,
+            "| behavior | owner | consumers | decider | evidence |\n\
+             |---|---|---|---|---|\n\
+             | charge lands | payments | platform | payments lead | E-1 |\n",
+        );
+        let results = evaluate(&root, &task, true).unwrap();
+        assert_eq!(verdicts(&results, OWNERS_ITEM).status, "fail");
+        append_section(
+            &task,
+            handoff::OWNER_MAP,
+            "| queue publish | platform | payments | platform lead | E-2 |\n",
+        );
+        let results = evaluate(&root, &task, true).unwrap();
+        let mapped = verdicts(&results, OWNERS_ITEM);
+        assert_eq!(mapped.status, "pass", "{}", mapped.detail);
+        assert!(mapped.detail.contains("owner map names payments, platform"), "{}", mapped.detail);
+    }
+
+    #[test]
+    fn a_project_can_switch_the_owner_map_item_off() {
+        let (home, _root) = sandbox("tasks-owners-off-");
+        let root = owners_repo(&home, "\n[dod]\ndisable = [\"owners\"]\n");
+        let task = new_task(&root, "Charge through the platform", NewTask::default());
+        std::fs::create_dir_all(root.join("payments")).unwrap();
+        std::fs::write(root.join("payments/charge.go"), "package payments\n").unwrap();
+        std::fs::create_dir_all(root.join("infra")).unwrap();
+        std::fs::write(root.join("infra/queue.go"), "package infra\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        assert!(!results.iter().any(|result| result.id == OWNERS_ITEM));
+    }
+
+    #[test]
+    fn a_generic_item_switched_off_is_not_among_the_verdicts() {
+        let (home, _root) = sandbox("tasks-owners-generic-off-");
+        let root = repo(&home, "root", "\n[dod]\ndisable = [\"pushed\", \"committed\"]\n");
+        let task = new_task(&root, "Local only", NewTask::default());
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
+        assert!(!ids.contains(&"pushed"), "{ids:?}");
+        assert!(!ids.contains(&"committed"), "{ids:?}");
+        assert!(ids.contains(&"verify"), "the others stay: {ids:?}");
+    }
+
+    /// Append to one `##` section of the task's handoff, before its log; a section the handoff
+    /// does not have yet is started there.
+    fn append_section(task: &Task, heading: &str, body: &str) {
+        let path = handoff::path_for(task);
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        let at = match text.find(heading) {
+            Some(found) => {
+                let start = found + heading.len();
+                let end = text[start..]
+                    .find("\n## ")
+                    .map(|offset| start + offset)
+                    .unwrap_or(text.len());
+                start_of_body(&text, start, end)
+            }
+            None => text.find(handoff::LOG_HEADING).unwrap_or(text.len()),
+        };
+        let mut added = if text[..at].ends_with('\n') { String::new() } else { "\n".to_string() };
+        if !text.contains(heading) {
+            added.push_str(heading);
+            added.push('\n');
+        }
+        added.push_str(body);
+        text.insert_str(at, &added);
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// Where a section's body ends, before the blank lines that separate it from the next heading.
+    fn start_of_body(text: &str, start: usize, end: usize) -> usize {
+        let body = &text[start..end];
+        let trimmed = body.trim_end();
+        start + trimmed.len()
     }
 
     #[test]

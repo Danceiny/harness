@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Owner map gate (M4).** `.harness/project.toml` can declare `[[owners.area]]` (`owner`, `path` globs).
+  A change that touches two owners or more adds an `owners` item to the Definition of Done: the handoff
+  must carry an `## Owner map` section naming each owner touched (`behavior | owner | consumers | decider
+  | evidence`), or the task cannot close. A project with no areas is asked nothing; `[dod] disable =
+  ["owners"]` switches it off. `[dod] disable` now applies to every generic item uniformly (a per-repo
+  verdict like `pushed@api` included), not only to project checks.
 - **Multi-engineer collaboration on one machine (P7 foundation).** `harness board --team` shows every
   engineer on this machine and their open tasks, read-only. `harness task transfer <id> --to <engineer>`
   moves one open task's record (task, handoff, asks) to the receiving engineer's home; the owner changes

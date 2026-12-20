@@ -724,11 +724,14 @@ pub fn entries(project: &Project, limit: usize, task_id: &str) -> Vec<Value> {
 
 /// The directory holding one evidence id, newest day first.
 pub fn locate(project: &Project, evidence_id: &str) -> Option<PathBuf> {
-    let store = store(project);
+    locate_in(&store(project), evidence_id)
+}
+
+fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
     if !store.is_dir() {
         return None;
     }
-    let mut days: Vec<PathBuf> = match fs::read_dir(&store) {
+    let mut days: Vec<PathBuf> = match fs::read_dir(store) {
         Ok(entries) => entries.flatten().map(|entry| entry.path()).collect(),
         Err(_) => return None,
     };
@@ -749,6 +752,48 @@ pub fn load(project: &Project, evidence_id: &str) -> Result<Evidence> {
             project.id()
         ))
     })?;
+    read_at(&directory)
+}
+
+/// Where a run was found and, when it was not this engineer's, whose it is: an evidence id is
+/// SHA-bound and can be re-checked by anyone, so `harness evidence show` may read a peer's record
+/// on this machine — read-only, and never writing into their home.
+#[derive(Debug)]
+pub struct Found {
+    pub evidence: Evidence,
+    pub engineer: Option<String>,
+}
+
+/// [`load`] for the engineer in hand: their own store first, then every other engineer's store on
+/// this machine for the same project, read-only.
+pub fn load_anywhere(project: &Project, evidence_id: &str) -> Result<Found> {
+    if let Some(directory) = locate(project, evidence_id) {
+        return Ok(Found {
+            evidence: read_at(&directory)?,
+            engineer: None,
+        });
+    }
+    for name in crate::machine::names() {
+        let home = crate::machine::engineer_home(&name);
+        if util::realpath(&home) == util::realpath(&crate::paths::home()) {
+            continue;
+        }
+        let store = home.join("evidence").join(project.id());
+        if let Some(directory) = locate_in(&store, evidence_id) {
+            return Ok(Found {
+                evidence: read_at(&directory)?,
+                engineer: Some(name),
+            });
+        }
+    }
+    Err(HarnessError::new(format!(
+        "no evidence {} for project {} (expired or from another engineer?)",
+        evidence_id,
+        project.id()
+    )))
+}
+
+fn read_at(directory: &Path) -> Result<Evidence> {
     let value = util::read_json_or(&directory.join("meta.json"), serde_json::json!({}))?;
     let mut meta: Evidence = serde_json::from_value(value).map_err(|error| {
         HarnessError::new(format!(
@@ -1062,6 +1107,39 @@ mod tests {
     fn an_unknown_evidence_id_is_refused() {
         let (_home, _repo, project) = sandbox("evidence-");
         assert!(load(&project, "E-20260101-000000").is_err());
+        let error = load_anywhere(&project, "E-20260101-000000").unwrap_err();
+        assert!(error.message.contains("no evidence"), "{}", error.message);
+    }
+
+    #[test]
+    fn evidence_recorded_by_another_engineer_on_this_machine_is_found_read_only() {
+        let (home, _repo, project) = sandbox("evidence-peer-");
+        let meta = shell(&project, "true").unwrap();
+        // A second engineer on the same machine, with a roster that keeps `default` answering.
+        let grace = crate::machine::engineer_home("grace");
+        std::fs::create_dir_all(&grace).unwrap();
+        std::fs::write(
+            grace.join("engineer.toml"),
+            "[engineer]\nid = \"grace-sre\"\nname = \"Grace\"\n",
+        )
+        .unwrap();
+        util::atomic_write(
+            &crate::machine::roster_path(),
+            &format!("default = \"{}\"\n", crate::machine::DEFAULT_NAME),
+            0o644,
+        )
+        .unwrap();
+        // Move this engineer's evidence directory into grace's home: it is now hers.
+        let mine = paths::home().join("evidence").join(project.id());
+        let hers = grace.join("evidence").join(project.id());
+        std::fs::create_dir_all(hers.parent().unwrap()).unwrap();
+        std::fs::rename(&mine, &hers).unwrap();
+        assert!(locate(&project, &meta.id).is_none(), "not this engineer's any more");
+        let found = load_anywhere(&project, &meta.id).unwrap();
+        assert_eq!(found.evidence.id, meta.id);
+        assert_eq!(found.engineer.as_deref(), Some("grace"));
+        assert_eq!(found.evidence.exit_code, 0);
+        let _ = home;
     }
 
     #[test]

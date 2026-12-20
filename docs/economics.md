@@ -99,6 +99,7 @@ from the two-hour clock by definition.
 ```sh
 harness economics score              # focused task
 harness economics score --task T-…   # one task
+harness economics score --layer P7   # every task at one ownership layer, across the engineers here
 harness economics score --json       # machine-readable Score (save as a baseline)
 harness economics diff --before before.json --after after.json
 ```
@@ -111,6 +112,15 @@ Four **reward indicators** (exit 0 only when all pass; otherwise exit 2, same ba
 | `clock_ok` | reachable wall clock ≤ mode budget (blitz 1h, sprint 4h, standard 24h; deep/open uncapped) |
 | `attention_ok` | inbox messages with `kind=decision` on this task ≤ **5** |
 | `asks_hygiene_ok` | `asks::gate_problems` is empty (no stale draft; a blocked task has a sent ask) |
+
+**Layer scoreboard (`--layer`).** The task is the row; the ownership layer (P5–P9, `task.layer`) is
+the evaluation unit the reward section above calls `R_layer`. `harness economics score --layer system`
+reads every task at that layer from the engineers on this machine — read-only, no command run — and
+holds the same four indicators for the layer as a whole: `dod_ok` when every task is `done` with no
+failing closing item, `clock_ok` when every task's reachable wall clock is inside its mode budget,
+`attention_ok` when each task is inside its decision budget, `asks_hygiene_ok` when no task has a
+stale draft or a block nobody was asked about. A layer with no task yet does not pass. Session and
+maintenance tax stay unmetered here too.
 
 Reachable wall clock (coordination not double-counted):
 

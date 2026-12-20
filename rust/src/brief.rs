@@ -269,6 +269,13 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
         if !task.goal.is_empty() {
             body.push(format!("  Goal: {}", util::one_line(&task.goal, 240)));
         }
+        if !task.layer.is_empty() {
+            body.push(format!(
+                "  Layer: {} {} — fix here, escalate higher if the root cause is above it.",
+                tasks::layer_code(&task.layer),
+                task.layer
+            ));
+        }
         body.push(format!("  {}", dod_line(task)));
         let accept = acceptance_line(task, 5);
         if !accept.is_empty() {
@@ -348,6 +355,39 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
     let waiting_lines = waiting(project)?;
     if !waiting_lines.is_empty() {
         tail.push(format!("Waiting: {}.", waiting_lines.join("; ")));
+    }
+    // Peer asks another engineer on this machine sent to this engineer's mailbox, and replies to
+    // this engineer's own asks that have come back. Shown only when there are any, so the brief of
+    // a machine with one engineer is unchanged.
+    let peer = crate::asks::peer_pending();
+    if !peer.is_empty() {
+        let shown = peer
+            .iter()
+            .take(4)
+            .map(|ask| format!("{} from {}: {}", ask.id, util::truncate(&ask.who, 40), util::truncate(&ask.what, 60)))
+            .collect::<Vec<_>>()
+            .join("; ");
+        tail.push(format!(
+            "Peer asks for you: {} — `harness ask reply <id> \"<what was done>\"`.",
+            shown
+        ));
+    }
+    if let Some(task) = task.as_ref() {
+        for ask in crate::asks::load(&task.id).unwrap_or_default() {
+            if ask.status != crate::asks::ASKED {
+                continue;
+            }
+            if let Some((from, what, _at)) = crate::asks::peer_reply(&ask.id) {
+                tail.push(format!(
+                    "Reply on {}: {} — {} (record it: `harness ask answer {} \"{}\"`)",
+                    ask.id,
+                    from,
+                    util::truncate(&what, 80),
+                    ask.id,
+                    util::truncate(&what, 80)
+                ));
+            }
+        }
     }
     // Python joins the waiting lines of the two kinds with `"; "` inside one "Waiting:" entry.
     let held = leases::all_leases(Some(project), "")?;
@@ -723,6 +763,58 @@ pub fn board(project: &Project) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
+/// The team view of the board: every engineer on this machine, read-only, with their open tasks.
+/// A different home is a different engineer; this shows what each holds without writing to any
+/// of them, and marks the engineer this process is.
+pub fn team_board(project: &Project) -> Result<String> {
+    let moment = util::now();
+    let current = crate::machine::current().unwrap_or_default();
+    let mut lines = vec![
+        format!("Engineer: {}", identity_line()?),
+        format!("Now: {}", util::local_stamp(moment)),
+        String::new(),
+    ];
+    let team = tasks::team()?;
+    if team.is_empty() {
+        lines.push("No engineers on this machine yet: `harness setup` makes the first one.".to_string());
+        return Ok(lines.join("\n"));
+    }
+    for member in &team {
+        let marker = if member.name == current { "*" } else { " " };
+        lines.push(format!(
+            "{marker} {} ({})",
+            member.name,
+            if member.id.is_empty() { "?" } else { &member.id }
+        ));
+        let mut open: Vec<&Task> = member
+            .tasks
+            .iter()
+            .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
+            .collect();
+        open.sort_by_key(|task| tasks::sort_key(task, Some(moment)));
+        if open.is_empty() {
+            lines.push("    no open tasks".to_string());
+            continue;
+        }
+        for task in open {
+            let layer = if task.layer.is_empty() {
+                String::new()
+            } else {
+                format!(" [{} {}]", tasks::layer_code(&task.layer), task.layer)
+            };
+            lines.push(format!(
+                "    {} {} — {}{}",
+                task.id,
+                task.state,
+                util::truncate(&task.title, 60),
+                layer
+            ));
+        }
+    }
+    let _ = project;
+    Ok(lines.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -1007,6 +1099,75 @@ mod tests {
             board
         );
         world.advance("2026-12-18T10:00:01Z");
+    }
+
+    #[test]
+    fn a_peer_ask_and_a_reply_reach_the_brief() {
+        let world = world();
+        let project = world.project();
+        let task = world.make_task("Ship the benefits filter", "3h");
+        // Another engineer on this machine: a directory of their own, beside this engineer's.
+        let grace = crate::machine::engineer_home("grace");
+        fs::create_dir_all(&grace).unwrap();
+        fs::write(
+            grace.join("engineer.toml"),
+            "[engineer]\nid = \"grace-sre\"\nname = \"Grace\"\n",
+        )
+        .unwrap();
+        util::atomic_write(
+            &crate::machine::roster_path(),
+            "default = \"default\"\n",
+            0o644,
+        )
+        .unwrap();
+        // …and leaves an ask in this engineer's mailbox.
+        let peer = crate::asks::peer_file(&crate::paths::home());
+        util::append_jsonl(
+            &peer,
+            &util::object(vec![
+                ("ev", Value::String("ask".to_string())),
+                ("id", Value::String("Q-20261218-abc123".to_string())),
+                ("task", Value::String(task.id.clone())),
+                ("from", Value::String("grace".to_string())),
+                ("what", Value::String("Confirm the supplier flag".to_string())),
+                ("at", Value::String("2026-12-18T10:00:00Z".to_string())),
+            ]),
+        )
+        .unwrap();
+        let brief = session_brief(&project, "").unwrap();
+        assert!(
+            brief.contains("Peer asks for you: Q-20261218-abc123 from grace"),
+            "{}",
+            brief
+        );
+        // A reply to this engineer's own open ask shows with the command that records it.
+        let ask = crate::asks::add(
+            &task.id,
+            "Read the payments table",
+            "grace",
+            "D1",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "engineer", "grace", "").unwrap();
+        util::append_jsonl(
+            &peer,
+            &util::object(vec![
+                ("ev", Value::String("reply".to_string())),
+                ("id", Value::String(ask.id.clone())),
+                ("from", Value::String("grace".to_string())),
+                ("what", Value::String("The flag is set".to_string())),
+                ("at", Value::String("2026-12-18T10:05:00Z".to_string())),
+            ]),
+        )
+        .unwrap();
+        let brief = session_brief(&project, "").unwrap();
+        assert!(
+            brief.contains(&format!("Reply on {}: grace — The flag is set", ask.id)),
+            "{}",
+            brief
+        );
     }
 
     #[test]

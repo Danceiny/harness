@@ -1016,15 +1016,22 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     let project = project()?;
-    let meta = evidence::load(&project, &args.first(""))?;
-    say(&evidence::receipt(&meta));
+    let found = evidence::load_anywhere(&project, &args.first(""))?;
+    let meta = &found.evidence;
+    say(&evidence::receipt(meta));
     for key in [
         "label", "task", "cwd", "started", "branch", "engineer", "platform",
     ] {
-        let value = text_of(&serde_json::to_value(&meta).unwrap_or_default(), key);
+        let value = text_of(&serde_json::to_value(meta).unwrap_or_default(), key);
         if !value.is_empty() {
             say(&format!("{}: {}", key, value));
         }
+    }
+    if let Some(engineer) = &found.engineer {
+        say(&format!(
+            "recorded by: {} (another engineer on this machine — read-only)",
+            engineer
+        ));
     }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
@@ -1509,6 +1516,21 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
 // --- economics (evaluation) ----------------------------------------------------------------------
 
 pub fn cmd_economics(args: &Args) -> Result<i32> {
+    if let Some(layer) = args.given("layer").filter(|layer| !layer.is_empty()) {
+        let scored = economics::layer_score(layer, None)?;
+        if args.flag("json") {
+            say(&auth::python_json(&scored.to_json()?, false, false, Some(2)));
+        } else {
+            for line in scored.render_lines() {
+                say(&line);
+            }
+        }
+        return Ok(if scored.reward_ok() {
+            EXIT_OK
+        } else {
+            EXIT_NOT_DONE
+        });
+    }
     let task = task_ref(args)?;
     let scored = economics::score(&task, None)?;
     if args.flag("json") {
@@ -1875,7 +1897,12 @@ pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     } else {
         args.opt("channel")
     };
-    let sent = asks::send(&task, &id, channel, args.opt("where"), args.opt("note"))?;
+    let where_to = if channel == "engineer" {
+        args.opt("to")
+    } else {
+        args.opt("where")
+    };
+    let sent = asks::send(&task, &id, channel, where_to, args.opt("note"))?;
     say(&format!("{} [{}] — {}", sent.id, sent.status, sent.who));
     say(&asks::render(&task, &sent));
     let record = sent
@@ -1889,6 +1916,15 @@ pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     if !record.note.is_empty() {
         say(&format!("  note: {}", record.note));
     }
+    Ok(EXIT_OK)
+}
+
+/// Answer a peer ask in this engineer's mailbox: the reply goes back to the asker's mailbox.
+pub fn cmd_ask_reply(args: &Args) -> Result<i32> {
+    let id = args.first("");
+    let what = args.positionals.get(1).cloned().unwrap_or_default();
+    let from = asks::reply(&id, &what)?;
+    say(&format!("Replied to {} (asked by {})", id, from));
     Ok(EXIT_OK)
 }
 
@@ -2074,6 +2110,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "ask add" => cmd_ask_add,
         "ask list" => cmd_ask_list,
         "ask send" => cmd_ask_send,
+        "ask reply" => cmd_ask_reply,
         "ask answer" => cmd_ask_answer,
         "ask withdraw" => cmd_ask_withdraw,
         "ask board" => cmd_ask_board,
@@ -3336,5 +3373,77 @@ mod command_tests {
             )
             .ends_with("delegate", EXIT_ERROR)
             .refuses_with("has no .harness/project.toml yet");
+    }
+
+    #[test]
+    fn economics_scores_a_layer_across_the_engineers_here() {
+        let mut sandbox = Sandbox::new("gates-econ-layer-");
+        let task = sandbox.new_task("Route the gift endpoint", &["Route decided"]);
+        let mut layered = task.clone();
+        tasks::amend(
+            &mut layered,
+            "layer system",
+            &[("layer", Value::String("system".to_string()))],
+        )
+        .unwrap();
+        // A second engineer on this machine with a task at the same layer.
+        let grace = machine::engineer_home("grace");
+        fs::create_dir_all(grace.join("tasks")).unwrap();
+        fs::write(
+            grace.join("engineer.toml"),
+            "[engineer]\nid = \"grace-sre\"\nname = \"Grace\"\n",
+        )
+        .unwrap();
+        util::atomic_write(&machine::roster_path(), "default = \"default\"\n", 0o644).unwrap();
+        let theirs = Task {
+            id: "T-grace-20261218-route".to_string(),
+            title: "Route the gift endpoint".to_string(),
+            state: "active".to_string(),
+            owner: "grace-sre".to_string(),
+            root: sandbox.repo.to_string_lossy().into_owned(),
+            created: NOW.to_string(),
+            started: Some(NOW.to_string()),
+            updated: NOW.to_string(),
+            layer: "system".to_string(),
+            ..Task::default()
+        };
+        let grace_dir = grace.join("tasks").join(&theirs.id);
+        fs::create_dir_all(&grace_dir).unwrap();
+        util::write_json(
+            &grace_dir.join("task.json"),
+            &serde_json::to_value(&theirs).unwrap(),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let outcome = sandbox.run("economics score", &["economics", "score", "--layer", "P7"], &[]);
+        assert!(
+            outcome.out.contains("Economics layer — P7 system — 2 task(s)"),
+            "{}",
+            outcome.out
+        );
+        assert!(outcome.out.contains("owners: default, grace"), "{}", outcome.out);
+        assert!(outcome.out.contains("T-grace-20261218-route"), "{}", outcome.out);
+        assert_eq!(outcome.code, EXIT_NOT_DONE, "open tasks are not done: {}", outcome.out);
+        let json = sandbox.run(
+            "economics score",
+            &["economics", "score", "--layer", "system", "--json"],
+            &[],
+        );
+        let value: Value = serde_json::from_str(json.out.trim()).expect("layer score JSON");
+        assert_eq!(value["layer"], "system");
+        assert_eq!(value["tasks"].as_array().unwrap().len(), 2);
+        assert_eq!(value["indicators"]["dod_ok"], false);
+        assert!(
+            !grace.join("tasks/index.json").exists(),
+            "scoring must not write into another engineer's home"
+        );
+        // Without `--layer`, `economics score` still scores the task in hand.
+        let plain = sandbox.run("economics score", &["economics", "score"], &[]);
+        assert!(
+            plain.out.contains("Economics — "),
+            "{}",
+            plain.out
+        );
+        assert!(!plain.out.contains("Economics layer"), "{}", plain.out);
     }
 }

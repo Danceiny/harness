@@ -28,8 +28,9 @@ pub const ANSWERED: &str = "answered";
 pub const WITHDRAWN: &str = "withdrawn";
 
 /// How an ask leaves the engineer: through the engineer's own `[notify] command` (`notify`), put in
-/// front of the human to send (`human`), or some other way the record names (`other`).
-pub const CHANNELS: [&str; 3] = ["notify", "human", "other"];
+/// front of the human to send (`human`), some other way the record names (`other`), or to another
+/// engineer on this machine (`engineer`, delivered to their mailbox).
+pub const CHANNELS: [&str; 4] = ["notify", "human", "other", "engineer"];
 
 /// How long a written ask may stay unsent before the stop gate refuses to let the task be put down:
 /// a turn writes several and sends them together; nobody needs hours.
@@ -162,6 +163,96 @@ pub fn load(task_id: &str) -> Result<Vec<Ask>> {
     Ok(asks)
 }
 
+/// The asks of a task whose record lives in a given task directory, oldest first, read-only.
+/// Used by the layer scoreboard, which reads another engineer's task record on this machine
+/// without writing anything into their home.
+pub fn load_in(dir: &std::path::Path) -> Result<Vec<Ask>> {
+    let path = dir.join("asks.json");
+    let value = util::read_json_or(
+        &path,
+        util::object(vec![("asks", Value::Array(Vec::new()))]),
+    )?;
+    let Some(list) = value.get("asks") else {
+        return Ok(Vec::new());
+    };
+    let mut asks = serde_json::from_value::<Vec<Ask>>(list.clone())
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    asks.sort_by(|a, b| a.created.cmp(&b.created));
+    Ok(asks)
+}
+
+/// How long a task directory has waited on sent asks: the same union of open spans as
+/// [`waiting`], read from a given directory.
+pub fn waiting_in(dir: &std::path::Path, moment: Option<util::Moment>) -> chrono::TimeDelta {
+    let moment = moment.unwrap_or_else(util::now);
+    let Ok(asks) = load_in(dir) else {
+        return chrono::TimeDelta::zero();
+    };
+    let mut spans: Vec<(util::Moment, util::Moment)> = Vec::new();
+    for ask in asks {
+        let until = match &ask.answer {
+            Some(answer) => util::parse_iso(&answer.at).unwrap_or(moment),
+            None if ask.status == ASKED => moment,
+            None if ask.status == WITHDRAWN => match ask.rest.get("withdrawn_at") {
+                Some(Value::String(at)) => util::parse_iso(at).unwrap_or(moment),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        let Some(sent) = &ask.sent else {
+            continue;
+        };
+        let Ok(from) = util::parse_iso(&sent.at) else {
+            continue;
+        };
+        if until > from {
+            spans.push((from, until));
+        }
+    }
+    spans.sort();
+    let mut waited = chrono::TimeDelta::zero();
+    let mut covered_until: Option<util::Moment> = None;
+    for (from, until) in spans {
+        let start = covered_until.map_or(from, |end| from.max(end));
+        if until > start {
+            waited = waited + (until - start);
+        }
+        covered_until = Some(covered_until.map_or(until, |end| end.max(until)));
+    }
+    waited
+}
+
+/// What the stop gate would refuse on for one task directory, read-only: the same rules as
+/// [`gate_problems`], on asks read from a given directory.
+pub fn gate_problems_in(dir: &std::path::Path, task: &Task, moment: Option<util::Moment>) -> Vec<String> {
+    let moment = moment.unwrap_or_else(util::now);
+    let mut problems = Vec::new();
+    let Ok(asks) = load_in(dir) else {
+        return problems;
+    };
+    if let Some(blocked) = &task.blocked {
+        if !asks.iter().any(|ask| ask.status == ASKED) {
+            problems.push(format!(
+                "blocked on “{}” but nobody has been asked",
+                util::one_line(&blocked.need, 120)
+            ));
+        }
+    }
+    for ask in asks.iter().filter(|ask| ask.status == DRAFT) {
+        if let Ok(written) = util::parse_iso(&ask.created) {
+            if moment - written > draft_grace() {
+                problems.push(format!(
+                    "ask {} to {} was written {} ago and is still not sent",
+                    ask.id,
+                    ask.who,
+                    util::human_delta(moment - written)
+                ));
+            }
+        }
+    }
+    problems
+}
+
 /// Record what somebody else has to do. It is a draft until it is sent.
 pub fn add(
     task_id: &str,
@@ -231,8 +322,9 @@ pub fn render(task_id: &str, ask: &Ask) -> String {
     lines.join("\n")
 }
 
-/// Send an ask: through the engineer's notify command, into the human's hands, or by a way the
-/// record names. A sent ask is on the board until it is answered.
+/// Send an ask: through the engineer's notify command, into the human's hands, by a way the
+/// record names, or to another engineer on this machine (`engineer`, delivered to their mailbox).
+/// A sent ask is on the board until it is answered.
 pub fn send(
     task_id: &str,
     ask_id: &str,
@@ -242,7 +334,7 @@ pub fn send(
 ) -> Result<Ask> {
     if !CHANNELS.contains(&channel) {
         bail!(
-            "an ask is sent `notify` (through this engineer's notify command), `human` (for the human to send) or `other` (say where): `{}` is none of these",
+            "an ask is sent `notify` (through this engineer's notify command), `human` (for the human to send), `other` (say where) or `engineer` (to another engineer on this machine, `--to <name>`): `{}` is none of these",
             channel
         );
     }
@@ -258,6 +350,9 @@ pub fn send(
                 .map(|sent| sent.at.as_str())
                 .unwrap_or("?")
         );
+    }
+    if channel == "engineer" {
+        deliver_to_engineer(task_id, &ask, reference)?;
     }
     if channel == "notify" {
         let delivered = crate::notify::send(
@@ -295,6 +390,167 @@ pub fn send(
     })?;
     journal(task_id, "ask.send", &sent, channel);
     Ok(sent)
+}
+
+/// The mailbox one engineer's peers write to: append-only, one JSON event per line. An ask is
+/// delivered here and a reply goes back to the sender's own mailbox; nobody writes another
+/// engineer's task records.
+pub fn peer_file(home: &std::path::Path) -> PathBuf {
+    home.join("inbox").join("peer.jsonl")
+}
+
+/// Deliver one ask to another engineer on this machine. The target must exist; the event names
+/// this engineer as the sender so a reply can find its way back.
+fn deliver_to_engineer(task_id: &str, ask: &Ask, to: &str) -> Result<()> {
+    let to = to.trim();
+    if to.is_empty() {
+        bail!(
+            "say which engineer takes this ask: `harness ask send {} --channel engineer --to <engineer>`",
+            ask.id
+        );
+    }
+    let target_home = crate::machine::engineer_home(to);
+    if !target_home.join("engineer.toml").is_file() {
+        bail!(
+            "no engineer named `{}` on this machine (`harness engineer list`)",
+            to
+        );
+    }
+    let from = crate::machine::current()?;
+    if from == to {
+        bail!("this ask is already yours: an engineer cannot send it to themselves");
+    }
+    let record = util::object(vec![
+        ("ev", Value::String("ask".to_string())),
+        ("id", Value::String(ask.id.clone())),
+        ("task", Value::String(task_id.to_string())),
+        ("from", Value::String(from)),
+        ("what", Value::String(ask.what.clone())),
+        ("needed_for", Value::String(ask.needed_for.clone())),
+        ("why", Value::String(ask.why.clone())),
+        (
+            "by",
+            ask.by
+                .clone()
+                .map(Value::String)
+                .unwrap_or(Value::Null),
+        ),
+        ("at", Value::String(util::iso(util::now()))),
+    ]);
+    util::append_jsonl(&peer_file(&target_home), &record)
+}
+
+/// Peer asks delivered to this engineer's mailbox that nobody has answered yet, newest last.
+/// Read-only: another engineer's home is never written here.
+pub fn peer_pending() -> Vec<Ask> {
+    let events = util::read_jsonl(&peer_file(&crate::paths::home()));
+    let mut asks: Vec<Ask> = Vec::new();
+    for event in &events {
+        match event.get("ev").and_then(Value::as_str) {
+            Some("ask") => {
+                let field = |name: &str| {
+                    event
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string()
+                };
+                asks.push(Ask {
+                    id: field("id"),
+                    what: field("what"),
+                    who: field("from"),
+                    needed_for: field("needed_for"),
+                    why: field("why"),
+                    by: event.get("by").and_then(Value::as_str).map(String::from),
+                    created: field("at"),
+                    status: ASKED.to_string(),
+                    sent: Some(Sent {
+                        at: field("at"),
+                        channel: "engineer".to_string(),
+                        reference: field("from"),
+                        note: field("task"),
+                    }),
+                    ..Ask::default()
+                });
+            }
+            Some("reply") => {
+                let id = event.get("id").and_then(Value::as_str).unwrap_or("");
+                asks.retain(|ask| ask.id != id);
+            }
+            _ => {}
+        }
+    }
+    asks
+}
+
+/// Answer a peer ask in this engineer's mailbox: the reply goes to the sender's mailbox and to
+/// this one (so it leaves the pending list). Returns who asked.
+pub fn reply(ask_id: &str, what: &str) -> Result<String> {
+    let what = one_line(what, 300);
+    if what.is_empty() {
+        bail!(
+            "say what was done or said: `harness ask reply {} \"<the answer>\"`",
+            ask_id
+        );
+    }
+    let pending = peer_pending();
+    let ask = pending.iter().find(|ask| ask.id == ask_id).ok_or_else(|| {
+        HarnessError::new(format!(
+            "no unanswered peer ask {} in this engineer's mailbox",
+            ask_id
+        ))
+    })?;
+    let from = ask
+        .sent
+        .as_ref()
+        .map(|sent| sent.reference.clone())
+        .unwrap_or_default();
+    let sender_home = crate::machine::engineer_home(&from);
+    if !sender_home.join("engineer.toml").is_file() {
+        bail!("the engineer who asked (`{}`) is no longer on this machine", from);
+    }
+    let me = crate::machine::current()?;
+    let event = util::object(vec![
+        ("ev", Value::String("reply".to_string())),
+        ("id", Value::String(ask_id.to_string())),
+        ("from", Value::String(me.clone())),
+        ("what", Value::String(what)),
+        ("at", Value::String(util::iso(util::now()))),
+    ]);
+    util::append_jsonl(&peer_file(&sender_home), &event)?;
+    util::append_jsonl(&peer_file(&crate::paths::home()), &event)?;
+    Ok(from)
+}
+
+/// The latest reply in this engineer's mailbox for one ask id, if any: `(from, what, at)`.
+pub fn peer_reply(ask_id: &str) -> Option<(String, String, String)> {
+    let events = util::read_jsonl(&peer_file(&crate::paths::home()));
+    events
+        .iter()
+        .rev()
+        .find(|event| {
+            event.get("ev").and_then(Value::as_str) == Some("reply")
+                && event.get("id").and_then(Value::as_str) == Some(ask_id)
+        })
+        .map(|event| {
+            (
+                event
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                event
+                    .get("what")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                event
+                    .get("at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            )
+        })
 }
 
 /// Send every draft of a task the same way; the first failure stops and is reported.
@@ -874,6 +1130,110 @@ mod tests {
             .into_iter()
             .map(|(task, ask)| (task.id, ask.who))
             .collect()
+    }
+
+    /// A second engineer on this machine, with a roster that keeps `default` answering. The test
+    /// home's engineer gets its `engineer.toml` too, so `default` is a real name on the roster.
+    fn add_engineer(name: &str, id: &str) -> std::path::PathBuf {
+        let default_home = crate::machine::engineer_home(crate::machine::DEFAULT_NAME);
+        if !default_home.join("engineer.toml").is_file() {
+            std::fs::create_dir_all(&default_home).unwrap();
+            std::fs::write(
+                default_home.join("engineer.toml"),
+                "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n",
+            )
+            .unwrap();
+        }
+        let other = crate::machine::engineer_home(name);
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(
+            other.join("engineer.toml"),
+            format!("[engineer]\nid = \"{id}\"\nname = \"{name}\"\n"),
+        )
+        .unwrap();
+        util::atomic_write(
+            &crate::machine::roster_path(),
+            &format!("default = \"{}\"\n", crate::machine::DEFAULT_NAME),
+            0o644,
+        )
+        .unwrap();
+        other
+    }
+
+    #[test]
+    fn an_ask_to_another_engineer_is_delivered_to_their_mailbox_and_a_reply_comes_back() {
+        let mut world = world("asks-peer-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        let grace = add_engineer("grace", "grace-sre");
+        // This engineer is `default` (the test home's engineer); the ask goes to `grace`.
+        world.home.set_more("HARNESS_ENGINEER", "");
+        let ask = add(
+            id,
+            "Confirm the benefits table has the supplier flag",
+            "grace",
+            "D2",
+            "only the payments system owner can read it",
+            None,
+        )
+        .unwrap();
+        let error = send(id, &ask.id, "engineer", "", "").unwrap_err();
+        assert!(error.message.contains("say which engineer"), "{}", error.message);
+        let error = send(id, &ask.id, "engineer", "nobody", "").unwrap_err();
+        assert!(error.message.contains("no engineer named"), "{}", error.message);
+        let sent = send(id, &ask.id, "engineer", "grace", "").unwrap();
+        assert_eq!(sent.status, ASKED);
+        assert_eq!(
+            sent.sent.as_ref().map(|sent| sent.channel.as_str()),
+            Some("engineer")
+        );
+        let delivered = util::read_jsonl(&peer_file(&grace));
+        assert_eq!(delivered.len(), 1, "{delivered:?}");
+        assert_eq!(delivered[0]["ev"], "ask");
+        assert_eq!(delivered[0]["id"], ask.id.as_str());
+        assert_eq!(delivered[0]["from"], "default");
+
+        // Grace reads the mailbox and replies: the reply goes to both mailboxes.
+        world.home.set_more("HARNESS_ENGINEER", "grace");
+        let pending = peer_pending();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, ask.id);
+        assert!(pending[0].who.contains("default"), "{}", pending[0].who);
+        let error = reply(&ask.id, "").unwrap_err();
+        assert!(error.message.contains("say what was done"), "{}", error.message);
+        let from = reply(&ask.id, "The flag is set for the test account").unwrap();
+        assert_eq!(from, "default");
+        assert!(peer_pending().is_empty(), "a replied ask leaves the pending list");
+        let replies = util::read_jsonl(&peer_file(&grace));
+        assert!(replies
+            .iter()
+            .any(|event| event.get("ev").and_then(Value::as_str) == Some("reply")));
+
+        // The asker sees the reply, and can record it as the answer on the task.
+        world.home.set_more("HARNESS_ENGINEER", "");
+        let (from, what, _at) = peer_reply(&ask.id).expect("the reply reached the asker's mailbox");
+        assert_eq!(from, "grace");
+        assert_eq!(what, "The flag is set for the test account");
+        let answered = answer(id, &ask.id, &what).unwrap();
+        assert_eq!(answered.status, ANSWERED);
+    }
+
+    #[test]
+    fn a_peer_ask_cannot_be_sent_to_yourself_and_an_unknown_reply_is_refused() {
+        let mut world = world("asks-peer-refused-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        add_engineer("grace", "grace-sre");
+        // This engineer is `default`: an ask cannot be sent to themselves.
+        let ask = add(id, "Check the flag", "default", "", "", None).unwrap();
+        let error = send(id, &ask.id, "engineer", "default", "").unwrap_err();
+        assert!(error.message.contains("already yours"), "{}", error.message);
+        let error = reply("Q-20261218-ffffff", "no such ask").unwrap_err();
+        assert!(
+            error.message.contains("no unanswered peer ask"),
+            "{}",
+            error.message
+        );
+        assert!(peer_reply(&ask.id).is_none());
+        let _ = &mut world;
     }
 
     fn get_status(task_id: &str, ask_id: &str) -> String {

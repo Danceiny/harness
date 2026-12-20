@@ -8,6 +8,22 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Multi-engineer collaboration on one machine (P7 foundation).** `harness board --team` shows every
+  engineer on this machine and their open tasks, read-only. `harness task transfer <id> --to <engineer>`
+  moves one open task's record (task, handoff, asks) to the receiving engineer's home; the owner changes
+  and the move is on the history. `harness ask send --channel engineer --to <engineer>` delivers a draft
+  ask to the other engineer's mailbox; the recipient sees it in `harness brief` and answers with
+  `harness ask reply <id> "<what was done>"`, which writes the reply back to the asker's mailbox.
+  `harness evidence show` reads a peer's evidence record by id on the same machine when this engineer
+  has none, says whose it is, and writes nothing. Another engineer's authority and memory are still
+  never touched.
+- **Task layer (P5–P9).** `harness task new --layer <name|P5–P9>` and `harness task edit --layer` record
+  the lowest ownership layer that can own the fix (`task`, `module`, `system`, `cross_org`, `platform`);
+  an empty layer is left out of the record. Shown in `harness task show`, the session brief and the
+  handoff's managed block.
+- **Layer scoreboard (P8 evaluation).** `harness economics score --layer <name|P5–P9>` scores every task
+  at that ownership layer across the engineers on this machine, read-only, holding the four reward
+  indicators for the layer as a whole — the `R_layer` unit the economics page names.
 - **`install.sh` installs the binary.** A release is downloaded for the machine (macOS on Apple Silicon and
   Intel, Linux on x86_64 and arm64) and its checksum verified; with the Rust toolchain (1.85 or later) the
   binary is built from source instead — from a checkout, or through the same one-liner with `--source`. It

@@ -130,9 +130,56 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
+    /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org` or
+    /// `platform` (P5–P9). Empty means not stated. Kept out of the record when empty so older
+    /// records stay byte for byte as they were.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub layer: String,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+}
+
+/// The ownership layers a task can name, lowest first — the P5–P9 ladder of `docs/org-layers.md`.
+pub const LAYERS: [&str; 5] = ["task", "module", "system", "cross_org", "platform"];
+
+/// The code a layer is shown by: `task` → `P5`, `platform` → `P9`; empty for an unknown layer.
+pub fn layer_code(layer: &str) -> &'static str {
+    match layer {
+        "task" => "P5",
+        "module" => "P6",
+        "system" => "P7",
+        "cross_org" => "P8",
+        "platform" => "P9",
+        _ => "",
+    }
+}
+
+/// A layer as the record keeps it: the layer name, or its P-code (`p7` → `system`). Empty clears it.
+pub fn normalize_layer(layer: &str) -> Result<String> {
+    let layer = layer.trim().to_lowercase().replace('-', "_");
+    if layer.is_empty() || layer == "none" {
+        return Ok(String::new());
+    }
+    let by_code = match layer.as_str() {
+        "p5" => Some("task"),
+        "p6" => Some("module"),
+        "p7" => Some("system"),
+        "p8" => Some("cross_org"),
+        "p9" => Some("platform"),
+        _ => None,
+    };
+    if let Some(name) = by_code {
+        return Ok(name.to_string());
+    }
+    if LAYERS.contains(&layer.as_str()) {
+        return Ok(layer);
+    }
+    bail!(
+        "unknown layer `{}`: use one of {} (P5–P9)",
+        layer,
+        LAYERS.join(", ")
+    );
 }
 
 impl Default for Task {
@@ -168,6 +215,7 @@ impl Default for Task {
             lineage_kind: None,
             related: Vec::new(),
             context_tasks: Vec::new(),
+            layer: String::new(),
             rest: Map::new(),
         }
     }
@@ -450,7 +498,13 @@ pub fn save(task: &mut Task) -> Result<()> {
 }
 
 pub fn all_tasks() -> Result<Vec<Task>> {
-    let directory = paths::tasks_dir();
+    tasks_in(&paths::home())
+}
+
+/// Every task record under one engineer's home, read-only. A missing directory is no tasks; a
+/// record that cannot be read is reported, as [`all_tasks`] reports it.
+pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
+    let directory = home.join("tasks");
     let mut found = Vec::new();
     if directory.is_dir() {
         let mut children: Vec<PathBuf> = fs::read_dir(&directory)?
@@ -478,7 +532,11 @@ pub fn all_tasks() -> Result<Vec<Task>> {
 
 /// Remember the task on the engineer's board, so it spans every repository the engineer works in.
 fn index(task: &Task) {
-    let path = paths::tasks_dir().join("index.json");
+    index_in(&paths::tasks_dir(), task);
+}
+
+fn index_in(tasks_dir: &Path, task: &Task) {
+    let path = tasks_dir.join("index.json");
     let id = task.id.clone();
     let mut entry = json!({
         "title": task.title, "state": task.state, "deadline": task.deadline,
@@ -491,9 +549,27 @@ fn index(task: &Task) {
     if !task.related.is_empty() {
         entry["related"] = json!(task.related);
     }
+    if !task.layer.is_empty() {
+        entry["layer"] = json!(task.layer);
+    }
     let _ = util::update_json(&path, json!({}), util::DEFAULT_MODE, move |value| {
         if let Some(book) = value.as_object_mut() {
             book.insert(id, entry);
+        }
+        Ok(())
+    });
+}
+
+/// Take one task off a board index (after it moved to another engineer).
+fn unindex_in(tasks_dir: &Path, task_id: &str) {
+    let path = tasks_dir.join("index.json");
+    if !path.is_file() {
+        return;
+    }
+    let id = task_id.to_string();
+    let _ = util::update_json(&path, json!({}), util::DEFAULT_MODE, move |value| {
+        if let Some(book) = value.as_object_mut() {
+            book.remove(&id);
         }
         Ok(())
     });
@@ -1002,6 +1078,7 @@ fn spawn_lineage(
         ),
         related: Vec::new(),
         context_tasks: Vec::new(),
+        layer: parent.layer.clone(),
         rest: Map::new(),
     };
     if kind == LineageKind::Inquiry {
@@ -1284,6 +1361,7 @@ pub fn create(
         lineage_kind: None,
         related: Vec::new(),
         context_tasks: Vec::new(),
+        layer: String::new(),
         rest: Map::new(),
     };
     for text in dod {
@@ -1526,6 +1604,140 @@ fn project_of(task: &Task) -> Option<Project> {
     } else {
         Some(Project::new(Path::new(&task.root)))
     }
+}
+
+/// What one engineer on this machine holds on the shared board, read-only: their tasks.
+pub struct EngineerTasks {
+    pub name: String,
+    pub id: String,
+    pub home: PathBuf,
+    pub tasks: Vec<Task>,
+}
+
+/// Every engineer on this machine and the tasks in their home, read-only — the team view a
+/// `harness board --team` shows. Another engineer's home is never written; a home whose config
+/// cannot be read is still listed, named by its directory.
+pub fn team() -> Result<Vec<EngineerTasks>> {
+    let current = paths::home();
+    let mut out = Vec::new();
+    for name in crate::machine::names() {
+        let home = crate::machine::engineer_home(&name);
+        let identity = config::identity_in(&home).unwrap_or_default();
+        let tasks = tasks_in(&home).unwrap_or_default();
+        let _ = current; // the caller decides which row is this engineer's
+        out.push(EngineerTasks {
+            name,
+            id: identity.id,
+            home,
+            tasks,
+        });
+    }
+    Ok(out)
+}
+
+/// Move one task to another engineer on this machine: the record directory (task, handoff, asks)
+/// moves to their home, the owner becomes their id, and the move is on the history. The current
+/// engineer loses the task; the target engineer's board gains it. Refused when the task is in hand
+/// here (focus), closed, or the target names nobody — a transfer is not a way to shed an open task
+/// without saying who takes it.
+pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
+    let to = to.trim();
+    if to.is_empty() {
+        bail!("say who takes the task: `harness task transfer <id> --to <engineer>`");
+    }
+    if task.state == "done" || task.state == "cancelled" {
+        bail!(
+            "{} is {}: a closed task is a record, not work to hand on",
+            task.id,
+            task.state
+        );
+    }
+    let target_home = crate::machine::engineer_home(to);
+    if !target_home.join("engineer.toml").is_file() {
+        bail!(
+            "no engineer named `{}` on this machine (`harness engineer list`)",
+            to
+        );
+    }
+    if util::realpath(&target_home) == util::realpath(&paths::home()) {
+        bail!("{} is already in this engineer's home: a task is not transferred to itself", task.id);
+    }
+    let target_id = config::identity_in(&target_home)
+        .map(|identity| identity.id)
+        .unwrap_or_else(|_| to.to_string());
+    if target_id == task.owner {
+        bail!("{} already belongs to `{}`", task.id, to);
+    }
+    let source_dir = task_dir(&task.id);
+    if !source_dir.is_dir() {
+        bail!("{} has no record directory to move", task.id);
+    }
+    let target_tasks = target_home.join("tasks");
+    let target_dir = target_tasks.join(&task.id);
+    if target_dir.exists() {
+        bail!(
+            "`{}` already has a task {}: rename or remove it first",
+            to,
+            task.id
+        );
+    }
+    fs::create_dir_all(&target_tasks).map_err(|error| {
+        HarnessError::new(format!("{}: {}", target_tasks.display(), error))
+    })?;
+    move_dir(&source_dir, &target_dir)?;
+    if get_focus() == task.id {
+        set_focus("")?;
+    }
+    unindex_in(&paths::tasks_dir(), &task.id);
+    let previous = task.owner.clone();
+    task.owner = target_id.clone();
+    note(task, &format!("transferred from {previous} to {to}"));
+    let value = serde_json::to_value(&*task).map_err(|error| HarnessError::new(error.to_string()))?;
+    util::write_json(&target_dir.join(TASK_FILE), &value, util::DEFAULT_MODE)?;
+    // Refresh the handoff's managed block in the target home, without rewriting what a person wrote.
+    let handoff_path = target_dir.join(handoff::FILE);
+    if handoff_path.is_file() {
+        let _ = handoff::refresh_in(&target_dir, task);
+    }
+    index_in(&target_tasks, task);
+    journal::log(
+        "task.transfer",
+        project_of(task).as_ref(),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            ("from", Value::String(previous)),
+            ("to", Value::String(target_id.clone())),
+            ("engineer", Value::String(to.to_string())),
+        ],
+    );
+    Ok(target_id)
+}
+
+/// Move a directory tree; a rename when it is on the same filesystem, a copy and remove otherwise.
+fn move_dir(from: &Path, to: &Path) -> Result<()> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let copied = copy_tree(from, to)
+        .map_err(|error| HarnessError::new(format!("{}: {}", from.display(), error)))?;
+    let _ = copied;
+    fs::remove_dir_all(from)
+        .map_err(|error| HarnessError::new(format!("{}: {}", from.display(), error)))
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let source = entry.path();
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&source, &target)?;
+        } else {
+            fs::copy(&source, &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// Change fields of a task and say so in its history.
@@ -4706,5 +4918,125 @@ mod tests {
             util::parse_iso("2026-03-01T11:00:00Z").unwrap()
         );
         at(&mut home, "");
+    }
+
+    #[test]
+    fn a_layer_is_named_or_its_code_and_an_unknown_one_is_refused() {
+        assert_eq!(normalize_layer("system").unwrap(), "system");
+        assert_eq!(normalize_layer("P7").unwrap(), "system");
+        assert_eq!(normalize_layer(" p8 ").unwrap(), "cross_org");
+        assert_eq!(normalize_layer("cross-org").unwrap(), "cross_org");
+        assert_eq!(normalize_layer("platform").unwrap(), "platform");
+        assert_eq!(normalize_layer("none").unwrap(), "");
+        assert_eq!(normalize_layer("").unwrap(), "");
+        let error = normalize_layer("team").unwrap_err();
+        assert!(error.message.contains("unknown layer"), "{}", error.message);
+        assert!(error.message.contains("P5–P9"), "{}", error.message);
+        assert_eq!(layer_code("task"), "P5");
+        assert_eq!(layer_code("system"), "P7");
+        assert_eq!(layer_code("platform"), "P9");
+        assert_eq!(layer_code("nonsense"), "");
+    }
+
+    #[test]
+    fn a_task_without_a_layer_is_written_exactly_as_before() {
+        let (_home, root) = sandbox("tasks-layer-empty-");
+        let task = new_task(&root, "Add retry", NewTask::default());
+        let text = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(!text.contains("\"layer\""), "{text}");
+        let mut layered = task.clone();
+        amend(
+            &mut layered,
+            "layer system",
+            &[("layer", Value::String("system".to_string()))],
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(text.contains("\"layer\": \"system\""), "{text}");
+    }
+
+    /// A second engineer on the same machine, with a roster that keeps `default` answering.
+    fn add_engineer(name: &str, id: &str) -> PathBuf {
+        let other_home = crate::machine::engineer_home(name);
+        std::fs::create_dir_all(&other_home).unwrap();
+        std::fs::write(
+            other_home.join("engineer.toml"),
+            format!("[engineer]\nid = \"{id}\"\nname = \"{name}\"\n"),
+        )
+        .unwrap();
+        util::atomic_write(
+            &crate::machine::roster_path(),
+            &format!("default = \"{}\"\n", crate::machine::DEFAULT_NAME),
+            0o644,
+        )
+        .unwrap();
+        other_home
+    }
+
+    #[test]
+    fn a_task_moves_to_another_engineer_on_this_machine() {
+        let (_home, root) = sandbox("tasks-transfer-");
+        let task = new_task(&root, "Add retry", NewTask::default());
+        let other_home = add_engineer("grace", "grace-sre");
+        let mut record = load(&task.id).unwrap();
+        let owner = transfer(&mut record, "grace").unwrap();
+        assert_eq!(owner, "grace-sre");
+        assert_eq!(record.owner, "grace-sre");
+        assert!(record.history.iter().any(|entry| entry.what.contains("transferred")));
+        assert!(!task_dir(&task.id).exists(), "the record left this engineer's home");
+        let moved = other_home.join("tasks").join(&task.id);
+        assert!(moved.join(TASK_FILE).is_file());
+        assert!(moved.join(handoff::FILE).is_file());
+        let stored: Task =
+            serde_json::from_value(util::read_json(&moved.join(TASK_FILE)).unwrap().unwrap())
+                .unwrap();
+        assert_eq!(stored.owner, "grace-sre");
+        let handoff = std::fs::read_to_string(moved.join(handoff::FILE)).unwrap();
+        assert!(handoff.contains("| Owner | grace-sre |"), "{handoff}");
+        let theirs = tasks_in(&other_home).unwrap();
+        assert!(theirs.iter().any(|found| found.id == task.id));
+        let index: Value =
+            util::read_json(&other_home.join("tasks/index.json")).unwrap().unwrap();
+        assert!(index.get(&task.id).is_some(), "{index}");
+        let error = transfer(&mut record, "nobody").unwrap_err();
+        assert!(error.message.contains("no engineer named"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_closed_task_is_not_transferred_and_a_second_move_of_the_same_id_is_refused() {
+        let (_home, root) = sandbox("tasks-transfer-refused-");
+        let mut task = new_task(&root, "Add retry", NewTask::default());
+        let other_home = add_engineer("grace", "grace-sre");
+        let mut closed = task.clone();
+        closed.state = "done".to_string();
+        let error = transfer(&mut closed, "grace").unwrap_err();
+        assert!(error.message.contains("closed task"), "{}", error.message);
+        let error = transfer(&mut task, "").unwrap_err();
+        assert!(error.message.contains("say who takes the task"), "{}", error.message);
+        // Something already sits in the target home under this id: the move does not overwrite it.
+        let collision = other_home.join("tasks").join(&task.id);
+        std::fs::create_dir_all(&collision).unwrap();
+        let error = transfer(&mut task, "grace").unwrap_err();
+        assert!(error.message.contains("already has a task"), "{}", error.message);
+        assert!(task_dir(&task.id).is_dir(), "a refused transfer leaves the record where it was");
+    }
+
+    #[test]
+    fn the_team_view_lists_every_engineer_on_the_machine_read_only() {
+        let (_home, root) = sandbox("tasks-team-");
+        let task = new_task(&root, "Add retry", NewTask::default());
+        let other_home = add_engineer("grace", "grace-sre");
+        let team = team().unwrap();
+        let names: Vec<&str> = team.iter().map(|member| member.name.as_str()).collect();
+        assert!(names.contains(&"default") && names.contains(&"grace"), "{names:?}");
+        let default = team.iter().find(|member| member.name == "default").unwrap();
+        assert!(default.tasks.iter().any(|found| found.id == task.id));
+        let grace = team.iter().find(|member| member.name == "grace").unwrap();
+        assert_eq!(grace.id, "grace-sre");
+        assert!(grace.tasks.is_empty());
+        assert!(
+            !other_home.join("tasks").exists(),
+            "reading the team view must not write into another engineer's home"
+        );
     }
 }

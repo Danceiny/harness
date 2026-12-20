@@ -481,7 +481,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![task_opt()],
             vec![],
         );
-        entry(&mut all, "board", "Every open task, by priority.", false, vec![], vec![]);
+        entry(
+            &mut all,
+            "board",
+            "Every open task, by priority; --team adds every engineer on this machine.",
+            false,
+            vec![flag("team", "every engineer on this machine, read-only")],
+            vec![],
+        );
 
         // --- tasks ---
         entry(
@@ -512,6 +519,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("not_important", "").with_long("not-important"),
                 append("origin", "M-n", "the human message it came from").with_long("from"),
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
+                opt(
+                    "layer",
+                    "lowest layer that can own the fix: task, module, system, cross_org, platform (P5–P9)",
+                )
+                .with_value_name("LAYER"),
             ],
             vec![text("title", "")],
         );
@@ -595,6 +607,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![task_opt()],
             vec![],
+        );
+        entry(
+            &mut all,
+            "task transfer",
+            "Hand a task to another engineer on this machine: the record moves to their home.",
+            false,
+            vec![required("to", "the engineer who takes it").with_value_name("ENGINEER")],
+            vec![text("task", "task id or a unique part of it")],
         );
         entry(
             &mut all,
@@ -701,6 +721,14 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("not_urgent", "").with_long("not-urgent"),
                 flag("important", ""),
                 flag("not_important", "").with_long("not-important"),
+                ArgSpec {
+                    default: None,
+                    ..opt(
+                        "layer",
+                        "lowest layer that can own the fix: task, module, system, cross_org, platform (or none)",
+                    )
+                }
+                .with_value_name("LAYER"),
                 task_opt(),
             ],
             vec![],
@@ -1272,7 +1300,18 @@ fn specs() -> &'static Vec<CmdSpec> {
             "economics score",
             "Score a task on the four reward indicators and cost ledgers.",
             false,
-            vec![task_opt(), flag("json", "")],
+            vec![
+                task_opt(),
+                ArgSpec {
+                    default: None,
+                    ..opt(
+                        "layer",
+                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform (P5–P9)",
+                    )
+                }
+                .with_value_name("LAYER"),
+                flag("json", ""),
+            ],
             vec![],
         );
         entry(
@@ -1403,13 +1442,26 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 ArgSpec {
                     default: Some("notify"),
-                    ..opt("channel", "notify, human or other")
+                    ..opt("channel", "notify, human, other or engineer")
                 },
                 opt("where", "where it was sent, when --channel other").with_value_name("WHERE"),
+                opt(
+                    "to",
+                    "the engineer who takes it, when --channel engineer",
+                )
+                .with_value_name("ENGINEER"),
                 opt("note", ""),
                 task_opt(),
             ],
             vec![text_opt("id", "")],
+        );
+        entry(
+            &mut all,
+            "ask reply",
+            "Answer a peer ask in this engineer's mailbox; the reply goes back to the asker.",
+            false,
+            vec![],
+            vec![text("id", ""), text("what", "what was done, or said")],
         );
         entry(
             &mut all,

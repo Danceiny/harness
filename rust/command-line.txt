@@ -7,7 +7,8 @@ ask add	--by --for --task --who --why -t
 ask answer	--task -t
 ask board	
 ask list	--task -t
-ask send	--channel --note --task --where -t
+ask reply	
+ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
 auth approve	--always --note --once
@@ -22,7 +23,7 @@ auth revoke
 auth show	
 auth wait	--timeout
 auth withdraw	--why
-board	
+board	--team
 bootstrap	--write
 brief	--source
 channel	
@@ -49,7 +50,7 @@ done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
 economics diff	--after --before --json
-economics score	--json --task -t
+economics score	--json --layer --task -t
 engineer	
 engineer add	--bio --focus --force --id --language --name --role
 engineer default	
@@ -116,16 +117,17 @@ task
 task block	--need --reason --task -t
 task cancel	--from --why
 task due	--task -t
-task edit	--goal --important --not-important --not-urgent --task --title --urgent -t
+task edit	--goal --important --layer --not-important --not-urgent --task --title --urgent -t
 task focus	--from
 task fork	--check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
-task new	--check --dod --due --from --goal --important --no-focus --not-important --not-urgent --urgent
+task new	--check --dod --due --from --goal --important --layer --no-focus --not-important --not-urgent --urgent
 task pause	--from --task --why -t
 task relate	
 task show	--json
 task suggest-context	--json --limit
+task transfer	--to
 task unblock	--note --task -t
 task writeback	--task -t
 task-recall	

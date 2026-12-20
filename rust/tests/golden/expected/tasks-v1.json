@@ -722,7 +722,7 @@
           "step": 3,
           "exit": 1,
           "out": "",
-          "err": "harness: nothing to change: pass --title, --goal, --urgent/--not-urgent or --important/--not-important\n"
+          "err": "harness: nothing to change: pass --title, --goal, --urgent/--not-urgent, --important/--not-important or --layer\n"
         }
       ],
       "after": {}

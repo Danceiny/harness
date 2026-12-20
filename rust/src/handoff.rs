@@ -106,6 +106,13 @@ pub fn render_meta(task: &Task) -> String {
         "| Due | {} |",
         task.deadline.as_deref().unwrap_or("none")
     ));
+    if !task.layer.is_empty() {
+        lines.push(format!(
+            "| Layer | {} {} |",
+            tasks::layer_code(&task.layer),
+            task.layer
+        ));
+    }
     lines.push(format!(
         "| Owner | {} |",
         if task.owner.is_empty() {
@@ -257,12 +264,21 @@ pub fn render_new(task: &Task) -> String {
 
 /// Create the handoff if missing, else rewrite only the managed block.
 pub fn refresh(task: &Task) -> Result<PathBuf> {
-    let path = path_for(task);
+    refresh_at(&path_for(task), task)
+}
+
+/// [`refresh`] for a handoff at a known directory — a task that has moved to another engineer's
+/// home, where [`path_for`] would name the old place.
+pub fn refresh_in(dir: &Path, task: &Task) -> Result<PathBuf> {
+    refresh_at(&dir.join(FILE), task)
+}
+
+fn refresh_at(path: &Path, task: &Task) -> Result<PathBuf> {
     if !path.is_file() {
-        util::atomic_write(&path, &render_new(task), util::DEFAULT_MODE)?;
-        return Ok(path);
+        util::atomic_write(path, &render_new(task), util::DEFAULT_MODE)?;
+        return Ok(path.to_path_buf());
     }
-    let (text, eol) = read(&path)?;
+    let (text, eol) = read(path)?;
     let block = render_meta(task).replace('\n', &eol);
     let updated = if meta_block().find(&text).is_some() {
         meta_block()
@@ -287,9 +303,9 @@ pub fn refresh(task: &Task) -> Result<PathBuf> {
         out.join(&eol)
     };
     if updated != text {
-        util::atomic_write(&path, &updated, util::DEFAULT_MODE)?;
+        util::atomic_write(path, &updated, util::DEFAULT_MODE)?;
     }
-    Ok(path)
+    Ok(path.to_path_buf())
 }
 
 /// (text exactly as saved, its line ending): what a person wrote is kept byte for byte.

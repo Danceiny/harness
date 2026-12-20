@@ -31,7 +31,7 @@ language = ""                # language for reports to people; empty follows the
 bio = ""                     # one line on how this engineer works
 
 [engineer.grade]             # normative layer; ladder tops at P9 (platform)
-layer = ""                   # entry | task | module | cross_module | cross_org | platform
+layer = ""                   # entry | task | module | system | cross_org | platform
 label = ""                   # P5 … P9
 
 # Channel grades by problem-domain × stack (optional)

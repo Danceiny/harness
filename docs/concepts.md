@@ -44,6 +44,22 @@ the agent tool was started in — so the second engineer's sessions are the ones
 The role matters: it is in every session brief, so a "release engineer" and a "frontend engineer" on the same
 repository start from different instincts.
 
+**Several engineers on one machine.** `harness engineer add <name>` makes another engineer beside this
+one, with a home of their own; `harness engineer list` shows them and the routes that send directories to
+each. They share nothing by default — and that is still the rule for authority and memory. The
+collaboration surface is explicit and file-based:
+
+```sh
+harness board --team                                    # every engineer here and their open tasks, read-only
+harness task transfer T-… --to <engineer>               # hand one open task to them: the record moves, owner changes
+harness ask send Q-… --channel engineer --to <engineer> # deliver an ask to their mailbox
+harness ask reply Q-… "<what was done>"                 # answer a peer ask: the reply goes back to the asker
+harness evidence show E-…                               # reads a peer's record by id when you have none (SHA-bound)
+```
+
+`harness brief` shows the peer asks in your mailbox and any reply to your own. Another engineer's
+authority files are never touched (→ [authorization](authorization.md#what-an-agent-cannot-do)).
+
 ## Project
 
 A repository joins with `harness init`, which writes `.harness/project.toml` — the project's contract:
@@ -75,6 +91,12 @@ harness task new "Add retry to the payment client" --due 3h \
 **Priority** is the urgent/important quadrant, not a number someone made up: urgent and important is P0,
 important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
 you say `--not-urgent`. `harness board` lists everything open in that order.
+
+**Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
+`task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
+stored as the name; empty means not stated. It is shown in `harness task show`, the session brief and the
+handoff; the escalation gate that refuses a fix below its root cause is not built yet
+(→ [org layers](org-layers.md#layer-ladder-org-seating)).
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
 says exactly what is needed), `stalled` (the agent stopped making progress; a human was notified) and

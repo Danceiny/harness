@@ -31,6 +31,30 @@ gates. Map labels to your `project.toml` `[org.ladder]` (0.5); default names:
 **升维:** `task.layer` = lowest layer that can hold the fix. Root cause higher → **escalate**;
 no down-level patch that closes the ticket while leaving platform debt.
 
+**Landed (0.2, P7 foundation):** a task records its layer (`harness task new|edit --layer <name|P5–P9>`,
+normalized to `task|module|system|cross_org|platform`); an empty layer is left out of the record, so
+existing tasks read as before. The layer is shown in `harness task show`, the session brief and the
+handoff's managed block. The escalation gate itself (a stop-gate refusal when the root cause is above
+`task.layer`) is not built yet.
+
+## Engineers on one machine (P7 collaboration)
+
+One machine hosts several engineers (`harness engineer add <name>`); each is a home of their own.
+The collaboration surface landed for the P7 layer, all file-based: every read across homes is
+read-only, and the one write across homes is an explicit transfer that moves the record.
+
+| Mechanism | Command | What crosses |
+|---|---|---|
+| Team board | `harness board --team` | Every engineer on this machine and their open tasks, read-only; another home is never written |
+| Transfer | `harness task transfer <id> --to <engineer>` | One open task's record (task, handoff, asks) moves to the receiving engineer's home; the owner changes and the move is on the history |
+| Peer ask | `harness ask send <id> --channel engineer --to <engineer>` | A draft ask is delivered to the other engineer's mailbox (`<home>/inbox/peer.jsonl`); the recipient sees it in `harness brief` and answers with `harness ask reply <id> "<what was done>"`, which writes the reply back to the asker's mailbox |
+| Evidence by id | `harness evidence show <E-id>` | An evidence id is SHA-bound; the show reads a peer's record on the same machine when this engineer has none, says whose it is, and writes nothing |
+| Layer scoreboard | `harness economics score --layer <P5–P9>` | Every task at one ownership layer across the engineers here, read-only, with the four reward indicators held for the layer as a whole ([economics](economics.md#landed-evaluation)) |
+
+What is deliberately **not** crossed: another engineer's authority (`policy.toml`, `auth.json`,
+`engineer.toml`), their tasks other than through a transfer, and their memory — the same rule as
+[authorization](authorization.md#what-an-agent-cannot-do).
+
 Meta harness enforces this weakly in brief (0.5+) and strongly in **keep / promote** gates
 (P9 + human for portfolio moves).
 

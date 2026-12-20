@@ -45,9 +45,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness brief` | Where things stand: task, clock, open items, what waits for the human |
-| `harness board` | Every open task, by priority |
+| `harness board` | Every open task, by priority; `--team` adds every engineer on this machine, read-only |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n` |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>` |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task focus` | Take a task in hand. Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
@@ -56,7 +56,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline |
-| `harness task edit` | Change title, goal, urgency or importance |
+| `harness task edit` | Change title, goal, urgency, importance or layer |
+| `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
 | `harness dod list` | What done means for the task |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
@@ -70,6 +71,13 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness inbox list` | The human's messages that are not triaged yet |
 | `harness inbox show` | A message in full |
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other |
+| `harness ask add` | Record what somebody else has to do, as a draft |
+| `harness ask list` | The task's asks, oldest first |
+| `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine |
+| `harness ask answer` | Record what was done or said in answer |
+| `harness ask reply` | Answer a peer ask in this engineer's mailbox; the reply goes back to the asker |
+| `harness ask board` | Every ask that is sent and not yet answered, by task |
+| `harness ask withdraw` | The ask is no longer needed: say why |
 | `harness intake` | Draft a task from goal, done criteria and evidence; `--commit` creates it |
 | `harness decision show` | Dawn show-work for a task's micro-change ledger |
 | `harness decision record` | Record one micro-change (action / verdict / evidence) |
@@ -130,7 +138,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone |
-| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--json` for machines |
+| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
 | `harness rsi check` | Validate an outer RSI candidate directory (manifest + evidence ids); nothing is kept |
 | `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config become owner asks |

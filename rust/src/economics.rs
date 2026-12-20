@@ -364,6 +364,202 @@ pub fn brief_line_for(task: &Task) -> String {
     }
 }
 
+/// One task's row on a layer scoreboard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayerTask {
+    pub task: String,
+    pub title: String,
+    pub state: String,
+    pub engineer: String,
+    pub reachable_seconds: i64,
+    pub waiting_seconds: i64,
+    pub decisions: i64,
+    pub dod_ok: bool,
+    pub clock_ok: bool,
+    pub attention_ok: bool,
+    pub asks_hygiene_ok: bool,
+}
+
+/// The layer scoreboard: every task at one ownership layer (P5–P9) across the engineers on this
+/// machine, read-only, with the four reward indicators held for the layer as a whole. This is the
+/// evaluation unit the economics page names `R_layer` — a task is a row, the layer is the score.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayerScore {
+    pub layer: String,
+    pub code: String,
+    pub indicators: Indicators,
+    pub tasks: Vec<LayerTask>,
+    pub open: i64,
+    pub closed: i64,
+    pub owners: Vec<String>,
+    pub decisions: i64,
+    pub decision_budget: i64,
+    pub reachable_seconds: i64,
+    pub waiting_seconds: i64,
+    pub ask_problems: Vec<String>,
+}
+
+impl LayerScore {
+    pub fn reward_ok(&self) -> bool {
+        self.indicators.all_ok()
+    }
+
+    pub fn render_lines(&self) -> Vec<String> {
+        let mut lines = vec![format!(
+            "Economics layer — {} {} — {} task(s), {} open, {} closed",
+            self.code,
+            self.layer,
+            self.tasks.len(),
+            self.open,
+            self.closed
+        )];
+        lines.push(format!(
+            "Reward: {}/4  dod={}  clock={}  attention={}  asks={}",
+            self.indicators.passed(),
+            yn(self.indicators.dod_ok),
+            yn(self.indicators.clock_ok),
+            yn(self.indicators.attention_ok),
+            yn(self.indicators.asks_hygiene_ok)
+        ));
+        if self.owners.is_empty() {
+            lines.push("  owners: none".to_string());
+        } else {
+            lines.push(format!("  owners: {}", self.owners.join(", ")));
+        }
+        lines.push(format!(
+            "Wall: reachable {} (waiting on others {}); human decisions {} of {} budget",
+            util::human_delta(TimeDelta::seconds(self.reachable_seconds)),
+            util::human_delta(TimeDelta::seconds(self.waiting_seconds)),
+            self.decisions,
+            self.decision_budget
+        ));
+        for row in &self.tasks {
+            lines.push(format!(
+                "  {} [{}] {} — {} · reachable {} · decisions {}/{} · dod={} clock={} attention={} asks={}",
+                row.task,
+                row.state,
+                util::one_line(&row.title, 60),
+                row.engineer,
+                util::human_delta(TimeDelta::seconds(row.reachable_seconds)),
+                row.decisions,
+                DECISION_BUDGET,
+                yn(row.dod_ok),
+                yn(row.clock_ok),
+                yn(row.attention_ok),
+                yn(row.asks_hygiene_ok)
+            ));
+        }
+        for problem in &self.ask_problems {
+            lines.push(format!("  ask: {}", problem));
+        }
+        if self.reward_ok() {
+            lines.push("All reward indicators pass.".to_string());
+        } else if self.tasks.is_empty() {
+            lines.push("No task carries this layer yet.".to_string());
+        } else {
+            lines.push(
+                "Reward indicators failing — close the layer's open tasks with evidence, inside the budgets."
+                    .to_string(),
+            );
+        }
+        lines
+    }
+
+    pub fn to_json(&self) -> Result<Value> {
+        serde_json::to_value(self).map_err(|error| HarnessError::new(error.to_string()))
+    }
+}
+
+/// Score one ownership layer across the engineers on this machine, read-only. Reads each task's
+/// record from its owner's home, asks from the task directory, and human decisions from the
+/// owner's inbox — nothing is written to another engineer's home and no command is run.
+pub fn layer_score(layer: &str, moment: Option<Moment>) -> Result<LayerScore> {
+    let moment = moment.unwrap_or_else(util::now);
+    let layer = tasks::normalize_layer(layer)?;
+    if layer.is_empty() {
+        bail!(
+            "name the layer to score: `harness economics score --layer <task|module|system|cross_org|platform>` (P5–P9)"
+        );
+    }
+    let mut rows: Vec<LayerTask> = Vec::new();
+    let mut owners: Vec<String> = Vec::new();
+    let mut ask_problems: Vec<String> = Vec::new();
+    for member in tasks::team()? {
+        for task in member.tasks.iter().filter(|task| task.layer == layer) {
+            let dir = member.home.join("tasks").join(&task.id);
+            let tied = inbox::for_task_in(&member.home, &task.id);
+            let decisions = tied
+                .iter()
+                .filter(|message| message.kind == "decision")
+                .count() as i64;
+            let waiting = asks::waiting_in(&dir, Some(moment)).num_seconds();
+            let total = wall_span(task, moment)?.num_seconds();
+            let reachable = (total - waiting).max(0);
+            let state = clock::status(Some(times_of(task)), Some(moment))?;
+            let mode_budget = mode_wall_budget(state.mode);
+            let clock_ok = match mode_budget {
+                Some(budget) => reachable <= budget.num_seconds(),
+                None => true,
+            };
+            let dod_ok = task.state == "done"
+                && task
+                    .result
+                    .as_ref()
+                    .is_some_and(|result| result.items.iter().all(|item| item.status != "fail"));
+            let attention_ok = decisions <= DECISION_BUDGET;
+            let problems = asks::gate_problems_in(&dir, task, Some(moment));
+            let asks_hygiene_ok = problems.is_empty();
+            for problem in &problems {
+                ask_problems.push(format!("{}: {}", task.id, problem));
+            }
+            if !owners.contains(&member.name) {
+                owners.push(member.name.clone());
+            }
+            rows.push(LayerTask {
+                task: task.id.clone(),
+                title: task.title.clone(),
+                state: task.state.clone(),
+                engineer: member.name.clone(),
+                reachable_seconds: reachable,
+                waiting_seconds: waiting,
+                decisions,
+                dod_ok,
+                clock_ok,
+                attention_ok,
+                asks_hygiene_ok,
+            });
+        }
+    }
+    rows.sort_by(|a, b| a.task.cmp(&b.task));
+    let non_empty = !rows.is_empty();
+    let indicators = Indicators {
+        dod_ok: non_empty && rows.iter().all(|row| row.dod_ok),
+        clock_ok: non_empty && rows.iter().all(|row| row.clock_ok),
+        attention_ok: non_empty && rows.iter().all(|row| row.attention_ok),
+        asks_hygiene_ok: non_empty && rows.iter().all(|row| row.asks_hygiene_ok),
+    };
+    Ok(LayerScore {
+        code: tasks::layer_code(&layer).to_string(),
+        layer,
+        indicators,
+        open: rows
+            .iter()
+            .filter(|row| tasks::OPEN_STATES.contains(&row.state.as_str()))
+            .count() as i64,
+        closed: rows
+            .iter()
+            .filter(|row| row.state == "done" || row.state == "cancelled")
+            .count() as i64,
+        decisions: rows.iter().map(|row| row.decisions).sum(),
+        decision_budget: DECISION_BUDGET * rows.len() as i64,
+        reachable_seconds: rows.iter().map(|row| row.reachable_seconds).sum(),
+        waiting_seconds: rows.iter().map(|row| row.waiting_seconds).sum(),
+        owners,
+        ask_problems,
+        tasks: rows,
+    })
+}
+
 /// Load a Score previously written by `harness economics --json`.
 pub fn load_score(path: &Path) -> Result<Score> {
     let text = std::fs::read_to_string(path).map_err(|error| {
@@ -743,5 +939,88 @@ mod tests {
         );
         assert!(scored.coordination.waiting_seconds >= 7000);
         assert_eq!(scored.coordination.asked, 1);
+    }
+
+    #[test]
+    fn a_layer_is_scored_across_the_engineers_on_this_machine() {
+        let world = world("econ-layer-", "2026-12-18T10:00:00Z");
+        let mut mine = world.task.clone();
+        tasks::amend(
+            &mut mine,
+            "layer system",
+            &[("layer", Value::String("system".to_string()))],
+        )
+        .unwrap();
+        // The test home's engineer is a real name on the roster (`default`), as is a second one.
+        let default_home = crate::machine::engineer_home(crate::machine::DEFAULT_NAME);
+        std::fs::create_dir_all(&default_home).unwrap();
+        std::fs::write(
+            default_home.join("engineer.toml"),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n",
+        )
+        .unwrap();
+        // A second engineer with a task at the same layer, in their own home.
+        let grace = crate::machine::engineer_home("grace");
+        std::fs::create_dir_all(grace.join("tasks")).unwrap();
+        std::fs::write(
+            grace.join("engineer.toml"),
+            "[engineer]\nid = \"grace-sre\"\nname = \"Grace\"\n",
+        )
+        .unwrap();
+        util::atomic_write(
+            &crate::machine::roster_path(),
+            "default = \"default\"\n",
+            0o644,
+        )
+        .unwrap();
+        let theirs = Task {
+            id: "T-grace-20261218-route".to_string(),
+            title: "Route the gift endpoint".to_string(),
+            state: "active".to_string(),
+            owner: "grace-sre".to_string(),
+            root: world.task.root.clone(),
+            created: "2026-12-18T10:00:00Z".to_string(),
+            started: Some("2026-12-18T10:00:00Z".to_string()),
+            updated: "2026-12-18T10:00:00Z".to_string(),
+            layer: "system".to_string(),
+            ..Task::default()
+        };
+        let grace_dir = grace.join("tasks").join(&theirs.id);
+        std::fs::create_dir_all(&grace_dir).unwrap();
+        util::write_json(
+            &grace_dir.join("task.json"),
+            &serde_json::to_value(&theirs).unwrap(),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let scored = layer_score("P7", Some(util::now())).unwrap();
+        assert_eq!(scored.layer, "system");
+        assert_eq!(scored.code, "P7");
+        assert_eq!(scored.tasks.len(), 2, "{:?}", scored.tasks);
+        assert_eq!(scored.owners, vec!["default".to_string(), "grace".to_string()]);
+        assert_eq!(scored.open, 2);
+        assert_eq!(scored.closed, 0);
+        assert!(!scored.indicators.dod_ok, "open tasks are not done");
+        assert!(scored.indicators.attention_ok);
+        assert!(scored.indicators.asks_hygiene_ok);
+        assert!(scored.indicators.clock_ok, "two hours in, inside the four-hour budget");
+        assert!(
+            scored.tasks.iter().any(|row| row.engineer == "grace"),
+            "{:?}",
+            scored.tasks
+        );
+        let lines = scored.render_lines();
+        assert!(lines[0].contains("P7 system"), "{lines:?}");
+        // Nothing in the other engineer's home was written by scoring.
+        assert!(grace.join("tasks").join(&theirs.id).join("task.json").is_file());
+        assert!(!grace.join("tasks/index.json").exists());
+        // A layer with no task says so instead of pretending to pass.
+        let empty = layer_score("platform", Some(util::now())).unwrap();
+        assert!(empty.tasks.is_empty());
+        assert!(!empty.reward_ok());
+        let error = layer_score("team", Some(util::now())).unwrap_err();
+        assert!(error.message.contains("unknown layer"), "{}", error.message);
+        let error = layer_score("", Some(util::now())).unwrap_err();
+        assert!(error.message.contains("name the layer"), "{}", error.message);
     }
 }

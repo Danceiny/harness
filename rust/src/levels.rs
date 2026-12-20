@@ -104,6 +104,9 @@ pub enum Layer {
     Entry,
     Task,
     Module,
+    /// P7: one service or bounded system. A task record keeps it as `system` (the name
+    /// `docs/org-layers.md` and `tasks::LAYERS` use); `cross_module` is kept as an alias.
+    #[serde(rename = "system", alias = "cross_module", alias = "cross-module")]
     CrossModule,
     CrossOrg,
     /// P9: product/platform direction — formal top of the ladder.
@@ -116,12 +119,12 @@ impl Layer {
             "" | "entry" => Ok(Self::Entry),
             "task" | "p5" => Ok(Self::Task),
             "module" | "p6" => Ok(Self::Module),
-            "cross_module" | "cross-module" | "p7" => Ok(Self::CrossModule),
+            "system" | "cross_module" | "cross-module" | "p7" => Ok(Self::CrossModule),
             "cross_org" | "cross-org" | "p8" => Ok(Self::CrossOrg),
             "platform" | "product" | "p9" => Ok(Self::Platform),
             other => bail!(
-                "unknown layer `{other}`: want entry, task, module, cross_module, \
-                 cross_org, or platform (P9)"
+                "unknown layer `{other}`: want entry, task, module, system \
+                 (cross_module), cross_org, or platform (P9)"
             ),
         }
     }
@@ -131,7 +134,7 @@ impl Layer {
             Self::Entry => "entry",
             Self::Task => "task",
             Self::Module => "module",
-            Self::CrossModule => "cross_module",
+            Self::CrossModule => "system",
             Self::CrossOrg => "cross_org",
             Self::Platform => "platform",
         }
@@ -402,6 +405,9 @@ mod tests {
     #[test]
     fn parse_p_labels() {
         assert_eq!(Layer::parse("P7").unwrap(), Layer::CrossModule);
+        assert_eq!(Layer::parse("system").unwrap(), Layer::CrossModule);
+        assert_eq!(Layer::parse("cross_module").unwrap(), Layer::CrossModule);
+        assert_eq!(Layer::CrossModule.as_str(), "system");
         assert_eq!(Layer::parse("p8").unwrap(), Layer::CrossOrg);
         assert_eq!(Layer::parse("P9").unwrap(), Layer::Platform);
         assert_eq!(Layer::parse("platform").unwrap(), Layer::Platform);

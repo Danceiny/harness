@@ -273,6 +273,16 @@ pub fn messages(project: &Project) -> Vec<Message> {
         .collect()
 }
 
+/// The messages tied to one task in one engineer's log, read-only. Used by the layer scoreboard,
+/// which reads another engineer's task record on this machine without writing anything into their
+/// home.
+pub fn for_task_in(home: &Path, task_id: &str) -> Vec<Message> {
+    replay(&home.join("inbox").join("inbox.jsonl"))
+        .into_iter()
+        .filter(|message| message.task == task_id)
+        .collect()
+}
+
 /// Messages nobody has said the meaning of yet.
 ///
 /// With ``session``: the ones that session answers for — its own, and those logged

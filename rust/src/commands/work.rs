@@ -512,8 +512,13 @@ pub fn cmd_clock(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
-pub fn cmd_board(_args: &Args) -> Result<i32> {
-    say(&brief::board(&cwd_project())?);
+pub fn cmd_board(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    if args.flag("team") {
+        say(&brief::team_board(&project)?);
+    } else {
+        say(&brief::board(&project)?);
+    }
     Ok(EXIT_OK)
 }
 
@@ -559,6 +564,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     )?;
     for ident in &origin {
         inbox::triage(&project, ident, "task", &task.id, "")?;
+    }
+    let layer = tasks::normalize_layer(args.opt("layer"))?;
+    if !layer.is_empty() {
+        tasks::amend(&mut task, &format!("layer {layer}"), &[("layer", Value::String(layer))])?;
     }
     let state = clock::status(times_of(&task), None)?;
     say(&format!("{} — {}", task.id, task.title));
@@ -825,6 +834,30 @@ pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Hand a task to another engineer on this machine: the record moves, the owner changes, and the
+/// move is on the history. The receiving engineer's board has it from then on.
+pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
+    let mut task = tasks::resolve(&args.first(""))?;
+    let to = args.opt("to").to_string();
+    let owner = tasks::transfer(&mut task, &to)?;
+    say(&format!(
+        "Transferred {} to {} ({}) — owner now {}",
+        task.id,
+        to.trim(),
+        owner,
+        owner
+    ));
+    say(&format!(
+        "  handoff: {}",
+        crate::machine::engineer_home(to.trim())
+            .join("tasks")
+            .join(&task.id)
+            .join(handoff::FILE)
+            .display()
+    ));
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_task_list(args: &Args) -> Result<i32> {
     let all = args.flag("all");
     let moment = util::now();
@@ -913,6 +946,13 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     }
     if let Some(at) = &task.writeback_at {
         say(&format!("Writeback: {at}"));
+    }
+    if !task.layer.is_empty() {
+        say(&format!(
+            "Layer: {} {}",
+            tasks::layer_code(&task.layer),
+            task.layer
+        ));
     }
     say(&format!(
         "Handoff: {}",
@@ -1141,10 +1181,19 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
         fields.push(("important", Value::Bool(args.flag("important"))));
         what.push(format!("important={}", args.flag("important")));
     }
+    if let Some(raw) = args.given("layer") {
+        let layer = tasks::normalize_layer(raw)?;
+        fields.push(("layer", Value::String(layer.clone())));
+        what.push(if layer.is_empty() {
+            "layer cleared".to_string()
+        } else {
+            format!("layer {layer}")
+        });
+    }
     if fields.is_empty() {
         return Err(HarnessError::new(
-            "nothing to change: pass --title, --goal, --urgent/--not-urgent or \
-             --important/--not-important",
+            "nothing to change: pass --title, --goal, --urgent/--not-urgent, \
+             --important/--not-important or --layer",
         ));
     }
     tasks::amend(&mut task, &format!("edited: {}", what.join(", ")), &fields)?;
@@ -1893,6 +1942,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task suggest-context" => cmd_task_suggest_context,
         "task inquire" => cmd_task_inquire,
         "task writeback" => cmd_task_writeback,
+        "task transfer" => cmd_task_transfer,
         "task list" => cmd_task_list,
         "task show" => cmd_task_show,
         "task focus" => cmd_task_focus,
@@ -2384,6 +2434,59 @@ mod tests {
             id_line(&second, "default"),
             "two engineers on one machine must not share an id"
         );
+    }
+
+    #[test]
+    fn test_a_task_is_created_with_a_layer_and_moves_to_another_engineer() {
+        let mut home = Home::new("work-cli-transfer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_new(&args(
+                "task new",
+                &[("layer", word("P7"))],
+                &["Route the gift endpoint"],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        let task_id = task_id_from(&out);
+        let task = tasks::load(&task_id).unwrap();
+        assert_eq!(task.layer, "system", "P7 is stored as the layer name");
+        // A second engineer on this machine: the task moves to their home, read-only view sees it.
+        let grace = machine::engineer_home("grace");
+        std::fs::create_dir_all(&grace).unwrap();
+        std::fs::write(
+            grace.join("engineer.toml"),
+            "[engineer]\nid = \"grace-sre\"\nname = \"Grace\"\n",
+        )
+        .unwrap();
+        util::atomic_write(
+            &machine::roster_path(),
+            "default = \"default\"\n",
+            0o644,
+        )
+        .unwrap();
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_transfer(&args(
+                "task transfer",
+                &[("to", word("grace"))],
+                &[&task_id],
+            ))
+        });
+        assert_ok(&result);
+        assert!(out_of(&cell).contains("Transferred"), "{}", out_of(&cell));
+        assert!(!tasks::task_dir(&task_id).exists());
+        assert!(grace.join("tasks").join(&task_id).join("task.json").is_file());
+        let (result, cell) = run_in(&repo, || {
+            cmd_board(&args("board", &[("team", Value::Bool(true))], &[]))
+        });
+        assert_ok(&result);
+        let board = out_of(&cell);
+        assert!(board.contains("grace"), "{board}");
+        assert!(board.contains(&task_id), "{board}");
+        assert!(board.contains("[P7 system]"), "{board}");
     }
 
     #[test]

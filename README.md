@@ -160,6 +160,7 @@ Every command, with recipes: [docs/cli.md](docs/cli.md). Files to copy from: [ex
 | Claude Code | enforced | Hooks (brief, message log, authorization gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
 | ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Named on `harness integrate --list`; see [the capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
 | dsh | contract | `AGENTS.md` and the shared skills root; Claude/Codex hook bridges exist upstream and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by the task's Definition of Done |
 | OpenViking | bridge | Semantic recall in the brief and in search; facts and closed tasks are committed as sessions |

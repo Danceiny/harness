@@ -306,12 +306,21 @@ harness). Hook payloads from agent-hooks are normalized in `hooks::normalize_bor
 Level stays `experimental` until a live end-to-end run against the real CLI is recorded here.
 OpenCode's in-process plugins are covered by agent-hooks' staged plugin bridge — not by settings merge.
 
+## CC Switch's other agent tools
+
+CC Switch currently manages 19 tools. `harness integrate --list` names each of them. Tools that
+were missing from that list are `contract` or `experimental` until a live gate is recorded; none
+was raised to `enforced` on documentation alone. Claude Desktop is `coexist`. The capability
+matrix, including measured / documented / unknown for discover, invoke, stop, evidence and
+uninstall, is [Ecosystem capability matrix](ecosystem-capability-matrix.md).
+
 ## Landscape, peers, RSI, borrow list
 
 Who owns which plane (kernel vs LoopX vs OpenViking vs RSI vs peer harnesses), and what Wave 5 means
 by thinning wrappers without abandoning LoopX:
 
 - [Integration landscape](integrations-landscape.md)
+- [Ecosystem capability matrix](ecosystem-capability-matrix.md)
 - [RSI adapter draft](rsi-adapter.md)
 
 ## Adding a tool

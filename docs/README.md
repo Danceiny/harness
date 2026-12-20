@@ -10,6 +10,7 @@ Start with the [README](../README.md): keep the leaders, run the bench on tokens
 | [Task recall bridge](task-recall-bridge.md) | Runtime hook for semantic multi-task context (JSON subprocess) |
 | [Authorization](authorization.md) | You want to know what is asked, what is not, how standing grants appear, and how to tune the policy |
 | [Integrations](integrations.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
+| [Ecosystem capability matrix](ecosystem-capability-matrix.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |
 | [Configuration](configuration.md) | You are editing `engineer.toml`, `project.toml` or the notify channel |
 | [Command reference](cli.md) | You need a command, an exit code or a recipe |
 | [Engineering method](methodology.md) | You want the playbooks and how method turns into checks |

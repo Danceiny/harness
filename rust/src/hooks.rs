@@ -592,6 +592,7 @@ struct StopState {
     /// Refusals with no tool call in between: pushing against a wall.
     idle: i64,
     tools: i64,
+    /// Refusals for the shape of the final message: counted for the record, never a free pass.
     lint_blocks: i64,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
@@ -1531,34 +1532,28 @@ fn stop(run: &mut Run) -> Result<()> {
     }
 
     if reasons.is_empty() {
-        let problems = report_problems(run, &cfg, &state.stop)?;
+        let problems = report_problems(run, &cfg)?;
         if !problems.is_empty() {
-            if run.zcode && state.stop.refused >= 3 {
-                return Ok(()); // never a fourth refusal
-            }
-            let final_refusal = run.zcode && state.stop.refused == 2;
+            // The shape is judged at every stop. A message that fails again is the same wall, and
+            // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
             state.stop.lint_blocks += 1;
-            state.stop.refused += 1;
-            save_session(run, &mut state)?;
-            journal::log(
-                "stop.block",
-                run.project.as_ref(),
-                vec![("why", Value::String("report-shape".to_string()))],
-            );
-            let mut text = format!(
-                "{} Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
+            let text = format!(
+                "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
                  first, the key points in bold, the evidence after.",
-                MARK,
                 problems
                     .iter()
                     .map(|problem| format!("- {}", problem))
                     .collect::<Vec<_>>()
                     .join("\n")
             );
-            if final_refusal {
-                text += &turn_ends_note();
-            }
-            run.refuse(&text);
+            refuse_stop(
+                run,
+                &mut state,
+                task.as_ref(),
+                vec![text],
+                vec!["report-shape".to_string()],
+                "report-shape",
+            )?;
             return Ok(());
         }
         state.stop = StopState {
@@ -1568,7 +1563,7 @@ fn stop(run: &mut Run) -> Result<()> {
         save_session(run, &mut state)?;
         return Ok(());
     }
-    refuse_stop(run, &mut state, task.as_ref(), reasons, marks)
+    refuse_stop(run, &mut state, task.as_ref(), reasons, marks, "")
 }
 
 /// The sentence the third refusal of a ZCode turn ends with.
@@ -1592,6 +1587,7 @@ fn refuse_stop(
     task: Option<&Task>,
     reasons: Vec<String>,
     marks: Vec<String>,
+    why: &str,
 ) -> Result<()> {
     let cfg = config::load_engineer()?;
     let previous = state.stop.clone();
@@ -1636,20 +1632,20 @@ fn refuse_stop(
         stall(run, task, &sorted, stop_state.same)?;
         return Ok(());
     }
-    journal::log(
-        "stop.block",
-        run.project.as_ref(),
-        vec![
-            (
-                "task",
-                Value::String(task.map(|task| task.id.clone()).unwrap_or_default()),
-            ),
-            (
-                "open",
-                Value::Array(sorted.into_iter().map(Value::String).collect()),
-            ),
-        ],
-    );
+    let mut fields = vec![
+        (
+            "task",
+            Value::String(task.map(|task| task.id.clone()).unwrap_or_default()),
+        ),
+        (
+            "open",
+            Value::Array(sorted.into_iter().map(Value::String).collect()),
+        ),
+    ];
+    if !why.is_empty() {
+        fields.push(("why", Value::String(why.to_string())));
+    }
+    journal::log("stop.block", run.project.as_ref(), fields);
     let mut text = format!("{} Do not stop here.\n{}", MARK, reasons.join("\n\n"));
     if final_refusal {
         text += &turn_ends_note();
@@ -1704,13 +1700,9 @@ fn stall(run: &Run, task: Option<&Task>, marks: &[String], times: i64) -> Result
     Ok(())
 }
 
-fn report_problems(
-    run: &Run,
-    cfg: &config::EngineerConfig,
-    stop_state: &StopState,
-) -> Result<Vec<String>> {
+fn report_problems(run: &Run, cfg: &config::EngineerConfig) -> Result<Vec<String>> {
     let rules = &cfg.report;
-    if !rules.enforce_on_stop || stop_state.lint_blocks >= 1 {
+    if !rules.enforce_on_stop {
         return Ok(Vec::new());
     }
     let Some(message) = run
@@ -1971,6 +1963,7 @@ fn when_broken(run: &mut Run, error: &str) {
                         util::one_line(error, 200)
                     )],
                     vec!["broken:HarnessError".to_string()],
+                    "",
                 )?;
             }
             _ => {}
@@ -3041,17 +3034,40 @@ mod tests {
     }
 
     #[test]
-    fn a_long_final_message_that_buries_the_conclusion_is_sent_back_once() {
+    fn a_long_final_message_that_buries_the_conclusion_is_sent_back_every_time() {
+        let mut world = world();
+        let wall =
+            "First I looked at the logs and then I looked at the code and then I compared them. "
+                .repeat(30);
+        // Nothing else holds the stop, so the shape is the only wall: it is refused every time,
+        // and the stall rule — not a free pass — is what ends it.
+        for attempt in 1..=3 {
+            let outcome = world.hook("stop", json!({"last_assistant_message": wall}));
+            assert_eq!(outcome.code, 2, "attempt {attempt}: {}", outcome.stderr);
+            assert!(
+                outcome.stderr.contains("not a pyramid"),
+                "attempt {attempt}: {}",
+                outcome.stderr
+            );
+        }
+        let fourth = world.hook("stop", json!({"last_assistant_message": wall}));
+        assert_eq!(fourth.code, 0, "{}", fourth.stderr);
+    }
+
+    #[test]
+    fn a_rewritten_message_that_fits_is_let_through() {
         let mut world = world();
         let wall =
             "First I looked at the logs and then I looked at the code and then I compared them. "
                 .repeat(30);
         let first = world.hook("stop", json!({"last_assistant_message": wall}));
-        assert_eq!(first.code, 2);
-        assert!(first.stderr.contains("not a pyramid"), "{}", first.stderr);
+        assert_eq!(first.code, 2, "{}", first.stderr);
         let second = world.hook(
             "stop",
-            json!({"last_assistant_message": "First I looked at the logs and then I looked at the code and then I compared them. ".repeat(30)}),
+            json!({"last_assistant_message": format!(
+                "**Retries are in and proven.**\n\n- **Three attempts**, only on idempotent calls.\n\n{}",
+                "The integration test against the sandbox passes.\n\n".repeat(16)
+            )}),
         );
         assert_eq!(second.code, 0, "{}", second.stderr);
     }
@@ -3073,7 +3089,7 @@ mod tests {
             "**Retries are in and the payment client no longer double-charges.**\n\n\
              - **Three attempts with jitter**, only on idempotent calls.\n\
              - **Proven** by the new integration test against the sandbox.\n\n{}",
-            "Detail. ".repeat(150)
+            vec!["Detail. ".repeat(50); 3].join("\n\n")
         );
         let outcome = world.hook("stop", json!({"last_assistant_message": message}));
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);

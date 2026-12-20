@@ -38,6 +38,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
+  is sent back again however many times it is offered; the stall rule, not a second free pass, is the
+  way out. A paragraph below the conclusion may run to three conclusions' worth, so each layer is a
+  paragraph of its own; lists, tables and quotations are left to the total budget. A new engineer gets
+  the strict limits without configuring anything: conclusion 200, layer 600, five bold points (was 240
+  and seven). The contract and the skill every session loads say the rules in plain words: the outcome
+  in one sentence, one layer at a time, no internal name without a line of explanation.
 - **The Python is out of the product.** `make verify` is `cargo test --workspace --all-targets
   --no-fail-fast` (every part runs, whatever another part says), the installer installs the binary, and
   the plugin's `bin/harness` launches it. The Python the binary was ported from is kept verbatim under

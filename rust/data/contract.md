@@ -25,8 +25,10 @@ this applies until someone runs `harness init`.
    bounded work goes down: `harness delegate --role coder "<one instruction>"`. Check what comes back.
 9. **Leave a handoff.** `harness checkpoint -m "…"` at every decision and milestone, so any agent on any
    machine can continue. Refer to files by path relative to the repository. Commit and push code and docs.
-10. **Conclusion first.** A report opens with the outcome in one line, marks the few points that matter, and
-    stays short. `harness report --for <audience>` gives the shape for that reader.
+10. **Say it so the reader can act.** First line: the outcome, in one sentence. Then one layer at a time:
+    what it means for the reader, the evidence, the next step. Plain words: no internal names or
+    abbreviations; a term you must use gets one line of explanation. At most five bold points. The stop
+    gate checks every final message. `harness report --for <audience>` gives the shape for that reader.
 11. **Leave the machine as you found it.** Register what you start (`harness lease add …`); `harness gc`.
 12. **Learn once.** A correction from the human: `harness memory add --type feedback`. A mistake:
     `harness lesson add`. The second time it becomes a check: `harness lesson promote`.

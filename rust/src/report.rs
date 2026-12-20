@@ -2,8 +2,8 @@
 //!
 //! Two tools. [`skeleton`] gives the shape of a report for one of eight audiences, pre-filled with the
 //! facts on record for the task, so the writer starts from evidence instead of from memory. [`lint`]
-//! checks the pyramid mechanically: a short lead that is a conclusion, a few marked key points, a
-//! length budget.
+//! checks the pyramid mechanically: a short lead that is a conclusion, paragraphs short enough to be
+//! layers, a few marked key points, a length budget.
 
 use std::sync::OnceLock;
 
@@ -262,9 +262,13 @@ pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
         format!("# Report for: {} — {}", key, audience.who),
         format!("They need {}.", audience.need),
         format!(
-            "Budget: {} characters in all; the first paragraph is the conclusion, at most {}. Mark the key \
-             points in **bold** (at most {}). No preamble, no narration of what you did.",
-            audience.budget, cfg.lead_max_chars, cfg.max_highlights
+            "Budget: {} characters in all; the first paragraph is the conclusion, at most {}. Each paragraph \
+             below it is one layer, at most {}. Mark the key points in **bold** (at most {}). No preamble, no \
+             narration of what you did.",
+            audience.budget,
+            cfg.lead_max_chars,
+            cfg.lead_max_chars * 3,
+            cfg.max_highlights
         ),
         String::new(),
         "## Shape".to_string(),
@@ -385,17 +389,31 @@ fn rule_line() -> &'static Regex {
     RULE.get_or_init(|| Regex::new(r"\A\s*[-*_=]{3,}\s*\z").expect("rule pattern"))
 }
 
+/// The lines of a block that are prose: headings and rules are structure, not sentences.
+fn prose_lines(block: &str) -> Vec<&str> {
+    block
+        .lines()
+        .filter(|line| {
+            !line.trim().is_empty()
+                && !line.trim_start().starts_with('#')
+                && !rule_line().is_match(line)
+        })
+        .collect()
+}
+
+/// Whether a block opens with a list item, a table row or a quotation: a layer made of rows, each
+/// short by construction, and left to the total budget.
+fn structured() -> &'static Regex {
+    static STRUCTURED: OnceLock<Regex> = OnceLock::new();
+    STRUCTURED.get_or_init(|| {
+        Regex::new(r"^\s*(?:[-*+]\s|\d+[.)]\s|>\s?|\|)").expect("structured pattern")
+    })
+}
+
 /// The first paragraph a reader meets, skipping headings and rules.
 pub fn lead_of(text: &str) -> String {
     for block in paragraph_breaks().split(text.trim()) {
-        let kept: Vec<&str> = block
-            .lines()
-            .filter(|line| {
-                !line.trim().is_empty()
-                    && !line.trim_start().starts_with('#')
-                    && !rule_line().is_match(line)
-            })
-            .collect();
+        let kept = prose_lines(block);
         if !kept.is_empty() {
             return kept.join("\n").trim().to_string();
         }
@@ -424,7 +442,7 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
     let lead_max = if cfg.lead_max_chars != 0 {
         cfg.lead_max_chars
     } else {
-        240
+        200
     };
     if lead.is_empty() {
         problems.push("there is no opening paragraph: start with the conclusion".to_string());
@@ -442,6 +460,31 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
                 "the opening paragraph introduces instead of concluding (it ends with a colon): state the outcome"
                     .to_string(),
             );
+        }
+    }
+    // Below the conclusion each layer is a paragraph of its own: a wall of text is not a pyramid.
+    let paragraph_max = lead_max * 3;
+    let blocks: Vec<&str> = paragraph_breaks().split(&prose).collect();
+    let lead_at = blocks
+        .iter()
+        .position(|block| !prose_lines(block).is_empty());
+    for (index, block) in blocks.iter().enumerate() {
+        if Some(index) == lead_at {
+            continue; // the conclusion has its own, tighter limit
+        }
+        let kept = prose_lines(block);
+        let Some(first) = kept.first() else {
+            continue;
+        };
+        if structured().is_match(first) {
+            continue;
+        }
+        let length = width(&kept.join("\n")) as i64;
+        if length > paragraph_max {
+            problems.push(format!(
+                "a paragraph runs {} characters; a layer is at most {} — split it, one idea per paragraph",
+                length, paragraph_max
+            ));
         }
     }
     let total_max = budget
@@ -463,7 +506,7 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
     let most = if cfg.max_highlights != 0 {
         cfg.max_highlights
     } else {
-        7
+        5
     };
     if highlights == 0 {
         problems.push(format!(
@@ -538,17 +581,22 @@ mod tests {
     #[test]
     fn cjk_characters_count_double_against_the_total_budget() {
         let body = "Done. **x**\n\n";
+        let filler = |unit: &str| vec![unit.repeat(50); 4].join("\n\n");
         assert_eq!(
-            lint_with(&format!("{}{}", body, "a".repeat(200)), None),
+            lint_with(&format!("{}{}", body, filler("a")), None),
             Vec::<String>::new()
         );
-        let problems = lint_with(&format!("{}{}", body, "试".repeat(200)), None);
+        let text = format!("{}{}", body, filler("试"));
+        let problems = lint_with(&text, None);
         assert_eq!(problems.len(), 1, "{:?}", problems);
-        let expected = width("Done. **x**") + width("\n\n") + 2 * 200;
-        assert!(problems[0].contains(&format!(
-            "the report is {} characters; the budget is 300",
-            expected
-        )));
+        assert!(
+            problems[0].contains(&format!(
+                "the report is {} characters; the budget is 300",
+                width(&text)
+            )),
+            "{}",
+            problems[0]
+        );
     }
 
     #[test]
@@ -608,7 +656,7 @@ mod tests {
 
     #[test]
     fn a_report_over_its_budget_is_reported() {
-        let text = format!("Done. **x**\n\n{}", "b".repeat(400));
+        let text = format!("Done. **x**\n\n{}", vec!["b".repeat(100); 4].join("\n\n"));
         let problems = lint_with(&text, None);
         assert_eq!(problems.len(), 1, "{:?}", problems);
         assert!(
@@ -616,6 +664,51 @@ mod tests {
                 "the report is {} characters; the budget is 300",
                 text.chars().count()
             )),
+            "{}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn a_paragraph_longer_than_three_conclusions_is_reported() {
+        // The conclusion is 60 here, so a layer is 180.
+        let problems = lint_with(&format!("Done. **x**\n\n{}", "b".repeat(181)), None);
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(
+            problems[0].contains("a paragraph runs 181 characters"),
+            "{}",
+            problems[0]
+        );
+        assert!(problems[0].contains("at most 180"), "{}", problems[0]);
+        assert_eq!(
+            lint_with(&format!("Done. **x**\n\n{}", "b".repeat(180)), None),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn lists_tables_and_quotes_are_layers_not_walls() {
+        let dir = TempDir::new("report-layers-").expect("scratch directory");
+        let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
+        let long = "b".repeat(700); // past the default layer of 600
+        let lead = "Done. **x**\n\n";
+        for layer in [
+            format!("- {long}"),
+            format!("1. {long}"),
+            format!("> {long}"),
+            format!("| {long} |"),
+        ] {
+            assert_eq!(
+                lint(&format!("{lead}{layer}"), None, None).unwrap(),
+                Vec::<String>::new(),
+                "{}",
+                layer
+            );
+        }
+        let problems = lint(&format!("{lead}{long}"), None, None).unwrap();
+        assert_eq!(problems.len(), 1, "{:?}", problems);
+        assert!(
+            problems[0].contains("a paragraph runs 700 characters"),
             "{}",
             problems[0]
         );
@@ -666,7 +759,7 @@ mod tests {
         assert_eq!(
             lint(text, None, None).unwrap(),
             Vec::<String>::new(),
-            "the defaults: lead 240, 7 highlights"
+            "the defaults: lead 200, a layer of 600, 5 highlights"
         );
         crate::util::atomic_write(
             &crate::testutil::engineer_dir(&home, "default").join("engineer.toml"),

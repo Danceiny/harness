@@ -327,8 +327,8 @@ One line is enough for most channels:
 
 ```toml
 [notify]
-# macOS
-command = "osascript -e 'display notification (system attribute \"HARNESS_EVENT_TITLE\") with title \"harness\"'"
+# macOS (the title and the body go in as arguments: read out of the environment, some text makes osascript fail)
+command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' \"$HARNESS_EVENT_TITLE\" \"$HARNESS_EVENT_BODY\""
 # Linux desktop
 # command = 'notify-send "harness" "$HARNESS_EVENT_TITLE"'
 # any webhook that accepts JSON

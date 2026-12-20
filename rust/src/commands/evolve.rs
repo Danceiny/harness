@@ -357,6 +357,41 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
             delta.before_passed, delta.after_passed
         ));
     }
+    // Skill-kind routing (craft / stack / domain / site). Domain/stack packs are announced;
+    // dumping them into craft playbooks is refused. Auto pack writers come later.
+    if let Some(raw_kind) = args.given("kind").filter(|kind| !kind.is_empty()) {
+        let kind = crate::levels::SkillKind::parse(raw_kind)?;
+        let stack = args.given("stack").unwrap_or("");
+        let domain = args.given("domain").unwrap_or("");
+        let scope = args.given("scope").unwrap_or("");
+        let target = crate::levels::route_keep(kind, stack, domain, scope)?;
+        let destination = match &target {
+            crate::levels::KeepTarget::CraftPlaybook => {
+                "craft playbook / org craft pack".to_string()
+            }
+            crate::levels::KeepTarget::StackPack { stack } => format!("stack pack `{stack}`"),
+            crate::levels::KeepTarget::DomainPack { domain, scope } => {
+                format!("domain pack `{domain}` (scope={scope})")
+            }
+            crate::levels::KeepTarget::SiteTool => {
+                "site tool (repository `.harness/tools`)".to_string()
+            }
+        };
+        say(&format!(
+            "Skill kind: {kind} → {destination} (docs/skills-and-levels.md; ladder through P9)."
+        ));
+        match target {
+            crate::levels::KeepTarget::DomainPack { .. }
+            | crate::levels::KeepTarget::StackPack { .. } => {
+                bail!(
+                    "keep verified the check, but a {kind} lesson must land in {destination} — \
+                     refuse writing it into craft playbooks or an unlabeled tool step; copy the \
+                     lesson into that pack (pack auto-writers are not in this release)"
+                );
+            }
+            crate::levels::KeepTarget::CraftPlaybook | crate::levels::KeepTarget::SiteTool => {}
+        }
+    }
     let lives = if candidate.kind == Kind::HandFix {
         "a step of the repository's tool".to_string()
     } else {

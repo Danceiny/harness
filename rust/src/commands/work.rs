@@ -1585,6 +1585,19 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         "",
         false,
     );
+    let ekb_strict = args.flag("ekb_strict");
+    match crate::archive::publish_on_close(&project, &task, &results, &notes, ekb_strict) {
+        Ok(Some(record)) => {
+            if !record.url.is_empty() {
+                say(&format!("  EKB: {}", record.url));
+            } else {
+                say(&format!("  EKB: published ({})", record.backend));
+            }
+        }
+        Ok(None) => {}
+        Err(error) if ekb_strict => return Err(error),
+        Err(error) => say(&format!("  EKB: not published ({})", error.message)),
+    }
     let moment = util::now();
     let mut following: Vec<Task> = tasks::all_tasks()?
         .into_iter()
@@ -3104,6 +3117,49 @@ mod tests {
             "{body}"
         );
         assert!(body.contains(&head[..12]), "{body}");
+    }
+
+    #[test]
+    fn test_done_publishes_ekb_when_archive_command_is_set() {
+        let mut home = Home::new("work-done-ekb-");
+        scrub(&mut home);
+        let root = working_repo(&home, "repo");
+        setup_engineer(&mut home, false);
+        let sink = home.dir.path().join("ekb-out.json");
+        config::set_value(
+            &paths::engineer_config(),
+            "archive",
+            "command",
+            &word(&format!(
+                "tr -d '\\n' | jq -c . > {}",
+                sink.display()
+            )),
+        )
+        .unwrap();
+        config::set_value(
+            &paths::engineer_config(),
+            "archive",
+            "on_close",
+            &serde_json::json!(true),
+        )
+        .unwrap();
+        config::forget();
+        let task = ready_task(&mut home, &root, "Add retry");
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Payment client retries three times"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains("EKB:"), "{out}");
+        let payload: Value = serde_json::from_str(&std::fs::read_to_string(&sink).unwrap()).unwrap();
+        assert_eq!(payload["task_id"], task);
+        assert_eq!(payload["kind"], "ekb.publish");
+        let record = crate::archive::load_record(&task).unwrap().expect("ekb.json");
+        assert_eq!(record.backend, "command");
     }
 
     #[test]

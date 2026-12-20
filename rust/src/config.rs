@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::bail;
+use crate::levels::{GradeProfile, Ladder};
 use crate::paths::{self, Project};
 use crate::rules::Rule;
 use crate::util::{self, HarnessError, Result};
@@ -34,6 +35,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "roles",
     "runners",
     "notify",
+    "archive",
     "retention",
     "auth",
     "stop",
@@ -43,10 +45,29 @@ const ENGINEER_TABLES: &[&str] = &[
     "report",
     "brief",
     "run",
+    "profiles",
 ];
 const PROJECT_TABLES: &[&str] = &[
-    "project", "gates", "dod", "tools", "auth", "state", "sync", "core",
+    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
+    "packs",
 ];
+
+/// Pin to an organization-packs git repo (separate remote); harness loads read-only at `rev`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PacksConfig {
+    pub remote: String,
+    pub rev: String,
+}
+
+impl Default for PacksConfig {
+    fn default() -> Self {
+        Self {
+            remote: String::new(),
+            rev: String::new(),
+        }
+    }
+}
 
 // --- the engineer ---------------------------------------------------------------------------------------
 
@@ -60,7 +81,11 @@ pub struct Identity {
     pub role: String,
     /// What this engineer is strongest at.
     pub focus: Vec<String>,
+    /// Display shorthand (e.g. `P5`); structured grade lives in [`IdentityLevel`] / profiles.
     pub level: String,
+    /// Normative layer + label when set; empty fields fall back to [`Identity::level`].
+    #[serde(default)]
+    pub grade: IdentityLevel,
     /// Language for reports to people; empty follows the person.
     pub language: String,
     /// One line on how this engineer works.
@@ -75,8 +100,26 @@ impl Default for Identity {
             role: "fullstack".to_string(),
             focus: Vec::new(),
             level: String::new(),
+            grade: IdentityLevel::default(),
             language: String::new(),
             bio: String::new(),
+        }
+    }
+}
+
+/// Structured default grade for the engineer (ladder tops at P9 / `platform`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IdentityLevel {
+    pub layer: String,
+    pub label: String,
+}
+
+impl Default for IdentityLevel {
+    fn default() -> Self {
+        Self {
+            layer: String::new(),
+            label: String::new(),
         }
     }
 }
@@ -130,6 +173,56 @@ impl Default for Notify {
         Self {
             command: String::new(),
             timeout_seconds: 15,
+        }
+    }
+}
+
+/// Closed-task publish to the enterprise knowledge base (EKB).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArchiveConfig {
+    /// When true and a sink is configured, `harness done` publishes the task snapshot.
+    pub on_close: bool,
+    /// Built-in sink: `lark-cli`. Ignored when `command` is set.
+    pub backend: String,
+    /// Any program; receives one JSON event on stdin and `HARNESS_EKB_*` env vars.
+    pub command: String,
+    pub timeout_seconds: u64,
+    pub lark: ArchiveLarkConfig,
+}
+
+impl Default for ArchiveConfig {
+    fn default() -> Self {
+        Self {
+            on_close: true,
+            backend: String::new(),
+            command: String::new(),
+            timeout_seconds: 60,
+            lark: ArchiveLarkConfig::default(),
+        }
+    }
+}
+
+/// `lark-cli docs +create` target when `backend = "lark-cli"`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArchiveLarkConfig {
+    pub folder_token: String,
+    pub wiki_token: String,
+    pub parent_position: String,
+    pub doc_format: String,
+    pub as_identity: String,
+    pub dry_run: bool,
+}
+
+impl Default for ArchiveLarkConfig {
+    fn default() -> Self {
+        Self {
+            folder_token: String::new(),
+            wiki_token: String::new(),
+            parent_position: String::new(),
+            doc_format: "markdown".to_string(),
+            as_identity: String::new(),
+            dry_run: false,
         }
     }
 }
@@ -383,6 +476,7 @@ pub struct EngineerConfig {
     pub roles: BTreeMap<String, String>,
     pub runners: BTreeMap<String, Runner>,
     pub notify: Notify,
+    pub archive: ArchiveConfig,
     pub retention: Retention,
     pub auth: AuthConfig,
     pub stop: StopConfig,
@@ -393,6 +487,9 @@ pub struct EngineerConfig {
     pub brief: BriefConfig,
     pub run: RunConfig,
     pub task_recall: TaskRecallConfig,
+    /// Channel grades by domain × stack (P5–P9 profiles).
+    #[serde(default)]
+    pub profiles: Vec<GradeProfile>,
 }
 
 impl Default for EngineerConfig {
@@ -460,10 +557,13 @@ impl Default for EngineerConfig {
             roles,
             runners,
             notify: Notify::default(),
+            archive: ArchiveConfig::default(),
             retention: Retention::default(),
             auth: AuthConfig::default(),
             stop: StopConfig::default(),
             memory: MemoryConfig::default(),
+            // placeholders filled below — profiles default empty
+            profiles: Vec::new(),
             loopx: LoopxConfig::default(),
             inbox: InboxConfig::default(),
             report: ReportConfig::default(),
@@ -648,6 +748,47 @@ pub struct CoreConfig {
     pub dependency: Vec<String>,
 }
 
+/// Problem domains this repository participates in (shared across repos).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DomainsConfig {
+    pub ids: Vec<String>,
+}
+
+impl Default for DomainsConfig {
+    fn default() -> Self {
+        Self { ids: Vec::new() }
+    }
+}
+
+/// Language / framework stacks this repository uses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StacksConfig {
+    pub ids: Vec<String>,
+}
+
+impl Default for StacksConfig {
+    fn default() -> Self {
+        Self { ids: Vec::new() }
+    }
+}
+
+/// Organization pack: ladder mapping through P9.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OrgConfig {
+    pub ladder: Ladder,
+}
+
+impl Default for OrgConfig {
+    fn default() -> Self {
+        Self {
+            ladder: Ladder::default(),
+        }
+    }
+}
+
 /// `<repo>/.harness/project.toml`, with every default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -660,6 +801,14 @@ pub struct ProjectConfig {
     pub state: StateConfig,
     pub sync: SyncConfig,
     pub core: CoreConfig,
+    #[serde(default)]
+    pub domains: DomainsConfig,
+    #[serde(default)]
+    pub stacks: StacksConfig,
+    #[serde(default)]
+    pub org: OrgConfig,
+    #[serde(default)]
+    pub packs: PacksConfig,
 }
 
 impl Default for ProjectConfig {
@@ -673,6 +822,10 @@ impl Default for ProjectConfig {
             state: StateConfig::default(),
             sync: SyncConfig::default(),
             core: CoreConfig::default(),
+            domains: DomainsConfig::default(),
+            stacks: StacksConfig::default(),
+            org: OrgConfig::default(),
+            packs: PacksConfig::default(),
         }
     }
 }

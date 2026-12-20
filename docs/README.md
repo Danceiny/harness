@@ -19,6 +19,8 @@ Start with the [README](../README.md): what harness is, how to install it, and o
 | [Org layers](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
 | [Enterprise R&D stack](enterprise-stack.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |
 | [Skills and levels](skills-and-levels.md) | Skill kind vs partition; domain shared/custom; ladder pointer |
+| [EKB + lark-cli](ekb-lark-cli.md) | Close-task publish to Feishu/Lark or a custom `[archive] command` |
+| [HotelByte org pack](case-hotel-be-org-pack.md) | First domain/stack bridge for the hotel monorepo family |
 | [Architecture](architecture.md) | You want to change harness, or to understand a design decision |
 | [Design brief](design-brief.md) | You want to see the requirements harness was built from, and where each one lives |
 

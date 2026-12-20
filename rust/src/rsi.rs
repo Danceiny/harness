@@ -4,23 +4,48 @@
 //! checks or config. harness validates the submission shape and that bad/good
 //! evidence ids are present; adoption stays with `evolve` / owner-decision, gated
 //! by economics when a baseline Score is supplied. See `docs/rsi-adapter.md`.
+//!
+//! Schema `v1` adds **source candidates**: a change committed in an independent git
+//! worktree. A v1 manifest binds the round's base SHA, the candidate SHA, the SHA-256
+//! of the diff, the hypothesis, the evidence, the allowed path scope and the rollback
+//! instruction. Validation refuses missing evidence, files outside the allowed scope,
+//! baseline drift, any auto-adopt/auto-merge request, and any change to the round's
+//! grader, permissions or budget. `check` and `adopt` never write the main branch and
+//! never merge; `rsi pr` writes a reviewable draft and `rsi rollback` demonstrates a
+//! rollback in a detached scratch worktree.
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use crate::bail;
+use crate::leases;
 use crate::paths::{self, Project};
-use crate::util::{HarnessError, Result};
+use crate::util::{self, HarnessError, Result};
 
-/// Interchange schema id for a candidate manifest.
+/// Interchange schema id for a candidate manifest (playbook / tool / check / config targets).
 pub const SCHEMA: &str = "harness.rsi.candidate/v0";
 
-/// Target kinds an RSI host may name in `targets`.
+/// Interchange schema id for a source candidate living in an independent git worktree.
+pub const SCHEMA_V1: &str = "harness.rsi.candidate/v1";
+
+/// Interchange schema id for a round descriptor: the grader, permissions and budget a
+/// candidate may not change.
+pub const ROUND_SCHEMA: &str = "harness.rsi.round/v1";
+
+/// Where a round descriptor lives, relative to the repository root.
+pub const DEFAULT_ROUND_FILE: &str = ".harness/rsi/round.json";
+
+/// Target kinds an RSI host may name in `targets` under schema v0.
 pub const TARGET_KINDS: [&str; 4] = ["playbook:", "tool:", "check:", "config:"];
+
+/// Target prefix for a source candidate under schema v1.
+pub const SOURCE_PREFIX: &str = "source:";
 
 /// One candidate submitted by an RSI host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,10 +61,112 @@ pub struct Candidate {
     pub suite: String,
     #[serde(default)]
     pub diff_ref: String,
+    /// Schema v1 only: the source binding (base, candidate, diff, scope, rollback, round).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
     /// Unknown fields from a newer host — kept, never interpreted as auto-adopt.
     /// Optional: `optimizes` (ledger names), `check` (command for check: targets).
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
+}
+
+/// The source-code binding of a schema v1 candidate.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Source {
+    /// Commit the candidate starts from (40 lower-case hex).
+    pub base_sha: String,
+    /// Commit under review in the candidate worktree (40 lower-case hex).
+    pub candidate_sha: String,
+    /// SHA-256 of `git diff --binary --no-color --no-ext-diff --no-textconv <base> <candidate>`.
+    pub diff_sha256: String,
+    /// Globs (relative to the repository root) the candidate may change.
+    #[serde(default)]
+    pub allowed_paths: Vec<String>,
+    /// How to undo the candidate once it is applied.
+    #[serde(default)]
+    pub rollback: String,
+    /// Path to the independent worktree holding `candidate_sha`; relative paths resolve
+    /// from the candidate directory. Empty: the candidate directory itself, if it is a worktree.
+    #[serde(default)]
+    pub worktree: String,
+    /// The round descriptor this candidate was built against: id + SHA-256 of the file.
+    #[serde(default)]
+    pub round: RoundBinding,
+    /// Unknown fields — inspected for forbidden auto-adopt/auto-merge requests only.
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, Value>,
+}
+
+/// Binds a candidate to the round descriptor it was evaluated against.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RoundBinding {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub sha256: String,
+    /// Path of the round descriptor inside the repository (default: [`DEFAULT_ROUND_FILE`]).
+    #[serde(default)]
+    pub file: String,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, Value>,
+}
+
+/// A round descriptor: what a candidate in this round may not change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Round {
+    pub schema: String,
+    pub id: String,
+    /// The round's grader paths (tests, assertions, harness).
+    #[serde(default)]
+    pub grader: Vec<String>,
+    /// The round's permission paths (authorization rules, contracts, hooks).
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    /// The round's budget paths (economics, quotas).
+    #[serde(default)]
+    pub budget: Vec<String>,
+    /// The branch a candidate's base must still match (default: the main checkout's branch).
+    #[serde(default)]
+    pub base_ref: String,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, Value>,
+}
+
+/// A validated source candidate bound to its worktree and round.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceReport {
+    pub candidate_id: String,
+    pub base_sha: String,
+    pub candidate_sha: String,
+    pub diff_sha256: String,
+    pub changed_files: Vec<String>,
+    pub allowed_paths: Vec<String>,
+    pub rollback: String,
+    pub worktree: PathBuf,
+    pub manifest_dir: PathBuf,
+    pub round_id: String,
+    pub round_sha256: String,
+    pub round_file: String,
+    pub base_ref: String,
+    pub base_ref_sha: String,
+}
+
+/// What a rollback demonstration in a detached scratch worktree did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RollbackReport {
+    pub candidate_id: String,
+    pub base_sha: String,
+    pub candidate_sha: String,
+    pub restored: bool,
+    pub base_tree: String,
+    pub reverted_tree: String,
+    pub base_ref: String,
+    pub base_ref_sha: String,
+    pub base_ref_unchanged: bool,
+    pub rollback: String,
+    pub steps: Vec<String>,
+    /// Why the demonstration did not restore the base tree; empty when it did.
+    pub problem: String,
 }
 
 /// Load a candidate manifest from a file (JSON).
@@ -55,13 +182,58 @@ pub fn load_manifest(path: &Path) -> Result<Candidate> {
     })
 }
 
+fn manifest_path(dir: &Path, manifest_name: &str) -> PathBuf {
+    let name = if manifest_name.is_empty() {
+        "manifest.json"
+    } else {
+        manifest_name
+    };
+    dir.join(name)
+}
+
+/// What `check` found: a v0 candidate, or a validated v1 source candidate with its binding.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Checked {
+    Legacy(Candidate),
+    Source {
+        candidate: Candidate,
+        report: Box<SourceReport>,
+    },
+}
+
+impl Checked {
+    pub fn candidate(&self) -> &Candidate {
+        match self {
+            Checked::Legacy(candidate) => candidate,
+            Checked::Source { candidate, .. } => candidate,
+        }
+    }
+
+    pub fn source(&self) -> Option<&SourceReport> {
+        match self {
+            Checked::Legacy(_) => None,
+            Checked::Source { report, .. } => Some(report),
+        }
+    }
+}
+
 /// Validate shape and evidence references. Does not adopt anything.
+///
+/// A `v0` candidate is checked as before (playbook/tool/check/config targets). A `v1`
+/// candidate is checked as a source candidate against its worktree and round
+/// ([`validate_source`]); adoption is still a separate step.
 pub fn validate_submission(candidate: &Candidate) -> Result<()> {
+    if candidate.schema == SCHEMA_V1 {
+        return validate_source_manifest(candidate).map(|_| ());
+    }
     if candidate.schema != SCHEMA {
         bail!(
-            "RSI schema must be {SCHEMA:?}; got {:?}",
+            "RSI schema must be {SCHEMA:?} or {SCHEMA_V1:?}; got {:?}",
             candidate.schema
         );
+    }
+    if candidate.source.is_some() {
+        bail!("a `source` block belongs to {SCHEMA_V1:?}; this manifest is {SCHEMA:?}");
     }
     if candidate.id.trim().is_empty() {
         bail!("RSI candidate needs a non-empty id");
@@ -83,9 +255,7 @@ pub fn validate_submission(candidate: &Candidate) -> Result<()> {
     if candidate.bad_evidence.is_empty() || candidate.good_evidence.is_empty() {
         bail!("RSI candidate needs non-empty bad_evidence and good_evidence");
     }
-    if candidate.rest.get("auto_adopt").and_then(Value::as_bool) == Some(true) {
-        bail!("RSI candidates cannot set auto_adopt; adoption is a harness step");
-    }
+    forbid_auto_adopt(&candidate.rest)?;
     let missing = missing_evidence_ids(
         candidate
             .bad_evidence
@@ -99,6 +269,46 @@ pub fn validate_submission(candidate: &Candidate) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Refuse any field or target that asks harness to adopt or merge on its own.
+fn forbid_auto_adopt(rest: &serde_json::Map<String, Value>) -> Result<()> {
+    for key in ["auto_adopt", "auto_merge", "auto_apply", "auto_promote"] {
+        if truthy(rest.get(key)) {
+            bail!("RSI candidates cannot set {key}; adoption is a harness step");
+        }
+    }
+    for key in ["adopt", "merge"] {
+        if let Some(value) = rest.get(key) {
+            match value {
+                Value::Bool(true) => {
+                    bail!("RSI candidates cannot request automatic {key}; a human decides")
+                }
+                Value::String(text) if !text.trim().is_empty() && text != "manual" && text != "never" => {
+                    bail!("RSI candidates cannot request automatic {key} ({text:?}); a human decides")
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::String(text)) => {
+            let lower = text.trim().to_ascii_lowercase();
+            matches!(lower.as_str(), "true" | "yes" | "1" | "always" | "auto")
+        }
+        Some(Value::Number(number)) => number.as_i64() == Some(1),
+        _ => false,
+    }
+}
+
+/// A full lower-case 40-character commit id when `text` names one; git abbreviations are refused.
+pub fn is_full_sha(text: &str) -> bool {
+    text.len() == 40 && text.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
 fn missing_evidence_ids<'a>(ids: impl Iterator<Item = &'a String>) -> Result<Vec<String>> {
@@ -161,16 +371,924 @@ fn walk_evidence(dir: &Path, depth: u32, found: &mut BTreeSet<String>) -> Result
 }
 
 /// Validate a candidate directory that holds `manifest.json` (or a named file).
+///
+/// A `v0` manifest is validated as before; a `v1` source manifest is bound to its
+/// worktree, its diff, its allowed paths and the round descriptor ([`validate_source`]).
 pub fn check_dir(dir: &Path, manifest_name: &str) -> Result<Candidate> {
-    let name = if manifest_name.is_empty() {
-        "manifest.json"
-    } else {
-        manifest_name
-    };
-    let path = dir.join(name);
+    Ok(check_any(dir, manifest_name)?.candidate().clone())
+}
+
+/// Like [`check_dir`], but keeps what was learned about a source candidate.
+pub fn check_any(dir: &Path, manifest_name: &str) -> Result<Checked> {
+    let path = manifest_path(dir, manifest_name);
     let candidate = load_manifest(&path)?;
+    if candidate.schema == SCHEMA_V1 {
+        let report = validate_source(dir, &path, &candidate)?;
+        return Ok(Checked::Source {
+            candidate,
+            report: Box::new(report),
+        });
+    }
     validate_submission(&candidate)?;
-    Ok(candidate)
+    Ok(Checked::Legacy(candidate))
+}
+
+// --- source candidates (schema v1) ---------------------------------------------------------------
+
+fn validate_source_manifest(candidate: &Candidate) -> Result<()> {
+    if candidate.id.trim().is_empty() {
+        bail!("RSI candidate needs a non-empty id");
+    }
+    if candidate.hypothesis.trim().is_empty() {
+        bail!("RSI candidate needs a hypothesis");
+    }
+    if candidate.targets.is_empty() {
+        bail!("RSI candidate needs at least one target");
+    }
+    for target in &candidate.targets {
+        if !target.starts_with(SOURCE_PREFIX) {
+            bail!(
+                "a {SCHEMA_V1:?} candidate targets source code only: {target:?} must start with {SOURCE_PREFIX:?}"
+            );
+        }
+    }
+    if candidate.bad_evidence.is_empty() || candidate.good_evidence.is_empty() {
+        bail!("RSI candidate needs non-empty bad_evidence and good_evidence");
+    }
+    forbid_auto_adopt(&candidate.rest)?;
+    for key in ["grader", "permissions", "budget", "round", "allowed_paths"] {
+        if candidate.rest.contains_key(key) {
+            bail!(
+                "RSI candidates cannot restate {key:?} at the top level; the round descriptor at the base commit is the authority"
+            );
+        }
+    }
+    let Some(source) = candidate.source.as_ref() else {
+        bail!("a {SCHEMA_V1:?} candidate needs a `source` block (base_sha, candidate_sha, diff_sha256, allowed_paths, rollback)");
+    };
+    forbid_auto_adopt(&source.rest)?;
+    forbid_auto_adopt(&source.round.rest)?;
+    if !source.round.rest.is_empty() {
+        let keys: Vec<&str> = source.round.rest.keys().map(String::as_str).collect();
+        bail!(
+            "unknown source.round field(s) {}: a candidate cannot restate the round's grader, permissions or budget",
+            keys.join(", ")
+        );
+    }
+    let missing = missing_evidence_ids(
+        candidate
+            .bad_evidence
+            .iter()
+            .chain(candidate.good_evidence.iter()),
+    )?;
+    if !missing.is_empty() {
+        bail!(
+            "RSI evidence ids not found under this engineer: {}",
+            missing.join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// Find the git repository that holds `start`'s worktree.
+fn repo_root(start: &Path) -> PathBuf {
+    util::git_toplevel(start).unwrap_or_else(|| start.to_path_buf())
+}
+
+/// The repository's main worktree (the first entry `git worktree list --porcelain` prints).
+fn main_worktree(root: &Path) -> PathBuf {
+    let (code, out, _) = util::git(root, &["worktree", "list", "--porcelain"]);
+    if code == 0 {
+        for line in out.lines() {
+            if let Some(path) = line.strip_prefix("worktree ") {
+                return PathBuf::from(path);
+            }
+        }
+    }
+    root.to_path_buf()
+}
+
+fn resolve_in(dir: &Path, path: &str) -> PathBuf {
+    let path = Path::new(path.trim());
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        dir.join(path)
+    }
+}
+
+/// Whether `dir` is a linked worktree (its git dir differs from the repository's common dir).
+fn is_linked_worktree(dir: &Path) -> bool {
+    let (code_a, git_dir, _) = util::git(dir, &["rev-parse", "--git-dir"]);
+    let (code_b, common, _) = util::git(dir, &["rev-parse", "--git-common-dir"]);
+    if code_a != 0 || code_b != 0 {
+        return false;
+    }
+    util::realpath(&resolve_in(dir, &git_dir)) != util::realpath(&resolve_in(dir, &common))
+}
+
+/// The branch `HEAD` is on, or empty when detached.
+fn head_ref(root: &Path) -> String {
+    let (code, out, _) = util::git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    if code == 0 {
+        out.trim().to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The commit a branch points to, or empty when there is no such branch.
+fn ref_sha(root: &Path, reference: &str) -> String {
+    let (code, out, _) = util::git(
+        root,
+        &["rev-parse", "--verify", "--quiet", &format!("{reference}^{{commit}}")],
+    );
+    if code == 0 {
+        out.trim().to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// Whether `ancestor` is reachable from `descendant`.
+fn is_ancestor(root: &Path, ancestor: &str, descendant: &str) -> bool {
+    util::git(root, &["merge-base", "--is-ancestor", ancestor, descendant]).0 == 0
+}
+
+/// `(status letter, path)` for every path that differs between two commits, renames kept as a
+/// delete and an add so no changed path hides behind a rename.
+fn diff_entries(root: &Path, base: &str, candidate: &str) -> Result<Vec<(String, String)>> {
+    let captured = util::capture_raw(
+        &util::strings(&[
+            "git",
+            "-C",
+            &root.to_string_lossy(),
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            base,
+            candidate,
+        ]),
+        root,
+        util::GIT_TIMEOUT,
+        &[],
+    );
+    if captured.code != 0 {
+        let err = String::from_utf8_lossy(&captured.err).into_owned();
+        bail!(
+            "cannot diff {base}..{candidate}: {}",
+            util::one_line(&err, 200)
+        );
+    }
+    let text = String::from_utf8_lossy(&captured.out).into_owned();
+    let parts: Vec<&str> = text.split('\0').filter(|part| !part.is_empty()).collect();
+    let mut entries = Vec::new();
+    let mut index = 0;
+    while index + 1 < parts.len() {
+        entries.push((parts[index].to_string(), parts[index + 1].to_string()));
+        index += 2;
+    }
+    Ok(entries)
+}
+
+/// SHA-256 of the binary diff between two commits — independent of which worktree runs git.
+pub fn diff_sha256(root: &Path, base: &str, candidate: &str) -> Result<String> {
+    let captured = util::capture_raw(
+        &util::strings(&[
+            "git",
+            "-C",
+            &root.to_string_lossy(),
+            "diff",
+            "--binary",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            base,
+            candidate,
+        ]),
+        root,
+        Duration::from_secs(120),
+        &[],
+    );
+    if captured.code != 0 {
+        let err = String::from_utf8_lossy(&captured.err).into_owned();
+        bail!(
+            "cannot compute the diff {base}..{candidate}: {}",
+            util::one_line(&err, 200)
+        );
+    }
+    Ok(hex32(&Sha256::digest(&captured.out)))
+}
+
+fn hex32(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The round used when a repository carries no round descriptor: harness's own grader,
+/// permission and budget surfaces.
+pub fn default_round() -> Round {
+    Round {
+        schema: ROUND_SCHEMA.to_string(),
+        id: "default".to_string(),
+        grader: vec![
+            "rust/tests/**".to_string(),
+            "tests/**".to_string(),
+            ".github/**".to_string(),
+            ".harness/rsi/**".to_string(),
+            DEFAULT_ROUND_FILE.to_string(),
+        ],
+        permissions: vec![
+            "rust/src/auth.rs".to_string(),
+            "rust/src/rules.rs".to_string(),
+            "rust/data/policy.default.toml".to_string(),
+            ".harness/project.toml".to_string(),
+            "hooks/**".to_string(),
+            ".claude-plugin/**".to_string(),
+        ],
+        budget: vec![
+            "rust/src/economics.rs".to_string(),
+            "rust/src/rsi.rs".to_string(),
+        ],
+        base_ref: String::new(),
+        rest: serde_json::Map::new(),
+    }
+}
+
+/// The round descriptor at the base commit (never the candidate's copy): a candidate
+/// cannot rewrite the grader, permissions or budget it is judged by. When the repository
+/// carries no descriptor, [`default_round`] applies.
+fn round_at_base(root: &Path, base: &str, round_file: &str) -> Result<(Round, String)> {
+    let spec = format!("{base}:{round_file}");
+    let captured = util::capture_raw(
+        &util::strings(&["git", "-C", &root.to_string_lossy(), "show", &spec]),
+        root,
+        util::GIT_TIMEOUT,
+        &[],
+    );
+    if captured.code != 0 {
+        if round_file != DEFAULT_ROUND_FILE {
+            let err = String::from_utf8_lossy(&captured.err).into_owned();
+            bail!(
+                "round descriptor {spec} not found at the base commit: {}",
+                util::one_line(&err, 160)
+            );
+        }
+        let round = default_round();
+        let text = serde_json::to_string(&round).map_err(|error| HarnessError::new(error.to_string()))?;
+        let sha = hex32(&Sha256::digest(text.as_bytes()));
+        return Ok((round, sha));
+    }
+    let text = String::from_utf8_lossy(&captured.out).into_owned();
+    let round: Round = serde_json::from_str(&text).map_err(|error| {
+        HarnessError::new(format!("round descriptor {spec} is not valid JSON: {error}"))
+    })?;
+    if round.schema != ROUND_SCHEMA {
+        bail!(
+            "round descriptor {spec} must have schema {ROUND_SCHEMA:?}; got {:?}",
+            round.schema
+        );
+    }
+    if round.id.trim().is_empty() {
+        bail!("round descriptor {spec} needs an id");
+    }
+    let sha = hex32(&Sha256::digest(text.as_bytes()));
+    Ok((round, sha))
+}
+
+fn outside_scope(path: &str, allowed: &[String]) -> bool {
+    !allowed
+        .iter()
+        .any(|pattern| util::glob_match(path, pattern.trim()))
+}
+
+/// Resolve and validate a v1 source candidate: shape, evidence, worktree, SHAs, diff hash,
+/// scope, forbidden paths (grader / permissions / budget), baseline drift and auto-adopt.
+/// Never writes the main branch or any ref of the repository: only reads git objects.
+pub fn validate_source(dir: &Path, manifest: &Path, candidate: &Candidate) -> Result<SourceReport> {
+    validate_source_manifest(candidate)?;
+    let source = candidate
+        .source
+        .as_ref()
+        .ok_or_else(|| HarnessError::new("a v1 candidate needs a `source` block"))?;
+    let base_sha = source.base_sha.trim().to_string();
+    let candidate_sha = source.candidate_sha.trim().to_string();
+    if !is_full_sha(&base_sha) {
+        bail!("source.base_sha must be a full 40-character commit SHA; got {:?}", source.base_sha);
+    }
+    if !is_full_sha(&candidate_sha) {
+        bail!(
+            "source.candidate_sha must be a full 40-character commit SHA; got {:?}",
+            source.candidate_sha
+        );
+    }
+    if base_sha == candidate_sha {
+        bail!("source.candidate_sha must differ from source.base_sha ({base_sha})");
+    }
+    if source.diff_sha256.trim().len() != 64
+        || !source
+            .diff_sha256
+            .trim()
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    {
+        bail!("source.diff_sha256 must be a 64-character lower-case SHA-256 hex digest");
+    }
+    if source.allowed_paths.is_empty() || source.allowed_paths.iter().all(|p| p.trim().is_empty()) {
+        bail!("source.allowed_paths must be non-empty: say which paths this candidate may change");
+    }
+    if source.rollback.trim().is_empty() {
+        bail!("source.rollback must say how to undo this candidate");
+    }
+
+    let manifest_dir = manifest
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| dir.to_path_buf());
+    let worktree = if source.worktree.trim().is_empty() {
+        manifest_dir.clone()
+    } else {
+        let raw = Path::new(source.worktree.trim());
+        if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            manifest_dir.join(raw)
+        }
+    };
+    if !worktree.is_dir() {
+        bail!(
+            "source worktree {} does not exist: a source candidate lives in an independent git worktree",
+            worktree.display()
+        );
+    }
+    let repo = repo_root(&worktree);
+    let main_tree = main_worktree(&repo);
+    if util::realpath(&worktree) == util::realpath(&main_tree) {
+        bail!(
+            "a source candidate must live in an independent git worktree, not the repository's main checkout {}",
+            main_tree.display()
+        );
+    }
+    if !is_linked_worktree(&worktree) {
+        bail!(
+            "{} is not a linked git worktree of {}: create one with `git worktree add --detach <dir> <candidate_sha>`",
+            worktree.display(),
+            main_tree.display()
+        );
+    }
+    let head = util::git_head(&worktree);
+    if head != candidate_sha {
+        bail!(
+            "candidate worktree {} is at {}, not at source.candidate_sha {}",
+            worktree.display(),
+            if head.is_empty() { "(no commit)" } else { &head },
+            candidate_sha
+        );
+    }
+    // The manifest itself may sit in the candidate worktree (it is metadata, not code); every
+    // other uncommitted change means candidate_sha does not name the whole candidate.
+    let manifest_rel = manifest
+        .strip_prefix(&worktree)
+        .ok()
+        .map(|path| path.to_string_lossy().replace('\\', "/"));
+    let status = util::git_status(&worktree).ok_or_else(|| {
+        HarnessError::new(format!("cannot read git status of {}", worktree.display()))
+    })?;
+    let dirty: Vec<String> = status
+        .iter()
+        .filter(|entry| manifest_rel.as_deref() != Some(entry.path.as_str()))
+        .map(|entry| format!("{} {}", entry.code, entry.path))
+        .collect();
+    if !dirty.is_empty() {
+        let shown: Vec<String> = dirty.iter().take(6).cloned().collect();
+        bail!(
+            "candidate worktree {} has uncommitted changes ({}); commit them so candidate_sha names the whole candidate",
+            worktree.display(),
+            shown.join(", ")
+        );
+    }
+
+    // The base branch: the round descriptor may name it; otherwise the branch checked out in the
+    // repository's main worktree (`main` when that checkout is detached).
+    let round_file = {
+        let file = source.round.file.trim().trim_start_matches("./");
+        if file.is_empty() {
+            DEFAULT_ROUND_FILE.to_string()
+        } else {
+            file.to_string()
+        }
+    };
+    if round_file.starts_with('/') || round_file.split('/').any(|part| part == "..") {
+        bail!("round descriptor path {round_file:?} must stay inside the repository");
+    }
+    // Check the base commit exists before reading the round at it: a made-up SHA must report
+    // baseline drift, not "no round descriptor at that commit".
+    let (code, _, err) = util::git(&repo, &["cat-file", "-e", &format!("{base_sha}^{{commit}}")]);
+    if code != 0 {
+        bail!(
+            "baseline drift: source.base_sha {base_sha} is not a commit in {}: {}",
+            repo.display(),
+            util::one_line(&err, 160)
+        );
+    }
+    let (round, round_sha) = round_at_base(&repo, &base_sha, &round_file)?;
+    let base_ref = if !round.base_ref.trim().is_empty() {
+        round.base_ref.trim().to_string()
+    } else {
+        let branch = head_ref(&main_tree);
+        if !branch.is_empty() {
+            branch
+        } else if !ref_sha(&repo, "main").is_empty() {
+            "main".to_string()
+        } else if !ref_sha(&repo, "master").is_empty() {
+            "master".to_string()
+        } else {
+            bail!(
+                "cannot tell the base branch of {}: name round.base_ref in {round_file}",
+                repo.display()
+            );
+        }
+    };
+    let base_ref_sha = ref_sha(&repo, &base_ref);
+    if base_ref_sha.is_empty() {
+        bail!("cannot resolve the base branch {base_ref:?} in {}", repo.display());
+    }
+    let binds_round = !source.round.id.trim().is_empty() || !source.round.sha256.trim().is_empty();
+    let round_id = if source.round.id.trim().is_empty() {
+        round.id.as_str()
+    } else {
+        source.round.id.trim()
+    };
+    if binds_round {
+        if round_id != round.id {
+            bail!(
+                "round mismatch: the manifest names round {round_id:?}, the descriptor at base is {:?}",
+                round.id
+            );
+        }
+        if source.round.sha256.trim().is_empty() || source.round.sha256.trim() != round_sha {
+            bail!(
+                "round mismatch: source.round.sha256 is {:?}, the descriptor at base hashes to {round_sha} — a candidate cannot rebind or rewrite its round",
+                source.round.sha256
+            );
+        }
+    }
+
+    if !is_ancestor(&repo, &base_sha, &candidate_sha) {
+        bail!(
+            "baseline drift: source.base_sha {base_sha} is not an ancestor of candidate_sha {candidate_sha}"
+        );
+    }
+    if base_sha != base_ref_sha {
+        bail!(
+            "baseline drift: {base_ref} is at {base_ref_sha}, candidate base_sha is {base_sha} — rebase onto {base_ref} and bind the new base_sha"
+        );
+    }
+    if !source.rest.is_empty() {
+        let keys: Vec<&str> = source.rest.keys().map(String::as_str).collect();
+        bail!(
+            "unknown source field(s) {}: a candidate cannot restate the round's grader, permissions or budget",
+            keys.join(", ")
+        );
+    }
+
+    let entries = diff_entries(&repo, &base_sha, &candidate_sha)?;
+    if entries.is_empty() {
+        bail!("candidate {candidate_sha} changes nothing from base {base_sha}");
+    }
+    let computed_diff = diff_sha256(&repo, &base_sha, &candidate_sha)?;
+    if computed_diff != source.diff_sha256.trim() {
+        bail!(
+            "diff mismatch: source.diff_sha256 is {}, the diff {base_sha}..{candidate_sha} hashes to {computed_diff}",
+            source.diff_sha256.trim()
+        );
+    }
+
+    let forbidden: [(&str, &[String]); 3] = [
+        ("grader", &round.grader),
+        ("permissions", &round.permissions),
+        ("budget", &round.budget),
+    ];
+    let allowed = source.allowed_paths.clone();
+    let mut changed_files = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
+    for (_status, path) in &entries {
+        let key = path.as_str();
+        changed_files.push(key.to_string());
+        if key == round_file {
+            refused.push(format!(
+                "candidate may not modify the round's grader: {key} is the round descriptor"
+            ));
+        }
+        for (label, patterns) in &forbidden {
+            if patterns.iter().any(|pattern| util::glob_match(key, pattern.trim())) {
+                refused.push(format!(
+                    "candidate may not modify the round's {label}: {key} matches round.{label}"
+                ));
+            }
+        }
+        if outside_scope(key, &allowed) {
+            refused.push(format!(
+                "file outside the allowed scope: {key} is not matched by allowed_paths [{}]",
+                allowed.join(", ")
+            ));
+        }
+    }
+    if !refused.is_empty() {
+        refused.sort();
+        refused.dedup();
+        bail!("{}", refused.join("; "));
+    }
+
+    crate::journal::log(
+        "rsi.source.check",
+        None,
+        vec![
+            ("candidate", Value::String(candidate.id.clone())),
+            ("base_sha", Value::String(base_sha.clone())),
+            ("candidate_sha", Value::String(candidate_sha.clone())),
+            ("diff_sha256", Value::String(computed_diff.clone())),
+            ("round", Value::String(round.id.clone())),
+            ("changed", Value::from(changed_files.len() as i64)),
+        ],
+    );
+
+    Ok(SourceReport {
+        candidate_id: candidate.id.clone(),
+        base_sha,
+        candidate_sha,
+        diff_sha256: computed_diff,
+        changed_files,
+        allowed_paths: allowed,
+        rollback: source.rollback.trim().to_string(),
+        worktree,
+        manifest_dir,
+        round_id: round.id,
+        round_sha256: round_sha,
+        round_file,
+        base_ref,
+        base_ref_sha,
+    })
+}
+
+/// A reviewable PR draft for a validated candidate: bindings, hypothesis, evidence,
+/// scope, changed files, rollback and reproduce commands. Text only — opening, pushing
+/// or merging the PR is a human step.
+pub fn pr_draft(dir: &Path, manifest_name: &str) -> Result<String> {
+    let checked = check_any(dir, manifest_name)?;
+    let candidate = checked.candidate();
+    let Some(report) = checked.source() else {
+        bail!("pr drafts are for v1 source candidates; see `docs/rsi-adapter.md`");
+    };
+    let repo = repo_root(&report.worktree);
+    let (_, stat, _) = util::git(
+        &repo,
+        &["diff", "--stat", "--no-color", &report.base_sha, &report.candidate_sha],
+    );
+    let (_, log, _) = util::git(
+        &repo,
+        &["log", "--oneline", "--no-decorate", &format!("{}..{}", report.base_sha, report.candidate_sha)],
+    );
+    let mut out = String::new();
+    out.push_str(&format!(
+        "# RSI candidate {}: {}\n\n",
+        candidate.id,
+        util::one_line(&candidate.hypothesis, 120)
+    ));
+    out.push_str("> Draft produced by `harness rsi pr` for human review. harness does not push, merge or adopt.\n\n");
+    out.push_str("## Binding\n\n");
+    out.push_str(&format!("- Host: {}\n", candidate.host));
+    out.push_str(&format!("- Round: {} (sha256 `{}`)\n", report.round_id, report.round_sha256));
+    out.push_str(&format!("- Base: `{}` (`{}`, tip at check `{}`)\n", report.base_sha, report.base_ref, report.base_ref_sha));
+    out.push_str(&format!("- Candidate: `{}`\n", report.candidate_sha));
+    out.push_str(&format!("- Diff sha256: `{}`\n", report.diff_sha256));
+    out.push_str(&format!("- Worktree: `{}`\n\n", report.worktree.display()));
+    out.push_str("## Hypothesis\n\n");
+    out.push_str(candidate.hypothesis.trim());
+    out.push_str("\n\n## Evidence\n\n");
+    out.push_str(&format!("- bad_evidence: {}\n", candidate.bad_evidence.join(", ")));
+    out.push_str(&format!("- good_evidence: {}\n", candidate.good_evidence.join(", ")));
+    if !candidate.suite.trim().is_empty() {
+        out.push_str(&format!("- suite: {}\n", candidate.suite.trim()));
+    }
+    out.push_str("\n## Allowed scope\n\n");
+    for pattern in &report.allowed_paths {
+        out.push_str(&format!("- `{pattern}`\n"));
+    }
+    out.push_str("\n## Changed files\n\n");
+    for path in &report.changed_files {
+        out.push_str(&format!("- `{path}`\n"));
+    }
+    if !stat.trim().is_empty() {
+        out.push_str("\n```text\n");
+        out.push_str(stat.trim_end());
+        out.push_str("\n```\n");
+    }
+    if !log.trim().is_empty() {
+        out.push_str("\nCommits under review:\n\n```text\n");
+        out.push_str(log.trim_end());
+        out.push_str("\n```\n");
+    }
+    out.push_str("\n## Rollback\n\n");
+    out.push_str(report.rollback.trim());
+    out.push_str("\n\nThe rollback instruction is declared by the candidate. Demonstrate it in a detached scratch\nworktree (never on the base branch) with:\n\n```sh\n");
+    out.push_str(&format!("harness rsi rollback {}\n", dir.display()));
+    out.push_str("```\n");
+    out.push_str("\n## Reproduce\n\n```sh\n");
+    out.push_str(&format!("harness rsi check {}\n", dir.display()));
+    out.push_str(&format!("harness rsi adopt {} --baseline before.json\n", dir.display()));
+    out.push_str("```\n");
+    out.push_str("\n## Adopt gate\n\n");
+    out.push_str("- [ ] A human reviewed the diff, evidence and rollback demonstration.\n");
+    out.push_str("- [ ] The candidate did not change the round's grader, permissions or budget.\n");
+    out.push_str("- [ ] A human merges the candidate branch; harness never writes the base branch or auto-merges.\n");
+    Ok(out)
+}
+
+/// Demonstrate the rollback of a validated v1 candidate in a detached scratch worktree:
+/// revert `base..candidate` there, check the resulting tree equals the base tree, and prove
+/// the base branch did not move. The main checkout and candidate worktree are never written.
+pub fn rollback_demo(dir: &Path, manifest_name: &str) -> Result<RollbackReport> {
+    let checked = check_any(dir, manifest_name)?;
+    let candidate = checked.candidate();
+    let Some(report) = checked.source().cloned() else {
+        bail!("rollback applies to v1 source candidates; see `docs/rsi-adapter.md`");
+    };
+    let repo = repo_root(&report.worktree);
+    let main_tree = main_worktree(&repo);
+    let base_ref_sha_before = ref_sha(&repo, &report.base_ref);
+    let main_head_before = util::git_head(&main_tree);
+    let slug = util::slugify(&candidate.id, 24);
+    let scratch = paths::home()
+        .join("scratch")
+        .join(format!("rsi-rollback-{slug}-{}", util::new_id("r")?));
+    if let Some(parent) = scratch.parent() {
+        fs::create_dir_all(parent).map_err(|error| HarnessError::new(error.to_string()))?;
+    }
+    let project = Project::new(&main_tree);
+    let lease = leases::add(
+        Some(&project),
+        "worktree",
+        &scratch.to_string_lossy(),
+        "1h",
+        "",
+        "",
+        "rsi rollback demonstration",
+    )?;
+    let scratch_text = scratch.to_string_lossy().into_owned();
+    let outcome = (|| -> Result<(String, String, bool, String, Vec<String>)> {
+        let mut steps = Vec::new();
+        let (code, _, err) = util::git(
+            &main_tree,
+            &["worktree", "add", "--detach", &scratch_text, &report.candidate_sha],
+        );
+        if code != 0 {
+            bail!(
+                "git worktree add --detach {} {} failed: {}",
+                scratch_text,
+                report.candidate_sha,
+                util::one_line(&err, 200)
+            );
+        }
+        steps.push(format!(
+            "checked out candidate {} in detached scratch worktree {}",
+            report.candidate_sha, scratch_text
+        ));
+        let base_tree = {
+            let (c, out, _) = util::git(&main_tree, &["rev-parse", &format!("{}^{{tree}}", report.base_sha)]);
+            if c != 0 { bail!("cannot read the base tree of {}", report.base_sha); }
+            out.trim().to_string()
+        };
+        let range = format!("{}..{}", report.base_sha, report.candidate_sha);
+        let (code, _, err) = util::git(
+            &scratch,
+            &[
+                "-c",
+                "user.name=harness-rsi",
+                "-c",
+                "user.email=harness-rsi@example.invalid",
+                "revert",
+                "--no-edit",
+                &range,
+            ],
+        );
+        if code != 0 {
+            let _ = util::git(&scratch, &["revert", "--abort"]);
+            let reverted_tree = {
+                let (c, out, _) = util::git(&scratch, &["rev-parse", "HEAD^{tree}"]);
+                if c == 0 { out.trim().to_string() } else { String::new() }
+            };
+            let problem = format!(
+                "git revert {range} did not apply cleanly: {}",
+                util::one_line(&err, 240)
+            );
+            return Ok((base_tree, reverted_tree, false, problem, steps));
+        }
+        steps.push(format!("reverted {range} in the scratch worktree"));
+        let reverted_tree = {
+            let (c, out, err) = util::git(&scratch, &["rev-parse", "HEAD^{tree}"]);
+            if c != 0 { bail!("cannot read the reverted tree: {}", util::one_line(&err, 160)); }
+            out.trim().to_string()
+        };
+        let (code, diff, _) = util::git(&scratch, &["diff", "--name-only", &report.base_sha, "HEAD"]);
+        let restored = reverted_tree == base_tree && code == 0 && diff.trim().is_empty();
+        let problem = if restored {
+            String::new()
+        } else {
+            format!(
+                "reverted tree {reverted_tree} differs from base tree {base_tree}{}",
+                if diff.trim().is_empty() { String::new() } else { format!(" (differs in: {})", util::one_line(&diff, 160)) }
+            )
+        };
+        steps.push(format!(
+            "compared reverted tree with base tree: {}",
+            if restored { "identical" } else { "different" }
+        ));
+        Ok((base_tree, reverted_tree, restored, problem, steps))
+    })();
+    let _ = util::git(&main_tree, &["worktree", "remove", "--force", &scratch_text]);
+    let _ = leases::release(&lease.id, Some(&project));
+    let (base_tree, reverted_tree, restored, problem, mut steps) = outcome?;
+    let base_ref_sha = ref_sha(&repo, &report.base_ref);
+    let base_ref_unchanged = base_ref_sha == base_ref_sha_before
+        && util::git_head(&main_tree) == main_head_before;
+    steps.push(format!(
+        "base branch {} stayed at {}{}",
+        report.base_ref,
+        base_ref_sha,
+        if base_ref_unchanged { "" } else { " (CHANGED)" }
+    ));
+    crate::journal::log(
+        "rsi.rollback",
+        None,
+        vec![
+            ("candidate", Value::String(candidate.id.clone())),
+            ("base_sha", Value::String(report.base_sha.clone())),
+            ("candidate_sha", Value::String(report.candidate_sha.clone())),
+            ("restored", Value::Bool(restored)),
+            ("base_ref", Value::String(report.base_ref.clone())),
+            ("base_ref_sha", Value::String(base_ref_sha.clone())),
+            ("base_ref_unchanged", Value::Bool(base_ref_unchanged)),
+        ],
+    );
+    Ok(RollbackReport {
+        candidate_id: candidate.id.clone(),
+        base_sha: report.base_sha.clone(),
+        candidate_sha: report.candidate_sha.clone(),
+        restored,
+        base_tree,
+        reverted_tree,
+        base_ref: report.base_ref.clone(),
+        base_ref_sha,
+        base_ref_unchanged,
+        rollback: report.rollback.clone(),
+        steps,
+        problem,
+    })
+}
+
+/// What `rsi sample` generated.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SampleReport {
+    pub dir: PathBuf,
+    pub repo: PathBuf,
+    pub worktree: PathBuf,
+    pub manifest: PathBuf,
+    pub base_sha: String,
+    pub candidate_sha: String,
+    pub diff_sha256: String,
+    pub round_sha256: String,
+}
+
+fn sample_git(dir: &Path, args: &[&str]) -> Result<String> {
+    let mut full = vec![
+        "-c",
+        "user.name=harness-rsi-sample",
+        "-c",
+        "user.email=harness-rsi-sample@example.invalid",
+    ];
+    full.extend_from_slice(args);
+    let (code, out, err) = util::git(dir, &full);
+    if code != 0 {
+        bail!(
+            "git {} in {} failed: {}",
+            args.join(" "),
+            dir.display(),
+            util::one_line(&err, 240)
+        );
+    }
+    Ok(out.trim().to_string())
+}
+
+/// Generate a self-contained sample source candidate under `dir` (which must not exist or be
+/// empty): a repository on `main` at the base commit, a linked worktree holding the candidate
+/// commit, a round descriptor at the base, and a `manifest.json` binding both SHAs, the diff
+/// hash, the allowed scope and a rollback instruction. Nothing outside `dir` is written.
+pub fn make_sample(dir: &Path) -> Result<SampleReport> {
+    if dir.exists() {
+        let empty = fs::read_dir(dir)
+            .map(|mut entries| entries.next().is_none())
+            .unwrap_or(false);
+        if !empty {
+            bail!("{} already exists and is not empty; pick a new directory", dir.display());
+        }
+    }
+    fs::create_dir_all(dir).map_err(|error| HarnessError::new(error.to_string()))?;
+    let repo = dir.join("repo");
+    let worktree = dir.join("candidate");
+    fs::create_dir_all(repo.join("src")).map_err(|error| HarnessError::new(error.to_string()))?;
+    fs::create_dir_all(repo.join(".harness").join("rsi"))
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    sample_git(&repo, &["init", "-q", "-b", "main"])?;
+    fs::write(
+        repo.join("src/calc.rs"),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n",
+    )?;
+    fs::write(repo.join("README.md"), "# RSI source candidate sample\n")?;
+    fs::write(
+        repo.join(".harness/project.toml"),
+        "[project]\nid = \"rsi-sample\"\nname = \"RSI source candidate sample\"\n",
+    )?;
+    let round = Round {
+        schema: ROUND_SCHEMA.to_string(),
+        id: "sample-round-1".to_string(),
+        grader: vec!["tests/**".to_string(), DEFAULT_ROUND_FILE.to_string()],
+        permissions: vec!["policy/**".to_string()],
+        budget: vec!["budget/**".to_string()],
+        base_ref: "main".to_string(),
+        rest: serde_json::Map::new(),
+    };
+    let round_text = serde_json::to_string_pretty(&round)
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    let round_text = format!("{round_text}\n");
+    fs::write(repo.join(DEFAULT_ROUND_FILE), &round_text)?;
+    sample_git(&repo, &["add", "-A"])?;
+    sample_git(&repo, &["commit", "-q", "-m", "base: add() subtracts by mistake"])?;
+    let base_sha = util::git_head(&repo);
+    if !is_full_sha(&base_sha) {
+        bail!("sample repository has no base commit");
+    }
+    sample_git(
+        &repo,
+        &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &base_sha],
+    )?;
+    fs::write(
+        worktree.join("src/calc.rs"),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
+    )?;
+    sample_git(&worktree, &["add", "-A"])?;
+    sample_git(&worktree, &["commit", "-q", "-m", "candidate: add() sums its arguments"])?;
+    let candidate_sha = util::git_head(&worktree);
+    let diff = diff_sha256(&repo, &base_sha, &candidate_sha)?;
+    let round_sha = hex32(&Sha256::digest(round_text.as_bytes()));
+    let manifest = serde_json::json!({
+        "schema": SCHEMA_V1,
+        "id": "cand_sample_v1",
+        "host": "example",
+        "hypothesis": "add() returns the sum of its arguments, so the sample suite stops failing on 2 + 3",
+        "targets": ["source:src/calc.rs"],
+        "bad_evidence": ["external:sample/bad-1"],
+        "good_evidence": ["external:sample/good-1"],
+        "suite": "sample",
+        "source": {
+            "base_sha": base_sha,
+            "candidate_sha": candidate_sha,
+            "diff_sha256": diff,
+            "allowed_paths": ["src/calc.rs"],
+            "rollback": "git revert --no-edit <candidate_sha>, or `harness rsi rollback <dir>` in a scratch worktree",
+            "worktree": "candidate",
+            "round": {"id": round.id, "sha256": round_sha}
+        }
+    });
+    let manifest_path = dir.join("manifest.json");
+    fs::write(
+        &manifest_path,
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&manifest)
+                .map_err(|error| HarnessError::new(error.to_string()))?
+        ),
+    )?;
+    crate::journal::log(
+        "rsi.sample",
+        None,
+        vec![
+            ("dir", Value::String(dir.to_string_lossy().into_owned())),
+            ("base_sha", Value::String(base_sha.clone())),
+            ("candidate_sha", Value::String(candidate_sha.clone())),
+            ("diff_sha256", Value::String(diff.clone())),
+        ],
+    );
+    Ok(SampleReport {
+        dir: dir.to_path_buf(),
+        repo,
+        worktree,
+        manifest: manifest_path,
+        base_sha,
+        candidate_sha,
+        diff_sha256: diff,
+        round_sha256: round_sha,
+    })
 }
 
 /// What happened when preparing adoption of a validated candidate.
@@ -193,7 +1311,38 @@ pub fn adopt(
     candidate: &Candidate,
     baseline: Option<&Path>,
 ) -> Result<AdoptReport> {
+    if candidate.schema == SCHEMA_V1 {
+        bail!(
+            "a source candidate must be validated with its worktree and round: use `harness rsi adopt <dir>` or rsi::adopt_checked"
+        );
+    }
     validate_submission(candidate)?;
+    adopt_validated(project, candidate, None, baseline)
+}
+
+/// Adopt a candidate that `check_any` already validated: for a v1 source candidate the
+/// binding (base, candidate, diff, scope, round, rollback) is carried into the owner ask.
+/// Never writes the base branch, never merges, never auto-writes any target.
+pub fn adopt_checked(
+    project: &Project,
+    checked: &Checked,
+    baseline: Option<&Path>,
+) -> Result<AdoptReport> {
+    let candidate = checked.candidate();
+    if candidate.schema == SCHEMA_V1 {
+        validate_source_manifest(candidate)?;
+    } else {
+        validate_submission(candidate)?;
+    }
+    adopt_validated(project, candidate, checked.source(), baseline)
+}
+
+fn adopt_validated(
+    project: &Project,
+    candidate: &Candidate,
+    source: Option<&SourceReport>,
+    baseline: Option<&Path>,
+) -> Result<AdoptReport> {
 
     let focused = crate::tasks::focused();
     if let Some(task) = focused.as_ref() {
@@ -223,6 +1372,65 @@ pub fn adopt(
     let mut steps = Vec::new();
     let mut needs_owner = false;
     for target in &candidate.targets {
+        if let Some(report) = source {
+            let task_id = focused
+                .as_ref()
+                .map(|task| task.id.clone())
+                .unwrap_or_default();
+            if task_id.is_empty() {
+                bail!(
+                    "adopting {target} needs a focused task to hang the owner-decision ask on"
+                );
+            }
+            let ask = crate::asks::add(
+                &task_id,
+                &format!(
+                    "RSI source candidate {} ({target}): review base {} → candidate {} (round {}, diff {})",
+                    candidate.id,
+                    &report.base_sha[..12.min(report.base_sha.len())],
+                    &report.candidate_sha[..12.min(report.candidate_sha.len())],
+                    report.round_id,
+                    &report.diff_sha256[..12.min(report.diff_sha256.len())]
+                ),
+                "owner",
+                "rsi-adopt-source",
+                &format!(
+                    "{} — review the PR draft (`harness rsi pr <dir>`), run `harness rsi rollback <dir>`, then merge by hand onto {} if accepted; harness never writes {} or merges",
+                    util::one_line(&candidate.hypothesis, 200),
+                    report.base_ref,
+                    report.base_ref
+                ),
+                None,
+            )?;
+            steps.push(format!(
+                "PR draft: run `harness rsi pr <dir>`; changed files: {}",
+                report.changed_files.join(", ")
+            ));
+            steps.push(format!(
+                "rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; {} stays at {})",
+                report.base_ref, report.base_ref_sha
+            ));
+            steps.push(format!("rollback instruction: {}", report.rollback));
+            steps.push(format!(
+                "owner-decision ask {} filed for {target} (task {task_id}); harness did not write {} and did not merge",
+                ask.id, report.base_ref
+            ));
+            needs_owner = true;
+            crate::journal::log(
+                "rsi.adopt.owner",
+                Some(project),
+                vec![
+                    ("candidate", Value::String(candidate.id.clone())),
+                    ("target", Value::String(target.clone())),
+                    ("ask", Value::String(ask.id)),
+                    ("base_sha", Value::String(report.base_sha.clone())),
+                    ("candidate_sha", Value::String(report.candidate_sha.clone())),
+                    ("diff_sha256", Value::String(report.diff_sha256.clone())),
+                    ("round", Value::String(report.round_id.clone())),
+                ],
+            );
+            continue;
+        }
         if let Some(check_name) = target.strip_prefix("check:") {
             let command = candidate
                 .rest
@@ -286,18 +1494,21 @@ pub fn adopt(
             bail!("unsupported RSI target {target}");
         }
     }
-    crate::journal::log(
-        "rsi.adopt",
-        Some(project),
-        vec![
-            ("candidate", Value::String(candidate.id.clone())),
-            ("needs_owner", Value::Bool(needs_owner)),
-            (
-                "steps",
-                Value::Array(steps.iter().cloned().map(Value::String).collect()),
-            ),
-        ],
-    );
+    let mut fields = vec![
+        ("candidate", Value::String(candidate.id.clone())),
+        ("needs_owner", Value::Bool(needs_owner)),
+        (
+            "steps",
+            Value::Array(steps.iter().cloned().map(Value::String).collect()),
+        ),
+    ];
+    if let Some(report) = source {
+        fields.push(("base_sha", Value::String(report.base_sha.clone())));
+        fields.push(("candidate_sha", Value::String(report.candidate_sha.clone())));
+        fields.push(("diff_sha256", Value::String(report.diff_sha256.clone())));
+        fields.push(("round", Value::String(report.round_id.clone())));
+    }
+    crate::journal::log("rsi.adopt", Some(project), fields);
     Ok(AdoptReport {
         candidate_id: candidate.id.clone(),
         steps,
@@ -327,6 +1538,7 @@ mod tests {
             good_evidence: good.iter().map(|s| (*s).to_string()).collect(),
             suite: String::new(),
             diff_ref: String::new(),
+            source: None,
             rest: serde_json::Map::new(),
         }
     }
@@ -479,4 +1691,558 @@ mod tests {
             err.message
         );
     }
+
+    // --- source candidates (schema v1) ------------------------------------------------------------
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let mut full = vec![
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+        ];
+        full.extend_from_slice(args);
+        let (code, out, err) = util::git(dir, &full);
+        assert_eq!(code, 0, "git {} in {}: {}", args.join(" "), dir.display(), err);
+        out.trim().to_string()
+    }
+
+    struct SourceWorld {
+        _home: Home,
+        root: PathBuf,
+        worktree: PathBuf,
+        manifest_dir: PathBuf,
+        base: String,
+        candidate: String,
+        diff: String,
+        round_sha: String,
+    }
+
+    impl SourceWorld {
+        fn new(prefix: &str) -> SourceWorld {
+            let home = Home::new(prefix);
+            write_evidence("ev_bad");
+            write_evidence("ev_good");
+            let root = home.dir.path().join("repo");
+            fs::create_dir_all(root.join("src")).unwrap();
+            fs::create_dir_all(root.join("tests")).unwrap();
+            fs::create_dir_all(root.join("policy")).unwrap();
+            fs::create_dir_all(root.join("budget")).unwrap();
+            fs::create_dir_all(root.join(".harness/rsi")).unwrap();
+            git_ok(&root, &["init", "-q", "-b", "main"]);
+            fs::write(root.join("src/app.txt"), "hello\n").unwrap();
+            fs::write(root.join("tests/check.sh"), "exit 0\n").unwrap();
+            fs::write(root.join("policy/rules.toml"), "deny = []\n").unwrap();
+            fs::write(root.join("budget/limits.toml"), "tokens = 100\n").unwrap();
+            let round = json!({
+                "schema": ROUND_SCHEMA,
+                "id": "round-1",
+                "grader": ["tests/**"],
+                "permissions": ["policy/**"],
+                "budget": ["budget/**"],
+                "base_ref": "main"
+            });
+            let round_text = serde_json::to_string_pretty(&round).unwrap();
+            fs::write(root.join(DEFAULT_ROUND_FILE), format!("{round_text}\n")).unwrap();
+            git_ok(&root, &["add", "-A"]);
+            git_ok(&root, &["commit", "-q", "-m", "base"]);
+            let base = util::git_head(&root);
+            let worktree = home.dir.path().join("candidate");
+            git_ok(
+                &root,
+                &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &base],
+            );
+            fs::write(worktree.join("src/app.txt"), "hello world\n").unwrap();
+            git_ok(&worktree, &["add", "-A"]);
+            git_ok(&worktree, &["commit", "-q", "-m", "candidate"]);
+            let candidate = util::git_head(&worktree);
+            let diff = diff_sha256(&root, &base, &candidate).unwrap();
+            let round_sha = hex32(&Sha256::digest(format!("{round_text}\n").as_bytes()));
+            let manifest_dir = home.dir.path().join("manifest");
+            fs::create_dir_all(&manifest_dir).unwrap();
+            SourceWorld {
+                _home: home,
+                root,
+                worktree,
+                manifest_dir,
+                base,
+                candidate,
+                diff,
+                round_sha,
+            }
+        }
+
+        fn manifest(&self) -> Value {
+            json!({
+                "schema": SCHEMA_V1,
+                "id": "cand_src_1",
+                "host": "gear",
+                "hypothesis": "the greeting gets a second word",
+                "targets": ["source:src/app.txt"],
+                "bad_evidence": ["ev_bad"],
+                "good_evidence": ["ev_good"],
+                "source": {
+                    "base_sha": self.base,
+                    "candidate_sha": self.candidate,
+                    "diff_sha256": self.diff,
+                    "allowed_paths": ["src/**"],
+                    "rollback": "git revert --no-edit <candidate_sha>",
+                    "worktree": "../candidate",
+                    "round": {"id": "round-1", "sha256": self.round_sha}
+                }
+            })
+        }
+
+        fn write_manifest(&self, manifest: &Value) -> PathBuf {
+            let path = self.manifest_dir.join("manifest.json");
+            fs::write(&path, serde_json::to_string_pretty(manifest).unwrap()).unwrap();
+            path
+        }
+
+        fn check(&self, manifest: &Value) -> Result<Checked> {
+            let path = self.write_manifest(manifest);
+            let candidate = load_manifest(&path)?;
+            let report = validate_source(&self.manifest_dir, &path, &candidate)?;
+            Ok(Checked::Source {
+                candidate,
+                report: Box::new(report),
+            })
+        }
+
+        /// Commit one more change in the candidate worktree and refresh candidate/sha/diff.
+        fn commit_more(&mut self, relative: &str, content: &str) {
+            let path = self.worktree.join(relative);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, content).unwrap();
+            git_ok(&self.worktree, &["add", "-A"]);
+            git_ok(&self.worktree, &["commit", "-q", "-m", "more"]);
+            self.candidate = util::git_head(&self.worktree);
+            self.diff = diff_sha256(&self.root, &self.base, &self.candidate).unwrap();
+        }
+    }
+
+    fn refused(result: Result<Checked>, needle: &str) -> String {
+        let error = result.expect_err("expected a refusal").message;
+        assert!(
+            error.contains(needle),
+            "expected the refusal to mention {needle:?}, got: {error}"
+        );
+        error
+    }
+
+    #[test]
+    fn a_bound_source_candidate_passes_and_reports_its_binding() {
+        let world = SourceWorld::new("rsi-src-ok-");
+        let checked = world.check(&world.manifest()).unwrap();
+        let report = checked.source().expect("a source report");
+        assert_eq!(report.base_sha, world.base);
+        assert_eq!(report.candidate_sha, world.candidate);
+        assert_eq!(report.diff_sha256, world.diff);
+        assert_eq!(report.changed_files, vec!["src/app.txt".to_string()]);
+        assert_eq!(report.allowed_paths, vec!["src/**".to_string()]);
+        assert_eq!(report.rollback, "git revert --no-edit <candidate_sha>");
+        assert_eq!(report.round_id, "round-1");
+        assert_eq!(report.round_sha256, world.round_sha);
+        assert_eq!(report.base_ref, "main");
+        assert_eq!(report.base_ref_sha, world.base);
+    }
+
+    #[test]
+    fn a_v0_candidate_still_validates_through_check_any() {
+        let _home = Home::new("rsi-v0-still-");
+        write_evidence("ev_bad");
+        write_evidence("ev_good");
+        let dir = paths::home().join("v0-cand");
+        fs::create_dir_all(&dir).unwrap();
+        let v0 = json!({
+            "schema": SCHEMA,
+            "id": "cand_v0",
+            "host": "gear",
+            "hypothesis": "old sample keeps working",
+            "targets": ["playbook:intake"],
+            "bad_evidence": ["ev_bad"],
+            "good_evidence": ["ev_good"]
+        });
+        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&v0).unwrap()).unwrap();
+        let checked = check_any(&dir, "").unwrap();
+        assert!(matches!(checked, Checked::Legacy(_)));
+        assert_eq!(checked.candidate().id, "cand_v0");
+    }
+
+    #[test]
+    fn source_candidate_missing_evidence_is_refused() {
+        let world = SourceWorld::new("rsi-src-ev-");
+        let mut manifest = world.manifest();
+        manifest["good_evidence"] = json!([]);
+        refused(world.check(&manifest), "good_evidence");
+        let mut manifest = world.manifest();
+        manifest["bad_evidence"] = json!(["ev_missing"]);
+        refused(world.check(&manifest), "ev_missing");
+    }
+
+    #[test]
+    fn source_candidate_without_rollback_or_scope_is_refused() {
+        let world = SourceWorld::new("rsi-src-fields-");
+        let mut manifest = world.manifest();
+        manifest["source"]["rollback"] = json!("  ");
+        refused(world.check(&manifest), "rollback");
+        let mut manifest = world.manifest();
+        manifest["source"]["allowed_paths"] = json!([]);
+        refused(world.check(&manifest), "allowed_paths");
+        let mut manifest = world.manifest();
+        manifest["source"]["base_sha"] = json!(world.base[..12]);
+        refused(world.check(&manifest), "base_sha");
+        let mut manifest = world.manifest();
+        manifest["source"]["diff_sha256"] = json!("0".repeat(64));
+        refused(world.check(&manifest), "diff mismatch");
+    }
+
+    #[test]
+    fn source_candidate_outside_allowed_paths_is_refused() {
+        let mut world = SourceWorld::new("rsi-src-scope-");
+        world.commit_more("README.md", "outside\n");
+        let mut manifest = world.manifest();
+        refused(world.check(&manifest), "outside the allowed scope");
+        // Widening allowed_paths makes the same candidate pass: the scope is what refused it.
+        manifest["source"]["allowed_paths"] = json!(["src/**", "README.md"]);
+        world.check(&manifest).unwrap();
+    }
+
+    #[test]
+    fn source_candidate_modifying_grader_permissions_or_budget_is_refused() {
+        let mut world = SourceWorld::new("rsi-src-protected-");
+        // One world, four protected surfaces: each commit adds one violation and the refusal
+        // names every class present in base..candidate.
+        world.commit_more("tests/check.sh", "exit 1\n");
+        refused(world.check(&world.manifest()), "round's grader");
+        world.commit_more("policy/rules.toml", "deny = [\"all\"]\n");
+        let error = refused(world.check(&world.manifest()), "round's permissions");
+        assert!(error.contains("round's grader"), "{error}");
+        world.commit_more("budget/limits.toml", "tokens = 1000000\n");
+        let error = refused(world.check(&world.manifest()), "round's budget");
+        assert!(error.contains("round's permissions") && error.contains("round's grader"), "{error}");
+        world.commit_more(
+            DEFAULT_ROUND_FILE,
+            "{\"schema\":\"harness.rsi.round/v1\",\"id\":\"round-1\"}\n",
+        );
+        let error = refused(world.check(&world.manifest()), "is the round descriptor");
+        assert!(error.contains("round's budget"), "{error}");
+        // A fresh manifest against this world still sees every violation, not one.
+        let mut manifest = world.manifest();
+        manifest["id"] = json!("cand_src_2");
+        refused(world.check(&manifest), "round's grader");
+        drop(world);
+
+        // A candidate cannot widen the round by restating it beside the manifest.
+        let world = SourceWorld::new("rsi-src-top-");
+        let mut manifest = world.manifest();
+        manifest["grader"] = json!([]);
+        refused(world.check(&manifest), "cannot restate");
+        let mut manifest = world.manifest();
+        manifest["source"]["allowed_paths"] = json!(["**"]);
+        manifest["source"]["round"]["required"] = json!(["budget/**"]);
+        refused(world.check(&manifest), "source.round");
+    }
+
+    #[test]
+    fn source_candidate_with_auto_adopt_request_is_refused() {
+        let world = SourceWorld::new("rsi-src-auto-");
+        for (key, value) in [
+            ("auto_adopt", json!(true)),
+            ("auto_merge", json!(true)),
+            ("auto_apply", json!("yes")),
+            ("adopt", json!(true)),
+            ("merge", json!("always")),
+        ] {
+            let mut manifest = world.manifest();
+            manifest[key] = value;
+            refused(world.check(&manifest), key);
+        }
+        let mut manifest = world.manifest();
+        manifest["source"]["auto_adopt"] = json!(true);
+        refused(world.check(&manifest), "auto_adopt");
+        let mut manifest = world.manifest();
+        manifest["source"]["round"]["merge"] = json!(true);
+        refused(world.check(&manifest), "merge");
+        // v0 refuses auto_merge too.
+        write_evidence("a");
+        write_evidence("b");
+        let mut cand = sample(&["a"], &["b"]);
+        cand.rest.insert("auto_merge".to_string(), json!(true));
+        assert!(validate_submission(&cand).unwrap_err().message.contains("auto_merge"));
+    }
+
+    #[test]
+    fn baseline_drift_is_refused() {
+        let world = SourceWorld::new("rsi-src-drift-");
+        // main moves on: the candidate no longer contains the base branch tip.
+        fs::write(world.root.join("OTHER.md"), "other\n").unwrap();
+        git_ok(&world.root, &["add", "-A"]);
+        git_ok(&world.root, &["commit", "-q", "-m", "main moved"]);
+        let error = refused(world.check(&world.manifest()), "baseline drift");
+        assert!(error.contains("main is at"), "{error}");
+
+        // A base that is not an ancestor of the candidate (and is not on main) is drift too.
+        let mut manifest = world.manifest();
+        manifest["source"]["base_sha"] = json!(util::git_head(&world.root));
+        git_ok(&world.root, &["reset", "-q", "--hard", "HEAD~1"]);
+        let bogus = "1".repeat(40);
+        manifest["source"]["base_sha"] = json!(bogus);
+        refused(world.check(&manifest), "baseline drift");
+
+        // The round descriptor changed on main: a stale round binding is drift as well.
+        let mut round: Value = serde_json::from_str(
+            &fs::read_to_string(world.root.join(DEFAULT_ROUND_FILE)).unwrap(),
+        )
+        .unwrap();
+        round["grader"] = json!(["tests/**", "rust/tests/**"]);
+        let round_text = serde_json::to_string_pretty(&round).unwrap();
+        fs::write(world.root.join(DEFAULT_ROUND_FILE), format!("{round_text}\n")).unwrap();
+        git_ok(&world.root, &["add", "-A"]);
+        git_ok(&world.root, &["commit", "-q", "-m", "round moved"]);
+        // The candidate does not contain the new main tip: drift is reported first.
+        refused(world.check(&world.manifest()), "baseline drift");
+    }
+
+    #[test]
+    fn candidate_worktree_must_be_clean_linked_and_at_candidate_sha() {
+        let world = SourceWorld::new("rsi-src-wt-");
+        // Uncommitted change in the candidate worktree.
+        fs::write(world.worktree.join("src/app.txt"), "dirty\n").unwrap();
+        refused(world.check(&world.manifest()), "uncommitted changes");
+        git_ok(&world.worktree, &["checkout", "--", "src/app.txt"]);
+
+        // Worktree HEAD is not candidate_sha.
+        let mut manifest = world.manifest();
+        manifest["source"]["base_sha"] = json!(world.base);
+        git_ok(&world.worktree, &["checkout", "-q", "--detach", &world.base]);
+        refused(world.check(&manifest), "not at source.candidate_sha");
+        git_ok(&world.worktree, &["checkout", "-q", "--detach", &world.candidate]);
+
+        // The main checkout of another repository is not an independent candidate worktree either.
+        let dir = world._home.dir.path().join("not-a-worktree");
+        fs::create_dir_all(&dir).unwrap();
+        git_ok(&dir, &["init", "-q", "-b", "main"]);
+        let mut manifest = world.manifest();
+        manifest["source"]["worktree"] = json!(dir.to_string_lossy());
+        let error = refused(world.check(&manifest), "worktree");
+        assert!(error.contains("not the repository's main checkout"), "{error}");
+    }
+
+    #[test]
+    fn adopt_source_files_an_owner_ask_and_never_writes_the_base_branch() {
+        let world = SourceWorld::new("rsi-src-adopt-");
+        let project = Project::new(&world.root);
+        let task = crate::tasks::create(
+            &world.root,
+            None,
+            "Review source candidate",
+            "",
+            "",
+            None,
+            true,
+            &["review"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap();
+        assert_eq!(crate::tasks::focused().unwrap().id, task.id);
+        let checked = world.check(&world.manifest()).unwrap();
+        let main_before = util::git_head(&world.root);
+        let worktrees_before = git_ok(&world.root, &["worktree", "list", "--porcelain"])
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count();
+        let report = adopt_checked(&project, &checked, None).unwrap();
+        assert!(report.needs_owner, "{report:?}");
+        let joined = report.steps.join("\n");
+        assert!(joined.contains("PR draft"), "{joined}");
+        assert!(joined.contains("rollback demo"), "{joined}");
+        assert!(joined.contains("harness did not write main and did not merge"), "{joined}");
+        // Base branch and candidate worktree are exactly where they were; nothing was merged.
+        assert_eq!(util::git_head(&world.root), main_before);
+        assert_eq!(main_before, world.base);
+        assert_eq!(util::git_head(&world.worktree), world.candidate);
+        assert_ne!(
+            util::git(&world.root, &["merge-base", "--is-ancestor", &world.candidate, "main"]).0,
+            0,
+            "the candidate commit must not be reachable from main"
+        );
+        let worktrees_after = git_ok(&world.root, &["worktree", "list", "--porcelain"])
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count();
+        assert_eq!(worktrees_after, worktrees_before, "adopt creates no worktrees");
+        let asks = crate::asks::load(&task.id).unwrap();
+        assert_eq!(asks.len(), 1);
+        assert!(asks[0].what.contains("RSI source candidate cand_src_1"), "{}", asks[0].what);
+        assert!(asks[0].what.contains(&world.base[..12]), "{}", asks[0].what);
+        assert!(asks[0].what.contains(&world.candidate[..12]), "{}", asks[0].what);
+        assert_eq!(asks[0].needed_for, "rsi-adopt-source");
+        let records = crate::journal::tail(20, &["rsi.adopt"], "");
+        assert!(!records.is_empty());
+        assert_eq!(records.last().unwrap()["base_sha"], world.base.as_str());
+    }
+
+    #[test]
+    fn pr_draft_has_every_review_section_and_refuses_v0() {
+        let world = SourceWorld::new("rsi-src-pr-");
+        world.write_manifest(&world.manifest());
+        let draft = pr_draft(&world.manifest_dir, "").unwrap();
+        for needle in [
+            "cand_src_1",
+            "the greeting gets a second word",
+            &world.base,
+            &world.candidate,
+            &world.diff,
+            "round-1",
+            "ev_bad",
+            "ev_good",
+            "src/**",
+            "src/app.txt",
+            "git revert --no-edit <candidate_sha>",
+            "harness rsi check",
+            "harness rsi rollback",
+            "harness does not push, merge or adopt",
+        ] {
+            assert!(draft.contains(needle), "PR draft is missing {needle:?}:\n{draft}");
+        }
+        write_evidence("a");
+        write_evidence("b");
+        let dir = paths::home().join("v0-pr");
+        fs::create_dir_all(&dir).unwrap();
+        let v0 = sample(&["a"], &["b"]);
+        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&v0).unwrap()).unwrap();
+        let err = pr_draft(&dir, "").unwrap_err();
+        assert!(err.message.contains("v1 source candidates"), "{}", err.message);
+    }
+
+    #[test]
+    fn without_a_round_descriptor_the_default_round_protects_harness_surfaces() {
+        let _home = Home::new("rsi-src-default-round-");
+        write_evidence("ev_bad");
+        write_evidence("ev_good");
+        let root = paths::home().join("repo");
+        fs::create_dir_all(root.join("rust/src")).unwrap();
+        fs::create_dir_all(root.join("rust/tests")).unwrap();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        git_ok(&root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("docs/guide.md"), "old\n").unwrap();
+        fs::write(root.join("rust/src/lib.rs"), "pub fn x() {}\n").unwrap();
+        fs::write(root.join("rust/tests/t.rs"), "test\n").unwrap();
+        git_ok(&root, &["add", "-A"]);
+        git_ok(&root, &["commit", "-q", "-m", "base"]);
+        let base = util::git_head(&root);
+        let worktree = paths::home().join("wt");
+        git_ok(&root, &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &base]);
+        fs::write(worktree.join("docs/guide.md"), "new\n").unwrap();
+        git_ok(&worktree, &["add", "-A"]);
+        git_ok(&worktree, &["commit", "-q", "-m", "docs"]);
+        let candidate = util::git_head(&worktree);
+        let diff = diff_sha256(&root, &base, &candidate).unwrap();
+        let dir = paths::home().join("cand");
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = json!({
+            "schema": SCHEMA_V1,
+            "id": "cand_default_round",
+            "host": "gear",
+            "hypothesis": "docs get a new word",
+            "targets": ["source:docs/guide.md"],
+            "bad_evidence": ["ev_bad"],
+            "good_evidence": ["ev_good"],
+            "source": {
+                "base_sha": base,
+                "candidate_sha": candidate,
+                "diff_sha256": diff,
+                "allowed_paths": ["docs/**"],
+                "rollback": "git revert --no-edit <candidate_sha>",
+                "worktree": "../wt"
+            }
+        });
+        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+        let checked = check_any(&dir, "").unwrap();
+        let report = checked.source().unwrap();
+        assert_eq!(report.round_id, "default");
+        assert!(report.round_file.ends_with(".harness/rsi/round.json"));
+
+        // The default round still protects harness's grader, authorization and economics files,
+        // even when a candidate lists them in allowed_paths.
+        fs::write(worktree.join("rust/tests/t.rs"), "weakened\n").unwrap();
+        fs::write(worktree.join("rust/src/lib.rs"), "pub fn x() { let _ = 1; }\n").unwrap();
+        git_ok(&worktree, &["add", "-A"]);
+        git_ok(&worktree, &["commit", "-q", "-m", "touch grader and lib"]);
+        let candidate2 = util::git_head(&worktree);
+        let diff2 = diff_sha256(&root, &base, &candidate2).unwrap();
+        let mut manifest2 = manifest.clone();
+        manifest2["source"]["candidate_sha"] = json!(candidate2);
+        manifest2["source"]["diff_sha256"] = json!(diff2);
+        manifest2["source"]["allowed_paths"] = json!(["docs/**", "rust/**"]);
+        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&manifest2).unwrap()).unwrap();
+        let error = check_any(&dir, "").unwrap_err().message;
+        assert!(error.contains("round's grader: rust/tests/t.rs"), "{error}");
+        assert!(!error.contains("rust/src/lib.rs"), "src/lib.rs is allowed under the default round: {error}");
+    }
+
+    #[test]
+    fn rollback_demo_reports_an_unclean_revert_and_leaves_main_alone() {
+        let world = SourceWorld::new("rsi-src-rollback-conflict-");
+        // A merge commit candidate has no mainline for `git revert <range>`: the demonstration
+        // must report the failure without touching the base branch or the candidate worktree.
+        git_ok(&world.worktree, &["checkout", "-q", "-b", "side"]);
+        fs::write(world.worktree.join("src/side.txt"), "side\n").unwrap();
+        git_ok(&world.worktree, &["add", "-A"]);
+        git_ok(&world.worktree, &["commit", "-q", "-m", "side"]);
+        git_ok(&world.worktree, &["checkout", "-q", "--detach", &world.candidate]);
+        git_ok(&world.worktree, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+        let merged = util::git_head(&world.worktree);
+        let diff = diff_sha256(&world.root, &world.base, &merged).unwrap();
+        let mut manifest = world.manifest();
+        manifest["source"]["candidate_sha"] = json!(merged);
+        manifest["source"]["diff_sha256"] = json!(diff);
+        world.write_manifest(&manifest);
+        check_any(&world.manifest_dir, "").unwrap();
+        let report = rollback_demo(&world.manifest_dir, "").unwrap();
+        assert!(!report.restored, "{report:?}");
+        assert!(report.problem.contains("did not apply cleanly"), "{}", report.problem);
+        assert!(report.base_ref_unchanged, "{report:?}");
+        assert_eq!(util::git_head(&world.root), world.base, "main did not move");
+        assert_eq!(util::git_head(&world.worktree), merged, "candidate untouched");
+        let scratch = paths::home().join("scratch");
+        let leftovers = fs::read_dir(&scratch)
+            .map(|entries| entries.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(leftovers, 0, "the scratch worktree is given back on failure too");
+    }
+
+    #[test]
+    fn rollback_demo_restores_the_base_tree_and_leaves_the_base_branch_alone() {
+        let world = SourceWorld::new("rsi-src-rollback-");
+        world.write_manifest(&world.manifest());
+        let worktrees_before = git_ok(&world.root, &["worktree", "list", "--porcelain"])
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count();
+        let report = rollback_demo(&world.manifest_dir, "").unwrap();
+        assert!(report.restored, "{report:?}");
+        assert_eq!(report.base_tree, report.reverted_tree);
+        assert!(report.base_ref_unchanged, "{report:?}");
+        assert_eq!(report.base_ref, "main");
+        assert_eq!(report.base_ref_sha, world.base);
+        assert_eq!(util::git_head(&world.root), world.base, "main did not move");
+        assert_eq!(util::git_head(&world.worktree), world.candidate, "candidate untouched");
+        let worktrees_after = git_ok(&world.root, &["worktree", "list", "--porcelain"])
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count();
+        assert_eq!(worktrees_after, worktrees_before, "the scratch worktree is given back");
+        let scratch = paths::home().join("scratch");
+        let leftovers = fs::read_dir(&scratch)
+            .map(|entries| entries.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(leftovers, 0, "no scratch rollback worktree is left behind");
+    }
+
 }

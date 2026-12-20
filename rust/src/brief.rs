@@ -291,6 +291,14 @@ pub fn session_brief_for(project: &Project, source: &str, task: Option<&Task>) -
                 task.layer
             ));
         }
+        if let Some(escalation) = &task.escalation {
+            body.push(format!(
+                "  Escalated: root cause at {} {} — {} (raise the task's layer or send the ask)",
+                tasks::layer_code(&escalation.layer),
+                escalation.layer,
+                util::one_line(&escalation.why, 120)
+            ));
+        }
         body.push(format!("  {}", dod_line(task)));
         let accept = acceptance_line(task, 5);
         if !accept.is_empty() {

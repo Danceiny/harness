@@ -8,6 +8,10 @@
 
 ### Added
 
+- **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
+  记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级
+  （`harness task edit --layer`）或携带升级信息的请示发送给该层 owner（`harness ask send`）之前
+  不能关闭；`[dod] disable = ["escalation"]` 可关闭该项。会显示在 `task show`、会话简报和交接中。
 - **可移植任务包：`harness task export` / `harness task import`（2026-12-21 负责人决定，第 3 项：「只在 engineer home，加 task export / import」）。** 任务记录只保存在工程师主目录；没有仓库内镜像（`handoff.in_repo` 仍未实现，项目里的 `[sync]` 被忽略），任务记录永不提交。把任务迁移到另一台机器或另一位工程师，是显式的任务包——一个普通 JSON 文件，schema 为 `harness.task.bundle/v1`：
   - `harness task export <id> [--out FILE]` 写出任务记录（`task.json`）、交接（`HANDOFF.md`）、请示（`asks.json`，如有）以及任务引用的每条证据记录（`meta.json` 和 `output.log` 以 base64 内联，每个文件绑定 SHA-256 摘要与字节数，另含证据 id、项目、日期、退出码与 head）。不带 `--out` 时任务包以 JSON 写到 stdout，便于重定向。任务包在文件和命令输出中都会说明它**不**携带什么：租约、授权请求与授权、焦点指针、其他任务、记忆与教训、收件箱消息、日志、证据产物与会话记录、微变更账本、EKB 发布记录，以及工程师的身份与策略。
   - `harness task import <bundle> [--to <engineer>] [--root PATH]` 在写入任何东西之前校验整个任务包：schema、任务 id 形态、任务记录本身、请示、每个证据文件的大小与 SHA-256，以及每条证据摘要与其 `meta.json` 一致；它会拒绝被篡改的摘要、缺失的必需文件、未知 schema、非法 id、任务包未携带的证据 id、已存在的任务 id（同一任务包第二次导入会报告已存在且不做任何更改），以及已存在但内容不同的证据 id。它把 `root`（及每个基线的 `place` 摘要）重指向本地检出——当前目录所在的仓库——在任务包的 root 在本机不存在时要求 `--root PATH`；记录被放进接收工程师的主目录（本机另一位工程师用 `--to`，与 `task transfer` 相同，跨组织会被拒绝），证据 id 保持不变，证据记录写入该工程师的 `evidence/<project>/<day>/<id>/` 并带索引行。导入即复制：发送方的主目录不被触碰。

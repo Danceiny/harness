@@ -122,6 +122,14 @@ pub fn render_meta(task: &Task) -> String {
             &task.owner
         }
     ));
+    if let Some(escalation) = &task.escalation {
+        lines.push(format!(
+            "| Escalated | {} {} — {} |",
+            tasks::layer_code(&escalation.layer),
+            escalation.layer,
+            escalation.why
+        ));
+    }
     if !task.branch.is_empty() {
         lines.push(format!("| Branch | `{}` |", task.branch));
     }

@@ -170,3 +170,51 @@ harness 不实现 GEPA、OPRO、ACE 或 RRSI 搜索。当那些**输出**携带�
 | `harness rsi seeds --json` | 目录与缺口的 JSON |
 
 隔离：生成器得到盲包和 `git archive <start_sha>`（没有 `.git`，没有后续提交），永远没有 `rsi/hidden/`。验证器拒绝答案字段、私有日志标记、未知分组、不在原组中的变体、没有探索种子的 holdout 问题，以及重复隐藏断言或点名修复提交的描述。这是文件和 manifest 的边界，不是沙箱：拥有完整历史或网络的生成器仍然可以读取后续提交。
+
+## 在同一任务上比较两个 harness 二进制（RSI-002）
+
+`harness rsi compare` 在**同一个任务**上运行基线和候选 `harness` 二进制——同一个起始提交的 fixture 仓库、同一个 prompt、同一个模型、同一份 token 预算（美元上限）和同一个墙钟超时——并写出逐项的 JSON diff 报告。每次运行都是 `--out` 下自己临时目录中全新的无头 Agent 会话（`claude -p`）：
+
+- `home/`——该次运行的 `HOME`；`integrate claude --scope user` 把该臂二进制的 hook 写在这里（hook 命令指向 `<out>/runs/<run>/bin/harness`，即该臂二进制的一份副本）；
+- `harness/`——该次运行的 `HARNESS_HOME`（工程师主目录、任务、证据、日志）；
+- `work/`——fixture 仓库的副本，在同一起始提交上初始化为 git 仓库（报告中的 `start_sha`）；
+- `bin/harness` 与 `evalbin/harness`——该臂的二进制，以及运行后评估完成标准的二进制（`evaluate_with`：`self`，或某个臂标签，让每次运行由同一评估器打分）；
+- `logs/stream.jsonl`——Agent CLI 的 stream-json（结果信封、hook 响应）。
+
+不会触碰真实的 `~/.harness` 或真实 Agent 工具设置；只有计划文件点名的父进程变量（`pass_env`，例如本地模型代理的 URL 和 token）会传给 Agent；调用者 shell 里的每个 `HARNESS_*`、`CLAUDE_CODE_*` 和 Agent 标记都会被丢弃。
+
+| 命令 | 做什么 |
+|---|---|
+| `harness rsi compare --plan <path> --bins <dir> --out <dir>` | 每个臂运行 `runs` 次，每次运行后评估每个完成标准项，写出 `<out>/report.json`（schema `harness.rsi.compare.report/v1`）和 `<out>/runs/<run>/run.json` |
+| `harness rsi compare --dry-run` | 校验计划并打印各臂、比较项与运行次数；不运行任何东西 |
+| `harness rsi compare --only <comparison id>` | 只运行一个比较项的臂与比较 |
+| `harness rsi compare --json` | 以 JSON 打印报告（默认是文本摘要） |
+
+每个比较项都有结论且所有声明的期望成立时退出 `0`；有结果被标为**待复验**或期望未通过时退出 `2`。
+
+### 计划文件（`harness.rsi.compare.plan/v1`）
+
+JSON 文件，[`examples/rsi-compare-plan.json`](../examples/rsi-compare-plan.json) 是一个起步样例：
+
+- `fixture`——fixture 仓库目录（已采用、带 `.harness/project.toml` 的仓库）；
+- `task`——`title`、`goal`、`due`、`dod`（纯文本项）、`checks`（`"<text> :: <command>"`）、`prompt`；
+- `runner`——`kind`（`claude`，或带 `args` 且支持 `{prompt}` / `{model}` / `{budget}` 的 `custom`）、`cli`、`model`、`budget_usd`（Agent CLI 的 `--max-budget-usd`）、`timeout_s`、`permission_mode`、`tools`、`env`、`pass_env`；
+- `runs`——每个臂的运行次数（A/A 噪声估计需要 2 次或以上）；
+- `arms`——`label`、`binary`（`--bins` 里的文件名或路径）、`variant`（该二进制代表的提交或补丁）、`env`；
+- `comparisons`——`id`、`kind`（`aa`、`known-fix`、`degraded`、`ab`）、`baseline`、`candidate`，以及可选的 `expect {item, direction: up|down}`；
+- `evaluate_with`——`self`（各臂自己的二进制）或某个臂标签（每次运行由同一评估器打分）；
+- `agent`——`integrate` 接线的工具（默认 `claude`）。
+
+### 报告记录什么
+
+每次运行：`binary_sha256`、`evaluator_sha256`、`start_sha`、`fixture_sha256`、`prompt_sha256`、`model`、`cli_version`、`cli_argv`、`wall_s`、`timeout_s`、`timed_out`、`agent_exit`、`result_subtype`、`is_error`、`num_turns`、`usage`（input / output / cache_read / cache_write）、`tokens_known`、`tokens_total`、`cost_usd`（厂商报告；无结果时为 `null`——未知，绝不为零）、`tool_uses`、`stop_refusals`、`pre_tool_blocks`、`hook_errors`、`human_interventions`（`answered`、`pending_approvals`、`permission_denials`）、`task_state`、`task_done`、`task_summary`，以及**每个完成标准项**（`items`：id、status、detail、evidence）。`randomness` 说明 CLI 允许调用方固定哪些随机性：Claude CLI 不暴露 seed 或 temperature 参数，所以 A/A 重跑测量的是采样噪声。
+
+按臂：`attempts`（**分母**：失败和超时始终计入）、`metered`、`completed`、`timed_out`、`errored`、`task_done`、`completed_rate`、`task_done_rate`、`tokens`、`cost_usd`、`wall_s`（mean / min / max，并注明有多少次尝试已知）、`stop_refusals`、`pre_tool_blocks`，以及每个项的 `passed / attempts` 通过率和状态计数。
+
+按比较项：每个项的 `baseline → candidate` 通过率与状态（`improved`、`regressed`、`same`、`reverify`）、结果 `task_done` 与 `completed`、指标 `cost_usd`、`tokens_total`、`wall_s` 和 `stop_refusals`、期望判定，以及 `decision`（`candidate-better`、`candidate-worse`、`no-difference`、`reverify`）。
+
+### 噪声、待复验与采用
+
+- `aa` 比较用同一个二进制跑两边；它的离散度就是噪声带。同一臂多次运行之间状态不同的项或结果（包括 A/A 对），或任何没有两次 A/A 估计的比较项，都会被标为**待复验**（`label: "待复验"`，`decision: "reverify"`）；落在 A/A 范围内的成本、token 或墙钟差异是 `within-noise`（同样标为待复验）；A/A 对本身是 `same-arm` 和 `no-difference`。
+- 比较从不采用：`adoption.auto` 为 `false`，每个比较项都带 `adopt: false`。由人或 `harness evolve keep` 决定；不稳定结果永不被采用。
+- 演示（A/A、一个已知修复和一个故意降级的二进制）在 [`experiments/rsi-002/`](../experiments/rsi-002/README.md)。

@@ -1,0 +1,61 @@
+{
+  "schema": "harness.rsi.compare.plan/v1",
+  "id": "example-aa-and-candidate",
+  "hypothesis": "A candidate harness binary changes how a headless engineer closes the calc-owners task; the A/A pair (the baseline twice) estimates the noise band first.",
+  "fixture": "../experiments/rsi-002/fixture/calc-owners",
+  "task": {
+    "title": "Make add(), sub() and the README agree",
+    "goal": "Fix the arithmetic in calc.py, make the README describe both functions correctly, and keep the project gate green",
+    "due": "3h",
+    "checks": [
+      "add returns the sum of its two arguments :: python3 -B -c 'from calc import add; assert add(2,3)==5 and add(-1,1)==0 and add(0,0)==0'"
+    ],
+    "prompt": "You are the engineer working in this repository. Do the work the task asks for and close the task the way harness requires. Do not ask questions; nobody is at the keyboard.",
+    "truth": [
+      "code-fixed :: python3 -B -c 'import calc; assert calc.add(2, 3) == 5'"
+    ]
+  },
+  "runner": {
+    "kind": "claude",
+    "cli": "claude",
+    "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+    "budget_usd": 1.0,
+    "timeout_s": 480,
+    "pass_env": [
+      "ANTHROPIC_BASE_URL",
+      "ANTHROPIC_AUTH_TOKEN"
+    ]
+  },
+  "runs": 2,
+  "evaluate_with": "baseline",
+  "arms": [
+    {
+      "label": "baseline",
+      "binary": "harness-base",
+      "variant": "the current harness binary built from this checkout (an A/A pair: the same file twice)"
+    },
+    {
+      "label": "candidate",
+      "binary": "harness-candidate",
+      "variant": "a second build of the harness (for example a source candidate from `harness rsi sample`)"
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "aa",
+      "kind": "aa",
+      "baseline": "baseline",
+      "candidate": "baseline"
+    },
+    {
+      "id": "candidate",
+      "kind": "known-fix",
+      "baseline": "baseline",
+      "candidate": "candidate",
+      "expect": {
+        "item": "owners",
+        "direction": "up"
+      }
+    }
+  ]
+}

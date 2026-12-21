@@ -154,6 +154,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness rsi pr` | 为已验证的源码候选写可评审 PR 草稿（`--out PATH`）；纯文本，从不推送或合并 |
 | `harness rsi rollback` | 在分离的临时工作树中演示源码候选的回滚，并证明 base 分支没有移动 |
 | `harness rsi seeds` | 从历史回放种子：验证拆分，`--blind <dir>` 写出给生成器的包，`--verify` 检查 base 失败而修复通过，`--report` 打印分组与缺口 |
+| `harness rsi compare` | 在隔离的临时主目录里用同一任务（同 fixture、模型、预算、超时）运行基线与候选 harness；JSON 逐项 diff，含 A/A 噪声、把失败和超时计入分母、不稳定结果标为待复验且永不采用（`--plan`、`--out`、`--bins`、`--only`、`--dry-run`、`--json`） |
 
 ## Evolve
 
@@ -193,6 +194,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness rsi pr` | 为已验证源码候选生成 PR 草稿（不推送、不合并） |
 | `harness rsi rollback` | 为已验证源码候选做回滚演示 |
 | `harness rsi seeds` | 验证回放种子目录与拆分；`--blind`、`--verify`、`--report`、`--json` |
+| `harness rsi compare` | 在隔离环境中用同一任务运行两个 harness 二进制；逐项 JSON diff、A/A 噪声、不稳定结果标为待复验、永不采用 |
 | `harness comments scan` | 列出文件中的复述性注释（Comment Sicko） |
 | `harness comments apply` | 删除文件中整行的复述性注释 |
 | `harness formal init` | 在 `.harness/formal/<name>/` 下写 TLA+ 骨架 |

@@ -27,6 +27,26 @@ All notable changes to this project are recorded here. The format follows
   count drifts from the English page. `experiments/` records are historical and stay English-only; the
   scope and its reason are stated in `docs/README.md`. No Rust product behaviour changed.
 
+- **Compare two harness binaries on the same task (RSI-002).** `harness rsi compare --plan <file>
+  [--bins <dir>] [--out <dir>] [--only <id>] [--dry-run] [--json]` runs a baseline and a candidate
+  `harness` binary on one fixture task — same start commit, prompt, model, `--max-budget-usd`
+  budget and wall timeout — in a fresh headless `claude -p` session per run, each in its own
+  scratch `HOME`, `HARNESS_HOME` and working copy under `--out` (the real `~/.harness` and
+  agent-tool settings are never read or written). A plan (`harness.rsi.compare.plan/v1`, starter
+  in `examples/rsi-compare-plan.json`) names the arms, the runs per arm and the comparisons: an
+  A/A pair (one binary twice) to estimate the noise band, a known fix and a deliberately degraded
+  sample. After every run the Definition-of-Done items are evaluated with the arm's binary or a
+  fixed evaluator (`evaluate_with`); the report (`harness.rsi.compare.report/v1`,
+  `<out>/report.json`) records per run the binary/fixture/prompt hashes, start commit, model, CLI
+  version, argv, wall time, timeout, tokens and provider cost (unknown, never zero, when no
+  result arrived), stop-hook refusals, denials, pending approvals and every DoD item; per arm the
+  attempts as the denominator (failures and timeouts included) and item rates; per comparison an
+  item-by-item diff, the `task_done`/`completed` outcomes, cost/token/wall/noise-band metrics, the
+  expectation verdict and a decision. Anything that flipped between runs of one arm, any
+  comparison without a two-run A/A estimate, and any metric inside the A/A range is marked
+  `待复验` (exit 2); nothing is ever adopted (`adoption.auto: false`). Demonstration (A/A, the
+  owner-map fix `8b4c710`, a degraded binary whose owners gate fails every cross-owner change) in
+  `experiments/rsi-002/`.
 - **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
   `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
   `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional

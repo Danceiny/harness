@@ -95,7 +95,10 @@ acme-packs/
 ## 1. Runtime — engineer home
 
 `HARNESS_HOME`: tasks (0.2), evidence, auth, memory, inbox, and **org pack checkouts** under
-`packs/org/…`.
+`packs/org/…`. One task is in hand per checkout: focus lives in `tasks/focus-<checkout>` (a short digest
+of the checkout's git directory: the main checkout `.git` and each linked worktree `.git/worktrees/<name>`
+are distinct), with the old single `tasks/focus` read only as a fallback for its own checkout. Tasks,
+evidence and memory stay the engineer's and are shared across checkouts.
 
 ## 2. Contract — product repository
 

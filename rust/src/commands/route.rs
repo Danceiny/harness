@@ -684,7 +684,7 @@ mod tests {
     fn test_the_loop_keeps_the_agent_on_the_task_until_it_is_closed() {
         let world = World::new("cmd-route-loop-");
         world.new_task("Add retry", "", "", &["Retries proven"]);
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let record = paths::tasks_dir().join(&task.id).join("task.json");
         let record = record.display();
         // Pass one thinks; pass two closes the task (the way `harness done` would).
@@ -740,7 +740,7 @@ mod tests {
         let world = World::new("cmd-route-stalled-");
         world.new_task("Add retry", "", "", &["Retries proven"]);
         world.script("echo 'still working on it'");
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let (result, cell) = run_in(&world, || {
             cmd_drive(&args(
                 "drive",

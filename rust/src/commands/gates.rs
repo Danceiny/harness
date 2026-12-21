@@ -340,7 +340,10 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
              `*` or `#`. How wide an approval reaches is the human's to say."
         );
     }
-    let focus = tasks::focused().map(|task| task.id);
+    let focus = project
+        .as_ref()
+        .and_then(|project| tasks::focused_in(&project.root))
+        .map(|task| task.id);
     let task = args
         .given("task")
         .filter(|task| !task.is_empty())
@@ -916,7 +919,9 @@ fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
 pub fn cmd_verify(args: &Args) -> Result<i32> {
     let project = project()?;
     let mut task: Option<Task> = None;
-    if !args.given("task").unwrap_or_default().is_empty() || !tasks::get_focus().is_empty() {
+    if !args.given("task").unwrap_or_default().is_empty()
+        || !tasks::get_focus_in(&project.root).is_empty()
+    {
         task = tasks::resolve(args.given("task").unwrap_or_default()).ok();
     }
     let root = workspace_of(task.as_ref(), &project);
@@ -949,7 +954,7 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     if command.is_empty() {
         bail!("give the command after `--`: harness prove -- <command> [args]");
     }
-    let focus = tasks::get_focus();
+    let focus = tasks::get_focus_in(&project.root);
     let task_id = args
         .given("task")
         .filter(|task| !task.is_empty())
@@ -1130,7 +1135,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
         command.push(' ');
         command.push_str(&shell::quote(part));
     }
-    let focus = tasks::get_focus();
+    let focus = tasks::get_focus_in(&project.root);
     let scenario = text_of(spec, "scenario");
     if !scenario.is_empty() {
         let scope = {
@@ -1383,11 +1388,10 @@ pub fn cmd_lesson_add(args: &Args) -> Result<i32> {
         Some(project) if !args.flag("everywhere") => project.id(),
         _ => crate::memory::EVERYWHERE.to_string(),
     };
-    let focus = if project.is_some() {
-        tasks::get_focus()
-    } else {
-        String::new()
-    };
+    let focus = project
+        .as_ref()
+        .map(|project| tasks::get_focus_in(&project.root))
+        .unwrap_or_default();
     let text = args.positionals.join(" ").trim().to_string();
     let (lesson, recurred) = crate::memory::learn(&text, &project_id, args.opt("same"), &focus)?;
     if recurred {
@@ -2072,11 +2076,10 @@ pub fn cmd_economics_reconcile(args: &Args) -> Result<i32> {
 
 pub fn cmd_lease_add(args: &Args) -> Result<i32> {
     let project = maybe_project();
-    let focus = if project.is_some() {
-        tasks::get_focus()
-    } else {
-        String::new()
-    };
+    let focus = project
+        .as_ref()
+        .map(|project| tasks::get_focus_in(&project.root))
+        .unwrap_or_default();
     let kind = args.first("");
     let reference = args.positionals.get(1).cloned().unwrap_or_default();
     let task = args
@@ -4067,6 +4070,38 @@ mod command_tests {
         );
         assert!(!plain.out.contains("Economics layer"), "{}", plain.out);
     }
+    #[test]
+    fn verify_in_a_sibling_worktree_does_not_take_the_main_checkouts_task() {
+        let mut sandbox = Sandbox::new("gates-verify-checkout-");
+        let task = sandbox.new_task("Add retry", &["x"]);
+        // A linked worktree of the same repository, on its own branch, with the same gate.
+        let wt = sandbox.tree.path().join("sibling");
+        testutil::git(
+            &sandbox.repo,
+            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", "sibling"],
+        );
+        let wt = util::realpath(&wt);
+        let _cwd = CwdGuard(std::env::current_dir().unwrap());
+        std::env::set_current_dir(&wt).unwrap();
+        let outcome = sandbox.ok("verify", &["verify"]);
+        drop(_cwd);
+        assert!(outcome.out.contains("PASS"), "{}", outcome.out);
+        // The evidence the gate recorded in the sibling names no task of the main checkout.
+        let recorded: Vec<Value> = evidence::entries(&sandbox.project(), 0, "")
+            .into_iter()
+            .filter(|entry| entry.get("label").and_then(Value::as_str) == Some("verify"))
+            .collect();
+        assert!(!recorded.is_empty(), "verify recorded evidence");
+        let last = recorded.last().unwrap();
+        assert_eq!(
+            last.get("task").and_then(Value::as_str),
+            Some(""),
+            "the sibling has no task in hand, so verify is recorded against none: {last}"
+        );
+        let main_focused = tasks::focused_in(&sandbox.repo).unwrap();
+        assert_eq!(main_focused.id, task.id, "the main checkout keeps its task in hand");
+    }
+
     #[test]
     fn economics_round_budgets_enforce_caps_dedupe_and_reconcile_through_the_cli() {
         let mut sandbox = Sandbox::new("gates-econ-round-");

@@ -498,7 +498,7 @@ pub fn drive(
     };
     let mut current = task.clone();
     if ["queued", "paused", "stalled"].contains(&current.state.as_str()) {
-        tasks::focus(&mut current, "")?;
+        tasks::focus_in(&project.root, &mut current, "")?;
     }
     let mut stopped: Option<String> = None;
     for iteration in 1..=limit {
@@ -949,7 +949,7 @@ mod tests {
         world.new_task("Add retry", "", "", &["Retries proven"]);
         world.script("echo 'RESULT: done'; echo 'CHANGED: retry.py'");
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let delegation = delegate(
             &project,
             &task,
@@ -987,7 +987,7 @@ mod tests {
         world.new_task("Add retry", "", "", &["Retries proven"]);
         world.script("echo 'RESULT: partial'; echo 'OPEN: the backoff test is flaky'");
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let Delegation::Ran { evidence, .. } = delegate(
             &project,
             &task,
@@ -1018,7 +1018,7 @@ mod tests {
         world.new_task("Add retry", "", "", &["x"]);
         world.script("exit 9");
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let Delegation::Ran { evidence, .. } =
             delegate(&project, &task, "coder", "do it", false, None, false).unwrap()
         else {
@@ -1032,7 +1032,7 @@ mod tests {
         let world = World::new("route-flagship-");
         world.new_task("Add retry", "", "", &["x"]);
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let Delegation::DryRun { target, prompt, .. } = delegate(
             &project,
             &task,
@@ -1089,7 +1089,7 @@ mod tests {
     fn the_loop_keeps_the_agent_on_the_task_until_it_is_closed() {
         let world = World::new("route-loop-");
         world.new_task("Add retry", "", "", &["Retries proven"]);
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let record = paths::tasks_dir().join(&task.id).join("task.json");
         let record = record.display();
         // Pass one thinks; pass two closes the task (the way `harness done` would).
@@ -1112,13 +1112,13 @@ mod tests {
         world.new_task("Add retry", "", "", &["Retries proven"]);
         {
             // The second acceptance item is decided by a command.
-            let mut task = tasks::focused().unwrap();
+            let mut task = tasks::focused_in(&world.root).unwrap();
             tasks::dod_add(&mut task, "File", "test -f retry.txt", &[]).unwrap();
             tasks::save(&mut task).unwrap();
         }
         world.script("true");
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let outcome = drive(&project, &task, "coder", Some(1), "", false, &mut quiet()).unwrap();
         assert_eq!(outcome.iterations, 1);
         let prompt = world.call(1, "prompt");
@@ -1157,7 +1157,7 @@ mod tests {
         ));
         world.script("echo 'still working on it'");
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let outcome = drive(&project, &task, "coder", Some(3), "", false, &mut quiet()).unwrap();
         assert_eq!(outcome.iterations, 3);
         assert_eq!(outcome.reason, "3 passes used");
@@ -1206,7 +1206,7 @@ mod tests {
             missing.display()
         ));
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let outcome = drive(&project, &task, "coder", Some(4), "", false, &mut quiet()).unwrap();
         assert_eq!(outcome.iterations, 1);
         assert!(
@@ -1227,7 +1227,7 @@ mod tests {
         world.new_task("Add retry", "", "", &["Retries proven"]);
         world.script("true");
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         let first = drive(&project, &task, "coder", Some(1), "", false, &mut quiet()).unwrap();
         assert_eq!(first.state, "stalled");
         assert_eq!(tasks::load(&task.id).unwrap().state, "stalled");
@@ -1250,7 +1250,7 @@ mod tests {
         ));
         world.script("true");
         let project = world.project();
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.root).unwrap();
         drive(
             &project,
             &task,

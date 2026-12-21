@@ -303,15 +303,16 @@ fn exploration_allowance_and_manual_adjustments_change_the_queue() {
     save_settings(Some(3), None, Some(true)).unwrap();
     let before = queue().unwrap();
     let lowest = before.ranked.last().unwrap().clone();
-    let manual = set_manual(&lowest.id, Some(999.0), "the human says this blocks the release").unwrap();
-    assert_eq!(manual.score, Some(999.0));
+    // A manual score far above every computed one (verify time varies with the machine).
+    let manual = set_manual(&lowest.id, Some(1.0e9), "the human says this blocks the release").unwrap();
+    assert_eq!(manual.score, Some(1.0e9));
     let after = queue().unwrap();
     assert_eq!(after.ranked[0].id, lowest.id, "the manual score orders it first");
     assert!(after.ranked[0].manual);
     assert_eq!(after.ranked[0].kind, "manual");
-    assert_eq!(after.ranked[0].effective_score, Some(999.0));
+    assert_eq!(after.ranked[0].effective_score, Some(1.0e9));
     assert_eq!(after.ranked[0].score, lowest.score, "the computed score is kept beside the manual one");
-    assert!(after.ranked[0].reasons.iter().any(|r| r.contains("manual score 999")), "{:#?}", after.ranked[0].reasons);
+    assert!(after.ranked[0].reasons.iter().any(|r| r.contains("manual score 1000000000")), "{:#?}", after.ranked[0].reasons);
     assert_eq!(after.manual.len(), 1);
     // A manual score on a candidate nobody has is refused.
     assert!(set_manual("Q-00000000", Some(1.0), "").is_err());

@@ -206,7 +206,9 @@ pub fn candidates() -> Result<Vec<Candidate>> {
     // the gate's stall threshold was reached. Marks the gate reported at the same moments are one
     // incident: they merge into one candidate whose marks are its evidence.
     let generic = |mark: &str| tasks::BUILTIN_ITEMS.iter().any(|(id, _)| *id == mark);
-    let mut walls: BTreeMap<(String, String), (Vec<String>, BTreeSet<String>)> = BTreeMap::new();
+    // (occurrence times, distinct moments, tasks that met it)
+    let mut walls: BTreeMap<(String, String), (Vec<String>, BTreeSet<String>, BTreeSet<String>)> =
+        BTreeMap::new();
     for record in journal::tail(JOURNAL_WINDOW, &["stop.block", "stop.stall"], "") {
         let task = record
             .get("task")
@@ -231,32 +233,45 @@ pub fn candidates() -> Result<Vec<Candidate>> {
             };
             let entry = walls.entry(key).or_default();
             entry.0.push(ts.clone());
+            entry.1.insert(ts.clone());
             if !task.is_empty() {
-                entry.1.insert(task.clone());
+                entry.2.insert(task.clone());
             }
         }
     }
     // Incidents: walls met at the same moments are one refusal and one candidate. A wall met in
     // more than one task belongs to no single task.
-    let mut incidents: BTreeMap<Vec<String>, (Vec<String>, Vec<String>, BTreeSet<String>)> =
+    // One incident per set of distinct moments: walls refused at the same moments are one
+    // refusal. Each incident's `times` holds the moments with their multiplicity — a wall
+    // refused twice at the same second counts twice; marks reported in the same refusal count
+    // once per refusal, not once per mark.
+    let mut incidents: BTreeMap<Vec<String>, (Vec<String>, BTreeMap<String, usize>, BTreeSet<String>)> =
         BTreeMap::new();
-    for ((_, mark), (mut times, tasks)) in walls {
+    for ((_, mark), (times, moments, tasks)) in walls {
         if times.len() < 2 {
             continue;
         }
-        times.sort();
-        let entry = incidents.entry(times.clone()).or_default();
+        let key: Vec<String> = moments.into_iter().collect();
+        let entry = incidents.entry(key).or_default();
         entry.0.push(mark);
         for ts in times {
-            if !entry.1.contains(&ts) {
-                entry.1.push(ts);
-            }
+            *entry.1.entry(ts).or_insert(0) += 1;
         }
         entry.2.extend(tasks);
     }
-    for (_, (mut marks, mut times, tasks)) in incidents {
+    for (key, (mut marks, counts, tasks)) in incidents {
         marks.sort();
         marks.dedup();
+        let mut times: Vec<String> = Vec::new();
+        for moment in &key {
+            // The counts sum over the incident's walls: divide by how many walls saw the moment
+            // to recover how many refusals there were at it.
+            let seen_by = counts.get(moment).copied().unwrap_or(1);
+            let refusals = (seen_by / marks.len().max(1)).max(1);
+            for _ in 0..refusals {
+                times.push(moment.clone());
+            }
+        }
         times.sort();
         let task = if tasks.len() == 1 {
             tasks.into_iter().next().unwrap_or_default()

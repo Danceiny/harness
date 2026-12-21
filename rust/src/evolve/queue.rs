@@ -865,7 +865,10 @@ fn build_all(observed: &Observed) -> Vec<Built> {
     // Walls met at least twice; walls met at the same moments are one incident and merge.
     #[derive(Default)]
     struct Wall {
+        /// Distinct moments the wall was refused at.
         times: BTreeSet<String>,
+        /// Every refusal, with its moment: two refusals in the same second count twice.
+        all_times: Vec<String>,
         sessions: BTreeSet<String>,
         tasks: BTreeSet<String>,
         why: BTreeSet<String>,
@@ -878,6 +881,7 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             let wall = walls.entry(key).or_default();
             if !refusal.ts.is_empty() {
                 wall.times.insert(refusal.ts.clone());
+                wall.all_times.push(refusal.ts.clone());
             }
             if !refusal.session.is_empty() {
                 wall.sessions.insert(refusal.session.clone());
@@ -893,10 +897,10 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             }
         }
     }
-    // Incident = the sorted set of moments at which a wall was refused.
+    // Incident = the sorted set of distinct moments at which a wall was refused.
     let mut incidents: BTreeMap<Vec<String>, Vec<((String, String), &Wall)>> = BTreeMap::new();
     for (key, wall) in &walls {
-        if wall.times.len() < 2 {
+        if wall.all_times.len() < 2 {
             continue;
         }
         incidents
@@ -904,7 +908,7 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             .or_default()
             .push((key.clone(), wall));
     }
-    for (times, group) in incidents {
+    for (moments, group) in incidents {
         let mut marks: Vec<String> = Vec::new();
         let mut sessions: BTreeSet<String> = BTreeSet::new();
         let mut tasks_hit: BTreeSet<String> = BTreeSet::new();
@@ -931,6 +935,20 @@ fn build_all(observed: &Observed) -> Vec<Built> {
         } else {
             String::new()
         };
+        // The incident's refusals: per moment, the most any one of its walls was refused there
+        // (marks reported together share one refusal, so they do not multiply the count).
+        let mut times: Vec<String> = Vec::new();
+        for moment in &moments {
+            let most = group
+                .iter()
+                .map(|(_, wall)| wall.all_times.iter().filter(|ts| *ts == moment).count())
+                .max()
+                .unwrap_or(1)
+                .max(1);
+            for _ in 0..most {
+                times.push(moment.clone());
+            }
+        }
         let count = times.len();
         let repeat = sessions.len().max(tasks_hit.len()).max(1) as f64;
         let source_kind = "stall".to_string();

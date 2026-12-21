@@ -42,8 +42,8 @@
 | lane | 命令 | 是否走机器锁 | 启动 (UTC) | 结束 (UTC) | 墙钟 | 结果 | 证据 id |
 |---|---|---|---|---|---|---|---|
 | main checkout（`harness verify`，任务 T-harness-20261221-pr-43-main，分支 `Danceiny/multi-engineer-phase3`，head `5bd027068af5`） | `harness verify` → `make verify` | **否** | 03:43:43Z | 04:07:51Z（started+duration 1447.92 s） | 1447.92 s = 24 分 08 秒 | exit 0；lib 954 过 / 0 败 / 1 ignored，docs 18 过，golden 15 过，bridge 8 过 | `E-20261221-2b0acd` |
-| issue17 worktree（分支 `rsi/17-token-budget` 合并后） | `sh /tmp/harness-verify-locked.sh make verify` | **是**（03:53:07Z 拿锁） | 03:53:07Z | 04:16:34Z | ≈1407 s = 23 分 27 秒 | exit 0；lib 968 过 / 0 败 / 1 ignored，docs 18 过，golden 15 过，bridge 8 过 | 无（包装脚本不记证据） |
-| issue16 worktree | `sh /tmp/harness-verify-locked.sh make verify` | **是**（等待中） | 包装 04:05:05Z；`make` 04:16:34Z 才启动 | 观测窗口结束时仍在跑 | **等锁 689 s = 11 分 29 秒** | 未完成（窗口结束） | 无 |
+| issue17 worktree（分支 `rsi/17-token-budget`，head `f41d990`，04:39Z 只读核对） | `sh /tmp/harness-verify-locked.sh make verify` | **是**（03:53:07Z 拿锁） | 03:53:07Z | 04:16:34Z | ≈1407 s = 23 分 27 秒 | exit 0；lib 968 过 / 0 败 / 1 ignored，docs 18 过，golden 15 过，bridge 8 过 | 无（包装脚本不记证据） |
+| issue16 worktree | `sh /tmp/harness-verify-locked.sh make verify` | **是**（等待中） | 包装 04:05:05Z；`make` 04:16:34Z 才启动 | 观测窗口结束时仍在跑（窗口外结果：exit 0，见下） | **等锁 689 s = 11 分 29 秒** | 窗口结束时未完成；窗口外完成 exit 0（lib 976 过 / 0 败 / 1 ignored，docs 18 过，golden 15 过） | 无（日志 /tmp/rsi16/verify-gate-merge.log） |
 
 ### 2.3 关键推算
 
@@ -62,7 +62,7 @@
 - 采样局限：watcher 于 04:07:09Z 才启动（任务开始后约 16 分钟），没有覆盖 main 的 lib 单测阶段和 golden 阶段的前 2 分钟；
   04:07:12Z–04:07:49Z 的非空样本是 main golden 的尾部；"golden 阶段不重叠"是推算结论，不是全程直接观测。
 - 观测窗口内**人工分钟、重跑次数**未记录（未知）；**误用验证结果次数**观测为 0（未见串用），结构性风险仍在。
-- 窗口结束后（约 04:18Z 起）issue16 的 `make verify` 拿到锁并继续运行；本卡不包含其结果。
+- 窗口结束后 issue16 的 `make verify` 于 04:16:34Z 拿到锁，随后 exit 0（lib 976 过 / 0 败 / 1 ignored，docs 18 过，golden 15 过，见 /tmp/rsi16/verify-gate-merge.log）；issue17 于 04:32:40Z 再次排队、04:39:58Z 开跑。这两次都在观测窗口外，只作后续记录，不计入本卡指标。
 
 ### 2.4 复跑命令（只读）
 

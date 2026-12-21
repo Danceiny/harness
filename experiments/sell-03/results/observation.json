@@ -47,7 +47,7 @@
       "duration_s": 1407,
       "exit_code": 0,
       "evidence_id": null,
-      "evidence_source": "/tmp/issue17-merge-verify.log (summary lines copied to results/verify-issue17-summary.txt)",
+      "evidence_source": "/tmp/issue17-merge-verify.log (summary lines copied to results/verify-issue17-summary.txt); worktree branch rsi/17-token-budget",
       "phases_s": {
         "compile": 0.81,
         "lib_tests": 1249.01,
@@ -59,7 +59,8 @@
         "docs": "18 passed",
         "golden": "15 passed",
         "bridge": "8 passed"
-      }
+      },
+      "head": "f41d990 (issue17 worktree branch rsi/17-token-budget; read-only git log at 04:39Z)"
     },
     {
       "lane": "issue16 worktree wrapper waiting for the machine lock",
@@ -100,5 +101,8 @@
     "log": "results/build.log"
   },
   "what_this_is_not": "one passive observation on one machine; not market validation, not a controlled concurrent-vs-serial measurement (#18 owns that)",
-  "observation_json_note": "compiled from /tmp/sell-03/seatwatch.log, process start times (ps), /tmp/issue17-merge-verify.log and E-20261221-2b0acd; not a controlled experiment"
+  "observation_json_note": "compiled from /tmp/sell-03/seatwatch.log, process start times (ps), /tmp/issue17-merge-verify.log and E-20261221-2b0acd; not a controlled experiment",
+  "follow_up": {
+    "note": "after the observation window, issue16's locked make verify started 2026-12-21T04:16:34Z and finished exit 0 (log /tmp/rsi16/verify-gate-merge.log: lib 976 passed, docs 18, golden 15); issue17 re-queued at 04:32:40Z and ran again 04:39:58Z; this card does not use those later runs"
+  }
 }

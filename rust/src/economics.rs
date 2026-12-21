@@ -11,6 +11,8 @@
 //! wall_reachable = max(0, wall_total - ask_open_sum)
 //! ```
 
+pub mod ledger;
+
 use std::path::{Path, PathBuf};
 
 use chrono::TimeDelta;

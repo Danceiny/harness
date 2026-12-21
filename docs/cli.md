@@ -140,6 +140,14 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness retro` | What the journal says about how work has gone |
 | `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
+| `harness economics round` | Start a capped round (`--id` with `--tokens`, `--cost`, optional `--pricing`), or `--uncapped` for replay-only; show one round; `--effective <run:candidate\|mainline:run>` marks a delivery that counted; `--list`; `--json` |
+| `harness economics reserve` | Hold a token and cost upper bound against a round's cap and the session's 50/10/40 share before dispatching a model call. Exit 2 and `REFUSED (reason)` when over budget, unpriced, already held, usage unknown, or replay-only; `--no-write` checks without writing |
+| `harness economics settle` | Settle a reserved call with its usage (`--event` JSON/file/stdin, or `--input`/`--output`/`--cache-read`/`--cache-write`/`--actual-cost`). Retries and repeated `--event-id` fold into one charge, the larger figure stands; `--usage-unknown` records unknown usage, never zero |
+| `harness economics release` | Give a reservation back unused: nothing is charged |
+| `harness economics void` | Void a held reservation or a settlement with unknown usage, so it no longer blocks or holds the cap |
+| `harness economics reconcile` | Reconcile a round: dedupe counts and findings, actual vs estimated cost, 50/10/40 allocation, unknown calls listed apart, cost per effective delivery and zero-delivery cases; `--offline --events <file\|json\|->` replays raw events read-only and writes nothing; `--json` |
+| `harness rsi check` | Validate an outer RSI candidate directory (manifest + evidence ids); nothing is kept |
+| `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config become owner asks |
 | `harness rsi sample` | Generate a self-contained sample source candidate (repo + linked worktree + round + v1 manifest) under `<dir>` |
 | `harness rsi check` | Validate an outer RSI candidate: v0 manifest + evidence ids, or v1 source binding (base/candidate SHAs, diff hash, scope, round, worktree, rollback); nothing is kept |
 | `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config/source become owner asks; never writes the base branch or merges |
@@ -222,4 +230,15 @@ harness drive --max-iterations 8 --time-limit 3h
 harness lease list
 harness gc --dry-run
 harness gc
+```
+
+**A round with token and cost caps**
+
+```sh
+harness economics round --id round-1 --tokens 200000 --cost 2.00
+harness economics reserve --round round-1 --call c1 --run rsi-run-1 --candidate cand-1 --model sonnet --session rsi --tokens 40000
+# ... dispatch the model call ...
+harness economics settle --round round-1 --call c1 --input 40000 --output 4000 --cache-read 5000 --attempt 1 --event-id e1
+harness economics round --id round-1 --effective rsi-run-1:cand-1
+harness economics reconcile --round round-1 --offline --events events.json
 ```

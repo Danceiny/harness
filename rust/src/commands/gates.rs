@@ -1729,6 +1729,345 @@ pub fn cmd_economics_diff(args: &Args) -> Result<i32> {
     })
 }
 
+// --- economics round budgets (reserve · settle · reconcile) ---------------------------------------
+
+fn usd_micro(text: &str, what: &str) -> Result<i64> {
+    let raw = text.trim().trim_start_matches('$').replace('_', "");
+    let value: f64 = raw
+        .parse()
+        .map_err(|_| HarnessError::new(format!("{what}: {:?} is not an amount in USD", text)))?;
+    if !(value >= 0.0) || !value.is_finite() {
+        bail!("{what}: {:?} is not an amount in USD", text);
+    }
+    Ok((value * economics::ledger::MICRO as f64).round() as i64)
+}
+
+fn read_event_text(source: &str) -> Result<String> {
+    if source == "-" {
+        let mut raw = String::new();
+        std::io::stdin()
+            .read_to_string(&mut raw)
+            .map_err(|error| HarnessError::new(error.to_string()))?;
+        return Ok(raw);
+    }
+    let trimmed = source.trim_start();
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return Ok(source.to_string());
+    }
+    let path = Path::new(source);
+    if path.is_file() {
+        return std::fs::read_to_string(path)
+            .map_err(|error| HarnessError::new(format!("{}: {error}", path.display())));
+    }
+    Ok(source.to_string())
+}
+
+/// The identity flags shared by `reserve` and `settle`: they override what the event base said.
+fn apply_identity_flags(args: &Args, event: &mut economics::ledger::Event) {
+    if let Some(value) = args.given("call").filter(|v| !v.is_empty()) {
+        event.call_id = value.to_string();
+    }
+    if let Some(value) = args.given("reservation").filter(|v| !v.is_empty()) {
+        event.reservation = value.to_string();
+    }
+    if let Some(value) = args.given("session").filter(|v| !v.is_empty()) {
+        event.session = value.to_string();
+    }
+    if let Some(value) = args.given("run").filter(|v| !v.is_empty()) {
+        event.run = value.to_string();
+    }
+    if let Some(value) = args.given("candidate").filter(|v| !v.is_empty()) {
+        event.candidate = value.to_string();
+    }
+    if let Some(value) = args.given("mainline").filter(|v| !v.is_empty()) {
+        event.mainline = value.to_string();
+    }
+    if let Some(value) = args.given("model").filter(|v| !v.is_empty()) {
+        event.model = value.to_string();
+    }
+}
+
+/// The event `reserve` reads from its flags: identity, the token upper bound and an optional cost
+/// upper bound.
+fn reserve_event_from_args(args: &Args) -> Result<economics::ledger::Event> {
+    let mut event = economics::ledger::Event::default();
+    apply_identity_flags(args, &mut event);
+    let tokens = args.number("tokens").unwrap_or(0.0) as i64;
+    if tokens > 0 {
+        // The upper bound is counted as input tokens unless the caller passes `--event`-style
+        // breakdown; `reserve` takes a whole-token bound.
+        event.usage = Some(economics::ledger::Usage {
+            input: tokens,
+            ..economics::ledger::Usage::default()
+        });
+        event.usage_unknown = false;
+    }
+    if let Some(text) = args.given("cost").filter(|text| !text.trim().is_empty()) {
+        event.actual_cost_micro = Some(usd_micro(text, "--cost")?);
+    }
+    Ok(event)
+}
+
+/// The settle flags applied over an event base (from `--event` JSON or an empty event).
+fn apply_settle_flags(args: &Args, base: economics::ledger::Event) -> Result<economics::ledger::Event> {
+    let mut event = base;
+    apply_identity_flags(args, &mut event);
+    if let Some(value) = args.given("event_id").filter(|v| !v.is_empty()) {
+        event.event_id = value.to_string();
+    }
+    if let Some(value) = args.given("note").filter(|v| !v.is_empty()) {
+        event.note = value.to_string();
+    }
+    if let Some(attempt) = args.number("attempt").filter(|n| *n > 0.0) {
+        event.attempt = attempt as i64;
+    }
+    let input = args.number("input").unwrap_or(0.0) as i64;
+    let output = args.number("output").unwrap_or(0.0) as i64;
+    let cache_read = args.number("cache_read").unwrap_or(0.0) as i64;
+    let cache_write = args.number("cache_write").unwrap_or(0.0) as i64;
+    if input + output + cache_read + cache_write > 0 {
+        event.usage = Some(economics::ledger::Usage {
+            input,
+            output,
+            cache_read,
+            cache_write,
+        });
+        event.usage_unknown = false;
+    }
+    if args.flag("usage_unknown") {
+        event.usage = None;
+        event.usage_unknown = true;
+    }
+    if let Some(text) = args.given("actual_cost").filter(|text| !text.trim().is_empty()) {
+        event.actual_cost_micro = Some(usd_micro(text, "--actual-cost")?);
+    }
+    Ok(event)
+}
+
+/// Build one settle event from flags, with `--event` JSON as the base when given.
+fn settle_event_from_args(args: &Args) -> Result<economics::ledger::Event> {
+    let base = if let Some(source) = args.given("event").filter(|text| !text.trim().is_empty()) {
+        let text = read_event_text(source)?;
+        let events = economics::ledger::parse_events_text(&text, "event")?;
+        match events.into_iter().next() {
+            Some(first) => first,
+            None => bail!("--event holds no usage event"),
+        }
+    } else {
+        economics::ledger::Event::default()
+    };
+    apply_settle_flags(args, base)
+}
+
+pub fn cmd_economics_round(args: &Args) -> Result<i32> {
+    for delivery in args.list("effective") {
+        let id = args.opt("id");
+        if id.is_empty() {
+            bail!("--effective needs --id <round>");
+        }
+        economics::ledger::mark_effective(id, &delivery)?;
+        say(&format!("Effective delivery recorded: {delivery}"));
+    }
+    if args.flag("list") {
+        let budgets: Vec<Value> = economics::ledger::list_rounds()?
+            .into_iter()
+            .map(|id| {
+                let budget = economics::ledger::load_budget(&id)?;
+                serde_json::to_value(&budget).map_err(|error| HarnessError::new(error.to_string()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if args.flag("json") {
+            say(&auth::python_json(&Value::Array(budgets), false, false, Some(2)));
+        } else if budgets.is_empty() {
+            say("No rounds yet. Start one: `harness economics round --id round-1 --tokens <n> --cost <usd>`");
+        } else {
+            for value in &budgets {
+                say(&format!(
+                    "{} · pricing {} · cap {} token(s) / {}",
+                    value["id"].as_str().unwrap_or(""),
+                    value["pricing_version"].as_str().unwrap_or(""),
+                    value["token_cap"]
+                        .as_i64()
+                        .map(|t| t.to_string())
+                        .unwrap_or_else(|| "none".into()),
+                    value["cost_ceiling_micro"]
+                        .as_i64()
+                        .map(economics::ledger::usd)
+                        .unwrap_or_else(|| "none".into())
+                ));
+            }
+        }
+        return Ok(EXIT_OK);
+    }
+    let id = args.opt("id");
+    if id.is_empty() {
+        bail!("name a round: `harness economics round --id <id> --tokens <n> --cost <usd>`, `--id <id>` to show it, or `--list`");
+    }
+    let tokens_given = args.given("tokens").filter(|text| !text.is_empty());
+    let cost_given = args.given("cost").filter(|text| !text.is_empty());
+    let pricing_given = args.given("pricing").filter(|text| !text.is_empty());
+    let marked_only = !args.list("effective").is_empty();
+    let uncapped = args.flag("uncapped");
+    if !uncapped && tokens_given.is_none() && cost_given.is_none() && pricing_given.is_none() {
+        if marked_only && !args.flag("json") {
+            return Ok(EXIT_OK);
+        }
+        let budget = economics::ledger::load_budget(id)?;
+        if args.flag("json") {
+            let value =
+                serde_json::to_value(&budget).map_err(|error| HarnessError::new(error.to_string()))?;
+            say(&auth::python_json(&value, false, false, Some(2)));
+        } else {
+            for line in economics::ledger::budget_lines(&budget) {
+                say(&line);
+            }
+        }
+        return Ok(EXIT_OK);
+    }
+    let token_cap = match tokens_given {
+        Some(text) => {
+            let n: i64 = text
+                .trim()
+                .replace('_', "")
+                .parse()
+                .map_err(|_| HarnessError::new(format!("--tokens: {:?} is not a whole number", text)))?;
+            if n <= 0 {
+                bail!("--tokens must be positive: a cap of zero dispatches nothing (omit it for no token cap)");
+            }
+            Some(n)
+        }
+        None => None,
+    };
+    let cost_usd = match cost_given {
+        Some(text) => {
+            let raw = text.trim().trim_start_matches('$').replace('_', "");
+            let value: f64 = raw
+                .parse()
+                .map_err(|_| HarnessError::new(format!("--cost: {:?} is not an amount in USD", text)))?;
+            if !(value > 0.0) || !value.is_finite() {
+                bail!("--cost must be positive: a ceiling of zero dispatches nothing (omit it for no cost cap)");
+            }
+            Some(value)
+        }
+        None => None,
+    };
+    if uncapped && (token_cap.is_some() || cost_usd.is_some()) {
+        bail!("--uncapped cannot be combined with --tokens or --cost: a cap makes a round dispatchable");
+    }
+    let pricing = pricing_given.map(Path::new);
+    let budget = economics::ledger::create_round(id, token_cap, cost_usd, pricing, None)?;
+    if args.flag("json") {
+        let value =
+            serde_json::to_value(&budget).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+    } else {
+        for line in economics::ledger::budget_lines(&budget) {
+            say(&line);
+        }
+        if !budget.capped {
+            say("Uncapped: replay-only — nothing is dispatched against it.");
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_economics_reserve(args: &Args) -> Result<i32> {
+    let round = args.opt("round");
+    let event = reserve_event_from_args(args)?;
+    let outcome = if args.flag("no_write") {
+        economics::ledger::reserve_dry(round, &event, None)?
+    } else {
+        economics::ledger::reserve(round, &event, None)?
+    };
+    emit_reserve(&outcome, args.flag("json"))?;
+    Ok(if outcome.ok { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+fn emit_reserve(outcome: &economics::ledger::ReserveOutcome, json: bool) -> Result<()> {
+    if json {
+        let value = serde_json::to_value(outcome).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+    } else {
+        for line in outcome.render_lines() {
+            say(&line);
+        }
+    }
+    Ok(())
+}
+
+pub fn cmd_economics_settle(args: &Args) -> Result<i32> {
+    let round = args.opt("round");
+    // `--event` may hold one event or a batch; flags apply to every event in it.
+    let mut events = Vec::new();
+    if let Some(source) = args.given("event").filter(|text| !text.trim().is_empty()) {
+        let text = read_event_text(source)?;
+        events = economics::ledger::parse_events_text(&text, "event")?;
+    }
+    if events.is_empty() {
+        let event = settle_event_from_args(args)?;
+        let outcome = economics::ledger::settle(round, &event, None)?;
+        emit_settle(&outcome, args.flag("json"))?;
+        return Ok(if outcome.ok { EXIT_OK } else { EXIT_NOT_DONE });
+    }
+    let mut all_ok = true;
+    for base in events {
+        let event = apply_settle_flags(args, base)?;
+        let outcome = economics::ledger::settle(round, &event, None)?;
+        all_ok &= outcome.ok;
+        emit_settle(&outcome, args.flag("json"))?;
+    }
+    Ok(if all_ok { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+fn emit_settle(outcome: &economics::ledger::SettleOutcome, json: bool) -> Result<()> {
+    if json {
+        let value = serde_json::to_value(outcome).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+    } else {
+        for line in outcome.render_lines() {
+            say(&line);
+        }
+    }
+    Ok(())
+}
+
+pub fn cmd_economics_release(args: &Args) -> Result<i32> {
+    let outcome = economics::ledger::release(args.opt("round"), args.opt("target"), args.opt("reason"), None)?;
+    emit_settle(&outcome, args.flag("json"))?;
+    Ok(if outcome.ok { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+pub fn cmd_economics_void(args: &Args) -> Result<i32> {
+    let outcome = economics::ledger::void(args.opt("round"), args.opt("target"), args.opt("reason"), None)?;
+    emit_settle(&outcome, args.flag("json"))?;
+    Ok(if outcome.ok { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+pub fn cmd_economics_reconcile(args: &Args) -> Result<i32> {
+    let round = args.opt("round");
+    let effective = args.list("effective");
+    let events_given = args.given("events").filter(|text| !text.is_empty());
+    let report = if let Some(source) = events_given {
+        // Offline replay: events from a file, inline JSON, or stdin with `-`. Nothing is written.
+        let events = read_event_text(source)?;
+        economics::ledger::replay_events_text(round, &events, "events", &effective)?
+    } else if args.flag("offline") {
+        bail!("offline replay needs events: `harness economics reconcile --round <id> --offline --events <file|json|->`");
+    } else if effective.is_empty() {
+        economics::ledger::reconcile(round)?
+    } else {
+        economics::ledger::reconcile_with_effective(round, &effective)?
+    };
+    if args.flag("json") {
+        say(&auth::python_json(&report.to_json()?, false, false, Some(2)));
+    } else {
+        for line in report.render_lines() {
+            say(&line);
+        }
+    }
+    Ok(if report.over_budget { EXIT_NOT_DONE } else { EXIT_OK })
+}
+
 // --- leases and reclamation ------------------------------------------------------------------------
 
 pub fn cmd_lease_add(args: &Args) -> Result<i32> {
@@ -2250,6 +2589,12 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "retro" => cmd_retro,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
+        "economics round" => cmd_economics_round,
+        "economics reserve" => cmd_economics_reserve,
+        "economics settle" => cmd_economics_settle,
+        "economics release" => cmd_economics_release,
+        "economics void" => cmd_economics_void,
+        "economics reconcile" => cmd_economics_reconcile,
         "rsi check" => cmd_rsi_check,
         "rsi adopt" => cmd_rsi_adopt,
         "rsi sample" => cmd_rsi_sample,
@@ -3722,4 +4067,235 @@ mod command_tests {
         );
         assert!(!plain.out.contains("Economics layer"), "{}", plain.out);
     }
+    #[test]
+    fn economics_round_budgets_enforce_caps_dedupe_and_reconcile_through_the_cli() {
+        let mut sandbox = Sandbox::new("gates-econ-round-");
+        // Start a capped round: 100k tokens, $10.00; split 50/10/40.
+        sandbox
+            .ok("economics round", &["economics", "round", "--id", "round-1", "--tokens", "100000", "--cost", "10"])
+            .says("Round round-1")
+            .says("rsi    50%")
+            .says("seller 10%")
+            .says("org    40%");
+        // A round cannot be overwritten.
+        sandbox
+            .run("economics round", &["economics", "round", "--id", "round-1", "--tokens", "5"], &[])
+            .ends_with("economics round again", EXIT_ERROR);
+
+        // Reserve two parallel rsi calls: both holds count before either settles.
+        sandbox
+            .ok(
+                "economics reserve",
+                &[
+                    "economics", "reserve", "--round", "round-1", "--call", "c1", "--run", "run-1",
+                    "--candidate", "cand-1", "--model", "sonnet", "--session", "rsi", "--tokens", "20000",
+                ],
+            )
+            .says("RESERVED R-c1");
+        sandbox
+            .ok(
+                "economics reserve",
+                &[
+                    "economics", "reserve", "--round", "round-1", "--call", "c2", "--run", "run-1",
+                    "--candidate", "cand-2", "--model", "sonnet", "--session", "rsi", "--tokens", "20000",
+                ],
+            )
+            .says("RESERVED R-c2");
+        // The rsi share (50k) is full: a third reservation is refused before dispatch, exit 2.
+        sandbox
+            .run(
+                "economics reserve",
+                &[
+                    "economics", "reserve", "--round", "round-1", "--call", "c3", "--run", "run-1",
+                    "--candidate", "cand-3", "--model", "sonnet", "--session", "rsi", "--tokens", "20000",
+                ],
+                &[],
+            )
+            .ends_with("economics reserve over budget", EXIT_NOT_DONE)
+            .says("REFUSED (over_budget)");
+        // Settling a call never reserved is refused too.
+        sandbox
+            .run(
+                "economics settle",
+                &["economics", "settle", "--round", "round-1", "--call", "ghost", "--input", "10", "--output", "1"],
+                &[],
+            )
+            .ends_with("economics settle ghost", EXIT_NOT_DONE)
+            .says("REFUSED (no_reservation)");
+
+        // Settle c1: input 10k, output 2k, cache read 5k → estimate $0.06. Then retry larger and
+        // a repeated event id: one call, one charge, the larger figure stands.
+        sandbox
+            .ok(
+                "economics settle",
+                &[
+                    "economics", "settle", "--round", "round-1", "--call", "c1", "--input", "10000",
+                    "--output", "2000", "--cache-read", "5000", "--attempt", "1", "--event-id", "e1",
+                ],
+            )
+            .says("SETTLED c1")
+            .says("estimate $0.061500");
+        sandbox
+            .ok(
+                "economics settle",
+                &[
+                    "economics", "settle", "--round", "round-1", "--call", "c1", "--input", "10000",
+                    "--output", "2000", "--cache-read", "5000", "--attempt", "1", "--event-id", "e1",
+                ],
+            )
+            .says("folded into the one charge");
+        let retry = sandbox.ok(
+            "economics settle",
+            &[
+                "economics", "settle", "--round", "round-1", "--call", "c1", "--input", "12000",
+                "--output", "3000", "--cache-read", "5000", "--attempt", "2", "--event-id", "e2",
+            ],
+        );
+        retry.says("kept the larger");
+
+        // Settle c2 as unknown: listed apart, holds the cap, blocks further dispatch.
+        sandbox
+            .ok(
+                "economics settle",
+                &["economics", "settle", "--round", "round-1", "--call", "c2", "--usage-unknown", "--event-id", "e-lost"],
+            )
+            .says("usage unknown");
+        sandbox
+            .run(
+                "economics reserve",
+                &[
+                    "economics", "reserve", "--round", "round-1", "--call", "org-1", "--run", "run-2",
+                    "--model", "haiku", "--session", "org", "--tokens", "1000",
+                ],
+                &[],
+            )
+            .ends_with("economics reserve while unknown", EXIT_NOT_DONE)
+            .says("REFUSED (unknown_usage)");
+
+        // Reconcile: actual vs estimated, unknown apart, zero delivery named.
+        sandbox
+            .ok(
+                "economics reconcile",
+                &["economics", "reconcile", "--round", "round-1", "--effective", "run-1:cand-1"],
+            )
+            .says("Dedupe: 4 raw event(s) → 2 unique call(s), 1 duplicate event(s), 1 retr(y/ies)")
+            .says("Unknown: 1 call(s)")
+            .says("? c2")
+            // c2 is unknown, not zero-delivery: it may have delivered; it is listed under Unknown.
+            .says("Zero delivery: none")
+            .says("Effective deliveries: 1")
+            // c1: 12k*3 + 3k*15 + 5k*0.3 = 36000 + 45000 + 1500 = 82500 micro-USD = $0.082500.
+            .says("estimated $0.082500");
+
+        // The JSON form parses and agrees.
+        let json = sandbox.ok(
+            "economics reconcile",
+            &["economics", "reconcile", "--round", "round-1", "--effective", "run-1:cand-1", "--json"],
+        );
+        let value: Value = serde_json::from_str(json.out.trim()).expect("reconcile JSON");
+        assert_eq!(value["round"], "round-1");
+        assert_eq!(value["estimated_cost_micro"], 82_500);
+        assert_eq!(value["unknown"].as_array().unwrap().len(), 1);
+        assert_eq!(value["sessions"].as_array().unwrap().len(), 3);
+        assert_eq!(value["zero_delivery"], serde_json::json!([]));
+        assert_eq!(value["cost_per_effective_micro"], 82_500);
+
+        // Void the unknown call: the hold is gone and org can dispatch again.
+        sandbox
+            .ok("economics void", &["economics", "void", "--round", "round-1", "--target", "c2", "--reason", "lost response"])
+            .says("VOIDED");
+        sandbox
+            .ok(
+                "economics reserve",
+                &[
+                    "economics", "reserve", "--round", "round-1", "--call", "org-1", "--run", "run-2",
+                    "--model", "haiku", "--session", "org", "--tokens", "1000",
+                ],
+            )
+            .says("RESERVED R-org-1");
+        // Release the hold: nothing charged.
+        sandbox
+            .ok("economics release", &["economics", "release", "--round", "round-1", "--target", "org-1", "--reason", "cancelled"])
+            .says("RELEASED");
+
+        // Offline replay: an uncapped round only replays; events are deduped, unknown listed apart,
+        // and nothing is written to the ledger.
+        sandbox.ok("economics round", &["economics", "round", "--id", "replay-1", "--uncapped"]).says("Uncapped: replay-only");
+        sandbox
+            .ok(
+                "economics reconcile",
+                &[
+                    "economics", "reconcile", "--round", "replay-1", "--offline", "--events",
+                    r#"[{"event_id":"x1","call_id":"a","run":"r","candidate":"c","model":"sonnet","session":"rsi","usage":{"input":1000,"output":100}},
+                        {"event_id":"x1","call_id":"a","run":"r","candidate":"c","model":"sonnet","session":"rsi","usage":{"input":1000,"output":100}},
+                        {"event_id":"x2","call_id":"b","run":"r","candidate":"c","model":"sonnet","session":"rsi","usage":null}]"#,
+                ],
+            )
+            .says("Round replay-1 — offline")
+            .says("duplicate event(s)")
+            .says("Unknown: 1 call(s)");
+        let home_rounds = sandbox.home.engineer().join("rounds");
+        assert!(
+            !home_rounds.join("replay-1/calls.jsonl").exists(),
+            "offline replay must not write a ledger"
+        );
+        // A replay-only round refuses to dispatch.
+        sandbox
+            .run(
+                "economics reserve",
+                &[
+                    "economics", "reserve", "--round", "replay-1", "--call", "z", "--model", "sonnet",
+                    "--session", "rsi", "--tokens", "10",
+                ],
+                &[],
+            )
+            .ends_with("economics reserve replay-only", EXIT_NOT_DONE)
+            .says("REFUSED (replay_only)");
+        // List shows both rounds.
+        sandbox
+            .ok("economics round", &["economics", "round", "--list"])
+            .says("replay-1")
+            .says("round-1");
+    }
+
+    #[test]
+    fn the_economics_round_sample_example_replays_to_the_50_10_40_settlement() {
+        let mut sandbox = Sandbox::new("gates-econ-sample-");
+        sandbox.ok("economics round", &["economics", "round", "--id", "demo", "--tokens", "200000", "--cost", "4"]);
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("examples/economics-round-sample.json");
+        assert!(sample.is_file(), "{}", sample.display());
+        let sample = sample.to_string_lossy().into_owned();
+        sandbox
+            .ok(
+                "economics reconcile",
+                &[
+                    "economics", "reconcile", "--round", "demo", "--offline", "--events", &sample,
+                    "--effective", "rsi-run-1:cand-1",
+                    "--effective", "seller-run-1:cand-3",
+                    "--effective", "mainline:org-run-1",
+                ],
+            )
+            .says("Round demo — offline")
+            .says("Dedupe: 8 raw event(s) → 6 unique call(s), 1 duplicate event(s), 1 retr(y/ies)")
+            .says("actual $0.200000")
+            .says("estimated $0.258000")
+            .says("Unknown: 1 call(s)")
+            .says("? org-u1")
+            .says("rsi    50%")
+            .says("seller 10%")
+            .says("org    40%")
+            .says("Zero delivery: rsi-run-1:cand-2, mainline:org-run-2")
+            .says("Effective deliveries: 3")
+            .says("their cost $0.350000")
+            .says("cost per effective delivery: $0.116666")
+            .says("zero-delivery spend $0.108000");
+        // The replay wrote nothing into the round.
+        let dir = sandbox.home.engineer().join("rounds/demo");
+        assert!(dir.join("budget.json").is_file());
+        assert!(!dir.join("calls.jsonl").exists(), "offline replay writes no ledger");
+    }
+
 }

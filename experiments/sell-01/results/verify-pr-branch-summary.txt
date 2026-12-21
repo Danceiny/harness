@@ -1,0 +1,2 @@
+# make verify summary — sell-01 PR branch (rsi/30-stories)
+# (filled in after the locked make verify on this branch completes)

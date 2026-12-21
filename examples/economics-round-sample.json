@@ -1,0 +1,95 @@
+[
+  {
+    "event_id": "e-rsi-1a",
+    "call_id": "rsi-1",
+    "run": "rsi-run-1",
+    "candidate": "cand-1",
+    "mainline": "rsi-run-1",
+    "model": "sonnet",
+    "session": "rsi",
+    "attempt": 1,
+    "usage": {"input": 30000, "output": 3000, "cache_read": 0, "cache_write": 0}
+  },
+  {
+    "event_id": "e-rsi-1b",
+    "call_id": "rsi-1",
+    "run": "rsi-run-1",
+    "candidate": "cand-1",
+    "mainline": "rsi-run-1",
+    "model": "sonnet",
+    "session": "rsi",
+    "attempt": 2,
+    "usage": {"input": 40000, "output": 4000, "cache_read": 0, "cache_write": 0},
+    "actual_cost_micro": 150000
+  },
+  {
+    "event_id": "e-rsi-1b",
+    "call_id": "rsi-1",
+    "run": "rsi-run-1",
+    "candidate": "cand-1",
+    "mainline": "rsi-run-1",
+    "model": "sonnet",
+    "session": "rsi",
+    "attempt": 2,
+    "usage": {"input": 40000, "output": 4000, "cache_read": 0, "cache_write": 0},
+    "actual_cost_micro": 150000
+  },
+  {
+    "event_id": "e-rsi-2",
+    "call_id": "rsi-2",
+    "run": "rsi-run-1",
+    "candidate": "cand-2",
+    "mainline": "rsi-run-1",
+    "model": "sonnet",
+    "session": "rsi",
+    "attempt": 1,
+    "usage": {"input": 20000, "output": 2000, "cache_read": 0, "cache_write": 0}
+  },
+  {
+    "event_id": "e-seller-1",
+    "call_id": "seller-1",
+    "run": "seller-run-1",
+    "candidate": "cand-3",
+    "mainline": "seller-run-1",
+    "model": "opus",
+    "session": "seller",
+    "attempt": 1,
+    "usage": {"input": 5000, "output": 1000, "cache_read": 0, "cache_write": 0}
+  },
+  {
+    "event_id": "e-org-1",
+    "call_id": "org-1",
+    "run": "org-run-1",
+    "candidate": "",
+    "mainline": "org-run-1",
+    "model": "haiku",
+    "session": "org",
+    "attempt": 1,
+    "usage": {"input": 25000, "output": 5000, "cache_read": 0, "cache_write": 0},
+    "actual_cost_micro": 50000
+  },
+  {
+    "event_id": "e-org-2",
+    "call_id": "org-2",
+    "run": "org-run-2",
+    "candidate": "",
+    "mainline": "org-run-2",
+    "model": "haiku",
+    "session": "org",
+    "attempt": 1,
+    "usage": {"input": 10000, "output": 2500, "cache_read": 0, "cache_write": 0}
+  },
+  {
+    "event_id": "e-org-u1",
+    "call_id": "org-u1",
+    "run": "org-run-3",
+    "candidate": "",
+    "mainline": "org-run-3",
+    "model": "haiku",
+    "session": "org",
+    "attempt": 1,
+    "usage": null,
+    "estimate_tokens": 4000,
+    "estimate_cost_micro": 3200
+  }
+]

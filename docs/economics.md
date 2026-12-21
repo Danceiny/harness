@@ -87,7 +87,7 @@ token count.
 |---|---|---|
 | Gate (online) | Stop / `done` / claim citations | DoD items, evidence store, ask records |
 | Ledger (online) | Who paid how much on this task | `harness economics` — see [Landed evaluation](#landed-evaluation) |
-| Ledger (not yet) | Session tokens/cost; maintenance ratchet | **A3** usage ingest; repo-level harness-volume gate |
+| Ledger (rounds) | Who paid how much in tokens and cost on a round, and what each effective delivery cost | `harness economics round` / `reserve` / `settle` / `reconcile` — [Round budgets](#round-budgets-reserve-settle-reconcile-a3-accounting); maintenance ratchet still not metered |
 | Benchmark (offline) | Same input → comparable score | [Hotel-benefits case](case-hotel-benefits.md): fixed docs + baselines; second run after tools are learned |
 
 A run that burns fewer tokens but fails DoD fails evaluation. A run that waits a week on a sent ask can
@@ -131,8 +131,10 @@ wall_reachable  = max(0, wall_total − ask_open_sum)
 ```
 
 Ledger lines today: human attention (messages / decisions / nudges), coordination (draft/asked/answered
-+ waiting seconds). **Session tax** and **maintenance tax** print `not metered` — do not invent
-numbers. The session brief carries one Economics line for the focused task.
++ waiting seconds). **Session tax** is metered per round by the [round budget ledger](#round-budgets-reserve-settle-reconcile-a3-accounting),
+not by `economics score`; the score's session-tax line still prints `not metered (A3)` and maintenance
+tax prints `not metered (ratchet)` — do not invent numbers. The session brief carries one Economics
+line for the focused task.
 
 ### RSI and evolve: Score as fitness
 
@@ -159,6 +161,68 @@ remains later; outer RSI is landed as [`rsi check|adopt`](rsi-adapter.md) with t
 
 The brief line still points at `harness economics` as the topic; the runnable commands are
 `economics score` and `economics diff`.
+
+### Round budgets: reserve, settle, reconcile (A3 accounting)
+
+Session tax was named and not metered. A **round** meters it: an experiment round with an absolute
+token cap and cost ceiling, split 50/10/40 across the roadmap's three pools, kept as plain files under
+`<engineer home>/rounds/<round id>/` (no daemon, no network). `harness economics round --id <id>
+--tokens <n> --cost <usd>` starts one; a round started with `--uncapped` is replay-only and can never
+dispatch.
+
+```sh
+harness economics round --id round-1 --tokens 200000 --cost 2.00
+harness economics reserve --round round-1 --call c1 --run rsi-run-1 --candidate cand-1 --model sonnet --session rsi --tokens 40000
+# ... dispatch the model call ...
+harness economics settle --round round-1 --call c1 --input 40000 --output 4000 --cache-read 5000 --attempt 1 --event-id e1
+harness economics round --id round-1 --effective rsi-run-1:cand-1
+harness economics reconcile --round round-1
+```
+
+**Every model call is recorded once**: run, candidate, mainline, model, input/output tokens, cache
+read/write tokens and the pricing version it was priced under. `calls.jsonl` is append-only; a call's
+state is folded from it. `call_id` is the dedupe key — retries share one `call_id`, a repeated
+`event_id` is a duplicate, and when a retry or a second event reaches a settled call the larger figure
+stands and the difference is a recorded finding. One call is charged once.
+
+**Reserve before, settle after.** `economics reserve` writes an upper bound of tokens and cost
+against the cap and the session's share; concurrent calls see each other's holds before either
+settles. Dispatch is refused (exit 2, nothing written) when the cap or the session's share cannot
+hold the reservation (`over_budget`), when the model has no price in the round's pricing
+(`unknown_price`), when the call is already held or settled (`already_reserved` / `already_settled`),
+when a call's usage or cost is unknown (`unknown_usage`), or when the round is replay-only. Holds
+live in the ledger, so a restart — a new process folding the same round — sees every hold the dead
+process left and cannot dispatch past the cap; its holds can still be settled or released.
+`economics release` gives a hold back unused; `economics settle --usage-unknown` records a call that
+ran without a known usage, and `economics void` drops an unknown call's hold once it is written off.
+
+**Unknown is a line of its own.** A call with no usage, `"usage": null`, or a model with no price is
+listed under `Unknown`, holds its reserved upper bound against the cap, blocks further dispatch until
+a late usage event completes it or it is voided, and is never counted as zero in tokens or cost.
+
+**Actual and estimated are kept apart.** A settlement is `actual` when the provider reported the
+cost (`--actual-cost` / `actual_cost_micro`) and `estimate` when usage was priced from the round's
+`pricing.json` (micro-USD per million tokens by model, including cache read/write). A round names its
+pricing version; the built-in list is only a placeholder.
+
+**50/10/40 settlement.** Each session's cap is its share of the round's cap: `rsi` 50 %, `seller`
+10 % (Storyteller & Seller), `org` 40 % (Organization & Ecosystem). Each settled call is charged once
+to the session it names. The reconciliation lists per session and per delivery (`run:candidate`, or
+`mainline:run` for a mainline change) the tokens, actual cost, estimated cost, and the **cost per
+effective delivery** — only deliveries marked effective (`round --id <id> --effective <delivery>`)
+count — and names the **zero-delivery** cases: deliveries that spent with no effective delivery,
+with their spend. With no effective delivery, cost per delivery is `n/a`, never a division by zero.
+
+**Offline replay.** `economics reconcile --round <id> --offline --events <file|json|->` replays raw
+usage events (JSON array, object or JSON Lines) over the round's cap and pricing: dedupes retries and
+repeated events, keeps unknown apart, and writes nothing and dispatches nothing. It works on an
+uncapped round too, which is the only way an uncapped round reconciles.
+
+A sample with retries, duplicate events and unknown usage lives in `rust/src/economics/ledger/tests.rs`
+(`offline_replay_dedupes_retries_and_duplicates_lists_unknown_apart_and_writes_nothing`), the
+reserve/settle/restart order in the other tests of that module, and the 50/10/40 example settlement
+with actual vs estimated, cost per effective delivery and zero delivery in
+`the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zero_delivery`.
 
 ### Solution
 
@@ -204,7 +268,7 @@ them separate on the board.
 | Concern | Today | Kind | Next mechanism |
 |---|---|---|---|
 | Contract always loaded | Dozen rules under a tested character budget; playbooks on demand | enforces (size) / advises (content) | Keep the budget; do not grow the always-on surface without shrinking something else — see [Architecture](architecture.md#small-always-loaded-text) |
-| Flagship vs flash | Roles → tiers → runners; `harness delegate` with work orders | supports | **A3**: tokens, cost and time per task and tier from what agents report; a budget by time mode beside the clock; in standard and deep mode, mechanical work delegated or waived with a reason — [Design brief](design-brief.md) |
+| Flagship vs flash | Roles → tiers → runners; `harness delegate` with work orders; round budget caps with reserve/settle (A3) | supports / enforces (rounds) | **A3**: tokens, cost and time per task and tier from what agents report; a budget by time mode beside the clock; in standard and deep mode, mechanical work delegated or waived with a reason — [Design brief](design-brief.md) |
 | Time modes | Brief carries mode; depth and wait are guidance | advises | **A9**: hard numbers for lanes, approval wait, verification depth |
 | Human babysitting | Stop gate; inbox triage | enforces / supports | Human-message budget visible on the board next to the clock; hard wait budgets by presence |
 | Claims of done | Stop gate; evidence ids on claims (**A11**) | enforces | — |
@@ -212,9 +276,11 @@ them separate on the board.
 | Playbook bloat | Size budget and "names a harness command" in the test suite | enforces | — |
 | Repository harness volume | Outside harness; project `AGENTS.md` and local gates | — | Optional project ratchet; not part of the 0.3 core |
 
-Do not read "partial" on **A3** as "already metering." Delegation exists; the session-tax ledger that
-would sit next to the clock does not yet. The same is true for a counted human-attention budget: the
-case defines the target (five decision messages); the board does not yet show the spend.
+Do not read "partial" on **A3** as "automatic metering." A round's token and cost ledger exists and
+enforces caps when a host calls `economics reserve` before a model call and `economics settle` after
+it; nothing yet intercepts an agent tool's calls on its own. The score's session-tax line stays
+`not metered (A3)`. The same is true for a counted human-attention budget: the case defines the target
+(five decision messages); the board does not yet show the spend.
 
 ## What this page is not
 
@@ -230,6 +296,7 @@ Same boundaries as the [design brief](design-brief.md#what-is-not-covered):
 ## Where to go next
 
 - [Landed evaluation](#landed-evaluation) — `harness economics` / `--json` / `diff`
+- [Round budgets](#round-budgets-reserve-settle-reconcile-a3-accounting) — `round` · `reserve` · `settle` · `release` · `void` · `reconcile`
 - [RSI and evolve](#rsi-and-evolve-score-as-fitness) — ΔScore as keep fitness
 - [Command reference](cli.md) — where `economics` sits among the other commands
 - [The benchmark case](case-hotel-benefits.md) — the measured 25-day run and the thirteen causes

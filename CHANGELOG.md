@@ -21,12 +21,38 @@ All notable changes to this project are recorded here. The format follows
   The seller-workflow org pack is plain files under `experiments/sell-04/pack/` (bound by
   `[packs]`/`[domains]` in the scratch site, named in the brief); no Rust product code changed.
   Tests: `experiments/sell-04/test_validator.py` (19 tests) and `rust/tests/sell04.rs`.
+- **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
+  round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
+  Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.
+  `harness economics reserve` holds a token and cost upper bound before a model call and refuses
+  (exit 2) when over the cap or the session's share, when the model has no price, when the call is
+  already held or settled, when usage is unknown, or when the round is replay-only; holds live in
+  `calls.jsonl` so a restart cannot dispatch past the cap. `harness economics settle` records run,
+  candidate, mainline, model, input/output/cache tokens and pricing version, dedupes retries and
+  repeated event ids into one charge (the larger figure stands), keeps provider-billed actual cost
+  apart from estimated cost, and settles unknown usage as unknown — listed apart, holding its upper
+  bound, never zero — until a late event completes it or `harness economics void` writes it off;
+  `harness economics release` gives an unused hold back. `harness economics reconcile` reports dedupe
+  findings, actual vs estimated cost, the 50/10/40 allocation, unknown calls, each delivery's cost
+  and cost per effective delivery, and the zero-delivery cases; `--offline --events <file|json|->`
+  replays raw events read-only. The four reward indicators and `economics score` are unchanged.
 - **Owner map gate (M4).** `.harness/project.toml` can declare `[[owners.area]]` (`owner`, `path` globs).
   A change that touches two owners or more adds an `owners` item to the Definition of Done: the handoff
   must carry an `## Owner map` section naming each owner touched (`behavior | owner | consumers | decider
   | evidence`), or the task cannot close. A project with no areas is asked nothing; `[dod] disable =
   ["owners"]` switches it off. `[dod] disable` now applies to every generic item uniformly (a per-repo
   verdict like `pushed@api` included), not only to project checks.
+- **ORG-01 experiment: model-generated Org Pack drafts from one input protocol (`experiments/org-01/`).**
+  One protocol (`harness.org-config/v1`: goals, people, data scope, budget, approval requirements,
+  industry constraints) feeds two sample inputs — this repository's R&D and a fictional
+  customer-service company — and a headless model call writes one Org Pack draft each. The drafts
+  differ in seats (2 vs 3), responsibilities, acceptance and escalation, reuse an existing seat
+  with a reason, list every conflict as an open question, and stay drafts (`approved: false`,
+  `in_force: false`, `rev = "draft"`). `validate_pack.py` and the new integration test
+  `rust/tests/org_packs.rs` hold the manifests, bodies, bindings and proposed site pins to the
+  MECE rules of `docs/org-layers.md`; `protocol/review-approval.md` gives the review and approval
+  steps; `sample-task/` records one worker following the draft (42.8 s first-usable, 1 human edit,
+  10/10 deliverable checks). No CLI command is added.
 - **RSI source candidates (schema `harness.rsi.candidate/v1`).** A code change committed in an
   independent git worktree enters review with a manifest that binds `base_sha`, `candidate_sha`,
   `diff_sha256`, hypothesis, evidence, `allowed_paths`, rollback instruction, worktree and the
@@ -172,6 +198,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Two `make verify` runs at once no longer corrupt each other.** The golden corpus replayed every
+  case in a fixed seat (`/tmp/harness-golden/<case>`) and deleted and re-copied it per case, so a
+  second replay in another worktree broke the first: corrupted cases, wrong failures and leaked
+  `/tmp` directories. Each replay now seats every case under a private temporary root
+  (`$TMPDIR/harness-golden-<pid>-<seq>/<case>`), a World removes only its own root, and the next
+  replay sweeps roots whose pid is gone. Evidence ids, commits and exit codes stay bound to their
+  own run. Reproduced and measured in `experiments/rsi-006/` (Refs #18).
 - **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
 - **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
   compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every

@@ -1,0 +1,89 @@
+{
+  "summary": "This draft defines two seats: the existing default seat is reused as maintainer, and one new reviewer seat supplies the independent second-seat review required by G1. The main open question is budget: 90 USD for the existing seat + 40 USD for the reviewer + 60 USD tokens = 190 USD/month against a 120 USD monthly budget, while the input's two-seat estimate (2 x 40 = 80 USD) also exceeds the 60 USD/month hire budget. Release signing, owner approval channels, issue-tracker conversation access, and the org-pack remote remain unresolved.",
+  "seats": [
+    {
+      "id": "maintainer",
+      "role": "Implements Rust, docs, tests, and experiment artifacts on feature branches and proves each change with make verify.",
+      "reuses": true,
+      "reuses_seat": "default",
+      "why": "The existing default seat already owns the binary, golden corpus, and docs and focuses on rust, cli, docs, and tests, which is exactly the implementation and evidence work; no new seat is needed to build changes.",
+      "acceptance": [
+        "On the feature branch, `make verify` exits 0 and the full command output is attached to the review request.",
+        "`git diff --name-only origin/main...HEAD` lists only paths under `rust/`, `docs/`, `experiments/`, `examples/`, or `CHANGELOG.md`.",
+        "Every changed shipped text file keeps the repository's MIT license header rules, and no runtime dependency beyond git and ps is added.",
+        "Every experiment change includes a reproducible artifact under `experiments/` naming the question, command, inputs, captured output, and revision."
+      ],
+      "escalation": [
+        "Before any merge to main, tag or release, force-push or branch deletion, real ~/.harness edit, or external message, stop and request repository owner approval.",
+        "If `make verify` cannot run or a required write path is outside `data_scope.may_write`, stop and escalate to the repository owner."
+      ]
+    },
+    {
+      "id": "reviewer",
+      "role": "Independent second seat that reviews every change, reruns make verify, and blocks merges lacking evidence or boundary compliance.",
+      "reuses": false,
+      "reuses_seat": null,
+      "why": "G1 requires a second seat to review every change, and the existing default seat is the author of the change and cannot be its independent reviewer; the repository owner is the escalation approver, not a per-change review seat.",
+      "acceptance": [
+        "The reviewer is not the author and records the reviewed commit SHA plus the `make verify` result in the review.",
+        "The reviewer reruns `make verify` on the exact reviewed revision and confirms it exits 0 before approving.",
+        "The review checks `git diff --name-only origin/main...HEAD` for allowed paths, no org-specific knowledge added to the universal kernel repo, and no direct main push, release tag, or real ~/.harness access.",
+        "The review confirms MIT license headers on changed shipped text, no runtime dependency beyond git and ps, and a reproducible artifact for any experiment change."
+      ],
+      "escalation": [
+        "A failed verify, a disputed boundary, or any irreversible action (merge to main, tag or release, force-push or branch deletion, real ~/.harness edit) goes to the repository owner; the reviewer does not approve it alone.",
+        "Unclear release-signing rules or issue-tracker data access go to the repository owner before the review is approved."
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "kind": "budget_conflict",
+      "question": "How should the monthly budget be reconciled when the existing default seat (90 USD) plus the new reviewer seat (40 USD) plus token spend (60 USD) totals 190 USD against the 120 USD monthly budget?",
+      "who": "repository owner",
+      "evidence": "budget.monthly_usd = 120; budget.token_usd_per_month = 60; people.existing[0].monthly_cost_usd = 90; budget.notes estimates 40 USD/month per new seat. Arithmetic: 90 + 40 + 60 = 190 USD/month, which is 70 USD over the 120 USD monthly budget."
+    },
+    {
+      "kind": "budget_conflict",
+      "question": "Should the org cap new hiring at one seat, since the input's estimate for two new seats is 2 x 40 = 80 USD/month against a 60 USD/month to_hire budget?",
+      "who": "repository owner",
+      "evidence": "people.to_hire.max_new_seats = 2; people.to_hire.budget_usd_per_month = 60; budget.notes estimates 40 USD/month per new seat. Arithmetic: two new seats cost 2 x 40 = 80 USD/month, which exceeds 60 USD by 20 USD; one new seat costs 40 USD/month and fits within 60 USD."
+    },
+    {
+      "kind": "missing_permission",
+      "question": "Which channel should seats use to request and record owner-decision and external-message approvals from the repository owner, since no contact or approval channel is specified?",
+      "who": "repository owner",
+      "evidence": "approval_requirements.approvers maps both owner-decision and external-message to 'repository owner', but the input names no channel; approval_requirements.missing is empty."
+    },
+    {
+      "kind": "unclear_industry_constraint",
+      "question": "Must a release be signed by a key the repository does not yet own, and if so who provisions and controls that key?",
+      "who": "repository owner",
+      "evidence": "industry_constraints.unclear[0] = 'whether a release must be signed by a key the repository does not yet own'; existing_assets notes no release key."
+    },
+    {
+      "kind": "other",
+      "question": "Does the repository owner's approval apply to every merge to main, or only to exceptions, given that merging to main is listed as irreversible and G1 requires a second-seat review?",
+      "who": "repository owner",
+      "evidence": "approval_requirements.irreversible includes 'merging to main'; approval_requirements.approvers maps owner-decision to 'repository owner'; G1 requires make verify plus a second-seat review but does not say whether owner approval is also required per merge."
+    },
+    {
+      "kind": "other",
+      "question": "May any experiment read real user conversations from the issue tracker, and what consent or redaction rule applies if it may?",
+      "who": "repository owner",
+      "evidence": "data_scope.unknown[0] = 'whether any experiment may read real user conversations from the issue tracker'; data_scope.may_read lists the repository, docs/, rust/, experiments/, and CHANGELOG.md, but not the issue tracker."
+    },
+    {
+      "kind": "other",
+      "question": "Where should the org pack git remote live and who owns it, since the input says org bodies belong in a separate org pack git but names no repository or URL?",
+      "who": "repository owner",
+      "evidence": "existing_assets.notes = 'The kernel repo is universal; org bodies belong in a separate org pack git.' No remote URL or owner is given; pack/site.project.toml proposes https://github.com/Danceiny/harness-org.git with rev = 'draft'."
+    },
+    {
+      "kind": "other",
+      "question": "May seats write .harness/project.toml to install the proposed site.project.toml, since .harness/ is not in data_scope.may_write?",
+      "who": "repository owner",
+      "evidence": "data_scope.may_write = ['rust/', 'docs/', 'experiments/', 'examples/', 'CHANGELOG.md']; the deliverable site.project.toml is a proposed .harness/project.toml for the company's repo, and .harness/ is not listed."
+    }
+  ]
+}

@@ -378,19 +378,13 @@ pub struct World {
     private_root: Option<PathBuf>,
 }
 
-/// A seat root of the process's own: `$HARNESS_GOLDEN_ROOT` when given (tests of the isolation
-/// point it at a scratch directory), else `<temp>/harness-golden-<pid>-<seq>`.
+/// A seat root of the process's own: `<temp>/harness-golden-<pid>-<seq>`.
 ///
 /// The root is created on demand and belongs to exactly one World: two replays at once — two
 /// worktrees running `make verify` in parallel — never share a directory, and a World removes
 /// only its own root. (Before, every replay used the fixed `/tmp/harness-golden/<case>` and
 /// deleted and re-copied it per case, so a second replay corrupted the first.)
 fn private_seat_root() -> PathBuf {
-    if let Ok(chosen) = std::env::var("HARNESS_GOLDEN_ROOT") {
-        if !chosen.is_empty() {
-            return PathBuf::from(chosen);
-        }
-    }
     unique("harness-golden")
 }
 

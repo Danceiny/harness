@@ -373,19 +373,101 @@ pub struct World {
     /// Whether ending the World removes its tree. The template builder borrows a World for its
     /// environment; that one must leave the tree behind.
     remove_on_drop: bool,
+    /// The private root this World's seat lives under, removed with the World. `None` for the
+    /// template's borrowed World.
+    private_root: Option<PathBuf>,
 }
 
-/// Where a case runs. A fixed seat, not a fresh temp name: harness ties grants to where a
-/// repository lives (`demo@<digest of the path>` lands in its records) and the commit hashes of
-/// its own commits cover those records, so the replay must see the same paths the recording saw.
-pub fn seat(case_id: &str) -> PathBuf {
-    PathBuf::from("/tmp/harness-golden").join(case_id.replace('/', "__"))
+/// A seat root of the process's own: `$HARNESS_GOLDEN_ROOT` when given (tests of the isolation
+/// point it at a scratch directory), else `<temp>/harness-golden-<pid>-<seq>`.
+///
+/// The root is created on demand and belongs to exactly one World: two replays at once — two
+/// worktrees running `make verify` in parallel — never share a directory, and a World removes
+/// only its own root. (Before, every replay used the fixed `/tmp/harness-golden/<case>` and
+/// deleted and re-copied it per case, so a second replay corrupted the first.)
+fn private_seat_root() -> PathBuf {
+    if let Ok(chosen) = std::env::var("HARNESS_GOLDEN_ROOT") {
+        if !chosen.is_empty() {
+            return PathBuf::from(chosen);
+        }
+    }
+    unique("harness-golden")
+}
+
+/// Where a case runs inside one World: `<private root>/<case id>`. The path within a World is
+/// stable, but the root belongs to that World alone. harness ties grants to where a repository
+/// lives (`demo@<digest of the path>`), so the digest differs from the old fixed
+/// `/tmp/harness-golden/<case>` path — every case that records one puts it in a
+/// `root`/`baselines` block `decided` drops, or under `@<PLACE>` and `#<FP>`, which the
+/// normalizer masks. The commit hashes stay the same: they cover content, not paths.
+fn seat_in(root: &Path, case_id: &str) -> PathBuf {
+    root.join(case_id.replace('/', "__"))
+}
+
+/// Removes the roots of earlier replays whose process is gone: a replay that was killed leaves
+/// its `harness-golden-<pid>-<seq>` root behind, and the next replay reclaims it.
+///
+/// Only names this test writes (`harness-golden-<digits>-<digits>`) under the system temp
+/// directory are candidates, and only when the pid in the name no longer answers. The shared
+/// `/tmp/harness-golden` of older builds and the lock file are never touched.
+pub fn sweep_stale_seat_roots() -> Vec<PathBuf> {
+    sweep_stale_seat_roots_in(&std::env::temp_dir())
+}
+
+pub fn sweep_stale_seat_roots_in(base: &Path) -> Vec<PathBuf> {
+    let mut removed = Vec::new();
+    let Ok(entries) = fs::read_dir(base) else {
+        return removed;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix("harness-golden-") else {
+            continue;
+        };
+        // The template root (`harness-golden-template-<pid>-<seq>`) is swept the same way.
+        let rest = rest.strip_prefix("template-").unwrap_or(rest);
+        let Some((pid, seq)) = rest.split_once('-') else {
+            continue;
+        };
+        if pid.is_empty()
+            || seq.is_empty()
+            || !pid.chars().all(|c| c.is_ascii_digit())
+            || !seq.chars().all(|c| c.is_ascii_digit())
+        {
+            continue;
+        }
+        let Ok(pid) = pid.parse::<u32>() else {
+            continue;
+        };
+        if pid == std::process::id() || process_running(pid) {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            if fs::remove_dir_all(&path).is_ok() {
+                removed.push(path);
+            }
+        }
+    }
+    removed
+}
+
+/// Whether `pid` is a live process (a zombie counts as gone: it holds nothing).
+fn process_running(pid: u32) -> bool {
+    if let Some((state, _parent, _started, _name)) = harness::lineage::proc_stat(pid) {
+        return state != "Z" && state != "X";
+    }
+    // SAFETY: signal 0 asks whether the pid could be signalled; it delivers nothing.
+    let asked = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    asked == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 impl World {
-    /// A fresh copy of the template at the case's seat: same commits, same engineer, same path.
+    /// A fresh copy of the template at the case's seat, under a private root of its own: same
+    /// commits, same engineer, same path within the World.
     pub fn from_template(template: &Path, case_id: &str) -> World {
-        let root = seat(case_id);
+        let private_root = private_seat_root();
+        let root = seat_in(&private_root, case_id);
         let _ = fs::remove_dir_all(&root);
         copy_dir(template, &root);
         // The template's git config points at the template's bare remote; point it here instead.
@@ -397,6 +479,7 @@ impl World {
         World {
             root,
             remove_on_drop: true,
+            private_root: Some(private_root),
         }
     }
 
@@ -468,6 +551,10 @@ impl Drop for World {
         if self.remove_on_drop {
             let _ = fs::remove_dir_all(&self.root);
         }
+        // Only the root this World made: never a shared directory, never another replay's.
+        if let Some(private_root) = &self.private_root {
+            let _ = fs::remove_dir_all(private_root);
+        }
     }
 }
 
@@ -476,6 +563,8 @@ pub struct Template(PathBuf);
 
 impl Template {
     pub fn build(bin: &str) -> Template {
+        // A replay that was killed left its private root behind; the next one reclaims it.
+        sweep_stale_seat_roots();
         let base = unique("harness-golden-template");
         for name in ["home", "user-home", "tmp"] {
             fs::create_dir_all(base.join(name)).unwrap();
@@ -483,6 +572,7 @@ impl Template {
         let world = World {
             root: base.clone(),
             remove_on_drop: false,
+            private_root: None,
         };
         // The World's steps run with cwd = <base>/proj; it must exist before anything is spawned.
         fs::create_dir_all(base.join("proj")).unwrap();
@@ -1361,5 +1451,67 @@ mod recording {
             written,
             "{\n  \"area\": \"one\",\n  \"cases\": {\n    \"one/a\": {\n      \"expect\": [\n        {\n          \"step\": 0,\n          \"exit\": 2,\n          \"out\": \"new\",\n          \"err\": \"\"\n        }\n      ],\n      \"after\": {}\n    },\n    \"one/b\": {\n      \"expect\": [],\n      \"after\": {\n        \"x/y.json\": \"{}\"\n      }\n    },\n    \"one/c\": {\n      \"expect\": [],\n      \"after\": {\n        \"p\": \"\\u2014\"\n      }\n    }\n  }\n}\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod seats {
+    use super::*;
+
+    #[test]
+    fn a_world_removes_only_its_own_seat_root_and_never_the_shared_one() {
+        // Two "replays" at once: two private roots, a seat of the same case id in each. Neither
+        // touches the other, and dropping one removes only its own root.
+        let base = unique("harness-seat-test");
+        fs::create_dir_all(&base).unwrap();
+        let shared = base.join("shared-harness-golden");
+        fs::create_dir_all(shared.join("setup__whoami")).unwrap();
+        let first = base.join("replay-a");
+        let second = base.join("replay-b");
+        fs::create_dir_all(seat_in(&first, "setup/whoami")).unwrap();
+        fs::write(seat_in(&first, "setup/whoami/marker"), "a").unwrap();
+        fs::create_dir_all(seat_in(&second, "setup/whoami")).unwrap();
+        fs::write(seat_in(&second, "setup/whoami/marker"), "b").unwrap();
+        // A World whose private root is `first` drops it — and nothing else.
+        let world = World {
+            root: seat_in(&first, "setup/whoami"),
+            remove_on_drop: true,
+            private_root: Some(first.clone()),
+        };
+        drop(world);
+        assert!(!first.exists(), "the World's own root is removed");
+        assert_eq!(
+            fs::read_to_string(seat_in(&second, "setup/whoami/marker")).unwrap(),
+            "b",
+            "the other replay's seat is untouched"
+        );
+        assert!(shared.join("setup__whoami").is_dir(), "the shared root is never removed");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn stale_roots_of_dead_replays_are_reclaimed_and_live_ones_are_kept() {
+        let base = unique("harness-seat-sweep");
+        fs::create_dir_all(&base).unwrap();
+        // A pid that cannot be running: pid 1 exists, so use a very high pid no machine hands out.
+        let dead = base.join("harness-golden-4294967290-7");
+        let dead_template = base.join("harness-golden-template-4294967291-1");
+        let mine = base.join(format!("harness-golden-{}-1", std::process::id()));
+        let live = base.join(format!("harness-golden-{}-2", std::process::id()));
+        let unrelated = base.join("harness-golden-verify.lock");
+        let other = base.join("something-else");
+        for dir in [&dead, &dead_template, &mine, &live, &other] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("x"), "x").unwrap();
+        }
+        fs::write(&unrelated, "").unwrap();
+        let removed = sweep_stale_seat_roots_in(&base);
+        assert!(dead.join("x").exists() == false && removed.contains(&dead), "{:?}", removed);
+        assert!(!dead_template.exists() && removed.contains(&dead_template));
+        assert!(mine.join("x").exists(), "this process's root is kept");
+        assert!(live.join("x").exists(), "a live process's root is kept");
+        assert!(unrelated.exists(), "the lock file is not a seat root");
+        assert!(other.join("x").exists(), "unrelated directories are kept");
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -8,6 +8,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **RSI source candidates (schema `harness.rsi.candidate/v1`).** A code change committed in an
+  independent git worktree enters review with a manifest that binds `base_sha`, `candidate_sha`,
+  `diff_sha256`, hypothesis, evidence, `allowed_paths`, rollback instruction, worktree and the
+  round descriptor (`harness.rsi.round/v1`) at the base commit. `harness rsi check` and
+  `harness rsi adopt` refuse missing evidence, files outside `allowed_paths`, baseline drift
+  (base moved, round changed), any `auto_adopt`/`auto_merge` request, and any change to the
+  round's grader, permissions or budget; they never write the base branch and never merge.
+  `harness rsi sample <dir>` generates a self-contained sample candidate,
+  `harness rsi pr <dir> [--out PATH]` writes a reviewable PR draft, and
+  `harness rsi rollback <dir>` demonstrates the rollback in a detached scratch worktree and
+  proves the base tree is restored and the base branch did not move. v0 manifests keep working.
 - **Replay seeds from history (RSI-001).** `harness rsi seeds` validates a seed catalog under `rsi/`
   (generator-facing cards in `rsi/seeds/`, hidden acceptance scripts and reference metadata in
   `rsi/hidden/`, splits and groups in `rsi/manifest.json`, screened-out candidates and gaps in
@@ -35,6 +46,7 @@ All notable changes to this project are recorded here. The format follows
   at that ownership layer across the engineers on this machine, read-only, holding the four reward
   indicators for the layer as a whole — the `R_layer` unit the economics page names.
 - **Org technical shape** (`docs/org.md`): founder thesis, leaders vs token seats, objects, state, control loop, and honest gaps. Working brand **org**. The command line stays `harness` until the install name is migrated.
+- **CC Switch ecosystem list.** `harness integrate --list` now names all 19 tools CC Switch manages. Missing ones are `contract` or `experimental`; Claude Desktop is `coexist`. None was raised to `enforced` without a live gate. Capability matrix: `docs/ecosystem-capability-matrix.md`.
 - **Founder positioning** on the README: keep the leaders, run the bench on tokens. Runtime, workbench and skill packs are named as neighbouring planes, not as this product.
 - **dsh integration notes** now name skills roots, headless JSON, and the official hook bridges. Level stays `contract` after a 2026-12-20 probe.
 - **Orca coexist notes** record a pane probe: harness session state stored the Orca pane key; Claude settings already held both hook sets.

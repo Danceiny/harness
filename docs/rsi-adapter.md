@@ -7,7 +7,7 @@ engineer works. harness remains the authority for **evidence, authorization, eco
 what is kept**.
 
 This page is the contract. Rust surface: `harness::rsi` (candidates) and `harness::rsi_seeds` (replay
-seeds). CLI: `harness rsi check|adopt|seeds`.
+seeds). CLI: `harness rsi sample|check|adopt|pr|rollback|seeds`.
 
 ## What an RSI host may change
 
@@ -55,6 +55,92 @@ Rules enforced by `rsi::validate_submission`:
    `config:`).
 4. No `auto_adopt: true` field — adoption is always a separate harness step.
 
+## Source candidates (schema v1)
+
+A source candidate is a code change committed in an **independent git worktree**. Its manifest
+uses `harness.rsi.candidate/v1` and binds everything a reviewer needs to reproduce and undo it:
+
+```json
+{
+  "schema": "harness.rsi.candidate/v1",
+  "id": "cand_…",
+  "host": "gear|sage|rrsi|rsicomposer|other",
+  "hypothesis": "one sentence the host claims will improve the suite",
+  "targets": ["source:src/calc.rs"],
+  "bad_evidence": ["ev_…", "external:…"],
+  "good_evidence": ["ev_…"],
+  "suite": "optional suite id or path",
+  "source": {
+    "base_sha": "<40-hex commit>",
+    "candidate_sha": "<40-hex commit; worktree HEAD>",
+    "diff_sha256": "<64-hex sha256 of `git diff --binary --no-color --no-ext-diff --no-textconv <base> <candidate>`>",
+    "allowed_paths": ["src/calc.rs", "docs/**"],
+    "rollback": "how to undo this candidate (e.g. `git revert --no-edit <candidate_sha>`)",
+    "worktree": "path to the independent worktree (relative to the manifest directory, or absolute)",
+    "round": {"id": "round-1", "sha256": "<sha256 of the round descriptor bytes at base>"}
+  }
+}
+```
+
+The **round descriptor** (`harness.rsi.round/v1`, default `.harness/rsi/round.json`, read from
+the `base_sha` commit — never from the candidate's copy) names the paths a candidate may not touch
+in that round: `grader` (tests, CI, the round file itself), `permissions` (authorization, policy,
+hooks, generator), `budget` (economics, RSI). `base_ref` names the base branch (default: the branch
+checked out in the repository's main worktree, else `main`). `source.round` is optional (`id`,
+`sha256`, and `file` for a descriptor at another path than `.harness/rsi/round.json`); when given it
+must match the descriptor at base. A repository without a descriptor gets harness's default round
+(see rule 6).
+
+Rules enforced by `rsi::validate_source` (all of `harness rsi check`, `adopt`, `pr`, `rollback`):
+
+1. Shape: non-empty `id`, `hypothesis`, `targets` (each `source:`), `bad_evidence`, `good_evidence`;
+   evidence ids exist under the engineer's home or are `external:…`; `base_sha` and `candidate_sha`
+   are full 40-hex SHAs; `diff_sha256` is 64-hex; `allowed_paths` and `rollback` are non-empty;
+   unknown `source` / `source.round` fields are refused (a candidate cannot restate the round).
+2. Worktree: the path is a **linked** worktree of the repository, not its main checkout; `HEAD` is
+   `candidate_sha`; nothing is uncommitted except the manifest itself.
+3. Diff: the computed `diff_sha256` matches the manifest.
+4. Baseline: `base_sha` exists, is an ancestor of `candidate_sha`, and equals the current tip of
+   `base_ref`; the round descriptor at base matches the manifest binding. If `base_ref` moved, the
+   candidate does not contain it, or the round changed, the refusal says `baseline drift`.
+5. Scope: every changed path matches `allowed_paths` (globs, `**` spans directories).
+6. Protected paths: no changed path matches `round.grader`, `round.permissions` or `round.budget`,
+   and the round descriptor itself cannot be changed. Without a descriptor, harness's own
+   surfaces apply (`rust/tests/**`, `tests/**`, `.github/**`, `rust/src/auth.rs`,
+   `rust/src/rules.rs`, `rust/src/economics.rs`, `rust/src/rsi.rs`, policy and hooks).
+7. No `auto_adopt`, `auto_merge`, `auto_apply`, `auto_promote`, `adopt: true` or `merge: …` — at
+   the top level, inside `source` or inside `source.round`. Adoption and merging are human steps.
+
+`harness rsi check <dir>` validates a candidate and prints the binding (`ok <id> …` plus a
+`source base=… candidate=… diff=… round=…` line). `harness rsi adopt <dir>` files an owner-decision
+ask on the focused task with the binding and the rollback instruction; it exits `2` because a human
+decision is still required. Neither `check` nor `adopt` writes the base branch, creates worktrees or
+merges. `--baseline` applies the same economics fitness door as v0.
+
+### Sample, PR draft and rollback demonstration
+
+```sh
+harness rsi sample /tmp/rsi-sample                 # generate a self-contained sample candidate
+harness rsi check /tmp/rsi-sample                  # validate the binding, scope and round
+harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (no write to main)
+harness rsi pr /tmp/rsi-sample --out pr.md         # reviewable PR draft (text only; never pushes)
+harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a detached scratch worktree
+```
+
+`harness rsi sample <dir>` writes a repository on `main` with a round descriptor at the base
+commit, a linked detached worktree holding the candidate commit, and `manifest.json` binding both
+SHAs, the diff hash, the allowed scope and a rollback instruction. It writes only under `<dir>`.
+
+`harness rsi pr <dir>` prints (or `--out PATH` writes) a Markdown PR draft: binding, hypothesis,
+evidence, allowed scope, changed files, diffstat, commits under review, the rollback instruction
+and reproduce commands. It never pushes, merges or opens a PR.
+
+`harness rsi rollback <dir>` checks the candidate out in a detached scratch worktree under the
+engineer's home (leased and removed afterwards), reverts `base..candidate` there, checks that the
+resulting tree equals the base tree, and proves the base branch and main checkout did not move.
+Exit `0` means the rollback restored the base tree; a revert that does not apply cleanly exits `2`
+with the reason and writes nothing to the base branch.
+
 ## Adoption path
 
 ```text
@@ -64,8 +150,13 @@ RSI host → write candidate + manifest
          → harness rsi adopt <dir> [--baseline before.json]
               check:*  → print evolve replay/keep instructions (nothing written)
               playbook:* / tool:* / config:* → owner-decision ask on the focused task
+              source:* → owner-decision ask with the binding; `rsi pr` draft; `rsi rollback` demo
          → human / evolve keep | revert
 ```
+
+For `source:*` candidates the human path is: read the `rsi pr` draft, run `rsi rollback`, then
+merge the candidate branch by hand if accepted. harness itself never writes the base branch and
+never merges.
 
 `--baseline` refuses adopt when the focused task's Score regresses reward indicators or fails
 asks/attention hygiene — same fitness door as [`evolve keep`](economics.md#rsi-and-evolve-score-as-fitness).

@@ -1337,7 +1337,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi check",
-            "Validate a candidate directory (manifest shape + evidence ids). Nothing is kept.",
+            "Validate a candidate directory: v0 shape + evidence ids, or v1 source binding (base/candidate SHAs, diff hash, allowed paths, round, worktree, rollback). Nothing is kept.",
             false,
             vec![
                 opt("manifest", "filename inside the directory (default: manifest.json)")
@@ -1348,7 +1348,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi adopt",
-            "After validation: check:* → evolve instructions; playbook/tool/config → owner-decision ask. Optional economics baseline.",
+            "After validation: check:* → evolve instructions; playbook/tool/config/source → owner-decision ask. Optional economics baseline. Never writes the base branch or merges.",
             false,
             vec![
                 opt("manifest", "filename inside the directory (default: manifest.json)")
@@ -1358,6 +1358,37 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "economics Score JSON from before the change; refuse if reward indicators regressed",
                 )
                 .with_value_name("PATH"),
+            ],
+            vec![text("dir", "candidate directory")],
+        );
+        entry(
+            &mut all,
+            "rsi sample",
+            "Generate a self-contained sample source candidate under <dir>: a repo on main, a linked candidate worktree, a round descriptor and a v1 manifest binding base/candidate SHAs, diff hash, scope and rollback.",
+            false,
+            vec![],
+            vec![text("dir", "new directory to write the sample into")],
+        );
+        entry(
+            &mut all,
+            "rsi pr",
+            "Write a reviewable PR draft for a validated source candidate (bindings, hypothesis, evidence, scope, changed files, rollback). Text only; never pushes or merges.",
+            false,
+            vec![
+                opt("manifest", "filename inside the directory (default: manifest.json)")
+                    .with_value_name("NAME"),
+                opt("out", "write the draft to PATH instead of stdout").with_value_name("PATH"),
+            ],
+            vec![text("dir", "candidate directory")],
+        );
+        entry(
+            &mut all,
+            "rsi rollback",
+            "Demonstrate a source candidate's rollback in a detached scratch worktree: revert base..candidate, check the tree equals the base tree, prove the base branch did not move.",
+            false,
+            vec![
+                opt("manifest", "filename inside the directory (default: manifest.json)")
+                    .with_value_name("NAME"),
             ],
             vec![text("dir", "candidate directory")],
         );
@@ -2303,7 +2334,7 @@ Bridges
   loopx        long-running goals: bind · unbind · push · show · status · version-ok
   economics    evaluation: reward and cost, one score per task: score · diff
   evolve       what the record proposes, measured before anything is kept: keep · list · order · replay · revert · settle
-  rsi          RSI adapter: check · adopt · seeds (candidates, evidence, replay seeds)
+  rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks

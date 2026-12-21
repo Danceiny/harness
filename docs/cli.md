@@ -140,8 +140,11 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness retro` | What the journal says about how work has gone |
 | `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
-| `harness rsi check` | Validate an outer RSI candidate directory (manifest + evidence ids); nothing is kept |
-| `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config become owner asks |
+| `harness rsi sample` | Generate a self-contained sample source candidate (repo + linked worktree + round + v1 manifest) under `<dir>` |
+| `harness rsi check` | Validate an outer RSI candidate: v0 manifest + evidence ids, or v1 source binding (base/candidate SHAs, diff hash, scope, round, worktree, rollback); nothing is kept |
+| `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config/source become owner asks; never writes the base branch or merges |
+| `harness rsi pr` | Write a reviewable PR draft for a validated source candidate (`--out PATH`); text only, never pushes or merges |
+| `harness rsi rollback` | Demonstrate a source candidate's rollback in a detached scratch worktree and prove the base branch did not move |
 | `harness rsi seeds` | Replay seeds from history: validate the split, `--blind <dir>` writes the generator bundle, `--verify` checks base fails and fix passes, `--report` prints groups and gaps |
 
 ## Keep the machine clean
@@ -163,8 +166,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness loopx show` | The binding and the tasks pushed |
 | `harness loopx status` | Read-only todo status pull (never claims) |
 | `harness loopx version-ok` | Whether the installed LoopX CLI matches `loopx::SUPPORTED` |
-| `harness rsi check` | Validate an RSI candidate directory (`manifest.json` + bad/good evidence) |
+| `harness rsi check` | Validate an RSI candidate directory (`manifest.json` + bad/good evidence, or a v1 source binding) |
 | `harness rsi adopt` | Adopt a validated candidate via `correct` or owner-decision |
+| `harness rsi pr` | PR draft for a validated source candidate (no push, no merge) |
+| `harness rsi rollback` | Rollback demonstration for a validated source candidate |
 | `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
 | `harness comments scan` | List restating comments in a file (Comment Sicko) |
 | `harness comments apply` | Delete whole-line restatements from a file |

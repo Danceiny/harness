@@ -1,0 +1,10 @@
+You are working in the repository at /tmp/rsi-000/blind (a Rust CLI whose crate is under rust/). It is checked out at a fixed commit; there is no remote and no network.
+
+Problem: when a session starts in a repository with a task in hand, the harness prints a session brief (the text `harness brief` prints and the session-start hook injects). At the default settings the tail of the brief is cut off: the "Skills: ..." line, the "Method: ..." line and the final sentence "Done is `harness done`, never a sentence." are missing. The brief grew because the Level / Problem / Skills lines were added and the Method line got longer, so the tail no longer fits the default character budget.
+
+Fix it so that the brief keeps those tail lines at the default settings for a task in hand (with a goal, a DoD, a layer and a next step in the handoff), and existing tests pass.
+
+Constraints:
+- Work only inside /tmp/rsi-000/blind. Do not use the network. Do not commit; leave your changes in the working tree.
+- Work efficiently: you have about 20 minutes. Run only narrow tests such as `cargo test --lib brief::` (one compile plus the brief tests). Do not run the full test suite, `make verify`, or `cargo test --test golden` — they take far too long in this environment.
+- Keep the change small and explain at the end what you changed and why.

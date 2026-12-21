@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-2b0acd",
+  "label": "verify",
+  "task": "T-harness-20261221-pr-43-main",
+  "command": "make verify",
+  "cwd": ".",
+  "started": "2026-12-21T03:43:43Z",
+  "duration_s": 1447.92,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "5bd027068af554ab36ea157c23bef4ea62cb12a7",
+  "branch": "Danceiny/multi-engineer-phase3",
+  "dirty": false,
+  "engineer": "default-grvj4vdpxx",
+  "platform": "Darwin 27.4.0 / rust 1.100.1",
+  "artifacts": []
+}

@@ -87,7 +87,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
-- **README.** Both READMEs open with the founder promise, keep install and the sixty-second walkthrough on the front page, and say plainly what ships today versus what is still a company to build. Setup detail lives in the engineering guides.
+- **README.** Both READMEs lay out the three-tier narrative (Vision, Promise, Mechanism), the attention-vs-token thesis (Verified Value per Human Attention Hour), independent verification, the upstream/downstream Seller loop, constraint-shaped organization design, and a clear boundary between what ships in 0.2 (with install and the sixty-second walkthrough on the front page) and what is still on the roadmap. Setup detail lives in the engineering guides.
 
 - **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
   is sent back again however many times it is offered; the stall rule, not a second free pass, is the

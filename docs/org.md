@@ -1,12 +1,12 @@
 # Org — engineering staff as a system
 
-The [README](../README.md) starts from the founder's goal: build the idea, find customers, sell it,
-and keep improving it. This page is the staff that goal starts from. Leaders keep the decisions;
-execution seats run on tokens. Responsibilities, authority and unfinished work live in files, gates
-and evidence.
+The [README](../README.md) sets out the company loop: build it, find customers, sell it, and
+improve it — spending tokens to save human attention. This page is the organization model beneath
+that loop. Leaders keep the decisions; execution seats run on tokens. Responsibilities, authority,
+evidence, and unfinished work live in files and gates rather than in one person's head.
 
-Engineering is the first seat that already runs. The CLI, home directory and repository use the
-name `harness`.
+Engineering is the first Builder seat that already runs. The CLI, home directory and repository use
+the name `harness`.
 
 ## What already exists
 
@@ -195,7 +195,7 @@ nobody counts a page as a mechanism.
 
 | Gap | Today | Mechanism to add | Acceptance |
 |---|---|---|---|
-| Founder narrative | README leads with the founder promise and the engineering seat that ships today; CLI stays `harness` | Keep the six-step founder loop true on one seat and one site | A founder can start the six-step table without reading the kernel internals |
+| Founder narrative | README frames the company loop (Builder, Seller, independent verification, RSI), the attention principle, and the 0.2 engineering seat that ships today; CLI stays `harness` | Keep the six-step founder loop true on one seat and one site | A founder can start the six-step table without reading the kernel internals |
 | Pack materialize | Pin keys exist; checkout is manual | A sync command that checks out the pinned rev into the seat home | `doctor` fails when the pin cannot be resolved |
 | Pack create | Templates, filled by hand | A creator that writes kind, scope and path | A new pack has a valid manifest |
 | Org operations catalogue | Sample federated three hotel-be make targets; each `harness x` waited for approval and did not deploy. hotel-be `project.toml` itself is still unfederated | Keep federation on the site contract | Three real operations run through `harness x` and leave evidence |

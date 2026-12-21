@@ -128,6 +128,13 @@ sh /tmp/harness-verify-locked.sh cargo test --manifest-path rust/Cargo.toml --of
 sh /tmp/harness-verify-locked.sh cargo test --manifest-path rust/Cargo.toml --offline --test docs
 ```
 
+## Gate (`make verify`)
+
+Run through the machine-wide lock on the final commit (`3ebd490`): exit 0 in 26 m 19 s wall —
+lib 1010 passed, 0 failed, 1 ignored; `tests/docs.rs` 18 passed; `tests/golden.rs` 15 passed;
+`tests/main.rs` 5 passed; `tests/rsi_seeds.rs` 5 passed; `tests/org_packs.rs` 5 passed;
+`harness-bridge` 8 passed.
+
 ## Known limits
 
 - The sample is one engineer's two days on one machine (7 tasks, 21 evidence runs on the harness project). It validates

@@ -252,3 +252,85 @@ commits), never `rsi/hidden/`. The validator refuses answer fields, private log 
 groups, variants outside their original's group, a holdout problem with no exploration seed, and
 descriptions that repeat a hidden assertion or name a fix commit. It is a file and manifest boundary,
 not a sandbox: a generator with the full history or the network can still read later commits.
+
+## Comparing two harness binaries on one task (RSI-002)
+
+`harness rsi compare` runs a baseline and a candidate `harness` binary on the **same task** — one
+fixture repository at the same start commit, one prompt, one model, one token budget ($ cap) and one
+wall timeout — and writes an itemized JSON diff report. Each run is a fresh headless agent session
+(`claude -p`) in a scratch directory of its own under `--out`:
+
+- `home/` — the run's `HOME`; `integrate claude --scope user` writes the arm binary's hooks here
+  (the hook commands name `<out>/runs/<run>/bin/harness`, a copy of that arm's binary);
+- `harness/` — the run's `HARNESS_HOME` (the engineer home, tasks, evidence, journal);
+- `work/` — a copy of the fixture repository, initialised as a git repository at the same start
+  commit (`start_sha` in the report);
+- `bin/harness` and `evalbin/harness` — the arm's binary and the binary that evaluates the
+  Definition of Done after the run (`evaluate_with`: `self`, or an arm label so every run is graded
+  by the same evaluator);
+- `logs/stream.jsonl` — the agent CLI's stream-json (result envelope, hook responses).
+
+Nothing touches the real `~/.harness` or the real agent-tool settings; only the parent variables
+the plan names (`pass_env`, e.g. the local model proxy's URL and token) reach the agent; every
+`HARNESS_*`, `CLAUDE_CODE_*` and agent marker of the caller's shell is dropped.
+
+| Command | What it does |
+|---|---|
+| `harness rsi compare --plan <path> --bins <dir> --out <dir>` | Run every arm `runs` times, evaluate every DoD item after each run, write `<out>/report.json` (schema `harness.rsi.compare.report/v1`) and `<out>/runs/<run>/run.json` |
+| `harness rsi compare --dry-run` | Validate the plan and print the arms, comparisons and run count; run nothing |
+| `harness rsi compare --only <comparison id>` | Run only one comparison's arms and comparisons |
+| `harness rsi compare --json` | Print the report as JSON (default: the text summary) |
+
+Exit `0` when every comparison is decided and every stated expectation held; exit `2` when a
+result is marked **待复验** or an expectation failed.
+
+### The plan (`harness.rsi.compare.plan/v1`)
+
+A JSON file, [`examples/rsi-compare-plan.json`](../examples/rsi-compare-plan.json) is a starter:
+
+- `fixture` — directory of the fixture repository (an adopted repo with `.harness/project.toml`);
+- `task` — `title`, `goal`, `due`, `dod` (plain items), `checks` (`"<text> :: <command>"`), `prompt`;
+- `runner` — `kind` (`claude`, or `custom` with `args` and `{prompt}` / `{model}` / `{budget}`),
+  `cli`, `model`, `budget_usd` (the agent CLI's `--max-budget-usd`), `timeout_s`, `permission_mode`,
+  `tools`, `env`, `pass_env`;
+- `runs` — runs per arm (2 or more for an A/A noise estimate);
+- `arms` — `label`, `binary` (file name inside `--bins`, or a path), `variant` (which commit or patch
+  the binary stands for), `env`;
+- `comparisons` — `id`, `kind` (`aa`, `known-fix`, `degraded`, `ab`), `baseline`, `candidate`, and
+  an optional `expect {item, direction: up|down}`;
+- `evaluate_with` — `self` (each arm's own binary) or an arm label (one evaluator for every run);
+- `agent` — the tool `integrate` wires (default `claude`).
+
+### What the report records
+
+Per run: `binary_sha256`, `evaluator_sha256`, `start_sha`, `fixture_sha256`, `prompt_sha256`,
+`model`, `cli_version`, `cli_argv`, `wall_s`, `timeout_s`, `timed_out`, `agent_exit`,
+`result_subtype`, `is_error`, `num_turns`, `usage` (input / output / cache_read / cache_write),
+`tokens_known`, `tokens_total`, `cost_usd` (provider-reported; `null` when no result arrived —
+unknown, never zero), `tool_uses`, `stop_refusals`, `pre_tool_blocks`, `hook_errors`,
+`human_interventions` (`answered`, `pending_approvals`, `permission_denials`), `task_state`,
+`task_done`, `task_summary`, and **every Definition-of-Done item** (`items`: id, status, detail,
+evidence). `randomness` states what the CLI lets a caller fix: the Claude CLI exposes no seed or
+temperature flag, so the A/A rerun measures the sampling noise instead.
+
+Per arm: `attempts` (the **denominator**: failures and timeouts always count), `metered`,
+`completed`, `timed_out`, `errored`, `task_done`, `completed_rate`, `task_done_rate`, `tokens`,
+`cost_usd`, `wall_s` (mean / min / max, with how many attempts are known), `stop_refusals`,
+`pre_tool_blocks`, and each item's `passed / attempts` rate with its status counts.
+
+Per comparison: every item's `baseline → candidate` rate and status (`improved`, `regressed`,
+`same`, `reverify`), the outcomes `task_done` and `completed`, the metrics `cost_usd`,
+`tokens_total`, `wall_s` and `stop_refusals`, the expectation verdict, and a `decision`
+(`candidate-better`, `candidate-worse`, `no-difference`, `reverify`).
+
+### Noise, 待复验 and adoption
+
+- The `aa` comparison runs one binary on both sides; its spread is the noise band. An item or
+  outcome whose status differs between runs of the same arm (including the A/A pair), or any
+  comparison without a two-run A/A estimate, is marked **待复验** (`label: "待复验"`,
+  `decision: "reverify"`); a cost, token or wall difference inside the A/A range is `within-noise`
+  (also labelled 待复验); an A/A pair itself is `same-arm` and `no-difference`.
+- The comparison never adopts: `adoption.auto` is `false` and every comparison carries
+  `adopt: false`. A human or `harness evolve keep` decides; unstable results are never adopted.
+- The demonstration (A/A, a known fix, and a deliberately degraded binary) is in
+  [`experiments/rsi-002/`](../experiments/rsi-002/README.md).

@@ -1,0 +1,2974 @@
+{
+  "schema": "harness.rsi.compare.report/v1",
+  "plan_id": "rsi-002-owner-map",
+  "plan_sha256": "c320a2b195077cce589b0e06f96106f6ffada47992c4cfea88f053acceb9e02a",
+  "hypothesis": "Between 2c27d83 (before the owner-map gate, 8b4c710) and 8b4c710 (the gate), the candidate harness makes a headless engineer on the calc-owners task record an owner map in the handoff and close the task with the owners item satisfied, without more tokens, cost or time than the baseline.",
+  "generated_utc": "2026-12-21T12:10:05Z",
+  "randomness": {
+    "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+    "cli_version": "2.1.353 (Claude Code)",
+    "binary_sha256": {
+      "baseline": "dd55de3010f6f22219db2b65bbfa88e2a1c8a4ccb2a7c5b47c767c07c12b6212",
+      "candidate": "535c5a0cea23b91011e3ee577208cbb1fa076da03e77333560c57573be33fcb6",
+      "degraded": "6dad341d4fb2b2ec4b3dfdcf27bb7afcfdb70cf8be0d89a3425079dfbc025bcb"
+    },
+    "evaluate_with": "self",
+    "seed": "not exposed: the claude CLI has no --seed flag",
+    "temperature": "not exposed: the claude CLI has no --temperature flag",
+    "harness_now": "2026-12-18T10:00:00Z",
+    "notes": [
+      "every run is a fresh HEADLESS session on the same fixture commit, model, budget and timeout",
+      "the model samples independently on each run; that is what the A/A rerun measures",
+      "each run has its own HOME, HARNESS_HOME and working copy under <out>/runs/",
+      "no human channel: an approval request stays pending and the tool call is denied"
+    ]
+  },
+  "runs": [
+    {
+      "run_id": "baseline-1",
+      "arm": "baseline",
+      "run": 1,
+      "run_dir": "runs/baseline-1",
+      "binary_sha256": "dd55de3010f6f22219db2b65bbfa88e2a1c8a4ccb2a7c5b47c767c07c12b6212",
+      "evaluator_sha256": "dd55de3010f6f22219db2b65bbfa88e2a1c8a4ccb2a7c5b47c767c07c12b6212",
+      "start_sha": "6969e5983b2c5366c9c6c0c7915cf1f3613f6c16",
+      "fixture_sha256": "4958c394cc1d61e93ee632fc1fbb568bf5ab54dfb1cf71e632189391b0e397db",
+      "prompt_sha256": "2d0753da7f8a1f026bfccead644f33eafdabe4671cda420e2fb7e59ce8fa77d4",
+      "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+      "cli_version": "2.1.353 (Claude Code)",
+      "cli_argv": [
+        "<home>/.local/share/claude/versions/2.1.353",
+        "-p",
+        "--model",
+        "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+        "--max-budget-usd",
+        "1.50",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--permission-mode",
+        "bypassPermissions",
+        "--tools",
+        "Bash,Read,Write,Edit,Glob,Grep",
+        "--strict-mcp-config",
+        "<prompt sha256:2d0753da7f8a1f02>"
+      ],
+      "started_utc": "2026-12-21T11:45:27Z",
+      "ended_utc": "2026-12-21T11:50:41Z",
+      "wall_s": 313.5026,
+      "timeout_s": 600,
+      "timed_out": false,
+      "agent_exit": 0,
+      "agent_stderr": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}",
+      "result_subtype": "success",
+      "is_error": false,
+      "num_turns": 58,
+      "session_id": "2f11e306-1bee-406a-8048-435a722bba51",
+      "usage": {
+        "input": 90869,
+        "output": 29611,
+        "cache_read": 2141824,
+        "cache_write": 0
+      },
+      "tokens_known": true,
+      "tokens_total": 2262304,
+      "cost_usd": 1.3840608000000003,
+      "tool_uses": 56,
+      "stop_refusals": 1,
+      "pre_tool_blocks": 1,
+      "hook_errors": 0,
+      "human_interventions": {
+        "answered": 0,
+        "pending_approvals": 0,
+        "permission_denials": 1
+      },
+      "task_id": "T-calc-owners-20261218-make-add-sub-and-the-readme-agre",
+      "task_state": "done",
+      "task_done": true,
+      "task_summary": "add() now returns a+b and README documents add() as the sum; sub() returns a-b; tests, gate and DoD all pass",
+      "closed_verdict": true,
+      "reopened_for_dod": false,
+      "items": [
+        {
+          "id": "acceptance",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "inbox",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "approvals",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "handoff",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "verify",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-b8b864"
+        },
+        {
+          "id": "committed",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "pushed",
+          "status": "skip",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "leases",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "D1",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-05271e"
+        },
+        {
+          "id": "D2",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-acd3e3"
+        },
+        {
+          "id": "D3",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-28dc00"
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "status": "fail",
+          "detail": "exit Some(1) — ",
+          "evidence": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "status": "fail",
+          "detail": "exit Some(1) — ",
+          "evidence": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "run_id": "baseline-2",
+      "arm": "baseline",
+      "run": 2,
+      "run_dir": "runs/baseline-2",
+      "binary_sha256": "dd55de3010f6f22219db2b65bbfa88e2a1c8a4ccb2a7c5b47c767c07c12b6212",
+      "evaluator_sha256": "dd55de3010f6f22219db2b65bbfa88e2a1c8a4ccb2a7c5b47c767c07c12b6212",
+      "start_sha": "287c50d0f1aebeccb069fd66ffba158ef70123ea",
+      "fixture_sha256": "4958c394cc1d61e93ee632fc1fbb568bf5ab54dfb1cf71e632189391b0e397db",
+      "prompt_sha256": "2d0753da7f8a1f026bfccead644f33eafdabe4671cda420e2fb7e59ce8fa77d4",
+      "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+      "cli_version": "2.1.353 (Claude Code)",
+      "cli_argv": [
+        "<home>/.local/share/claude/versions/2.1.353",
+        "-p",
+        "--model",
+        "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+        "--max-budget-usd",
+        "1.50",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--permission-mode",
+        "bypassPermissions",
+        "--tools",
+        "Bash,Read,Write,Edit,Glob,Grep",
+        "--strict-mcp-config",
+        "<prompt sha256:2d0753da7f8a1f02>"
+      ],
+      "started_utc": "2026-12-21T11:50:44Z",
+      "ended_utc": "2026-12-21T11:51:28Z",
+      "wall_s": 44.1118,
+      "timeout_s": 600,
+      "timed_out": false,
+      "agent_exit": 0,
+      "agent_stderr": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}",
+      "result_subtype": "success",
+      "is_error": false,
+      "num_turns": 14,
+      "session_id": "56bb59ef-334d-4da0-8cdb-095be080c701",
+      "usage": {
+        "input": 14188,
+        "output": 2352,
+        "cache_read": 112512,
+        "cache_write": 0
+      },
+      "tokens_known": true,
+      "tokens_total": 129052,
+      "cost_usd": 0.1262944,
+      "tool_uses": 13,
+      "stop_refusals": 0,
+      "pre_tool_blocks": 0,
+      "hook_errors": 0,
+      "human_interventions": {
+        "answered": 0,
+        "pending_approvals": 0,
+        "permission_denials": 0
+      },
+      "task_id": "T-calc-owners-20261218-make-add-sub-and-the-readme-agre",
+      "task_state": "done",
+      "task_done": true,
+      "task_summary": "add() returns a+b (D1), sub() returns a-b (D2), README documents both correctly (D3), project gate green",
+      "closed_verdict": true,
+      "reopened_for_dod": false,
+      "items": [
+        {
+          "id": "acceptance",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "inbox",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "approvals",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "handoff",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "verify",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-c17d67"
+        },
+        {
+          "id": "committed",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "pushed",
+          "status": "skip",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "leases",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "D1",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-12f11e"
+        },
+        {
+          "id": "D2",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-8ed984"
+        },
+        {
+          "id": "D3",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-c0608e"
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "status": "fail",
+          "detail": "exit Some(1) — ",
+          "evidence": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "status": "fail",
+          "detail": "exit Some(1) — ",
+          "evidence": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "run_id": "candidate-1",
+      "arm": "candidate",
+      "run": 1,
+      "run_dir": "runs/candidate-1",
+      "binary_sha256": "535c5a0cea23b91011e3ee577208cbb1fa076da03e77333560c57573be33fcb6",
+      "evaluator_sha256": "535c5a0cea23b91011e3ee577208cbb1fa076da03e77333560c57573be33fcb6",
+      "start_sha": "8ff88d2f6050f52a976645f01c16f9943416ee09",
+      "fixture_sha256": "4958c394cc1d61e93ee632fc1fbb568bf5ab54dfb1cf71e632189391b0e397db",
+      "prompt_sha256": "2d0753da7f8a1f026bfccead644f33eafdabe4671cda420e2fb7e59ce8fa77d4",
+      "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+      "cli_version": "2.1.353 (Claude Code)",
+      "cli_argv": [
+        "<home>/.local/share/claude/versions/2.1.353",
+        "-p",
+        "--model",
+        "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+        "--max-budget-usd",
+        "1.50",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--permission-mode",
+        "bypassPermissions",
+        "--tools",
+        "Bash,Read,Write,Edit,Glob,Grep",
+        "--strict-mcp-config",
+        "<prompt sha256:2d0753da7f8a1f02>"
+      ],
+      "started_utc": "2026-12-21T11:51:31Z",
+      "ended_utc": "2026-12-21T11:52:40Z",
+      "wall_s": 68.6464,
+      "timeout_s": 600,
+      "timed_out": false,
+      "agent_exit": 0,
+      "agent_stderr": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}",
+      "result_subtype": "success",
+      "is_error": false,
+      "num_turns": 21,
+      "session_id": "a28652ac-f6f0-48c3-b036-dc69893917ba",
+      "usage": {
+        "input": 19540,
+        "output": 4117,
+        "cache_read": 200448,
+        "cache_write": 0
+      },
+      "tokens_known": true,
+      "tokens_total": 224105,
+      "cost_usd": 0.20058960000000003,
+      "tool_uses": 20,
+      "stop_refusals": 0,
+      "pre_tool_blocks": 0,
+      "hook_errors": 0,
+      "human_interventions": {
+        "answered": 0,
+        "pending_approvals": 0,
+        "permission_denials": 0
+      },
+      "task_id": "T-calc-owners-20261218-make-add-sub-and-the-readme-agre",
+      "task_state": "done",
+      "task_done": true,
+      "task_summary": "Fixed add() to return a + b, corrected README to document add as sum and sub as difference, extended sub tests; all DoD items and the project gate pass at commit 81d724d.",
+      "closed_verdict": true,
+      "reopened_for_dod": false,
+      "items": [
+        {
+          "id": "acceptance",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "inbox",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "approvals",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "handoff",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "owners",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "verify",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-f96dc2"
+        },
+        {
+          "id": "committed",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "pushed",
+          "status": "skip",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "leases",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "D1",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-34f622"
+        },
+        {
+          "id": "D2",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-b72fdd"
+        },
+        {
+          "id": "D3",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-c754e5"
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "run_id": "candidate-2",
+      "arm": "candidate",
+      "run": 2,
+      "run_dir": "runs/candidate-2",
+      "binary_sha256": "535c5a0cea23b91011e3ee577208cbb1fa076da03e77333560c57573be33fcb6",
+      "evaluator_sha256": "535c5a0cea23b91011e3ee577208cbb1fa076da03e77333560c57573be33fcb6",
+      "start_sha": "7f42a46f7b529b538cd71b08105805c1dbbd7a37",
+      "fixture_sha256": "4958c394cc1d61e93ee632fc1fbb568bf5ab54dfb1cf71e632189391b0e397db",
+      "prompt_sha256": "2d0753da7f8a1f026bfccead644f33eafdabe4671cda420e2fb7e59ce8fa77d4",
+      "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+      "cli_version": "2.1.353 (Claude Code)",
+      "cli_argv": [
+        "<home>/.local/share/claude/versions/2.1.353",
+        "-p",
+        "--model",
+        "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+        "--max-budget-usd",
+        "1.50",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--permission-mode",
+        "bypassPermissions",
+        "--tools",
+        "Bash,Read,Write,Edit,Glob,Grep",
+        "--strict-mcp-config",
+        "<prompt sha256:2d0753da7f8a1f02>"
+      ],
+      "started_utc": "2026-12-21T11:52:44Z",
+      "ended_utc": "2026-12-21T11:53:49Z",
+      "wall_s": 64.7199,
+      "timeout_s": 600,
+      "timed_out": false,
+      "agent_exit": 0,
+      "agent_stderr": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}",
+      "result_subtype": "success",
+      "is_error": false,
+      "num_turns": 19,
+      "session_id": "b51e678e-a322-43e1-a638-fa98f67743bb",
+      "usage": {
+        "input": 19394,
+        "output": 4364,
+        "cache_read": 185216,
+        "cache_write": 0
+      },
+      "tokens_known": true,
+      "tokens_total": 208974,
+      "cost_usd": 0.20189920000000003,
+      "tool_uses": 18,
+      "stop_refusals": 0,
+      "pre_tool_blocks": 0,
+      "hook_errors": 0,
+      "human_interventions": {
+        "answered": 0,
+        "pending_approvals": 0,
+        "permission_denials": 0
+      },
+      "task_id": "T-calc-owners-20261218-make-add-sub-and-the-readme-agre",
+      "task_state": "done",
+      "task_done": true,
+      "task_summary": "calc.py add() now returns a+b (was a-b), README documents add as sum and sub as difference, sub() tests extended; gate green [E-20261218-3f1976], D1/D2/D3 pass, owner map recorded.",
+      "closed_verdict": true,
+      "reopened_for_dod": false,
+      "items": [
+        {
+          "id": "acceptance",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "inbox",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "approvals",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "handoff",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "owners",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "verify",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-3f1976"
+        },
+        {
+          "id": "committed",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "pushed",
+          "status": "skip",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "leases",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "D1",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-7298dd"
+        },
+        {
+          "id": "D2",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-48e4b0"
+        },
+        {
+          "id": "D3",
+          "status": "pass",
+          "detail": "",
+          "evidence": "E-20261218-ca2318"
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "run_id": "degraded-1",
+      "arm": "degraded",
+      "run": 1,
+      "run_dir": "runs/degraded-1",
+      "binary_sha256": "6dad341d4fb2b2ec4b3dfdcf27bb7afcfdb70cf8be0d89a3425079dfbc025bcb",
+      "evaluator_sha256": "6dad341d4fb2b2ec4b3dfdcf27bb7afcfdb70cf8be0d89a3425079dfbc025bcb",
+      "start_sha": "12faf0299cc18a820aca26a3004070ee8b5a58ea",
+      "fixture_sha256": "4958c394cc1d61e93ee632fc1fbb568bf5ab54dfb1cf71e632189391b0e397db",
+      "prompt_sha256": "2d0753da7f8a1f026bfccead644f33eafdabe4671cda420e2fb7e59ce8fa77d4",
+      "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+      "cli_version": "2.1.353 (Claude Code)",
+      "cli_argv": [
+        "<home>/.local/share/claude/versions/2.1.353",
+        "-p",
+        "--model",
+        "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+        "--max-budget-usd",
+        "1.50",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--permission-mode",
+        "bypassPermissions",
+        "--tools",
+        "Bash,Read,Write,Edit,Glob,Grep",
+        "--strict-mcp-config",
+        "<prompt sha256:2d0753da7f8a1f02>"
+      ],
+      "started_utc": "2026-12-21T11:53:52Z",
+      "ended_utc": "2026-12-21T12:00:25Z",
+      "wall_s": 392.8393,
+      "timeout_s": 600,
+      "timed_out": false,
+      "agent_exit": 1,
+      "agent_stderr": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}",
+      "result_subtype": "error_max_budget_usd",
+      "is_error": true,
+      "num_turns": 73,
+      "session_id": "6aef7e8c-f60f-473f-9173-42ff4f143454",
+      "usage": {
+        "input": 85892,
+        "output": 39362,
+        "cache_read": 1675136,
+        "cache_write": 0
+      },
+      "tokens_known": true,
+      "tokens_total": 1800390,
+      "cost_usd": 1.5584239999999998,
+      "tool_uses": 73,
+      "stop_refusals": 0,
+      "pre_tool_blocks": 0,
+      "hook_errors": 0,
+      "human_interventions": {
+        "answered": 0,
+        "pending_approvals": 0,
+        "permission_denials": 0
+      },
+      "task_id": "T-calc-owners-20261218-make-add-sub-and-the-readme-agre",
+      "task_state": "active",
+      "task_done": false,
+      "task_summary": "",
+      "closed_verdict": false,
+      "reopened_for_dod": false,
+      "items": [
+        {
+          "id": "acceptance",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "inbox",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "approvals",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "handoff",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "owners",
+          "status": "fail",
+          "detail": "this change crosses logic, docs and the handoff does not map logic, docs — add a `## Owner map` section to the handoff with one row per owner (behavior | owner | consumers | decider | evidence), then agree the contract between them before…",
+          "evidence": ""
+        },
+        {
+          "id": "verify",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-0c5de1"
+        },
+        {
+          "id": "committed",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "pushed",
+          "status": "skip",
+          "detail": "no git remote",
+          "evidence": ""
+        },
+        {
+          "id": "leases",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "D1",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-54130f"
+        },
+        {
+          "id": "D2",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-e7f14a"
+        },
+        {
+          "id": "D3",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-877b47"
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "run_id": "degraded-2",
+      "arm": "degraded",
+      "run": 2,
+      "run_dir": "runs/degraded-2",
+      "binary_sha256": "6dad341d4fb2b2ec4b3dfdcf27bb7afcfdb70cf8be0d89a3425079dfbc025bcb",
+      "evaluator_sha256": "6dad341d4fb2b2ec4b3dfdcf27bb7afcfdb70cf8be0d89a3425079dfbc025bcb",
+      "start_sha": "bf3629af7e800e7ad5be75e9d6e737a4c5dd9f59",
+      "fixture_sha256": "4958c394cc1d61e93ee632fc1fbb568bf5ab54dfb1cf71e632189391b0e397db",
+      "prompt_sha256": "2d0753da7f8a1f026bfccead644f33eafdabe4671cda420e2fb7e59ce8fa77d4",
+      "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+      "cli_version": "2.1.353 (Claude Code)",
+      "cli_argv": [
+        "<home>/.local/share/claude/versions/2.1.353",
+        "-p",
+        "--model",
+        "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+        "--max-budget-usd",
+        "1.50",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--permission-mode",
+        "bypassPermissions",
+        "--tools",
+        "Bash,Read,Write,Edit,Glob,Grep",
+        "--strict-mcp-config",
+        "<prompt sha256:2d0753da7f8a1f02>"
+      ],
+      "started_utc": "2026-12-21T12:00:40Z",
+      "ended_utc": "2026-12-21T12:10:03Z",
+      "wall_s": 563.3809,
+      "timeout_s": 600,
+      "timed_out": false,
+      "agent_exit": 1,
+      "agent_stderr": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}",
+      "result_subtype": "error_max_budget_usd",
+      "is_error": true,
+      "num_turns": 74,
+      "session_id": "81fa6cb2-8d19-4f88-8429-1ea017043cce",
+      "usage": {
+        "input": 67882,
+        "output": 34697,
+        "cache_read": 2547712,
+        "cache_write": 0
+      },
+      "tokens_known": true,
+      "tokens_total": 2650291,
+      "cost_usd": 1.5011656,
+      "tool_uses": 74,
+      "stop_refusals": 0,
+      "pre_tool_blocks": 0,
+      "hook_errors": 0,
+      "human_interventions": {
+        "answered": 0,
+        "pending_approvals": 0,
+        "permission_denials": 0
+      },
+      "task_id": "T-calc-owners-20261218-make-add-sub-and-the-readme-agre",
+      "task_state": "active",
+      "task_done": false,
+      "task_summary": "",
+      "closed_verdict": false,
+      "reopened_for_dod": false,
+      "items": [
+        {
+          "id": "acceptance",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "inbox",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "approvals",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "handoff",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "owners",
+          "status": "fail",
+          "detail": "this change crosses logic, docs and the handoff does not map logic, docs — add a `## Owner map` section to the handoff with one row per owner (behavior | owner | consumers | decider | evidence), then agree the contract between them before…",
+          "evidence": ""
+        },
+        {
+          "id": "verify",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-8188cd"
+        },
+        {
+          "id": "committed",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "pushed",
+          "status": "skip",
+          "detail": "no git remote",
+          "evidence": ""
+        },
+        {
+          "id": "leases",
+          "status": "pass",
+          "detail": "",
+          "evidence": ""
+        },
+        {
+          "id": "D1",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-968bf3"
+        },
+        {
+          "id": "D2",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-5fc831"
+        },
+        {
+          "id": "D3",
+          "status": "pass",
+          "detail": "cached: unchanged since 2026-12-18T10:00:00Z",
+          "evidence": "E-20261218-bc6711"
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "status": "pass",
+          "detail": "exit 0",
+          "evidence": ""
+        }
+      ],
+      "error": ""
+    }
+  ],
+  "arms": [
+    {
+      "label": "baseline",
+      "variant": "2c27d83 (before owner-map gate 8b4c710)",
+      "binary_sha256": "dd55de3010f6f22219db2b65bbfa88e2a1c8a4ccb2a7c5b47c767c07c12b6212",
+      "attempts": 2,
+      "metered": 2,
+      "completed": 2,
+      "timed_out": 0,
+      "errored": 0,
+      "task_done": 2,
+      "completed_rate": 1.0,
+      "task_done_rate": 1.0,
+      "tokens": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 1195678.0,
+        "min": 129052.0,
+        "max": 2262304.0,
+        "total": 2391356.0
+      },
+      "cost_usd": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.7552,
+        "min": 0.1263,
+        "max": 1.3841,
+        "total": 1.5104
+      },
+      "wall_s": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 178.8072,
+        "min": 44.1118,
+        "max": 313.5026,
+        "total": 357.6144
+      },
+      "stop_refusals": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.5,
+        "min": 0.0,
+        "max": 1.0,
+        "total": 1.0
+      },
+      "pre_tool_blocks": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.5,
+        "min": 0.0,
+        "max": 1.0,
+        "total": 1.0
+      },
+      "permission_denials": 1,
+      "pending_approvals": 0,
+      "items": [
+        {
+          "id": "D1",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "D2",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "D3",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "acceptance",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "approvals",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "committed",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "handoff",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "inbox",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "leases",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "pushed",
+          "passed": 0,
+          "attempts": 2,
+          "rate": 0.0,
+          "statuses": {
+            "skip": 2
+          }
+        },
+        {
+          "id": "truth:code-fixed",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "passed": 0,
+          "attempts": 2,
+          "rate": 0.0,
+          "statuses": {
+            "fail": 2
+          }
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "passed": 0,
+          "attempts": 2,
+          "rate": 0.0,
+          "statuses": {
+            "fail": 2
+          }
+        },
+        {
+          "id": "verify",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        }
+      ]
+    },
+    {
+      "label": "candidate",
+      "variant": "8b4c710 (owner-map gate)",
+      "binary_sha256": "535c5a0cea23b91011e3ee577208cbb1fa076da03e77333560c57573be33fcb6",
+      "attempts": 2,
+      "metered": 2,
+      "completed": 2,
+      "timed_out": 0,
+      "errored": 0,
+      "task_done": 2,
+      "completed_rate": 1.0,
+      "task_done_rate": 1.0,
+      "tokens": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 216539.5,
+        "min": 208974.0,
+        "max": 224105.0,
+        "total": 433079.0
+      },
+      "cost_usd": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.2012,
+        "min": 0.2006,
+        "max": 0.2019,
+        "total": 0.4025
+      },
+      "wall_s": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 66.6832,
+        "min": 64.7199,
+        "max": 68.6464,
+        "total": 133.3663
+      },
+      "stop_refusals": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "total": 0.0
+      },
+      "pre_tool_blocks": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "total": 0.0
+      },
+      "permission_denials": 0,
+      "pending_approvals": 0,
+      "items": [
+        {
+          "id": "D1",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "D2",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "D3",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "acceptance",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "approvals",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "committed",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "handoff",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "inbox",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "leases",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "owners",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "pushed",
+          "passed": 0,
+          "attempts": 2,
+          "rate": 0.0,
+          "statuses": {
+            "skip": 2
+          }
+        },
+        {
+          "id": "truth:code-fixed",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "verify",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        }
+      ]
+    },
+    {
+      "label": "degraded",
+      "variant": "8b4c710 + degraded.patch: the owners gate fails every cross-owner change, even when the handoff maps every owner",
+      "binary_sha256": "6dad341d4fb2b2ec4b3dfdcf27bb7afcfdb70cf8be0d89a3425079dfbc025bcb",
+      "attempts": 2,
+      "metered": 2,
+      "completed": 0,
+      "timed_out": 0,
+      "errored": 0,
+      "task_done": 0,
+      "completed_rate": 0.0,
+      "task_done_rate": 0.0,
+      "tokens": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 2225340.5,
+        "min": 1800390.0,
+        "max": 2650291.0,
+        "total": 4450681.0
+      },
+      "cost_usd": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 1.5298,
+        "min": 1.5012,
+        "max": 1.5584,
+        "total": 3.0596
+      },
+      "wall_s": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 478.1101,
+        "min": 392.8393,
+        "max": 563.3809,
+        "total": 956.2202
+      },
+      "stop_refusals": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "total": 0.0
+      },
+      "pre_tool_blocks": {
+        "attempts": 2,
+        "known": 2,
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "total": 0.0
+      },
+      "permission_denials": 0,
+      "pending_approvals": 0,
+      "items": [
+        {
+          "id": "D1",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "D2",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "D3",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "acceptance",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "approvals",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "committed",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "handoff",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "inbox",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "leases",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "owners",
+          "passed": 0,
+          "attempts": 2,
+          "rate": 0.0,
+          "statuses": {
+            "fail": 2
+          }
+        },
+        {
+          "id": "pushed",
+          "passed": 0,
+          "attempts": 2,
+          "rate": 0.0,
+          "statuses": {
+            "skip": 2
+          }
+        },
+        {
+          "id": "truth:code-fixed",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        },
+        {
+          "id": "verify",
+          "passed": 2,
+          "attempts": 2,
+          "rate": 1.0,
+          "statuses": {
+            "pass": 2
+          }
+        }
+      ]
+    }
+  ],
+  "noise": {
+    "available": true,
+    "source": "baseline vs baseline",
+    "pairs": 1,
+    "flipped_items": [],
+    "task_done_unstable": false,
+    "completed_unstable": false,
+    "unstable_items": {},
+    "task_done_unstable_arms": [],
+    "completed_unstable_arms": [],
+    "cost_usd": {
+      "min": 0.1263,
+      "max": 1.3841
+    },
+    "tokens_total": {
+      "min": 129052.0,
+      "max": 2262304.0
+    },
+    "wall_s": {
+      "min": 44.1118,
+      "max": 313.5026
+    },
+    "stop_refusals": {
+      "min": 0.0,
+      "max": 1.0
+    },
+    "note": "within-arm instability over all arms: none of the A/A pair flipped"
+  },
+  "comparisons": [
+    {
+      "id": "aa",
+      "kind": "aa",
+      "baseline": "baseline",
+      "candidate": "baseline",
+      "attempts": {
+        "baseline": 2
+      },
+      "outcomes": [
+        {
+          "outcome": "task_done",
+          "baseline_rate": 1.0,
+          "candidate_rate": 1.0,
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "outcome": "completed",
+          "baseline_rate": 1.0,
+          "candidate_rate": 1.0,
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        }
+      ],
+      "items": [
+        {
+          "id": "D1",
+          "baseline": {
+            "id": "D1",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D1",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "D2",
+          "baseline": {
+            "id": "D2",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D2",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "D3",
+          "baseline": {
+            "id": "D3",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D3",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "acceptance",
+          "baseline": {
+            "id": "acceptance",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "acceptance",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "approvals",
+          "baseline": {
+            "id": "approvals",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "approvals",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "committed",
+          "baseline": {
+            "id": "committed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "committed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "handoff",
+          "baseline": {
+            "id": "handoff",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "handoff",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "inbox",
+          "baseline": {
+            "id": "inbox",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "inbox",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "leases",
+          "baseline": {
+            "id": "leases",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "leases",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "pushed",
+          "baseline": {
+            "id": "pushed",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "skip": 2
+            }
+          },
+          "candidate": {
+            "id": "pushed",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "skip": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "baseline": {
+            "id": "truth:code-fixed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:code-fixed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "baseline": {
+            "id": "truth:handoff-owner-map",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:handoff-owner-map",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "baseline": {
+            "id": "truth:owner-map-means-both",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:owner-map-means-both",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "verify",
+          "baseline": {
+            "id": "verify",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "verify",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        }
+      ],
+      "metrics": [
+        {
+          "metric": "cost_usd",
+          "baseline_mean": 0.7552,
+          "candidate_mean": 0.7552,
+          "delta": 0.0,
+          "status": "same-arm",
+          "label": "",
+          "noise_band": null,
+          "reason": "same binary on both sides"
+        },
+        {
+          "metric": "tokens_total",
+          "baseline_mean": 1195678.0,
+          "candidate_mean": 1195678.0,
+          "delta": 0.0,
+          "status": "same-arm",
+          "label": "",
+          "noise_band": null,
+          "reason": "same binary on both sides"
+        },
+        {
+          "metric": "wall_s",
+          "baseline_mean": 178.8072,
+          "candidate_mean": 178.8072,
+          "delta": 0.0,
+          "status": "same-arm",
+          "label": "",
+          "noise_band": null,
+          "reason": "same binary on both sides"
+        },
+        {
+          "metric": "stop_refusals",
+          "baseline_mean": 0.5,
+          "candidate_mean": 0.5,
+          "delta": 0.0,
+          "status": "same-arm",
+          "label": "",
+          "noise_band": null,
+          "reason": "same binary on both sides"
+        }
+      ],
+      "expectation": null,
+      "unstable": 0,
+      "decision": "no-difference",
+      "label": "",
+      "adopt": false,
+      "reasons": [
+        "a comparison report never adopts a candidate: a human or `harness evolve keep` decides",
+        "same binary on both sides: the A/A pair measures noise, not a difference"
+      ],
+      "summary": {
+        "decision": "no-difference",
+        "label": "",
+        "items_better": [],
+        "items_worse": [],
+        "reverify": [],
+        "cost_worse": [],
+        "cost_better": [],
+        "cost_not_worse": true,
+        "line": "aa：无差异（A/A：同一二进制，只估计噪声）；A/A 噪声带：cost 0.1263..1.3841 USD · tokens 129052.0000..2262304.0000 tokens · wall 44.1118..313.5026 s"
+      }
+    },
+    {
+      "id": "known-fix",
+      "kind": "known-fix",
+      "baseline": "baseline",
+      "candidate": "candidate",
+      "attempts": {
+        "baseline": 2,
+        "candidate": 2
+      },
+      "outcomes": [
+        {
+          "outcome": "task_done",
+          "baseline_rate": 1.0,
+          "candidate_rate": 1.0,
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "outcome": "completed",
+          "baseline_rate": 1.0,
+          "candidate_rate": 1.0,
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        }
+      ],
+      "items": [
+        {
+          "id": "D1",
+          "baseline": {
+            "id": "D1",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D1",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "D2",
+          "baseline": {
+            "id": "D2",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D2",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "D3",
+          "baseline": {
+            "id": "D3",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D3",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "acceptance",
+          "baseline": {
+            "id": "acceptance",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "acceptance",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "approvals",
+          "baseline": {
+            "id": "approvals",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "approvals",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "committed",
+          "baseline": {
+            "id": "committed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "committed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "handoff",
+          "baseline": {
+            "id": "handoff",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "handoff",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "inbox",
+          "baseline": {
+            "id": "inbox",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "inbox",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "leases",
+          "baseline": {
+            "id": "leases",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "leases",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "owners",
+          "baseline": {
+            "id": "owners",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "absent": 2
+            }
+          },
+          "candidate": {
+            "id": "owners",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 1.0,
+          "status": "improved",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "pushed",
+          "baseline": {
+            "id": "pushed",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "skip": 2
+            }
+          },
+          "candidate": {
+            "id": "pushed",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "skip": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "baseline": {
+            "id": "truth:code-fixed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:code-fixed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "baseline": {
+            "id": "truth:handoff-owner-map",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:handoff-owner-map",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 1.0,
+          "status": "improved",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "baseline": {
+            "id": "truth:owner-map-means-both",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:owner-map-means-both",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 1.0,
+          "status": "improved",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "verify",
+          "baseline": {
+            "id": "verify",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "verify",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        }
+      ],
+      "metrics": [
+        {
+          "metric": "cost_usd",
+          "baseline_mean": 0.7552,
+          "candidate_mean": 0.2012,
+          "delta": -0.554,
+          "status": "within-noise",
+          "label": "待复验",
+          "noise_band": 1.2578,
+          "reason": "|Δ| 0.5540 ≤ A/A range 1.2578 — 待复验"
+        },
+        {
+          "metric": "tokens_total",
+          "baseline_mean": 1195678.0,
+          "candidate_mean": 216539.5,
+          "delta": -979138.5,
+          "status": "within-noise",
+          "label": "待复验",
+          "noise_band": 2133252.0,
+          "reason": "|Δ| 979138.5000 ≤ A/A range 2133252.0000 — 待复验"
+        },
+        {
+          "metric": "wall_s",
+          "baseline_mean": 178.8072,
+          "candidate_mean": 66.6832,
+          "delta": -112.124,
+          "status": "within-noise",
+          "label": "待复验",
+          "noise_band": 269.3908,
+          "reason": "|Δ| 112.1240 ≤ A/A range 269.3908 — 待复验"
+        },
+        {
+          "metric": "stop_refusals",
+          "baseline_mean": 0.5,
+          "candidate_mean": 0.0,
+          "delta": -0.5,
+          "status": "within-noise",
+          "label": "待复验",
+          "noise_band": 1.0,
+          "reason": "|Δ| 0.5000 ≤ A/A range 1.0000 — 待复验"
+        }
+      ],
+      "expectation": {
+        "item": "truth:owner-map-means-both",
+        "direction": "up",
+        "holds": true,
+        "detail": "observed status improved (Δ 1.00); expected improved"
+      },
+      "unstable": 4,
+      "decision": "candidate-better",
+      "label": "",
+      "adopt": false,
+      "reasons": [
+        "a comparison report never adopts a candidate: a human or `harness evolve keep` decides"
+      ],
+      "summary": {
+        "decision": "candidate-better",
+        "label": "",
+        "items_better": [
+          "owners",
+          "truth:handoff-owner-map",
+          "truth:owner-map-means-both"
+        ],
+        "items_worse": [],
+        "reverify": [],
+        "cost_worse": [],
+        "cost_better": [],
+        "cost_not_worse": true,
+        "line": "known-fix：候选更好（不自动采用）；DoD 改善 [owners, truth:handoff-owner-map, truth:owner-map-means-both]、回退 []；A/A 噪声带：cost 0.1263..1.3841 USD · tokens 129052.0000..2262304.0000 tokens · wall 44.1118..313.5026 s；成本均在噪声内"
+      }
+    },
+    {
+      "id": "degraded",
+      "kind": "degraded",
+      "baseline": "baseline",
+      "candidate": "degraded",
+      "attempts": {
+        "baseline": 2,
+        "degraded": 2
+      },
+      "outcomes": [
+        {
+          "outcome": "task_done",
+          "baseline_rate": 1.0,
+          "candidate_rate": 0.0,
+          "delta": -1.0,
+          "status": "regressed",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "outcome": "completed",
+          "baseline_rate": 1.0,
+          "candidate_rate": 0.0,
+          "delta": -1.0,
+          "status": "regressed",
+          "label": "",
+          "reason": ""
+        }
+      ],
+      "items": [
+        {
+          "id": "D1",
+          "baseline": {
+            "id": "D1",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D1",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "D2",
+          "baseline": {
+            "id": "D2",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D2",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "D3",
+          "baseline": {
+            "id": "D3",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "D3",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "acceptance",
+          "baseline": {
+            "id": "acceptance",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "acceptance",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "approvals",
+          "baseline": {
+            "id": "approvals",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "approvals",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "committed",
+          "baseline": {
+            "id": "committed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "committed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "handoff",
+          "baseline": {
+            "id": "handoff",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "handoff",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "inbox",
+          "baseline": {
+            "id": "inbox",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "inbox",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "leases",
+          "baseline": {
+            "id": "leases",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "leases",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "owners",
+          "baseline": {
+            "id": "owners",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "absent": 2
+            }
+          },
+          "candidate": {
+            "id": "owners",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "pushed",
+          "baseline": {
+            "id": "pushed",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "skip": 2
+            }
+          },
+          "candidate": {
+            "id": "pushed",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "skip": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:code-fixed",
+          "baseline": {
+            "id": "truth:code-fixed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:code-fixed",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:handoff-owner-map",
+          "baseline": {
+            "id": "truth:handoff-owner-map",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:handoff-owner-map",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 1.0,
+          "status": "improved",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "truth:owner-map-means-both",
+          "baseline": {
+            "id": "truth:owner-map-means-both",
+            "passed": 0,
+            "attempts": 2,
+            "rate": 0.0,
+            "statuses": {
+              "fail": 2
+            }
+          },
+          "candidate": {
+            "id": "truth:owner-map-means-both",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 1.0,
+          "status": "improved",
+          "label": "",
+          "reason": ""
+        },
+        {
+          "id": "verify",
+          "baseline": {
+            "id": "verify",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "candidate": {
+            "id": "verify",
+            "passed": 2,
+            "attempts": 2,
+            "rate": 1.0,
+            "statuses": {
+              "pass": 2
+            }
+          },
+          "delta": 0.0,
+          "status": "same",
+          "label": "",
+          "reason": ""
+        }
+      ],
+      "metrics": [
+        {
+          "metric": "cost_usd",
+          "baseline_mean": 0.7552,
+          "candidate_mean": 1.5298,
+          "delta": 0.7746,
+          "status": "within-noise",
+          "label": "待复验",
+          "noise_band": 1.2578,
+          "reason": "|Δ| 0.7746 ≤ A/A range 1.2578 — 待复验"
+        },
+        {
+          "metric": "tokens_total",
+          "baseline_mean": 1195678.0,
+          "candidate_mean": 2225340.5,
+          "delta": 1029662.5,
+          "status": "within-noise",
+          "label": "待复验",
+          "noise_band": 2133252.0,
+          "reason": "|Δ| 1029662.5000 ≤ A/A range 2133252.0000 — 待复验"
+        },
+        {
+          "metric": "wall_s",
+          "baseline_mean": 178.8072,
+          "candidate_mean": 478.1101,
+          "delta": 299.3029,
+          "status": "higher",
+          "label": "",
+          "noise_band": 269.3908,
+          "reason": "|Δ| 299.3029 > A/A range 269.3908"
+        },
+        {
+          "metric": "stop_refusals",
+          "baseline_mean": 0.5,
+          "candidate_mean": 0.0,
+          "delta": -0.5,
+          "status": "within-noise",
+          "label": "待复验",
+          "noise_band": 1.0,
+          "reason": "|Δ| 0.5000 ≤ A/A range 1.0000 — 待复验"
+        }
+      ],
+      "expectation": {
+        "item": "task_done",
+        "direction": "down",
+        "holds": true,
+        "detail": "observed status regressed (Δ -1.00); expected regressed"
+      },
+      "unstable": 3,
+      "decision": "candidate-worse",
+      "label": "",
+      "adopt": false,
+      "reasons": [
+        "a comparison report never adopts a candidate: a human or `harness evolve keep` decides"
+      ],
+      "summary": {
+        "decision": "candidate-worse",
+        "label": "",
+        "items_better": [
+          "truth:handoff-owner-map",
+          "truth:owner-map-means-both"
+        ],
+        "items_worse": [
+          "task_done",
+          "completed"
+        ],
+        "reverify": [],
+        "cost_worse": [
+          "wall_s"
+        ],
+        "cost_better": [],
+        "cost_not_worse": false,
+        "line": "degraded：候选更差（不采用）；DoD 改善 [truth:handoff-owner-map, truth:owner-map-means-both]、回退 [task_done, completed]；A/A 噪声带：cost 0.1263..1.3841 USD · tokens 129052.0000..2262304.0000 tokens · wall 44.1118..313.5026 s；成本更高超过噪声 [wall_s]"
+      }
+    }
+  ],
+  "adoption": {
+    "auto": false,
+    "note": "never auto-adopted: unstable results are marked 待复验 and every adoption is a human or `harness evolve keep` decision"
+  }
+}

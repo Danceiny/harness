@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-8eeb9a",
+  "label": "sell-04 opp-parallel-verify-wait: demo draft",
+  "task": "T-sell04-20261221-draft-seller-demo",
+  "command": "sh experiments/sell-04/check_demo_draft.sh demo/demo-draft.md",
+  "cwd": ".",
+  "started": "2026-12-21T10:00:00Z",
+  "duration_s": 0.11,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "3d14daaa7a00ba9de438810669adaf67d25d4733",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "seller-demo",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

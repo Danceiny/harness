@@ -1,0 +1,14 @@
+{
+  "schema": "harness.sell.trial/v1",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "mode": "simulated",
+  "simulated": true,
+  "real_users": 0,
+  "reviewers": 3,
+  "result": "pass",
+  "evidence_id": "E-20261221-43b272",
+  "demo_evidence_id": "E-20261221-8eeb9a",
+  "authorization": "Q-20261221-09f05a",
+  "task": "T-sell04-20261221-run-simulated-trial",
+  "note": "Offline scripted reviewers ran the demo Try action in scratch directories. Simulated results are kept apart from user validation and paid validation."
+}

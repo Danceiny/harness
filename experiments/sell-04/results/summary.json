@@ -1,0 +1,30 @@
+{
+  "schema": "harness.sell.summary/v1",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "generated_by": "experiments/sell-04/replay_sell04.sh",
+  "opportunity_file": "experiments/sell-04/pack/domains/custom/seller-workflow/results/opportunity.json",
+  "validation": {
+    "ok": true,
+    "stage": "ready",
+    "outcome": "advance",
+    "failed_rules": []
+  },
+  "evidence_ids": [
+    "E-20261221-3e3697",
+    "E-20261221-dbc162",
+    "E-20261221-8eeb9a",
+    "E-20261221-43b272"
+  ],
+  "validations": {
+    "technical": "passed",
+    "user": "not_started",
+    "paid": "not_started"
+  },
+  "trial": {
+    "mode": "simulated",
+    "result": "pass",
+    "real_users": 0
+  },
+  "decision": "continue",
+  "next_task": "T-sell04-20261221-package-seller-workflow-org-pack"
+}

@@ -1,0 +1,45 @@
+{
+  "schema": "harness.sell.replay/v1",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "ok": true,
+  "tasks": {
+    "measure": {
+      "id": "T-sell04-20261221-measure-parallel-verify-contenti",
+      "state": "done"
+    },
+    "demo-draft": {
+      "id": "T-sell04-20261221-draft-seller-demo",
+      "state": "done"
+    },
+    "run-simulated-trial": {
+      "id": "T-sell04-20261221-run-simulated-trial",
+      "state": "done"
+    },
+    "package-seller-workflow-pack": {
+      "id": "T-sell04-20261221-package-seller-workflow-org-pack",
+      "state": "active"
+    }
+  },
+  "evidence_ids": [
+    "E-20261221-3e3697",
+    "E-20261221-dbc162",
+    "E-20261221-8eeb9a",
+    "E-20261221-43b272"
+  ],
+  "authorization": "Q-20261221-09f05a",
+  "validation": {
+    "schema": "harness.sell.validation/v1",
+    "opportunity_id": "opp-parallel-verify-wait",
+    "kind": "external",
+    "ok": true,
+    "stage": "ready",
+    "outcome": "advance",
+    "next": "Package seller-workflow org pack",
+    "failed_rules": [],
+    "validations": {
+      "technical": "passed",
+      "user": "not_started",
+      "paid": "not_started"
+    }
+  }
+}

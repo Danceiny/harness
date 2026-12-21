@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""Tests for validate_opportunity.py and the SELL-04 replay scripts (issue #35).
+
+Every refusal path of the validator is exercised on a modified copy of the worked
+example record (opportunity.json); the replay script is run against the built
+harness binary in a scratch HARNESS_HOME (never the real one). Python 3 standard
+library only.
+
+    python3 experiments/sell-04/test_validator.py --bin target/debug/harness
+"""
+
+import argparse
+import copy
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VALIDATOR = os.path.join(HERE, "validate_opportunity.py")
+REPLAY = os.path.join(HERE, "replay_sell04.sh")
+EXAMPLE = os.path.join(HERE, "opportunity.json")
+
+
+def run_validator(doc, tmpdir, name="case.json"):
+    path = os.path.join(tmpdir, name)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    proc = subprocess.run(
+        [sys.executable, VALIDATOR, path], capture_output=True, text=True
+    )
+    try:
+        report = json.loads(proc.stdout)
+    except ValueError:
+        report = {"raw": proc.stdout, "err": proc.stderr}
+    return proc.returncode, report
+
+
+def example():
+    with open(EXAMPLE, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def failed(report):
+    return report.get("failed_rules") or []
+
+
+def test_valid_example(tmp):
+    code, report = run_validator(example(), tmp)
+    assert code == 0, report
+    assert report["ok"] is True and report["stage"] == "ready", report
+    assert report["outcome"] == "advance"
+    assert report["validations"] == {"technical": "passed", "user": "not_started", "paid": "not_started"}
+    return "valid example: ok, ready, technical passed / user not_started / paid not_started"
+
+
+def test_missing_source_returns_to_investigation(tmp):
+    doc = example()
+    doc["problem"]["source"] = []
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "problem.source" in failed(report), report
+    assert report["stage"] == "investigation", report
+    assert report["outcome"] == "return_to_investigation", report
+    return "missing source: exit 1, stage investigation, outcome return_to_investigation"
+
+
+def test_source_without_ref_is_missing(tmp):
+    doc = example()
+    doc["problem"]["source"] = [{"type": "issue", "ref": ""}]
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "problem.source" in failed(report), report
+    assert report["outcome"] == "return_to_investigation", report
+    return "source without a ref: refused, back to investigation"
+
+
+def test_effect_claim_without_evidence_blocked(tmp):
+    doc = example()
+    doc["claims"] = [{"kind": "effect", "statement": "saves 30%", "evidence_ids": []}]
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "effect_without_evidence" in failed(report), report
+    assert report["stage"] == "evidence_required", report
+    assert report["outcome"] == "blocked_effect_claim", report
+    return "effect claim without evidence: blocked_effect_claim"
+
+
+def test_effect_claim_with_planned_evidence_blocked(tmp):
+    doc = example()
+    doc["evidence"].append({"id": "E-20261221-aaaaaa", "kind": "trial_real", "status": "planned", "claim": "planned"})
+    doc["claims"] = [{"kind": "effect", "statement": "proven", "evidence_ids": ["E-20261221-aaaaaa"]}]
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "effect_without_evidence" in failed(report), report
+    assert report["outcome"] == "blocked_effect_claim", report
+    return "effect claim citing only planned evidence: blocked_effect_claim"
+
+
+def test_technical_pass_without_evidence_blocked(tmp):
+    doc = example()
+    doc["validations"]["technical"] = {"status": "passed", "evidence_ids": []}
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "validations.technical.evidence" in failed(report), report
+    assert report["outcome"] == "blocked_effect_claim", report
+    return "technical pass without evidence: refused, evidence required"
+
+
+def test_unauthorized_trial_stays_draft(tmp):
+    doc = example()
+    doc["authorization"] = {"status": "pending", "ref": ""}
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "unauthorized_trial" in failed(report), report
+    assert report["stage"] == "draft" and report["outcome"] == "refused_while_draft", report
+    return "unauthorized record with a completed trial: refused while draft"
+
+
+def test_unauthorized_effect_claim_refused(tmp):
+    doc = example()
+    doc["authorization"] = {"status": "not_requested"}
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "unauthorized_claim" in failed(report), report
+    assert report["stage"] == "draft", report
+    return "unauthorized record with an effect claim: refused while draft"
+
+
+def test_valid_draft_awaiting_authorization(tmp):
+    doc = example()
+    doc["authorization"] = {"status": "pending"}
+    doc["trial"] = {"mode": "none", "status": "not_started", "evidence_ids": []}
+    doc["validations"]["technical"] = {"status": "passed", "evidence_ids": ["E-20261221-bbbbbb"]}
+    doc["evidence"].append({"id": "E-20261221-bbbbbb", "kind": "measurement", "status": "recorded", "claim": "measured"})
+    doc["validations"]["user"] = {"status": "not_started", "evidence_ids": []}
+    doc["validations"]["paid"] = {"status": "not_started", "evidence_ids": []}
+    doc["claims"] = [{"kind": "internal", "statement": "internal note", "evidence_ids": []}]
+    doc["decision"] = {"status": "pending", "note": "waiting for the owner"}
+    doc["next_task"] = {}
+    code, report = run_validator(doc, tmp)
+    assert code == 0 and report["ok"] is True, report
+    assert report["stage"] == "draft" and report["outcome"] == "awaiting_authorization", report
+    return "valid draft without authorization: ok, stays draft, awaiting_authorization"
+
+
+def test_simulated_trial_is_not_user_validation(tmp):
+    doc = example()
+    doc["validations"]["user"] = {"status": "passed", "evidence_ids": [doc["trial"]["evidence_ids"][0]]}
+    code, report = run_validator(doc, tmp)
+    assert code == 1, report
+    assert "simulated_trial_is_not_user_validation" in failed(report), report
+    return "simulated trial cited as user validation: refused"
+
+
+def test_user_validation_needs_user_evidence(tmp):
+    doc = example()
+    doc["evidence"].append({"id": "E-20261221-cccccc", "kind": "demo", "status": "recorded", "claim": "demo"})
+    doc["validations"]["user"] = {"status": "passed", "evidence_ids": ["E-20261221-cccccc"]}
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "validations.user.evidence" in failed(report), report
+    return "user validation with only demo evidence: refused"
+
+
+def test_user_validation_with_user_evidence_passes(tmp):
+    doc = example()
+    doc["evidence"].append({"id": "E-20261221-dddddd", "kind": "user_validation", "status": "recorded", "claim": "two users adopted"})
+    doc["validations"]["user"] = {"status": "passed", "evidence_ids": ["E-20261221-dddddd"]}
+    code, report = run_validator(doc, tmp)
+    assert code == 0, report
+    assert report["validations"]["user"] == "passed" and report["validations"]["paid"] == "not_started"
+    return "user validation with recorded user_validation evidence: ok, kept apart from paid"
+
+
+def test_paid_validation_needs_payment(tmp):
+    doc = example()
+    doc["validations"]["paid"] = {"status": "passed", "evidence_ids": [doc["trial"]["evidence_ids"][0]]}
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "validations.paid.evidence" in failed(report), report
+    doc["evidence"].append({"id": "E-20261221-eeeeee", "kind": "payment", "status": "recorded", "claim": "paid invoice"})
+    doc["validations"]["paid"] = {"status": "passed", "evidence_ids": ["E-20261221-eeeeee"]}
+    code, report = run_validator(doc, tmp)
+    assert code == 0, report
+    return "paid validation: refused without payment evidence, ok with it"
+
+
+def test_external_cannot_skip_market_steps(tmp):
+    doc = example()
+    doc["validations"]["user"] = {"status": "not_applicable", "evidence_ids": []}
+    doc["validations"]["paid"] = {"status": "not_applicable", "evidence_ids": []}
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "external_cannot_skip_market" in failed(report), report
+    return "external opportunity skipping market steps: refused"
+
+
+def test_internal_refactor_can_skip_market_steps(tmp):
+    doc = example()
+    doc["kind"] = "internal_refactor"
+    doc["trial"] = {"mode": "none", "status": "not_started", "evidence_ids": []}
+    doc["validations"]["user"] = {"status": "not_applicable", "evidence_ids": []}
+    doc["validations"]["paid"] = {"status": "not_applicable", "evidence_ids": []}
+    doc["claims"] = [{"kind": "internal", "statement": "less waiting inside the repo", "evidence_ids": [doc["evidence"][1]["id"]]}]
+    code, report = run_validator(doc, tmp)
+    assert code == 0 and report["ok"] is True, report
+    assert report["validations"]["user"] == "not_applicable"
+    return "internal refactor skipping market steps: ok"
+
+
+def test_trial_completed_without_evidence(tmp):
+    doc = example()
+    doc["trial"]["evidence_ids"] = []
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "trial_without_evidence" in failed(report), report
+    return "completed trial without evidence: refused"
+
+
+def test_duplicate_task_refused(tmp):
+    doc = example()
+    doc["tasks"].append(dict(doc["tasks"][0]))
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "duplicate_task" in failed(report), report
+    return "duplicate task_id: refused"
+
+
+def test_bad_schema_and_unreadable(tmp):
+    doc = example()
+    doc["schema"] = "harness.sell.opportunity/v0"
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "schema" in failed(report) and report["stage"] == "invalid", report
+    bad = os.path.join(tmp, "bad.json")
+    with open(bad, "w") as fh:
+        fh.write("{not json")
+    proc = subprocess.run([sys.executable, VALIDATOR, bad], capture_output=True, text=True)
+    assert proc.returncode == 2, proc.returncode
+    proc = subprocess.run([sys.executable, VALIDATOR, os.path.join(tmp, "missing.json")], capture_output=True, text=True)
+    assert proc.returncode == 2, proc.returncode
+    return "wrong schema: invalid; unreadable or missing file: exit 2"
+
+
+def test_replay_idempotent_and_resume(binary, tmp):
+    root = os.path.join(tmp, "replay")
+    env = dict(os.environ)
+    env["SELL04_STOP_AFTER"] = "demo"
+    first = subprocess.run(
+        ["sh", REPLAY, "--bin", binary, "--root", root], capture_output=True, text=True, env=env
+    )
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "interrupted after demo" in first.stdout, first.stdout
+    assert "step_trial" not in first.stdout, first.stdout
+    second = subprocess.run(
+        ["sh", REPLAY, "--bin", binary, "--root", root], capture_output=True, text=True
+    )
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert second.stdout.count("task_created") == 2, second.stdout
+    assert "task_exists" in second.stdout and "step_measure=done (resumed" in second.stdout, second.stdout
+    assert "step_trial=done" in second.stdout, second.stdout
+    third = subprocess.run(
+        ["sh", REPLAY, "--bin", binary, "--root", root], capture_output=True, text=True
+    )
+    assert third.returncode == 0, third.stdout + third.stderr
+    assert third.stdout.count("task_created") == 0, third.stdout
+    assert third.stdout.count("evidence_exists") >= 1, third.stdout
+    index = os.path.join(root, "home", "engineers", "default", "evidence", "sell04", "index.jsonl")
+    rows = [line for line in open(index, encoding="utf-8").read().splitlines() if line.strip()]
+    assert len(rows) == 5, "evidence rows after three runs: %d" % len(rows)
+    result = json.load(open(os.path.join(root, "replay-result.json"), encoding="utf-8"))
+    assert result["ok"] is True, result
+    assert len(result["tasks"]) == 4, result
+    assert result["tasks"]["package-seller-workflow-pack"]["state"] in ("active", "queued"), result
+    tasks = subprocess.run([binary, "task", "list", "--all", "--json"], capture_output=True, text=True, env={
+        **os.environ, "HARNESS_HOME": os.path.join(root, "home"), "HOME": os.path.join(root, "user"),
+        "HARNESS_NOW": "2026-12-21T10:00:00Z", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+    }, cwd=os.path.join(root, "repo"))
+    listed = json.loads(tasks.stdout)
+    assert len(listed) == 4, [t["id"] for t in listed]
+    return "replay: interrupted after demo, resumed, third run creates 0 tasks / 0 evidence; 4 tasks total"
+
+
+TESTS = [
+    test_valid_example,
+    test_missing_source_returns_to_investigation,
+    test_source_without_ref_is_missing,
+    test_effect_claim_without_evidence_blocked,
+    test_effect_claim_with_planned_evidence_blocked,
+    test_technical_pass_without_evidence_blocked,
+    test_unauthorized_trial_stays_draft,
+    test_unauthorized_effect_claim_refused,
+    test_valid_draft_awaiting_authorization,
+    test_simulated_trial_is_not_user_validation,
+    test_user_validation_needs_user_evidence,
+    test_user_validation_with_user_evidence_passes,
+    test_paid_validation_needs_payment,
+    test_external_cannot_skip_market_steps,
+    test_internal_refactor_can_skip_market_steps,
+    test_trial_completed_without_evidence,
+    test_duplicate_task_refused,
+    test_bad_schema_and_unreadable,
+]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--bin", default=os.path.join(HERE, "..", "..", "target", "debug", "harness"))
+    parser.add_argument("--skip-replay", action="store_true")
+    args = parser.parse_args()
+    tmp = tempfile.mkdtemp(prefix="sell04-test-")
+    passed = 0
+    failed_cases = []
+    try:
+        for test in TESTS:
+            try:
+                message = test(tmp)
+                passed += 1
+                print("ok - %s: %s" % (test.__name__, message))
+            except AssertionError as error:
+                failed_cases.append(test.__name__)
+                print("not ok - %s: %s" % (test.__name__, error))
+        if not args.skip_replay:
+            binary = os.path.abspath(args.bin)
+            if not os.path.isfile(binary):
+                failed_cases.append("test_replay_idempotent_and_resume")
+                print("not ok - test_replay_idempotent_and_resume: no harness binary at %s" % binary)
+            else:
+                try:
+                    message = test_replay_idempotent_and_resume(binary, tmp)
+                    passed += 1
+                    print("ok - test_replay_idempotent_and_resume: %s" % message)
+                except AssertionError as error:
+                    failed_cases.append("test_replay_idempotent_and_resume")
+                    print("not ok - test_replay_idempotent_and_resume: %s" % error)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    total = passed + len(failed_cases)
+    print("validator tests: %d/%d passed" % (passed, total))
+    return 0 if not failed_cases else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

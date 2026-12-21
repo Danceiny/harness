@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-3e3697",
+  "label": "sell-04 opp-parallel-verify-wait: pack binding",
+  "task": "T-sell04-20261221-measure-parallel-verify-contenti",
+  "command": "sh experiments/sell-04/check_pack_binding.sh",
+  "cwd": ".",
+  "started": "2026-12-21T10:00:00Z",
+  "duration_s": 0.64,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "0307d06d1403456ff79dcf6a14d7c3d068d617c0",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "seller-demo",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

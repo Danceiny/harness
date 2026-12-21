@@ -33,6 +33,7 @@ Builder 接受工程建议，RSI 复核确认，生成候选 **`Q-sell07-6551e9c
 | [results/candidate-for-25.json](results/candidate-for-25.json) | 真实交付失败分支生成的 #25 候选（`harness.sell.feedback.candidate/v1`），含 `evolve_entry`（与 `harness::evolve::queue::Entry` 同形，`rust/tests/sell07.rs` 校验） |
 | [results/remeasure.json](results/remeasure.json) · [results/remeasure.md](results/remeasure.md) | 下一轮复测记录（`harness.sell.feedback.remeasure/v1`），判定 `keep` |
 | [results/dry-run.json](results/dry-run.json) · [results/trial-signal.json](results/trial-signal.json) · [results/trial.log](results/trial.log) | 演练记录（起止时间、冻结摘要、结果、`frozen_before_dry_run: true`）、SELL-05 计时试用信号与脱敏日志 |
+| [results/evidence/](results/evidence/) | `harness prove` 证据元数据副本（临时 `HARNESS_HOME`，head `7062178`，dirty=false）：`E-20261221-b610a9`（冻结校验 + 15 条测试，1.95 s，exit 0）、`E-20261221-10cd05`（`--no-trial` 演练重放，0.5 s，exit 0） |
 
 ## 运行前冻结（FREEZE.json）
 
@@ -188,6 +189,8 @@ Rust 侧测试 `rust/tests/sell07.rs` 在 `make verify` 里运行：跑 `test_fe
 | 离线演练 `run_dry_run.sh`（含 SELL-05 计时试用） | 16 s（`results/dry-run.json` `duration_s=16`，其中试用 15 s），exit 0 |
 | `run_dry_run.sh --no-trial` | 1 s，exit 0 |
 | `test_feedback.py`（15 条） | 约 1 s，exit 0 |
+| 证据 `E-20261221-b610a9`（`harness prove`，临时 `HARNESS_HOME`） | 1.95 s，exit 0：`check_freeze.py` + `test_feedback.py` → `feedback tests: 15/15 passed` |
+| 证据 `E-20261221-10cd05`（`harness prove`，临时 `HARNESS_HOME`） | 0.5 s，exit 0：`run_dry_run.sh --no-trial` 重放 → `sell07-dry-run-ok … verdict=keep` |
 | 外部服务 / 发布 / 联系客户 / 遥测 | 0（全程离线） |
 
 ## 下一条假设

@@ -1,0 +1,646 @@
+{
+  "schema": "harness.sell.feedback.decision/v1",
+  "experiment": "SELL-07",
+  "issue": "Danceiny/harness#38",
+  "round_id": "sell07-dry-run-r1",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "decided_at": "2026-12-21T18:20:54Z",
+  "provenance": "synthetic",
+  "authorization": {
+    "status": "offline_only",
+    "scope": "offline dry run on synthetic data only; no publishing, no customer contact, no telemetry",
+    "real_pilot": "requires a separate authorization ask before any real publication or trial"
+  },
+  "fixed": {
+    "audience": "tech leads of small teams (2-5 engineers) running 2-4 coding agents in parallel worktrees on one repository (SELL-05 positioning v1 hypothesis)",
+    "channel": "github",
+    "harness_version": "0.2.0",
+    "trial_action": "sh experiments/sell-05/try.sh",
+    "expected_output": "sell05-try-ok"
+  },
+  "freeze": {
+    "frozen_at": "2026-12-21T16:54:00Z",
+    "freeze_digest": "2cfe99bfebc57ecbf5f99f45095d24bdf0b26ef9058b1668cb799a2ef9561141",
+    "rules_sha256": "76b46610c633a5b765a5b16b1a42862fe0e434ba6f8ac31dcd1a5c4866f39d22",
+    "minimum_meaningful_difference_pp": 10,
+    "observation_window_days": 7,
+    "thresholds": {
+      "min_eligible_users_per_arm": 20,
+      "demand_signal_min_qualified_rate": 0.3,
+      "delivery_failure_max_unqualified_rate": 0.25,
+      "launch_failure_min_failed_runs": 1,
+      "restatement_readers_min": 5,
+      "restatement_min_restate_rate": 0.6,
+      "restatement_min_recall_rate": 0.4,
+      "restatement_max_claim_leaks": 0
+    }
+  },
+  "arms": [
+    {
+      "variant": "A-coordination-cost",
+      "campaign_version": "sell07-2026-w48-a",
+      "metric": {
+        "name": "first_qualified_delivery_rate_within_7d",
+        "status": "ok",
+        "numerator": 21,
+        "denominator": 42,
+        "rate": 0.5,
+        "rate_percent": 50.0,
+        "sample_size": 48,
+        "eligible_sample_size": 42,
+        "immature_users": 6,
+        "human_minutes": {
+          "known": 21,
+          "unknown": 0,
+          "total": 438,
+          "mean": 20.86,
+          "median": 23,
+          "unit": "minutes per first qualified real task"
+        },
+        "reuse": {
+          "users": 8,
+          "events": 8
+        },
+        "paid_evidence": {
+          "users": 0,
+          "records": 0,
+          "amount_usd": 0.0,
+          "unknown_amount_records": 0
+        }
+      },
+      "signals": {
+        "restatement": null,
+        "trial_runs": {
+          "started": 1,
+          "reached_expected_output": 1,
+          "failed": [],
+          "action": "sh experiments/sell-05/try.sh",
+          "expected_output": "sell05-try-ok",
+          "duration_s": 15,
+          "status": "pass",
+          "log": "results/trial.log"
+        }
+      },
+      "data_quality": {
+        "events_read": 81,
+        "unique_events": 81,
+        "duplicate_event_ids": 0,
+        "events_after_as_of": 0,
+        "after_opt_out_ignored": 0,
+        "unqualified_task_accepted": 4,
+        "qualified_after_window": 0,
+        "tombstoned_ignored": 0,
+        "event_sources": [
+          "synthetic: sell-07 sample generator (make_sample.py)"
+        ],
+        "impression_sources": [
+          "synthetic: sell-07 sample generator (make_sample.py)"
+        ]
+      },
+      "cohorts": [
+        {
+          "week": "2026-W48",
+          "week_start": "2026-11-23",
+          "week_end": "2026-11-29",
+          "mature": true,
+          "eligible_at": "2026-12-07T00:00:00Z",
+          "trial_started_users": 16,
+          "eligible_users": 16,
+          "immature_users": 0,
+          "qualified_users": 8,
+          "rate": 0.5,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 16,
+              "eligible_users": 16,
+              "qualified_users": 8,
+              "rate": 0.5
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        },
+        {
+          "week": "2026-W49",
+          "week_start": "2026-11-30",
+          "week_end": "2026-12-06",
+          "mature": true,
+          "eligible_at": "2026-12-14T00:00:00Z",
+          "trial_started_users": 14,
+          "eligible_users": 14,
+          "immature_users": 0,
+          "qualified_users": 7,
+          "rate": 0.5,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 14,
+              "eligible_users": 14,
+              "qualified_users": 7,
+              "rate": 0.5
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        },
+        {
+          "week": "2026-W50",
+          "week_start": "2026-12-07",
+          "week_end": "2026-12-13",
+          "mature": true,
+          "eligible_at": "2026-12-21T00:00:00Z",
+          "trial_started_users": 12,
+          "eligible_users": 12,
+          "immature_users": 0,
+          "qualified_users": 6,
+          "rate": 0.5,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 12,
+              "eligible_users": 12,
+              "qualified_users": 6,
+              "rate": 0.5
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        },
+        {
+          "week": "2026-W51",
+          "week_start": "2026-12-14",
+          "week_end": "2026-12-20",
+          "mature": false,
+          "eligible_at": "2026-12-28T00:00:00Z",
+          "trial_started_users": 6,
+          "eligible_users": 0,
+          "immature_users": 6,
+          "qualified_users": 0,
+          "rate": null,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 6,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        }
+      ],
+      "mature_cohorts_with_unqualified": [
+        "2026-W48",
+        "2026-W49",
+        "2026-W50"
+      ],
+      "evaluated": [
+        {
+          "outcome": "understanding_gap",
+          "fired": false,
+          "detail": "restatement test did not run (no reader data)"
+        },
+        {
+          "outcome": "launch_failure",
+          "fired": false,
+          "detail": "trial runs: 1 started, 1 reached the expected output, 0 failed"
+        },
+        {
+          "outcome": "delivery_failure",
+          "fired": false,
+          "detail": "eligible 42 (min 20), qualified 21, unqualified attempts 4 (ratio 0.0952, max 0.25)"
+        },
+        {
+          "outcome": "insufficient_evidence",
+          "fired": false,
+          "detail": "eligible 42 (min 20), immature users 6"
+        },
+        {
+          "outcome": "no_demand_evidence",
+          "fired": false,
+          "detail": "eligible 42, qualified 21, unqualified attempts 4"
+        },
+        {
+          "outcome": "weak_demand",
+          "fired": false,
+          "detail": "rate 0.5000 vs demand signal threshold 0.30"
+        },
+        {
+          "outcome": "demand_signal",
+          "fired": true,
+          "detail": "rate 0.5000 vs demand signal threshold 0.30"
+        }
+      ],
+      "outcome": "demand_signal",
+      "action": "continue_next_round",
+      "owner": "Seller; owner decides expansion",
+      "rule": "eligible users >= min_eligible_users_per_arm and qualified_rate >= demand_signal_min_qualified_rate and no earlier condition fired",
+      "schedule_effect": "next Builder schedule: keep this variant and re-measure the same metric next round under the same frozen thresholds; expansion still needs separate authorization",
+      "counterexample": "The qualified acceptances came from the author's own accounts or from people who never ran the trial; then the rate is not demand and the outcome should be no_demand_evidence."
+    },
+    {
+      "variant": "B-locate-the-wait",
+      "campaign_version": "sell07-2026-w48-b",
+      "metric": {
+        "name": "first_qualified_delivery_rate_within_7d",
+        "status": "ok",
+        "numerator": 0,
+        "denominator": 40,
+        "rate": 0.0,
+        "rate_percent": 0.0,
+        "sample_size": 45,
+        "eligible_sample_size": 40,
+        "immature_users": 5,
+        "human_minutes": {
+          "known": 0,
+          "unknown": 0,
+          "total": null,
+          "mean": null,
+          "median": null,
+          "unit": "minutes per first qualified real task"
+        },
+        "reuse": {
+          "users": 0,
+          "events": 0
+        },
+        "paid_evidence": {
+          "users": 0,
+          "records": 0,
+          "amount_usd": 0.0,
+          "unknown_amount_records": 0
+        }
+      },
+      "signals": {
+        "restatement": null,
+        "trial_runs": {
+          "started": 1,
+          "reached_expected_output": 1,
+          "failed": [],
+          "action": "sh experiments/sell-05/try.sh",
+          "expected_output": "sell05-try-ok",
+          "duration_s": 15,
+          "status": "pass",
+          "log": "results/trial.log"
+        }
+      },
+      "data_quality": {
+        "events_read": 63,
+        "unique_events": 63,
+        "duplicate_event_ids": 0,
+        "events_after_as_of": 0,
+        "after_opt_out_ignored": 0,
+        "unqualified_task_accepted": 18,
+        "qualified_after_window": 0,
+        "tombstoned_ignored": 0,
+        "event_sources": [
+          "synthetic: sell-07 sample generator (make_sample.py)"
+        ],
+        "impression_sources": [
+          "synthetic: sell-07 sample generator (make_sample.py)"
+        ]
+      },
+      "cohorts": [
+        {
+          "week": "2026-W48",
+          "week_start": "2026-11-23",
+          "week_end": "2026-11-29",
+          "mature": true,
+          "eligible_at": "2026-12-07T00:00:00Z",
+          "trial_started_users": 15,
+          "eligible_users": 15,
+          "immature_users": 0,
+          "qualified_users": 0,
+          "rate": 0.0,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 15,
+              "eligible_users": 15,
+              "qualified_users": 0,
+              "rate": 0.0
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        },
+        {
+          "week": "2026-W49",
+          "week_start": "2026-11-30",
+          "week_end": "2026-12-06",
+          "mature": true,
+          "eligible_at": "2026-12-14T00:00:00Z",
+          "trial_started_users": 13,
+          "eligible_users": 13,
+          "immature_users": 0,
+          "qualified_users": 0,
+          "rate": 0.0,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 13,
+              "eligible_users": 13,
+              "qualified_users": 0,
+              "rate": 0.0
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        },
+        {
+          "week": "2026-W50",
+          "week_start": "2026-12-07",
+          "week_end": "2026-12-13",
+          "mature": true,
+          "eligible_at": "2026-12-21T00:00:00Z",
+          "trial_started_users": 12,
+          "eligible_users": 12,
+          "immature_users": 0,
+          "qualified_users": 0,
+          "rate": 0.0,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 12,
+              "eligible_users": 12,
+              "qualified_users": 0,
+              "rate": 0.0
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        },
+        {
+          "week": "2026-W51",
+          "week_start": "2026-12-14",
+          "week_end": "2026-12-20",
+          "mature": false,
+          "eligible_at": "2026-12-28T00:00:00Z",
+          "trial_started_users": 5,
+          "eligible_users": 0,
+          "immature_users": 5,
+          "qualified_users": 0,
+          "rate": null,
+          "by_channel": {
+            "x": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "github": {
+              "trial_started_users": 5,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            },
+            "unknown": {
+              "trial_started_users": 0,
+              "eligible_users": 0,
+              "qualified_users": 0,
+              "rate": null
+            }
+          }
+        }
+      ],
+      "mature_cohorts_with_unqualified": [
+        "2026-W48",
+        "2026-W49",
+        "2026-W50"
+      ],
+      "evaluated": [
+        {
+          "outcome": "understanding_gap",
+          "fired": false,
+          "detail": "restatement test did not run (no reader data)"
+        },
+        {
+          "outcome": "launch_failure",
+          "fired": false,
+          "detail": "trial runs: 1 started, 1 reached the expected output, 0 failed"
+        },
+        {
+          "outcome": "delivery_failure",
+          "fired": true,
+          "detail": "eligible 40 (min 20), qualified 0, unqualified attempts 18 (ratio 0.4500, max 0.25)"
+        },
+        {
+          "outcome": "insufficient_evidence",
+          "fired": false,
+          "detail": "eligible 40 (min 20), immature users 5"
+        },
+        {
+          "outcome": "no_demand_evidence",
+          "fired": false,
+          "detail": "eligible 40, qualified 0, unqualified attempts 18"
+        },
+        {
+          "outcome": "weak_demand",
+          "fired": false,
+          "detail": "rate 0.0000 vs demand signal threshold 0.30"
+        },
+        {
+          "outcome": "demand_signal",
+          "fired": false,
+          "detail": "rate 0.0000 vs demand signal threshold 0.30"
+        }
+      ],
+      "outcome": "delivery_failure",
+      "action": "candidate_for_25",
+      "owner": "RSI (research queue #25); Builder accepts or rejects the engineering suggestion",
+      "rule": "eligible users >= min_eligible_users_per_arm and ((qualified == 0 and unqualified_task_accepted > 0) or unqualified_task_accepted / eligible >= delivery_failure_max_unqualified_rate)",
+      "schedule_effect": "next Builder schedule: file the emitted candidate in the #25 research queue with a bounded experiment budget and stop expanding this variant until the candidate is reviewed",
+      "counterexample": "The unqualified attempts were rejected for reasons unrelated to the product (reviewer error, duplicate submission, or a generator bug); then the failure is a measurement artifact and the action is to re-measure, not a #25 candidate."
+    }
+  ],
+  "decision": {
+    "status": "decided",
+    "outcome": "delivery_failure",
+    "action": "candidate_for_25",
+    "owner": "RSI (research queue #25); Builder accepts or rejects the engineering suggestion",
+    "arm": "B-locate-the-wait",
+    "arms_with_this_outcome": [
+      "B-locate-the-wait"
+    ],
+    "rule": "eligible users >= min_eligible_users_per_arm and ((qualified == 0 and unqualified_task_accepted > 0) or unqualified_task_accepted / eligible >= delivery_failure_max_unqualified_rate)",
+    "counterexample": "The unqualified attempts were rejected for reasons unrelated to the product (reviewer error, duplicate submission, or a generator bug); then the failure is a measurement artifact and the action is to re-measure, not a #25 candidate.",
+    "seller_judgment": "Synthetic dry run: Seller reads the funnel report and judges where each arm stalls — A converts at 50.00% (21/42) so there is a demand signal; B converts 0/40 with 18 unqualified attempts, so B stalls at real delivery, not at the message or the launch.",
+    "builder_response": {
+      "decision": "accept",
+      "note": "Builder accepts the engineering suggestion for B: a bounded experiment (1 worker-session) on first-qualified-delivery onboarding for variant B, to be filed in the #25 research queue; A keeps its variant for a next-round re-measurement with no schedule change."
+    },
+    "rsi_check": {
+      "verdict": "confirmed",
+      "note": "RSI re-ran funnel.py on both arms and feedback.py check-freeze: sources are synthetic only, mature cohorts only are counted (W51 immature: 6 in A, 5 in B), no paid events exist and no trial is treated as a purchase."
+    },
+    "schedule_change": "next Builder schedule: file Q-sell07-6551e9c5 in the #25 research queue with a bounded experiment budget (1 worker-session); stop expanding variant B-locate-the-wait until the candidate is reviewed"
+  },
+  "candidate_for_25": {
+    "schema": "harness.sell.feedback.candidate/v1",
+    "id": "Q-sell07-6551e9c5",
+    "source_kind": "repeated-failure",
+    "target_queue": "Danceiny/harness#25",
+    "experiment": "SELL-07",
+    "issue": "Danceiny/harness#38",
+    "provenance": "synthetic",
+    "variant": "B-locate-the-wait",
+    "campaign_version": "sell07-2026-w48-b",
+    "outcome": "delivery_failure",
+    "source": [
+      "sell07:sell07-2026-w48-b",
+      "eligible:40",
+      "qualified:0",
+      "unqualified_task_accepted:18",
+      "mature_cohorts_with_unqualified:2026-W48,2026-W49,2026-W50"
+    ],
+    "hypothesis": "a first-qualified-delivery onboarding or task-template fix on variant B-locate-the-wait removes the delivery failure seen in 18 of 40 eligible trial users (0 qualified, 18 unqualified attempts)",
+    "impact": 18,
+    "repeat": 3,
+    "budget": {
+      "unit": "worker-session",
+      "amount": 1,
+      "verify_seconds": "unknown (no evidence runs recorded for this candidate yet)",
+      "tokens": "unknown (evidence runs are not token-metered)",
+      "cost": "unknown (the phrasing agent's model is not known yet)"
+    },
+    "falsification": "with the proposed onboarding or task-template fix, the same metric on the same variant and channel reaches at least 20 eligible users with no unqualified ratio above 0.25 and a non-zero qualified rate; if the unqualified attempts persist, the failure is not onboarding",
+    "evolve_entry": {
+      "id": "Q-sell07-6551e9c5",
+      "kind": "candidate",
+      "plan": {
+        "impact": 18.0,
+        "repeat": 3.0,
+        "budget_seconds": {
+          "unknown": "no evidence runs recorded for this candidate yet"
+        },
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "with the proposed onboarding or task-template fix, the same metric on the same variant and channel reaches at least 20 eligible users with no unqualified ratio above 0.25 and a non-zero qualified rate; if the unqualified attempts persist, the failure is not onboarding",
+        "hypothesis": "a first-qualified-delivery onboarding or task-template fix on variant B-locate-the-wait removes the delivery failure seen in 18 of 40 eligible trial users (0 qualified, 18 unqualified attempts)",
+        "source": [
+          "sell07:sell07-2026-w48-b",
+          "eligible:40",
+          "qualified:0",
+          "unqualified_task_accepted:18",
+          "mature_cohorts_with_unqualified:2026-W48,2026-W49,2026-W50"
+        ],
+        "source_kind": "repeated-failure",
+        "task": "",
+        "marks": [
+          "sell07:B-locate-the-wait",
+          "delivery_failure"
+        ]
+      },
+      "observations": 18,
+      "score": null,
+      "effective_score": null,
+      "manual": false,
+      "reasons": [
+        "source: 18 unqualified task_accepted attempt(s) among 40 eligible trial users of variant B-locate-the-wait (sell07-2026-w48-b); 0 qualified",
+        "mature cohorts with unqualified attempts: 2026-W48, 2026-W49, 2026-W50",
+        "budget: verify time unknown (no evidence runs recorded for this candidate yet); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "score unknown: an unknown factor makes the score unknown, never zero"
+      ],
+      "reopened": null,
+      "evolve_id": ""
+    },
+    "outcome_rule": "eligible users >= min_eligible_users_per_arm and ((qualified == 0 and unqualified_task_accepted > 0) or unqualified_task_accepted / eligible >= delivery_failure_max_unqualified_rate)",
+    "owner": "RSI (research queue #25); Builder accepts or rejects the engineering suggestion",
+    "next_step": "RSI files this candidate into the #25 research queue (scripts + fixtures only; no Rust core change in this PR); Builder accepts or rejects the engineering suggestion.",
+    "synthetic": true
+  },
+  "market_validation": {
+    "status": "open",
+    "todo": true,
+    "provenance": "synthetic",
+    "purchase_claimed": false,
+    "paid_evidence_users": 0,
+    "trial_is_not_purchase": true,
+    "note": "only simulated data in this round: market validation remains a TODO and a trial is not a purchase"
+  },
+  "next_round": {
+    "same_metric": "first_qualified_delivery_rate_within_7d",
+    "as_of": "2026-12-28T12:00:00Z",
+    "baseline": {
+      "variant": "B-locate-the-wait",
+      "campaign_version": "sell07-2026-w48-b",
+      "numerator": 0,
+      "denominator": 40,
+      "rate": 0.0
+    },
+    "template": "experiments/sell-07/next-round-template.md",
+    "verdicts": {
+      "keep": "delta_pp = (current_rate - baseline_rate) * 100 >= minimum_meaningful_difference_pp and both rounds have >= min_eligible_users_per_arm eligible users",
+      "revert": "delta_pp <= -minimum_meaningful_difference_pp and both rounds have >= min_eligible_users_per_arm eligible users",
+      "insufficient": "any other case: |delta_pp| < minimum_meaningful_difference_pp, or either round has < min_eligible_users_per_arm eligible users, or a denominator is 0 (immature cohorts only)"
+    }
+  }
+}

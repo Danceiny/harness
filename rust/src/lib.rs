@@ -45,6 +45,7 @@ pub mod mem0;
 pub mod memory;
 pub mod notify;
 pub mod paths;
+pub mod record;
 pub mod report;
 pub mod retro;
 pub mod route;

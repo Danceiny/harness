@@ -183,8 +183,28 @@ task. Sharing one engineer home is what makes identity, memory and the board one
 the one thing that must not be shared.
 
 **Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
-focus` in one checkout pauses only what was in hand in that checkout. Steps 3–6 of issue #9 (per-checkout
-DoD cache, contracts/auth per checkout, the per-place gate slot, shared write safety) are still follow-ups.
+focus` in one checkout pauses only what was in hand in that checkout. Steps 4–6 of issue #9 (contracts/auth
+per checkout, the per-place gate slot, shared write safety) are still follow-ups.
+
+### DoD state belongs to a checkout and is merged under a lock
+
+**Decision.** The verdict cache (`dod-cache.json`), the last verdicts (`dod-last.json`) and the detected
+gate (`gates.json`) live per checkout under `projects/<project id>/checkouts/<checkout>/` in the engineer
+home, keyed by the same git-directory digest as the focus. Every write is a locked read-modify-write
+(`util::update_json`, an advisory `flock`): the cache merges this pass's receipts into what is on disk and
+keeps the newest 200, the detected gate is inserted under the lock, and the last verdicts are replaced under
+it. Reads stay lock-free because files are replaced atomically. The old project-wide files directly under
+`projects/<project id>/` are a one-time seed for the checkout of the task the old `dod-last.json` names (or
+the main checkout when that cannot be attributed); a different checkout never trusts them, and they are
+never deleted.
+
+**Why.** Sibling worktrees of one repository share a project id and a place, so one project-wide cache let a
+pass from worktree A count in worktree B when the tree content matched, two sessions finishing at once each
+replaced the whole file and lost the other's receipts, and a gate detected from one worktree's files was
+served to another.
+
+**Cost.** State from an old home is seeded into one checkout only; the other checkouts start empty and run
+their gate once. The old files stay on disk, ignored once their checkout writes its own state.
 
 ### A task is put down on the human's word
 

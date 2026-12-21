@@ -389,6 +389,15 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   journal/<month>.jsonl
   leases.json
   projects/<project>/             per-project engineer state (e.g. the LoopX binding)
+  projects/<project>/checkouts/<checkout>/
+                                  per-checkout DoD state (git-dir digest, like tasks/focus-<checkout>):
+                                  dod-cache.json  passed checks by tree content, merged under a lock
+                                  dod-last.json   the last DoD verdicts in this checkout
+                                  gates.json      the detected verification command of this checkout
+  projects/<project>/dod-cache.json, dod-last.json, gates.json
+                                  legacy shared files; read once as a seed by the checkout of the
+                                  task their dod-last.json names (or the main checkout), never
+                                  trusted by a sibling checkout and never deleted
 
 <repo>/.harness/
   project.toml                    the project contract                          committed

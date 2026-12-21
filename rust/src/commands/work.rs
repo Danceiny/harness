@@ -1720,7 +1720,10 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         return Ok(EXIT_NOT_DONE);
     }
     let notes = std::fs::read_to_string(handoff::path_for(&task)).unwrap_or_default();
+    let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
     tasks::close(&root, &mut task, &summary, &results)?;
+    // The closure line: facts only, written right after the close, into the engineer home journal.
+    crate::record::log_closure(&Project::new(&root), &task, &results, &session);
     let _ = crate::task_recall::index_closed_task(Some(&project), &task, &notes);
     // The commit the checks ran on: the same one the task record and the handoff name.
     let head = task
@@ -3592,6 +3595,94 @@ mod tests {
         );
         let handoff_text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
         assert!(handoff_text.contains("**Closed**"), "{handoff_text}");
+    }
+
+    #[test]
+    fn done_writes_a_closure_line_with_dod_facts_and_the_session_model() {
+        let mut home = Home::new("work-done-closure-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        // A session with a model on record, and HARNESS_SESSION set as the hooks export it.
+        home.set_more("HARNESS_SESSION", "S-closure");
+        let session_path = paths::home()
+            .join("sessions")
+            .join("demo")
+            .join("S-closure.json");
+        util::write_json(
+            &session_path,
+            &serde_json::json!({"id": "S-closure", "agent": "claude", "model": "claude-opus-5-5"}),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let task = new_task(
+            &root,
+            &[
+                ("dod", word("Retries proven")),
+                ("check", word("Retry file exists :: test -f retry.txt")),
+            ],
+            "Add retry",
+        );
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("integration test in tests/test_retry.py"))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.txt"), "x = 1\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let (result, _cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Payment client retries three times"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let record = tasks::load(&task).unwrap();
+        let head = record.result.as_ref().unwrap().head.clone();
+        let closures = journal::tail(50, &["closure"], "");
+        assert_eq!(closures.len(), 1, "{closures:#?}");
+        let line = &closures[0];
+        assert_eq!(line["task"], task.as_str());
+        assert_eq!(line["project"], "demo");
+        assert_eq!(line["head"], head.as_str());
+        assert_eq!(line["closed_at"], record.closed.as_deref().unwrap());
+        assert_eq!(line["agent"], "claude");
+        assert_eq!(line["model"], "claude-opus-5-5");
+        let dod = line["dod"].as_array().unwrap();
+        let d2 = dod
+            .iter()
+            .find(|item| item["id"] == "D2")
+            .expect("the check item is on the line");
+        assert_eq!(d2["source"], "task");
+        assert_eq!(d2["status"], "pass");
+        assert!(!d2["evidence"].as_str().unwrap().is_empty());
+        assert_eq!(d2["exit_code"], 0);
+        assert_eq!(d2["head"], &head[..12], "the commit the run was made on");
+        let d1 = dod.iter().find(|item| item["id"] == "D1").unwrap();
+        assert_eq!(d1["status"], "pass");
+        assert!(d1["evidence"].as_str().unwrap().is_empty());
+        assert_eq!(
+            d1["head"],
+            record.dod[0].head.as_deref().unwrap(),
+            "the commit the attestation was made on"
+        );
+        assert_eq!(line["signals"]["hand-fix"], 0);
+        assert_eq!(line["blocks"], 0);
+        assert_eq!(line["messages"]["total"], 0);
+        assert_eq!(line["auth"]["requests"], 0);
     }
 
     #[test]

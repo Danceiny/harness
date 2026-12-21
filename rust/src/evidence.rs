@@ -711,6 +711,12 @@ fn dirty_mark(meta: &Evidence) -> &'static str {
 
 // --- reading ----------------------------------------------------------------------------------------
 
+/// The raw evidence index rows of one project, oldest first. Read-only, by project id: a report
+/// that has no checkout (only the engineer home) can still count the runs.
+pub fn index_rows(project_id: &str) -> Vec<Value> {
+    util::read_jsonl(&paths::evidence_dir(project_id).join("index.jsonl"))
+}
+
 /// The index records of this project, filtered by task, limited to the last ``limit`` (0: all).
 pub fn entries(project: &Project, limit: usize, task_id: &str) -> Vec<Value> {
     let mut records: Vec<Value> = util::read_jsonl(&store(project).join("index.jsonl"))

@@ -1418,6 +1418,26 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "record",
+            "The engineer's closure record, read-only: per project, the current period against the previous equal-length one — closed tasks (exposure), corrections, stop-gate blocks, unsupported claims, decisions, kept-check hits and authorization usage; not comparable under 3 closed tasks; per model across a model change; no composite score.",
+            false,
+            vec![
+                ArgSpec {
+                    default: Some("7d"),
+                    ..opt(
+                        "period",
+                        "the period to compare, e.g. 7d, 14d, 30d (against the previous equal-length period)",
+                    )
+                    .with_value_name("PERIOD")
+                },
+                opt("project", "only this project id (default: every project in the record)")
+                    .with_value_name("ID"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "economics",
             "Evaluation and round budgets: reward indicators, cost ledgers, reserve/settle and reconciliation.",
             true,
@@ -2620,6 +2640,7 @@ Remember
   memory       add · list · show · rm · search
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
+  record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean
   lease        add · list · release — register what you start

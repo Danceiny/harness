@@ -14,6 +14,17 @@ All notable changes to this project are recorded here. The format follows
   | evidence`), or the task cannot close. A project with no areas is asked nothing; `[dod] disable =
   ["owners"]` switches it off. `[dod] disable` now applies to every generic item uniformly (a per-repo
   verdict like `pushed@api` included), not only to project checks.
+- **ORG-01 experiment: model-generated Org Pack drafts from one input protocol (`experiments/org-01/`).**
+  One protocol (`harness.org-config/v1`: goals, people, data scope, budget, approval requirements,
+  industry constraints) feeds two sample inputs — this repository's R&D and a fictional
+  customer-service company — and a headless model call writes one Org Pack draft each. The drafts
+  differ in seats (2 vs 3), responsibilities, acceptance and escalation, reuse an existing seat
+  with a reason, list every conflict as an open question, and stay drafts (`approved: false`,
+  `in_force: false`, `rev = "draft"`). `validate_pack.py` and the new integration test
+  `rust/tests/org_packs.rs` hold the manifests, bodies, bindings and proposed site pins to the
+  MECE rules of `docs/org-layers.md`; `protocol/review-approval.md` gives the review and approval
+  steps; `sample-task/` records one worker following the draft (42.8 s first-usable, 1 human edit,
+  10/10 deliverable checks). No CLI command is added.
 - **RSI source candidates (schema `harness.rsi.candidate/v1`).** A code change committed in an
   independent git worktree enters review with a manifest that binds `base_sha`, `candidate_sha`,
   `diff_sha256`, hypothesis, evidence, `allowed_paths`, rollback instruction, worktree and the

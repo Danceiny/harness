@@ -1,0 +1,210 @@
+{
+  "duration_api_ms": 355587,
+  "stop_reason": "end_turn",
+  "session_id": "671078fb-701b-42ac-9582-25f60bcd93db",
+  "total_cost_usd": 2.3274031999999996,
+  "usage": {
+    "input_tokens": 24189,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 198656,
+    "output_tokens": 52354,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "modelUsage": {
+    "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]": {
+      "inputTokens": 24189,
+      "outputTokens": 52354,
+      "cacheReadInputTokens": 198656,
+      "cacheCreationInputTokens": 0,
+      "webSearchRequests": 0,
+      "costUSD": 2.3274031999999996,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 32000,
+      "thinkingTokens": 0,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 0,
+      "canonicalModel": "ccs-claude-openai--deepseek-v4.1-flash-1214",
+      "provider": "firstParty",
+      "costBasis": "unknown"
+    }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+    "spawned": 0,
+    "requested": {
+      "background": 0,
+      "foreground": 0,
+      "unset": 0
+    },
+    "started_in_background": 0,
+    "max_depth": 0,
+    "spawned_by_subagents": 0,
+    "completed": 0,
+    "failed": 0,
+    "killed": {
+      "parent": 0,
+      "user": 0,
+      "system": 0
+    },
+    "refused": {
+      "depth_limit": 0,
+      "concurrency_limit": 0,
+      "budget": 0
+    },
+    "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 50,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "Draft written: `draft.json`, `pack/` (manifest, 8 packs with bodies and 6 bindings, `site.project.toml`, `approval.json`, `README.md`), and `pack/seats.json`, with two seats (reused `default` maintainer plus a new reviewer) and open questions covering the budget conflict, hiring budget, approval channel, release signing, and data/remote gaps.",
+  "ttft_ms": 129696,
+  "type": "result",
+  "duration_ms": 357598,
+  "uuid": "c5e0ec61-b5e0-4325-9ded-edff3564bd10",
+  "ttft_stream_ms": 13895,
+  "time_to_request_ms": 92,
+  "first_content_frame_ms": 13895,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "_draft": {
+    "summary": "This draft defines two seats: the existing default seat is reused as maintainer, and one new reviewer seat supplies the independent second-seat review required by G1. The main open question is budget: 90 USD for the existing seat + 40 USD for the reviewer + 60 USD tokens = 190 USD/month against a 120 USD monthly budget, while the input's two-seat estimate (2 x 40 = 80 USD) also exceeds the 60 USD/month hire budget. Release signing, owner approval channels, issue-tracker conversation access, and the org-pack remote remain unresolved.",
+    "seats": [
+      {
+        "id": "maintainer",
+        "role": "Implements Rust, docs, tests, and experiment artifacts on feature branches and proves each change with make verify.",
+        "reuses": true,
+        "reuses_seat": "default",
+        "why": "The existing default seat already owns the binary, golden corpus, and docs and focuses on rust, cli, docs, and tests, which is exactly the implementation and evidence work; no new seat is needed to build changes.",
+        "acceptance": [
+          "On the feature branch, `make verify` exits 0 and the full command output is attached to the review request.",
+          "`git diff --name-only origin/main...HEAD` lists only paths under `rust/`, `docs/`, `experiments/`, `examples/`, or `CHANGELOG.md`.",
+          "Every changed shipped text file keeps the repository's MIT license header rules, and no runtime dependency beyond git and ps is added.",
+          "Every experiment change includes a reproducible artifact under `experiments/` naming the question, command, inputs, captured output, and revision."
+        ],
+        "escalation": [
+          "Before any merge to main, tag or release, force-push or branch deletion, real ~/.harness edit, or external message, stop and request repository owner approval.",
+          "If `make verify` cannot run or a required write path is outside `data_scope.may_write`, stop and escalate to the repository owner."
+        ]
+      },
+      {
+        "id": "reviewer",
+        "role": "Independent second seat that reviews every change, reruns make verify, and blocks merges lacking evidence or boundary compliance.",
+        "reuses": false,
+        "reuses_seat": null,
+        "why": "G1 requires a second seat to review every change, and the existing default seat is the author of the change and cannot be its independent reviewer; the repository owner is the escalation approver, not a per-change review seat.",
+        "acceptance": [
+          "The reviewer is not the author and records the reviewed commit SHA plus the `make verify` result in the review.",
+          "The reviewer reruns `make verify` on the exact reviewed revision and confirms it exits 0 before approving.",
+          "The review checks `git diff --name-only origin/main...HEAD` for allowed paths, no org-specific knowledge added to the universal kernel repo, and no direct main push, release tag, or real ~/.harness access.",
+          "The review confirms MIT license headers on changed shipped text, no runtime dependency beyond git and ps, and a reproducible artifact for any experiment change."
+        ],
+        "escalation": [
+          "A failed verify, a disputed boundary, or any irreversible action (merge to main, tag or release, force-push or branch deletion, real ~/.harness edit) goes to the repository owner; the reviewer does not approve it alone.",
+          "Unclear release-signing rules or issue-tracker data access go to the repository owner before the review is approved."
+        ]
+      }
+    ],
+    "open_questions": [
+      {
+        "kind": "budget_conflict",
+        "question": "How should the monthly budget be reconciled when the existing default seat (90 USD) plus the new reviewer seat (40 USD) plus token spend (60 USD) totals 190 USD against the 120 USD monthly budget?",
+        "who": "repository owner",
+        "evidence": "budget.monthly_usd = 120; budget.token_usd_per_month = 60; people.existing[0].monthly_cost_usd = 90; budget.notes estimates 40 USD/month per new seat. Arithmetic: 90 + 40 + 60 = 190 USD/month, which is 70 USD over the 120 USD monthly budget."
+      },
+      {
+        "kind": "budget_conflict",
+        "question": "Should the org cap new hiring at one seat, since the input's estimate for two new seats is 2 x 40 = 80 USD/month against a 60 USD/month to_hire budget?",
+        "who": "repository owner",
+        "evidence": "people.to_hire.max_new_seats = 2; people.to_hire.budget_usd_per_month = 60; budget.notes estimates 40 USD/month per new seat. Arithmetic: two new seats cost 2 x 40 = 80 USD/month, which exceeds 60 USD by 20 USD; one new seat costs 40 USD/month and fits within 60 USD."
+      },
+      {
+        "kind": "missing_permission",
+        "question": "Which channel should seats use to request and record owner-decision and external-message approvals from the repository owner, since no contact or approval channel is specified?",
+        "who": "repository owner",
+        "evidence": "approval_requirements.approvers maps both owner-decision and external-message to 'repository owner', but the input names no channel; approval_requirements.missing is empty."
+      },
+      {
+        "kind": "unclear_industry_constraint",
+        "question": "Must a release be signed by a key the repository does not yet own, and if so who provisions and controls that key?",
+        "who": "repository owner",
+        "evidence": "industry_constraints.unclear[0] = 'whether a release must be signed by a key the repository does not yet own'; existing_assets notes no release key."
+      },
+      {
+        "kind": "other",
+        "question": "Does the repository owner's approval apply to every merge to main, or only to exceptions, given that merging to main is listed as irreversible and G1 requires a second-seat review?",
+        "who": "repository owner",
+        "evidence": "approval_requirements.irreversible includes 'merging to main'; approval_requirements.approvers maps owner-decision to 'repository owner'; G1 requires make verify plus a second-seat review but does not say whether owner approval is also required per merge."
+      },
+      {
+        "kind": "other",
+        "question": "May any experiment read real user conversations from the issue tracker, and what consent or redaction rule applies if it may?",
+        "who": "repository owner",
+        "evidence": "data_scope.unknown[0] = 'whether any experiment may read real user conversations from the issue tracker'; data_scope.may_read lists the repository, docs/, rust/, experiments/, and CHANGELOG.md, but not the issue tracker."
+      },
+      {
+        "kind": "other",
+        "question": "Where should the org pack git remote live and who owns it, since the input says org bodies belong in a separate org pack git but names no repository or URL?",
+        "who": "repository owner",
+        "evidence": "existing_assets.notes = 'The kernel repo is universal; org bodies belong in a separate org pack git.' No remote URL or owner is given; pack/site.project.toml proposes https://github.com/Danceiny/harness-org.git with rev = 'draft'."
+      },
+      {
+        "kind": "other",
+        "question": "May seats write .harness/project.toml to install the proposed site.project.toml, since .harness/ is not in data_scope.may_write?",
+        "who": "repository owner",
+        "evidence": "data_scope.may_write = ['rust/', 'docs/', 'experiments/', 'examples/', 'CHANGELOG.md']; the deliverable site.project.toml is a proposed .harness/project.toml for the company's repo, and .harness/ is not listed."
+      }
+    ]
+  },
+  "_pack_files": {
+    "README.md": "# harness R&D org pack (draft)\n\nOrg pack for harness R&D (Danceiny/harness): one Rust binary and its docs, shipping verification-gated changes to main.\n\n- `manifest.toml` lists the craft, stack, shared domain, and custom domain packs; `rd-delivery` and `rd-experiments` bind the company's nouns under `bindings/`.\n- `site.project.toml` is the proposed `.harness/project.toml` for this repository (`rev = \"draft\"`).\n- `seats.json` and the root `draft.json` describe the maintainer (reused `default` seat) and the new reviewer seat, plus the open questions.\n- Approval state is in `approval.json`: `approved: false`, `in_force: false`. Nothing here takes effect until the repository owner approves it.\n- Open questions (budget 190 vs 120 USD/month, hiring 80 vs 60 USD/month, approval channel, release signing, issue-tracker data, org pack remote) must be answered before approval.\n",
+    "approval.json": "{\n  \"status\": \"draft\",\n  \"approved\": false,\n  \"in_force\": false,\n  \"note\": \"Draft org pack for harness R&D (Danceiny/harness). Not approved and not in force until the repository owner resolves the open questions (budget conflict, approval channel, release signing, issue-tracker data, org pack remote) and records approval.\"\n}\n",
+    "craft/evidence-artifacts/evidence-artifacts.md": "SUPERSEDED NOTE (not a pack; not listed in manifest.toml).\n\nThe evidence-artifact rules were folded into the `verify-before-merge` craft pack and the\n`rd-experiments` custom domain pack. Nothing in this file is loaded as a pack body.\n\n- Every experiment names the question, the command that ran, the inputs, the captured output, and the revision it ran on.\n- The artifact lives in the repository under the experiments path so a second person can rerun it.\n- Claims in the artifact must match captured output; mark anything not measured as a hypothesis.\n- Results that cannot be reproduced are labeled as such and include the failing command and error.\n- An experiment that would read personal data is not run until the data boundary is answered in writing.\n",
+    "craft/verify-before-merge/verify-before-merge.md": "---\nname: verify-before-merge\nkind: craft\nload_when: when preparing any change to the Rust binary or shipped text for review\n---\n# Verify Before Merge\n\nA change reaches the main branch only through a verified, reviewed path. Authoring and review are separate acts: the seat that wrote the change does not approve it.\n\n- Run the repository's verification command on the exact revision being proposed; a passing run from an earlier revision does not count.\n- Attach the full command output and the commit SHA to the review request; a summary without output is not evidence.\n- If verification fails, the change is not ready for review; fix it, or record why the failure is pre-existing and unrelated.\n- Review the diff's file list, not only the diff: reject changes that write outside the allowed paths or touch the main branch directly.\n- Push to a feature branch only; the merge to main is a separate, approved action.\n- A second seat, not the author, records the review decision and may block on missing evidence.\n\n## Experiments and claims\n\n- An experiment ships as a reviewable artifact with evidence, never as an unverified claim.\n- The artifact names the question, the command that ran, the inputs, the captured output, and the revision it ran on.\n- Claims in the artifact must match captured output; mark anything not measured as a hypothesis.\n- An experiment that would read personal data is not run until the data boundary is answered in writing.\n\n",
+    "domains/custom/rd-delivery/bindings/approvers.md": "# Approvers (Danceiny/harness)\n\n| Decision | Approver | Notes |\n|---|---|---|\n| `owner-decision` | repository owner | channel not yet named in the input |\n| `external-message` | repository owner | channel not yet named in the input |\n| Merge to main | repository owner | irreversible |\n| Tag or publish a release | repository owner | irreversible; signing key unclear |\n| Force-push or delete a branch | repository owner | irreversible |\n| Edit a real `~/.harness` seat home | repository owner | irreversible |\n",
+    "domains/custom/rd-delivery/bindings/license.md": "# License and toolchain rules (Danceiny/harness)\n\n- License: MIT. Every shipped text keeps the repository's MIT license header rules; a change that removes or alters a header is blocked.\n- Minimum toolchain: Rust 1.85.\n- Runtime dependency budget: none beyond git and ps.\n- The signing key for releases is not yet owned by the repository; see the open question on release signing.\n",
+    "domains/custom/rd-delivery/bindings/repo-paths.md": "# Repository paths (Danceiny/harness)\n\n| Area | Path | Read | Write |\n|---|---|---|---|\n| Rust binary | `rust/` | yes | yes |\n| Docs | `docs/` | yes | yes |\n| Experiments | `experiments/` | yes | yes |\n| Examples | `examples/` | yes | yes |\n| Changelog | `CHANGELOG.md` | yes | yes |\n| Git history | `.git` | yes | feature branches only |\n\nMust not touch: the real `~/.harness` home of any person, git tags and releases, and the `main` branch directly.\n",
+    "domains/custom/rd-delivery/bindings/verify-command.md": "# Verification command (Danceiny/harness)\n\n- Gate command: `make verify`, run from the repository root on the exact revision under review.\n- Evidence to attach: exit code, full output, and the commit SHA.\n- The gate is not replaced by a narrower command; a change to the `Makefile` is itself gated.\n- Minimum toolchain: Rust 1.85.\n",
+    "domains/custom/rd-delivery/rd-delivery.md": "---\nname: rd-delivery\nkind: domain\nscope: custom\nextends: [review-gate, release-safety]\nload_when: when changing rust/, docs/, examples/, CHANGELOG.md, or preparing a merge to main in Danceiny/harness\n---\n# harness R&D Delivery\n\nThis is the harness R&D binding of the shared review and release gates to the Danceiny/harness repository.\n\n- The binary lives under `rust/`; the golden corpus and tests move with it, and `make verify` is the only gate that counts.\n- Seats write only under `rust/`, `docs/`, `experiments/`, `examples/`, and `CHANGELOG.md`, and push only to a feature branch, never to main directly.\n- A change to main needs `make verify` green on the reviewed revision, a second-seat review from a seat other than the author, and the repository owner's approval for the merge.\n- Rust 1.85 is the minimum supported toolchain and the runtime depends only on git and ps; see `bindings/license.md` for the toolchain and dependency rules.\n- Every shipped text keeps the MIT license header rules; see `bindings/license.md`.\n- Organization-specific knowledge stays in this org pack, never in the universal kernel repository.\n- See `bindings/repo-paths.md` for the path table, `bindings/approvers.md` for who approves what, and `bindings/verify-command.md` for the gate command.\n",
+    "domains/custom/rd-experiments/bindings/data-unknowns.md": "# Data unknowns (Danceiny/harness)\n\n- Unknown: whether any experiment may read real user conversations from the issue tracker.\n- Until the repository owner answers, experiments do not read the issue tracker.\n- Unknown: whether a release must be signed by a key the repository does not yet own.\n- Until answered, no release is tagged or published from an experiment.\n",
+    "domains/custom/rd-experiments/bindings/experiment-scope.md": "# Experiment scope (Danceiny/harness)\n\n- May read: the repository and its git history, `docs/`, `rust/`, `experiments/`, `CHANGELOG.md`.\n- May write: `experiments/` (and `rust/`, `docs/`, `examples/`, `CHANGELOG.md` when a round changes the binary or its docs).\n- Must not touch: the real `~/.harness` home of any person, git tags and releases, the `main` branch directly.\n- Each round's artifact lives under `experiments/` and names its question, command, inputs, captured output, and revision.\n",
+    "domains/custom/rd-experiments/rd-experiments.md": "---\nname: rd-experiments\nkind: domain\nscope: custom\nextends: [review-gate, data-boundaries]\nload_when: when proposing, running, or reviewing an experiment such as an RSI round\n---\n# harness R&D Experiments\n\n- An experiment in Danceiny/harness ships as a reviewable artifact under `experiments/` with the question, command, inputs, captured output, and revision, and passes the shared review gate.\n- No experiment is announced as a result until a second seat has reviewed the artifact and rerun the command.\n- An experiment may read only the repository, `docs/`, `rust/`, `experiments/`, and `CHANGELOG.md`; the issue tracker and real `~/.harness` homes are off limits until the owner answers the open data question.\n- Each round states its model-spend estimate up front and pauses if it would push monthly spend past the unresolved budget question.\n- See `bindings/experiment-scope.md` for the allowed read paths and `bindings/data-unknowns.md` for the unresolved data questions.\n",
+    "domains/shared/data-boundaries/data-boundaries.md": "---\nname: data-boundaries\nkind: domain\nscope: shared\nload_when: when a task reads, writes, or copies data outside the repository\n---\n# Data Boundaries\n\n- Work stays inside the declared read and write paths; anything else is escalated before it is touched.\n- The real home directory of any person is never read or written by a seat.\n- Personal data from issue trackers or conversations is not used in experiments until the owner answers the data question in writing.\n- A gap between what a task needs and what is allowed is an escalation, not a silent exception.\n",
+    "domains/shared/kernel-boundary/kernel-boundary.md": "---\nname: kernel-boundary\nkind: domain\nscope: shared\nload_when: when adding rules, templates, or org-specific knowledge to any repository\n---\n# Kernel Boundary\n\n- The universal kernel repository holds only universal playbooks and templates; organization-specific knowledge lives in org packs.\n- A change that adds a company name, a team name, a path specific to one repository, or a local exception to the kernel is rejected in review.\n- Org packs extend shared domain ids and bind their nouns in `bindings/` files, never by editing shared bodies.\n- When a rule seems universal, it is proposed to the kernel in its own change with evidence that at least two organizations need it.\n",
+    "domains/shared/release-safety/release-safety.md": "---\nname: release-safety\nkind: domain\nscope: shared\nload_when: when a change touches release process, versioning, or published artifacts\n---\n# Release Safety\n\n- Tagging or publishing a release is an irreversible action and needs the owner's approval before it happens.\n- Shipped text keeps the project's license header rules; a change that removes or alters a header is blocked.\n- Force-pushing or deleting a branch needs the owner's approval and is never done to rewrite shared history.\n- A release that requires signing waits until the signing-key rule is stated in writing.\n- No seat edits the real home directory of any person.\n",
+    "domains/shared/review-gate/review-gate.md": "---\nname: review-gate\nkind: domain\nscope: shared\nload_when: when requesting, performing, or recording a review of a change\n---\n# Review Gate\n\n- Every change to shipped code or text is reviewed by a seat other than its author before it is merged.\n- The reviewer records the reviewed revision, the verification result, and the decision.\n- A reviewer may block a change for missing evidence, out-of-scope writes, or a direct push to the protected branch.\n- Approval to merge is an owner decision and is requested separately from the review.\n- No seat merges, tags, releases, force-pushes, or deletes a branch on its own authority.\n",
+    "manifest.toml": "[org]\nid = \"harness-rd\"\nname = \"harness R&D (Danceiny/harness)\"\n\n[[pack]]\nid = \"verify-before-merge\"\nkind = \"craft\"\npath = \"craft/verify-before-merge\"\n\n[[pack]]\nid = \"rust-1-85\"\nkind = \"stack\"\npath = \"stacks/rust-1-85\"\n\n[[pack]]\nid = \"make-verify\"\nkind = \"stack\"\npath = \"stacks/make-verify\"\n\n[[pack]]\nid = \"review-gate\"\nkind = \"domain\"\nscope = \"shared\"\npath = \"domains/shared/review-gate\"\n\n[[pack]]\nid = \"release-safety\"\nkind = \"domain\"\nscope = \"shared\"\npath = \"domains/shared/release-safety\"\n\n[[pack]]\nid = \"data-boundaries\"\nkind = \"domain\"\nscope = \"shared\"\npath = \"domains/shared/data-boundaries\"\n\n[[pack]]\nid = \"kernel-boundary\"\nkind = \"domain\"\nscope = \"shared\"\npath = \"domains/shared/kernel-boundary\"\n\n[[pack]]\nid = \"rd-delivery\"\nkind = \"domain\"\nscope = \"custom\"\npath = \"domains/custom/rd-delivery\"\nextends = [\"review-gate\", \"release-safety\"]\n\n[[pack]]\nid = \"rd-experiments\"\nkind = \"domain\"\nscope = \"custom\"\npath = \"domains/custom/rd-experiments\"\nextends = [\"review-gate\", \"data-boundaries\"]\n",
+    "seats.json": "{\n  \"summary\": \"This draft defines two seats: the existing default seat is reused as maintainer, and one new reviewer seat supplies the independent second-seat review required by G1. The main open question is budget: 90 USD for the existing seat + 40 USD for the reviewer + 60 USD tokens = 190 USD/month against a 120 USD monthly budget, while the input's two-seat estimate (2 x 40 = 80 USD) also exceeds the 60 USD/month hire budget. Release signing, owner approval channels, issue-tracker conversation access, and the org-pack remote remain unresolved.\",\n  \"seats\": [\n    {\n      \"id\": \"maintainer\",\n      \"role\": \"Implements Rust, docs, tests, and experiment artifacts on feature branches and proves each change with make verify.\",\n      \"reuses\": true,\n      \"reuses_seat\": \"default\",\n      \"why\": \"The existing default seat already owns the binary, golden corpus, and docs and focuses on rust, cli, docs, and tests, which is exactly the implementation and evidence work; no new seat is needed to build changes.\",\n      \"acceptance\": [\n        \"On the feature branch, `make verify` exits 0 and the full command output is attached to the review request.\",\n        \"`git diff --name-only origin/main...HEAD` lists only paths under `rust/`, `docs/`, `experiments/`, `examples/`, or `CHANGELOG.md`.\",\n        \"Every changed shipped text file keeps the repository's MIT license header rules, and no runtime dependency beyond git and ps is added.\",\n        \"Every experiment change includes a reproducible artifact under `experiments/` naming the question, command, inputs, captured output, and revision.\"\n      ],\n      \"escalation\": [\n        \"Before any merge to main, tag or release, force-push or branch deletion, real ~/.harness edit, or external message, stop and request repository owner approval.\",\n        \"If `make verify` cannot run or a required write path is outside `data_scope.may_write`, stop and escalate to the repository owner.\"\n      ]\n    },\n    {\n      \"id\": \"reviewer\",\n      \"role\": \"Independent second seat that reviews every change, reruns make verify, and blocks merges lacking evidence or boundary compliance.\",\n      \"reuses\": false,\n      \"reuses_seat\": null,\n      \"why\": \"G1 requires a second seat to review every change, and the existing default seat is the author of the change and cannot be its independent reviewer; the repository owner is the escalation approver, not a per-change review seat.\",\n      \"acceptance\": [\n        \"The reviewer is not the author and records the reviewed commit SHA plus the `make verify` result in the review.\",\n        \"The reviewer reruns `make verify` on the exact reviewed revision and confirms it exits 0 before approving.\",\n        \"The review checks `git diff --name-only origin/main...HEAD` for allowed paths, no org-specific knowledge added to the universal kernel repo, and no direct main push, release tag, or real ~/.harness access.\",\n        \"The review confirms MIT license headers on changed shipped text, no runtime dependency beyond git and ps, and a reproducible artifact for any experiment change.\"\n      ],\n      \"escalation\": [\n        \"A failed verify, a disputed boundary, or any irreversible action (merge to main, tag or release, force-push or branch deletion, real ~/.harness edit) goes to the repository owner; the reviewer does not approve it alone.\",\n        \"Unclear release-signing rules or issue-tracker data access go to the repository owner before the review is approved.\"\n      ]\n    }\n  ],\n  \"open_questions\": [\n    {\n      \"kind\": \"budget_conflict\",\n      \"question\": \"How should the monthly budget be reconciled when the existing default seat (90 USD) plus the new reviewer seat (40 USD) plus token spend (60 USD) totals 190 USD against the 120 USD monthly budget?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"budget.monthly_usd = 120; budget.token_usd_per_month = 60; people.existing[0].monthly_cost_usd = 90; budget.notes estimates 40 USD/month per new seat. Arithmetic: 90 + 40 + 60 = 190 USD/month, which is 70 USD over the 120 USD monthly budget.\"\n    },\n    {\n      \"kind\": \"budget_conflict\",\n      \"question\": \"Should the org cap new hiring at one seat, since the input's estimate for two new seats is 2 x 40 = 80 USD/month against a 60 USD/month to_hire budget?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"people.to_hire.max_new_seats = 2; people.to_hire.budget_usd_per_month = 60; budget.notes estimates 40 USD/month per new seat. Arithmetic: two new seats cost 2 x 40 = 80 USD/month, which exceeds 60 USD by 20 USD; one new seat costs 40 USD/month and fits within 60 USD.\"\n    },\n    {\n      \"kind\": \"missing_permission\",\n      \"question\": \"Which channel should seats use to request and record owner-decision and external-message approvals from the repository owner, since no contact or approval channel is specified?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"approval_requirements.approvers maps both owner-decision and external-message to 'repository owner', but the input names no channel; approval_requirements.missing is empty.\"\n    },\n    {\n      \"kind\": \"unclear_industry_constraint\",\n      \"question\": \"Must a release be signed by a key the repository does not yet own, and if so who provisions and controls that key?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"industry_constraints.unclear[0] = 'whether a release must be signed by a key the repository does not yet own'; existing_assets notes no release key.\"\n    },\n    {\n      \"kind\": \"other\",\n      \"question\": \"Does the repository owner's approval apply to every merge to main, or only to exceptions, given that merging to main is listed as irreversible and G1 requires a second-seat review?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"approval_requirements.irreversible includes 'merging to main'; approval_requirements.approvers maps owner-decision to 'repository owner'; G1 requires make verify plus a second-seat review but does not say whether owner approval is also required per merge.\"\n    },\n    {\n      \"kind\": \"other\",\n      \"question\": \"May any experiment read real user conversations from the issue tracker, and what consent or redaction rule applies if it may?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"data_scope.unknown[0] = 'whether any experiment may read real user conversations from the issue tracker'; data_scope.may_read lists the repository, docs/, rust/, experiments/, and CHANGELOG.md, but not the issue tracker.\"\n    },\n    {\n      \"kind\": \"other\",\n      \"question\": \"Where should the org pack git remote live and who owns it, since the input says org bodies belong in a separate org pack git but names no repository or URL?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"existing_assets.notes = 'The kernel repo is universal; org bodies belong in a separate org pack git.' No remote URL or owner is given; pack/site.project.toml proposes https://github.com/Danceiny/harness-org.git with rev = 'draft'.\"\n    },\n    {\n      \"kind\": \"other\",\n      \"question\": \"May seats write .harness/project.toml to install the proposed site.project.toml, since .harness/ is not in data_scope.may_write?\",\n      \"who\": \"repository owner\",\n      \"evidence\": \"data_scope.may_write = ['rust/', 'docs/', 'experiments/', 'examples/', 'CHANGELOG.md']; the deliverable site.project.toml is a proposed .harness/project.toml for the company's repo, and .harness/ is not listed.\"\n    }\n  ]\n}",
+    "site.project.toml": "# Proposed .harness/project.toml for Danceiny/harness (harness R&D).\n# Draft only: not in force until the repository owner approves the org pack.\n\n[packs]\nremote = \"https://github.com/Danceiny/harness-org.git\"\nrev = \"draft\"\n\n[domains]\nids = [\"review-gate\", \"release-safety\", \"data-boundaries\", \"kernel-boundary\", \"rd-delivery\", \"rd-experiments\"]\n\n[stacks]\nids = [\"rust-1-85\", \"make-verify\"]\n\n[gates]\nverify = \"make verify\"\n\n[[dod.item]]\nid = \"verify-green\"\ncheck = \"`make verify` exits 0 on the exact revision under review and its full output is attached to the review request.\"\nseat = \"maintainer\"\n\n[[dod.item]]\nid = \"second-seat-review\"\ncheck = \"A seat other than the author records the reviewed commit SHA, the verify result, and an approve or block decision.\"\nseat = \"reviewer\"\n\n[[dod.item]]\nid = \"allowed-paths\"\ncheck = \"`git diff --name-only origin/main...HEAD` lists only paths under rust/, docs/, experiments/, examples/, or CHANGELOG.md; nothing is pushed to main directly.\"\nseat = \"reviewer\"\n\n[[dod.item]]\nid = \"license-and-deps\"\ncheck = \"Changed shipped text keeps the MIT license header rules and no runtime dependency beyond git and ps is added.\"\nseat = \"reviewer\"\n\n[[dod.item]]\nid = \"experiment-evidence\"\ncheck = \"Any experiment change ships an artifact under experiments/ naming the question, command, inputs, captured output, and revision.\"\nseat = \"maintainer\"\n\n[[dod.item]]\nid = \"owner-approval\"\ncheck = \"Before merge to main, tag or release, force-push, branch deletion, real ~/.harness edit, or external message, repository owner approval is recorded.\"\nseat = \"maintainer\"\n",
+    "stacks/make-verify/make-verify.md": "---\nname: make-verify\nkind: stack\nload_when: when running, changing, or reporting the verification gate\n---\n# make verify\n\n`make verify` is the single verification gate for the repository.\n\n- Run `make verify` before requesting review and report its exit code and full output.\n- The command covers formatting, build, tests, and the golden corpus; do not replace it with a narrower command.\n- Changes to the `Makefile` or to what `make verify` runs are themselves gated by `make verify` and a second-seat review.\n- If `make verify` cannot run in the environment, stop and escalate rather than skipping it.\n",
+    "stacks/rust-1-85/rust-1-85.md": "---\nname: rust-1-85\nkind: stack\nload_when: when editing Rust code, Cargo manifests, or anything that builds the binary\n---\n# Rust 1.85 Stack\n\n- Rust 1.85 is the minimum supported toolchain; code must build and pass tests on it, not only on a newer stable.\n- No runtime dependency beyond git and ps: do not add crates or tools that require anything else at runtime.\n- Keep the binary a single Rust binary; build-time dev dependencies are allowed only if they do not change runtime requirements.\n- Every shipped Rust source file keeps the repository's license header rules.\n"
+  },
+  "_meta": {
+    "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+    "started_utc": "2026-12-21T04:50:43Z",
+    "ended_utc": "2026-12-21T04:56:41Z",
+    "wall_s": 358.3,
+    "prompt_sha256": "46107b7e7074759368037b0fcb93b1ee1cd2b413c2d0ea71eb7b3f110c32afb0",
+    "schema_sha256": "a589a1fafeeaae328fbc194059b5581da7f1d08810d6540829f370d38f94203f",
+    "claude_version": "2.1.353 (Claude Code)"
+  }
+}

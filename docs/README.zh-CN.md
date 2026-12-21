@@ -17,6 +17,7 @@
 | [命令参考](cli.zh-CN.md) · [English](cli.md) | 需要一条命令、一个退出码或一个配方 |
 | [工程方法](methodology.zh-CN.md) · [English](methodology.md) | 想了解手册，以及方法如何变成检查 |
 | [经济学](economics.zh-CN.md) · [English](economics.md) | 想了解为什么有时钟、模型分层、交接和小约定——按谁付钱划分的四本成本账，用 hotel-benefits 案例定价；外层 RSI 适应度见 [rsi-adapter](rsi-adapter.zh-CN.md) · [English](rsi-adapter.md) |
+| [关闭记录](record.zh-CN.md) · [English](record.md) | 想了解 `harness done` 为工程师自身成长写下了什么，以及 `harness record` 如何对比当前周期与上一周期——按模型分别报告，绝不给单一综合分 |
 | [数据组织](data-organization.zh-CN.md) · [English](data-organization.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
 | [组织](org.zh-CN.md) · [English](org.md) | 创始人如何分配责任、给工作做预算，并跨工具保存决策 |
 | [运营原则与领导力](principles.zh-CN.md) · [English](principles.md) | 六条运营原则、五条领导力原则、Context not Control，以及反官僚主义不变式 |

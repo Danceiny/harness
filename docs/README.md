@@ -17,6 +17,8 @@ Start with the [README](../README.md): why human attention is the bottleneck, ho
 | [Command reference](cli.md) · [中文](cli.zh-CN.md) | You need a command, an exit code or a recipe |
 | [Engineering method](methodology.md) · [中文](methodology.zh-CN.md) | You want the playbooks and how method turns into checks |
 | [Economics](economics.md) · [中文](economics.zh-CN.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) · [中文](rsi-adapter.zh-CN.md) |
+| [Closure record](record.md) · [中文](record.zh-CN.md) | You want to know what `harness done` writes down about the engineer's own growth, and how `harness record` compares the current period with the previous one — per model, never a composite score |
+
 | [Data organization](data-organization.md) · [中文](data-organization.zh-CN.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
 | [Org](org.md) · [中文](org.zh-CN.md) | How founders assign responsibility, budget work and preserve decisions across tools |
 | [Operating Principles & Leadership](principles.md) · [中文](principles.zh-CN.md) | Six operating principles, five leadership principles, Context not Control, and the anti-bureaucracy invariant |
@@ -29,7 +31,6 @@ Start with the [README](../README.md): why human attention is the bottleneck, ho
 | [Architecture](architecture.md) · [中文](architecture.zh-CN.md) | You want to change harness, or to understand a design decision |
 | [Design brief](design-brief.md) · [中文](design-brief.zh-CN.md) | You want to see the requirements harness was built from, and where each one lives |
 | [Worker record](worker-record.md) · [中文](worker-record.zh-CN.md) | Switch the agent tool, keep the work — worker record, executions, deliverables, migration |
-
 Also: [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) ·
 [Examples](../examples/README.md) · [简体中文](../README.zh-CN.md)
 

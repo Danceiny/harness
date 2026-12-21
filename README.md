@@ -2,238 +2,152 @@
 
 **Give me an idea. I'll help you build it, find customers, sell it, and improve it.**
 
-[简体中文](README.zh-CN.md) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Integrations](#works-with) · [Docs](docs/README.md) · [Roadmap](https://github.com/Danceiny/harness/issues/14)
+[简体中文](README.zh-CN.md) · [Career ladder](#when-would-you-promote-an-ai-engineer) · [Architecture](#from-one-engineer-to-a-company) · [Roadmap](https://github.com/Danceiny/harness/issues/14) · [Technical docs](docs/README.md)
 
-**How much work can you confidently delegate?** You can buy more tokens and run more agents.
-You still get one morning to review what they did overnight.
+We're trying an experiment. Can an AI grow from handling one small task to leading an engineering team?
 
-Today, `harness` is a CLI for coding agents. Give a task acceptance criteria, see which checks
-ran on which commit, and leave the next agent a record of what still needs a decision.
-One binary runs on macOS and Linux. The records are plain files you control.
+At first you give a new engineer a ticket. Later you trust them with a module. Eventually you tell
+them what the company needs to accomplish. They figure out which problem to solve, bring the
+right people together and involve you while there's still time to change course.
 
-Our longer-term goal is to **turn ideas into self-improving businesses**. We're starting with
-engineering because a failed test, a missed requirement and a correction give us something
-concrete to learn from.
+**Each promotion changes how much responsibility you're willing to hand over.**
 
-## Whose six o’clock?
+That progression is the design behind harness.
 
-Imagine you run a hotel booking company. Your agent has fixed refunds, all tests pass, and
-support has a new playbook. Then you ask one question.
+## When would you promote an AI engineer?
 
-> “Free cancellation until 6 pm.” Whose 6 pm?
+Models and coding agents keep getting better at working independently. Two moments still
+make working together awkward.
 
-The code and tests agree on server time. The guest's confirmation says hotel time.
-A second agent reading the same code could easily agree with the first.
+Sometimes you want to step in and can't. You just learned something important from a customer.
+Several agents are working in parallel against yesterday's plan. You said it once. Who heard
+you? Whose plan changed?
 
-For a hotel in Tokyo, try two cancellations on the same day. At 17:59 local time it's 08:59 UTC.
-At 18:01 it's 09:01 UTC. A server checking against 18:00 UTC would still allow both. One test
-based on the guest's actual terms catches the mistake.
+Sometimes you expect a call that never comes. To hit a deadline, one team quietly changes a
+contract another team depends on. By the time you see the result, the decision you most wanted
+to be part of has already been made.
 
-What about **18:00 exactly**? If the terms leave that open, the policy owner has a decision to
-make. The team can bring them the original wording, the affected bookings and the consequences
-of either choice. Nobody needs to read the entire overnight transcript.
+An experienced engineer knows when to keep going, when to bring in a peer and when to escalate.
+They also know what to find out *before* they interrupt you.
 
-**Spend tokens to save human attention.** A good handoff tells you what passed, what evidence
-supports it, and which question is still yours.
+We borrowed a career ladder from large engineering teams. The same problem looks different at
+each level of responsibility.
 
-## Quickstart
-
-The installer configures the agent tools it detects. To choose specific tools, see the options below.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
-```
-
-<details>
-<summary>Installer options, source builds, updates, uninstall and Claude Code plugin</summary>
-
-The installer downloads and verifies the release for your machine (Apple Silicon or Intel Mac,
-x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, configures detected
-agent tools and runs `harness doctor`.
-
-To limit which tools the installer configures, name them explicitly.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- \
-  --name "Ada" --role "backend engineer" --agents claude,codex
-```
-
-With the Rust toolchain (1.85 or later) the binary can be built from source instead — from a checkout (a
-clone, or a submodule of your repository), or through the same one-liner:
-
-```sh
-git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
-curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
-```
-
-To update, run the installer again. To take it out, run `~/.local/share/harness/install.sh --uninstall`
-from your own terminal: the agent tools are restored — the files harness touched, byte for byte when nothing
-else changed them — and the command and the binary go; the engineer home stays. `install.sh --help` lists
-every option.
-
-Claude Code can also take it as a plugin, which brings the hooks and the skill. The plugin ships no binary:
-run the installer first, with `--no-integrate` so Claude Code is not wired twice.
-
-```text
-/plugin install harness --marketplace Danceiny/harness
-```
-
-</details>
-
-Run these commands in a trusted Git repository. Skip `harness init` if already configured.
-Review the verification command in `.harness/project.toml` before running it.
-
-```sh
-harness init
-harness task new "Show the cancellation deadline in hotel time" --due 3h \
-  --dod "Policy owner confirms the exact cutoff"
-harness brief
-```
-
-Have your coding agent implement the change and add the two boundary tests to the project suite.
-Then inspect the result.
-
-```sh
-harness verify
-harness dod check --no-run
-```
-
-**A passing project check can leave the task open.** Look for a verification result with an
-evidence ID and a separate `D1` for the policy decision. While an item is open, the second
-command exits with code 2. Other items, such as the handoff, may also need work.
-
-Use `harness evidence show <id>` with the ID from your run. Record the decision and its source
-once you have it. `harness done` checks the entire Definition of Done before closing the task.
-See the [CLI reference](docs/cli.md) for attestations, checkpoints and waivers.
-
-## Architecture
-
-### What runs today
-
-| Boundary | Responsibility | Where to look |
+| Scope | What you entrust to the engineer | The question they should ask |
 | --- | --- | --- |
-| Agent ↔ CLI | Hooks supply context and can enforce gates. For tools without a stop hook, `harness drive` can run the loop. | [Integration levels](docs/integrations.md) |
-| Project ↔ engineer | The repository defines verification. The engineer's policy controls authority. A project cannot give itself more permissions. | [Authorization](docs/authorization.md) |
-| Task ↔ evidence | A command records its exit status, output and commit. A judgment needs evidence. A waiver needs a reason. | [Definition of Done](docs/concepts.md) |
-| Current ↔ next session | `harness checkpoint` records decisions and next steps. `harness brief` surfaces open items and pending requests. | [Configuration](docs/configuration.md) |
+| P5 · Task | Resolve a specific problem | How will we know this is done? |
+| P6 · Module | Maintain a capability over time | Why does this class of problem keep coming back? |
+| P7 · System | Own the outcome of a whole service | Did the local fix improve anything for the user? |
+| P8 · Cross-team | Coordinate a result across teams | Who relies on this contract? Who can change it? |
+| P9 · Platform | Decide which capabilities the organization should share | Which recurring problem could we solve once for everyone? |
 
-The repository can carry `.harness/project.toml`. By default, task records, handoffs, evidence and
-authority live in the engineer's home under `~/.harness/engineers/<name>/`. The machine home
-can be set with `HARNESS_HOME`. Cloning the code alone won't transfer that history.
-See the [implementation architecture](docs/architecture.md) and [state paths](rust/src/paths.rs).
+Today, these levels describe the [scope of ownership a task requires](docs/org-layers.md).
+Counting repositories won't tell you who owns a decision. We're still working on how an agent
+can recognize when a problem exceeds its mandate and proactively bring in the right person.
 
-<details>
-<summary>More commands for everyday work</summary>
+## How people step in and engineers reach out
 
-- `harness board` lists tasks by priority. Hand off with `harness checkpoint -m "Boundary tests added. Waiting for policy decision on 18:00."`
-- `harness prove -- <command>` records additional evidence. Register temporary resources with `harness lease add` and reclaim them with `harness gc`.
-- `harness delegate --role coder "<instruction>"` assigns a bounded work order. Check the returned work before relying on it.
-- Review [authorization policy](docs/authorization.md) to see how repeated approvals can become revocable standing grants, especially for publishing and payments.
+A person should be able to change direction after delegating. An engineer should be able to ask
+for a decision before the window to make it closes. Here's the standard we're aiming for.
 
-</details>
+**You reach the team.** You say, “Keep existing customers running this week. The new feature
+can wait.” You should be able to see which commitments that affects, who adjusted their plan
+and what can still go ahead. The decision should follow the work across sessions and models.
 
-### Where we want to take it
+**An engineer reaches you.** A useful escalation gives you enough context to decide.
 
-The founder sets the goal, budget and limits. **Seller** discovers what is worth building and
-brings back evidence of adoption. **Builder** turns that evidence into a testable change.
-**Recursive self-improvement (RSI)** studies how both did their work.
+> Two teams still use the old API. Switching today would hit our release date and break their
+> integrations. I recommend keeping both versions for two weeks. We can start the migration now.
+> Are you willing to cover the extra maintenance for those two weeks?
+
+**Engineers reach each other.** If a peer knows which versions are still in use, ask them
+directly. The person responsible for the outcome shouldn't have to relay every message.
+
+You can buy more tokens. You can't buy a twenty-fifth hour. We'd spend more compute on
+investigation, comparison and coordination to give people time for the choices that matter.
+
+## From one engineer to a company
+
+Once an engineer can deliver work independently, what would you trust the team to do next?
+
+Perhaps to decide **what's worth building**.
+
+That takes two kinds of work. **Seller** learns how customers work and what they'd pay for.
+**Builder** turns an idea into something a customer can try. Watching someone use it can
+change both teams' minds.
 
 ```mermaid
 flowchart TD
-    F["Founder · Goals and budget"] --> S["Seller · Find customers and sell"]
-    F --> B["Builder · Build and verify"]
-    S -->|Customer problem| B
-    B -->|Working demo| S
-    S -->|Use and payment| R["RSI · Test better methods"]
-    B -->|Failures and corrections| R
-    R -.->|Test a new promise| S
-    R -.->|Replay a new check| B
+    F["Founder · Goals, budget and authority"]
+    S["Seller · Understand customers and find a market"]
+    B["Builder · Organize and deliver the work"]
+    C["Customers · Try, buy, return or leave"]
+    F --> S
+    F --> B
+    S -->|Problem worth solving| B
+    B -->|Working product| C
+    C -->|Behavior and feedback| S
+    S -->|Market experiments| R["RSI · Improve how both teams work"]
+    B -->|Delivery experience| R
+    R -.->|Positioning and reach| S
+    R -.->|Coordination and delivery| B
 ```
 
-[Organization](docs/org.md) defines who owns the work, who can authorize it and what the next
-person inherits. [Ecosystem](docs/integrations-landscape.md) lets us change the tools doing the
-work. When an upstream upgrade solves a problem, we want to test it on our tasks and retire the
-duplicate code. **org** is the working name for this broader design. The CLI remains `harness`.
+Seller also has a job as an educator. Take our own market. At first a team might just want
+its coding agent to stop asking for nudges. With ten agents running, the team starts asking
+who owns the result. Then the annual bill comes in, and a harder question follows.
 
-## The feature a customer might save us from building
+**After a year of spending tokens, what would the company keep if it switched models and tools?**
 
-Suppose we go to sell automated refunds. A receptionist opens three dashboards, spends ten
-minutes finding the guest's original terms, then makes the decision in ten seconds.
+Helping a team answer that question has value in its own right. Whether they need harness
+depends on what changes in their day-to-day work.
 
-Our first release might be a link to the original confirmation next to the refund button.
+So [we're our first customer](https://github.com/Danceiny/harness/issues/14). Even this README
+is a market experiment. If readers can't explain what we do, we should change the story.
+If they understand it but can't delegate their first task, we should change the product.
+If they try it once and leave, we need to ask whether we chose the right problem.
 
-That's why Seller belongs in the room **before** we open an engineering issue. Here's how we'd
-test that idea, from the first conversation to a sale.
+## What makes the next token more useful?
 
-| Seller's work | Evidence that changes the next decision |
+From day one, our plan is to invest in recursive self-improvement (RSI) alongside human
+development. It's an ongoing line of work. Whether it deserves a department of its own
+depends on the company.
+
+Suppose a lead corrects a mistake this week. Next week, give a different engineer a similar
+problem they've never seen. Can they handle it independently? When an exception comes up,
+do they still know whom to ask? Both answers matter if we want a correction to outlast a chat.
+
+Seller learns the same way. Developers, founders and budget owners may respond to different
+stories. Keep track of which promise got which audience to try the product, what brought them
+back and which feedback [actually changed the roadmap](https://github.com/Danceiny/harness/issues/38).
+
+These are the four investments we're making in our own team.
+
+| Workstream | What should survive a change of tools |
 | --- | --- |
-| Customer research | Watch a receptionist handle a dispute. Ask the manager who pays for the time lost. |
-| Education | Give hotels a way to measure lookup time separately from decision time, even if they never install our product. |
-| Positioning | Compare “find the original terms faster” with “reduce disputes.” The first needs a stopwatch. The second needs follow-up. |
-| Storytelling | Show the same booking before and after the change. Link the release note to a reproducible demo. |
-| Distribution | Try the demo with one audience through two channels. Record the message, version and source. |
-| Conversion | Distinguish a first real case from a repeat visit, a paid pilot and a renewal. |
+| **Storyteller & Seller** | Customer knowledge, positioning experiments and reasons people bought or walked away |
+| **Organization** | Responsibilities, decision rights, working relationships and handoffs |
+| **Ecosystem** | The ability to adopt better tools and the evidence to retire old implementations |
+| **RSI** | Methods that hold up on fresh work, including better ways to improve those methods |
 
-We're our own first test. A GitHub visitor who understands the demo but cannot install the CLI
-gives us an onboarding issue. A team that installs it, finishes a task and never comes back
-gives us a reason to revisit the problem. Changing the headline won't tell us which happened.
+Our [initial budget](https://github.com/Danceiny/harness/issues/14) puts half our tokens toward RSI.
+That's a bet on our own project. If every round takes more human supervision or only helps on
+familiar problems, we'll need to change where we invest.
 
-Our [proposed first-use measure](https://github.com/Danceiny/harness/issues/37) asks how many
-people who start a trial complete a real task within seven days. The [next experiment](https://github.com/Danceiny/harness/issues/38)
-asks whether that evidence changes a development decision. These are research questions, not
-usage statistics collected by the CLI.
+## What you can use today
 
-## Who checks the verifier?
+**The engineering layer is available today.** harness works alongside existing coding agents.
+Each engineer has an identity, permissions and memory. One task can span several repositories
+in a workspace. A [subtask](docs/task-lineage.md) can run in another session and bring its
+conclusions back to the parent. Engineers on the same machine can share a team board, ask
+each other questions and transfer work.
 
-A year of token bills should leave the company with something it can use after changing models.
-For the hotel, that could be the two boundary cases, the decision about 18:00 and a record of
-which policy version applies. Another hotel may have different terms.
+We're still exploring how to configure a team around a company's constraints, recognize
+decisions that need escalation and bring customer feedback into product development.
+How we run this project will be the first test of the promise at the top of the page.
 
-1. **Capture a miss or a false alarm.** Keep the failed case and a legitimate case that must still pass.
-2. **Propose one change.** Use `harness evolve replay` to exercise a candidate check against recorded evidence.
-   The [RSI adapter](docs/rsi-adapter.md) also accepts proposals from external search tools.
-3. **Challenge it independently.** Keep fresh cases away from the proposer. Check that the new
-   rule catches the mistake without forcing needless reviews. [Independent evaluation](https://github.com/Danceiny/harness/issues/21) is on the roadmap.
-4. **Keep, revise or retire it.** A policy change can invalidate a good check. Preserve the reason
-   for the decision and a way back.
+[Engineering setup](docs/engineering-start.md) · [Team coordination](docs/org-layers.md) · [Org design](docs/org.md) · [Integrations](docs/integrations.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
-We want to apply the same discipline to Seller. Keep a history of which promise worked for
-which audience, then try it with a fresh group. A message that earns clicks but brings fewer
-people to a successful first task deserves another look.
-
-**How many verified outcomes can a team deliver per hour of human attention?** Compare similar tasks. Count reading, corrections and later rework. Track missed defects,
-false alarms, required approvals and total cost alongside it. Fewer interruptions alone could
-mean the verifier stopped looking.
-
-Our [first research budget](https://github.com/Danceiny/harness/issues/14) allocates half the
-tokens to improving our own methods. We'll judge that bet by whether the next team can repeat
-a good result with less supervision. See [economics](docs/economics.md) and [the first replay](https://github.com/Danceiny/harness/issues/15).
-
-## Works with
-
-| Tool | Level | What is installed |
-|---|---|---|
-| Claude Code | enforced | Hooks (brief, message log, authorization gate, stop gate, compaction, transcript), skill, contract; also a plugin |
-| Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
-| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Named on `harness integrate --list`; see [the capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
-| dsh | contract | `AGENTS.md` and the shared skills root; Claude/Codex hook bridges exist upstream and are not wired here yet; `harness drive` holds the loop |
-| LoopX | bridge | A task becomes a todo whose completion is validated by the task's Definition of Done |
-| OpenViking | bridge | Semantic recall in the brief and in search; facts and closed tasks are committed as sessions |
-| Orca · CC Switch | coexist | Nothing to install; their hooks and files are left untouched |
-| Key | channel | Approval requests and stalls reach you in your chat |
-
-Levels are stated, not implied: *enforced* means exercised end to end, *documented* means built to the
-tool's published contract, *contract* means instructions that nothing enforces. What was verified, and how,
-is in [docs/integrations.md](docs/integrations.md). `harness integrate --list` shows the same on your machine.
-
-## Join the experiment
-
-**The last time an agent said “done” and you checked anyway, what did you go looking for?**
-[Share a redacted example](https://github.com/Danceiny/harness/discussions) or
-[open an issue](https://github.com/Danceiny/harness/issues).
-
-[Examples](examples/README.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
-
-Run `make verify` before submitting changes. The CLI helps constrain an overeager agent.
-It does not sandbox hostile code.
+**Think of the last time you trusted a colleague with a bigger responsibility. What did they do
+to earn it?** [Join the discussion](https://github.com/Danceiny/harness/discussions). Would you
+apply the same standard to an AI engineer?

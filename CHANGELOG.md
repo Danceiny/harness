@@ -77,7 +77,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
-- The bilingual quickstart uses a hotel cancellation deadline to show how a passing test and an open policy decision can coexist.
+The READMEs use the engineering career ladder to explain ownership, human intervention and escalation. Installation and integrations moved to the engineering setup guides.
 
 - **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
   is sent back again however many times it is offered; the stall rule, not a second free pass, is the

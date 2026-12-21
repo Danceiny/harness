@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "brief-default-budget-fits-levels",
+  "start_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+  "task": {
+    "title": "The default session brief cuts off its own tail",
+    "description": "At the built-in default budget, `harness brief` with a task in hand stops before the Method line: the reminder that names how to close the task never reaches a session running with default settings. Raise the default budget (the config default, the fallback in the brief code and the documented example) so the full brief fits. Do not change the wording of the lines."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --offline --locked --bin harness",
+    "notes": "Run the binary in a scratch repository with a scratch HARNESS_HOME; never the real ~/.harness."
+  }
+}

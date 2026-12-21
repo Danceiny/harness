@@ -2,39 +2,17 @@
 
 **Keep the leaders. Run the bench on tokens.**
 
-Working brand: **org**. The command line, the home directory and this repository stay `harness` until
-the install name is migrated. The first sentence is for the founder: you do not staff a development
-team before you can ship. You keep the people who can lead, and execution seats run on tokens.
+[简体中文](README.zh-CN.md) · [Install](#install) · [Sixty seconds](#sixty-seconds) · [Works with](#works-with) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
-[简体中文](README.zh-CN.md) · [Org](docs/org.md) · [Documentation](docs/README.md) · [Economics](docs/economics.md) · [Changelog](CHANGELOG.md)
+Two coding agents worked overnight. Which tests ran on the commit you’re about to ship?
+If another agent takes over, how will it know what still needs your judgment?
 
-A runtime (dsh, Claude Code, Codex) lets a model call tools. A workbench (Orca) lets several agents
-run in parallel. A skill pack writes senior habits for a model to follow. None of those is a staff.
-When the session ends, identity, authority, evidence, lessons and unfinished work do not remain as
-an engineer who can continue.
+`harness` is a CLI that works alongside your coding agent. Set **acceptance criteria** for a task,
+inspect the command, result and commit behind each check, and pick up unfinished work from a
+**handoff**. You can review the decisions that matter without reconstructing a chat.
 
-harness is that staff, as a system. Install it on a machine and that machine has a named engineer:
-it owns each task until a **machine-checked Definition of Done** passes, keeps **evidence** of every
-verification, asks you **only about what cannot be undone**, works to a **clock**, and leaves a
-**handoff** any other agent, model or machine can continue from. The leader stays at the front desk.
-The seat finishes the job — in any repository, with any coding agent.
-
-- One small CLI, `harness`: a single binary for macOS and Linux. No interpreter, no daemon, no service, no account.
-- State is plain files: yours to read, edit, commit and move.
-- Model-agnostic and agent-agnostic. Hooks where the agent tool has them, a driving loop where it does not.
-
-## What it changes
-
-| Without it | With harness |
-|---|---|
-| "Done!" is a sentence | Done is `harness done`: every acceptance item passed on this commit, with evidence ids |
-| The agent stops and waits for a nudge | A stop hook refuses to end the turn while the task has open items |
-| Either constant permission prompts or none | Undoable actions run; irreversible ones ask once per scenario, and three approvals in a row make it standing |
-| Context is gone after a restart or a compaction | A per-task handoff, committed with the code, with workspace-relative references |
-| The flagship model does everything | The flagship thinks; a fast, cheap tier does the bounded work as work orders |
-| Your message scrolls away | Every message is logged and must be triaged: a task, a change, a decision, feedback |
-| An hour and a week are worked the same way | Time modes change parallelism, depth of verification and how long to wait for you |
-| Test runs vanish; scratch data piles up | Every verification is kept at least 90 days; what a task starts is leased and given back |
+One binary runs on macOS and Linux. State lives in plain files. No daemon or separate account is
+required. Check the [integration levels](docs/integrations.md) to see what your tool can enforce.
 
 ## Install
 
@@ -42,10 +20,11 @@ The seat finishes the job — in any repository, with any coding agent.
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-One command, nothing to answer. It downloads the release for your machine (macOS on Apple Silicon or Intel,
-Linux on x86_64 or arm64), checks its checksum, links `~/.local/bin/harness`, creates this machine's engineer,
-wires the agent tools it finds, and runs `harness doctor`. An agent can run it for you: it asks nothing, and
-an agent's shell gets the same result as your terminal. To say what it does:
+The installer downloads and verifies the release for your machine (Apple Silicon or Intel Mac,
+x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, configures detected
+agent tools and runs `harness doctor`.
+
+To limit which tools the installer configures, name them explicitly.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- \
@@ -80,7 +59,8 @@ harness init                      # finds your verification command (make verify
 git add .harness && git commit -m "adopt harness"
 ```
 
-Now start your coding agent there and give it work. What happens next is harness:
+Start your agent in that repository. This example assumes an active stop hook and a project
+with a `make test-retry` target. Substitute your own test command.
 
 ```text
 you     Add a retry to the payment client. Due in 3 hours.
@@ -96,6 +76,15 @@ harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three time
           evidence: E-20260301-9d8892
 ```
 
+**Could a retry charge someone twice?** Check whether the tests cover a payment that succeeds
+but times out before the response arrives. The example tracks idempotency review separately.
+
+| Review question | Run in the repository |
+|---|---|
+| What is open or waiting for me? | `harness brief` |
+| Which acceptance criteria still fail? | `harness dod check` |
+| What ran and on which commit? | `harness evidence show E-20260301-9d8892` (use the ID from your run) |
+
 If the agent reaches for something that cannot be undone, it is stopped and you are asked:
 
 ```text
@@ -104,6 +93,19 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
         Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
 you     approve R-20260301-a1b2c3
 ```
+
+## What it changes
+
+| Without it | With harness |
+|---|---|
+| "Done!" is a sentence | Done is `harness done`: every acceptance item passed on this commit, with evidence ids |
+| The agent stops and waits for a nudge | On tools with an active stop hook, the hook refuses to end the turn while the task has open items |
+| Either constant permission prompts or none | Undoable actions run; irreversible ones ask once per scenario, and three approvals in a row make it standing |
+| Context is gone after a restart or a compaction | A per-task handoff, committed with the code, with workspace-relative references |
+| The flagship model does everything | The flagship thinks; a fast, cheap tier does the bounded work as work orders |
+| Your message scrolls away | Every message is logged and must be triaged: a task, a change, a decision, feedback |
+| An hour and a week are worked the same way | Time modes change parallelism, depth of verification and how long to wait for you |
+| Test runs vanish; scratch data piles up | Every verification is kept at least 90 days; what a task starts is leased and given back |
 
 ## The pieces
 
@@ -203,6 +205,16 @@ authority, and a change that loosens the contract waits for your yes. → [docs/
 
 Why it is built this way: [docs/architecture.md](docs/architecture.md). The requirements it was built from,
 and where each one lives: [docs/design-brief.md](docs/design-brief.md).
+
+## From one task to a team
+
+Today you can inspect the evidence and handoff for an engineering task. [Org](docs/org.md) is
+the working name for our broader design for staffing, authority and continuity across tools.
+The repository, CLI and home directory still use the name `harness`.
+
+Can a correction you made yesterday help a different agent tomorrow? See the
+[research roadmap](https://github.com/Danceiny/harness/issues/14) and the
+[cost model](docs/economics.md) for how we plan to measure review effort and rework.
 
 ## Status
 

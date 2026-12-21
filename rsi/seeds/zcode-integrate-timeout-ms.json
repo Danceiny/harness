@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "zcode-integrate-timeout-ms",
+  "start_sha": "2c27d8375b93e30e556d891034d4d79697599a50",
+  "task": {
+    "title": "ZCode still reads as out of date after integrate",
+    "description": "After `harness integrate zcode --scope user`, `harness doctor` keeps reporting ZCode as out of date, and a second `harness integrate zcode` writes the hooks file again instead of saying it is up to date. The ZCode hooks file stores each hook's timeout in milliseconds (`timeoutMs`), while the integration state compares it with the seconds field (`timeout`) the other tools use. Read the ZCode timeout in the right field so a wired ZCode counts as wired and a second integrate is a no-op."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --offline --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the ZCode config lands under $HOME/.zcode."
+  }
+}

@@ -1498,6 +1498,26 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![text("dir", "candidate directory")],
         );
+        entry(
+            &mut all,
+            "rsi seeds",
+            "Replay seeds from history: validate the split, write the blind generator bundle, verify base fails and fix passes.",
+            false,
+            vec![
+                opt("dir", "the rsi/ directory (default: rsi/ in the current directory)").with_value_name("PATH"),
+                opt("blind", "write the generator-side bundle (tasks, start commands, manifest) to this new directory").with_value_name("DIR"),
+                opt("split", "which seeds the blind bundle carries: exploration (default), holdout or all")
+                    .with_value_name("NAME")
+                    .with_choices(&["exploration", "holdout", "all"]),
+                flag("verify", "build each seed's start and fix trees in scratch worktrees and run its hidden acceptance"),
+                opt("repo", "the git repository that holds the seed commits (default: the parent of rsi/)").with_value_name("PATH"),
+                opt("target_dir", "cargo target dir for --verify builds (default: under the harness home scratch)").with_long("target-dir").with_value_name("PATH"),
+                opt("only", "verify only this seed id").with_value_name("ID"),
+                flag("report", "print the splits, groups, screened-out candidates and gaps"),
+                flag("json", "print the catalog as JSON (for a report or another tool)"),
+            ],
+            vec![],
+        );
 
         // --- environment ---
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
@@ -2420,7 +2440,7 @@ Bridges
   loopx        long-running goals: bind · unbind · push · show · status · version-ok
   economics    evaluation and round budgets: score · diff · round · reserve · settle · release · void · reconcile
   evolve       what the record proposes, measured before anything is kept: keep · list · order · replay · revert · settle
-  rsi          RSI adapter: check · adopt (candidates + bad/good evidence only)
+  rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks

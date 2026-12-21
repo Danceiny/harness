@@ -40,6 +40,16 @@ All notable changes to this project are recorded here. The format follows
   `harness rsi pr <dir> [--out PATH]` writes a reviewable PR draft, and
   `harness rsi rollback <dir>` demonstrates the rollback in a detached scratch worktree and
   proves the base tree is restored and the base branch did not move. v0 manifests keep working.
+- **Replay seeds from history (RSI-001).** `harness rsi seeds` validates a seed catalog under `rsi/`
+  (generator-facing cards in `rsi/seeds/`, hidden acceptance scripts and reference metadata in
+  `rsi/hidden/`, splits and groups in `rsi/manifest.json`, screened-out candidates and gaps in
+  `rsi/gaps.json`), prints the splits, groups and gaps, writes the blind generator bundle with
+  `--blind <dir>` (opaque ids, start SHA, task, environment — refusing any reference fix, hash,
+  hidden assertion or private log), and with `--verify` checks out each seed's start and fix
+  commits in scratch worktrees, builds the binary in each and requires the hidden acceptance to
+  fail on the start tree and pass on the fix. First batch: 4 seeds in 3 problem groups from #7, #10
+  and #12 (3 exploration, 1 holdout variant); the pipeline is validated, no generalization claim.
+  See [`rsi/README.md`](rsi/README.md) and [`docs/rsi-adapter.md`](docs/rsi-adapter.md).
 - **Multi-engineer collaboration on one machine (P7 foundation).** `harness board --team` shows every
   engineer on this machine and their open tasks, read-only. `harness task transfer <id> --to <engineer>`
   moves one open task's record (task, handoff, asks) to the receiving engineer's home; the owner changes
@@ -91,6 +101,8 @@ All notable changes to this project are recorded here. The format follows
 - `harness-bridge::decode_response`: OpenViking envelope unwrap shared with the bridge.
 
 ### Changed
+
+- Both READMEs now walk through checking a payment retry and inspecting the evidence before introducing the wider org design.
 
 - **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
   is sent back again however many times it is offered; the stall rule, not a second free pass, is the

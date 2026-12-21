@@ -153,6 +153,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config/source become owner asks; never writes the base branch or merges |
 | `harness rsi pr` | Write a reviewable PR draft for a validated source candidate (`--out PATH`); text only, never pushes or merges |
 | `harness rsi rollback` | Demonstrate a source candidate's rollback in a detached scratch worktree and prove the base branch did not move |
+| `harness rsi seeds` | Replay seeds from history: validate the split, `--blind <dir>` writes the generator bundle, `--verify` checks base fails and fix passes, `--report` prints groups and gaps |
 
 ## Keep the machine clean
 
@@ -177,6 +178,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness rsi adopt` | Adopt a validated candidate via `correct` or owner-decision |
 | `harness rsi pr` | PR draft for a validated source candidate (no push, no merge) |
 | `harness rsi rollback` | Rollback demonstration for a validated source candidate |
+| `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
 | `harness comments scan` | List restating comments in a file (Comment Sicko) |
 | `harness comments apply` | Delete whole-line restatements from a file |
 | `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |

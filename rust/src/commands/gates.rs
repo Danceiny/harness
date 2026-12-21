@@ -1600,6 +1600,75 @@ pub fn cmd_rsi_rollback(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// `harness rsi seeds`: validate the replay-seed catalog, write the blind generator bundle,
+/// verify that each seed's start tree fails and fix tree passes, or print the splits and gaps.
+pub fn cmd_rsi_seeds(args: &Args) -> Result<i32> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let dir = crate::rsi_seeds::locate_rsi(args.opt("dir"), &cwd)?;
+    let (manifest, joined) = crate::rsi_seeds::validate_catalog(&dir)?;
+    let gaps = crate::rsi_seeds::load_gaps(&dir)?;
+    let mut failed = false;
+
+    let blind = args.opt("blind");
+    if !blind.is_empty() {
+        let split = if args.opt("split").is_empty() {
+            "exploration"
+        } else {
+            args.opt("split")
+        };
+        let out = paths::expand_user(blind);
+        let bundle = crate::rsi_seeds::write_blind(&out, &joined, split)?;
+        say(&format!(
+            "blind bundle: {} task(s) for {} in {} (no reference fix, no hidden assertions)",
+            bundle.tasks.len(),
+            bundle.split,
+            out.display()
+        ));
+        for task in &bundle.tasks {
+            say(&format!(
+                "  {} start={} — {}",
+                task.blind_id,
+                &task.card.start_sha[..12],
+                task.card.task.title
+            ));
+        }
+    }
+
+    if args.flag("verify") {
+        let repo = crate::rsi_seeds::locate_repo(args.opt("repo"), &dir, &cwd)?;
+        let target = if args.opt("target_dir").is_empty() {
+            crate::paths::home()
+                .join("scratch")
+                .join("rsi-seed-target")
+        } else {
+            paths::expand_user(args.opt("target_dir"))
+        };
+        let outcomes =
+            crate::rsi_seeds::verify_catalog(&repo, &dir, args.opt("only"), &target)?;
+        for outcome in &outcomes {
+            say(&outcome.line());
+            if !outcome.holds() {
+                failed = true;
+            }
+        }
+        let verified = outcomes.iter().filter(|outcome| outcome.holds()).count();
+        say(&format!(
+            "rsi seeds --verify: {verified} of {} seed(s) verified (base fails, fix passes)",
+            outcomes.len()
+        ));
+    }
+
+    if args.flag("json") {
+        let payload = crate::rsi_seeds::catalog_json(&manifest, &joined, gaps.as_ref())?;
+        say(&auth::python_json(&payload, false, false, Some(2)));
+    } else if args.flag("report") || (blind.is_empty() && !args.flag("verify")) {
+        for line in crate::rsi_seeds::report(&manifest, &joined, gaps.as_ref()) {
+            say(&line);
+        }
+    }
+    Ok(if failed { EXIT_NOT_DONE } else { EXIT_OK })
+}
+
 // --- economics (evaluation) ----------------------------------------------------------------------
 
 pub fn cmd_economics(args: &Args) -> Result<i32> {
@@ -2531,6 +2600,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "rsi sample" => cmd_rsi_sample,
         "rsi pr" => cmd_rsi_pr,
         "rsi rollback" => cmd_rsi_rollback,
+        "rsi seeds" => cmd_rsi_seeds,
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,

@@ -371,7 +371,8 @@ pub fn contract_file(root: &Path) -> PathBuf {
         .join(format!("{}.json", place(root)))
 }
 
-/// Engineer-side notes about a project (the task index across checkouts).
+/// Engineer-side notes about a project, shared across its checkouts (e.g. the LoopX binding). The
+/// per-checkout DoD state lives under `checkouts/<checkout>/` beneath it (see `tasks.rs`).
 pub fn project_state_dir(project_id: &str) -> PathBuf {
     home().join("projects").join(project_id)
 }

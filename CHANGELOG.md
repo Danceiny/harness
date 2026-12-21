@@ -96,6 +96,18 @@ All notable changes to this project are recorded here. The format follows
   attributed) and is never trusted by a linked worktree. Backward compatible with existing engineer
   homes.
 
+- **Per-checkout DoD state, merged under a lock (Refs #9, step 3).** The verdict cache
+  (`dod-cache.json`), last verdicts (`dod-last.json`) and detected gate (`gates.json`) moved from
+  `projects/<project>/` to `projects/<project>/checkouts/<checkout>/`, keyed by the checkout's git-dir
+  digest: sibling worktrees of one repository no longer see or overwrite each other's cached passes,
+  last verdicts or detected commands. Every write is a locked read-modify-write
+  (`util::update_json`): `Evaluation::finish` merges its new receipts into the on-disk cache (newest
+  200 kept), `gate_for` inserts its detected command under the lock, and `remember` replaces
+  `dod-last.json` under the lock; reads stay lock-free. Existing engineer homes keep working: the old
+  project-wide `dod-cache.json`, `dod-last.json` and `gates.json` are a one-time seed for the checkout
+  of the task the old `dod-last.json` names (or for the main checkout when it cannot be attributed),
+  are never trusted by a different checkout, and are left in place.
+
 - **Stop gate: a completion claim with a leftover list is refused; no-task sessions are held too
   (issue #41).** A final message that says an outcome is reached and in the same breath lists what is
   still left ("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet)

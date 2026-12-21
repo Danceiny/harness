@@ -29,6 +29,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `policy.toml` | The authorization policy: scenarios, thresholds, tripwires |
 | `auth.json` | Requests, the counts towards standing grants, and the grants |
 | `contracts/` | The project contract this engineer accepted, per checkout |
+| `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
@@ -182,6 +183,16 @@ commits and pushes the record.
 **It is cheap to check often.** A command that passed is not run again while the tree has not changed: the
 result is cached against the content of the working tree. Failures are never cached. That is the answer to
 both failure modes — skipping verification, and running the whole gate after every edit.
+
+**DoD state belongs to a checkout.** The verdict cache (`dod-cache.json`), the last verdicts
+(`dod-last.json`) and the detected verification command (`gates.json`) live in the engineer home under
+`projects/<project>/checkouts/<checkout>/`, keyed by the same git-directory digest as the focus. A pass
+cached in one worktree is never trusted in a sibling, and the writes are locked merges, so two sessions
+in one checkout keep each other's receipts instead of replacing the file. A home written before this
+layout keeps working: the old project-wide `projects/<project>/dod-cache.json`, `dod-last.json` and
+`gates.json` are a one-time seed for the checkout of the task their `dod-last.json` names (or for the main
+checkout when it cannot be attributed), are never trusted by a different checkout, and are never
+deleted.
 
 **It is enforced, not suggested.** Where the agent tool has a stop hook, ending a turn with open items is
 refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An

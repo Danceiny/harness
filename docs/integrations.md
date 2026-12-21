@@ -264,7 +264,8 @@ On 2026-12-20, Orca `1.4.315` was running on this machine. Claude Code's setting
 hooks and Orca status hooks (7 harness commands, 16 Orca commands). A probe terminal in the harness
 worktree saw `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`. `harness hook session-start --agent claude` in
 that pane, under an isolated `HARNESS_HOME`, wrote the pane key into the session file. The worktree
-id was `<repo-id>::<checkout-path>`; the harness task for that checkout stays in the repository.
+id was `<repo-id>::<checkout-path>`; the harness task for that checkout lives in the engineer home
+(the only place task records live), not in the repository.
 A live Claude Code session inside an Orca pane was not started. Completion stays with
 `harness dod check`; Orca's working/waiting/done is UI state.
 

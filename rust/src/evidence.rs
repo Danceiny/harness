@@ -766,6 +766,100 @@ fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
     })
 }
 
+/// Whether an engineer home already holds `id` in any of its projects, and whether its
+/// `meta.json` and `output.log` are byte-for-byte what a bundle carries: `None` when the id is not
+/// there, `Some(true)` when it is there with the same content, `Some(false)` when it differs.
+pub fn bundled_present(
+    home: &Path,
+    evidence_id: &str,
+    meta_bytes: &[u8],
+    log_bytes: &[u8],
+) -> Option<bool> {
+    let directory = locate_in_home(home, evidence_id)?;
+    Some(bundled_same(&directory, meta_bytes, log_bytes))
+}
+
+/// Whether the evidence record at `<home>/evidence/<project>/<day>/<id>` is byte-for-byte what a
+/// bundle carries: `None` when that directory is not there, `Some(true)` when it is the same,
+/// `Some(false)` when it holds different content.
+pub fn bundled_at(
+    home: &Path,
+    project: &str,
+    day: &str,
+    evidence_id: &str,
+    meta_bytes: &[u8],
+    log_bytes: &[u8],
+) -> Option<bool> {
+    let directory = home
+        .join("evidence")
+        .join(project)
+        .join(day)
+        .join(evidence_id);
+    if !directory.is_dir() {
+        return None;
+    }
+    Some(bundled_same(&directory, meta_bytes, log_bytes))
+}
+
+fn bundled_same(directory: &Path, meta_bytes: &[u8], log_bytes: &[u8]) -> bool {
+    fs::read(directory.join("meta.json")).ok().as_deref() == Some(meta_bytes)
+        && fs::read(directory.join("output.log")).ok().as_deref() == Some(log_bytes)
+}
+
+/// Write one evidence record imported from a bundle into the engineer home `home`'s store, under
+/// its original project, day and id: `meta.json` and `output.log` (mode 0600, the directory 0700),
+/// and one line in the project's `index.jsonl` so `harness evidence list` shows it.
+pub fn write_in(
+    home: &Path,
+    project: &str,
+    day: &str,
+    evidence_id: &str,
+    meta: &Evidence,
+    meta_bytes: &[u8],
+    log_bytes: &[u8],
+) -> Result<()> {
+    let store = home.join("evidence").join(project);
+    let directory = store.join(day).join(evidence_id);
+    let private = |path: &Path| -> Result<()> {
+        fs::create_dir_all(path)
+            .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+        Ok(())
+    };
+    private(&store)?;
+    private(&store.join(day))?;
+    private(&directory)?;
+    let meta_text = std::str::from_utf8(meta_bytes)
+        .map_err(|_| HarnessError::new(format!("evidence {evidence_id}: meta.json is not UTF-8")))?;
+    // Kept byte for byte: a second import compares the record against what the first one wrote.
+    util::parse_json(meta_text, &format!("evidence {evidence_id} meta.json"))?;
+    util::atomic_write(&directory.join("meta.json"), meta_text, util::PRIVATE_MODE)?;
+    let log_path = directory.join("output.log");
+    fs::write(&log_path, log_bytes)
+        .map_err(|error| HarnessError::new(format!("{}: {}", log_path.display(), error)))?;
+    let _ = fs::set_permissions(&log_path, fs::Permissions::from_mode(0o600));
+    let index = store.join("index.jsonl");
+    let already = util::read_jsonl(&index)
+        .iter()
+        .any(|record| record.get("id").and_then(Value::as_str) == Some(evidence_id));
+    if !already {
+        util::append_jsonl(
+            &index,
+            &util::object(vec![
+                ("id", Value::String(meta.id.clone())),
+                ("at", Value::String(meta.started.clone())),
+                ("label", Value::String(meta.label.clone())),
+                ("task", Value::String(meta.task.clone())),
+                ("exit_code", Value::from(meta.exit_code)),
+                ("duration_s", Value::from(meta.duration_s)),
+                ("head", Value::String(meta.head.chars().take(12).collect())),
+                ("command", Value::String(util::one_line(&meta.command, 160))),
+            ]),
+        )?;
+    }
+    Ok(())
+}
+
 /// The record of one run, with its directory.
 pub fn load(project: &Project, evidence_id: &str) -> Result<Evidence> {
     let directory = locate(project, evidence_id).ok_or_else(|| {

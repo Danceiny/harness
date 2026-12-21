@@ -60,6 +60,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task due` | Set or remove the deadline |
 | `harness task edit` | Change title, goal, urgency, importance or layer |
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
+| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
+| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content |
 | `harness dod list` | What done means for the task |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
@@ -67,9 +69,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness dod waive` | Waive an item, on the record, with `--why` |
 | `harness dod check` | Evaluate every item. Exit 0 only when all pass; `--json` for tools |
 | `harness done` | Close the task: runs the whole Definition of Done and closes only if it passes |
-| `harness checkpoint` | Note progress in the task's handoff |
+| `harness checkpoint` | Note progress in the task's handoff (`--sync` is kept for compatibility; nothing is committed) |
 | `harness handoff` | Print the handoff; `--check` tests that it is portable |
-| `harness sync` | Commit and push the task record and handoff |
+| `harness sync` | No-op: task records and handoffs live only in the engineer home and are never committed. Use `harness task export` / `harness task import` to move one |
 | `harness inbox list` | The human's messages that are not triaged yet |
 | `harness inbox show` | A message in full |
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open |
@@ -222,6 +224,23 @@ harness dod check
 git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too
 harness done --summary "Export endpoint is limited to 60 requests a minute per account"
 ```
+
+**Moving a task to another machine or engineer**
+
+```sh
+harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task import retry.task.json                 # into this engineer's home, root re-pointed here
+harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
+```
+
+The bundle (schema `harness.task.bundle/v1`) carries `task.json`, `HANDOFF.md`, `asks.json` and the
+evidence records the task references, each file with a size and SHA-256. It does **not** carry leases,
+auth requests or grants, the focus pointer, other tasks, memory and lessons, inbox messages, the
+journal, evidence artifacts or session transcripts, the micro-change ledger, the EKB publish record, or
+the engineer's identity and policy. Import validates the whole bundle before writing anything, refuses
+a tampered digest, a missing required file, an unknown schema, an existing task id, or an evidence id
+that already exists with different content; a second import of the same bundle reports the task
+exists and changes nothing.
 
 **Something that cannot be undone**
 

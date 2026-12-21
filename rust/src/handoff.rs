@@ -5,8 +5,9 @@
 //! next to the task record (`<engineer home>/tasks/<task>/HANDOFF.md`), and refers
 //! to files by workspace-relative path — relative to the task's root — so it reads
 //! the same on every machine. Task records belong to the engineer and are never
-//! written into a repository; `handoff.in_repo` (a later lane) is the one exception,
-//! asked for explicitly.
+//! written into a repository (owner decision of 2026-12-21: records live only in the
+//! engineer home; the planned `handoff.in_repo` mirror is not implemented and will not
+//! be — a task moves as a portable bundle, `harness task export` / `harness task import`).
 //!
 //! The block between the `harness:meta` markers is rewritten by harness from the
 //! task record; everything below it belongs to whoever is doing the work.

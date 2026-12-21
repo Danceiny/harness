@@ -1,6 +1,6 @@
 # Documentation
 
-Start with the [README](../README.md): what harness is, how to install it, and one task from start to finish.
+Start with the [README](../README.md): keep the leaders, run the bench on tokens; then install, and take one task from start to finish. The object model is [Org](org.md).
 
 | Page | Read it when |
 |---|---|
@@ -10,11 +10,13 @@ Start with the [README](../README.md): what harness is, how to install it, and o
 | [Task recall bridge](task-recall-bridge.md) | Runtime hook for semantic multi-task context (JSON subprocess) |
 | [Authorization](authorization.md) | You want to know what is asked, what is not, how standing grants appear, and how to tune the policy |
 | [Integrations](integrations.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
+| [Ecosystem capability matrix](ecosystem-capability-matrix.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |
 | [Configuration](configuration.md) | You are editing `engineer.toml`, `project.toml` or the notify channel |
 | [Command reference](cli.md) | You need a command, an exit code or a recipe |
 | [Engineering method](methodology.md) | You want the playbooks and how method turns into checks |
 | [Economics](economics.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) |
 | [Data organization](data-organization.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
+| [Org](org.md) | Founder thesis: leaders stay, seats run on tokens; objects, state, loop, gaps |
 | [Meta harness](meta-harness.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
 | [Org layers](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
 | [Enterprise R&D stack](enterprise-stack.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |

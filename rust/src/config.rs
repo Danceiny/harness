@@ -419,6 +419,7 @@ pub struct ReportConfig {
     pub enforce_on_stop: bool,
     /// Messages up to this width are not judged.
     pub lint_over_chars: i64,
+    /// The conclusion, the first paragraph; a paragraph below it may run to three of these.
     pub lead_max_chars: i64,
     pub max_chars: i64,
     pub max_highlights: i64,
@@ -429,9 +430,9 @@ impl Default for ReportConfig {
         Self {
             enforce_on_stop: true,
             lint_over_chars: 800,
-            lead_max_chars: 240,
+            lead_max_chars: 200,
             max_chars: 6000,
-            max_highlights: 7,
+            max_highlights: 5,
         }
     }
 }

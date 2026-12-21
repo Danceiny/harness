@@ -5,6 +5,8 @@ page keeps that brief next to the code. **Each requirement of the brief, what en
 where nothing does — the mechanism that will, and when.** Nothing here is counted as covered because a
 page mentions it.
 
+The org shape of that goal — leaders stay, seats run on tokens — is [Org](org.md).
+
 The goal behind all of it, in the owner's words: *a general harness that replaces me for 100% of the
 development work* — installed once per machine, hosting any number of engineers, each able to take work
 of any size from a person of any engineering background and carry it to done, in any number of
@@ -51,11 +53,14 @@ the work.
 
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
-| 1. Engineering method | 14 | 1 | 6 | 7 | 0 | 0.4 |
-| 2. Harness and authorization | 7 | 3 | 3 | 0 | 1 | 0.3 |
-| 3. How to express | 2 | 0 | 2 | 0 | 0 | 0.3 |
+| 1. Engineering method | 16 | 1 | 8 | 7 | 0 | 0.4 |
+| 2. Harness and authorization | 7 | 4 | 3 | 0 | 0 | 0.3 |
+| 3. How to express | 2 | 1 | 1 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 7 | 4 | 0 | 0 | 0.3 |
-| **All** | **34** | **11** | **15** | **7** | **1** | |
+| **All** | **36** | **13** | **16** | **7** | **0** | |
+
+The counts are the rows below: M11, built in part, is counted under Partial. The table said 34 requirements
+and 11 built until 2026-12-20; it had not been recounted since H7 and X1 were built.
 
 Three requirements were added on 2026-12-18 from [the benchmark case](case-hotel-benefits.md), a real
 task that took twenty-five days: A10, A11 and H7. They had no row before because nothing had shown the
@@ -64,11 +69,12 @@ learned about a repository's toolchain has to become a deterministic tool, and s
 include the tools themselves. (The first block had been counted with one advice row too many; there are
 seven.)
 
-The eleven that are built are all *process control*: Definition of Done, the three authorization rules,
+Thirteen are built. Twelve are *process control*: Definition of Done, the three authorization rules,
 the handoff, synchronization, workspace-relative references, memory, and — from 0.3 — the asks a task
-makes of other people and the evidence a claim of done has to cite. What the brief says about doing the
-work *well* — method, expression, the cost of a model's attention — is mostly a page the agent may read.
-That is the gap the roadmap closes.
+makes of other people and the evidence a claim of done has to cite. The thirteenth is the shape of what
+the agent says last (X1). What the brief says about doing the work *well* — method, the reader's view,
+the cost of a model's attention — is mostly a page the agent may read. That is the gap the roadmap
+closes.
 
 How to read a row:
 
@@ -118,7 +124,7 @@ imposes ([Integrations](integrations.md)).
 
 | # | Requirement | Today | How it becomes a mechanism | Release |
 |---|---|---|---|---|
-| X1 | Pyramid: conclusion first, short, key points marked | **partial** — `harness report lint` checks a short lead, a budget and a few bold points, and the stop gate sends back a long final message — **once**: the second attempt passes whatever it says | Every stop is checked; the stall rule, not a free pass, is the way out. The budget is the reader's | 0.3 |
+| X1 | Pyramid: conclusion first, short, key points marked | **built** (0.3) — `harness report lint` checks a short lead, paragraphs short enough to be layers, a budget and a few bold points, and the stop gate checks the final message at **every** stop: one that fails again is the same wall, and the stall rule is the way out. The text every session loads states the rules in plain words: the outcome in one sentence, one layer at a time, no internal name without a line of explanation | Every stop is checked; the stall rule, not a free pass, is the way out. The budget is the reader's | 0.3 |
 | X2 | Many views: for the engineer, the architect, quality, the lead; product and business | **partial** — eight audience skeletons exist, but harness does not know who it is talking to and nothing picks one | The engineer's file says who the human is and who else reads; a message is tagged with its reader and the stop gate judges it against that reader's budget; one command writes the whole set of views from one task record | 0.3 |
 
 ## 4. What a model needs added

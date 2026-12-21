@@ -52,7 +52,11 @@ adapter's own installer. Do not vendor either into the kernel.
 | OpenCode | `experimental` | In-process plugins; not settings merge |
 | GitHub Copilot (CLI/IDE hooks) | `experimental` | Expand via borrowed adapter |
 | Cursor | ignored here | Product choice; not in this landscape's install set |
-| Qoder / MiniMax / dsh / AGENTS.md | `contract` | Pair with an outer runner when enforcement is required |
+| Qoder / MiniMax / AGENTS.md | `contract` | Pair with an outer runner when enforcement is required |
+| dsh | `contract` | Runtime: `AGENTS.md`, skills roots, headless JSON, official Claude/Codex hook bridges. Live gates not proven here — see [integrations](integrations.md#dsh--contract) |
+| Grok Build / Antigravity / CodeBuddy | `experimental` | Hook surfaces exist; harness has not wired them. See [capability matrix](ecosystem-capability-matrix.md) |
+| Kimi Code / Hermes / OpenClaw / Pi / Oh My Pi / WorkBuddy | `contract` | Named on `integrate --list`; skill and `AGENTS.md` until a live gate is recorded |
+| Claude Desktop | `coexist` | Distinct from Claude Code; CC Switch manages its provider |
 
 ## Bridges
 

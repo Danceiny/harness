@@ -74,7 +74,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
 | `bridge::{loopx,openviking}`, `notify` | Bridges (module boundary for Wave-5 extraction; see [landscape](integrations-landscape.md)) |
 | `adapter_wire` | Borrowed hook adapters (agent-hooks / agentseam → `harness hook`) |
-| `rsi` | RSI candidate validation + adopt (check→correct; else owner-decision) |
+| `rsi` | RSI candidate validation + adopt (v0 targets; v1 source binding, PR draft, rollback demo; never writes main) |
 | `report`, `retro`, `journal` | Report shapes and lint; the retrospective; the append-only log |
 | `evolve`, `economics`, `rsi` | Inner keep loop; Score / ΔScore fitness; outer RSI candidate seam ([meta-harness](meta-harness.md)) |
 | `util`, `data` | Time, text, git and file helpers; the files compiled into the binary — the policy, the contract, the skill, the playbooks, the templates |
@@ -227,6 +227,8 @@ session tax, human attention cost and coordination cost sit on the same page.
 
 **Why.** "Supports twelve tools" is worth nothing when nine of them are an instruction file. Saying so lets
 people pair the contract-level tools with `harness drive` and know where enforcement really exists.
+
+The org object those parts form — leaders, seats, institution, sites — is [Org](org.md).
 
 ## What harness deliberately is not
 

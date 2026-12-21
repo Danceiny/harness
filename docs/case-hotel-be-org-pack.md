@@ -49,6 +49,28 @@ First P6 seats to staff (from defect density): `build/`+scripts, `user/`, `searc
 | `supplier-*`, wallet oncall, CheckAvail empty-result bans | domain |
 | `go_slot.py`, portal playwright recipes, DDL approval path | site |
 
+## Sample run (2026-12-20)
+
+A throwaway engineer home and a scratch site stood in for one HotelByte repository. hotel-be's own
+`.harness/project.toml` was left unchanged: it still has `make verify` / `make dod-check`, and it still
+has no `[packs]` pin and no `[tools]`.
+
+What ran:
+
+- A local pack git with the five ids on this page (`payments`, `hotelbyte-payments`,
+  `hotel-distribution`, `go`, `typescript`) and a `manifest.toml`.
+- The scratch site pinned that pack `rev` and loaded `hotelbyte-payments`, `hotel-distribution` and
+  `go`. `harness brief` named those packs.
+- Site DoD used `make verify` and `make dod-check`. One task closed with `harness done`.
+- Close published a cold record through `[archive] command` to a file sink, not to Feishu.
+  `lark-cli` was on PATH; this run did not write a real knowledge-base document.
+- Three hotel-be operations were federated as `harness x`: `deploy-uat`, `deploy-prod-gated`,
+  `uat-window`. Each call exited 3 and waited for the human. None of the deploys ran.
+  `harness prove -- make -n deploy-prod-gated` recorded that the real Makefile target exists
+  (`E-20261220-d523ff`).
+
+Pack checkout is still manual. `doctor` does not yet fail when a pin cannot be resolved.
+
 ## What this case does *not* do
 
 - Merge the whole org-structure branch in one step.

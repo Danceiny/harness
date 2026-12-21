@@ -141,14 +141,43 @@ Two things to know:
 session end to end. Treat it as built to the published contract until you have seen it work on your machine;
 `harness doctor` tells you whether the hooks file is in place and current.
 
-## ZCode, Qoder, MiniMax Code, dsh, and anything that reads `AGENTS.md` — `contract`
+## ZCode, Qoder, MiniMax Code, and anything that reads `AGENTS.md` — `contract`
 
 **Installs:** the skill in the tool's skills directory where it has one (`~/.zcode/skills`, `~/.qoder/skills`,
 `~/.minimax/skills`, and `~/.agents/skills` for tools that share it); with `--scope project`, the contract in
 the repository's `AGENTS.md` (and a rule file for Qoder).
 
 Nothing enforces the contract in these tools: the agent is *told* how to work, and a model that ignores
-instructions can. To get enforcement back, let harness hold the loop from outside:
+instructions can. Drive from outside when enforcement is required — see below.
+
+## dsh — `contract`
+
+dsh is an agent runtime. `harness integrate dsh` writes the project `AGENTS.md` block. dsh also reads
+the shared skills root `~/.agents/skills`, which `harness integrate agents` fills.
+
+On 2026-12-20 this machine ran dsh `0.3.0-rc.4`:
+
+- Headless entry exists: `dsh --profile headless --json` starts a session and writes newline-delimited
+  events. A model listing reached the provider. The turn itself stopped on `QUOTA` (insufficient
+  balance), so no live tool call ran.
+- Skill roots named by `@deepseek-ai/dsh-skill-filesystem` include `~/.agents/skills`. The harness
+  skill was already there. `~/.dsh/skills` was absent.
+- The official Claude hook bridge `@deepseek-ai/dsh-hooks-claude-code` is published. `dsh plugin add`
+  failed here because the profile plugin manager could not run pnpm. Mounting the bridge by hand in
+  an isolated `DSH_HOME` reached `--dump-config`, then failed to boot: `latest` `0.0.1-rc.5` was
+  refused as incompatible with dsh `0.3.0-rc.4`; `0.3.0-rc.4` of the bridge failed to import against
+  the installed runtime (`HOOK_BLOCKED`, then `extractTextContent`).
+- The bridge README maps Claude `PreToolUse` deny and `Stop` block onto dsh interception points, and
+  says plain stdout context on `SessionStart` is not consumed. harness writes the brief as plain
+  stdout. That mismatch is unverified in a live session.
+
+Level stays `contract`. A live dsh session has not hit harness auth or stop gates. Pair with
+`harness drive` once `[runners.dsh]` is set, for example
+`command = ["dsh", "--profile", "headless", "{prompt}"]`.
+
+## Drive for contract-level tools
+
+To get enforcement back, let harness hold the loop from outside:
 
 ```toml
 # engineer.toml — a runner is the tool's own headless command line; {prompt} and {model} are filled in
@@ -231,6 +260,14 @@ experimental second backend only; see [landscape](integrations-landscape.md).
 **Orca** runs agents in panes and installs hooks of its own. harness merges its hooks next to them, leaves
 them untouched on removal, and records which pane a session ran in.
 
+On 2026-12-20, Orca `1.4.315` was running on this machine. Claude Code's settings held both harness
+hooks and Orca status hooks (7 harness commands, 16 Orca commands). A probe terminal in the harness
+worktree saw `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`. `harness hook session-start --agent claude` in
+that pane, under an isolated `HARNESS_HOME`, wrote the pane key into the session file. The worktree
+id was `<repo-id>::<checkout-path>`; the harness task for that checkout stays in the repository.
+A live Claude Code session inside an Orca pane was not started. Completion stays with
+`harness dod check`; Orca's working/waiting/done is UI state.
+
 **CC Switch** decides which provider and model sit behind a model alias. harness routes by alias (`opus`,
 `haiku`, …) and never writes CC Switch's files — so switching providers there changes what the tiers run on
 without touching harness. `harness doctor` shows what the aliases currently point at, because "flash" quietly
@@ -269,12 +306,21 @@ harness). Hook payloads from agent-hooks are normalized in `hooks::normalize_bor
 Level stays `experimental` until a live end-to-end run against the real CLI is recorded here.
 OpenCode's in-process plugins are covered by agent-hooks' staged plugin bridge — not by settings merge.
 
+## CC Switch's other agent tools
+
+CC Switch currently manages 19 tools. `harness integrate --list` names each of them. Tools that
+were missing from that list are `contract` or `experimental` until a live gate is recorded; none
+was raised to `enforced` on documentation alone. Claude Desktop is `coexist`. The capability
+matrix, including measured / documented / unknown for discover, invoke, stop, evidence and
+uninstall, is [Ecosystem capability matrix](ecosystem-capability-matrix.md).
+
 ## Landscape, peers, RSI, borrow list
 
 Who owns which plane (kernel vs LoopX vs OpenViking vs RSI vs peer harnesses), and what Wave 5 means
 by thinning wrappers without abandoning LoopX:
 
 - [Integration landscape](integrations-landscape.md)
+- [Ecosystem capability matrix](ecosystem-capability-matrix.md)
 - [RSI adapter draft](rsi-adapter.md)
 
 ## Adding a tool

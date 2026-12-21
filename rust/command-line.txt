@@ -110,6 +110,9 @@ route
 rsi	
 rsi adopt	--baseline --manifest
 rsi check	--manifest
+rsi pr	--manifest --out
+rsi rollback	--manifest
+rsi sample	
 self	
 setup	--bio --focus --force --id --language --name --role
 sync	--no-push --task -t

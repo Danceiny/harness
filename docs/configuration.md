@@ -97,11 +97,11 @@ max_chars = 4000             # a longer message is stored truncated
 
 # --- reports -----------------------------------------------------------------------------------
 [report]
-enforce_on_stop = true       # send back a long final message that buries its conclusion (once)
+enforce_on_stop = true       # send back a final message that is not a pyramid (every time, until it fits)
 lint_over_chars = 800        # shorter answers are never linted
-lead_max_chars = 240         # the conclusion must fit in this
+lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
 max_chars = 6000
-max_highlights = 7           # bold key points: more than this and nothing is key
+max_highlights = 5           # bold key points: more than this and nothing is key
 
 [brief]
 max_chars = 2000             # budget of the session brief
@@ -334,8 +334,8 @@ One line is enough for most channels:
 
 ```toml
 [notify]
-# macOS
-command = "osascript -e 'display notification (system attribute \"HARNESS_EVENT_TITLE\") with title \"harness\"'"
+# macOS (the title and the body go in as arguments: read out of the environment, some text makes osascript fail)
+command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' \"$HARNESS_EVENT_TITLE\" \"$HARNESS_EVENT_BODY\""
 # Linux desktop
 # command = 'notify-send "harness" "$HARNESS_EVENT_TITLE"'
 # any webhook that accepts JSON

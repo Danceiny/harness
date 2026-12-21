@@ -14,6 +14,17 @@ All notable changes to this project are recorded here. The format follows
   | evidence`), or the task cannot close. A project with no areas is asked nothing; `[dod] disable =
   ["owners"]` switches it off. `[dod] disable` now applies to every generic item uniformly (a per-repo
   verdict like `pushed@api` included), not only to project checks.
+- **RSI source candidates (schema `harness.rsi.candidate/v1`).** A code change committed in an
+  independent git worktree enters review with a manifest that binds `base_sha`, `candidate_sha`,
+  `diff_sha256`, hypothesis, evidence, `allowed_paths`, rollback instruction, worktree and the
+  round descriptor (`harness.rsi.round/v1`) at the base commit. `harness rsi check` and
+  `harness rsi adopt` refuse missing evidence, files outside `allowed_paths`, baseline drift
+  (base moved, round changed), any `auto_adopt`/`auto_merge` request, and any change to the
+  round's grader, permissions or budget; they never write the base branch and never merge.
+  `harness rsi sample <dir>` generates a self-contained sample candidate,
+  `harness rsi pr <dir> [--out PATH]` writes a reviewable PR draft, and
+  `harness rsi rollback <dir>` demonstrates the rollback in a detached scratch worktree and
+  proves the base tree is restored and the base branch did not move. v0 manifests keep working.
 - **Multi-engineer collaboration on one machine (P7 foundation).** `harness board --team` shows every
   engineer on this machine and their open tasks, read-only. `harness task transfer <id> --to <engineer>`
   moves one open task's record (task, handoff, asks) to the receiving engineer's home; the owner changes
@@ -30,6 +41,12 @@ All notable changes to this project are recorded here. The format follows
 - **Layer scoreboard (P8 evaluation).** `harness economics score --layer <name|P5–P9>` scores every task
   at that ownership layer across the engineers on this machine, read-only, holding the four reward
   indicators for the layer as a whole — the `R_layer` unit the economics page names.
+- **Org technical shape** (`docs/org.md`): founder thesis, leaders vs token seats, objects, state, control loop, and honest gaps. Working brand **org**. The command line stays `harness` until the install name is migrated.
+- **CC Switch ecosystem list.** `harness integrate --list` now names all 19 tools CC Switch manages. Missing ones are `contract` or `experimental`; Claude Desktop is `coexist`. None was raised to `enforced` without a live gate. Capability matrix: `docs/ecosystem-capability-matrix.md`.
+- **Founder positioning** on the README: keep the leaders, run the bench on tokens. Runtime, workbench and skill packs are named as neighbouring planes, not as this product.
+- **dsh integration notes** now name skills roots, headless JSON, and the official hook bridges. Level stays `contract` after a 2026-12-20 probe.
+- **Orca coexist notes** record a pane probe: harness session state stored the Orca pane key; Claude settings already held both hook sets.
+- **Scratch test homes clear agent markers.** `CURSOR_AGENT` and the other markers no longer leak from the shell that started `cargo test` into `integrate --remove` checks.
 - **`install.sh` installs the binary.** A release is downloaded for the machine (macOS on Apple Silicon and
   Intel, Linux on x86_64 and arm64) and its checksum verified; with the Rust toolchain (1.85 or later) the
   binary is built from source instead — from a checkout, or through the same one-liner with `--source`. It
@@ -60,6 +77,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
+  is sent back again however many times it is offered; the stall rule, not a second free pass, is the
+  way out. A paragraph below the conclusion may run to three conclusions' worth, so each layer is a
+  paragraph of its own; lists, tables and quotations are left to the total budget. A new engineer gets
+  the strict limits without configuring anything: conclusion 200, layer 600, five bold points (was 240
+  and seven). The contract and the skill every session loads say the rules in plain words: the outcome
+  in one sentence, one layer at a time, no internal name without a line of explanation.
 - **The Python is out of the product.** `make verify` is `cargo test --workspace --all-targets
   --no-fail-fast` (every part runs, whatever another part says), the installer installs the binary, and
   the plugin's `bin/harness` launches it. The Python the binary was ported from is kept verbatim under
@@ -123,6 +147,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
+- **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
+  compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every
+  run and `harness doctor` kept reporting the tool as out of date. `examples/policy-reinforcement.patch` adds
+  a deploy-script tripwire and the `tweets` match to an existing `policy.toml`.
 - **Key's channel names the chat it answers.** A Key host keeps a workspace message for the web page unless
   it names the chat it is for, so an approval asked for outside a turn never reached an IM chat. The channel
   passes the chat in `HAPPYCLAW_CHAT_JID`.

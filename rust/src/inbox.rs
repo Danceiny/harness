@@ -13,7 +13,9 @@
 //! anything a person types, so they are archived locally and never committed.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -149,10 +151,23 @@ fn id_number(ident: &str) -> Option<u64> {
     (!tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())).then(|| tail.parse().ok())?
 }
 
-/// Log one human message, said in `project`'s directory; returns None for empty text, echoes of our
-/// own, or repeats.
+/// Remove injected `<system-reminder>…</system-reminder>` blocks so the inbox keeps only what a
+/// human actually wrote. Subagent reports and background-task notifications arrive wrapped solely
+/// in those tags, and become empty here.
+pub fn strip_system_reminders(text: &str) -> String {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| {
+        Regex::new(r"(?si)<system[-_]reminder(?:\s[^>]*)?>.*?</system[-_]reminder>")
+            .expect("system reminder pattern")
+    });
+    pattern.replace_all(text, "").trim().to_string()
+}
+
+/// Log one human message, said in `project`'s directory; returns None for empty text, injected
+/// system reminders, echoes of our own, or repeats.
 pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result<Option<Message>> {
-    let text = text.trim();
+    let cleaned = strip_system_reminders(text);
+    let text = cleaned.as_str();
     if text.is_empty() || text.starts_with(OWN_MARK) {
         return Ok(None);
     }
@@ -717,5 +732,32 @@ mod tests {
                 .id,
             "M-4"
         );
+    }
+
+    #[test]
+    fn system_reminder_only_text_is_not_logged() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let subagent = "<system-reminder>\nAnother Claude session sent a message while you were working:\n<agent-message from=\"x\">report</agent-message>\n</system-reminder>";
+        assert!(add(&project, subagent, "S1", "prompt").unwrap().is_none());
+        let multiple = "<system-reminder>one</system-reminder>\n\n<system_reminder>two</system_reminder>";
+        assert!(add(&project, multiple, "S1", "prompt").unwrap().is_none());
+        assert!(ids(&project).is_empty());
+    }
+
+    #[test]
+    fn system_reminders_are_stripped_leaving_only_human_words() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let mixed = "<system-reminder>\nAn MCP server did not start: `x`.\n</system-reminder>\n\nWhat should I reply?";
+        let added = add(&project, mixed, "S1", "prompt")
+            .unwrap()
+            .expect("human text logged");
+        assert_eq!(added.id, "M-1");
+        assert_eq!(added.text, "What should I reply?");
+        assert_eq!(get(&project, "M-1").unwrap().text, "What should I reply?");
+
+        let own = "<system-reminder>note</system-reminder>\n[harness] Do not stop here.";
+        assert!(add(&project, own, "S1", "prompt").unwrap().is_none());
     }
 }

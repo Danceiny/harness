@@ -647,6 +647,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task detach",
+            "Detach this session from a task without changing global task state.",
+            false,
+            vec![opt(
+                "session",
+                "session id to detach (default: HARNESS_SESSION)",
+            )],
+            vec![text_opt("task", "")],
+        );
+        entry(
+            &mut all,
             "task pause",
             "Put the task down on the human's word; it stays on the board.",
             false,

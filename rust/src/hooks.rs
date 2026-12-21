@@ -127,7 +127,9 @@ pub struct Event {
     pub model: String,
     pub reason: String,
     pub trigger: String,
+    pub stop_hook_active: bool,
     pub tool_input: Option<Value>,
+    pub tool_response: Option<Value>,
     pub last_assistant_message: Option<Value>,
     /// Whatever else the tool sent.
     #[serde(flatten)]
@@ -230,6 +232,13 @@ impl Run {
 
     fn driven(&self) -> bool {
         std::env::var("HARNESS_DRIVEN").is_ok_and(|value| value == "1")
+    }
+
+    fn stop_hook_active(&self) -> bool {
+        self.payload
+            .get("stop_hook_active")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
     }
 }
 
@@ -491,6 +500,17 @@ pub fn normalize_borrowed_payload(payload: Value) -> Value {
     if let Some(input) = data.get("input").cloned().or_else(|| data.get("tool_input").cloned()) {
         out.insert("tool_input".to_string(), input);
     }
+    if let Some(response) = data
+        .get("tool_response")
+        .cloned()
+        .or_else(|| data.get("output").cloned())
+        .or_else(|| data.get("tool_output").cloned())
+    {
+        out.insert("tool_response".to_string(), response);
+    }
+    if let Some(active) = data.get("stop_hook_active").and_then(Value::as_bool) {
+        out.insert("stop_hook_active".to_string(), Value::Bool(active));
+    }
     if let Some(prompt) = data
         .get("user_prompt")
         .or_else(|| data.get("prompt"))
@@ -530,12 +550,17 @@ fn parse_payload(raw: &str) -> Value {
 
 /// The project a hook works in: the repository `cwd` is in, or `cwd` itself.
 ///
-/// The Python stayed out of repositories that had not adopted harness; the model
-/// changed — hooks are active for the engineer's sessions in every directory, and a
-/// repository needs nothing installed. Lenient: a project file that does not parse
-/// means the accepted contract, not no contract.
+/// Lenient: a project file that does not parse means the accepted contract, not no contract.
+/// Whether the directory has actually adopted harness is checked with [`is_adopted`]
+/// (`Project::initialized`), matching `CLAUDE.md` ("In a repository without `.harness/project.toml`,
+/// none of this applies until someone runs `harness init`") and `harness brief`.
 fn adopted(run: &Run) -> Project {
     project_at(&run.cwd)
+}
+
+/// Whether the directory this hook runs in has adopted harness (`.harness/project.toml` exists).
+fn is_adopted(run: &Run) -> bool {
+    run.project.as_ref().is_some_and(Project::initialized)
 }
 
 fn project_at(directory: &str) -> Project {
@@ -572,17 +597,7 @@ fn session_file(project: &Project, session: &str) -> PathBuf {
 
 /// `S1`, `no-session`: what a session file may be named.
 fn session_name(session: &str) -> String {
-    let cleaned: String = session
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    cleaned.chars().take(80).collect()
+    tasks::normalize_session(session)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -624,54 +639,93 @@ struct SessionState {
     seen: String,
     ended: String,
     kept: String,
+    /// Task ids this session has explicitly detached from (`harness task detach`), or `"*"` for
+    /// all tasks in this checkout. Strictly session-local: global task state is never touched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    detached: Vec<String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     rest: Map<String, Value>,
 }
 
-fn load_session(run: &Run) -> SessionState {
-    let mut state = match run.project.as_ref() {
-        Some(project) => util::read_json(&session_file(project, &run.session))
-            .ok()
-            .flatten()
-            .and_then(|value| serde_json::from_value::<SessionState>(value).ok())
-            .unwrap_or_default(),
-        None => SessionState::default(),
-    };
-    // A damaged scratch file is not worth a failed hook; a fresh one still knows its session.
+impl SessionState {
+    fn is_detached(&self, task_id: &str) -> bool {
+        self.detached.iter().any(|id| id == "*" || id == task_id)
+    }
+}
+
+fn read_session_state(project: &Project, session: &str) -> SessionState {
+    let mut state = util::read_json(&session_file(project, session))
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::from_value::<SessionState>(value).ok())
+        .unwrap_or_default();
     if state.id.is_empty() {
-        state.id = run.session.clone();
+        state.id = session.to_string();
     }
     state
 }
 
-fn save_session(run: &Run, state: &mut SessionState) -> Result<()> {
+fn write_session_state(project: &Project, session: &str, state: &mut SessionState) -> Result<()> {
     state.seen = util::iso(util::now());
-    let Some(project) = run.project.as_ref() else {
-        return Ok(());
-    };
     let value =
         serde_json::to_value(&*state).map_err(|error| HarnessError::new(error.to_string()))?;
     util::write_json(
-        &session_file(project, &run.session),
+        &session_file(project, session),
         &value,
         util::DEFAULT_MODE,
     )
 }
 
+/// Mark `task_id` (or `"*"` for all tasks in this checkout) as detached for `session` only.
+/// Leaves global task state (`task.json`, `tasks/focus-*`) untouched.
+pub fn detach_session(project: &Project, session: &str, task_id: &str) -> Result<()> {
+    let mut state = read_session_state(project, session);
+    if !state.detached.iter().any(|id| id == task_id) {
+        state.detached.push(task_id.to_string());
+    }
+    write_session_state(project, session, &mut state)
+}
+
+/// Clear any detach marker for `task_id` (and `"*"`) in `session`, e.g. when the session
+/// explicitly focuses or creates a task.
+pub fn attach_session(project: &Project, session: &str, task_id: &str) -> Result<()> {
+    if session.trim().is_empty() {
+        return Ok(());
+    }
+    let path = session_file(project, session);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let mut state = read_session_state(project, session);
+    let before = state.detached.len();
+    state.detached.retain(|id| id != task_id && id != "*");
+    if state.detached.len() != before {
+        write_session_state(project, session, &mut state)?;
+    }
+    Ok(())
+}
+
+fn load_session(run: &Run) -> SessionState {
+    match run.project.as_ref() {
+        Some(project) => read_session_state(project, &run.session),
+        None => {
+            let mut state = SessionState::default();
+            state.id = run.session.clone();
+            state
+        }
+    }
+}
+
+fn save_session(run: &Run, state: &mut SessionState) -> Result<()> {
+    let Some(project) = run.project.as_ref() else {
+        return Ok(());
+    };
+    write_session_state(project, &run.session, state)
+}
+
 // --- events ----------------------------------------------------------------------------------
 
 fn session_start(run: &mut Run) -> Result<()> {
-    let mut state = load_session(run);
-    state.agent = run.agent.clone();
-    if state.started.is_empty() {
-        state.started = util::iso(util::now());
-    }
-    state.transcript = run.text("transcript_path");
-    state.model = run.text("model");
-    state.source = run.text("source");
-    state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
-    state.delegated = run.delegated();
-    save_session(run, &mut state)?;
     let env_file = std::env::var("CLAUDE_ENV_FILE").unwrap_or_default();
     if !env_file.is_empty() && !run.session.is_empty() {
         let line = format!("export HARNESS_SESSION={}\n", session_name(&run.session));
@@ -681,6 +735,49 @@ fn session_start(run: &mut Run) -> Result<()> {
             .open(&env_file)
             .and_then(|mut handle| std::io::Write::write_all(&mut handle, line.as_bytes()));
     }
+    if run.delegated() {
+        // A delegated worker gets its orders from the work order, not from a brief.
+        if is_adopted(run) {
+            let mut state = load_session(run);
+            state.agent = run.agent.clone();
+            if state.started.is_empty() {
+                state.started = util::iso(util::now());
+            }
+            state.transcript = run.text("transcript_path");
+            state.model = run.text("model");
+            state.source = run.text("source");
+            state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+            state.delegated = true;
+            save_session(run, &mut state)?;
+            journal::log(
+                "session.start",
+                run.project.as_ref(),
+                vec![
+                    ("agent", Value::String(run.agent.clone())),
+                    ("source", Value::String(state.source.clone())),
+                ],
+            );
+        }
+        return Ok(());
+    }
+    if !is_adopted(run) {
+        run.say(&format!(
+            "{} This directory has not adopted harness: `harness init` in the repository.",
+            MARK
+        ));
+        return Ok(());
+    }
+    let mut state = load_session(run);
+    state.agent = run.agent.clone();
+    if state.started.is_empty() {
+        state.started = util::iso(util::now());
+    }
+    state.transcript = run.text("transcript_path");
+    state.model = run.text("model");
+    state.source = run.text("source");
+    state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+    state.delegated = false;
+    save_session(run, &mut state)?;
     journal::log(
         "session.start",
         run.project.as_ref(),
@@ -689,14 +786,12 @@ fn session_start(run: &mut Run) -> Result<()> {
             ("source", Value::String(state.source.clone())),
         ],
     );
-    if run.delegated() {
-        // A delegated worker gets its orders from the work order, not from a brief.
-        return Ok(());
-    }
     let source = state.source.clone();
-    run.say(&brief::session_brief(
+    let task = session_task(run, &state)?;
+    run.say(&brief::session_brief_for(
         run.project.as_ref().expect("the project is found"),
         &source,
+        task.as_ref(),
     )?);
     for trouble in troubles(run, false) {
         run.say(&format!(
@@ -705,7 +800,6 @@ fn session_start(run: &mut Run) -> Result<()> {
             MARK, trouble
         ));
     }
-    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
     let verdict = contract::review(
         run.project.as_ref().expect("the project is found"),
         task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
@@ -800,64 +894,91 @@ fn chat_refusal(run: &Run, alone: bool) -> Option<String> {
     None
 }
 
-fn prompt(run: &mut Run) -> Result<()> {
-    if run.delegated() {
-        return Ok(());
+fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool {
+    let (decisions, alone) = auth::chat_decisions(text);
+    if decisions.is_empty() {
+        return false;
     }
-    let text = run.text("prompt");
-    let own = text.trim_start().starts_with(MARK);
-    let mut notes: Vec<String> = Vec::new();
-    let mut record: Option<Message> = None;
-    if !own && !text.trim().is_empty() {
-        let (decisions, alone) = auth::chat_decisions(&text);
-        let mut applied = false;
-        if !decisions.is_empty() {
-            match chat_refusal(run, alone) {
-                Some(refusal) => notes.push(refusal),
-                None => {
-                    applied = true;
-                    let here = auth::project_key(run.project.as_ref());
-                    for (request_id, approve, mode) in &decisions {
-                        let outcome = auth::decide(
-                            request_id,
-                            *approve,
-                            "chat",
-                            mode == "once",
-                            "",
-                            mode == "always",
-                            &here,
-                        );
-                        match outcome {
-                            Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
-                            Ok(outcome) => {
-                                if *approve {
-                                    let mut note = format!(
-                                        "The human approved {}: you may now do it (once) — run the \
-                                         same thing again.",
-                                        request_id
-                                    );
-                                    if let Some(grant_id) =
-                                        outcome.grant.get("id").and_then(Value::as_str)
-                                    {
-                                        note += &format!(
-                                            " It is now a standing grant ({}): exactly this no \
-                                             longer asks.",
-                                            grant_id
-                                        );
-                                    }
-                                    notes.push(note);
-                                } else {
-                                    notes.push(format!(
-                                        "The human denied {}: do not do it; take another route.",
-                                        request_id
-                                    ));
-                                }
+    match chat_refusal(run, alone) {
+        Some(refusal) => {
+            notes.push(refusal);
+            false
+        }
+        None => {
+            let here = auth::project_key(run.project.as_ref());
+            for (request_id, approve, mode) in &decisions {
+                let outcome = auth::decide(
+                    request_id,
+                    *approve,
+                    "chat",
+                    mode == "once",
+                    "",
+                    mode == "always",
+                    &here,
+                );
+                match outcome {
+                    Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
+                    Ok(outcome) => {
+                        if *approve {
+                            let mut note = format!(
+                                "The human approved {}: you may now do it (once) — run the \
+                                 same thing again.",
+                                request_id
+                            );
+                            if let Some(grant_id) =
+                                outcome.grant.get("id").and_then(Value::as_str)
+                            {
+                                note += &format!(
+                                    " It is now a standing grant ({}): exactly this no \
+                                     longer asks.",
+                                    grant_id
+                                );
                             }
+                            notes.push(note);
+                        } else {
+                            notes.push(format!(
+                                "The human denied {}: do not do it; take another route.",
+                                request_id
+                            ));
                         }
                     }
                 }
             }
+            true
         }
+    }
+}
+
+fn prompt(run: &mut Run) -> Result<()> {
+    if run.delegated() {
+        return Ok(());
+    }
+    let raw_text = run.text("prompt");
+    let text = inbox::strip_system_reminders(&raw_text);
+    let own = text.starts_with(MARK);
+    if !is_adopted(run) {
+        // In an unadopted directory, do not log to inbox or inject any task/clock line. Still
+        // honor standalone chat approval/denial answers in case pre-tool asked here.
+        if !own && !text.is_empty() {
+            let mut notes = Vec::new();
+            apply_chat_decisions(run, &text, &mut notes);
+            for note in notes {
+                run.say(&format!("{} {}", MARK, note));
+            }
+        }
+        quiet("housekeeping", || auth::settle_native(&run.session));
+        return Ok(());
+    }
+    // A prompt whose entire payload was `<system-reminder>…</system-reminder>` (subagent report,
+    // background task notification, MCP notice) is not human input: do not log it to inbox and do
+    // not reset the stop-gate stall counter.
+    if !raw_text.trim().is_empty() && text.is_empty() {
+        return Ok(());
+    }
+    let mut notes: Vec<String> = Vec::new();
+    let mut record: Option<Message> = None;
+    if !own && !text.is_empty() {
+        let applied = apply_chat_decisions(run, &text, &mut notes);
         let added = inbox::add(
             run.project.as_ref().expect("the project is found"),
             &text,
@@ -886,7 +1007,7 @@ fn prompt(run: &mut Run) -> Result<()> {
         ));
     }
     let mut state = load_session(run);
-    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
+    let task = session_task(run, &state)?;
     let mode = if task.is_some() {
         clock_mode(task.as_ref())?
     } else {
@@ -896,8 +1017,9 @@ fn prompt(run: &mut Run) -> Result<()> {
     state.mode = mode;
     state.stop = StopState::default(); // the human spoke: a new stretch of work begins
     save_session(run, &mut state)?;
-    let line = brief::prompt_line(
+    let line = brief::prompt_line_for(
         run.project.as_ref().expect("the project is found"),
+        task.as_ref(),
         record.as_ref(),
         &notes,
         announce,
@@ -1089,7 +1211,12 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     if preview.action == auth::ALLOW && preview.grants.is_empty() {
         return Ok(());
     }
-    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
+    let task = if is_adopted(run) {
+        let state = load_session(run);
+        session_task(run, &state)?
+    } else {
+        None
+    };
     let native = preview.action == auth::ASK && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
@@ -1181,12 +1308,121 @@ fn truthy(value: Option<&Value>) -> bool {
     !matches!(value, None | Some(Value::Null) | Some(Value::Bool(false)))
 }
 
+fn format_answer_value(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.trim().to_string(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|item| match item {
+                Value::String(text) => {
+                    let trimmed = text.trim();
+                    (!trimmed.is_empty()).then(|| trimmed.to_string())
+                }
+                other => {
+                    let text = other.to_string();
+                    (!text.is_empty()).then_some(text)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Extract the human's answer(s) from an `AskUserQuestion` / `AskQuestion` PostToolUse payload.
+fn extract_ask_user_answers(payload: &Value) -> Option<String> {
+    let raw_response = payload
+        .get("tool_response")
+        .or_else(|| payload.get("tool_output"))?;
+    let parsed_string;
+    let response = match raw_response {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            if let Ok(value @ Value::Object(_)) = serde_json::from_str::<Value>(trimmed) {
+                parsed_string = value;
+                &parsed_string
+            } else {
+                return Some(trimmed.to_string());
+            }
+        }
+        other => other,
+    };
+    let answers = response.get("answers").and_then(Value::as_object)?;
+    if answers.is_empty() {
+        return None;
+    }
+    let mut ordered: Vec<(String, String)> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Some(questions) = payload
+        .pointer("/tool_input/questions")
+        .and_then(Value::as_array)
+    {
+        for question in questions {
+            let q_text = question
+                .get("question")
+                .or_else(|| question.get("prompt"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let q_id = question
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let matched = if !q_text.is_empty() && answers.contains_key(q_text) {
+                Some(q_text.to_string())
+            } else if !q_id.is_empty() && answers.contains_key(q_id) {
+                Some(q_id.to_string())
+            } else {
+                None
+            };
+            if let Some(key) = matched {
+                if seen.insert(key.clone()) {
+                    let label = if !q_text.is_empty() {
+                        q_text.to_string()
+                    } else {
+                        key.clone()
+                    };
+                    ordered.push((key, label));
+                }
+            }
+        }
+    }
+    let mut remaining: Vec<String> = answers
+        .keys()
+        .filter(|key| !seen.contains(*key))
+        .cloned()
+        .collect();
+    remaining.sort();
+    for key in remaining {
+        ordered.push((key.clone(), key));
+    }
+    let mut lines = Vec::new();
+    for (key, label) in ordered {
+        let answer = format_answer_value(&answers[&key]);
+        if answer.is_empty() {
+            continue;
+        }
+        if label.is_empty() {
+            lines.push(answer);
+        } else {
+            lines.push(format!("{}: {}", label, answer));
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
+}
+
 fn post_tool(run: &mut Run) -> Result<()> {
     let tool_use_id = run.text("tool_use_id");
     let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
-    let mut state = load_session(run);
-    state.tools += 1;
-    save_session(run, &mut state)?;
     let outcome = outcome.flatten();
     if let Some(outcome) = outcome {
         if let Some(grant) = outcome.grant.as_object() {
@@ -1209,6 +1445,26 @@ fn post_tool(run: &mut Run) -> Result<()> {
             ));
         }
     }
+    if !is_adopted(run) {
+        return Ok(());
+    }
+    let mut state = load_session(run);
+    state.tools += 1;
+    save_session(run, &mut state)?;
+    let tool = run.text("tool_name");
+    if !run.delegated() && matches!(tool.as_str(), "AskUserQuestion" | "AskQuestion") {
+        if let Some(answer) = extract_ask_user_answers(&run.payload) {
+            let project = run.project.as_ref().expect("the project is found");
+            if let Some(added) = inbox::add(project, &answer, &run.session, "ask-user-question")? {
+                run.say(&format!(
+                    "{} Recorded the human's answer as {}. Say what it is before you finish: \
+                     `harness inbox triage {} --kind task|change|question|decision|feedback|stop|other \
+                     [--task <id>] [--note \"<their intent>\"]`",
+                    MARK, added.id, added.id
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1221,25 +1477,57 @@ fn ordinal(number: i64) -> String {
     }
 }
 
-/// The task this checkout is working on: the one in focus here, else the only active one whose
-/// root belongs to this checkout.
+/// Whether `task` belongs to the workspace/checkout `cwd` is in.
+fn task_in_scope(task: &Task, cwd: &Path, project_root: &Path) -> bool {
+    if task.root.is_empty() {
+        return true;
+    }
+    if tasks::in_checkout(&task.root, project_root) {
+        return true;
+    }
+    util::realpath(cwd).starts_with(util::realpath(Path::new(&task.root)))
+}
+
+/// Whether `task` is owned by `session` (or unclaimed by any specific session).
+fn task_owned_by_session(task: &Task, session: &str) -> bool {
+    if task.session.is_empty() {
+        return true;
+    }
+    !session.is_empty() && session_name(&task.session) == session_name(session)
+}
+
+/// The task this session is working on in this checkout: the one in focus here (when it belongs
+/// to this checkout, belongs to this session or is unclaimed, and was not detached by this session),
+/// else the only active task in this checkout matching the same criteria.
 ///
 /// A focus pointer that went missing must not make an unfinished task look like no task. And a
-/// task focused in another checkout — a sibling worktree of the same repository, say — is not in
-/// hand here.
-fn in_hand(run: &Run) -> Result<Option<Task>> {
+/// task focused in another checkout, claimed by another session, or detached from this session is
+/// never in hand here.
+fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
+    if !is_adopted(run) {
+        return Ok(None);
+    }
     let root = run
         .project
         .as_ref()
         .map(|project| project.root.clone())
         .unwrap_or_else(tasks::cwd_root);
+    let cwd = Path::new(&run.cwd);
+    let belongs = |task: &Task| -> bool {
+        task_in_scope(task, cwd, &root)
+            && task_owned_by_session(task, &run.session)
+            && !state.is_detached(&task.id)
+    };
     let task = brief::task_in_hand_in(&root);
-    if task.is_some() || !tasks::get_focus_in(&root).is_empty() {
-        return Ok(task);
+    if let Some(task) = task {
+        return Ok(belongs(&task).then_some(task));
+    }
+    if !tasks::get_focus_in(&root).is_empty() {
+        return Ok(None);
     }
     let active: Vec<Task> = tasks::all_tasks()?
         .into_iter()
-        .filter(|other| other.state == "active" && tasks::in_checkout(&other.root, &root))
+        .filter(|other| other.state == "active" && belongs(other))
         .collect();
     if active.len() == 1 {
         Ok(active.into_iter().next())
@@ -1249,7 +1537,15 @@ fn in_hand(run: &Run) -> Result<Option<Task>> {
 }
 
 /// (runnable tasks, the first of them) when work is waiting and nothing is being worked on.
-fn next_in_queue(run: &Run, task: Option<&Task>) -> Result<(Vec<Task>, Option<Task>)> {
+fn next_in_queue(
+    run: &Run,
+    state: &SessionState,
+    task: Option<&Task>,
+) -> Result<(Vec<Task>, Option<Task>)> {
+    if !state.detached.is_empty() {
+        // This session explicitly detached from checkout tasks: do not nudge it into another one.
+        return Ok((Vec::new(), None));
+    }
     if task.map(|task| task.state == "active").unwrap_or(false) {
         return Ok((Vec::new(), None));
     }
@@ -1273,6 +1569,7 @@ fn next_in_queue(run: &Run, task: Option<&Task>) -> Result<(Vec<Task>, Option<Ta
         .into_iter()
         .filter(|other| {
             tasks::in_checkout(&other.root, root)
+                && !state.is_detached(&other.id)
                 && (other.state == "queued"
                     || (other.state == "paused" && other.hold.is_none()))
         })
@@ -1285,7 +1582,7 @@ fn next_in_queue(run: &Run, task: Option<&Task>) -> Result<(Vec<Task>, Option<Ta
 }
 
 fn stop(run: &mut Run) -> Result<()> {
-    if run.delegated() {
+    if run.delegated() || !is_adopted(run) {
         return Ok(());
     }
     let cfg = config::load_engineer()?;
@@ -1293,6 +1590,16 @@ fn stop(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     quiet("housekeeping", || auth::settle_native(&run.session));
+    if run.stop_hook_active() {
+        // The agent is already continuing because a previous Stop hook blocked this turn: release
+        // instead of looping forever.
+        journal::log(
+            "stop.release",
+            run.project.as_ref(),
+            vec![("why", Value::String("stop_hook_active".to_string()))],
+        );
+        return Ok(());
+    }
     let mut state = load_session(run);
     let mut reasons: Vec<String> = Vec::new();
     let mut marks: Vec<String> = Vec::new();
@@ -1306,7 +1613,7 @@ fn stop(run: &mut Run) -> Result<()> {
             trouble
         ));
     }
-    let task = in_hand(run)?;
+    let task = session_task(run, &state)?;
 
     if cfg.inbox.require_triage {
         let project = run.project.as_ref().expect("the project is found");
@@ -1377,7 +1684,8 @@ fn stop(run: &mut Run) -> Result<()> {
             lines.push(
                 "Only a human can unblock it? `harness task block --reason \"<fact>\" --need \
                  \"<what only they can give>\"`, then you may stop. The human told you to stop or \
-                 switch? Triage that message with `--kind stop`."
+                 switch? Triage that message with `--kind stop`. Not this session's task? \
+                 `harness task detach`."
                     .to_string(),
             );
             reasons.push(lines.join("\n"));
@@ -1493,7 +1801,7 @@ fn stop(run: &mut Run) -> Result<()> {
     }
 
     if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged {
-        let (runnable, first) = next_in_queue(run, task.as_ref())?;
+        let (runnable, first) = next_in_queue(run, &state, task.as_ref())?;
         if let Some(first) = first {
             if run.zcode && state.stop.refused >= 3 {
                 return Ok(()); // never a fourth refusal
@@ -1736,12 +2044,13 @@ fn report_problems(run: &Run, cfg: &config::EngineerConfig) -> Result<Vec<String
 }
 
 fn pre_compact(run: &mut Run) -> Result<()> {
-    if run.agent != "claude" {
+    if run.agent != "claude" || !is_adopted(run) {
         // Only Claude Code documents what a PreCompact hook's output does.
         return Ok(());
     }
+    let state = load_session(run);
+    let task = session_task(run, &state)?;
     let project = run.project.as_ref().expect("the project is found");
-    let task = brief::task_in_hand_in(&project.root);
     let mut keep = vec![format!(
         "{} When you summarize this conversation, keep these verbatim:",
         MARK
@@ -1792,6 +2101,9 @@ fn pre_compact(run: &mut Run) -> Result<()> {
 
 fn session_end(run: &mut Run) -> Result<()> {
     auth::settle_native(&run.session)?;
+    if !is_adopted(run) {
+        return Ok(());
+    }
     let mut state = load_session(run);
     let mut transcript = run.text("transcript_path");
     if transcript.is_empty() {
@@ -1871,7 +2183,12 @@ fn permission_request(run: &mut Run) -> Result<()> {
     }
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
-    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
+    let task = if is_adopted(run) {
+        let state = load_session(run);
+        session_task(run, &state)?
+    } else {
+        None
+    };
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
     let decision = auth::gate(
         run.project.as_ref(),
@@ -1960,7 +2277,7 @@ fn when_broken(run: &mut Run, error: &str) {
                 run.err.clear();
                 run.refuse(&format!("{} Not run: {}", MARK, decision.reason));
             }
-            "stop" if run.project.is_some() && !run.delegated() => {
+            "stop" if is_adopted(run) && !run.delegated() && !run.stop_hook_active() => {
                 run.err.clear();
                 let mut state = load_session(run);
                 refuse_stop(
@@ -2006,11 +2323,38 @@ mod tests {
         dir: TempDir,
     }
 
+    fn adopt(repo: &Path, id: &str) {
+        fs::create_dir_all(repo.join(".harness")).unwrap();
+        fs::write(
+            repo.join(".harness/project.toml"),
+            format!("[project]\nid = \"{id}\"\n"),
+        )
+        .unwrap();
+        testutil::git(repo, &["git", "add", "-A"]);
+        testutil::git(
+            repo,
+            &[
+                "git",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "adopt harness",
+            ],
+        );
+    }
+
     fn world() -> World {
         let mut home = Home::new("hooks-");
         let dir = TempDir::new("hooks-").expect("scratch directory");
         let repo = dir.path().join("repo");
         testutil::repository(&repo);
+        adopt(&repo, "repo");
         fs::create_dir_all(home.engineer()).unwrap();
         fs::write(
             home.engineer().join("engineer.toml"),
@@ -3058,7 +3402,7 @@ mod tests {
         );
         // The sibling has nothing in hand and nothing of its own to be offered? It has its own
         // queued task, which is offered there — and the main checkout's queued task is not.
-        let nudged = world.hook_in(&wt, "stop", json!({}));
+        let nudged = world.hook_in(&wt, "stop", json!({"session_id": "S2"}));
         assert_eq!(nudged.code, 2, "{}", nudged.stderr);
         assert!(nudged.stderr.contains(&sibling_next), "{}", nudged.stderr);
         assert!(
@@ -3892,6 +4236,7 @@ mod tests {
         let mut world = world();
         let other = world.dir.path().join("other-repo");
         testutil::repository(&other);
+        adopt(&other, "other-repo");
         // A message said in another repository does not hold this one.
         let payload = json!({"prompt": "For the other repository", "cwd": other.to_string_lossy()});
         world.hook("prompt", payload);
@@ -4111,6 +4456,248 @@ mod tests {
             "{}",
             answered.stderr
         );
+    }
+
+    // --- issue #64: adoption, session ownership, detach, system-reminders, AskUserQuestion, stop_hook_active ---
+
+    #[test]
+    fn unadopted_directory_never_injects_tasks_or_blocks_stop() {
+        let mut world = world();
+        let task_a = world.make_task("work that lives in repo a", "2h", &["something in repo a"], &[]);
+        // Another repository without .harness/project.toml (and a plain directory outside git).
+        let repo_b = world.dir.path().join("unadopted-b");
+        testutil::repository(&repo_b);
+        let plain = world.dir.path().join("plain-dir");
+        fs::create_dir_all(&plain).unwrap();
+
+        for dir in [&repo_b, &plain] {
+            let start = world.hook_in(dir, "session-start", json!({"source": "startup", "session_id": "s-b"}));
+            assert_eq!(start.code, 0);
+            assert!(
+                start.stdout.contains("has not adopted harness"),
+                "one-line unadopted notice: {}",
+                start.stdout
+            );
+            assert!(
+                !start.stdout.contains(&task_a) && !start.stdout.contains("Task in hand:"),
+                "must not inject repo a's task: {}",
+                start.stdout
+            );
+            assert_eq!(
+                start.stdout.lines().count(),
+                1,
+                "at most one line in unadopted dir: {}",
+                start.stdout
+            );
+
+            let prompt = world.hook_in(
+                dir,
+                "prompt",
+                json!({"prompt": "An unrelated question", "session_id": "s-b"}),
+            );
+            assert_eq!((prompt.code, prompt.stdout.as_str(), prompt.stderr.as_str()), (0, "", ""));
+            assert!(
+                inbox::messages(&Project::new(dir)).is_empty(),
+                "unadopted dir must not log prompts into inbox"
+            );
+
+            let stop = world.hook_in(
+                dir,
+                "stop",
+                json!({"session_id": "s-b", "stop_hook_active": false, "last_assistant_message": "Answered an unrelated question."}),
+            );
+            assert_eq!(
+                (stop.code, stop.stdout.as_str(), stop.stderr.as_str()),
+                (0, "", ""),
+                "unadopted dir must not block stop"
+            );
+
+            let compact = world.hook_in(dir, "pre-compact", json!({"session_id": "s-b"}));
+            assert_eq!((compact.code, compact.stdout.as_str()), (0, ""));
+        }
+    }
+
+    #[test]
+    fn stop_and_brief_only_hold_the_session_that_owns_the_task() {
+        let mut world = world();
+        world.home.set_more("HARNESS_SESSION", "S-worker");
+        let task = world.make_task("Worker task", "2h", &["Proven"], &[]);
+        world.home.set_more("HARNESS_SESSION", "");
+        assert_eq!(tasks::load(&task).unwrap().session, "S-worker");
+
+        // The owning session sees the task and is held by the stop gate.
+        let owner_stop = world.hook("stop", json!({"session_id": "S-worker"}));
+        assert_eq!(owner_stop.code, 2, "{}", owner_stop.stderr);
+        assert!(owner_stop.stderr.contains(&task), "{}", owner_stop.stderr);
+        let owner_prompt = world.hook(
+            "prompt",
+            json!({"prompt": "status?", "session_id": "S-worker"}),
+        );
+        assert!(owner_prompt.stdout.contains(&task), "{}", owner_prompt.stdout);
+
+        // Another session in the SAME checkout is not held by S-worker's task and does not get it injected.
+        let other_start = world.hook(
+            "session-start",
+            json!({"source": "startup", "session_id": "S-other"}),
+        );
+        assert!(other_start.stdout.contains("No task in hand"), "{}", other_start.stdout);
+        assert!(
+            !other_start.stdout.contains(&format!("Task in hand: {task}")),
+            "{}",
+            other_start.stdout
+        );
+        let other_prompt = world.hook(
+            "prompt",
+            json!({"prompt": "[harness] ping", "session_id": "S-other"}),
+        );
+        assert!(other_prompt.stdout.contains("no task in hand"), "{}", other_prompt.stdout);
+        assert!(!other_prompt.stdout.contains(&task), "{}", other_prompt.stdout);
+        let other_stop = world.hook("stop", json!({"session_id": "S-other"}));
+        assert_eq!(
+            (other_stop.code, other_stop.stderr.as_str()),
+            (0, ""),
+            "another session must not be blocked by S-worker's task: {}",
+            other_stop.stderr
+        );
+    }
+
+    #[test]
+    fn detaching_a_session_releases_only_that_session_without_touching_global_task_state() {
+        let mut world = world();
+        // Unclaimed active task (created outside any session, e.g. by a human or orchestrator).
+        let task = world.make_task("Shared checkout task", "2h", &["Proven"], &[]);
+        world.make_task_queued("Queued follow-up", &["Also proven"]);
+        assert_eq!(tasks::load(&task).unwrap().session, "");
+
+        // Before detach, S-bystander is held.
+        assert_eq!(world.hook("stop", json!({"session_id": "S-bystander"})).code, 2);
+
+        // Detach S-bystander only.
+        let project = Project::new(world.repo());
+        detach_session(&project, "S-bystander", &task).unwrap();
+
+        // Global task state is completely untouched.
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        assert_eq!(tasks::focused_in(&world.repo()).unwrap().id, task);
+
+        // S-bystander can stop cleanly (no task block, no queue nudge) and sees no task in hand.
+        let free = world.hook("stop", json!({"session_id": "S-bystander"}));
+        assert_eq!((free.code, free.stderr.as_str()), (0, ""), "{}", free.stderr);
+        let line = world.hook("prompt", json!({"prompt": "[harness] check", "session_id": "S-bystander"}));
+        assert!(line.stdout.contains("no task in hand"), "{}", line.stdout);
+
+        // The real worker session S-owner is still held by the task.
+        let held = world.hook("stop", json!({"session_id": "S-owner"}));
+        assert_eq!(held.code, 2, "{}", held.stderr);
+        assert!(held.stderr.contains(&task), "{}", held.stderr);
+
+        // Re-attaching S-bystander restores enforcement for S-bystander.
+        attach_session(&project, "S-bystander", &task).unwrap();
+        assert_eq!(world.hook("stop", json!({"session_id": "S-bystander"})).code, 2);
+    }
+
+    #[test]
+    fn system_reminders_are_not_logged_as_human_messages() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+
+        // Subagent report wrapped purely in <system-reminder>: not logged, does not block stop.
+        let subagent = "<system-reminder>\nAnother Claude session sent a message while you were working:\n<agent-message from=\"x\">report</agent-message>\n</system-reminder>";
+        let outcome = world.hook("prompt", json!({"prompt": subagent}));
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (0, ""));
+        assert!(inbox::messages(&project).is_empty());
+        assert_eq!(world.hook("stop", json!({})).code, 0);
+
+        // Prompt with a leading <system-reminder> and a real human question: only human text is kept.
+        let mixed = "<system-reminder>\nAn MCP server did not start: `x`.\n</system-reminder>\n\nWhat should I reply?";
+        let outcome = world.hook("prompt", json!({"prompt": mixed}));
+        assert_eq!(outcome.code, 0);
+        assert!(outcome.stdout.contains("M-1"), "{}", outcome.stdout);
+        let msgs = inbox::messages(&project);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].id, "M-1");
+        assert_eq!(msgs[0].text, "What should I reply?");
+    }
+
+    #[test]
+    fn ask_user_question_answer_is_recorded_in_inbox_at_post_tool() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let outcome = world.hook(
+            "post-tool",
+            json!({
+                "hook_event_name": "PostToolUse",
+                "tool_name": "AskUserQuestion",
+                "tool_input": {
+                    "questions": [{"question": "Take over the other task?"}]
+                },
+                "tool_response": {
+                    "answers": {
+                        "Take over the other task?": "No, I am doing something else."
+                    }
+                }
+            }),
+        );
+        assert_eq!(outcome.code, 0);
+        assert!(outcome.stdout.contains("M-1"), "{}", outcome.stdout);
+        assert!(outcome.stdout.contains("harness inbox triage M-1"), "{}", outcome.stdout);
+        let msgs = inbox::messages(&project);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].id, "M-1");
+        assert_eq!(msgs[0].source, "ask-user-question");
+        assert_eq!(
+            msgs[0].text,
+            "Take over the other task?: No, I am doing something else."
+        );
+
+        // Empty answers are ignored.
+        let empty = world.hook(
+            "post-tool",
+            json!({
+                "hook_event_name": "PostToolUse",
+                "tool_name": "AskUserQuestion",
+                "tool_response": {"answers": {}}
+            }),
+        );
+        assert_eq!((empty.code, empty.stdout.as_str()), (0, ""));
+        assert_eq!(inbox::messages(&project).len(), 1);
+    }
+
+    #[test]
+    fn stop_hook_active_releases_instead_of_looping() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        // First stop (stop_hook_active = false) refuses as expected.
+        let first = world.hook(
+            "stop",
+            json!({"stop_hook_active": false, "last_assistant_message": "Not done yet."}),
+        );
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        assert!(first.stderr.contains(&task), "{}", first.stderr);
+        assert!(
+            first.stderr.contains("harness task detach"),
+            "stop refusal names the session-local detach exit: {}",
+            first.stderr
+        );
+
+        // Re-entered stop with stop_hook_active = true releases cleanly without stalling the task.
+        let second = world.hook(
+            "stop",
+            json!({"stop_hook_active": true, "last_assistant_message": "Not taking that task."}),
+        );
+        assert_eq!(
+            (second.code, second.stdout.as_str(), second.stderr.as_str()),
+            (0, "", ""),
+            "stop_hook_active=true must not loop: {}",
+            second.stderr
+        );
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+
+        // Even with a broken project.toml, stop_hook_active=true does not loop.
+        fs::write(world.repo().join(".harness/project.toml"), "[gates\nverify = \n").unwrap();
+        config::forget();
+        let broken_active = world.hook("stop", json!({"stop_hook_active": true}));
+        assert_eq!(broken_active.code, 0, "{}", broken_active.stderr);
     }
 }
 

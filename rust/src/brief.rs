@@ -40,10 +40,17 @@ fn role_noun() -> &'static Regex {
 /// pointer that went missing must not make an unfinished task look like no task, so the shape the
 /// raw file carries decides (`tasks::focus_problem`).
 pub fn task_in_hand() -> Option<Task> {
-    if !tasks::focus_problem().is_empty() {
+    task_in_hand_in(&tasks::cwd_root())
+}
+
+/// The task in hand in the checkout at `root`, or None — including when its focus pointer names
+/// a record that cannot be used. One task is in hand per checkout: a task focused in a linked
+/// worktree is not in hand in another worktree of the same repository.
+pub fn task_in_hand_in(root: &std::path::Path) -> Option<Task> {
+    if !tasks::focus_problem_in(root).is_empty() {
         return None;
     }
-    tasks::focused()
+    tasks::focused_in(root)
 }
 
 /// Who the engineer is, as the brief and the board open with it.
@@ -243,7 +250,7 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
     } else {
         2000
     };
-    let task = task_in_hand();
+    let task = task_in_hand_in(&project.root);
     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];
     let bio = config::load_engineer()?.engineer.bio;
     if !bio.is_empty() {
@@ -476,7 +483,7 @@ pub fn prompt_line(
     session: &str,
 ) -> Result<String> {
     let moment = util::now();
-    let task = task_in_hand();
+    let task = task_in_hand_in(&project.root);
     let mut parts = vec![format!("{} now {}", MARK, util::local_stamp(moment))];
     let mut mode = clock::Mode::Open;
     if let Some(task) = task
@@ -613,7 +620,7 @@ pub fn prompt_line(
 pub fn board(project: &Project) -> Result<String> {
     let moment = util::now();
     let everything = tasks::all_tasks()?;
-    let in_hand = task_in_hand();
+    let in_hand = task_in_hand_in(&project.root);
     let mut lines = vec![
         format!("Engineer: {}", identity_line()?),
         format!("Now: {}", util::local_stamp(moment)),
@@ -1326,6 +1333,45 @@ mod tests {
         )
         .unwrap();
         assert_eq!(next_step(&task), "write the retry helper");
+    }
+
+    #[test]
+    fn the_brief_and_the_board_resolve_the_task_in_hand_of_their_own_checkout() {
+        let world = world();
+        let repo = world.dir.path().join("repo");
+        let project = world.project();
+        let task = world.make_task("Add retry", "3h");
+        // A sibling worktree of the same repository: nothing is in hand there.
+        let wt = world.dir.path().join("sibling");
+        crate::testutil::git(
+            &repo,
+            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", "sibling"],
+        );
+        let sibling = Project::new(&wt);
+        let sibling_brief = session_brief(&sibling, "").unwrap();
+        assert!(
+            sibling_brief.contains("No task in hand"),
+            "{}",
+            sibling_brief
+        );
+        assert!(
+            !sibling_brief.contains("Task in hand:"),
+            "the sibling's brief names no task in hand: {}",
+            sibling_brief
+        );
+        let sibling_line = prompt_line(&sibling, None, &[], false, "S1").unwrap();
+        assert!(sibling_line.contains("no task in hand"), "{}", sibling_line);
+        assert!(!sibling_line.contains(&task.id), "{}", sibling_line);
+        let sibling_board = board(&sibling).unwrap();
+        assert!(
+            sibling_board.contains("IN HAND\n  nothing"),
+            "{}",
+            sibling_board
+        );
+        // The main checkout still has its task in hand everywhere.
+        let main_brief = session_brief(&project, "").unwrap();
+        assert!(main_brief.contains(&task.id), "{}", main_brief);
+        assert!(board(&project).unwrap().contains(&task.id));
     }
 
     #[test]

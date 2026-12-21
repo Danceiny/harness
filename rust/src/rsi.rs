@@ -1344,7 +1344,7 @@ fn adopt_validated(
     baseline: Option<&Path>,
 ) -> Result<AdoptReport> {
 
-    let focused = crate::tasks::focused();
+    let focused = crate::tasks::focused_in(&project.root);
     if let Some(task) = focused.as_ref() {
         let current = crate::economics::gate_task_for_keep(task)?;
         if let Some(path) = baseline {
@@ -1628,7 +1628,7 @@ mod tests {
             Some(true),
         )
         .unwrap();
-        assert_eq!(crate::tasks::focused().unwrap().id, task.id);
+        assert_eq!(crate::tasks::focused_in(&root).unwrap().id, task.id);
         let mut cand = sample(&["bad1"], &["good1"]);
         cand.targets = vec!["playbook:intake".to_string()];
         let report = adopt(&project, &cand, None).unwrap();
@@ -2049,7 +2049,7 @@ mod tests {
             Some(true),
         )
         .unwrap();
-        assert_eq!(crate::tasks::focused().unwrap().id, task.id);
+        assert_eq!(crate::tasks::focused_in(&world.root).unwrap().id, task.id);
         let checked = world.check(&world.manifest()).unwrap();
         let main_before = util::git_head(&world.root);
         let worktrees_before = git_ok(&world.root, &["worktree", "list", "--porcelain"])

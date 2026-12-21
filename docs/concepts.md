@@ -106,8 +106,18 @@ handoff; the escalation gate that refuses a fix below its root cause is not buil
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
 says exactly what is needed), `stalled` (the agent stopped making progress; a human was notified) and
-`cancelled`. One task is in hand at a time, and a new task created while another is in hand waits in the
-queue.
+`cancelled`. One task is in hand per checkout, and a new task created while another is in hand in that
+checkout waits in the queue.
+
+**One task in hand per checkout.** Sibling git worktrees of one repository are separate checkouts: each has
+its own focus (`tasks/focus-<checkout>` in the engineer home, a short digest of the checkout's git
+directory). A task focused in one worktree is not in hand in another, so the stop gate, the brief, the clock
+and `harness done` / `dod check` / `checkpoint` in one worktree never resolve a task taken up in a sibling
+worktree; the `in_hand` fallback and the stop gate's queue offer only tasks rooted in the checkout they run
+in. The sessions, evidence, memory and tasks remain the engineer's, shared across checkouts; a task record
+names its workspace root (`Task::root`). A home that still has the old single `tasks/focus` keeps working:
+that record resolves only for the checkout the task it names belongs to, or for the main checkout when it
+cannot be attributed, and is never trusted by a linked worktree.
 
 **A task is put down on the human's word.** The stop gate holds an agent to the task in hand, so pausing it,
 cancelling it or switching to another must not be a way out. Each needs the human — at their own terminal,

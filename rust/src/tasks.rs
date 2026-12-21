@@ -633,39 +633,123 @@ pub fn elsewhere(current_root: &Path) -> Result<Vec<IndexEntry>> {
     Ok(out)
 }
 
-// --- focus (one task per engineer is in hand at a time) --------------------------------------------------
+// --- focus (one task in hand per checkout) ---------------------------------------------------------------
 
-fn focus_file() -> PathBuf {
-    paths::tasks_dir().join("focus")
-}
-
-pub fn get_focus() -> String {
-    fs::read_to_string(focus_file())
-        .map(|text| text.trim().to_string())
-        .unwrap_or_default()
-}
-
-pub fn set_focus(task_id: &str) -> Result<()> {
-    if !task_id.is_empty() {
-        util::atomic_write(&focus_file(), &format!("{}\n", task_id), util::DEFAULT_MODE)
-    } else {
-        let _ = fs::remove_file(focus_file());
-        Ok(())
+/// The workspace root the calling process is in: the project found from the working directory,
+/// else the working directory itself.
+pub fn cwd_root() -> PathBuf {
+    match paths::find_project(None) {
+        Some(project) => project.root,
+        None => util::realpath(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
     }
 }
 
-/// The task in hand, or None: no task, or a record that cannot be used (see [`focus_problem`]).
-pub fn focused() -> Option<Task> {
-    let task_id = get_focus();
+/// Where one checkout's focus lives: `<engineer home>/tasks/focus-<checkout>`.
+///
+/// Linked worktrees of one repository have git directories of their own, so each has its own
+/// focus; a directory outside any repository is its own checkout. The sibling file `tasks/focus`
+/// is the old single record every checkout once shared ([`legacy_focus_for`]).
+fn focus_file_for(root: &Path) -> PathBuf {
+    paths::tasks_dir().join(format!("focus-{}", paths::checkout(root)))
+}
+
+fn legacy_focus_file() -> PathBuf {
+    paths::tasks_dir().join("focus")
+}
+
+fn read_focus_text(path: &Path) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()
+        .map(|text| text.trim().to_string())
+}
+
+fn legacy_focus_id() -> String {
+    read_focus_text(&legacy_focus_file()).unwrap_or_default()
+}
+
+/// The old single `tasks/focus`, trusted only for the checkout the task it names belongs to, or
+/// for the main checkout when the record cannot be attributed. A linked worktree never inherits it.
+fn legacy_focus_for(root: &Path) -> String {
+    let id = legacy_focus_id();
+    if id.is_empty() {
+        return String::new();
+    }
+    let trusted_for_main = paths::is_main_checkout(root);
+    match load(&id) {
+        Ok(task) if !task.root.is_empty() && Path::new(&task.root).is_dir() => {
+            if paths::checkout(Path::new(&task.root)) == paths::checkout(root) {
+                id
+            } else {
+                String::new()
+            }
+        }
+        // The record cannot say which checkout it belongs to (missing, or its root is gone):
+        // the main checkout may have it; a linked worktree never inherits it.
+        _ => {
+            if trusted_for_main {
+                id
+            } else {
+                String::new()
+            }
+        }
+    }
+}
+
+/// The task in hand in the checkout at `root`: its own focus record, or — when it has none yet —
+/// the old single record, if that belongs to this checkout.
+pub fn get_focus_in(root: &Path) -> String {
+    let path = focus_file_for(root);
+    if let Some(text) = read_focus_text(&path) {
+        // The file exists: it says what this checkout has in hand, even when empty. An empty
+        // record is what clearing writes, so the old single file cannot come back through it.
+        return text;
+    }
+    legacy_focus_for(root)
+}
+
+/// The task in hand in the checkout the calling process is in.
+pub fn get_focus() -> String {
+    get_focus_in(&cwd_root())
+}
+
+pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
+    let path = focus_file_for(root);
+    if task_id.is_empty() {
+        util::atomic_write(&path, "", util::DEFAULT_MODE)?;
+    } else {
+        util::atomic_write(&path, &format!("{}\n", task_id), util::DEFAULT_MODE)?;
+    }
+    // The checkout now has a record of its own: the old single file that named this checkout's
+    // task has nothing left to say, and no other checkout ever trusted it.
+    if !legacy_focus_for(root).is_empty() {
+        let _ = fs::remove_file(legacy_focus_file());
+    }
+    Ok(())
+}
+
+pub fn set_focus(task_id: &str) -> Result<()> {
+    set_focus_in(&cwd_root(), task_id)
+}
+
+/// The task in hand in the checkout at `root`, or None: no task, or a record that cannot be used
+/// (see [`focus_problem_in`]).
+pub fn focused_in(root: &Path) -> Option<Task> {
+    let task_id = get_focus_in(root);
     if task_id.is_empty() {
         return None;
     }
     load(&task_id).ok()
 }
 
-/// Why the task in hand cannot be read, or ''. A damaged record is not the same as no task.
-pub fn focus_problem() -> String {
-    let task_id = get_focus();
+/// The task in hand, or None: no task, or a record that cannot be used.
+pub fn focused() -> Option<Task> {
+    focused_in(&cwd_root())
+}
+
+/// Why the task in hand in the checkout at `root` cannot be read, or ''. A damaged record is not
+/// the same as no task.
+pub fn focus_problem_in(root: &Path) -> String {
+    let task_id = get_focus_in(root);
     if task_id.is_empty() {
         return String::new();
     }
@@ -693,6 +777,60 @@ pub fn focus_problem() -> String {
         );
     }
     String::new()
+}
+
+/// Why the task in hand cannot be read, or ''. A damaged record is not the same as no task.
+pub fn focus_problem() -> String {
+    focus_problem_in(&cwd_root())
+}
+
+/// Whether a task rooted at `task_root` belongs to the checkout at `root`: the same directory, or
+/// another directory of the same git checkout. The main checkout and its linked worktrees are
+/// different checkouts of one repository, so neither takes the other's work.
+pub fn in_checkout(task_root: &str, root: &Path) -> bool {
+    if task_root.is_empty() {
+        return false;
+    }
+    let task_root = Path::new(task_root);
+    if util::realpath(task_root) == util::realpath(root) {
+        return true;
+    }
+    paths::checkout(task_root) == paths::checkout(root)
+}
+
+/// The checkout a task's work belongs to: its workspace root, else the one this process is in.
+pub fn task_root(task: &Task) -> PathBuf {
+    if task.root.is_empty() {
+        cwd_root()
+    } else {
+        PathBuf::from(&task.root)
+    }
+}
+
+/// Take `task` out of the focus of every checkout record that names it — the task's own
+/// checkout, the one this process is in, and any other — and out of the old single record. A
+/// focus that names another task is left exactly as it is.
+fn clear_focus_for(task: &Task) -> Result<()> {
+    if let Ok(entries) = fs::read_dir(paths::tasks_dir()) {
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for path in paths {
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !name.starts_with("focus-") {
+                continue;
+            }
+            if read_focus_text(&path).as_deref() == Some(task.id.as_str()) {
+                // An empty record, not a removal: it keeps the old single `tasks/focus` masked.
+                util::atomic_write(&path, "", util::DEFAULT_MODE)?;
+            }
+        }
+    }
+    if legacy_focus_id() == task.id {
+        let _ = fs::remove_file(legacy_focus_file());
+    }
+    Ok(())
 }
 
 /// A task by id, by a unique fragment of its id or title, or the focus task.
@@ -1026,7 +1164,7 @@ fn spawn_lineage(
         task_id = format!("{}-{}", base, suffix);
         suffix += 1;
     }
-    let current = focused();
+    let current = focused_in(&root);
     let take_focus = focus.unwrap_or(true);
     let mut child = Task {
         id: task_id.clone(),
@@ -1140,6 +1278,7 @@ fn spawn_lineage(
                     &format!("paused: focus moved to {kind_word} {task_id}"),
                 );
                 save_touch(&mut active, true)?;
+                clear_focus_for(&active)?;
             }
         }
         if kind == LineageKind::Fork && parent.state == "active" {
@@ -1148,7 +1287,7 @@ fn spawn_lineage(
     }
     save_touch(&mut child, false)?;
     if take_focus {
-        set_focus(&task_id)?;
+        set_focus_in(&root, &task_id)?;
     }
     if !parent.forks.contains(&child.id) {
         parent.forks.push(child.id.clone());
@@ -1318,7 +1457,7 @@ pub fn create(
         task_id = format!("{}-{}", base, suffix);
         suffix += 1;
     }
-    let current = focused();
+    let current = focused_in(&chosen);
     let take_focus = focus.unwrap_or_else(|| {
         current
             .as_ref()
@@ -1406,12 +1545,13 @@ pub fn create(
                 current.state = "paused".to_string();
                 note(&mut current, &format!("paused: focus moved to {}", task_id));
                 save_touch(&mut current, true)?;
+                clear_focus_for(&current)?;
             }
         }
     }
     save_touch(&mut task, false)?;
     if take_focus {
-        set_focus(&task_id)?;
+        set_focus_in(&chosen, &task_id)?;
     }
     let project = Project::new(&chosen);
     journal::log(
@@ -1711,9 +1851,7 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
         HarnessError::new(format!("{}: {}", target_tasks.display(), error))
     })?;
     move_dir(&source_dir, &target_dir)?;
-    if get_focus() == task.id {
-        set_focus("")?;
-    }
+    clear_focus_for(task)?;
     unindex_in(&paths::tasks_dir(), &task.id);
     let previous = task.owner.clone();
     task.owner = target_id.clone();
@@ -1818,9 +1956,9 @@ pub fn set_state(
     }
     if state == "done" || state == "cancelled" {
         task.closed = Some(util::iso(util::now()));
-        if get_focus() == task.id {
-            set_focus("")?;
-        }
+    }
+    if state == "done" || state == "cancelled" || state == "paused" {
+        clear_focus_for(task)?;
     }
     note(
         task,
@@ -1855,6 +1993,14 @@ pub fn set_state(
 /// must be something its owner can take back. A task that was closed as done stays closed; its
 /// close was verified.
 pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
+    let root = task_root(task);
+    focus_in(&root, task, reopen)
+}
+
+/// Put `task` in hand in the checkout at `root`: that checkout's focus moves to it, and whatever
+/// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
+/// own task in hand.
+pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
     if task.state == "done" || (task.state == "cancelled" && reopen.is_empty()) {
         bail!(
             "{} is {}: it cannot be taken in hand again. Follow-up work is a new task (`harness task new \"...\"`).",
@@ -1871,7 +2017,7 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
             None,
         )?;
     }
-    if let Some(mut current) = focused() {
+    if let Some(mut current) = focused_in(root) {
         if current.id != task.id && current.state == "active" {
             set_state(
                 &mut current,
@@ -1881,7 +2027,7 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
             )?;
         }
     }
-    set_focus(&task.id)?;
+    set_focus_in(root, &task.id)?;
     if ["queued", "paused", "stalled"].contains(&task.state.as_str()) {
         set_state(task, "active", "", None)?;
     }
@@ -3223,6 +3369,8 @@ mod tests {
 
     #[test]
     fn suggest_inquiry_context_requires_openviking() {
+        // A scratch home of its own: the engineer's real home may carry a recall corpus.
+        let _home = Home::new("tasks-recall-");
         let error = suggest_inquiry_context("why was timeout 800ms", 5).unwrap_err();
         assert!(
             error.message.contains("task recall") || error.message.contains("relate"),
@@ -3401,7 +3549,7 @@ mod tests {
         at(&mut home, "2026-03-01T09:00:00Z");
         let task = new_task(&root, "Add retry", NewTask::default());
         assert_eq!(task.state, "active");
-        assert_eq!(focused().unwrap().id, task.id);
+        assert_eq!(focused_in(&root).unwrap().id, task.id);
         assert!(task_dir(&task.id).join("HANDOFF.md").is_file());
         assert_eq!(
             task_dir(&task.id),
@@ -3443,7 +3591,7 @@ mod tests {
             },
         );
         assert_eq!(second.state, "queued");
-        assert_eq!(focused().unwrap().id, first.id);
+        assert_eq!(focused_in(&root).unwrap().id, first.id);
     }
 
     #[test]
@@ -3473,7 +3621,7 @@ mod tests {
             ),
             ("paused".to_string(), "active".to_string())
         );
-        assert_eq!(focused().unwrap().id, second.id);
+        assert_eq!(focused_in(&root).unwrap().id, second.id);
         assert!(
             load(&first.id).unwrap().hold.is_none(),
             "set aside for now, not parked: the queue offers it again"
@@ -3661,7 +3809,7 @@ mod tests {
         let mut task = new_task(&root, "Spike", NewTask::default());
         set_state(&mut task, "cancelled", "superseded by the vendor fix", None).unwrap();
         assert_eq!(load(&task.id).unwrap().state, "cancelled");
-        assert!(focused().is_none());
+        assert!(focused_in(&root).is_none());
         let mut other = new_task(&root, "Paused on the human", NewTask::default());
         let mut hold = Map::new();
         hold.insert("by".to_string(), Value::String("ada".to_string()));
@@ -4940,7 +5088,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" | ");
         assert!(history.contains("taken up again"), "{}", history);
-        assert_eq!(focused().unwrap().id, record.id);
+        assert_eq!(focused_in(&root).unwrap().id, record.id);
     }
 
     #[test]
@@ -5049,13 +5197,13 @@ mod tests {
         );
         let record = task_dir(&task.id).join("task.json");
         std::fs::write(&record, "{broken").unwrap();
-        assert!(focused().is_none());
-        assert!(focus_problem().contains("task.json"), "{}", focus_problem());
+        assert!(focused_in(&root).is_none());
+        assert!(focus_problem_in(&root).contains("task.json"), "{}", focus_problem_in(&root));
         std::fs::write(&record, json!({"id": task.id}).to_string()).unwrap();
         assert!(
-            focus_problem().contains("task.json"),
+            focus_problem_in(&root).contains("task.json"),
             "half a record is no record: {}",
-            focus_problem()
+            focus_problem_in(&root)
         );
     }
 
@@ -5103,6 +5251,195 @@ mod tests {
             elsewhere(&first).unwrap().is_empty(),
             "closed tasks are not offered"
         );
+    }
+
+    // --- one task in hand per checkout ------------------------------------------------------------
+
+    /// A linked git worktree of `root`, at a sibling directory, on its own branch.
+    fn linked_worktree(root: &Path, name: &str) -> PathBuf {
+        let wt = root.parent().unwrap().join(name);
+        testutil::git(
+            root,
+            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+        );
+        util::realpath(&wt)
+    }
+
+    #[test]
+    fn sibling_worktrees_are_distinct_checkouts_of_one_place() {
+        let (_home, root) = sandbox("tasks-checkout-");
+        let wt = linked_worktree(&root, "sibling");
+        let main_id = paths::checkout(&root);
+        let wt_id = paths::checkout(&wt);
+        assert_eq!(main_id.len(), 8);
+        assert_eq!(wt_id.len(), 8);
+        assert_ne!(
+            main_id, wt_id,
+            "the main checkout and a linked worktree have different git directories"
+        );
+        assert_eq!(
+            paths::place(&root),
+            paths::place(&wt),
+            "they share the repository's place"
+        );
+        assert!(
+            paths::is_main_checkout(&root) && !paths::is_main_checkout(&wt),
+            "only the main checkout's git dir is the common dir"
+        );
+        std::fs::create_dir_all(wt.join("src/deep")).unwrap();
+        assert_eq!(
+            paths::checkout(&wt.join("src/deep")),
+            wt_id,
+            "a subdirectory belongs to the same checkout"
+        );
+        assert!(in_checkout(&root.to_string_lossy(), &root));
+        assert!(!in_checkout(&root.to_string_lossy(), &wt));
+        assert!(in_checkout(&wt.to_string_lossy(), &wt));
+    }
+
+    #[test]
+    fn a_task_focused_in_one_worktree_is_not_in_hand_in_a_sibling() {
+        let (_home, root) = sandbox("tasks-focus-checkout-");
+        let wt = linked_worktree(&root, "sibling");
+        let first = new_task(&root, "Add retry", NewTask::default());
+        assert_eq!(focused_in(&root).unwrap().id, first.id);
+        assert!(
+            focused_in(&wt).is_none(),
+            "the sibling worktree has no task in hand"
+        );
+        assert!(get_focus_in(&wt).is_empty());
+        assert!(focus_problem_in(&wt).is_empty());
+        assert_eq!(
+            load(&first.id).unwrap().state,
+            "active",
+            "creating in the main checkout leaves its task active"
+        );
+
+        // A task created in the sibling takes the sibling's focus and does not pause the main's.
+        let second = new_task(&wt, "Fix the sibling", NewTask::default());
+        assert_eq!(second.root, wt.to_string_lossy());
+        assert_eq!(focused_in(&wt).unwrap().id, second.id);
+        assert_eq!(focused_in(&root).unwrap().id, first.id);
+        assert_eq!(load(&first.id).unwrap().state, "active");
+        assert_eq!(load(&second.id).unwrap().state, "active");
+
+        // Focusing another task in the sibling pauses only what was in hand there.
+        let third = new_task(
+            &wt,
+            "Later in the sibling",
+            NewTask {
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        let mut record = load(&third.id).unwrap();
+        focus_in(&wt, &mut record, "").unwrap();
+        assert_eq!(focused_in(&wt).unwrap().id, third.id);
+        assert_eq!(load(&second.id).unwrap().state, "paused");
+        assert_eq!(focused_in(&root).unwrap().id, first.id);
+        assert_eq!(
+            load(&first.id).unwrap().state,
+            "active",
+            "focus in one worktree never pauses the task in hand in another"
+        );
+    }
+
+    #[test]
+    fn closing_or_pausing_a_task_clears_only_the_focus_that_names_it() {
+        let (_home, root) = sandbox("tasks-close-checkout-");
+        let wt = linked_worktree(&root, "sibling");
+        let first = new_task(&root, "Add retry", NewTask::default());
+        let second = new_task(&wt, "Fix the sibling", NewTask::default());
+
+        // Finishing the task in the main checkout leaves the sibling's focus alone.
+        let mut record = load(&first.id).unwrap();
+        close(&root, &mut record, "Retries shipped", &[]).unwrap();
+        assert!(focused_in(&root).is_none(), "done clears its own checkout's focus");
+        assert_eq!(
+            focused_in(&wt).unwrap().id,
+            second.id,
+            "the sibling keeps its task in hand"
+        );
+        assert_eq!(load(&second.id).unwrap().state, "active");
+
+        // Pausing the task in the sibling takes it out of hand there, and only there.
+        let third = new_task(&root, "Next in main", NewTask::default());
+        let mut record = load(&second.id).unwrap();
+        set_state(&mut record, "paused", "not this week", None).unwrap();
+        assert!(focused_in(&wt).is_none());
+        assert_eq!(focused_in(&root).unwrap().id, third.id);
+        assert_eq!(load(&third.id).unwrap().state, "active");
+
+        // Cancelling clears the focus too.
+        let mut record = load(&third.id).unwrap();
+        set_state(&mut record, "cancelled", "dropped", None).unwrap();
+        assert!(focused_in(&root).is_none());
+    }
+
+    #[test]
+    fn the_legacy_single_focus_resolves_only_for_its_own_checkout() {
+        let (_home, root) = sandbox("tasks-legacy-focus-");
+        let wt = linked_worktree(&root, "sibling");
+        let first = new_task(&root, "Add retry", NewTask::default());
+        // The old single record: what an engineer home written before per-checkout focus holds.
+        std::fs::remove_file(paths::tasks_dir().join(format!(
+            "focus-{}",
+            paths::checkout(&root)
+        )))
+        .unwrap();
+        std::fs::write(paths::tasks_dir().join("focus"), format!("{}\n", first.id)).unwrap();
+        assert_eq!(get_focus_in(&root), first.id);
+        assert_eq!(focused_in(&root).unwrap().id, first.id);
+        assert!(
+            get_focus_in(&wt).is_empty() && focused_in(&wt).is_none(),
+            "a legacy record for the main checkout's task is never trusted in a linked worktree"
+        );
+        assert!(focus_problem_in(&wt).is_empty());
+
+        // A legacy record that names no task is trusted for the main checkout only.
+        std::fs::write(paths::tasks_dir().join("focus"), "T-gone-20260101-missing\n").unwrap();
+        assert_eq!(get_focus_in(&root), "T-gone-20260101-missing");
+        assert!(get_focus_in(&wt).is_empty());
+
+        // A legacy record naming the sibling's task resolves in the sibling, not in main. Creating
+        // the task in the sibling writes the sibling's own record first; put it back to the old
+        // single-file layout (only `tasks/focus`).
+        let second = new_task(&wt, "Fix the sibling", NewTask::default());
+        for path in [
+            paths::tasks_dir().join(format!("focus-{}", paths::checkout(&wt))),
+            paths::tasks_dir().join(format!("focus-{}", paths::checkout(&root))),
+        ] {
+            let _ = std::fs::remove_file(path);
+        }
+        std::fs::write(paths::tasks_dir().join("focus"), format!("{}\n", second.id)).unwrap();
+        assert_eq!(focused_in(&wt).unwrap().id, second.id);
+        assert!(
+            focused_in(&root).is_none(),
+            "the main checkout does not inherit a legacy record for the sibling's task"
+        );
+
+        // Once a checkout writes a focus of its own, the legacy file no longer speaks for it.
+        set_focus_in(&wt, "").unwrap();
+        assert!(
+            focused_in(&wt).is_none(),
+            "an explicit empty focus masks the legacy record"
+        );
+    }
+
+    #[test]
+    fn transfer_clears_the_checkout_focus_that_named_the_task() {
+        let (_home, root) = sandbox("tasks-transfer-focus-");
+        let wt = linked_worktree(&root, "sibling");
+        let task = new_task(&root, "Add retry", NewTask::default());
+        let _other_home = add_engineer("grace", "grace-sre");
+        // The task is in hand in the sibling too (focused by id from there).
+        let mut record = load(&task.id).unwrap();
+        focus_in(&wt, &mut record, "").unwrap();
+        assert_eq!(focused_in(&wt).unwrap().id, task.id);
+        assert_eq!(focused_in(&root).unwrap().id, task.id);
+        transfer(&mut record, "grace").unwrap();
+        assert!(get_focus_in(&root).is_empty(), "the task's checkout lets it go");
+        assert!(get_focus_in(&wt).is_empty(), "so does any checkout that named it");
     }
 
     #[test]

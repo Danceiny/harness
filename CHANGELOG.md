@@ -8,6 +8,21 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
+  round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
+  Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.
+  `harness economics reserve` holds a token and cost upper bound before a model call and refuses
+  (exit 2) when over the cap or the session's share, when the model has no price, when the call is
+  already held or settled, when usage is unknown, or when the round is replay-only; holds live in
+  `calls.jsonl` so a restart cannot dispatch past the cap. `harness economics settle` records run,
+  candidate, mainline, model, input/output/cache tokens and pricing version, dedupes retries and
+  repeated event ids into one charge (the larger figure stands), keeps provider-billed actual cost
+  apart from estimated cost, and settles unknown usage as unknown — listed apart, holding its upper
+  bound, never zero — until a late event completes it or `harness economics void` writes it off;
+  `harness economics release` gives an unused hold back. `harness economics reconcile` reports dedupe
+  findings, actual vs estimated cost, the 50/10/40 allocation, unknown calls, each delivery's cost
+  and cost per effective delivery, and the zero-delivery cases; `--offline --events <file|json|->`
+  replays raw events read-only. The four reward indicators and `economics score` are unchanged.
 - **Multi-engineer collaboration on one machine (P7 foundation).** `harness board --team` shows every
   engineer on this machine and their open tasks, read-only. `harness task transfer <id> --to <engineer>`
   moves one open task's record (task, handoff, asks) to the receiving engineer's home; the owner changes

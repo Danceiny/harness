@@ -303,9 +303,14 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
         body.push(format!("  {}", levels::brief_problem_identify_line()));
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
+                let rec = if blocked.recommend.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · recommended: {}", blocked.recommend)
+                };
                 body.push(format!(
-                    "  Blocked: {} — needs: {} (if the human has answered: `harness task unblock`)",
-                    blocked.reason, blocked.need
+                    "  Blocked: {} — needs: {}{} (if the human has answered: `harness task unblock`)",
+                    blocked.reason, blocked.need, rec
                 ));
             }
         }
@@ -640,9 +645,14 @@ pub fn board(project: &Project) -> Result<String> {
             lines.push(format!("    next: {}", step));
         }
         if let Some(blocked) = &in_hand.blocked {
+            let rec = if blocked.recommend.is_empty() {
+                String::new()
+            } else {
+                format!(" · recommended: {}", blocked.recommend)
+            };
             lines.push(format!(
-                "    blocked: {} — needs: {}",
-                blocked.reason, blocked.need
+                "    blocked: {} — needs: {}{}",
+                blocked.reason, blocked.need, rec
             ));
         }
     } else {
@@ -1183,6 +1193,26 @@ mod tests {
             board.contains("blocked: The vendor console needs a login"),
             "{}",
             board
+        );
+        // When a recommendation is supplied on escalation, brief, board and handoff surface it.
+        tasks::block_with(
+            &mut task,
+            "The vendor console needs a login",
+            "the vendor login",
+            "Option A: rotate via staging key first",
+        )
+        .unwrap();
+        let brief_rec = session_brief(&project, "").unwrap();
+        assert!(
+            brief_rec.contains("recommended: Option A: rotate via staging key first"),
+            "{}",
+            brief_rec
+        );
+        let board_rec = super::board(&project).unwrap();
+        assert!(
+            board_rec.contains("recommended: Option A: rotate via staging key first"),
+            "{}",
+            board_rec
         );
         world.advance("2026-12-18T10:00:01Z");
     }

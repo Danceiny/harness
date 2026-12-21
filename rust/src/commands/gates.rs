@@ -1468,7 +1468,12 @@ pub fn cmd_retro(args: &Args) -> Result<i32> {
     } else {
         maybe_project()
     };
-    for line in retro::summarize(days, project.as_ref())? {
+    let lines = if args.flag("hygiene") {
+        retro::hygiene(days, project.as_ref())?
+    } else {
+        retro::summarize(days, project.as_ref())?
+    };
+    for line in lines {
         say(&line);
     }
     Ok(EXIT_OK)

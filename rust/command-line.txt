@@ -105,7 +105,7 @@ memory show
 playbook	
 prove	--artifact --label --task --timeout -t
 report	--for --task -t
-retro	--all --days -a
+retro	--all --days --hygiene -a
 route	
 rsi	
 rsi adopt	--baseline --manifest
@@ -118,7 +118,7 @@ self
 setup	--bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	
-task block	--need --reason --task -t
+task block	--need --reason --recommend --task -t
 task cancel	--from --why
 task due	--task -t
 task edit	--goal --important --layer --not-important --not-urgent --task --title --urgent -t

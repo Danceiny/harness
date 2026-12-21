@@ -1401,7 +1401,7 @@ fn stop(run: &mut Run) -> Result<()> {
                 reasons.extend(decision_gaps);
             }
         }
-        let interrogate_gaps = crate::interrogate::gate_problems(task);
+        let interrogate_gaps = crate::interrogate::gate_problems_for(run.project.as_ref(), task);
         if !interrogate_gaps.is_empty() {
             marks.push(format!(
                 "interrogate:{}",

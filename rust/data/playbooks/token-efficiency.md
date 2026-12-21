@@ -9,15 +9,15 @@ Every token costs money and time: spend the flagship model on judgment (architec
 
 ## Method
 1. **Split judgment from execution.** Give each step a role and confirm its tier with `harness route <role>`: flagship for architect, reviewer, debugger, planner; flash for coder, tester, runner, scribe. Produces: step list with roles.
-2. **Write a work order** that a cheaper model can finish without asking you anything, and carry it in the task's goal and DoD (`harness task new "<title>" --goal "<order>" --check "<item> :: <command>"`). Produces: an executable work order.
-   - Goal: one sentence, the observable outcome.
-   - File scope: the paths it may change and the paths it must not touch.
+2. **Write a context-first work order (Context, not Control)** that a cheaper model can finish autonomously without micromanagement, and carry it in the task's goal and DoD (`harness task new "<title>" --goal "<order>" --check "<item> :: <command>"`). Produces: an executable work order.
+   - Goal & why: one sentence on the observable outcome and the problem it solves.
+   - File scope & non-goals: the paths it may change, the paths it must not touch, and what is out of scope.
    - Context: 3–10 facts as pointers (`src/billing/refund.py:120`), not pasted files.
-   - Acceptance: the command that must exit 0.
+   - Acceptance & autonomy: the command that must exit 0, plus which reversible trade-offs the worker may decide alone.
    - Known traps: for example "needs a local Redis", "this test is order-dependent".
-   - Stop conditions: report instead of improvising when the scope is exceeded, acceptance looks unreachable, or an irreversible step appears.
+   - Stop conditions: report with facts and `--recommend` instead of improvising when the scope is exceeded, acceptance looks unreachable, or an irreversible step appears.
 3. **Delegate**: `harness delegate --role coder "<the order>"` (or tester, runner); use `harness drive` when the worker should loop until the DoD passes. Produces: running workers.
-4. **Review, do not redo**: on the flagship tier, check the diff and evidence against the order's acceptance. If a worker fails the same step twice, escalate that step to the flagship with both failures attached; never retry it unchanged a third time. Produces: review verdict.
+4. **Review independently, do not redo**: on the flagship tier (or a different model/context for cognitive diversity), check the diff and evidence against the order's acceptance; use `harness interrogate` when the risk warrants adversarial counterexamples. If a worker fails the same step twice, escalate that step to the flagship with both failures attached; never retry it unchanged a third time. Produces: review verdict.
 5. **Keep context small**: load a playbook only when its situation arises (`harness playbook`, then `harness playbook <name>`); search for the symbol and read about 50 lines around it instead of whole files; from long outputs keep the failing lines and the exit code, store the rest with `harness prove` and cite the evidence id; keep always-loaded instructions to a few lines and move the rest into playbooks. Produces: lean context.
 6. **Never pay twice**: record findings in the handoff once; do not re-read unchanged files or re-run unchanged checks. Produces: no duplicate reads.
 7. **Keep continuity agent-agnostic**: `harness checkpoint -m` after each decision or step; workspace-relative references only (`src/app/handler.go:88`, never `/Users/<name>/...`); `harness handoff --check` passes; commit and push the handoff with the code (`harness sync`); leave regenerable artifacts (builds, caches) local. Produces: a pushed handoff any agent can resume from.

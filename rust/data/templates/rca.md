@@ -24,11 +24,11 @@ One clock (UTC). Every row has a source. Do not write a cause in this table.
 
 ## Root cause
 
-The mechanism, reproduced or proven from evidence. "Human error" is not a cause: say what let it through.
+The mechanism, reproduced or proven from evidence. Stay blameless and facts-first: "human error" is not a cause — say what system gap let it through.
 
 ## What we change
 
-| Action | Kind (stop the bleeding / remove the cause / detect sooner) | Owner | By when | Check that keeps it fixed |
+| Action | Kind (stop the bleeding / remove the cause / detect sooner / prune obsolete rule) | Owner | By when | Check that keeps it fixed |
 |---|---|---|---|---|
 
 ## What stays open

@@ -52,7 +52,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task show` | Show a task |
 | `harness task focus` | Take a task in hand. Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
 | `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
-| `harness task block` | Say the task cannot move, and exactly what is needed from the human |
+| `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline |
@@ -118,7 +118,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness playbook` | Engineering method, one page each |
-| `harness template` | Task brief, design, ADR, RCA, test plan, status; **pack-repo**, **pack-domain**, **pack-stack** scaffolds |
+| `harness template` | Task brief, context brief, design, ADR, RCA, test plan, status; **pack-repo**, **pack-domain**, **pack-stack** scaffolds |
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
 | `harness drive` | Hold a headless agent on the task until it is done, blocked or out of budget |
@@ -137,7 +137,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
 | `harness lesson rm` | Remove a lesson |
-| `harness retro` | What the journal says about how work has gone |
+| `harness retro` | What the journal says about how work has gone; `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
 | `harness rsi sample` | Generate a self-contained sample source candidate (repo + linked worktree + round + v1 manifest) under `<dir>` |

@@ -423,6 +423,8 @@ pub struct ReportConfig {
     pub lead_max_chars: i64,
     pub max_chars: i64,
     pub max_highlights: i64,
+    /// Flag vague hedging in the opening conclusion (e.g. "probably", "mostly done", "基本完成").
+    pub check_hedging: bool,
 }
 
 impl Default for ReportConfig {
@@ -433,6 +435,7 @@ impl Default for ReportConfig {
             lead_max_chars: 200,
             max_chars: 6000,
             max_highlights: 5,
+            check_hedging: true,
         }
     }
 }
@@ -603,6 +606,11 @@ pub struct Gates {
     /// The one command that says this tree is good; empty closes tasks without a verification run.
     pub verify: String,
     pub timeout_minutes: i64,
+    /// Ownership layers (e.g. `system`, `cross_org`, `platform`, `P7`–`P9`, `2-2`–`3-2`) that
+    /// automatically require an evidence-backed `harness interrogate` report before stopping.
+    pub interrogate_layers: Vec<String>,
+    /// Require `--recommend` on `harness task block` so escalations carry options and a recommendation.
+    pub require_block_recommendation: bool,
 }
 
 impl Default for Gates {
@@ -610,6 +618,8 @@ impl Default for Gates {
         Self {
             verify: String::new(),
             timeout_minutes: 30,
+            interrogate_layers: Vec::new(),
+            require_block_recommendation: false,
         }
     }
 }

@@ -1067,12 +1067,28 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let reason = args.opt("reason").to_string();
     let need = args.opt("need").to_string();
-    tasks::block(&mut task, &reason, &need)?;
+    let recommend = args.opt("recommend").to_string();
+    if recommend.trim().is_empty()
+        && config::load_project(&project)
+            .map(|cfg| cfg.gates.require_block_recommendation)
+            .unwrap_or(false)
+    {
+        bail!(
+            "this project requires a recommendation when escalating (`[gates].require_block_recommendation`): \
+             add --recommend \"<your recommended option or default>\""
+        );
+    }
+    tasks::block_with(&mut task, &reason, &need, &recommend)?;
     let mode = clock::status(times_of(&task), None)?.mode;
+    let body = if recommend.trim().is_empty() {
+        format!("{}\nNeeds: {}", reason, need)
+    } else {
+        format!("{}\nNeeds: {}\nRecommended: {}", reason, need, recommend)
+    };
     let told = notify::send(
         "blocked",
         &format!("Blocked: {}", task.title),
-        &format!("{}\nNeeds: {}", reason, need),
+        &body,
         Some(&project),
         &task.id,
         "",
@@ -1092,6 +1108,9 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
              what is needed — {}",
             task.id, need
         ));
+    }
+    if !recommend.trim().is_empty() {
+        say(&format!("Recommended: {}", util::one_line(&recommend, 300)));
     }
     say("Take up other open work (`harness board`), or stop.");
     Ok(EXIT_OK)

@@ -70,7 +70,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness sync` | 提交并推送任务记录与交接 |
 | `harness inbox list` | 尚未归类的人的消息 |
 | `harness inbox show` | 完整查看一条消息 |
-| `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other |
+| `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理 |
 | `harness ask add` | 把别人要做的事记为草稿 |
 | `harness ask list` | 任务的请示，最早的在前 |
 | `harness ask send` | 发送草稿请示——`--channel notify\|human\|other`，或用 `--channel engineer --to <engineer>` 发给本机另一位工程师 |

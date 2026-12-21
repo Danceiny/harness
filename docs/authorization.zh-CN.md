@@ -206,6 +206,17 @@ command = 'hooks\.slack\.com/services/T000/B000/'
 
 harness 第一次看到检出时会接受它找到的内容：没有更早的东西可以比较。
 
+## Agent 不能声称什么
+
+一句话不是记录。停止时会读取最终消息里的断言：声称达成结果的句子（「done」「fixed」「passed」「deployed」「已合入 master」「已不再使用」……）。每一条都必须引用 `harness prove -- <command>` 或 `harness verify` 打印的证据 id，或一个提交，并且该引用会被检查：运行存在、通过，并且是在当前代码树上做的。没有运行支撑的断言会被拒绝一次；同样的措辞第二次被拒绝只记入日志，不再重复拒绝。
+
+另外两种结束回合的方式同样会被拒绝：
+
+- **「完成了，只是……」**——断言同时列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」，在标签下或作为列表项）。未完成的内容必须结构化：用 `harness task block --reason "…" --need "…"` 阻塞任务（需要别人行动时用 `harness ask add`），用 `harness task new` 建一个自己的任务，或者不要做完成断言。
+- **手里没有任务**——在已初始化的仓库里，一个从未创建任务（例如 harness 在会话中途安装）的会话在声称结果后停止会被拒绝一次，并指引它使用 `harness task new`。刚刚用 `harness done` 关闭任务的会话是在报告一条已验证的记录，可以通过。
+
+人的消息同样如此：`harness inbox triage M-n --kind task` 必须点名消息变成的任务（`--task <id>`，或 `harness task new … --from M-n`）。没有时被拒绝（退出 1），消息保持未处理；没有关联任务的旧 `task` 记录同样保持未处理，并会卡住停止。
+
 ## Agent 不能做什么
 
 权限属于人，Agent 会话无法触及：

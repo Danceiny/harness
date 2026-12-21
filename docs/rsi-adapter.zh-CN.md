@@ -157,6 +157,8 @@ harness 不实现 GEPA、OPRO、ACE 或 RRSI 搜索。当那些**输出**携带�
 
 带前三名和理由的历史样例报告在 [`experiments/rsi-009/`](../experiments/rsi-009/README.md)。
 
+市场反馈轮次也可以喂给队列：SELL-07 反馈闭环（[`experiments/sell-07/`](../experiments/sell-07/README.md)）把一轮的漏斗结果映射到一个动作（认知缺口 → 改文案；发布失败 → 改上手引导；真实交付失败 → 作为 #25 的候选；没有需求证据 → 暂停扩张），当走的是真实交付失败分支且 Builder 接受工程建议时，会产出一个候选（`harness.sell.feedback.candidate/v1`），它的 `evolve_entry` 具有 `evolve queue` 条目的形状（`source_kind = repeated-failure`，记录无法估计时为未知预算），以便 RSI 折叠进 `harness evolve queue --json` 或用 `--manual` 打分。该闭环仅离线运行：试运行使用合成数据，保留市场验证 TODO，绝不把试用当作购买；没有改动任何 Rust 核心命令。
+
 ## 回放种子（RSI-001）
 
 回放种子是从历史中切出的任务，**在起始树上失败、在修复上通过**：生成器只看到任务和起始 SHA，验证器持有隐藏验收。目录位于 [`rsi/`](../rsi/README.md)：给生成器的卡片在 `rsi/seeds/`，隐藏验收脚本和参考元数据在 `rsi/hidden/`，拆分和分组在 `rsi/manifest.json`，筛除候选和缺口在 `rsi/gaps.json`。

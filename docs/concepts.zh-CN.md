@@ -129,6 +129,10 @@ harness task pause --why "the vendor moved the date" --from M-12
 
 **它是强制的，不是建议。** Agent 工具有停止 hook 时，带着未完成项结束回合会被拒绝并列出未完成项。没有时，`harness drive` 从外部维持循环。持续尝试停止而中间不做任何工作的 Agent（默认三次拒绝）不会永远循环：任务变为 `stalled` 并通知人。手里没有任务但有等待任务时，停止会被拒绝一次并点名下一个（`[stop] advance_queue`）。无法读取的项目文件或任务记录本身就是拒绝的理由——看不见的闸门不会打开——如果闸门本身崩溃，它仍然约束住，然后把任务交给人。
 
+**「完成了，只是……」不算完成。** 最终消息声称达成结果并列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」——在标签下或作为列表项）会被拒绝一次：未完成的内容必须变得结构化——阻塞到任务上（`harness task block --reason "…" --need "…"`，需要别人行动时先用 `harness ask add`），用 `harness task new` 建一个自己的任务，或者放弃完成断言。同一措辞的断言缺少证据只拒绝一次；之后的只计数留档。
+
+**没有任务不是逃生通道。** 在已初始化的仓库里，手里没有任务的会话（harness 中途安装，或未创建任务）在声称结果后停止会被拒绝一次，并被指向 `harness task new`——一句话不是记录。断言引用的证据 id 会按与任务相同的规则对照项目自己的运行和提交检查；刚用 `harness done` 关闭任务的会话在报告一条已验证的记录，可以通过。
+
 ## 证据
 
 没有运行的断言只是猜测。每次验证都会被记录：
@@ -185,7 +189,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 
 | 类别 | 含义 | 接下来做什么 |
 |---|---|---|
-| `task` | 新工作 | `harness task new "<title>" --from M-7 …` |
+| `task` | 新工作 | `harness task new "<title>" --from M-7 …`（消息必须指名任务：创建时用 `--from M-7`，或 `--task <id>`；没有时归类会被拒绝，消息保持未处理） |
 | `change` | 已有任务的定义变了 | 更新它的完成标准 |
 | `question` | 他们想要一个答案 | 回答它 |
 | `decision` | 他们对悬而未决的事做了决定 | 记入交接 |
@@ -194,6 +198,8 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `other` | 都不是 | — |
 
 仅仅是一条批准（`approve R-…`）的消息会自行归类。
+
+归类是停止闸门读取的内容：没有类别的消息会卡住停止。`harness inbox triage M-7 --kind task` 没有 `--task` 会被拒绝（退出 1），而不是记成已归类却没有任务；在该规则之前写入、没有关联任务的 `task` 记录会留在 `harness inbox list` 里，像未归类的消息一样卡住停止。
 
 ## 模型分层、委派与驱动
 

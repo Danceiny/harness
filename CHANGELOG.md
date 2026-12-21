@@ -57,6 +57,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **SELL-04 follow-up: the #18 measurement stays a placeholder and the replay checks the handoff it resumes from (Refs #35).**
+  The worked opportunity record and its template use `opp-20261221-parallel-verify-wait` (the id of the #34
+  problem card) and cite #34 as a problem source; a new `measurement` block carries the four #34/#18 metrics
+  (`wait_minutes`, `rerun_count`, `human_minutes`, `misused_result_count`) as `pending` placeholders —
+  `value: null` and a note `待 #18 实测` — never as measured data. The validator refuses a placeholder that
+  carries a value or lacks that note, and a `recorded` metric without a numeric value or recorded evidence
+  (`measurement.<metric>.value` / `.evidence` → `evidence_required` / `blocked_effect_claim`). The replay
+  now writes the scratch project contract with `harness init` and runs `harness handoff --check -t <task>`
+  after every checkpoint and whenever a closed task is resumed, so a resume reads a handoff checked to be
+  current and portable and still naming `opportunity_id=…`; the next task's checkpoint is written once
+  across reruns. Tests: `experiments/sell-04/test_validator.py` (26 tests); docs:
+  `experiments/sell-04/README.md` and the seller-workflow pack bindings.
 - **Bilingual documentation (Refs #53).** Every document in the repository root (`README.md`,
   `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md`, `CHANGELOG.md`) and under
   `docs/` now has a Simplified Chinese edition (`<name>.zh-CN.md`) with a language switch link at the

@@ -76,7 +76,7 @@ export GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_AUTHOR_DATE="2026-12-21T10:00:00+00:00"
 export GIT_COMMITTER_DATE="2026-12-21T10:00:00+00:00"
 
-OPP="opp-parallel-verify-wait"
+OPP="opp-20261221-parallel-verify-wait"
 LOG="$ROOT/replay.log"
 : > "$LOG"
 # If a step fails under `set -e`, print the log to stderr so the failure is never silent.
@@ -97,6 +97,21 @@ h() {
   "$BIN" "$@" >> "$LOG" 2>&1
 }
 py() { python3 - "$@"; }
+# handoff_check <task>: confirm the handoff a successor would pick up is current and portable
+# (harness handoff --check) and still names the opportunity it serves. Fails the run when the
+# handoff has drifted, holds a bare path or a broken link, or lost the opportunity_id.
+handoff_check() {
+  h handoff --check -t "$1"
+  "$BIN" handoff -t "$1" 2>> "$LOG" | grep -F -q "opportunity_id=$OPP" || {
+    say "handoff_check task=$1 failed: handoff does not name opportunity_id=$OPP"
+    return 1
+  }
+  say "handoff_check task=$1 ok"
+}
+# handoff_has <task> <text>: true when the task's handoff already records <text>.
+handoff_has() {
+  "$BIN" handoff -t "$1" 2>/dev/null | grep -F -q -- "$2"
+}
 
 cd "$REPO"
 if [ ! -d .git ]; then
@@ -108,18 +123,16 @@ fi
 say "# SELL-04 replay: opportunity_id=$OPP"
 say "scratch_root=$ROOT harness_home=$HARNESS_HOME harness_bin=$BIN"
 h setup --name "Seller Demo" --role "seller" --id seller-demo
+if [ ! -d experiments/sell-04 ]; then
+  mkdir -p experiments/sell-04
+  cp -R "$HERE/." experiments/sell-04/
+  rm -rf experiments/sell-04/results
+fi
 if [ ! -f .harness/project.toml ]; then
-  mkdir -p .harness
-  cat > .harness/project.toml <<'TOML'
-# The SELL-04 scratch site contract: one verification gate and the seller-workflow pack pin.
-[project]
-id = "sell04"
-name = "sell04-demo"
+  h init --name "sell04-demo" --id sell04 --verify "sh experiments/sell-04/demo_try.sh"
+  cat >> .harness/project.toml <<'TOML'
 
-[gates]
-verify = "sh experiments/sell-04/demo_try.sh"
-timeout_minutes = 5
-
+# SELL-04 pack binding: the seller-workflow org pack is plain files, not Rust core.
 [packs]
 remote = "experiments/sell-04/pack"
 rev = "local"
@@ -127,11 +140,6 @@ rev = "local"
 [domains]
 ids = ["seller-workflow"]
 TOML
-fi
-if [ ! -d experiments/sell-04 ]; then
-  mkdir -p experiments/sell-04
-  cp -R "$HERE/." experiments/sell-04/
-  rm -rf experiments/sell-04/results
 fi
 # Every harness command below runs from the scratch repo root and names its script by a
 # workspace-relative path, so the recorded evidence holds no machine-specific path.
@@ -230,11 +238,13 @@ T_MEASURE="$(ensure_task "Measure parallel verify contention" \
   "Measurement script records concurrent wait and serial control")"
 EV_MEASURE=""
 if [ "$(task_state "$T_MEASURE")" = "done" ]; then
+  handoff_check "$T_MEASURE"
   say "step_measure=done (resumed: task $T_MEASURE already closed)"
 else
   EV_MEASURE="$(prove_step "$T_MEASURE" "sell-04 $OPP: measure" sh "$REL/measure_parallel_verify.sh" --seat-seconds 1)"
   [ -n "$EV_MEASURE" ] || EV_MEASURE="E-unrecorded"
   h checkpoint -t "$T_MEASURE" -m "Measured parallel verify contention with $EV_MEASURE; next: draft the seller demo"
+  handoff_check "$T_MEASURE"
   h dod attest D1 -t "$T_MEASURE" --evidence "measure_parallel_verify.sh summary contention_reproduced=yes; $EV_MEASURE"
   h done -t "$T_MEASURE" --summary "Measured parallel verify contention; evidence $EV_MEASURE"
   say "step_measure=done task=$T_MEASURE evidence=$EV_MEASURE"
@@ -246,6 +256,7 @@ T_DEMO="$(ensure_task "Draft seller demo" \
   "Demo draft passes check_demo_draft.sh" "Demo draft cites its evidence id")"
 EV_DEMO=""
 if [ "$(task_state "$T_DEMO")" = "done" ]; then
+  handoff_check "$T_DEMO"
   say "step_demo=done (resumed: task $T_DEMO already closed)"
 else
   mkdir -p demo
@@ -268,6 +279,7 @@ PY
   git add -A
   git commit -q -m "sell-04: demo draft cites $EV_DEMO" || true
   h checkpoint -t "$T_DEMO" -m "Demo draft demo/demo-draft.md checked with $EV_DEMO; next: ask the owner to authorize the simulated trial"
+  handoff_check "$T_DEMO"
   h dod attest D1 -t "$T_DEMO" --evidence "demo/demo-draft.md checked by check_demo_draft.sh; $EV_DEMO"
   h dod attest D2 -t "$T_DEMO" --evidence "$EV_DEMO"
   h done -t "$T_DEMO" --summary "Seller demo draft written, checked and citing $EV_DEMO"
@@ -289,6 +301,7 @@ T_TRIAL="$(ensure_task "Run simulated trial" \
   "Simulated trial passes and is kept apart from user validation" "Trial result cites its evidence id")"
 EV_TRIAL=""
 if [ "$(task_state "$T_TRIAL")" = "done" ]; then
+  handoff_check "$T_TRIAL"
   say "step_trial=done (resumed: task $T_TRIAL already closed)"
 else
   ASK_ID="$(ask_id_of "$T_TRIAL")"
@@ -305,6 +318,7 @@ else
     say "ask_exists id=$ASK_ID (not created again)"
   fi
   h checkpoint -t "$T_TRIAL" -m "Owner authorization $ASK_ID recorded; next: run the offline simulated trial"
+  handoff_check "$T_TRIAL"
   EV_TRIAL="$(prove_step "$T_TRIAL" "sell-04 $OPP: simulated trial" sh "$REL/trial_simulate.sh" demo/demo-draft.md --reviewers 3)"
   [ -n "$EV_TRIAL" ] || EV_TRIAL="E-unrecorded"
   TR_OUT="$ROOT/trial-result.json"
@@ -329,6 +343,7 @@ doc = {
 open(out, "w", encoding="utf-8").write(json.dumps(doc, indent=2) + "\n")
 PY
   h checkpoint -t "$T_TRIAL" -m "Simulated trial passed (3 scripted reviewers), evidence $EV_TRIAL; simulated only, user validation not started"
+  handoff_check "$T_TRIAL"
   h dod attest D1 -t "$T_TRIAL" --evidence "trial_simulate.sh result: simulated_trial=pass reviewers=3 real_users=0; $EV_TRIAL"
   h dod attest D2 -t "$T_TRIAL" --evidence "trial result experiments/sell-04/pack/domains/custom/seller-workflow/results/trial-result.json; $EV_TRIAL"
   h done -t "$T_TRIAL" --summary "Simulated trial passed with 3 offline reviewers; evidence $EV_TRIAL"
@@ -343,11 +358,13 @@ NEXT_STATE="$(task_state "$T_NEXT")"
 if [ "$NEXT_STATE" != "done" ]; then
   h task relate "$T_NEXT" "$T_DEMO" >/dev/null 2>&1 || true
   h task relate "$T_NEXT" "$T_TRIAL" >/dev/null 2>&1 || true
-  if [ -z "$(last_evidence "$T_NEXT" "sell-04 $OPP: next")" ] && [ "$RECORD_EVIDENCE" = 1 ]; then
+  if ! handoff_has "$T_NEXT" "Next task from $OPP"; then
     h checkpoint -t "$T_NEXT" -m "Next task from $OPP: package seller-workflow pack; user and paid validation not started"
   fi
+  handoff_check "$T_NEXT"
   say "step_next=$NEXT_STATE task=$T_NEXT (next: package seller-workflow org pack)"
 else
+  handoff_check "$T_NEXT"
   say "step_next=done task=$T_NEXT"
 fi
 

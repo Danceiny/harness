@@ -2,13 +2,13 @@
 
 Issue [#35](https://github.com/Danceiny/harness/issues/35) (roadmap #14). A reusable Seller workflow sample that runs offline in this repository: one `opportunity_id` links the audience, problem source, hypothesis, owner, budget, experiment, tasks, evidence, trial result and decision. Channel logic (publishing, contacting customers, telemetry) stays out of the Rust core and out of this pack.
 
-**Conclusion.** The chain #9 → #18 → demo draft → simulated trial → next task replays in a scratch `HARNESS_HOME` with the existing harness commands (`task`, `checkpoint`, `handoff`, `prove`, `ask`, `dod`, `done`), the record validates (`ok=true`, `stage=ready`), a second run resumes from the handoff and creates no duplicate task or evidence, and the refusal rules hold (19/19 tests). No product code changed; the format, validator and sample are plain files under `experiments/sell-04/`.
+**Conclusion.** The chain #9 → #18 → demo draft → simulated trial → next task replays in a scratch `HARNESS_HOME` with the existing harness commands (`task`, `checkpoint`, `handoff --check`, `prove`, `ask`, `dod`, `done`), the record validates (`ok=true`, `stage=ready`) with the four #18 metrics kept as `pending` placeholders (`value: null`, note `待 #18 实测`) rather than fabricated results, a second run resumes from the checked handoff and creates no duplicate task or evidence, and the refusal rules hold (26/26 tests). No product code changed; the format, validator and sample are plain files under `experiments/sell-04/`.
 
 ## What is here
 
 | Path | What it is |
 |---|---|
-| `opportunity.json` | The worked example: the validated `harness.sell.opportunity/v1` record for `opp-parallel-verify-wait` |
+| `opportunity.json` | The worked example: the validated `harness.sell.opportunity/v1` record for `opp-20261221-parallel-verify-wait` |
 | `validate_opportunity.py` | Minimal stdlib-only validator: required fields and the workflow rules (exit 0 valid, 1 refused, 2 unreadable) |
 | `test_validator.py` | Tests: every refusal path of the validator and the replay (interrupt, resume, no duplicates) |
 | `replay_sell04.sh` | The replay: measure → demo draft → owner authorization ask → simulated trial → next task; idempotent and resumable |
@@ -25,7 +25,7 @@ Issue [#35](https://github.com/Danceiny/harness/issues/35) (roadmap #14). A reus
 
 One JSON record per opportunity; every field is described in
 [`pack/domains/custom/seller-workflow/bindings/opportunity-schema.md`](pack/domains/custom/seller-workflow/bindings/opportunity-schema.md).
-The same `opportunity_id` (here `opp-parallel-verify-wait`) is on the record, the trial result, the summary and the task goals.
+The same `opportunity_id` (here `opp-20261221-parallel-verify-wait`, the id of the #34 problem card `experiments/sell-03/problem-card.json` and the #18 measurement data) is on the record, the trial result, the summary and the task goals.
 
 | Link | Field | Worked example |
 |---|---|---|
@@ -39,10 +39,11 @@ The same `opportunity_id` (here `opp-parallel-verify-wait`) is on the record, th
 | Evidence | `evidence[]` (`id` E-…, `kind`, `status`, `claim`) | measurement, demo, trial_simulated |
 | Trial result | `trial.{mode,status,reviewers,result,evidence_ids}` | simulated, completed, 3 scripted reviewers, pass |
 | Validations | `validations.{technical,user,paid}` | technical passed; user not_started; paid not_started |
+| Measurement | `measurement.requirements`, `measurement.metrics.*` | four #18 metrics (`wait_minutes`, `rerun_count`, `human_minutes`, `misused_result_count`) as `pending` placeholders (`value: null`, note `待 #18 实测`) |
 | Decision | `decision.{status,note}` and `next_task` | continue → package seller-workflow org pack |
 
 Evidence kinds: `measurement`, `demo`, `trial_simulated`, `trial_real`, `user_validation`, `payment`.
-Statuses: evidence `recorded`/`planned`; authorization `not_requested`/`pending`/`granted`/`denied`; trial `not_started`/`completed`/`failed`; validation `not_started`/`passed`/`failed`/`not_applicable`; decision `pending`/`continue`/`change`/`stop`.
+Statuses: evidence `recorded`/`planned`; authorization `not_requested`/`pending`/`granted`/`denied`; trial `not_started`/`completed`/`failed`; validation `not_started`/`passed`/`failed`/`not_applicable`; decision `pending`/`continue`/`change`/`stop`; measurement `pending`/`recorded`.
 
 ## Rules the validator enforces
 
@@ -57,9 +58,44 @@ Statuses: evidence `recorded`/`planned`; authorization `not_requested`/`pending`
 | A valid record that is not authorized yet | — (exit 0) | `draft` / `awaiting_authorization` |
 | External opportunity with a market step `not_applicable` | `external_cannot_skip_market` | `refused` |
 | Internal refactor with user and paid `not_applicable` | allowed | `ready` / `advance` |
+| Measurement `pending` metric with a value, or a note that does not say `待 #18 实测` | `measurement.<metric>.placeholder` | `refused` |
+| Measurement `recorded` metric without a numeric value | `measurement.<metric>.value` | `evidence_required` / `blocked_effect_claim` |
+| Measurement `recorded` metric without recorded evidence (none, planned or unknown id) | `measurement.<metric>.evidence` | `evidence_required` / `blocked_effect_claim` |
+| Missing `measurement` section, `requirements`, or one of the four #18 metrics | `measurement.requirements`, `measurement.<metric>` | `refused` |
 | Duplicate `task_id` in `tasks[]` | `duplicate_task` | `refused` |
 
 The three ledgers are never merged: `technical` needs measurement/demo/trial evidence, `user` needs recorded `user_validation` or `trial_real` evidence (a simulated trial never counts), `paid` needs recorded `payment` evidence. `kind = "internal_refactor"` may skip the market steps (`user`, `paid` = `not_applicable`); `kind = "external"` may not.
+
+## Measurement placeholders (#18)
+
+The `measurement` block names the requirements from #34's
+[`experiments/sell-03/measurement-requirements.md`](../sell-03/measurement-requirements.md) (M1–M4) and
+carries the four metrics #18 must measure:
+
+| Metric | #18 requirement | What a `recorded` value needs |
+|---|---|---|
+| `wait_minutes` | M1 wait minutes per qualified delivery, concurrent vs serial | numeric value + recorded evidence id |
+| `rerun_count` | M2 reruns per delivery, with reason | numeric value + recorded evidence id |
+| `human_minutes` | M3 human minutes per delivery | numeric value + recorded evidence id |
+| `misused_result_count` | M4 misused verification results per experiment | numeric value + recorded evidence id |
+
+The #18 full-`make verify` numbers are **not measured yet**, so every metric is a `pending`
+placeholder: `value` is `null` (never `0` or a guess) and the note says `待 #18 实测`. The record still
+validates, because no claim is derived from a placeholder. The partial #18 data in
+`experiments/rsi-006/results/metrics.json` is n=1 and golden-corpus-only, not the full gate
+measurement the #34 requirements ask for, so it does not fill these metrics. To record a metric, set
+`status: "recorded"`, a numeric `value` and `evidence_ids` naming recorded evidence; the validator
+refuses a placeholder that carries a value or lacks the `待 #18 实测` note, and refuses a `recorded`
+metric without a value or recorded evidence (`evidence_required` / `blocked_effect_claim`).
+
+## Handoff check
+
+The handoff a successor resumes from is checked, not assumed. After each `harness checkpoint` and
+whenever a step resumes an already-closed task, `replay_sell04.sh` runs
+`harness handoff --check -t <task>`: the step fails if the handoff is missing, has nothing recorded
+since creation, or contains an absolute/machine-specific path or a broken relative link. The replay
+then reads the handoff with `harness handoff -t <task>` and asserts it still names the opportunity
+(`opportunity_id=…` in its goal). A resume therefore starts from a handoff that passed the check.
 
 ```sh
 python3 experiments/sell-04/validate_opportunity.py experiments/sell-04/opportunity.json
@@ -72,7 +108,7 @@ From the repository root. Everything runs in a scratch `HARNESS_HOME` and scratc
 ```sh
 (cd rust && cargo build --locked --bin harness)     # or use an installed harness on PATH
 
-# 1. The tests: 18 validator refusal paths + the replay (interrupt, resume, no duplicates)
+# 1. The tests: 25 validator tests + the replay (interrupt, resume, no duplicates, handoff checks)
 python3 experiments/sell-04/test_validator.py --bin target/debug/harness
 
 # 2. The replay in a fresh scratch world (records evidence ids, writes the record)
@@ -94,38 +130,40 @@ python3 experiments/sell-04/validate_opportunity.py experiments/sell-04/opportun
 
 What a run does, step by step (all in the scratch repo, with the harness binary named by `--bin`):
 
-1. `harness setup --name "Seller Demo" --role seller --id seller-demo` and a scratch `.harness/project.toml` pinning the pack (`[packs] remote = "experiments/sell-04/pack"`, `[domains] ids = ["seller-workflow"]`).
-2. **Measure** — task `Measure parallel verify contention`; `harness prove -- sh experiments/sell-04/measure_parallel_verify.sh --seat-seconds 1`; `harness checkpoint`; `harness dod attest D1`; `harness done`.
-3. **Demo draft** — task `Draft seller demo`; writes `demo/demo-draft.md`; `harness prove -- sh experiments/sell-04/check_demo_draft.sh demo/demo-draft.md`; `harness checkpoint`; `harness dod attest D1 D2`; `harness done`.
-4. **Simulated trial** — task `Run simulated trial`; `harness ask add` → `harness ask send` → `harness ask answer` (the owner's authorization, recorded offline); `harness checkpoint`; `harness prove -- sh experiments/sell-04/trial_simulate.sh demo/demo-draft.md --reviewers 3`; `harness checkpoint`; `harness dod attest D1 D2`; `harness done`.
-5. **Next task** — task `Package seller-workflow org pack` (`harness task new … --layer module`), `harness task relate` to the demo and trial tasks, `harness checkpoint` with the next step; stays open.
-6. `harness prove -- sh experiments/sell-04/check_pack_binding.sh`; builds the opportunity record from the task ids and evidence ids; validates it; writes the record, trial result and summary into the scratch repo's pack `results/` directory.
+1. `harness setup --name "Seller Demo" --role seller --id seller-demo`; `harness init --name "sell04-demo" --id sell04 --verify "sh experiments/sell-04/demo_try.sh"` writes the scratch project contract, then the pack binding is appended (`[packs] remote = "experiments/sell-04/pack"`, `[domains] ids = ["seller-workflow"]`).
+2. **Measure** — task `Measure parallel verify contention`; `harness prove -- sh experiments/sell-04/measure_parallel_verify.sh --seat-seconds 1`; `harness checkpoint`; `harness handoff --check -t <task>`; `harness dod attest D1`; `harness done`.
+3. **Demo draft** — task `Draft seller demo`; writes `demo/demo-draft.md`; `harness prove -- sh experiments/sell-04/check_demo_draft.sh demo/demo-draft.md`; `harness checkpoint`; `harness handoff --check -t <task>`; `harness dod attest D1 D2`; `harness done`.
+4. **Simulated trial** — task `Run simulated trial`; `harness ask add` → `harness ask send` → `harness ask answer` (the owner's authorization, recorded offline); `harness checkpoint`; `harness handoff --check -t <task>`; `harness prove -- sh experiments/sell-04/trial_simulate.sh demo/demo-draft.md --reviewers 3`; `harness checkpoint`; `harness handoff --check -t <task>`; `harness dod attest D1 D2`; `harness done`.
+5. **Next task** — task `Package seller-workflow org pack` (`harness task new … --layer module`), `harness task relate` to the demo and trial tasks, `harness checkpoint` with the next step (only if the handoff does not record it yet); `harness handoff --check -t <task>`; stays open.
+6. `harness prove -- sh experiments/sell-04/check_pack_binding.sh`; builds the opportunity record from the task ids and evidence ids (with the four #18 metrics kept `pending`); validates it; writes the record, trial result and summary into the scratch repo's pack `results/` directory.
 
 `--record DIR` copies the opportunity record, trial result, summary and evidence metadata there (the files under `results/` in this directory came from one such run). `--out FILE` writes the JSON replay result.
 
 ## Worked example: the chain #9 → #18 → demo draft → simulated trial → next task
 
-Recorded in a scratch home (`HARNESS_HOME=/tmp/sell04-worked2/home`, scratch repo `/tmp/sell04-worked2/repo`) with the binary built from this branch; metadata copies are in `results/evidence/`, the record in `opportunity.json`, the replay result in `results/replay-result.json`.
+Recorded in a scratch home (`HARNESS_HOME=/tmp/sell04-worked.CBx6uf/home`, scratch repo `/tmp/sell04-worked.CBx6uf/repo`) with the binary built from this branch; metadata copies are in `results/evidence/`, the record in `opportunity.json`, the replay result in `results/replay-result.json`.
 
 | Step | Task id | Evidence id | Result |
 |---|---|---|---|
-| Pack binding (seller-workflow named in the brief) | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-735230` | `pack_binding=ok pack=seller-workflow brief=yes` |
-| Measure #9 with the #18 script | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-20dffe` | `contention_reproduced=yes serial_clean=yes results_isolated=yes` (4.77 s) |
-| Demo draft | `T-sell04-20261221-draft-seller-demo` | `E-20261221-4e2b37` | `demo_draft=valid sections=4 evidence_cited=yes simulated_marker=yes` |
-| Simulated trial (owner ask `Q-…` answered offline) | `T-sell04-20261221-run-simulated-trial` | `E-20261221-c2c626` | `simulated_trial=pass reviewers=3 real_users=0` (1.75 s) |
+| Pack binding (seller-workflow named in the brief) | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-c8abab` | `pack_binding=ok pack=seller-workflow brief=yes` |
+| Measure #9 with the #18 script | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-5e1ae5` | `contention_reproduced=yes serial_clean=yes results_isolated=yes` (4.43 s) |
+| Demo draft | `T-sell04-20261221-draft-seller-demo` | `E-20261221-2c3273` | `demo_draft=valid sections=4 evidence_cited=yes simulated_marker=yes` |
+| Simulated trial (owner ask `Q-20261221-0282ed` answered offline) | `T-sell04-20261221-run-simulated-trial` | `E-20261221-df6872` | `simulated_trial=pass reviewers=3 real_users=0` (0.87 s) |
 | Next task | `T-sell04-20261221-package-seller-workflow-org-pack` | — (open, `layer=module`) | next: package the seller-workflow pack; user and paid validation not started |
+
+The record's `measurement.metrics` keeps all four #18 metrics `pending` with `value: null` and a note `待 #18 实测`; #18 has not produced the full-`make verify` numbers yet, so none of them is recorded as a result.
 
 Evidence ids are SHA-bound to the scratch repo's commits and live in the scratch home, so the ids above are the ones from that recorded run; a fresh run prints its own ids. The evidence metadata copies keep the command, task, exit code, duration and commit.
 
-Second run on the same scratch root: `task_created` 0, every step `resumed: task … already closed`, `evidence_exists … (not recorded again)`, 4 tasks and 5 evidence rows in total. Interrupted run (`SELL04_STOP_AFTER=demo`): the demo task's handoff carries the next step; the next run resumes at the trial task and creates only the trial and next-task records (2 `task_created`).
+Second run on the same scratch root: `task_created` 0, every step `resumed: task … already closed`, `handoff_check task=… ok` on each resumed step and after each checkpoint (`handoff --check` exit 0), `evidence_exists … (not recorded again)`, the next task's checkpoint is not appended twice, 4 tasks and 5 evidence rows in total. Interrupted run (`SELL04_STOP_AFTER=demo`): the demo task's handoff carries the next step; the next run resumes at the trial task and creates only the trial and next-task records (2 `task_created`).
 
 ## Real cost
 
 | Item | Cost |
 |---|---|
 | One worker session (this branch) | 1 worker-session budget, spent 1; tokens are accounted in the round ledger |
-| `test_validator.py` (19 tests incl. replay) | about 30 s |
-| One full replay (`measure` 4.8 s + `trial` 1.8 s + harness calls) | about 12 s |
+| `test_validator.py` (26 tests incl. replay) | about 30 s |
+| One full replay (`measure` 4.4 s + `trial` 0.9 s + harness calls) | about 12 s |
 | `measure_parallel_verify.sh --seat-seconds 1` | about 5 s (two 1 s seat holds concurrent + two serial) |
 | External service spend, customer contact, publishing | 0 — offline only |
 
@@ -133,6 +171,7 @@ Second run on the same scratch root: `task_created` 0, every step `resumed: task
 
 - **Simulated:** the trial (three offline scripted reviewers running the demo's Try action in scratch directories, `real_users=0`), and the owner's authorization answer (recorded through `harness ask answer` in the scratch home, not a human typing it).
 - **Measured here:** the #9/#18 contention as a scaled reproduction (two workers on one seat lock, 1 s seat, 0.1 s poll) — not the full 20-minute `make verify`; the full #18 measurement is tracked in #18.
+- **Not measured yet:** the four #18 metrics in the opportunity record stay `pending` (`value: null`, note `待 #18 实测`) until #18 produces the full `make verify` numbers; the scaled reproduction does not fill them, and the partial #18 data (n=1, golden corpus only) is not treated as a result.
 - **Not done (needs separate authorization):** publishing the demo, contacting customers, telemetry, real user validation, paid validation.
 
 ## Next hypothesis

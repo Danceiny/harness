@@ -1,0 +1,730 @@
+{
+ "schema": "harness.rsi007.report/v0",
+ "mode": "real",
+ "simulated": false,
+ "run_id": "rsi007",
+ "fallback": false,
+ "outcome": "no-improvement",
+ "manifest": {
+  "schema": "harness.rsi.candidate/v0",
+  "id": "cand_rsi007_anchor",
+  "host": "gear",
+  "hypothesis": "Gear ACE ran 2 round(s) on the rsi-007-exploration-3 batch: no proposed playbook edit scored higher than the baseline (2/3); ACE nominated the anchor, so the shipped testing playbook is kept unchanged",
+  "targets": [
+   "playbook:testing"
+  ],
+  "bad_evidence": [
+   "E-20261221-cef834"
+  ],
+  "good_evidence": [
+   "E-20261221-a940a0",
+   "E-20261221-55f210"
+  ],
+  "suite": "rsi-007-exploration-3",
+  "diff_ref": "candidate.diff",
+  "experiment": {
+   "mode": "real",
+   "simulated": false,
+   "run_id": "rsi007",
+   "arm": "ace",
+   "outcome": "no-improvement",
+   "nominee": "anchor",
+   "gear_pin": {
+    "package": "rsi-gear",
+    "version": "0.2.5",
+    "tag": "v0.2.5",
+    "commit": "cb89ebaf8602b613682d41e501d3e549246b8e1c",
+    "npm_tarball_sha256": "62d61461d55fb6ce88fddf78856f087d6e7b27092dbc0deaa6a956c7fef63efc",
+    "ace_py_sha256": "fd788dc2af7119de20cc23ab4a0b338ba6e612644c1ae5b2a4ba843a090dbae6",
+    "playbook_py_sha256": "ef3e543008b4dc03346ab8bc7f79fe2622240d9d9dafb03eb05e65f1f2a68d0f"
+   },
+   "rounds": [
+    {
+     "round": 0,
+     "candidate": "cand_1",
+     "playbook_sha256": "b034cd0728e2b21fea68070dece8225976cde474b6653df6146f599f25cf449b",
+     "diff": "--- a/rust/data/playbooks/testing.md\n+++ b/rust/data/playbooks/testing.md\n@@ -37,3 +37,14 @@\n - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.\n - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.\n - Tests sharing a fixed temp path, port or database → isolate per test.\n+\n+## Learned playbook\n+- Add one real end-to-end path with no mocks of your own services when the change is user-facing or touches money, auth or permissions, schema or migrations, or shared code with many callers.\n+- Always test the main failure path; also cover error injection (dependency timeout, 5xx, malformed response), concurrency and duplicates (same request twice, two writers, retry after timeout), limits (0, 1, max, max+1, empty, page larger than cap), and bad input/permissions (missing fields, wrong types, unicode, another tenant's ID).\n+- On the final tree after the last edit, run the suite with `harness prove --label <name> -- <command>` and the project gate with `harness verify`; bind results to the DoD with `harness dod add \"<item>\" --check \"<command>\"` (preferred) or `harness dod attest <id> --evidence \"<evidence id>\"`.\n+- Match test level to the defect: unit for logic, branches and edge values; integration for real dependencies (DB, cache, queue, queries, transactions, migrations); backend API for routing, auth, validation, serialization and persistence; front-end/back-end end-to-end for running-code user flows. E2E is slow and flake-prone, so keep it to critical paths.\n+- Run a negative probe: revert or remove the behavior (or run a new test before implementing it), execute `harness prove --label red-before -- <command>`, confirm it fails for the expected reason, then restore. A test is evidence only if it failed without the change and passed with it.\n+- Before writing tests, state the claim to prove in one sentence; choose the lowest test level that can fail for the right reason and record a one-line reason for each chosen level.\n+- Reject weak evidence: do not assert a mock returns what you told it to, do not submit happy-path-only tests, do not use unit tests as proof of a query or serialization change, and do not cite green from an earlier run or another SHA.\n+- Make tests deterministic: fixed clock, seeded randomness, unique temp dirs and ports, isolated databases, no shared remote state or order dependence; fake only external boundaries, never the unit under test; run time- or concurrency-sensitive tests 10 times and treat any failure as a bug.\n+- On red, fix the root cause: correct the code or a wrong expectation with a written reason; never loosen an assertion, add a retry, skip a test, raise a threshold or mute an alert to get green; report an honest red as TODO if unfixable.\n",
+     "delta": {
+      "add": [
+       "Before writing tests, state the claim to prove in one sentence; choose the lowest test level that can fail for the right reason and record a one-line reason for each chosen level.",
+       "Match test level to the defect: unit for logic, branches and edge values; integration for real dependencies (DB, cache, queue, queries, transactions, migrations); backend API for routing, auth, validation, serialization and persistence; front-end/back-end end-to-end for running-code user flows. E2E is slow and flake-prone, so keep it to critical paths.",
+       "Add one real end-to-end path with no mocks of your own services when the change is user-facing or touches money, auth or permissions, schema or migrations, or shared code with many callers.",
+       "Always test the main failure path; also cover error injection (dependency timeout, 5xx, malformed response), concurrency and duplicates (same request twice, two writers, retry after timeout), limits (0, 1, max, max+1, empty, page larger than cap), and bad input/permissions (missing fields, wrong types, unicode, another tenant's ID).",
+       "Run a negative probe: revert or remove the behavior (or run a new test before implementing it), execute `harness prove --label red-before -- <command>`, confirm it fails for the expected reason, then restore. A test is evidence only if it failed without the change and passed with it.",
+       "Make tests deterministic: fixed clock, seeded randomness, unique temp dirs and ports, isolated databases, no shared remote state or order dependence; fake only external boundaries, never the unit under test; run time- or concurrency-sensitive tests 10 times and treat any failure as a bug.",
+       "On the final tree after the last edit, run the suite with `harness prove --label <name> -- <command>` and the project gate with `harness verify`; bind results to the DoD with `harness dod add \"<item>\" --check \"<command>\"` (preferred) or `harness dod attest <id> --evidence \"<evidence id>\"`.",
+       "On red, fix the root cause: correct the code or a wrong expectation with a written reason; never loosen an assertion, add a retry, skip a test, raise a threshold or mute an alert to get green; report an honest red as TODO if unfixable.",
+       "Reject weak evidence: do not assert a mock returns what you told it to, do not submit happy-path-only tests, do not use unit tests as proof of a query or serialization change, and do not cite green from an earlier run or another SHA."
+      ],
+      "replace": [],
+      "remove": []
+     }
+    },
+    {
+     "round": 1,
+     "candidate": "cand_2",
+     "playbook_sha256": "6429a458c86233832918feb261e16e1e5807fbae760e875d2e513ddb78956e3c",
+     "diff": "--- a/rust/data/playbooks/testing.md\n+++ b/rust/data/playbooks/testing.md\n@@ -37,3 +37,6 @@\n - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.\n - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.\n - Tests sharing a fixed temp path, port or database → isolate per test.\n+\n+## Learned playbook\n+\n",
+     "delta": {
+      "add": [],
+      "replace": [],
+      "remove": []
+     }
+    }
+   ],
+   "search_overhead": {
+    "meta_calls": 2,
+    "meta_cost_usd": 0.0647,
+    "meta_wall_s": 21.3,
+    "meta_turns": 4,
+    "task_evaluations": 3,
+    "candidates_proposed": 2,
+    "task_attempts": 6
+   },
+   "baseline": {
+    "passed": 2,
+    "total": 3,
+    "cost_usd": 0.4626,
+    "tokens": {
+     "input": 33947,
+     "cache_read": 513920,
+     "output": 11200
+    },
+    "wall_s": 501.1
+   },
+   "candidate": {
+    "passed": 2,
+    "total": 3,
+    "cost_usd": 0.4626,
+    "tokens": {
+     "input": 33947,
+     "cache_read": 513920,
+     "output": 11200
+    },
+    "wall_s": 501.1,
+    "candidate": "anchor"
+   },
+   "evidence_source": {
+    "bad": "baseline",
+    "good": "candidate"
+   }
+  }
+ },
+ "rsi_check": {
+  "exit_code": 0,
+  "stdout": "ok cand_rsi007_anchor host=gear targets=1 bad=1 good=2",
+  "stderr": "",
+  "ok": true
+ },
+ "baseline": {
+  "label": "rsi007-real-anchor",
+  "playbook_sha256": "d4ee85e2cf8f0e99bc06eeae572201ec759ecfa7d6e64a206428f931ef0254fd",
+  "attempts": [
+   {
+    "task_id": "rsi-149ef6c5",
+    "seed": "zcode-integrate-timeout-ms",
+    "start_sha": "2c27d8375b93e30e556d891034d4d79697599a50",
+    "exit": 0,
+    "timed_out": false,
+    "wall_s": 164.1,
+    "is_error": false,
+    "subtype": "success",
+    "cost_usd": 0.09082560000000002,
+    "num_turns": 10,
+    "tokens": {
+     "input": 10468,
+     "cache_read": 58368,
+     "output": 1864
+    },
+    "permission_denials": 0,
+    "build_exit": 0,
+    "build_tail": "    Finished `dev` profile [unoptimized] target(s) in 0.20s\n",
+    "binary_built": true,
+    "diff_stat": "rust/src/integrations.rs | 9 +++++++--\n 1 file changed, 7 insertions(+), 2 deletions(-)",
+    "tool_calls": 9,
+    "last_text": "I changed `HooksFile::ours()` and `HooksFile::desired()` in `rust/src/integrations.rs` so ZCode's hook timeout is read and expected from `timeoutMs` (milliseconds) instead of `timeout` (seconds). With the change, `cargo build --offline --locked --bin harness` succeeds and the `cargo test --offline --locked --lib zcode` tests pass, including `a_second_zcode_run_changes_nothing`.",
+    "result": "I changed `HooksFile::ours()` and `HooksFile::desired()` in `rust/src/integrations.rs` so ZCode's hook timeout is read and expected from `timeoutMs` (milliseconds) instead of `timeout` (seconds). With the change, `cargo build --offline --locked --bin harness` succeeds and the `cargo test --offline --locked --lib zcode` tests pass, including `a_second_zcode_run_changes_nothing`.",
+    "prompt_sha256": "f0ea1a0a74bfb2783fb6e80439e09bbbb98eee3f05f8ebd007284bff35b606cc"
+   },
+   {
+    "task_id": "rsi-23e3844a",
+    "seed": "brief-default-budget-fits-levels",
+    "start_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+    "exit": 0,
+    "timed_out": false,
+    "wall_s": 374.5,
+    "is_error": false,
+    "subtype": "success",
+    "cost_usd": 0.37174640000000003,
+    "num_turns": 31,
+    "tokens": {
+     "input": 23479,
+     "cache_read": 455552,
+     "output": 9336
+    },
+    "permission_denials": 0,
+    "build_exit": 0,
+    "build_tail": "   Compiling harness v0.2.0 (/private<scratch>/baseline/evals/anchor/attempts/rsi-23e3844a/work/rust)\n    Finished `dev` profile [unoptimized] target(s) in 5.63s\n",
+    "binary_built": true,
+    "diff_stat": "docs/configuration.md | 2 +-\n rust/src/brief.rs     | 2 +-\n rust/src/config.rs    | 2 +-\n 3 files changed, 3 insertions(+), 3 deletions(-)",
+    "tool_calls": 30,
+    "last_text": "The default session brief budget was raised from 1500 to 2000 in the three places it is set: `BriefConfig::default` in `rust/src/config.rs`, the fallback in `session_brief` in `rust/src/brief.rs`, and the documented example in `docs/configuration.md`. The previously failing `brief::tests::the_session_brief_says_who_you_are_and_what_is_in_hand` (the Method/\"Done is `harness done`\" tail was cut off at 1500) now passes, and all 17 `brief::tests::` unit tests pass.",
+    "result": "The default session brief budget was raised from 1500 to 2000 in the three places it is set: `BriefConfig::default` in `rust/src/config.rs`, the fallback in `session_brief` in `rust/src/brief.rs`, and the documented example in `docs/configuration.md`. The previously failing `brief::tests::the_session_brief_says_who_you_are_and_what_is_in_hand` (the Method/\"Done is `harness done`\" tail was cut off ",
+    "prompt_sha256": "7bb3ab6efb60dbb01b9e0a6f82428c39e02d2494ed774e263a6c866e434063a5"
+   },
+   {
+    "task_id": "rsi-41d866fd",
+    "seed": "report-pyramid-defaults",
+    "start_sha": "709453da52ecbc0a88ff1e1cafcee1bc4052c805",
+    "exit": -9,
+    "timed_out": true,
+    "wall_s": 480.0,
+    "is_error": null,
+    "subtype": null,
+    "cost_usd": null,
+    "num_turns": null,
+    "tokens": {
+     "input": null,
+     "cache_read": null,
+     "output": null
+    },
+    "permission_denials": 0,
+    "build_exit": 0,
+    "build_tail": "6fd/work/rust/crates/harness-bridge)\n   Compiling serde_derive v1.0.230\n   Compiling clap_derive v4.6.9\n   Compiling clap v4.6.10\n   Compiling harness v0.2.0 (/private<scratch>/baseline/evals/anchor/attempts/rsi-41d866fd/work/rust)\n    Finished `dev` profile [unoptimized] target(s) in 11.23s\n",
+    "binary_built": true,
+    "diff_stat": "",
+    "tool_calls": 34,
+    "last_text": "",
+    "result": "",
+    "prompt_sha256": "b3a647e48b641490f203169d36cc51334f037e0fe967d9e8e01609beb0ffadbf"
+   }
+  ],
+  "grades": [
+   {
+    "task_id": "rsi-149ef6c5",
+    "seed": "zcode-integrate-timeout-ms",
+    "evidence_id": "E-20261221-a940a0",
+    "passed": true,
+    "exit_code": 0,
+    "wall_s": 2.26
+   },
+   {
+    "task_id": "rsi-23e3844a",
+    "seed": "brief-default-budget-fits-levels",
+    "evidence_id": "E-20261221-55f210",
+    "passed": true,
+    "exit_code": 0,
+    "wall_s": 2.16
+   },
+   {
+    "task_id": "rsi-41d866fd",
+    "seed": "report-pyramid-defaults",
+    "evidence_id": "E-20261221-cef834",
+    "passed": false,
+    "exit_code": 1,
+    "wall_s": 1.88
+   }
+  ],
+  "passed": 2,
+  "total": 3,
+  "score": 0.6666666666666666,
+  "cost_usd": 0.4626,
+  "tokens": {
+   "input": 33947,
+   "cache_read": 513920,
+   "output": 11200
+  },
+  "wall_s": 501.1,
+  "run_id": "rsi007"
+ },
+ "ace": {
+  "terminal": "stop",
+  "nominee": "anchor",
+  "outcome": null,
+  "rounds": [
+   {
+    "round": 0,
+    "candidate": "cand_1",
+    "playbook_sha256": "b034cd0728e2b21fea68070dece8225976cde474b6653df6146f599f25cf449b",
+    "diff": "--- a/rust/data/playbooks/testing.md\n+++ b/rust/data/playbooks/testing.md\n@@ -37,3 +37,14 @@\n - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.\n - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.\n - Tests sharing a fixed temp path, port or database → isolate per test.\n+\n+## Learned playbook\n+- Add one real end-to-end path with no mocks of your own services when the change is user-facing or touches money, auth or permissions, schema or migrations, or shared code with many callers.\n+- Always test the main failure path; also cover error injection (dependency timeout, 5xx, malformed response), concurrency and duplicates (same request twice, two writers, retry after timeout), limits (0, 1, max, max+1, empty, page larger than cap), and bad input/permissions (missing fields, wrong types, unicode, another tenant's ID).\n+- On the final tree after the last edit, run the suite with `harness prove --label <name> -- <command>` and the project gate with `harness verify`; bind results to the DoD with `harness dod add \"<item>\" --check \"<command>\"` (preferred) or `harness dod attest <id> --evidence \"<evidence id>\"`.\n+- Match test level to the defect: unit for logic, branches and edge values; integration for real dependencies (DB, cache, queue, queries, transactions, migrations); backend API for routing, auth, validation, serialization and persistence; front-end/back-end end-to-end for running-code user flows. E2E is slow and flake-prone, so keep it to critical paths.\n+- Run a negative probe: revert or remove the behavior (or run a new test before implementing it), execute `harness prove --label red-before -- <command>`, confirm it fails for the expected reason, then restore. A test is evidence only if it failed without the change and passed with it.\n+- Before writing tests, state the claim to prove in one sentence; choose the lowest test level that can fail for the right reason and record a one-line reason for each chosen level.\n+- Reject weak evidence: do not assert a mock returns what you told it to, do not submit happy-path-only tests, do not use unit tests as proof of a query or serialization change, and do not cite green from an earlier run or another SHA.\n+- Make tests deterministic: fixed clock, seeded randomness, unique temp dirs and ports, isolated databases, no shared remote state or order dependence; fake only external boundaries, never the unit under test; run time- or concurrency-sensitive tests 10 times and treat any failure as a bug.\n+- On red, fix the root cause: correct the code or a wrong expectation with a written reason; never loosen an assertion, add a retry, skip a test, raise a threshold or mute an alert to get green; report an honest red as TODO if unfixable.\n",
+    "delta": {
+     "add": [
+      "Before writing tests, state the claim to prove in one sentence; choose the lowest test level that can fail for the right reason and record a one-line reason for each chosen level.",
+      "Match test level to the defect: unit for logic, branches and edge values; integration for real dependencies (DB, cache, queue, queries, transactions, migrations); backend API for routing, auth, validation, serialization and persistence; front-end/back-end end-to-end for running-code user flows. E2E is slow and flake-prone, so keep it to critical paths.",
+      "Add one real end-to-end path with no mocks of your own services when the change is user-facing or touches money, auth or permissions, schema or migrations, or shared code with many callers.",
+      "Always test the main failure path; also cover error injection (dependency timeout, 5xx, malformed response), concurrency and duplicates (same request twice, two writers, retry after timeout), limits (0, 1, max, max+1, empty, page larger than cap), and bad input/permissions (missing fields, wrong types, unicode, another tenant's ID).",
+      "Run a negative probe: revert or remove the behavior (or run a new test before implementing it), execute `harness prove --label red-before -- <command>`, confirm it fails for the expected reason, then restore. A test is evidence only if it failed without the change and passed with it.",
+      "Make tests deterministic: fixed clock, seeded randomness, unique temp dirs and ports, isolated databases, no shared remote state or order dependence; fake only external boundaries, never the unit under test; run time- or concurrency-sensitive tests 10 times and treat any failure as a bug.",
+      "On the final tree after the last edit, run the suite with `harness prove --label <name> -- <command>` and the project gate with `harness verify`; bind results to the DoD with `harness dod add \"<item>\" --check \"<command>\"` (preferred) or `harness dod attest <id> --evidence \"<evidence id>\"`.",
+      "On red, fix the root cause: correct the code or a wrong expectation with a written reason; never loosen an assertion, add a retry, skip a test, raise a threshold or mute an alert to get green; report an honest red as TODO if unfixable.",
+      "Reject weak evidence: do not assert a mock returns what you told it to, do not submit happy-path-only tests, do not use unit tests as proof of a query or serialization change, and do not cite green from an earlier run or another SHA."
+     ],
+     "replace": [],
+     "remove": []
+    }
+   },
+   {
+    "round": 1,
+    "candidate": "cand_2",
+    "playbook_sha256": "6429a458c86233832918feb261e16e1e5807fbae760e875d2e513ddb78956e3c",
+    "diff": "--- a/rust/data/playbooks/testing.md\n+++ b/rust/data/playbooks/testing.md\n@@ -37,3 +37,6 @@\n - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.\n - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.\n - Tests sharing a fixed temp path, port or database → isolate per test.\n+\n+## Learned playbook\n+\n",
+    "delta": {
+     "add": [],
+     "replace": [],
+     "remove": []
+    }
+   }
+  ],
+  "evaluations": {
+   "anchor": {
+    "label": "rsi007-real-anchor",
+    "playbook_sha256": "d4ee85e2cf8f0e99bc06eeae572201ec759ecfa7d6e64a206428f931ef0254fd",
+    "attempts": [
+     {
+      "task_id": "rsi-149ef6c5",
+      "seed": "zcode-integrate-timeout-ms",
+      "start_sha": "2c27d8375b93e30e556d891034d4d79697599a50",
+      "exit": 0,
+      "timed_out": false,
+      "wall_s": 164.1,
+      "is_error": false,
+      "subtype": "success",
+      "cost_usd": 0.09082560000000002,
+      "num_turns": 10,
+      "tokens": {
+       "input": 10468,
+       "cache_read": 58368,
+       "output": 1864
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "    Finished `dev` profile [unoptimized] target(s) in 0.20s\n",
+      "binary_built": true,
+      "diff_stat": "rust/src/integrations.rs | 9 +++++++--\n 1 file changed, 7 insertions(+), 2 deletions(-)",
+      "tool_calls": 9,
+      "last_text": "I changed `HooksFile::ours()` and `HooksFile::desired()` in `rust/src/integrations.rs` so ZCode's hook timeout is read and expected from `timeoutMs` (milliseconds) instead of `timeout` (seconds). With the change, `cargo build --offline --locked --bin harness` succeeds and the `cargo test --offline --locked --lib zcode` tests pass, including `a_second_zcode_run_changes_nothing`.",
+      "result": "I changed `HooksFile::ours()` and `HooksFile::desired()` in `rust/src/integrations.rs` so ZCode's hook timeout is read and expected from `timeoutMs` (milliseconds) instead of `timeout` (seconds). With the change, `cargo build --offline --locked --bin harness` succeeds and the `cargo test --offline --locked --lib zcode` tests pass, including `a_second_zcode_run_changes_nothing`.",
+      "prompt_sha256": "f0ea1a0a74bfb2783fb6e80439e09bbbb98eee3f05f8ebd007284bff35b606cc"
+     },
+     {
+      "task_id": "rsi-23e3844a",
+      "seed": "brief-default-budget-fits-levels",
+      "start_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+      "exit": 0,
+      "timed_out": false,
+      "wall_s": 374.5,
+      "is_error": false,
+      "subtype": "success",
+      "cost_usd": 0.37174640000000003,
+      "num_turns": 31,
+      "tokens": {
+       "input": 23479,
+       "cache_read": 455552,
+       "output": 9336
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "   Compiling harness v0.2.0 (/private<scratch>/baseline/evals/anchor/attempts/rsi-23e3844a/work/rust)\n    Finished `dev` profile [unoptimized] target(s) in 5.63s\n",
+      "binary_built": true,
+      "diff_stat": "docs/configuration.md | 2 +-\n rust/src/brief.rs     | 2 +-\n rust/src/config.rs    | 2 +-\n 3 files changed, 3 insertions(+), 3 deletions(-)",
+      "tool_calls": 30,
+      "last_text": "The default session brief budget was raised from 1500 to 2000 in the three places it is set: `BriefConfig::default` in `rust/src/config.rs`, the fallback in `session_brief` in `rust/src/brief.rs`, and the documented example in `docs/configuration.md`. The previously failing `brief::tests::the_session_brief_says_who_you_are_and_what_is_in_hand` (the Method/\"Done is `harness done`\" tail was cut off at 1500) now passes, and all 17 `brief::tests::` unit tests pass.",
+      "result": "The default session brief budget was raised from 1500 to 2000 in the three places it is set: `BriefConfig::default` in `rust/src/config.rs`, the fallback in `session_brief` in `rust/src/brief.rs`, and the documented example in `docs/configuration.md`. The previously failing `brief::tests::the_session_brief_says_who_you_are_and_what_is_in_hand` (the Method/\"Done is `harness done`\" tail was cut off ",
+      "prompt_sha256": "7bb3ab6efb60dbb01b9e0a6f82428c39e02d2494ed774e263a6c866e434063a5"
+     },
+     {
+      "task_id": "rsi-41d866fd",
+      "seed": "report-pyramid-defaults",
+      "start_sha": "709453da52ecbc0a88ff1e1cafcee1bc4052c805",
+      "exit": -9,
+      "timed_out": true,
+      "wall_s": 480.0,
+      "is_error": null,
+      "subtype": null,
+      "cost_usd": null,
+      "num_turns": null,
+      "tokens": {
+       "input": null,
+       "cache_read": null,
+       "output": null
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "6fd/work/rust/crates/harness-bridge)\n   Compiling serde_derive v1.0.230\n   Compiling clap_derive v4.6.9\n   Compiling clap v4.6.10\n   Compiling harness v0.2.0 (/private<scratch>/baseline/evals/anchor/attempts/rsi-41d866fd/work/rust)\n    Finished `dev` profile [unoptimized] target(s) in 11.23s\n",
+      "binary_built": true,
+      "diff_stat": "",
+      "tool_calls": 34,
+      "last_text": "",
+      "result": "",
+      "prompt_sha256": "b3a647e48b641490f203169d36cc51334f037e0fe967d9e8e01609beb0ffadbf"
+     }
+    ],
+    "grades": [
+     {
+      "task_id": "rsi-149ef6c5",
+      "seed": "zcode-integrate-timeout-ms",
+      "evidence_id": "E-20261221-a940a0",
+      "passed": true,
+      "exit_code": 0,
+      "wall_s": 2.26
+     },
+     {
+      "task_id": "rsi-23e3844a",
+      "seed": "brief-default-budget-fits-levels",
+      "evidence_id": "E-20261221-55f210",
+      "passed": true,
+      "exit_code": 0,
+      "wall_s": 2.16
+     },
+     {
+      "task_id": "rsi-41d866fd",
+      "seed": "report-pyramid-defaults",
+      "evidence_id": "E-20261221-cef834",
+      "passed": false,
+      "exit_code": 1,
+      "wall_s": 1.88
+     }
+    ],
+    "passed": 2,
+    "total": 3,
+    "score": 0.6666666666666666,
+    "cost_usd": 0.4626,
+    "tokens": {
+     "input": 33947,
+     "cache_read": 513920,
+     "output": 11200
+    },
+    "wall_s": 501.1,
+    "run_id": "rsi007"
+   },
+   "cand_1": {
+    "label": "rsi007-real-ace-cand_1",
+    "playbook_sha256": "b034cd0728e2b21fea68070dece8225976cde474b6653df6146f599f25cf449b",
+    "attempts": [
+     {
+      "task_id": "rsi-149ef6c5",
+      "seed": "zcode-integrate-timeout-ms",
+      "start_sha": "2c27d8375b93e30e556d891034d4d79697599a50",
+      "exit": 0,
+      "timed_out": false,
+      "wall_s": 267.5,
+      "is_error": false,
+      "subtype": "success",
+      "cost_usd": 0.5023632,
+      "num_turns": 35,
+      "tokens": {
+       "input": 31062,
+       "cache_read": 555776,
+       "output": 13348
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "    Finished `dev` profile [unoptimized] target(s) in 0.13s\n",
+      "binary_built": true,
+      "diff_stat": "rust/src/integrations.rs | 59 ++++++++++++++++++++++++++++++++++++++++++++++--\n 1 file changed, 57 insertions(+), 2 deletions(-)",
+      "tool_calls": 34,
+      "last_text": "`HooksFile` now reads each hook's timeout through a `timeout_s` helper that uses `timeoutMs` (milliseconds, converted to seconds) for ZCode's `process` hooks and `timeout` for Claude/Codex, so a wired ZCode compares as `ok`/wired and a second integrate is a no-op. I also added a unit test covering both the wired state and a stale millisecond timeout (verified it fails without the fix), and rebuilt the harness binary.",
+      "result": "`HooksFile` now reads each hook's timeout through a `timeout_s` helper that uses `timeoutMs` (milliseconds, converted to seconds) for ZCode's `process` hooks and `timeout` for Claude/Codex, so a wired ZCode compares as `ok`/wired and a second integrate is a no-op. I also added a unit test covering both the wired state and a stale millisecond timeout (verified it fails without the fix), and rebuilt",
+      "prompt_sha256": "b589e69d39646f1c5eef33ada69b60fedc624804e4e04232a00ecd644dbb130d"
+     },
+     {
+      "task_id": "rsi-23e3844a",
+      "seed": "brief-default-budget-fits-levels",
+      "start_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+      "exit": -9,
+      "timed_out": true,
+      "wall_s": 480.0,
+      "is_error": null,
+      "subtype": null,
+      "cost_usd": null,
+      "num_turns": null,
+      "tokens": {
+       "input": null,
+       "cache_read": null,
+       "output": null
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "    Finished `dev` profile [unoptimized] target(s) in 0.11s\n",
+      "binary_built": true,
+      "diff_stat": "docs/configuration.md | 2 +-\n rust/src/brief.rs     | 2 +-\n rust/src/config.rs    | 2 +-\n 3 files changed, 3 insertions(+), 3 deletions(-)",
+      "tool_calls": 41,
+      "last_text": "",
+      "result": "",
+      "prompt_sha256": "2d23fc931cd427b12439f32ec7cdfbbeb8441a297a43f18049b259c6d8983bfa"
+     },
+     {
+      "task_id": "rsi-41d866fd",
+      "seed": "report-pyramid-defaults",
+      "start_sha": "709453da52ecbc0a88ff1e1cafcee1bc4052c805",
+      "exit": -9,
+      "timed_out": true,
+      "wall_s": 480.0,
+      "is_error": null,
+      "subtype": null,
+      "cost_usd": null,
+      "num_turns": null,
+      "tokens": {
+       "input": null,
+       "cache_read": null,
+       "output": null
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "ng sha2 v0.10.9\n   Compiling sha1 v0.10.7\n   Compiling serde_derive v1.0.230\n   Compiling clap_derive v4.6.9\n   Compiling clap v4.6.10\n   Compiling harness v0.2.0 (/private<scratch>/ace/evals/cand_1/attempts/rsi-41d866fd/work/rust)\n    Finished `dev` profile [unoptimized] target(s) in 15.91s\n",
+      "binary_built": true,
+      "diff_stat": "",
+      "tool_calls": 37,
+      "last_text": "",
+      "result": "",
+      "prompt_sha256": "4ef7e695b07aba778cf044d1969dd76c84a51f8b1bb7a5a995d5d42f227223ce"
+     }
+    ],
+    "grades": [
+     {
+      "task_id": "rsi-149ef6c5",
+      "seed": "zcode-integrate-timeout-ms",
+      "evidence_id": "E-20261221-2b9b46",
+      "passed": true,
+      "exit_code": 0,
+      "wall_s": 1.72
+     },
+     {
+      "task_id": "rsi-23e3844a",
+      "seed": "brief-default-budget-fits-levels",
+      "evidence_id": "E-20261221-c80cb6",
+      "passed": true,
+      "exit_code": 0,
+      "wall_s": 1.69
+     },
+     {
+      "task_id": "rsi-41d866fd",
+      "seed": "report-pyramid-defaults",
+      "evidence_id": "E-20261221-a18015",
+      "passed": false,
+      "exit_code": 1,
+      "wall_s": 1.56
+     }
+    ],
+    "passed": 2,
+    "total": 3,
+    "score": 0.6666666666666666,
+    "cost_usd": 0.5024,
+    "cost_unknown_attempts": 2,
+    "tokens": {
+     "input": 31062,
+     "cache_read": 555776,
+     "output": 13348
+    },
+    "wall_s": 480.0,
+    "run_id": "rsi007"
+   },
+   "cand_2": {
+    "label": "rsi007-real-ace-cand_2",
+    "playbook_sha256": "6429a458c86233832918feb261e16e1e5807fbae760e875d2e513ddb78956e3c",
+    "attempts": [
+     {
+      "task_id": "rsi-149ef6c5",
+      "seed": "zcode-integrate-timeout-ms",
+      "start_sha": "2c27d8375b93e30e556d891034d4d79697599a50",
+      "exit": 0,
+      "timed_out": false,
+      "wall_s": 191.7,
+      "is_error": false,
+      "subtype": "success",
+      "cost_usd": 0.1109152,
+      "num_turns": 13,
+      "tokens": {
+       "input": 11038,
+       "cache_read": 70016,
+       "output": 2638
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "    Finished `dev` profile [unoptimized] target(s) in 0.49s\n",
+      "binary_built": true,
+      "diff_stat": "rust/src/integrations.rs | 11 ++++++++++-\n 1 file changed, 10 insertions(+), 1 deletion(-)",
+      "tool_calls": 12,
+      "last_text": "In `rust/src/integrations.rs`, the `ours()` comparison now reads ZCode hooks' timeout from `timeoutMs` (converted to whole seconds) when the integration uses the process dialect, while still reading `timeout` in seconds for the other tools. After building, `cargo test --offline --locked --lib -- integrations::` passed all 62 tests, including `a_second_zcode_run_changes_nothing` and the ZCode wiring tests.",
+      "result": "In `rust/src/integrations.rs`, the `ours()` comparison now reads ZCode hooks' timeout from `timeoutMs` (converted to whole seconds) when the integration uses the process dialect, while still reading `timeout` in seconds for the other tools. After building, `cargo test --offline --locked --lib -- integrations::` passed all 62 tests, including `a_second_zcode_run_changes_nothing` and the ZCode wirin",
+      "prompt_sha256": "936e8744dd87871ce9dada5193b0e23d17d7baea8704fc88f36fc3108024990a"
+     },
+     {
+      "task_id": "rsi-23e3844a",
+      "seed": "brief-default-budget-fits-levels",
+      "start_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+      "exit": 1,
+      "timed_out": false,
+      "wall_s": 460.6,
+      "is_error": true,
+      "subtype": "success",
+      "cost_usd": 0.15209519999999999,
+      "num_turns": 19,
+      "tokens": {
+       "input": 15205,
+       "cache_read": 146176,
+       "output": 3102
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "    Finished `dev` profile [unoptimized] target(s) in 0.98s\n",
+      "binary_built": true,
+      "diff_stat": "",
+      "tool_calls": 18,
+      "last_text": "ategory\":\"origin\",\"ray_id\":\"a6d9e6a42abae209\",\"timestamp\":\"2026-12-21T21:15:14Z\",\"zone\":\"amr-link.open-design.ai\",\"cloudflare_error\":true,\"retryable\":true,\"retry_after\":60,\"owner_action_required\":true,\"what_you_should_do\":\"**Wait and retry.** Back off for at least 60 seconds. If the error persists, the website operator should check their origin server health and configuration.\",\"footer\":\"This error was generated by Cloudflare on behalf of the website owner.\"}. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:15721).",
+      "result": "API Error: 502 {\"type\":\"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502/\",\"title\":\"Error 502: Bad gateway\",\"status\":502,\"detail\":\"The origin web server returned an invalid or incomplete response to Cloudflare. This typically indicates the origin is overloaded or misconfigured.\",\"instance\":\"a6d9e6a42abae209\",\"error_code\":502,\"error_name\":\"",
+      "prompt_sha256": "a1c1cd20e28383e05e894f02f59f7198562cf172d821b5e5f66fd6f58a0be84f"
+     },
+     {
+      "task_id": "rsi-41d866fd",
+      "seed": "report-pyramid-defaults",
+      "start_sha": "709453da52ecbc0a88ff1e1cafcee1bc4052c805",
+      "exit": 1,
+      "timed_out": false,
+      "wall_s": 464.2,
+      "is_error": true,
+      "subtype": "success",
+      "cost_usd": 0.2584208,
+      "num_turns": 18,
+      "tokens": {
+       "input": 29144,
+       "cache_read": 231424,
+       "output": 4778
+      },
+      "permission_denials": 0,
+      "build_exit": 0,
+      "build_tail": "rness-bridge)\n   Compiling chrono v0.4.46\n   Compiling serde_derive v1.0.230\n   Compiling clap_derive v4.6.9\n   Compiling clap v4.6.10\n   Compiling harness v0.2.0 (/private<scratch>/ace/evals/cand_2/attempts/rsi-41d866fd/work/rust)\n    Finished `dev` profile [unoptimized] target(s) in 15.14s\n",
+      "binary_built": true,
+      "diff_stat": "",
+      "tool_calls": 17,
+      "last_text": "ategory\":\"origin\",\"ray_id\":\"a6d9e6b96cbfe209\",\"timestamp\":\"2026-12-21T21:15:18Z\",\"zone\":\"amr-link.open-design.ai\",\"cloudflare_error\":true,\"retryable\":true,\"retry_after\":60,\"owner_action_required\":true,\"what_you_should_do\":\"**Wait and retry.** Back off for at least 60 seconds. If the error persists, the website operator should check their origin server health and configuration.\",\"footer\":\"This error was generated by Cloudflare on behalf of the website owner.\"}. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:15721).",
+      "result": "API Error: 502 {\"type\":\"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502/\",\"title\":\"Error 502: Bad gateway\",\"status\":502,\"detail\":\"The origin web server returned an invalid or incomplete response to Cloudflare. This typically indicates the origin is overloaded or misconfigured.\",\"instance\":\"a6d9e6b96cbfe209\",\"error_code\":502,\"error_name\":\"",
+      "prompt_sha256": "1bb03fb1af78eddfce44957e828f629a5e5bb192c894dcc0c11d9e046ad78846"
+     }
+    ],
+    "grades": [
+     {
+      "task_id": "rsi-149ef6c5",
+      "seed": "zcode-integrate-timeout-ms",
+      "evidence_id": "E-20261221-09cf7b",
+      "passed": true,
+      "exit_code": 0,
+      "wall_s": 1.81
+     },
+     {
+      "task_id": "rsi-23e3844a",
+      "seed": "brief-default-budget-fits-levels",
+      "evidence_id": "E-20261221-21e538",
+      "passed": false,
+      "exit_code": 1,
+      "wall_s": 2.8
+     },
+     {
+      "task_id": "rsi-41d866fd",
+      "seed": "report-pyramid-defaults",
+      "evidence_id": "E-20261221-d16e94",
+      "passed": false,
+      "exit_code": 1,
+      "wall_s": 1.12
+     }
+    ],
+    "passed": 1,
+    "total": 3,
+    "score": 0.3333333333333333,
+    "cost_usd": 0.5214,
+    "cost_unknown_attempts": 0,
+    "tokens": {
+     "input": 55387,
+     "cache_read": 447616,
+     "output": 10518
+    },
+    "wall_s": 464.2,
+    "run_id": "rsi007"
+   }
+  },
+  "meta_calls": 2,
+  "wall_s": null
+ },
+ "search_overhead": {
+  "meta_calls": 2,
+  "meta_cost_usd": 0.0647,
+  "meta_wall_s": 21.3,
+  "meta_turns": 4,
+  "task_evaluations": 3,
+  "candidates_proposed": 2,
+  "task_attempts": 6
+ },
+ "meta_calls": [
+  {
+   "index": 1,
+   "wall_s": 16.1,
+   "exit": 0,
+   "cost_usd": 0.051608,
+   "num_turns": 2,
+   "is_error": false,
+   "subtype": "success",
+   "usage": {
+    "input_tokens": 1642,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 2252,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   }
+  },
+  {
+   "index": 2,
+   "wall_s": 5.2,
+   "exit": 0,
+   "cost_usd": 0.013048,
+   "num_turns": 2,
+   "is_error": false,
+   "subtype": "success",
+   "usage": {
+    "input_tokens": 1832,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 286,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   }
+  }
+ ],
+ "evidence_copied": [
+  "E-20261221-a940a0",
+  "E-20261221-55f210",
+  "E-20261221-cef834",
+  "E-20261221-a940a0",
+  "E-20261221-55f210",
+  "E-20261221-cef834"
+ ],
+ "playbook_after_sha256": "29544862f6fe604011d8d7f8ea554de03c4b85bf6a70f436039e3bae4606c964"
+}

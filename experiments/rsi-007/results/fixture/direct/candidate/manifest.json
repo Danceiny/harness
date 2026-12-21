@@ -1,0 +1,91 @@
+{
+  "schema": "harness.rsi.candidate/v0",
+  "id": "cand_rsi007_direct",
+  "host": "gear",
+  "hypothesis": "Direct proposal (one reflection call over the baseline evidence) edited the testing playbook: Make the minimal edit before reading further.; Run one narrow test.",
+  "targets": [
+    "playbook:testing"
+  ],
+  "bad_evidence": [
+    "E-20261221-526484",
+    "E-20261221-3ede23",
+    "E-20261221-aa9d39"
+  ],
+  "good_evidence": [
+    "E-20261221-af2e88",
+    "E-20261221-ad770f"
+  ],
+  "suite": "rsi-007-exploration-3",
+  "diff_ref": "candidate.diff",
+  "experiment": {
+    "mode": "fixture",
+    "simulated": true,
+    "arm": "direct-proposal",
+    "run_id": "rsi007",
+    "gear_pin": {
+      "package": "rsi-gear",
+      "version": "0.2.5",
+      "tag": "v0.2.5",
+      "commit": "cb89ebaf8602b613682d41e501d3e549246b8e1c",
+      "npm_tarball_sha256": "62d61461d55fb6ce88fddf78856f087d6e7b27092dbc0deaa6a956c7fef63efc",
+      "ace_py_sha256": "fd788dc2af7119de20cc23ab4a0b338ba6e612644c1ae5b2a4ba843a090dbae6",
+      "playbook_py_sha256": "ef3e543008b4dc03346ab8bc7f79fe2622240d9d9dafb03eb05e65f1f2a68d0f"
+    },
+    "delta": {
+      "add": [
+        "Make the minimal edit before reading further.",
+        "Run one narrow test."
+      ],
+      "replace": [],
+      "remove": []
+    },
+    "merged_entries": [
+      {
+        "id": "entry_086b3bf10ad3bce95819d99f072c444e29d2f58594a6fb01c7b9f85ab9cc0bce",
+        "text": "Run one narrow test.",
+        "helpful": 0,
+        "harmful": 0
+      },
+      {
+        "id": "entry_427f83aec9d7c8ab8f947b1e7aea59b5c6d6e296e394379bc05329cdab36b626",
+        "text": "Make the minimal edit before reading further.",
+        "helpful": 0,
+        "harmful": 0
+      }
+    ],
+    "search_overhead": {
+      "meta_calls": 1,
+      "meta_cost_usd": 0.0,
+      "meta_wall_s": 0.0,
+      "meta_turns": 0,
+      "task_evaluations": 1,
+      "candidates_proposed": 1
+    },
+    "baseline": {
+      "passed": 0,
+      "total": 3,
+      "cost_usd": 0.0,
+      "tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+      },
+      "wall_s": 1.89
+    },
+    "candidate": {
+      "passed": 2,
+      "total": 3,
+      "cost_usd": 0.0,
+      "tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+      },
+      "wall_s": 0.56
+    },
+    "evidence_source": {
+      "bad": "baseline",
+      "good": "candidate"
+    }
+  }
+}

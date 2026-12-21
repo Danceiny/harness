@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-21e538",
+  "label": "rsi007-real-ace-cand_2-2-rsi-23e3844a",
+  "task": "",
+  "command": "<home>/.local/bin/python3 <repo>/experiments/rsi-007/adapter/task_runner.py grade --run-dir /private<scratch>/ace/evals/cand_2/attempts/rsi-23e3844a --accept <repo>/rsi/hidden/brief-default-budget-fits-levels/accept.sh",
+  "cwd": ".",
+  "started": "2026-12-21T21:15:36Z",
+  "duration_s": 2.8,
+  "exit_code": 1,
+  "timed_out": false,
+  "head": "141acfec316e455ba5cbe88de224cb3a86f0879a",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "<scratch-engineer>",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

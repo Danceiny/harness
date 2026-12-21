@@ -17,6 +17,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **RSI-007 Gear ACE adapter experiment (`experiments/rsi-007/`, issue #23).** An external-process
+  adapter drives the pinned Gear v0.2.5 ACE state machine (`rsi-gear` 0.2.5, tag `v0.2.5`, commit
+  `cb89ebaf8602b613682d41e501d3e549246b8e1c`; hash-checked) over the `testing` playbook and emits
+  `harness.rsi.candidate/v0` manifests that `harness rsi check` validates: an offline fixture
+  (simulated, no model or network), a failure-degradation path, and a same-batch/same-model/
+  same-budget comparison of a direct proposal against ACE (negative result: baseline 2/3, direct
+  proposal 1/3, ACE nominated the anchor at 2/3). Nothing is added to the Rust binary or its
+  dependencies.
 - **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
   `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
   `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional

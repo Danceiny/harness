@@ -1,0 +1,17 @@
+{
+  "id": "E-20261220-02be62",
+  "label": "rsi-000 frozen assertions on reference fix binary",
+  "task": "",
+  "command": "python3 experiments/rsi-000/assert_brief.py /tmp/rsi-000/bin/harness-reference --root /tmp/rsi-000/w-ref --out /tmp/rsi-000/assert-ref.json",
+  "cwd": ".",
+  "started": "2026-12-20T23:48:54Z",
+  "duration_s": 2.33,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "43fbde025bebfe711095400b346f4dd9a2107152",
+  "branch": "rsi/15-day0-experiment",
+  "dirty": true,
+  "engineer": "rsi-day0",
+  "platform": "Darwin 27.4.0 / rust 1.100.1",
+  "artifacts": []
+}

@@ -8,6 +8,22 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Per-checkout task in hand (Refs #9, step 2).** `paths::checkout(root)` identifies a checkout by a
+  short digest of its git directory (the main checkout `.git` and each linked worktree
+  `.git/worktrees/<name>`), and the task in hand is stored per checkout in `tasks/focus-<checkout>`
+  in the engineer home. Sibling worktrees of one repository each keep their own task in hand: hooks
+  (`in_hand`, the stop gate, session start, prompt, pre-tool, pre-compact), the brief, the board, the
+  clock and the commands (`verify` without `--task`, `dod`, `done`, `checkpoint`, `handoff`, `prove`,
+  `task list/focus/unblock`, `economics`, leases, asks) resolve the focus of the checkout they run
+  in. The `in_hand` fallback ("only active task") and the stop gate's queue (`next_in_queue`) consider
+  only tasks rooted in the same checkout. `task new`, `task focus`, `task unblock`, `task done`,
+  `task cancel`, `task pause` and `task transfer` update the per-checkout focus: closing, pausing or
+  transferring a task clears every checkout focus that named it, and `task focus` in one checkout
+  pauses only what was in hand in that checkout. The old single `tasks/focus` is still read as a
+  fallback for the checkout the task it names belongs to (or the main checkout when it cannot be
+  attributed) and is never trusted by a linked worktree. Backward compatible with existing engineer
+  homes.
+
 - **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
   round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
   Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.

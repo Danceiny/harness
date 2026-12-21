@@ -44,7 +44,7 @@ human speaks   ─► hook prompt        ─► message logged (M-n) · time and
 agent acts     ─► hook pre-tool      ─► can it be undone?  yes: silent
                                                            no:  scenario → grant? → request → human
                ─► hook post-tool     ─► progress noted
-agent stops    ─► hook stop          ─► Definition of Done · untriaged messages
+agent stops    ─► hook stop          ─► Definition of Done · untriaged messages · claims · leftovers · no task
                                           all pass: the turn ends
                                           open:     refused, with the list ─► agent continues
                                           no progress, repeatedly: task → stalled, human notified

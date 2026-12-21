@@ -1,0 +1,89 @@
+{
+  "schema": "harness.sell.feedback.rules/v1",
+  "version": "1",
+  "experiment": "SELL-07",
+  "issue": "Danceiny/harness#38",
+  "metric": "first_qualified_delivery_rate_within_7d",
+  "note": "Outcome -> action mapping for one SELL-07 round. Numeric thresholds live in FREEZE.json and are read from there, never from this file; this file is hashed into FREEZE.json (rules_sha256) so changing a rule after the freeze is detected. Owner names the role accountable for the action; the accountable owner of the round is recorded on the decision record.",
+  "evaluation_order": [
+    "understanding_gap",
+    "launch_failure",
+    "delivery_failure",
+    "insufficient_evidence",
+    "no_demand_evidence",
+    "weak_demand",
+    "demand_signal"
+  ],
+  "primary_priority": [
+    "delivery_failure",
+    "launch_failure",
+    "understanding_gap",
+    "no_demand_evidence",
+    "weak_demand",
+    "demand_signal",
+    "insufficient_evidence"
+  ],
+  "outcomes": {
+    "understanding_gap": {
+      "action": "change_the_message",
+      "owner": "Seller (positioning)",
+      "rule": "the SELL-05 restatement test ran (readers > 0) and failed its pass line: restated_core_concept / readers < restatement_min_restate_rate, or recalled_trial_action / readers < restatement_min_recall_rate, or claim_leaks > restatement_max_claim_leaks",
+      "schedule_effect": "next Builder schedule: rewrite the variant's hero and first paragraph (the message, not the product); no publishing or reader contact without separate authorization",
+      "counterexample": "Readers restated the idea in their own words but the record marked them as failing (coder error or leading question); then the gap is in the test, not the message, and the action is to re-run the restatement test rather than rewrite the copy."
+    },
+    "launch_failure": {
+      "action": "change_onboarding",
+      "owner": "Builder (onboarding) with Seller",
+      "rule": "trial_runs.started > 0 and (failed runs >= launch_failure_min_failed_runs or reached_expected_output < started)",
+      "schedule_effect": "next Builder schedule: fix the trial onboarding (prerequisites, failure handling, rollback in the timed trial) before any more positioning spend on this variant",
+      "counterexample": "The failed runs came from a broken machine or a missing toolchain on the reviewer's side, not from the onboarding steps; then the failure is environmental and the action is to re-run the trial, not to change onboarding."
+    },
+    "delivery_failure": {
+      "action": "candidate_for_25",
+      "owner": "RSI (research queue #25); Builder accepts or rejects the engineering suggestion",
+      "rule": "eligible users >= min_eligible_users_per_arm and ((qualified == 0 and unqualified_task_accepted > 0) or unqualified_task_accepted / eligible >= delivery_failure_max_unqualified_rate)",
+      "schedule_effect": "next Builder schedule: file the emitted candidate in the #25 research queue with a bounded experiment budget and stop expanding this variant until the candidate is reviewed",
+      "counterexample": "The unqualified attempts were rejected for reasons unrelated to the product (reviewer error, duplicate submission, or a generator bug); then the failure is a measurement artifact and the action is to re-measure, not a #25 candidate."
+    },
+    "no_demand_evidence": {
+      "action": "pause_expansion",
+      "owner": "owner (accountable); Seller reports",
+      "rule": "eligible users >= min_eligible_users_per_arm and qualified == 0 and unqualified_task_accepted == 0",
+      "schedule_effect": "next Builder schedule: pause expansion of this variant; no new positioning or product spend until demand evidence appears",
+      "counterexample": "Trials did not start because the channel never reached the audience (impressions near zero or wrong channel); then the absence is a distribution gap, not absent demand, and the action is to fix the channel before pausing."
+    },
+    "weak_demand": {
+      "action": "pause_expansion",
+      "owner": "owner (accountable); Seller reports",
+      "rule": "eligible users >= min_eligible_users_per_arm and 0 < qualified_rate < demand_signal_min_qualified_rate and no earlier condition fired",
+      "schedule_effect": "next Builder schedule: pause expansion of this variant; re-measure the same metric next round before spending more",
+      "counterexample": "The qualified users all arrived through one channel or one cohort while the rest converted at zero; then the pooled rate hides a channel effect and the action is to split by channel, not to pause the variant."
+    },
+    "demand_signal": {
+      "action": "continue_next_round",
+      "owner": "Seller; owner decides expansion",
+      "rule": "eligible users >= min_eligible_users_per_arm and qualified_rate >= demand_signal_min_qualified_rate and no earlier condition fired",
+      "schedule_effect": "next Builder schedule: keep this variant and re-measure the same metric next round under the same frozen thresholds; expansion still needs separate authorization",
+      "counterexample": "The qualified acceptances came from the author's own accounts or from people who never ran the trial; then the rate is not demand and the outcome should be no_demand_evidence."
+    },
+    "insufficient_evidence": {
+      "action": "hold_and_remeasure",
+      "owner": "RSI",
+      "rule": "eligible users (denominator) == 0 or eligible users < min_eligible_users_per_arm (after understanding, launch and delivery checks did not fire)",
+      "schedule_effect": "next Builder schedule: no change; wait for the observation window to mature and re-measure the same metric",
+      "counterexample": "The shortfall is only immature cohorts (users who started a trial within the last 7 days); once the window matures the denominator reaches the minimum and the outcome becomes decidable — the action is to wait, not to collect more users."
+    }
+  },
+  "next_round_verdicts": {
+    "keep": "delta_pp = (current_rate - baseline_rate) * 100 >= minimum_meaningful_difference_pp and both rounds have >= min_eligible_users_per_arm eligible users",
+    "revert": "delta_pp <= -minimum_meaningful_difference_pp and both rounds have >= min_eligible_users_per_arm eligible users",
+    "insufficient": "any other case: |delta_pp| < minimum_meaningful_difference_pp, or either round has < min_eligible_users_per_arm eligible users, or a denominator is 0 (immature cohorts only)"
+  },
+  "guards": [
+    "synthetic provenance keeps market_validation.status = open and market_validation.todo = true",
+    "a trial is never a purchase: purchase_claimed stays false while paid_evidence.users == 0, and simulated paid events never count as paid validation",
+    "synthetic and authorized-import data are never mixed in one arm",
+    "a decision record needs an accountable owner, a Seller judgment, a Builder accept/reject response, an RSI check and a counterexample",
+    "no publishing, no customer contact, no telemetry without separate authorization"
+  ]
+}

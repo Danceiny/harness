@@ -43,7 +43,7 @@ including `_pack_files`) and materializes the draft.
 | `harness-rd` | 2026-12-21T04:50:43Z | 358.3 s | 50 | 2.3274 | `results/harness-rd.response.json` |
 | `pinecone-desk` (final run) | 2026-12-21T06:10:01Z | 437.5 s | 25 | 3.0385 | `results/pinecone-desk.response.json` |
 
-Spend on attempts that did not produce a saved draft (all on the same model):
+Every recorded model call (all on the same model):
 
 | Attempt | Ended | Cost (USD) | What happened |
 |---|---|---|---|

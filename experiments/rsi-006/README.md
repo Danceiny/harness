@@ -10,7 +10,7 @@
 
 | 实验 | 观察 |
 |---|---|
-| 旧代码并发（`b3858d1`，`golden_tasks_v1`，见下） | 两路都失败（见 results.jsonl 的 `old-concurrent` 记录） |
+| 旧席位逻辑复现（`repro_old_seat.py`，旧 `seat()`/`from_template`/`Drop` 三步序列） | 确定性复现：A 在运行中读到 B 的文件（`saw_while_running: replay-B`），B 的席位在自己运行中被删（`null`），两路 Drop 互相删除（`collision: true`, `vanished_under_a_replay: true`）；结果见 `results/results.jsonl` 的 `old-seat-repro` 记录 |
 | 修复后并发（`4c53dae` 通过提交 + `4ab2164` 故意失败提交，全量 golden 17 例） | A exit 0 / `E-20261221-9649e7`，B exit 101 / `E-20261221-dc5480`；两路各自 214.0 s，墙钟 214.1 s（串行对照 193.4–196.6 s），无失败混用、无残留席位根 |
 | 并发 `harness prove`（exit 0 与 exit 3，同一临时 home） | 0.83 s；`E-20261221-9c0b9f` exit 0、`E-20261221-6c1440` exit 3，index 两行，meta 各自匹配 |
 | 中断一路（`golden_tasks_v1`，8 s 后 SIGKILL 一路进程组） | 被杀 exit -9；另一路 exit 0（70.2 s，1 passed）；留下的 `harness-golden-80315-6`、`harness-golden-template-80315-0` 被下一次回放清扫（`roots_after_next_replay: []`） |
@@ -32,7 +32,9 @@ python3 experiments/rsi-006/run.py lease-reclaim  --base /tmp/rsi-006
 python3 experiments/rsi-006/run.py serial-control --base /tmp/rsi-006
 python3 experiments/rsi-006/run.py new-concurrent --base /tmp/rsi-006
 python3 experiments/rsi-006/run.py interrupt      --base /tmp/rsi-006 --area golden_tasks_v1 --kill-after 8
-# 旧代码复现（固定席位；先确认没有别的 worker 在跑 golden，脚本自己持有 /tmp/harness-golden-verify.lock）：
+# 旧席位逻辑的确定性复现（不碰共享 /tmp/harness-golden，可与别的 worker 并行）：
+python3 experiments/rsi-006/repro_old_seat.py
+# 旧代码真跑 golden（固定席位；脚本自己持有 /tmp/harness-golden-verify.lock，需排在别的 worker 的 verify 之后）：
 python3 experiments/rsi-006/run.py old-concurrent --base /tmp/rsi-006 --old-rev b3858d1
 ```
 

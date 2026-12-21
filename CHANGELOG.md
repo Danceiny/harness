@@ -8,6 +8,23 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **SELL-06 local funnel replay (`experiments/sell-06/`, issue #37).** Three versioned local JSON Lines
+  formats — individual events (`harness.sell.funnel.event/v1`: campaign version, channel `x`/`github`/`unknown`,
+  anonymous trial id, time, `trial_started`, qualified `task_accepted` with human minutes, `reused`, `paid`
+  with evidence ref, `opt_out`), aggregated impressions and followers (`harness.sell.funnel.impressions/v1`,
+  kept apart from individual events) and deletion tombstones (`harness.sell.funnel.tombstone/v1`, id hash only).
+  `funnel.py` (stdlib only) validates and computes the main metric — among deduplicated users who started a
+  trial in the same ISO week (UTC) and whose cohort has had 7 full days by `as_of`, the share whose first
+  qualified real task was accepted within 7 days — with numerator/denominator, sample size, human minutes
+  (known/unknown apart), reuse and paid evidence; unknown attribution and follower count are listed
+  separately; descendants handle duplicates, out-of-order and multi-file input, missing fields (exit 1),
+  zero denominator (`rate: null`, never 0 %), immature windows and campaign versions. `optout` (user-level:
+  later events ignored) and `delete` (atomic rewrite + hash tombstone so late copies cannot re-enter) are
+  local-file only. A deterministic synthetic sample (`samples/make_sample.py`: 102 users, 85 eligible, x
+  12/48 = 25.00 % vs github 18/31 = 58.06 %, unknown 2/6) demonstrates the two-channel drop-off;
+  `replay_sell06.sh` regenerates, validates and reports it; tests: `experiments/sell-06/test_funnel.py`
+  (16 tests) and `rust/tests/sell06.rs`. Offline only; no Rust product code changed.
+
 - **SELL-04 Seller workflow sample (`experiments/sell-04/`, issue #35).** A versioned opportunity record
   (`harness.sell.opportunity/v1`) links one `opportunity_id` to its audience, problem source, hypothesis,
   owner, budget, experiment, tasks, evidence, trial result, validations and decision; a stdlib-only

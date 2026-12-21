@@ -58,6 +58,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness task due` | 设置或清除截止时间 |
 | `harness task edit` | 修改标题、目标、紧急度、重要度或层级 |
 | `harness task transfer` | 把未关闭任务移交给本机另一位工程师：记录移到对方主目录，owner 改变 |
+| `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
+| `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据 |
 | `harness dod list` | 该任务的完成含义 |
 | `harness dod add` | 添加验收项，可选带 `--check <command>` |
 | `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
@@ -65,9 +67,9 @@ harness [-C <dir>] <command> [<args>]
 | `harness dod waive` | 豁免一项，记入档案，带 `--why` |
 | `harness dod check` | 评估所有项。只有全部通过才退出 0；`--json` 供工具使用 |
 | `harness done` | 关闭任务：运行整套完成标准，仅在通过时关闭 |
-| `harness checkpoint` | 在任务交接中记录进展 |
+| `harness checkpoint` | 在任务交接中记录进展（`--sync` 仅为兼容保留；不会提交任何东西） |
 | `harness handoff` | 打印交接；`--check` 检查它是否可移植 |
-| `harness sync` | 提交并推送任务记录与交接 |
+| `harness sync` | 空操作：任务记录和交接只保存在工程师主目录，永不提交。用 `harness task export` / `harness task import` 迁移任务 |
 | `harness inbox list` | 尚未归类的人的消息 |
 | `harness inbox show` | 完整查看一条消息 |
 | `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理 |
@@ -220,6 +222,16 @@ harness dod check
 git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too
 harness done --summary "Export endpoint is limited to 60 requests a minute per account"
 ```
+
+**把任务迁移到另一台机器或另一位工程师**
+
+```sh
+harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task import retry.task.json                 # into this engineer's home, root re-pointed here
+harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
+```
+
+任务包（schema `harness.task.bundle/v1`）包含 `task.json`、`HANDOFF.md`、`asks.json` 以及任务引用的证据记录，每个文件带大小与 SHA-256。它**不**包含租约、授权请求或授权、焦点指针、其他任务、记忆与教训、收件箱消息、日志、证据产物或会话记录、微变更账本、EKB 发布记录，或工程师的身份与策略。导入会在写入任何东西前校验整个任务包，拒绝被篡改的摘要、缺失的必需文件、未知 schema、已存在的任务 id，或已存在但内容不同的证据 id；同一任务包第二次导入会报告任务已存在且不做任何更改。
 
 **不可撤销的操作**
 

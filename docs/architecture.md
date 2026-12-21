@@ -22,17 +22,20 @@ service of its own. This page explains how the parts fit and why they are built 
           the engineer home            the repository
             ~/.harness/                  .harness/
    identity · policy · grants         project.toml
-   memory · lessons · evidence        tasks/<id>/task.json
-   journal · inbox · leases           tasks/<id>/HANDOFF.md
-        (this machine)               (committed and pushed)
+   memory · lessons · evidence        local/ (ignored)
+   tasks · handoffs · journal
+   inbox · leases
+        (this machine)
 ```
 
 Two kinds of state, deliberately apart:
 
-- **The engineer home** is *who is working*: identity, authority, memory, evidence. It stays on the machine
-  and is never committed. A different home is a different engineer.
-- **The repository** holds *what is being worked on*: the project's contract, the tasks and their handoffs.
-  It travels with the code, so any engineer on any machine — or a cloud runner — sees the same board.
+- **The engineer home** is *who is working*: identity, authority, memory, evidence, tasks and their
+  handoffs. It stays on the machine and is never committed. A different home is a different engineer.
+- **The repository** holds *what is being worked on*: the project's contract (`.harness/project.toml`),
+  committed with the code. Task records live only in the engineer home; `harness task export` /
+  `harness task import` move one task as a portable bundle when work moves to another machine or
+  engineer.
 
 Everything else (session state, caches, backups) is under `.harness/local/` and ignored.
 

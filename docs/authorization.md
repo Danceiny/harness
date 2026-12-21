@@ -319,7 +319,7 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
   project tools with a scenario.
 - **Anything that is not a command or a write the agent tool reports.** A program the agent wrote that calls
   an API directly is not seen.
-- **Files only the agent's honesty protects.** Task records in the repository can be edited by hand; a
+- **Files only the agent's honesty protects.** Task records in the engineer home can be edited by hand; a
   settings file can be changed by a shell command the gate does not recognise as one. The journal and the
   evidence store show it afterwards.
 - **Recognising an agent's shell is best effort.** It rests on environment markers and process ancestry. An

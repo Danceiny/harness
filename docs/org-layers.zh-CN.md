@@ -40,6 +40,7 @@
 |---|---|---|
 | 团队看板 | `harness board --team` | 本机每位工程师及其未关闭任务，只读；永不写别人的主目录 |
 | 移交 | `harness task transfer <id> --to <engineer>` | 一个未关闭任务的记录（任务、交接、请示）移到接收方主目录；owner 改变，迁移记入历史 |
+| 导出 / 导入（跨机器） | `harness task export <id> --out <file>`、`harness task import <file> [--to <engineer>] [--root PATH]` | 可移植任务包（schema `harness.task.bundle/v1`）：任务记录、交接、请示以及任务引用的证据记录（每个文件绑定 SHA-256）；接收方把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据 |
 | 同伴请示 | `harness ask send <id> --channel engineer --to <engineer>` | 草稿请示投递到另一位工程师的邮箱（`<home>/inbox/peer.jsonl`）；接收方在 `harness brief` 里看到并用 `harness ask reply <id> "<what was done>"` 回复，回复会写回提问方邮箱 |
 | 按 ID 查看证据 | `harness evidence show <E-id>` | 证据 ID 绑定 SHA；本工程师没有时 `show` 会读取本机同伴的记录，说明属于谁，且不写任何文件 |
 | 层级记分板 | `harness economics score --layer <P5–P9>` | 本机所有工程师在该责任层上的全部任务，只读，以整层为单位持有四项奖励指标（[经济学](economics.zh-CN.md#已落地的评估)） |

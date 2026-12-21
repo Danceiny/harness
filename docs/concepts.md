@@ -31,6 +31,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `policy.toml` | The authorization policy: scenarios, thresholds, tripwires |
 | `auth.json` | Requests, the counts towards standing grants, and the grants |
 | `contracts/` | The project contract this engineer accepted, per checkout |
+| `tasks/<id>/` | One directory per task: `task.json`, `HANDOFF.md`, `asks.json` — the only place task records live (never committed) |
 | `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
@@ -136,9 +137,21 @@ works for a cancelled task too, on their word only. An agent decides alone only 
 idea and never started. Work on the side needs no switch at all: do it, and close it with
 `harness done --task <id>`.
 
-Task ids are generated for readability — see [task ids](task-ids.md). Records live in the
-**engineer home** (`$HARNESS_HOME/tasks/<id>/` in 0.2). Optional warm mirror under
-`.harness/tasks/<id>/` in the product repo is for git handoff between machines only.
+Task ids are generated for readability — see [task ids](task-ids.md). Records live **only** in the
+**engineer home** (`$HARNESS_HOME/tasks/<id>/` in 0.2) — never in a repository. To move one task
+to another machine or engineer, export and import a portable bundle:
+
+```sh
+harness task export <id> --out payment-retry.task.json
+harness task import payment-retry.task.json            # here; --to <engineer> for another engineer on this machine
+```
+
+The bundle carries the task record, handoff, asks and the evidence records the task references
+(each file bound by SHA-256); it does not carry leases, auth grants, the focus pointer, other
+tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy. Import
+validates everything before writing, re-points `root` at the local checkout (`--root PATH` when
+the bundle's root is not on this machine), and refuses to overwrite an existing task id or
+evidence with different content.
 
 **Dynamic granularity:** one parent task can spawn unlimited **forks** (`harness task fork`) for
 side threads while it is open; each fork closes with its own DoD and **writebacks** into the parent's
@@ -179,8 +192,8 @@ An item is decided in one of three ways:
 - **a waiver** — `harness dod waive D2 --why "<reason>"`; visible in the handoff and in the closing record.
 
 `harness dod check` evaluates everything and exits 0 only when all of it passes. `harness done --summary
-"<one line: the outcome>"` closes the task, records the commit it was verified at and the evidence ids, and
-commits and pushes the record.
+"<one line: the outcome>"` closes the task and records the commit it was verified at and the evidence ids
+(the record stays in the engineer home, never committed).
 
 **It is cheap to check often.** A command that passed is not run again while the tree has not changed: the
 result is cached against the content of the working tree. Failures are never cached. That is the answer to
@@ -265,7 +278,9 @@ harness handoff --check    # is it portable?
 
 Two rules make it work across sessions, models, agent tools and machines:
 
-1. **It is committed and pushed with the code** (`harness sync`, and automatically at `done`).
+1. **It lives with the task record in the engineer home and travels as a bundle.** `harness task
+export` / `harness task import` move the task, its handoff and the evidence it cites to another
+machine or engineer; nothing is committed to a repository (`harness sync` says so).
 2. **References are workspace-relative.** `harness handoff --check` — and the `handoff` item of the
    Definition of Done — reject absolute paths, home directories and links that do not resolve.
 
@@ -321,8 +336,8 @@ agent on the task in hand, checks the Definition of Done when the agent stops, a
 open items until the task is done, blocked, or the iteration and time budgets are spent — then it marks the
 task `stalled` and notifies the human.
 
-Because the task, the handoff and the Definition of Done are files in the repository, the same task can be
-started by one tool on a laptop and finished by another in the cloud.
+Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
+portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.
 
 ## Memory and lessons
 

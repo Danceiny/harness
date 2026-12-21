@@ -171,7 +171,7 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 
 **Orca** 在面板里运行 Agent，并安装它自己的 hook。harness 把自己的 hook 合并到旁边，卸载时保持它们不动，并记录会话在哪个面板运行。
 
-2026-12-20，本机运行着 Orca `1.4.315`。Claude Code 的设置里同时有 harness hook 和 Orca 状态 hook（7 条 harness 命令，16 条 Orca 命令）。harness 工作树里的探测终端能看到 `ORCA_PANE_KEY` 和 `ORCA_WORKTREE_ID`。在该面板下、隔离的 `HARNESS_HOME` 中运行 `harness hook session-start --agent claude`，把面板键写入了会话文件。工作树 id 是 `<repo-id>::<checkout-path>`；该检出的 harness 任务留在仓库里。Orca 面板内的真实 Claude Code 会话未启动。完成仍由 `harness dod check` 决定；Orca 的 working/waiting/done 是 UI 状态。
+2026-12-20，本机运行着 Orca `1.4.315`。Claude Code 的设置里同时有 harness hook 和 Orca 状态 hook（7 条 harness 命令，16 条 Orca 命令）。harness 工作树里的探测终端能看到 `ORCA_PANE_KEY` 和 `ORCA_WORKTREE_ID`。在该面板下、隔离的 `HARNESS_HOME` 中运行 `harness hook session-start --agent claude`，把面板键写入了会话文件。工作树 id 是 `<repo-id>::<checkout-path>`；该检出的 harness 任务位于工程师主目录（任务记录唯一存放的地方），不在仓库里。Orca 面板内的真实 Claude Code 会话未启动。完成仍由 `harness dod check` 决定；Orca 的 working/waiting/done 是 UI 状态。
 
 **CC Switch** 决定某个模型别名背后是哪个 provider 和模型。harness 按别名（`opus`、`haiku`、……）路由，从不写 CC Switch 的文件——所以在那里切换 provider 会改变各层级运行的模型，而不用碰 harness。`harness doctor` 显示别名当前指向什么，因为 "flash" 悄悄指向旗舰（或反过来）是值得知道的事。
 

@@ -21,15 +21,16 @@ harness 是一个命令行程序和一组普通文件。没有常驻服务、没
           the engineer home            the repository
             ~/.harness/                  .harness/
    identity · policy · grants         project.toml
-   memory · lessons · evidence        tasks/<id>/task.json
-   journal · inbox · leases           tasks/<id>/HANDOFF.md
-        (this machine)               (committed and pushed)
+   memory · lessons · evidence        local/ (ignored)
+   tasks · handoffs · journal
+   inbox · leases
+        (this machine)
 ```
 
 两类状态被刻意分开：
 
-- **工程师主目录**是*谁在工作*：身份、权限、记忆、证据。它留在本机，永不提交。不同的主目录就是不同的工程师。
-- **仓库**保存*正在做什么*：项目契约、任务及其交接。它跟随代码流动，所以任何机器上的任何工程师——或云端 runner——看到同一块看板。
+- **工程师主目录**是*谁在工作*：身份、权限、记忆、证据、任务及其交接。它留在本机，永不提交。不同的主目录就是不同的工程师。
+- **仓库**保存*正在做什么*：项目契约（`.harness/project.toml`），随代码提交。任务记录只保存在工程师主目录；`harness task export` / `harness task import` 在工作转移到另一台机器或另一位工程师时以可移植任务包迁移单个任务。
 
 其他所有东西（会话状态、缓存、备份）都在 `.harness/local/` 下并被忽略。
 

@@ -220,10 +220,12 @@ command = '^ssh\s+(?:\S+@)?prod-'    # `^`: the program ssh, not the word in a c
 scope = "prod"
 
 [state]
-dir = ".harness/tasks"       # task records and handoffs; must stay inside the workspace
+dir = ".harness/tasks"       # ignored since 0.2: task records live in the engineer home only;
+                              # old checkouts with this path are still excluded from `committed`
 
-[sync]
-auto_commit = true           # commit the task record when it changes state
+[sync]                        # ignored since 0.2: records are never committed or pushed; use
+                              # `harness task export` / `harness task import` to move one
+auto_commit = true
 auto_push = true
 message = "chore(harness): {action} {task} — {summary}"
 
@@ -345,8 +347,9 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   engineer.toml  policy.toml  auth.json
   contracts/<checkout>.json       the project contract this engineer accepted, per checkout
-  tasks/<task>/task.json          the task record (one directory per task)
+  tasks/<task>/task.json          the task record (one directory per task; the only place task records live)
   tasks/<task>/HANDOFF.md         the handoff
+  tasks/<task>/asks.json          what somebody else has to do (when the task has asks)
   tasks/focus-<checkout>          the task in hand in one checkout (git-dir digest, empty when none)
   tasks/focus                     legacy single focus; read only when no focus-<checkout> exists
   memory/<name>.md
@@ -369,9 +372,7 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
 
 <repo>/.harness/
   project.toml                    the project contract                          committed
-  tasks/<task>/task.json          the task record                               committed
-  tasks/<task>/HANDOFF.md         the handoff                                   committed
   local/                          session state, caches, backups                ignored
 ```
 
-代码和文档——包括任务记录和交接——都会提交并推送，所以任何机器都能继续。一切可以重新生成的东西留在本地。
+代码和文档会提交并推送，所以任何机器都能继续。任务记录和交接永不提交：它们只保存在工程师主目录，`harness task export` / `harness task import` 以可移植任务包把单个任务迁移到另一台机器或另一位工程师。一切可以重新生成的东西留在本地。

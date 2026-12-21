@@ -30,6 +30,7 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `policy.toml` | 授权策略：场景、阈值、绊线 |
 | `auth.json` | 请求、长期授权的计数以及授权本身 |
 | `contracts/` | 该工程师接受的项目契约，按检出保存 |
+| `tasks/<id>/` | 每个任务一个目录：`task.json`、`HANDOFF.md`、`asks.json`——任务记录唯一存放的地方（永不提交） |
 | `projects/<project>/checkouts/<checkout>/` | 完成标准缓存、最近判定与检测到的门禁，按检出保存 |
 | `memory/*.md` | 长期记忆，每文件一条事实 |
 | `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
@@ -95,7 +96,14 @@ harness task pause --why "the vendor moved the date" --from M-12
 
 消息必须存在且比任务新；系统会向人展示被当作了授权的话（通知事件 `parked`），如果是误读，人可以用 `harness task focus <id>` 重新拿起任务——对已取消的任务也有效，但同样只能由其发话。Agent 只能独自决定自己临时起意且从未开始的任务。侧线工作根本不需要切换：直接做，然后 `harness done --task <id>` 关闭。
 
-任务 ID 为可读性生成——见[任务 ID](task-ids.zh-CN.md)。记录位于**工程师主目录**（0.2 中是 `$HARNESS_HOME/tasks/<id>/`）。产品仓库里可选的温镜像 `.harness/tasks/<id>/` 仅用于机器间 git 交接。
+任务 ID 为可读性生成——见[任务 ID](task-ids.zh-CN.md)。记录**只**位于**工程师主目录**（0.2 中是 `$HARNESS_HOME/tasks/<id>/`）——永不在仓库里。要把任务迁移到另一台机器或另一位工程师，导出并导入一个可移植任务包：
+
+```sh
+harness task export <id> --out payment-retry.task.json
+harness task import payment-retry.task.json            # here; --to <engineer> for another engineer on this machine
+```
+
+任务包携带任务记录、交接、请示以及任务引用的证据记录（每个文件绑定 SHA-256）；不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物，或工程师的身份与策略。导入在写入前校验全部内容，把 `root` 重指向本地检出（任务包的 root 不在本机时用 `--root PATH`），并拒绝用不同内容覆盖已存在的任务 id 或证据。
 
 **动态粒度：** 一个父任务打开期间可以派生无限多个**分叉**（`harness task fork`）处理侧线；每个分叉用自己的完成标准关闭并**回写**父任务交接。父任务 **done** 之后，可以发起无限多个**追问**（`harness task inquire`）回答后来的问题；每个回答归档到父任务上，并成为**下一次提问的上下文**。→ [任务脉络](task-lineage.zh-CN.md)。
 
@@ -124,7 +132,7 @@ harness task pause --why "the vendor moved the date" --from M-12
 - **证明（attestation）**——`harness dod attest D1 --evidence "reviewed with the payments owner, see PR thread"`；用于命令无法判定的事，且绝不能不说证据是什么；
 - **豁免（waiver）**——`harness dod waive D2 --why "<reason>"`；在交接和关闭记录中可见。
 
-`harness dod check` 评估全部内容，只有全部通过才退出 0。`harness done --summary "<one line: the outcome>"` 关闭任务，记录验证时的提交和证据 ID，并提交推送记录。
+`harness dod check` 评估全部内容，只有全部通过才退出 0。`harness done --summary "<one line: the outcome>"` 关闭任务并记录验证时的提交和证据 id（记录留在工程师主目录，永不提交）。
 
 **频繁检查很便宜。** 代码树未变时，已通过的命令不会重跑：结果按工作树内容缓存。失败从不缓存。这同时回答了两个失败模式——跳过验证，以及每次编辑后重跑整套门禁。
 
@@ -177,7 +185,7 @@ harness handoff --check    # is it portable?
 
 两条规则让它跨会话、模型、Agent 工具和机器工作：
 
-1. **它随代码提交并推送**（`harness sync`，`done` 时自动）。
+1. **它和任务记录一起留在工程师主目录，以任务包形式迁移。** `harness task export` / `harness task import` 把任务、交接及其引用的证据移到另一台机器或另一位工程师；不会向仓库提交任何东西（`harness sync` 会说明）。
 2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录和无法解析的链接。
 
 被压缩或恢复的会话会被要求：以交接为准，而不是以自己的记忆为准。
@@ -221,7 +229,7 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 
 `harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
 
-因为任务、交接和完成标准都是仓库里的文件，同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
+因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 
 ## 记忆与教训
 

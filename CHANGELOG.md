@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Owner map gate (M4).** `.harness/project.toml` can declare `[[owners.area]]` (`owner`, `path` globs).
+  A change that touches two owners or more adds an `owners` item to the Definition of Done: the handoff
+  must carry an `## Owner map` section naming each owner touched (`behavior | owner | consumers | decider
+  | evidence`), or the task cannot close. A project with no areas is asked nothing; `[dod] disable =
+  ["owners"]` switches it off. `[dod] disable` now applies to every generic item uniformly (a per-repo
+  verdict like `pushed@api` included), not only to project checks.
 - **RSI source candidates (schema `harness.rsi.candidate/v1`).** A code change committed in an
   independent git worktree enters review with a manifest that binds `base_sha`, `candidate_sha`,
   `diff_sha256`, hypothesis, evidence, `allowed_paths`, rollback instruction, worktree and the

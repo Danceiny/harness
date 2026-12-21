@@ -37,6 +37,12 @@ existing tasks read as before. The layer is shown in `harness task show`, the se
 handoff's managed block. The escalation gate itself (a stop-gate refusal when the root cause is above
 `task.layer`) is not built yet.
 
+**Landed (owner map, M4):** a project declares its teams' directories under `[[owners.area]]`
+(`owner`, `path` globs) in `.harness/project.toml`. A change that touches two owners or more adds an
+`owners` item to the task's Definition of Done: the handoff carries an `## Owner map` section naming
+each owner touched, or the task cannot close. A project with no areas is asked nothing;
+`[dod] disable = ["owners"]` switches it off ([configuration](configuration.md#projecttoml)).
+
 ## Engineers on one machine (P7 collaboration)
 
 One machine hosts several engineers (`harness engineer add <name>`); each is a home of their own.

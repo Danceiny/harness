@@ -1,0 +1,16 @@
+[project]
+id = "calc-owners"
+name = "calc-owners"
+
+[gates]
+verify = "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s . -p 'test_*.py'"
+timeout_minutes = 5
+
+# Two owners: a change that touches both calc.py and README.md crosses an owner boundary.
+[[owners.area]]
+owner = "logic"
+path = ["calc.py"]
+
+[[owners.area]]
+owner = "docs"
+path = ["README.md"]

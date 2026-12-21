@@ -1283,14 +1283,32 @@
         },
         {
           "step": 5,
-          "exit": 0,
-          "out": "M-1 is task\nA task needs a record: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`\n",
-          "err": ""
+          "exit": 1,
+          "out": "",
+          "err": "harness: M-1 cannot be triaged as task without its task: create it with `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"` (which links this message), or link an existing task with `harness inbox triage M-1 --kind task --task <id>`\n"
         },
         {
           "step": 6,
           "exit": 0,
-          "out": "M-1 2026-12-18T10:00:00Z [task] Please add a retry to the payment client\n      intent: wants the retry we discussed\n",
+          "out": "M-1 2026-12-18T10:00:00Z [NEW] Please add a retry to the payment client\n",
+          "err": ""
+        },
+        {
+          "step": 7,
+          "exit": 0,
+          "out": "T-demo-20261218-add-retry \u2014 Add retry\n  active P1 \u00b7 no deadline [open]\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "err": ""
+        },
+        {
+          "step": 8,
+          "exit": 0,
+          "out": "No untriaged messages.\n",
+          "err": ""
+        },
+        {
+          "step": 9,
+          "exit": 0,
+          "out": "M-1 2026-12-18T10:00:00Z [task \u2192 T-demo-20261218-add-retry] Please add a retry to the payment client\n",
           "err": ""
         }
       ],

@@ -72,7 +72,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness sync` | Commit and push the task record and handoff |
 | `harness inbox list` | The human's messages that are not triaged yet |
 | `harness inbox show` | A message in full |
-| `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other |
+| `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open |
 | `harness ask add` | Record what somebody else has to do, as a draft |
 | `harness ask list` | The task's asks, oldest first |
 | `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine |
@@ -156,6 +156,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness rsi pr` | Write a reviewable PR draft for a validated source candidate (`--out PATH`); text only, never pushes or merges |
 | `harness rsi rollback` | Demonstrate a source candidate's rollback in a detached scratch worktree and prove the base branch did not move |
 | `harness rsi seeds` | Replay seeds from history: validate the split, `--blind <dir>` writes the generator bundle, `--verify` checks base fails and fix passes, `--report` prints groups and gaps |
+| `harness rsi compare` | Run a baseline and a candidate harness on the same task (same fixture, model, budget, timeout) in isolated scratch homes; JSON item-by-item diff with A/A noise, failures and timeouts in the denominator, unstable results marked 待复验 and never adopted (`--plan`, `--out`, `--bins`, `--only`, `--dry-run`, `--json`) |
 
 ## Evolve
 
@@ -195,6 +196,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness rsi pr` | PR draft for a validated source candidate (no push, no merge) |
 | `harness rsi rollback` | Rollback demonstration for a validated source candidate |
 | `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
+| `harness rsi compare` | Run two harness binaries on the same task in isolation; itemized JSON diff, A/A noise, 待复验 for unstable results, never adopted |
 | `harness comments scan` | List restating comments in a file (Comment Sicko) |
 | `harness comments apply` | Delete whole-line restatements from a file |
 | `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |

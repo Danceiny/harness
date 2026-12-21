@@ -17,6 +17,7 @@ accept; `harness doctor` shows what each tier resolves to.
 | [`notify-webhook.sh`](notify-webhook.sh) | A notify channel: post the event to a chat webhook |
 | [`economics-round-sample.json`](economics-round-sample.json) | A round's raw usage events for `harness economics reconcile --offline`: a retry, a repeated event id, provider-billed actual cost, estimated cost and one unknown usage, across the 50/10/40 sessions |
 | [`rsi-round.json`](rsi-round.json) | A round descriptor (`harness.rsi.round/v1`) for RSI source candidates: the grader, permission and budget paths a candidate may not change |
+| [`rsi-compare-plan.json`](rsi-compare-plan.json) | A comparison plan (`harness.rsi.compare.plan/v1`) for `harness rsi compare`: one fixture task, an A/A pair of the baseline binary and a candidate binary, model, budget and timeout |
 
 ## Using them
 

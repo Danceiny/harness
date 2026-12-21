@@ -1,0 +1,83 @@
+{
+  "schema": "harness.rsi.gaps/v0",
+  "filtered": [
+    {
+      "id": "notify-desktop-osascript",
+      "source": {
+        "repo": "Danceiny/harness",
+        "pr": 13,
+        "merge": "534ebfbb8200e00c19c3b5bc303d6a8aecbb0ee9",
+        "fix_commits": [
+          "d046715057282bc0e871e3252d321d1b633945b6"
+        ]
+      },
+      "reason": "Not reproducible non-interactively on this machine: the pre-fix examples/notify-desktop.sh exited 0 with real /usr/bin/osascript for a title ending in Chinese text, so no independent acceptance command separates the base tree from the fix, and the failure needs the macOS notification daemon. Screened out of the batch."
+    },
+    {
+      "id": "org-docs-only",
+      "source": {
+        "repo": "Danceiny/harness",
+        "pr": 39,
+        "merge": "43fbde025bebfe711095400b346f4dd9a2107152",
+        "fix_commits": [
+          "15d381568af60fd2b95d3f88235bb768c5b10602"
+        ]
+      },
+      "reason": "Documentation only (docs/org.md and positioning), plus a dsh note string and test-marker cleanup; no user-visible fix with a failing-before/passing-after behavioural assertion."
+    },
+    {
+      "id": "zcode-changelog-only",
+      "source": {
+        "repo": "Danceiny/harness",
+        "pr": 10,
+        "merge": "709453da52ecbc0a88ff1e1cafcee1bc4052c805",
+        "fix_commits": [
+          "3349424faa087dbf8782c9a84b14df8750607826"
+        ]
+      },
+      "reason": "CHANGELOG only; part of the zcode-integrate-timeout-ms seed's PR, not a seed on its own."
+    }
+  ],
+  "gaps": [
+    {
+      "area": "sample-size",
+      "gap": "Four seeds in three problem groups (three exploration, one holdout variant). This first batch validates the pipeline only; no generalization claim is made from three problems.",
+      "next": "Extend to thirty seeds from merged PRs with failing-before/passing-after checks, keeping problem groups balanced across splits."
+    },
+    {
+      "area": "holdout",
+      "gap": "The holdout split holds one seed and it is a variant of an exploration seed (brief --source resume). No independent problem is held out, and nothing rotates the holdout yet.",
+      "next": "Move a whole problem group into holdout, and implement rotation and verifier-only reads in #21."
+    },
+    {
+      "area": "filter-split",
+      "gap": "No replay seed sits in a filter split; screened-out candidates are recorded as filtered records (with reasons), not as replayable seeds. The three-split output is exploration / filter / holdout, where filter is a screening record list.",
+      "next": "Define filter seeds (a held-aside subset used to filter candidate patches) alongside #21."
+    },
+    {
+      "area": "isolation",
+      "gap": "The blind bundle hides fix SHAs, original ids, diffs and hidden assertions, and the validator refuses leaks. It does not sandbox the generator: anyone with the full repository or network can read later commits. True isolation requires exporting the starting tree with git archive <start_sha> (no .git, no later history) into a scratch directory the generator owns.",
+      "next": "A generator runner that exports the tree, blocks network and git history, and feeds only the blind manifest."
+    },
+    {
+      "area": "verification-environment",
+      "gap": "Verified on macOS arm64 with cargo 1.96.0 and git 2.54.0 only. The verifier builds each tree with cargo build --locked --bin harness, which needs the Rust toolchain and a warm cargo cache or network; Linux has not been run for rsi seeds --verify.",
+      "next": "Run rsi seeds --verify in CI on Linux and pin a container image."
+    },
+    {
+      "area": "pr-to-problem",
+      "gap": "PR #12 changes two things (report defaults and the stop gate's repeated lint plus stall rule); this batch extracts one seed (report defaults) and leaves the stop-gate change for a later seed.",
+      "next": "Split multi-problem PRs into one seed per observable behaviour."
+    },
+    {
+      "area": "intake",
+      "gap": "Candidates were picked by reading git log --first-parent by hand; screening reasons are recorded after the fact.",
+      "next": "An intake command that proposes candidates from merged commits and requires a reason for each screened-out candidate."
+    },
+    {
+      "area": "assertion-strength",
+      "gap": "Several hidden assertions match exact message text (e.g. 'keep at most 5', 'a layer is at most 600'); a patch that hard-codes the message could satisfy them. One seed (brief) asserts on substrings of the brief's own lines, which are the behaviour, but the report seed's wording checks are brittle to benign rephrasing.",
+      "next": "In #21, vary inputs (boundary values around each limit) and assert exit codes and parsed JSON where possible, keeping exact-message checks only where the message is the product."
+    }
+  ]
+}

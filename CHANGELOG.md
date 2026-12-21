@@ -37,6 +37,23 @@ All notable changes to this project are recorded here. The format follows
   `待复验` (exit 2); nothing is ever adopted (`adoption.auto: false`). Demonstration (A/A, the
   owner-map fix `8b4c710`, a degraded binary whose owners gate fails every cross-owner change) in
   `experiments/rsi-002/`.
+- **SELL-07 market-feedback loop (`experiments/sell-07/`, issue #38).** Offline feedback loop that turns a
+  round's funnel result into one Builder schedule decision and re-measures the same metric next round.
+  `FREEZE.json` freezes the budget, 7-day observation window, 10 pp minimum meaningful difference,
+  thresholds and stop conditions before the dry run (`frozen_at` 2026-12-21T16:54:00Z, earlier than the dry
+  run's `started_at`); `rules.json` maps outcomes to named actions and owners (understanding gap →
+  `change_the_message`; launch failure → `change_onboarding`; real delivery failure → `candidate_for_25`;
+  no demand evidence / weak demand → `pause_expansion`; demand signal → `continue_next_round`; insufficient
+  evidence → `hold_and_remeasure`), each with a counterexample. `feedback.py` checks the freeze (rules hash,
+  generator hash, freeze digest, frozen paths, freeze-before-run), applies the rules (`decide`) and
+  re-measures the same metric (`remeasure` → keep / revert / insufficient). On the synthetic dry run
+  (SELL-06 `funnel.py` + SELL-05 `try.sh` in scratch directories) arm A converts 21/42 = 50.00 %
+  (`demand_signal`), arm B 0/40 with 18 unqualified attempts (`delivery_failure`) → Builder accepts, RSI
+  confirms → candidate `Q-sell07-6551e9c5` for #25 (budget unknown where not estimable, `evolve_entry`
+  shaped like an `evolve queue` entry); next-round rehearsal 0/40 → 12/40 = +30.00 pp → `keep`. Synthetic
+  only: market validation stays a TODO, a trial is never a purchase, nothing published or contacted, no
+  telemetry; tests `experiments/sell-07/test_feedback.py` (15) and `rust/tests/sell07.rs`. No Rust core
+  command changed.
 - **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
   `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
   `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional

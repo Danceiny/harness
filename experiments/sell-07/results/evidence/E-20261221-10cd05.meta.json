@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-10cd05",
+  "label": "sell-07 dry run (no-trial replay)",
+  "task": "",
+  "command": "sh -c 'sh experiments/sell-07/run_dry_run.sh --no-trial --out /tmp/sell07-prove-out --results /tmp/sell07-prove-results | tail -1'",
+  "cwd": ".",
+  "started": "2026-12-21T18:53:24Z",
+  "duration_s": 0.49,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "70621787d54e4fc6a3d61b048bc0bbacca7a8df1",
+  "branch": "rsi/38-feedback-loop",
+  "dirty": false,
+  "engineer": "bytedance-grvj4vdpxx",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

@@ -73,7 +73,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `bridge::{loopx,openviking}`, `notify` | 桥（第五波抽离的模块边界；见[全景](integrations-landscape.zh-CN.md)） |
 | `adapter_wire` | 借用的 hook 适配器（agent-hooks / agentseam → `harness hook`） |
 | `rsi` | RSI 候选验证 + 采用（v0 目标；v1 源码绑定、PR 草稿、回滚演示；永不写 main） |
-| `rsi_seeds`, `rsi_compare` | 来自历史的回放种子（盲包、base 失败/修复通过的验证）；两个 harness 二进制在隔离主目录里跑同一任务，逐项 diff 与 A/A 噪声（待复验，从不采用） |
+| `rsi_seeds`, `rsi_compare`, `rsi_reverify` | 来自历史的回放种子（盲包、base 失败/修复通过的验证）；两个 harness 二进制在隔离主目录里跑同一任务，逐项 diff 与 A/A 噪声（待复验，从不采用）；在验证方一侧的冻结 holdout 折上做独立复验，带筛查、重复配对测量与轮换 |
 | `report`, `retro`, `journal` | 报告形态与 lint；复盘；只追加日志 |
 | `evolve`, `economics`, `rsi` | 内层 keep 循环；Score / ΔScore 适应度；外层 RSI 候选接缝（[元 harness](meta-harness.zh-CN.md)） |
 | `util`, `data` | 时间、文本、git 与文件辅助；编译进二进制的文件——策略、约定、skill、手册、模板 |

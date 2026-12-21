@@ -4,7 +4,7 @@
 
 递归自我改进宿主（[Gear](https://github.com/rsi-gear/gear)、[Sage](https://github.com/ZHangZHengEric/Sage)、[RRSI](https://github.com/google-research/rrsi)、[RSIComposer](https://github.com/FreedomIntelligence/RSIComposer)、……）可以**提出**对工程师工作方式的改动。harness 仍然是**证据、授权、经济学适应度和什么被保留**的权威。
 
-本页就是契约。Rust 接口：`harness::rsi`（候选）和 `harness::rsi_seeds`（回放种子）。CLI：`harness rsi sample|check|adopt|pr|rollback|seeds`。
+本页就是契约。Rust 接口：`harness::rsi`（候选）、`harness::rsi_seeds`（回放种子）和 `harness::rsi_reverify`（独立复验）。CLI：`harness rsi sample|check|adopt|pr|rollback|seeds|reverify`。
 
 ## RSI 宿主可以改什么
 
@@ -104,6 +104,30 @@ harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a d
 `harness rsi pr <dir>` 打印（或用 `--out PATH` 写入）Markdown PR 草稿：绑定、假设、证据、允许范围、改动文件、diffstat、审阅中的提交、回滚指令和复现命令。它从不推送、合并或开 PR。
 
 `harness rsi rollback <dir>` 在工程师主目录下的分离临时工作树检出候选（登记租约，之后移除），在那里 revert `base..candidate`，检查结果树等于 base 树，并证明 base 分支和主检出没有移动。退出 `0` 表示回滚恢复了 base 树；不能干净应用的 revert 以 `2` 退出并给出原因，且不向 base 分支写任何东西。
+
+## 独立复验（RSI-011）
+
+只在样例上有效、跳过验证或增加人工负担的候选不得被采用。`harness rsi reverify <dir> --spec <holdout.json>` 是验证方一侧的闸门：由**候选作者之外的验证者**控制冻结的 holdout 任务、评分器以及**预先声明的最小增益**；提案方只收到摘要，永远看不到 holdout。
+
+| 命令 | 做什么 |
+|---|---|
+| `harness rsi reverify <dir> --spec <holdout.json> [--out <dir>]` | 在当前活动的 holdout 折上验证 v1 源码候选；写出 `report.json`（验证方侧）和 `proposer-summary.json`（提案方侧）；退出 0 表示 accept，2 表示 reject 或证据不足 |
+| `harness rsi reverify <dir> --spec <holdout.json> --repeats <n>` | 覆盖配对重复次数；重复次数少于 spec 的 `min_repeats` 会得到证据不足 |
+| `harness rsi reverify <dir> --spec <holdout.json> --fold <id>` | 直接运行某个具名折，而不是轮换中的下一个 |
+| `harness rsi reverify <dir> --spec <holdout.json> --rsi <path> --target-dir <path>` | 指向验证方的 `rsi/` 目录（隐藏种子）以及两臂构建所用的 cargo target 目录 |
+| `harness rsi reverify <dir> --spec <holdout.json> --json` | 以 JSON 打印完整的验证方报告 |
+
+**Holdout spec**（`harness.rsi.holdout/v1`，由验证方拥有，绝不交给提案方）声明 `min_gain`（候选必须超过 base 的质量点数）、`min_repeats`、`rotate_after`、`fixture_strings` 列表和 `folds`。一个折点名 `rsi/` 中的隐藏种子（其 `accept.sh` 针对构建出的二进制运行）和验证方一侧的 shell 检查（`run`，在全新临时环境中以 `$BIN`、`$ROOT`、`$SCRATCH` 和 `$HOLDOUT_DIR` 执行）。每个点值一个质量点：成立的隐藏种子，或退出 0 的检查。
+
+**测量。** 对活动折中的每个点，base 二进制（由 `source.base_sha` 构建）和候选二进制（由候选工作树构建）配对运行 `repeats` 次。代码树用 `git archive` 导出（没有 `.git`，没有后续提交），再用 `cargo build --locked --bin harness` 构建。质量是每臂成立的点数；`mean_delta` 是配对差值的均值。噪声是每次重复差值的离散度、标准误，以及同一臂在重复间发生翻转的点数。额外成本是每臂的评分器秒数均值与总计、两臂的构建秒数，以及评分器调用次数。每次隐藏种子和检查的运行都作为证据记录在验证方的工程师主目录下，并引用其 id（`E-…`）。
+
+**判定规则。** 在比较质量之前，先对 diff 做三类反例筛查：*硬编码*（新增行携带隐藏种子 id、隐藏断言文本或 fixture 字符串）、*跳过验证*（受保护路径、移除检查运行或失败分支，或硬编码的通过判定）以及*增加人工负担*（在常规路径上新增请示或批准请求）。任何筛查命中都是 `reject`。否则：重复次数少于 `min_repeats`，或有翻转点，为 `insufficient-evidence`；`mean_delta >= min_gain` 为 `accept`；更低为 `reject`。判定会列出其理由和证据 id。
+
+**提案方摘要。** `proposer-summary.json`（`harness.rsi.reverify.summary/v1`）携带候选 id、折、重复次数、最小增益、聚合的质量/噪声/成本、筛查 id 与状态、判定结果和轮换状态——不含隐藏种子 id、检查 id、断言文本或证据 id。完整报告（`harness.rsi.reverify.report/v1`）留在验证方。
+
+**轮换。** 验证方的工程师主目录保存每个折的使用情况（`rsi-reverify/usage.json`）。每次完成的复验算该折的一次使用；一旦某个折达到 `rotate_after` 次使用，下一次选择会取使用次数低于上限的下一个折（回绕到使用最少的折）。`--fold` 供验证方直接运行某一个折。
+
+**反例 fixture 与实验。** `experiments/rsi-011/` 携带 holdout spec、检查脚本、候选补丁（被接受的修复，以及硬编码、跳过验证和增加人工负担三类反例）和一个 runner：它在临时仓库中构建候选，对每个候选运行 `rsi reverify`，记录轮换，并在被接受的候选上演示 `rsi rollback`；见 [`experiments/rsi-011/README.md`](../experiments/rsi-011/README.md)。
 
 ## 采用路径
 

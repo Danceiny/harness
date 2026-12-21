@@ -8,6 +8,19 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **SELL-04 Seller workflow sample (`experiments/sell-04/`, issue #35).** A versioned opportunity record
+  (`harness.sell.opportunity/v1`) links one `opportunity_id` to its audience, problem source, hypothesis,
+  owner, budget, experiment, tasks, evidence, trial result, validations and decision; a stdlib-only
+  validator (`validate_opportunity.py`) enforces the workflow rules: missing source returns to
+  investigation, an effect claim or passed validation without recorded evidence is blocked, an
+  unauthorized opportunity stays in draft, technical / user / paid validation are recorded separately
+  (a simulated trial never counts as user validation), and an internal refactor may skip the market
+  steps. `replay_sell04.sh` reproduces #9 → #18 → demo draft → simulated trial → next task with the
+  existing `task`, `checkpoint`, `handoff`, `prove`, `ask` and `done` commands in a scratch
+  `HARNESS_HOME`; a second run resumes from the handoff and creates no duplicate task or evidence.
+  The seller-workflow org pack is plain files under `experiments/sell-04/pack/` (bound by
+  `[packs]`/`[domains]` in the scratch site, named in the brief); no Rust product code changed.
+  Tests: `experiments/sell-04/test_validator.py` (19 tests) and `rust/tests/sell04.rs`.
 - **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
   round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
   Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.

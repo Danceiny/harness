@@ -204,6 +204,19 @@ is refused once, naming the next one (`[stop] advance_queue`). A project file or
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
 
+**"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
+("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
+the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"`,
+with `harness ask add` first when somebody else must act), a task of its own (`harness task new`), or the
+completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+are counted for the record.
+
+**No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
+installed mid-session, or no task created) that stops after claiming an outcome is refused once and pointed
+at `harness task new` — a sentence is not a record. The claim's evidence ids are checked against the
+project's own runs and commits, by the same rules as a task's; a session that just closed a task with
+`harness done` is reporting a verified record and passes.
+
 ## Evidence
 
 A claim without a run is a guess. Every verification is recorded:
@@ -272,7 +285,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 
 | Kind | Meaning | What follows |
 |---|---|---|
-| `task` | New work | `harness task new "<title>" --from M-7 …` |
+| `task` | New work | `harness task new "<title>" --from M-7 …` (the message must name the task: `--from M-7` at creation, or `--task <id>`; without one, triage refuses and the message stays open) |
 | `change` | The definition of an existing task changed | Update its Definition of Done |
 | `question` | They want an answer | Answer it |
 | `decision` | They decided something that was open | Record it in the handoff |
@@ -281,6 +294,11 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `other` | None of these | — |
 
 A message that is only an approval (`approve R-…`) is triaged by itself.
+
+Triage is what the stop gate reads: a message with no kind holds the stop. `harness inbox triage M-7
+--kind task` without `--task` is refused (exit 1) rather than recorded as triaged with no task behind it,
+and a `task` record written before that rule, with no task linked, stays in `harness inbox list` and holds
+the stop like an untriaged message.
 
 ## Model tiers, delegation and driving
 

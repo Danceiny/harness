@@ -2077,12 +2077,6 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
                 ));
             }
         }
-    } else if kind == "task" && wanted.is_empty() {
-        say(&format!(
-            "A task needs a record: `harness task new \"<title>\" --from {} --due <when> --dod \
-             \"<acceptance>\"`",
-            ids.last().cloned().unwrap_or_default()
-        ));
     } else if kind == "change" && !linked.is_empty() {
         say(
             "Update the task to match: `harness dod add` / `harness task due` / `harness checkpoint -m \"scope changed: ...\"`",
@@ -4230,23 +4224,26 @@ mod tests {
         let root = working_repo(&home, "repo");
         let project = Project::new(&root);
         inbox::add(&project, "please add retries", "S1", "prompt").unwrap();
-        let (result, cell) = run_in(&root, || {
+        let (result, _cell) = run_in(&root, || {
             cmd_inbox_triage(&args("inbox triage", &[("kind", word("task"))], &["M-1"]))
         });
-        assert_ok(&result);
-        let out = out_of(&cell);
+        // Issue #41: a hint that exits 0 left the message marked triaged with no task behind it.
+        let error = result.expect_err("task without a task record is refused");
         assert!(
-            out.contains("A task needs a record: `harness task new"),
-            "{out}"
+            error.message.contains("harness task new"),
+            "{}",
+            error.message
         );
-        assert!(out.contains("--from M-1"), "{out}");
-        let (_result, cell) = run_in(&root, || {
+        assert!(error.message.contains("--from M-1"), "{}", error.message);
+        assert_eq!(inbox::get(&project, "M-1").unwrap().kind, "");
+        let (result, cell) = run_in(&root, || {
             cmd_inbox_triage(&args(
                 "inbox triage",
                 &[("kind", word("feedback"))],
                 &["M-1"],
             ))
         });
+        assert_ok(&result);
         assert!(
             out_of(&cell).contains("Feedback is worth keeping"),
             "{}",

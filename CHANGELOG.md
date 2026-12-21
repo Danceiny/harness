@@ -134,6 +134,21 @@ All notable changes to this project are recorded here. The format follows
   attributed) and is never trusted by a linked worktree. Backward compatible with existing engineer
   homes.
 
+- **Stop gate: a completion claim with a leftover list is refused; no-task sessions are held too
+  (issue #41).** A final message that says an outcome is reached and in the same breath lists what is
+  still left ("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet)
+  is no longer let through: the stop gate refuses once and requires the leftover to become structured
+  — `harness task block --reason ... --need ...` on the task, or `harness task new` for the leftover,
+  or the completion claim dropped. In an initialized repository a session with no task in hand is no
+  escape hatch either: a stop after a completion claim is refused once and points to `harness task
+  new`; the claim's evidence ids are checked against the project's own runs and commits
+  (`claims::problems_in_project`), and a session that just closed a task with `harness done` is
+  exempt. `harness inbox triage --kind task` now requires `--task <id>` (or `harness task new --from
+  M-n`, which links the message): without one it exits 1 instead of printing a hint and exiting 0,
+  and any older `task` record with no task linked stays an open item in `untriaged` and holds the
+  stop like an untriaged message. New stop counters `leftover_blocks` and `no_task_blocks` follow
+  the existing one-refusal rule; stalls still end the loop.
+
 - **SELL-06 local funnel replay (`experiments/sell-06/`, issue #37).** Three versioned local JSON Lines
   formats — individual events (`harness.sell.funnel.event/v1`: campaign version, channel `x`/`github`/`unknown`,
   anonymous trial id, time, `trial_started`, qualified `task_accepted` with human minutes, `reused`, `paid`

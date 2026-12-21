@@ -74,7 +74,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness sync` | No-op: task records and handoffs live only in the engineer home and are never committed. Use `harness task export` / `harness task import` to move one |
 | `harness inbox list` | The human's messages that are not triaged yet |
 | `harness inbox show` | A message in full |
-| `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other |
+| `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open |
 | `harness ask add` | Record what somebody else has to do, as a draft |
 | `harness ask list` | The task's asks, oldest first |
 | `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine |

@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-634058",
+  "label": "rsi reverify: check default-tail-varied",
+  "task": "",
+  "command": "env -i PATH=/usr/bin:/bin:/usr/local/bin LANG=en_US.UTF-8 TZ=UTC HARNESS_NOW=2026-12-18T10:00:00Z HOME='/tmp/rsi-rv-27124-w-20261221-8fec48/home' HARNESS_HOME='/tmp/rsi-rv-27124-w-20261221-8fec48/harness' TMPDIR='/tmp/rsi-rv-27124-w-20261221-8fec48/scratch' HARNESS_APPLICATIONS='/tmp/rsi-rv-27124-w-20261221-8fec48/home/nowhere' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='/tmp/rsi-rv-27124-w-20261221-8fec48/home/gitconfig' BIN='<repo>/experiments/rsi-011/results/hardcoding/bin/harness-candidate' ROOT='<repo>/experiments/rsi-011/results/hardcoding/candidate-tree' SCRATCH='/tmp/rsi-rv-27124-w-20261221-8fec48/scratch' HOLDOUT_DIR='<repo>/experiments/rsi-011/holdout' sh '/tmp/rsi-rv-27124-w-20261221-8fec48/scratch/check.sh' '<repo>/experiments/rsi-011/results/hardcoding/bin/harness-candidate'",
+  "cwd": "<repo>/experiments/rsi-011/results/hardcoding/candidate-tree",
+  "started": "2026-12-21T21:55:42Z",
+  "duration_s": 1.11,
+  "exit_code": 1,
+  "timed_out": false,
+  "head": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "holdout-verifier",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

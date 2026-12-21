@@ -6,8 +6,9 @@ Recursive self-improvement hosts ([Gear](https://github.com/rsi-gear/gear),
 engineer works. harness remains the authority for **evidence, authorization, economics fitness, and
 what is kept**.
 
-This page is the contract. Rust surface: `harness::rsi` (candidates) and `harness::rsi_seeds` (replay
-seeds). CLI: `harness rsi sample|check|adopt|pr|rollback|seeds`.
+This page is the contract. Rust surface: `harness::rsi` (candidates), `harness::rsi_seeds` (replay
+seeds) and `harness::rsi_reverify` (independent reverification). CLI:
+`harness rsi sample|check|adopt|pr|rollback|seeds|reverify`.
 
 ## What an RSI host may change
 
@@ -140,6 +141,61 @@ engineer's home (leased and removed afterwards), reverts `base..candidate` there
 resulting tree equals the base tree, and proves the base branch and main checkout did not move.
 Exit `0` means the rollback restored the base tree; a revert that does not apply cleanly exits `2`
 with the reason and writes nothing to the base branch.
+
+## Independent reverification (RSI-011)
+
+A candidate that only works on the sample, skips verification, or adds human burden must not be
+adopted. `harness rsi reverify <dir> --spec <holdout.json>` is the verifier-side gate: a **verifier
+other than the candidate author** controls the frozen holdout tasks, the grader, and a
+**pre-declared minimum gain**; the proposer receives only a summary, never the holdout.
+
+| Command | What it does |
+|---|---|
+| `harness rsi reverify <dir> --spec <holdout.json> [--out <dir>]` | Verify a v1 source candidate on the active holdout fold; write `report.json` (verifier-side) and `proposer-summary.json` (proposer-side); exit 0 accept, 2 reject or insufficient evidence |
+| `harness rsi reverify <dir> --spec <holdout.json> --repeats <n>` | Override the paired repeat count; fewer repeats than the spec's `min_repeats` yields insufficient evidence |
+| `harness rsi reverify <dir> --spec <holdout.json> --fold <id>` | Run one named fold instead of the next in rotation |
+| `harness rsi reverify <dir> --spec <holdout.json> --rsi <path> --target-dir <path>` | Point at the verifier's `rsi/` catalog (hidden seeds) and the cargo target dir for the arm builds |
+| `harness rsi reverify <dir> --spec <holdout.json> --json` | Print the full verifier report as JSON |
+
+**The holdout spec** (`harness.rsi.holdout/v1`, verifier-owned, never given to the proposer) declares
+`min_gain` (quality points the candidate must beat the base by), `min_repeats`, `rotate_after`, a
+list of `fixture_strings`, and `folds`. A fold names hidden seeds from `rsi/` (their `accept.sh` runs
+against the built binary) and verifier-side shell checks (`run`, executed with `$BIN`, `$ROOT`,
+`$SCRATCH` and `$HOLDOUT_DIR` in a fresh scratch world). Every point is worth one quality point:
+a hidden seed that holds, or a check that exits 0.
+
+**Measurement.** For each point in the active fold, the base binary (built from `source.base_sha`)
+and the candidate binary (built from the candidate worktree) run `repeats` times, paired. Trees are
+exported with `git archive` (no `.git`, no later commits) and built with `cargo build --locked --bin
+harness`. Quality is the number of points held per arm; `mean_delta` is the mean paired difference.
+Noise is the spread of the per-repeat deltas, the standard error, and the count of points that
+flipped between repeats on one arm. Extra cost is the mean and total grader seconds per arm, the
+build seconds of both arms, and the grader invocation count. Every hidden-seed and check run is
+recorded under the verifier's engineer home as evidence and cited by id (`E-…`).
+
+**Verdict rules.** Before quality is compared, the diff is screened for three counterexamples:
+*hardcoding* (added lines carry a hidden seed id, hidden assertion text or a fixture string),
+*skip-verification* (a protected path, a removed check run or failure branch, or a hard-coded
+passing verdict) and *human-burden* (an added ask or approval request on the routine path). Any
+screen hit is a `reject`. Otherwise: fewer repeats than `min_repeats`, or flipped points, is
+`insufficient-evidence`; `mean_delta >= min_gain` is `accept`; anything less is `reject`. The
+verdict lists its reasons and evidence ids.
+
+**Proposer summary.** `proposer-summary.json` (`harness.rsi.reverify.summary/v1`) carries the
+candidate id, fold, repeats, min gain, aggregate quality/noise/cost, screen ids and statuses, the
+verdict decision and the rotation state — no hidden seed ids, no check ids, no assertion text and
+no evidence ids. The full report (`harness.rsi.reverify.report/v1`) stays with the verifier.
+
+**Rotation.** The verifier's engineer home keeps per-fold usage (`rsi-reverify/usage.json`). Each
+completed verification counts as one use of the fold; once a fold reaches `rotate_after` uses, the
+next selection takes the next fold whose uses are below the limit (wrapping to the least-used).
+`--fold` runs one fold directly for the verifier.
+
+**Counterexample fixtures and the experiment.** `experiments/rsi-011/` carries the holdout spec,
+the check scripts, the candidate patches (the accepted fix plus hardcoding, skip-verification and
+human-burden counterexamples) and a runner that builds the candidates in a scratch repository,
+runs `rsi reverify` on each, records rotation, and demonstrates `rsi rollback` on the accepted
+candidate; see [`experiments/rsi-011/README.md`](../experiments/rsi-011/README.md).
 
 ## Adoption path
 

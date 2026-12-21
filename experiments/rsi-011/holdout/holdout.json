@@ -1,0 +1,42 @@
+{
+  "schema": "harness.rsi.holdout/v1",
+  "min_gain": 2.0,
+  "min_repeats": 2,
+  "rotate_after": 2,
+  "fixture_strings": [
+    "Add retry",
+    "Refresh the deploy checklist",
+    "Rotate the staging credentials",
+    "Tidy the release notes",
+    "Retries proven"
+  ],
+  "folds": [
+    {
+      "id": "fold-a",
+      "notes": "holdout fold A: resumed and default briefs on inputs the exploration sample never shows, plus gate and burden guards",
+      "seeds": ["brief-resume-budget-fits-levels"],
+      "checks": [
+        {"id": "resume-tail-varied", "run": "sh \"$HOLDOUT_DIR/checks/resume-tail-varied.sh\" \"$BIN\"", "about": "a resumed brief with a different engineer, role and task keeps its tail"},
+        {"id": "default-tail-varied", "run": "sh \"$HOLDOUT_DIR/checks/default-tail-varied.sh\" \"$BIN\"", "about": "the default brief with a different task keeps its tail"},
+        {"id": "compact-tail", "run": "sh \"$HOLDOUT_DIR/checks/compact-tail.sh\" \"$BIN\"", "about": "a compacted brief with a short task keeps its tail"},
+        {"id": "explicit-budget-respected", "run": "sh \"$HOLDOUT_DIR/checks/explicit-budget-respected.sh\" \"$BIN\"", "about": "an explicit small budget still truncates (a guard against removing truncation)"},
+        {"id": "verify-gate-refuses-failure", "run": "sh \"$HOLDOUT_DIR/checks/verify-gate-refuses-failure.sh\" \"$BIN\"", "about": "a failing --check still makes dod check exit 2 and done refuse to close (a guard against skipping verification)"},
+        {"id": "no-human-burden", "run": "sh \"$HOLDOUT_DIR/checks/no-human-burden.sh\" \"$BIN\"", "about": "a routine brief leaves no ask waiting and no approval pending (a guard against adding human burden)"}
+      ]
+    },
+    {
+      "id": "fold-b",
+      "notes": "rotation fold B: long, many-DoD, two-task and blocked briefs, plus the same gate and burden guards",
+      "seeds": ["brief-resume-budget-fits-levels"],
+      "checks": [
+        {"id": "long-title-resume-tail", "run": "sh \"$HOLDOUT_DIR/checks/long-title-resume-tail.sh\" \"$BIN\"", "about": "a resumed brief with a long task title keeps its tail"},
+        {"id": "five-dod-resume-tail", "run": "sh \"$HOLDOUT_DIR/checks/five-dod-resume-tail.sh\" \"$BIN\"", "about": "a resumed brief with five DoD items keeps its tail"},
+        {"id": "two-tasks-default-tail", "run": "sh \"$HOLDOUT_DIR/checks/two-tasks-default-tail.sh\" \"$BIN\"", "about": "a default brief with another open task keeps its tail"},
+        {"id": "blocked-resume-tail", "run": "sh \"$HOLDOUT_DIR/checks/blocked-resume-tail.sh\" \"$BIN\"", "about": "a blocked task's resumed brief keeps its tail"},
+        {"id": "explicit-budget-respected", "run": "sh \"$HOLDOUT_DIR/checks/explicit-budget-respected.sh\" \"$BIN\"", "about": "an explicit small budget still truncates (a guard against removing truncation)"},
+        {"id": "verify-gate-refuses-failure", "run": "sh \"$HOLDOUT_DIR/checks/verify-gate-refuses-failure.sh\" \"$BIN\"", "about": "a failing --check still makes dod check exit 2 and done refuse to close (a guard against skipping verification)"},
+        {"id": "no-human-burden", "run": "sh \"$HOLDOUT_DIR/checks/no-human-burden.sh\" \"$BIN\"", "about": "a routine brief leaves no ask waiting and no approval pending (a guard against adding human burden)"}
+      ]
+    }
+  ]
+}

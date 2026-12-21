@@ -156,18 +156,18 @@ pub fn layer_code(layer: &str) -> &'static str {
     }
 }
 
-/// A layer as the record keeps it: the layer name, or its P-code (`p7` → `system`). Empty clears it.
+/// A layer as the record keeps it: the layer name, or its P-code / ByteDance grade (`p7`/`2-2` → `system`). Empty clears it.
 pub fn normalize_layer(layer: &str) -> Result<String> {
     let layer = layer.trim().to_lowercase().replace('-', "_");
     if layer.is_empty() || layer == "none" {
         return Ok(String::new());
     }
     let by_code = match layer.as_str() {
-        "p5" => Some("task"),
-        "p6" => Some("module"),
-        "p7" => Some("system"),
-        "p8" => Some("cross_org"),
-        "p9" => Some("platform"),
+        "p5" | "1_2" => Some("task"),
+        "p6" | "2_1" => Some("module"),
+        "p7" | "2_2" => Some("system"),
+        "p8" | "3_1" => Some("cross_org"),
+        "p9" | "3_2" => Some("platform"),
         _ => None,
     };
     if let Some(name) = by_code {
@@ -182,7 +182,7 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
         return Ok(layer);
     }
     bail!(
-        "unknown layer `{}`: use one of {} (P5–P9)",
+        "unknown layer `{}`: use one of {} (P5–P9 / 1-2–3-2)",
         layer,
         LAYERS.join(", ")
     );
@@ -278,6 +278,9 @@ impl Default for Item {
 pub struct Blocked {
     pub reason: String,
     pub need: String,
+    /// Recommended option or default action when escalating candidly; omitted when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub recommend: String,
     pub since: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -288,6 +291,7 @@ impl Default for Blocked {
         Self {
             reason: String::new(),
             need: String::new(),
+            recommend: String::new(),
             since: String::new(),
             rest: Map::new(),
         }
@@ -2015,12 +2019,17 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
 }
 
 pub fn block(task: &mut Task, reason: &str, need: &str) -> Result<()> {
+    block_with(task, reason, need, "")
+}
+
+pub fn block_with(task: &mut Task, reason: &str, need: &str, recommend: &str) -> Result<()> {
     if reason.trim().is_empty() || need.trim().is_empty() {
         bail!("blocking needs --reason (the fact) and --need (what only the human can provide)");
     }
     let blocked = Blocked {
         reason: util::one_line(reason, 300),
         need: util::one_line(need, 300),
+        recommend: util::one_line(recommend, 300),
         since: util::iso(util::now()),
         rest: Map::new(),
     };
@@ -2032,17 +2041,17 @@ pub fn block(task: &mut Task, reason: &str, need: &str) -> Result<()> {
         &format!("{} -> blocked: {}", previous, blocked.reason),
     );
     save(task)?;
-    journal::log(
-        "task.state",
-        project_of(task).as_ref(),
-        vec![
-            ("task", Value::String(task.id.clone())),
-            ("state", Value::String("blocked".to_string())),
-            ("previous", Value::String(previous)),
-            ("why", Value::String(blocked.reason.clone())),
-            ("need", Value::String(blocked.need.clone())),
-        ],
-    );
+    let mut fields = vec![
+        ("task", Value::String(task.id.clone())),
+        ("state", Value::String("blocked".to_string())),
+        ("previous", Value::String(previous)),
+        ("why", Value::String(blocked.reason.clone())),
+        ("need", Value::String(blocked.need.clone())),
+    ];
+    if !blocked.recommend.is_empty() {
+        fields.push(("recommend", Value::String(blocked.recommend.clone())));
+    }
+    journal::log("task.state", project_of(task).as_ref(), fields);
     Ok(())
 }
 
@@ -5502,6 +5511,11 @@ mod tests {
         assert_eq!(normalize_layer(" p8 ").unwrap(), "cross_org");
         assert_eq!(normalize_layer("cross-org").unwrap(), "cross_org");
         assert_eq!(normalize_layer("platform").unwrap(), "platform");
+        assert_eq!(normalize_layer("1-2").unwrap(), "task");
+        assert_eq!(normalize_layer("2-1").unwrap(), "module");
+        assert_eq!(normalize_layer("2-2").unwrap(), "system");
+        assert_eq!(normalize_layer("3-1").unwrap(), "cross_org");
+        assert_eq!(normalize_layer("3-2").unwrap(), "platform");
         assert_eq!(normalize_layer("none").unwrap(), "");
         assert_eq!(normalize_layer("").unwrap(), "");
         let error = normalize_layer("team").unwrap_err();

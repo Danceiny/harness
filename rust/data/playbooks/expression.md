@@ -9,7 +9,7 @@ Lead with the conclusion, then two to five key points, then the evidence, in the
 
 ## Method
 1. **Pick the audience and start from its template**: `harness report --for <audience>`, one of programmer, architect, quality, lead, product-logic, product-design, visual, business. Several audiences means several reports or clearly labelled sections. Produces: skeleton.
-2. **Write the conclusion line** (≤ ~140 characters): the outcome, its status (done, blocked, at risk, TODO) and the one number that matters. Produces: line 1.
+2. **Write the conclusion line** (≤ ~140 characters): the outcome, its status (done, blocked, at risk, TODO) and the one number that matters. Put bad news or risk in the conclusion line — never hedge with "probably", "mostly done" or "基本完成". Produces: line 1.
 3. **Write 2–5 key points**, one sentence each, non-overlapping, ordered by what this reader needs most. Produces: key points.
 4. **Attach evidence under the points**: evidence ids, commands with exit codes, links, numbers with units, time window and source. Produces: evidence section.
 5. **Write at the audience's altitude.** Produces: audience-specific body.
@@ -22,7 +22,7 @@ Lead with the conclusion, then two to five key points, then the evidence, in the
    - visual: the UI/UX effect: before and after screenshots; empty, loading and error states.
    - business: business impact, result-oriented: who, how much, how long.
 6. **Use plain words**: spell out or drop internal names; give numbers a unit and a window ("312 failed orders per day, 2026-12-01 to 2026-12-07 UTC"); write absolute dates with a timezone, never "yesterday"; for readers who are not programmers, keep PR numbers, SHAs and gate names in the evidence section. Produces: readable text.
-7. **Declare the unverified**: a short "Not verified" list, each item with the check that would settle it. Produces: unknowns list.
+7. **Declare the unverified and separate fact from judgment**: keep a short "Not verified" list, each item with the check that would settle it. Label assumptions as assumptions; when corrected, check facts first instead of defending your prior message. Produces: unknowns list.
 8. **Distill**: delete every sentence the reader would not act on; bold at most three phrases; cap a status update at 10 lines and a PR description at 40; move the investigation narrative to the handoff. Produces: final text.
 9. **Lint**: run `harness report lint <file>` and fix every finding. Produces: a clean report.
 
@@ -42,4 +42,6 @@ Lead with the conclusion, then two to five key points, then the evidence, in the
 - The ask buried at the end → the decision requested, with your default, in the first three lines.
 - A to-do list under a "done" headline → state TODO or blocked plainly.
 - Bad news hidden in an appendix → state it once in the body; details may go to the appendix.
+- Hedging ("probably works", "mostly done", "基本完成") → state verified facts and list what is unverified.
+- Defending a wrong answer instead of checking evidence → admit the gap cleanly and re-run the check.
 - One text for every audience → one report per audience, or labelled sections.

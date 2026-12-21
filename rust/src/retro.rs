@@ -7,9 +7,13 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::config;
+use crate::economics;
+use crate::inbox;
 use crate::journal;
 use crate::memory;
 use crate::paths::Project;
+use crate::tasks;
 use crate::util::{self, Result};
 
 /// Counts, remembering first-seen order; ties in `most_common` keep it, as Python's `Counter` does.
@@ -366,6 +370,144 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// Day-1 / anti-bureaucracy hygiene audit (`harness retro --hygiene`).
+///
+/// Guards against harness itself accumulating maintenance tax, process theater, or micromanagement
+/// loops: surfaces unpromoted recurring lessons, high waiver/removal churn, human attention
+/// overload, and oversized project rule surfaces.
+pub fn hygiene(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
+    let seconds = days
+        .checked_mul(86_400)
+        .ok_or_else(|| util::HarnessError::new("that is more time than there is"))?;
+    let since = util::iso(util::now() - util::time_delta(seconds)?);
+    let project_id = project.map(|project| project.id());
+    let wanted = project_id.as_deref();
+    let events: Vec<Value> = journal::tail(20_000, &[], "")
+        .into_iter()
+        .filter(|event| in_window(event, &since, wanted))
+        .collect();
+
+    let mut lines = vec![format!(
+        "Day-1 hygiene — last {} day(s){}",
+        days,
+        match wanted {
+            Some(id) => format!(" — project {}", id),
+            None => String::new(),
+        }
+    )];
+    let mut findings: Vec<String> = Vec::new();
+
+    // 1. Open & Humble / Learn Once: recurring lessons still sitting as prose.
+    let recurring: Vec<_> = memory::lessons(wanted, false)
+        .into_iter()
+        .filter(|lesson| lesson.count >= 2)
+        .collect();
+    for lesson in recurring.iter().take(5) {
+        findings.push(format!(
+            "[learn-once] Lesson {} recurred {} times and is still prose — promote it to a check \
+             (`harness lesson promote {} --check \"<command>\"`) or delete it if obsolete.",
+            lesson.id, lesson.count, lesson.id
+        ));
+    }
+
+    // 2. Always Day 1 / Pragmatic: rubber-stamp or high-churn DoD gates.
+    let waived = events
+        .iter()
+        .filter(|event| field(event, "kind") == Some("dod.waive"))
+        .count();
+    let removed = events
+        .iter()
+        .filter(|event| field(event, "kind") == Some("dod.rm"))
+        .count();
+    if waived + removed >= 3 {
+        findings.push(format!(
+            "[process-theater] {} DoD item(s) waived and {} removed in {} day(s) — a gate that is \
+             repeatedly bypassed is the wrong gate; tighten it or delete it from `.harness/project.toml`.",
+            waived, removed, days
+        ));
+    }
+
+    // 3. Context, not Control: human attention overload (decisions > budget or nudge loops).
+    let home = crate::paths::home();
+    let mut over_budget_tasks: Vec<String> = Vec::new();
+    if let Ok(all_tasks) = tasks::all_tasks() {
+        for task in all_tasks {
+            if let Some(proj) = project {
+                if task.root != proj.root.to_string_lossy() {
+                    continue;
+                }
+            }
+            if task.updated.as_str() < since.as_str()
+                && !tasks::OPEN_STATES.contains(&task.state.as_str())
+            {
+                continue;
+            }
+            let msgs = inbox::for_task_in(&home, &task.id);
+            let decisions = msgs.iter().filter(|m| m.kind == "decision").count() as i64;
+            if decisions > economics::DECISION_BUDGET {
+                over_budget_tasks.push(format!("{} ({} decisions)", task.id, decisions));
+            }
+        }
+    }
+    if !over_budget_tasks.is_empty() {
+        findings.push(format!(
+            "[context-not-control] Human decision budget (>{}) exceeded on {} — front-load context \
+             and decision boundaries (`harness template context-brief`) or convert repeat approvals \
+             into standing grants (`harness auth grants`).",
+            economics::DECISION_BUDGET,
+            over_budget_tasks.join(", ")
+        ));
+    }
+    if let Some(proj) = project {
+        let nudges = inbox::messages(proj)
+            .into_iter()
+            .filter(|m| m.at.as_str() >= since.as_str() && economics::is_nudge(m))
+            .count();
+        if nudges >= 5 {
+            findings.push(format!(
+                "[attention-tax] {} short human nudge(s) in {} day(s) — check why sessions needed \
+                 pushing instead of running to DoD (`harness brief`, `harness dod check`).",
+                nudges, days
+            ));
+        }
+
+        // 4. Maintenance tax: bloated custom DoD list or oversized always-loaded AGENTS.md.
+        if let Ok(cfg) = config::load_project(proj) {
+            if cfg.dod.item.len() > 10 {
+                findings.push(format!(
+                    "[maintenance-tax] `.harness/project.toml` defines {} custom DoD items (>10) — \
+                     prune overlapping or low-signal checks so gates stay fast and trusted.",
+                    cfg.dod.item.len()
+                ));
+            }
+        }
+        let agents_md = proj.root.join("AGENTS.md");
+        if let Ok(text) = std::fs::read_to_string(&agents_md) {
+            let chars = text.chars().count();
+            if chars > 12_000 {
+                findings.push(format!(
+                    "[maintenance-tax] `AGENTS.md` is {} characters (>12000) — always-loaded prose \
+                     taxes every session; move method into on-demand playbooks or deterministic scripts.",
+                    chars
+                ));
+            }
+        }
+    }
+
+    if findings.is_empty() {
+        lines.push(format!(
+            "Clean — no bureaucracy, process-theater, or maintenance-tax flags in the last {} day(s).",
+            days
+        ));
+    } else {
+        lines.push(format!("Findings: {}", findings.len()));
+        for finding in findings {
+            lines.push(format!("- {}", finding));
+        }
+    }
+    Ok(lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,6 +748,47 @@ mod tests {
         let lines = summarize(7, Some(&beta)).unwrap();
         assert!(
             lines.contains(&"Verification: 1 recorded run(s), 0 failed".to_string()),
+            "{:?}",
+            lines
+        );
+    }
+
+    #[test]
+    fn hygiene_reports_clean_when_no_bureaucracy_signals_exist() {
+        let (dir, _env) = sandbox("retro-hygiene-clean-");
+        let project = project_in(&dir, "clean-repo", "clean");
+        let lines = hygiene(7, Some(&project)).unwrap();
+        assert_eq!(lines[0], "Day-1 hygiene — last 7 day(s) — project clean");
+        assert!(
+            lines.iter().any(|line| line.starts_with("Clean —")),
+            "{:?}",
+            lines
+        );
+    }
+
+    #[test]
+    fn hygiene_flags_unpromoted_lessons_waiver_churn_and_maintenance_tax() {
+        let (dir, _env) = sandbox("retro-hygiene-flags-");
+        let project = project_in(&dir, "bloat-repo", "bloat");
+        memory::learn("Forgotten check", "bloat", "", "").unwrap();
+        memory::learn("", "bloat", "L-1", "").unwrap();
+        for _ in 0..3 {
+            journal::log("dod.waive", Some(&project), vec![]);
+        }
+        std::fs::write(project.root.join("AGENTS.md"), "x".repeat(13_000)).unwrap();
+        let lines = hygiene(7, Some(&project)).unwrap();
+        assert!(
+            lines.iter().any(|line| line.contains("[learn-once]")),
+            "{:?}",
+            lines
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("[process-theater]")),
+            "{:?}",
+            lines
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("[maintenance-tax]")),
             "{:?}",
             lines
         );

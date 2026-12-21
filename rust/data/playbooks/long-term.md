@@ -20,7 +20,7 @@ Build for the long run: a shortcut is a loan with a recorded principal, interest
 6. **Keep two memories apart.** Durable facts (where things live, environment quirks, owner decisions, recipes that worked) go to `harness memory add`; task state (done, decided, next) goes to the handoff via `harness checkpoint -m`. Correct or remove a memory the moment it proves wrong. Produces: memory entries and checkpoints.
 7. **Make long tasks resumable.** Checkpoint after every decision, finding or commit, and at least every 30–60 minutes: `harness checkpoint -m "changed: <x>; decided: <y>; next: <z>"`. Keep `harness handoff --check` passing, and push work in progress so it survives the machine. Produces: a handoff another session or model can resume from.
 8. **Resume by verifying.** Start with `harness brief` and `harness handoff`, then re-run the key check before trusting any "passes" in the log. Produces: a confirmed starting state.
-9. **Delete the obsolete.** When a premise is disproven or a temporary arrangement expires, remove the code, flags, docs and memories built on it. Produces: deletion commit.
+9. **Delete the obsolete and prune bureaucracy (Always Day 1).** When a premise is disproven or a temporary arrangement expires, remove the code, flags, docs and memories built on it. Run `harness retro --hygiene` periodically to catch rubber-stamp gates, oversized `AGENTS.md` prose, and recurring lessons that never became checks; delete any gate whose friction exceeds the real mistakes it prevents. Produces: deletion commit or leaner `.harness/project.toml`.
 
 ## Checks
 - Does every shortcut I took have a principal, interest, repayment trigger and repayment task?

@@ -52,21 +52,21 @@ creating a home, not by prompting a model.
 
 ## Leader and token
 
-The split is the product.
+The split is the product — governed by **Context, not Control** ([Operating Principles & Leadership](principles.md)).
 
-**Leaders keep** work that needs human adaptability:
+**Leaders keep** work that needs human judgment and leadership:
 
-- what to build, what not to build, what is urgent;
-- irreversible acts: money, external messages, data loss, exposure, publish, owner-decision
-  (`harness auth policy`);
-- taste, partner conflict, and changes to the institution itself.
+- **clear goals and strategy:** what to build, what not to build (non-goals), what is urgent, and the bar that matters;
+- **context and autonomy boundaries:** give seats full business context and trade-off rules (`harness template context-brief`) rather than step-by-step micromanagement;
+- **irreversible acts:** money, external messages, data loss, exposure, publish, owner-decision (`harness auth policy`);
+- **taste, global trade-offs, and institutional health:** resolve cross-team conflicts, raise the bar, and prune dead gates (`harness retro --hygiene`).
 
 **Seats on tokens keep** work that can be specified, checked and handed off:
 
-- carry a task to `harness done`;
-- prove with `harness prove` / `harness verify`;
-- load a playbook when the work calls for it (`harness playbook`);
-- ask early for anything outside the seat's reach (`harness ask add`);
+- carry a task to `harness done` with full ownership inside reversible boundaries;
+- prove with `harness prove` / `harness verify` and challenge high-bar work with `harness interrogate`;
+- load a playbook when the work calls for it (`harness playbook`, including `leadership` for P7–P9 / `2-2`–`3-2` seats);
+- ask peer owners early (`harness ask add`, `harness ask send --channel engineer`) and escalate blockers candidly with `--recommend`;
 - leave a portable handoff (`harness handoff --check`).
 
 A claim of done cites evidence. A stop with open items is refused. The leader is not a nudge loop.
@@ -221,6 +221,7 @@ stays in a playbook.
 
 ## Related
 
+- [Operating Principles & Leadership](principles.md) — six operating principles, five leadership principles, Context not Control
 - [Concepts](concepts.md) — seat, work, DoD, evidence, clock, handoff
 - [Architecture](architecture.md) — files, two state roots, fail open
 - [Meta harness](meta-harness.md) — manage and create a company's institution

@@ -22,20 +22,23 @@ gates. Map labels to your `project.toml` `[org.ladder]` (0.5); default names:
 
 | Layer | Code (example) | Owns fixes at… | Typical org artifact |
 |-------|----------------|----------------|----------------------|
-| task | P5 | One task / one change | Task DoD, handoff |
-| module | P6 | One module / package | Site `AGENTS.md` cites |
-| system | P7 | One service or bounded system | Domain **custom** binding |
-| cross_org | P8 | Multiple teams / systems | Domain **shared** in org pack |
-| platform | P9 | Org portfolio, new domains | Manifest id, promote, `[packs].rev` policy |
+| task | P5 (`1-2`) | One task / one change | Task DoD, handoff |
+| module | P6 (`2-1`) | One module / package | Site `AGENTS.md` cites |
+| system | P7 (`2-2`) | One service or bounded system | Domain **custom** binding; `harness playbook leadership` |
+| cross_org | P8 (`3-1`) | Multiple teams / systems | Domain **shared** in org pack; cross-owner alignment |
+| platform | P9 (`3-2`) | Org portfolio, new domains | Manifest id, promote, `[packs].rev` policy |
 
 **升维:** `task.layer` = lowest layer that can hold the fix. Root cause higher → **escalate**;
 no down-level patch that closes the ticket while leaving platform debt.
 
-**Landed (0.2, P7 foundation):** a task records its layer (`harness task new|edit --layer <name|P5–P9>`,
+**Landed (0.2, P7 foundation):** a task records its layer (`harness task new|edit --layer <name|P5–P9|1-2–3-2>`,
 normalized to `task|module|system|cross_org|platform`); an empty layer is left out of the record, so
 existing tasks read as before. The layer is shown in `harness task show`, the session brief and the
-handoff's managed block. The escalation gate itself (a stop-gate refusal when the root cause is above
-`task.layer`) is not built yet.
+handoff's managed block. Projects can enforce a high quality bar on senior layers by setting
+`[gates] interrogate_layers = ["system", "cross_org", "platform"]` (or `["2-2", "3-1", "3-2"]`) in
+`.harness/project.toml`, which requires an evidence-backed `harness interrogate` report before
+stopping ([Operating Principles & Leadership](principles.md)). The automatic root-cause escalation
+gate itself (a stop-gate refusal when the root cause is above `task.layer`) is not built yet.
 
 **Landed (owner map, M4):** a project declares its teams' directories under `[[owners.area]]`
 (`owner`, `path` globs) in `.harness/project.toml`. A change that touches two owners or more adds an

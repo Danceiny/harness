@@ -248,6 +248,29 @@ remembers the contract it accepted for each checkout, and compares:
 
 The first time harness sees a checkout it accepts what it finds: there is nothing earlier to compare with.
 
+## What an agent cannot claim
+
+A sentence is not a record. At the stop the last message is read for claims: sentences that say an
+outcome is reached ("done", "fixed", "passed", "deployed", "已合入 master", "已不再使用"…). Each one must
+cite an evidence id that `harness prove -- <command>` or `harness verify` printed, or a commit, and the
+citation is checked: the run exists, passed, and was made on the tree as it stands. A claim with no run
+behind it is refused once; a second refusal of the same words is counted in the journal, not repeated.
+
+Two more ways of ending a turn are refused the same way:
+
+- **"Done, except…"** — a claim paired with a list of what is still left ("遗留", "remaining", "pending",
+  "follow-up", "TODO left", under a label or as a bullet). The leftover has to be structured: blocked on
+  the task with `harness task block --reason "…" --need "…"` (and `harness ask add` when somebody else
+  must act), a task of its own with `harness task new`, or no completion claim.
+- **No task in hand** — in an initialized repository a session that never created a task (harness installed
+  mid-session, for example) is refused once when it stops after claiming an outcome, and pointed at
+  `harness task new`. A session that just closed a task with `harness done` is reporting a verified
+  record and passes.
+
+The same holds for the human's messages: `harness inbox triage M-n --kind task` names the task the message
+became (`--task <id>`, or `harness task new … --from M-n`). Without one it is refused (exit 1) and the
+message stays open; an older `task` record with no task linked also stays open and holds the stop.
+
 ## What an agent cannot do
 
 The authority is the human's, and the agent's session cannot reach it:

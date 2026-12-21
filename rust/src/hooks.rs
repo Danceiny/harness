@@ -615,6 +615,12 @@ struct StopState {
     claims_blocks: i64,
     /// Refusals for a dependency line of a core path with no yes behind it: the same.
     core_blocks: i64,
+    /// Refusals for a completion claim with a leftover list and no structured record: one teaches.
+    leftover_blocks: i64,
+    /// Refusals for a completion claim in a session with no task in hand: one teaches.
+    no_task_blocks: i64,
+    /// When the human last spoke in this session: a task closed since then is the turn's outcome.
+    prompted: String,
     nudged: bool,
     /// Refusals of this turn, whatever the wall: the ZCode ceiling counts them.
     refused: i64,
@@ -1027,7 +1033,13 @@ fn prompt(run: &mut Run) -> Result<()> {
     };
     let announce = state.mode != mode;
     state.mode = mode;
-    state.stop = StopState::default(); // the human spoke: a new stretch of work begins
+    // The human spoke: a new stretch of work begins. The moment is kept for the stop gate, so a
+    // task closed after it is read as this turn's outcome (see `closed_done_this_session`).
+    let spoke = util::iso(util::now());
+    state.stop = StopState {
+        prompted: spoke,
+        ..StopState::default()
+    };
     save_session(run, &mut state)?;
     let line = brief::prompt_line_for(
         run.project.as_ref().expect("the project is found"),
@@ -1593,6 +1605,59 @@ fn next_in_queue(
     Ok((runnable, first))
 }
 
+/// Whether a task of this project was closed as done since the human last spoke (or, in a
+/// session that never heard a prompt, since it started): the final message of a session that just
+/// ran `harness done` is a report on a verified record, not a claim without one.
+fn closed_done_this_session(project: &Project, state: &SessionState) -> bool {
+    let since = if !state.stop.prompted.is_empty() {
+        state.stop.prompted.as_str()
+    } else {
+        state.started.as_str()
+    };
+    // A session harness never saw start (installed mid-session, or no hooks yet) has no record
+    // of this turn: an old closed task of the project does not stand in for it.
+    if since.is_empty() {
+        return false;
+    }
+    let here = util::realpath(&project.root);
+    let Ok(all) = tasks::all_tasks() else {
+        return false;
+    };
+    all.iter().any(|task| {
+        task.state == "done"
+            && task.closed.as_deref().is_some_and(|closed| closed >= since)
+            && util::realpath(Path::new(&task.root)) == here
+    })
+}
+
+/// The refusal for a last message that says an outcome is reached and, in the same breath, lists
+/// what is still left: "done, except…" has to become a record — a block, a new task, or no claim.
+/// `task` is the task in hand; `None` when the session has none (a closed one cannot be blocked).
+fn leftover_refusal(leftovers: &[crate::claims::Leftover], task: Option<&Task>) -> String {
+    let choices = match task {
+        Some(task) => format!(
+            "- waiting on a date or on somebody else: `harness task block --reason \"<the fact>\" \
+             --need \"<what only they can give>\"` on {} (ask it first with `harness ask add`);\n\
+             - new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`;\n",
+            task.id
+        ),
+        None => "- new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"` \
+                 (or keep the task open and `harness task block` it when the leftover is only a wait);\n"
+            .to_string(),
+    };
+    format!(
+        "Your last message says an outcome is reached and lists what is still left:\n{}\n\
+         A leftover in prose is not tracked. Make it structured before you stop:\n\
+         {}- or drop the completion claim if the work is not done.",
+        leftovers
+            .iter()
+            .map(|item| format!("- {}", item.said))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        choices
+    )
+}
+
 fn stop(run: &mut Run) -> Result<()> {
     if run.delegated() || !is_adopted(run) {
         return Ok(());
@@ -1791,6 +1856,37 @@ fn stop(run: &mut Run) -> Result<()> {
                             .join("\n")
                     ));
                 }
+                // "Done, except…" is not done: a claim paired with a list of what is still left
+                // (遗留 / remaining / pending / follow-up) is refused once until the leftover is a
+                // block, a task of its own, or the claim is dropped (issue #41).
+                let claimed = crate::claims::claims(message);
+                let leftover_list = crate::claims::leftovers(message);
+                if !leftover_list.is_empty() && !claimed.is_empty() {
+                    if state.stop.leftover_blocks >= 1 {
+                        journal::log(
+                            "claims.leftovers",
+                            run.project.as_ref(),
+                            vec![
+                                ("task", Value::String(task.id.clone())),
+                                ("count", Value::from(leftover_list.len())),
+                            ],
+                        );
+                    } else {
+                        state.stop.leftover_blocks = 1;
+                        marks.push(format!(
+                            "leftovers:{}",
+                            util::digest(
+                                &leftover_list
+                                    .iter()
+                                    .map(|item| item.said.clone())
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                                8
+                            )
+                        ));
+                        reasons.push(leftover_refusal(&leftover_list, Some(task)));
+                    }
+                }
             }
             // What a shell wrote into a core path is judged here, and only a yes covers it (H7) —
             // refused once: the later refusals are counted for the record.
@@ -1808,6 +1904,90 @@ fn stop(run: &mut Run) -> Result<()> {
                 state.stop.core_blocks = 1;
                 marks.push(format!("core:{}", util::digest(&owed.join("\n"), 8)));
                 reasons.extend(owed);
+            }
+        }
+    }
+
+    // A session with no task in hand is no escape hatch (issue #41): in an initialized repository
+    // an outcome claimed in the last message must belong to a task record — refused once, pointing
+    // at `harness task new`. A session that just closed its task with `harness done` is reporting a
+    // verified record, not claiming without one.
+    if task.is_none() {
+        let project = run.project.as_ref().expect("the project is found");
+        if project.initialized() {
+            if let Some(message) = run
+                .payload
+                .get("last_assistant_message")
+                .and_then(Value::as_str)
+            {
+                let claimed = crate::claims::claims(message);
+                if !claimed.is_empty() {
+                    let leftover_list = crate::claims::leftovers(message);
+                    let closed = closed_done_this_session(project, &state);
+                    // A session that closed a task with `harness done` this turn is reporting a
+                    // verified record; any other session with no task in hand must record one.
+                    let left_over = if leftover_list.is_empty() {
+                        false
+                    } else if state.stop.leftover_blocks >= 1 {
+                        journal::log(
+                            "claims.leftovers",
+                            run.project.as_ref(),
+                            vec![
+                                ("task", Value::String(String::new())),
+                                ("count", Value::from(leftover_list.len())),
+                            ],
+                        );
+                        false
+                    } else {
+                        state.stop.leftover_blocks = 1;
+                        marks.push(format!(
+                            "leftovers:{}",
+                            util::digest(
+                                &leftover_list
+                                    .iter()
+                                    .map(|item| item.said.clone())
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                                8
+                            )
+                        ));
+                        reasons.push(leftover_refusal(&leftover_list, None));
+                        true
+                    };
+                    if !closed {
+                        if state.stop.no_task_blocks >= 1 {
+                            journal::log(
+                                "claims.no_task",
+                                run.project.as_ref(),
+                                vec![("count", Value::from(claimed.len()))],
+                            );
+                        } else {
+                            state.stop.no_task_blocks = 1;
+                            let unsupported = crate::claims::problems_in_project(message, project);
+                            if !left_over {
+                                marks.push(format!("no-task:{}", util::digest(message, 8)));
+                            }
+                            let mut text = "Your last message says an outcome is reached, but no task is \
+                                            in hand: a sentence is not a record, and work in this repository \
+                                            is tracked by tasks.\nStart one for what you did or claim: \
+                                            `harness task new \"<title>\" --due <when> --dod \
+                                            \"<acceptance>\"` (add `--from M-n` when it answers the \
+                                            human's message)."
+                                .to_string();
+                            if !unsupported.is_empty() {
+                                text.push_str(&format!(
+                                    "\nAnd no run stands behind the claim:\n{}",
+                                    unsupported
+                                        .iter()
+                                        .map(|problem| format!("- {problem}"))
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                ));
+                            }
+                            reasons.push(text);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1890,6 +2070,7 @@ fn stop(run: &mut Run) -> Result<()> {
         }
         state.stop = StopState {
             nudged: state.stop.nudged,
+            prompted: state.stop.prompted.clone(),
             ..StopState::default()
         };
         save_session(run, &mut state)?;
@@ -1944,6 +2125,9 @@ fn refuse_stop(
         lint_blocks: previous.lint_blocks,
         claims_blocks: previous.claims_blocks,
         core_blocks: previous.core_blocks,
+        leftover_blocks: previous.leftover_blocks,
+        no_task_blocks: previous.no_task_blocks,
+        prompted: previous.prompted,
         nudged: previous.nudged,
         refused: previous.refused + 1,
         rest: Map::new(),
@@ -3083,6 +3267,303 @@ mod tests {
     }
 
     #[test]
+    fn a_no_task_session_claiming_done_is_refused_once_and_points_at_task_new() {
+        // Issue #41, scenario 1: installed mid-session, no task in hand, DONE + leftovers.
+        let mut world = world();
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[project]\nid = \"repro\"\n\n[gates]\nverify = \"true\"\n",
+        )
+        .unwrap();
+        config::forget();
+        let message = json!({"last_assistant_message": "一句话：已全部完成。\n\n**遗留**\n- 等下一班发布车部署后关单"});
+        let outcome = world.hook("stop", message.clone());
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("no task is in hand"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("等下一班发布车部署后关单"),
+            "the leftover is quoted back: {}",
+            outcome.stderr
+        );
+        assert!(
+            outcome.stderr.contains("no run stands behind"),
+            "the claim also cites no evidence: {}",
+            outcome.stderr
+        );
+        // Refused once: the same words again are counted, not refused a second time for the claim.
+        let again = world.hook("stop", message);
+        assert_eq!(again.code, 0, "{}", again.stderr);
+        let counted = journal::tail(20, &["claims.no_task"], "");
+        assert_eq!(counted.len(), 1, "{counted:#?}");
+    }
+
+    #[test]
+    fn a_task_closed_this_turn_is_a_record_and_passes_but_its_leftovers_still_hold() {
+        let mut world = world();
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"true\"\n",
+        )
+        .unwrap();
+        testutil::git(&world.repo(), &["git", "add", "-A"]);
+        testutil::git(
+            &world.repo(),
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "adopt harness",
+            ],
+        );
+        config::forget();
+        world.hook("session-start", json!({"source": "startup"}));
+        let task_id = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let mut task = tasks::load(&task_id).unwrap();
+        tasks::dod_attest(&mut task, "D1", "integration test passes against the sandbox").unwrap();
+        crate::handoff::checkpoint(&task, "done the thing").unwrap();
+        let root = world.repo();
+        let results = tasks::evaluate(&root, &task, true).unwrap();
+        assert!(tasks::gaps(&results).is_empty(), "{:?}", results);
+        tasks::close(&root, &mut task, "Retry added", &results).unwrap();
+        // The closing message reports a verified record: nothing to refuse.
+        let closed = world.hook(
+            "stop",
+            json!({"last_assistant_message": "Done. Everything is green and merged."}),
+        );
+        assert_eq!(closed.code, 0, "{}", closed.stderr);
+        // The same closing message with a leftover list is still "done, except…".
+        let with_leftovers = world.hook(
+            "stop",
+            json!({"last_assistant_message": "Done. Everything is green and merged.\n\nRemaining:\n- Deploy on the next release train"}),
+        );
+        assert_eq!(with_leftovers.code, 2, "{}", with_leftovers.stderr);
+        assert!(
+            with_leftovers.stderr.contains("lists what is still left"),
+            "{}",
+            with_leftovers.stderr
+        );
+        assert!(
+            with_leftovers.stderr.contains("Deploy on the next release train"),
+            "{}",
+            with_leftovers.stderr
+        );
+    }
+
+    #[test]
+    fn a_no_task_session_with_a_supported_claim_is_still_refused_to_record_a_task() {
+        let mut world = world();
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[project]\nid = \"repro\"\n\n[gates]\nverify = \"true\"\n",
+        )
+        .unwrap();
+        config::forget();
+        let project = Project::new(world.repo());
+        let run = crate::evidence::run_recorded(
+            &project,
+            &crate::evidence::CommandSpec::Shell("true".to_string()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        let message = json!({"last_assistant_message": format!("All tests pass ({}).", run.id)});
+        let outcome = world.hook("stop", message);
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
+        assert!(
+            !outcome.stderr.contains("no run stands behind"),
+            "the cited run is real and passing: {}",
+            outcome.stderr
+        );
+    }
+
+    #[test]
+    fn a_no_task_session_with_no_claim_is_not_held() {
+        let mut world = world();
+        fs::create_dir_all(world.repo().join(".harness")).unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[project]\nid = \"repro\"\n\n[gates]\nverify = \"true\"\n",
+        )
+        .unwrap();
+        config::forget();
+        let outcome = world.hook(
+            "stop",
+            json!({"last_assistant_message": "I looked at the logs; nothing changed yet."}),
+        );
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_claim_with_leftovers_on_an_active_task_is_refused_once_until_a_block_or_new_task() {
+        // Issue #41, scenario 3: the same words on an active task also hit the leftover gate.
+        let mut world = world();
+        let task = world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
+        let message = json!({"last_assistant_message": "一句话：全部完成，已合入 master。\n\n**遗留**\n- 需随下一班发布车部署并留收据后才能关单（当前仍 open）"});
+        let outcome = world.hook("stop", message.clone());
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("lists what is still left"),
+            "{}",
+            outcome.stderr
+        );
+        assert!(
+            outcome.stderr.contains("需随下一班发布车部署并留收据后才能关单"),
+            "{}",
+            outcome.stderr
+        );
+        assert!(
+            outcome.stderr.contains(&format!("harness task block")) && outcome.stderr.contains(&task),
+            "the refusal says on which task to block: {}",
+            outcome.stderr
+        );
+        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
+        // Second refusal with the same words: the leftover wall is counted, not repeated.
+        let again = world.hook("stop", message);
+        assert_eq!(again.code, 2, "the DoD is still open: {}", again.stderr);
+        assert!(
+            !again.stderr.contains("lists what is still left"),
+            "a second refusal of the same words teaches nothing: {}",
+            again.stderr
+        );
+        let counted = journal::tail(20, &["claims.leftovers"], "");
+        assert_eq!(counted.len(), 1, "{counted:#?}");
+    }
+
+    #[test]
+    fn a_claim_with_leftovers_then_blocked_or_with_a_new_task_is_let_through() {
+        let mut world = world();
+        fs::write(
+            world.engineer_toml(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n\n[auth]\nchannels = [\"test\"]\n\n[stop]\nadvance_queue = false\n",
+        )
+        .unwrap();
+        config::forget();
+        let task_id = world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
+        let message = json!({"last_assistant_message": "Done — merged.\n\nRemaining:\n- Wait for the next release train"});
+        assert_eq!(world.hook("stop", message.clone()).code, 2);
+        // The leftover becomes a task of its own; the old task is blocked on the human's answer.
+        let mut task = tasks::load(&task_id).unwrap();
+        let ask = crate::tasks::create(
+            &world.repo(),
+            None,
+            "Deploy on the next release train",
+            "",
+            "",
+            None,
+            true,
+            &["Deployed"],
+            &[],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        assert!(!ask.id.is_empty());
+        tasks::block(&mut task, "Waiting for the next release train", "the release train")
+            .unwrap();
+        let ask = crate::asks::add(
+            &task.id,
+            "the release train",
+            "the release manager",
+            "Benefits filter proven",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        let outcome = world.hook("stop", message);
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn triaging_a_message_as_task_without_a_task_is_refused_and_still_holds_the_stop() {
+        // Issue #41, scenario 2: `--kind task` without `--task` no longer silently succeeds.
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "做一下这个需求"}));
+        let project = Project::new(world.repo());
+        let refused = crate::inbox::triage(&project, "M-1", "task", "", "new work").unwrap_err();
+        assert!(
+            refused.message.contains("harness task new"),
+            "{}",
+            refused.message
+        );
+        assert!(refused.message.contains("--from M-1"), "{}", refused.message);
+        assert_eq!(crate::inbox::get(&project, "M-1").unwrap().kind, "");
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("not triaged"),
+            "{}",
+            outcome.stderr
+        );
+        // Creating the task from the message links it, and the stop opens.
+        let task = tasks::create(
+            &world.repo(),
+            None,
+            "Do the requirement",
+            "",
+            "",
+            None,
+            true,
+            &["Done"],
+            &[],
+            &["M-1"],
+            Some(true),
+        )
+        .unwrap();
+        crate::inbox::triage(&project, "M-1", "task", &task.id, "").unwrap();
+        let closed = world.hook("stop", json!({}));
+        assert_eq!(closed.code, 2, "the task's DoD is still open: {}", closed.stderr);
+        assert!(
+            !closed.stderr.contains("not triaged"),
+            "{}",
+            closed.stderr
+        );
+    }
+
+    #[test]
+    fn a_task_triage_record_without_a_task_holds_the_stop_like_an_untriaged_message() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "做一下这个需求"}));
+        let project = Project::new(world.repo());
+        // Write the record older harness versions produced: kind task, no task.
+        crate::util::append_jsonl(
+            &paths::inbox_file(),
+            &crate::util::object(vec![
+                ("ev", Value::String("triage".to_string())),
+                ("id", Value::String("M-1".to_string())),
+                ("at", Value::String("2026-12-18T10:00:00Z".to_string())),
+                ("kind", Value::String("task".to_string())),
+                ("task", Value::String(String::new())),
+                ("note", Value::String("new work".to_string())),
+            ]),
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("M-1"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("harness task new"),
+            "{}",
+            outcome.stderr
+        );
+        let _ = project;
+    }
+
+    #[test]
     fn a_finished_task_lets_the_agent_stop() {
         let mut world = world();
         let task_id = world.make_task("Add retry", "", &["Retries proven"], &[]);
@@ -3658,7 +4139,7 @@ mod tests {
             "stop",
             json!({"last_assistant_message": format!(
                 "**Retries are in and proven.**\n\n- **Three attempts**, only on idempotent calls.\n\n{}",
-                "The integration test against the sandbox passes.\n\n".repeat(16)
+                "The integration test replays the vendor's double-webhook against the sandbox.\n\n".repeat(16)
             )}),
         );
         assert_eq!(second.code, 0, "{}", second.stderr);

@@ -2079,6 +2079,29 @@
         {
           "argv": [
             "inbox",
+            "list"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--dod",
+            "Retries proven",
+            "--from",
+            "M-1"
+          ]
+        },
+        {
+          "argv": [
+            "inbox",
+            "list"
+          ]
+        },
+        {
+          "argv": [
+            "inbox",
             "list",
             "--all"
           ]

@@ -1,6 +1,6 @@
 # Documentation
 
-Start with the [README](../README.md) to install the CLI and follow one task from request to verified delivery. [Org](org.md) describes the broader vision for founders.
+Start with the [README](../README.md) to install the CLI and see why passing tests can still leave a task open. [Org](org.md) describes the broader vision for founders.
 
 | Page | Read it when |
 |---|---|
@@ -16,7 +16,7 @@ Start with the [README](../README.md) to install the CLI and follow one task fro
 | [Engineering method](methodology.md) | You want the playbooks and how method turns into checks |
 | [Economics](economics.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) |
 | [Data organization](data-organization.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
-| [Org](org.md) | Founder thesis: leaders stay, seats run on tokens; objects, state, loop, gaps |
+| [Org](org.md) | How founders assign responsibility, budget work and preserve decisions across tools |
 | [Meta harness](meta-harness.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
 | [Org layers](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
 | [Enterprise R&D stack](enterprise-stack.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |

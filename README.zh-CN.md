@@ -2,21 +2,38 @@
 
 **给我一个想法。我帮你把它做出来，找到客户，卖出去，再一起把它做得更好。**
 
-这是我们的愿景。我们从工程研发做起，因为 AI 写代码的速度已经快过了许多人审查代码的速度。
+[English](README.md) · [快速上手](#快速上手) · [架构](#架构) · [支持的工具](#支持的工具) · [文档](docs/README.md) · [路线图](https://github.com/Danceiny/harness/issues/14)
 
-[English](README.md) · [安装](#安装) · [一分钟上手](#一分钟上手) · [支持的工具](#支持的工具) · [文档](docs/README.md) · [更新记录](CHANGELOG.md)
+**你究竟能放心地把多少工作交出去？** 你可以买更多 Token，让更多 Agent 通宵工作。第二天早上，留给你验收的时间却没有变多。
 
-两个 Agent 连夜改完了代码。早上，你怎么知道哪次测试对应准备发布的提交？如果换人接手，谁还记得昨天没解决的问题？
+今天的 `harness` 是配合编程 Agent 使用的命令行工具。你可以为任务写下验收条件，查看每项检查在哪个提交上运行、结果如何，并把尚待决定的事留给下一位接手者。一个二进制文件就能在 macOS 或 Linux 上运行，记录保存在你掌握的普通文件里。
 
-`harness` 是配合现有编程 Agent 使用的命令行工具。你为任务写下**验收条件**，它记录每次检查的命令、结果和提交，并把未完成的工作写进**交接记录**。你可以直接查看证据，把时间留给需要判断的事。
+我们希望**让一个想法成长为一家能持续改进自己的企业**。从研发做起，是因为我们可以拿出具体的失败用例、遗漏的需求和人工纠正记录，检验团队下次能否做得更好。
 
-它在 macOS 和 Linux 上以单个二进制文件运行。状态保存在普通文件中，无需常驻服务或额外账号。不同工具能执行的检查不同，接入前请查看[集成级别](docs/integrations.md)。
+## 下午六点，按谁的时间算？
 
-## 安装
+假设你经营一家酒店预订公司。昨晚，Agent 改好了退款逻辑，测试全部通过，客服也拿到了操作说明。你只问了一句。
+
+> “下午六点前可免费取消。”这个六点，按哪儿的时间算？
+
+代码和测试都用服务器时间。客人收到的确认单上写的却是酒店当地时间。再请一个 Agent 来读同一份代码，它也可能得出相同的结论。
+
+拿东京一家酒店试两笔取消就能看出问题。当地时间 17:59 和 18:01，分别是 UTC 08:59 和 09:01。如果服务器按 UTC 18:00 截止，两笔都会免费放行。把确认单上的承诺写成测试，第二笔就会报错。
+
+那 **18:00 整**呢？如果条款没写清，负责人需要看到原文、受影响的订单和两种处理方式的后果。这个决定值得花时间，昨晚的聊天记录却未必值得从头读一遍。
+
+**花 Token，省下人的注意力。** 一份好的交接记录能说清哪些事已经核实、证据在哪里、还剩哪个问题需要你拍板。
+
+## 快速上手
+
+安装脚本会配置检测到的 Agent 工具。如需限定接入范围，请先看下方的安装选项。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
+
+<details>
+<summary>安装选项、源码构建、更新、卸载与 Claude Code 插件</summary>
 
 安装脚本下载并校验适合本机的发行版，把命令链接到 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，最后运行 `harness doctor`。支持 Apple Silicon 和 Intel Mac，以及 x86_64 和 arm64 Linux。
 
@@ -46,100 +63,104 @@ Claude Code 也可以把它装成插件，插件自带 hook 和 skill。插件�
 /plugin install harness --marketplace Danceiny/harness
 ```
 
-## 一分钟上手
+</details>
+
+在你信任的 Git 仓库里执行以下命令。已初始化的仓库可跳过 `harness init`。验证前先检查 `.harness/project.toml` 里的验证命令。以酒店取消政策为例，创建一项任务。
 
 ```sh
-cd 你的仓库
-harness init                      # 自动找到你的验证命令（make verify、npm test、cargo test……）
-git add .harness && git commit -m "adopt harness"
+harness init
+harness task new "按酒店当地时间显示免费取消期限" --due 3h \
+  --dod "政策负责人确认截止时刻是否包含六点整"
+harness brief
 ```
 
-在仓库里启动 Agent。下面的示例假设已启用 stop hook，且项目定义了 `make test-retry`。请换成自己项目的测试命令。
+让编程 Agent 实现改动，把上面两个边界用例加入项目测试。接着查看结果。
 
-```text
-你       给支付客户端加重试。3 小时内要。
-agent   harness task new "Add retry to the payment client" --due 3h \
-            --dod "Idempotency reviewed" --check "Retry tests pass :: make test-retry"
-        ……干活……
-agent   （想停下来）
-harness Do not stop here. Task T-…-add-retry is not done — due in 2h10m [sprint].
-        - D2 Retry tests pass — exit 1 — `make test-retry` … FAILED test_backoff
-agent   ……修好、提交、推送……
-agent   harness done --summary "Payment client retries three times, idempotently"
-harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three times, idempotently
-          evidence: E-20260301-9d8892
+```sh
+harness verify
+harness dod check --no-run
 ```
 
-**测试通过，能证明客户不会被重复扣款吗？** 看看测试是否覆盖了“扣款成功，但响应超时后又重试”的情况。示例中的幂等性评审是一项独立的验收条件。
+**项目测试通过了，任务仍可能没有完成。** 看看输出里的验证证据编号，再找单独列出的验收项 `D1`。只要还有未完成项，第二条命令就返回退出码 2。交接记录等其他检查也可能需要处理。
 
-| 想知道什么 | 在仓库里运行 |
-|---|---|
-| 当前任务还缺什么，谁在等我决定？ | `harness brief` |
-| 哪些验收条件还没通过？ | `harness dod check` |
-| 哪次运行提供了证据？ | `harness evidence show E-20260301-9d8892`，换成实际输出的证据编号 |
+把实际编号代入 `harness evidence show <id>` 查看那次运行。负责人作出决定后，记下结论和依据。`harness done` 会在关闭任务前检查所有完成条件。如何附上证据、更新交接记录或说明豁免原因，见[命令手册](docs/cli.md)。
 
-如果 agent 要做不可撤销的事，会被拦下来，然后问你：
+## 架构
 
-```text
-agent   git push --force origin main
-harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-你       approve R-20260301-a1b2c3
+### 今天能跑起来的部分
+
+| 协作边界 | 谁负责什么 | 进一步了解 |
+| --- | --- | --- |
+| Agent 与 CLI | hook 提供上下文，并能在支持的工具中执行检查。工具没有停止钩子时，可用 `harness drive` 驱动循环。 | [集成级别](docs/integrations.md) |
+| 项目与工程师 | 仓库定义验证方式，工程师的策略决定权限。项目无法给自己增加权限。 | [授权](docs/authorization.md) |
+| 任务与证据 | 命令留下退出码、输出和提交。人工判断要有依据，豁免要说明原因。 | [完成标准](docs/concepts.md) |
+| 当前会话与下一次会话 | `harness checkpoint` 记录决定和下一步，`harness brief` 列出未完成项和待答复的请求。 | [配置](docs/configuration.md) |
+
+仓库中可以保存 `.harness/project.toml`。默认情况下，任务、交接记录、证据和授权保存在 `~/.harness/engineers/<name>/` 下。可用 `HARNESS_HOME` 指定机器主目录。只克隆代码不会带走这些记录。详见[实现架构](docs/architecture.md)和[存储路径源码](rust/src/paths.rs)。
+
+<details>
+<summary>更多日常操作</summary>
+
+- `harness board` 按优先级列出任务。用 `harness checkpoint -m "已补两个边界用例，等待六点整的政策决定"` 交接。
+- `harness prove -- <command>` 为额外的检查保留证据。用 `harness lease add` 登记临时资源，用 `harness gc` 回收。
+- `harness delegate --role coder "<instruction>"` 将范围明确的子任务交给指定角色。接手者仍要核实返回的结果。
+- 查看[授权策略](docs/authorization.md)，了解重复批准如何变为可撤销的长期授权。发布、付款等有后果的操作需要格外留意。
+
+</details>
+
+### 我们想建成怎样的组织
+
+创始人确定目标、预算和权限边界。**Seller** 找出值得解决的问题，带回客户实际使用的证据。**Builder** 把这些发现变成可以验收的改动。**RSI（递归自我改进）** 研究双方的工作方法，检验下一轮能否做得更好。
+
+```mermaid
+flowchart TD
+    F["Founder · 目标与预算"] --> S["Seller · 寻找客户与销售"]
+    F --> B["Builder · 研发与验证"]
+    S -->|客户问题| B
+    B -->|可用的演示| S
+    S -->|使用与付费| R["RSI · 验证改进方法"]
+    B -->|失败与纠正| R
+    R -.->|测试新定位| S
+    R -.->|回放新检查| B
 ```
 
-## 它改变了什么
+[组织设计](docs/org.md)决定谁负责、谁授权、接手者能继承什么。[生态接入](docs/integrations-landscape.md)让执行工具可以替换。上游升级解决了问题，我们就该拿自己的任务复验，能删掉的重复实现就删掉。这套组织设计暂称 **org**，命令行仍叫 `harness`。
 
-| 没有它 | 有 harness |
-|---|---|
-| “完成了”只是一句话 | 完成是 `harness done`：每条验收项都在这个提交上通过，并带证据编号 |
-| agent 停下来等人推一把 | 启用 stop hook 后，任务还有未完成项时，它 拒绝结束这一轮 |
-| 要么不停弹授权，要么完全不管 | 能撤销的直接做；不可撤销的按场景问你，同一件事连续批准三次后自动放行 |
-| 重启或上下文压缩后全忘了 | 每个任务一份交接文档，随代码提交，引用全部用工作区相对路径 |
-| 旗舰模型包办一切 | 旗舰模型负责想；便宜的快模型按工单做有边界的活 |
-| 你说过的话被刷走了 | 每条消息都入档并必须归类：新任务、需求变更、决定、反馈 |
-| 一小时和一周用同一种干法 | 时间模式决定并行度、验证深度、等授权等多久 |
-| 测试记录消失，临时数据越堆越多 | 每次验证至少保留 90 天；任务启动的东西要登记、要归还 |
+## 客户可能只需要一个链接
 
-## 组成部分
+假设我们准备向酒店推销自动退款功能。前台打开三个后台，花十分钟才找到客人下单时收到的条款。找到以后，做决定只用了十秒。
 
-**完成标准（Definition of Done）。** 每个任务都带通用项（写明验收、消息已归类、交接文档是新的、验证通过、
-已提交、已推送、没有遗留进程和临时文件），再加任务自己的验收项——创建任务时定义，范围变了就改。
-每一项由命令、带证据的声明、或写明理由的豁免来判定，绝不靠“我觉得好了”。
-通过的命令在代码没变时不会重跑，所以随时检查的成本很低。→ [docs/concepts.md](docs/concepts.md)
+第一版产品也许只需要在退款按钮旁边，放一个通往原始确认单的链接。
 
-**授权。** 只问一个问题：*这一步能撤销吗？* 能，就做。不能，它就属于某个场景——
-`money`（动真钱）、`external-message`（消息发给真人）、`data-loss`（删数据或改写历史）、`exposure`（暴露数据或凭据）、
-`publish`（发布后收不回）、`owner-decision`（该由负责人拍板）——需要你点头。你在对话里或终端里回答，agent 不能替你回答，
-它自己造一个终端也不行。同一个项目里同一件事——同一条命令；对消息来说是同一个收件人——连续批准三次，
-就成为可撤回的长期授权；“同一件事”放多宽，每条规则由你定。场景、阈值、识别规则都在一个文件里调整。
-→ [docs/authorization.md](docs/authorization.md)
+这就是为什么 **Seller 要在研发立项之前参与决策**。从发现问题到客户续费，每一步都有可能改变下一步的工作。
 
-**时钟。** 每个任务有截止时间，剩余时间决定模式——blitz（≤1 小时）、sprint（≤4 小时）、standard（≤24 小时）、
-deep（更长）——模式告诉 agent 并行开多少、验证做多深、等授权等多久后改走可撤销的路。
-你发的每条消息都附带当前时间，所以 agent 始终知道过去了多久。
+| Seller 的职责 | 能改变决策的证据 |
+| --- | --- |
+| 客户研究 | 看前台处理一笔争议，再问经理，查资料花掉的时间由谁买单。 |
+| 市场教育 | 给酒店一套办法，分开计算查资料和做决定的时间。即使不用我们的产品，读者也能自己算这笔账。 |
+| 定位 | “更快找到原始条款”可以当场计时。“减少退款纠纷”需要持续跟踪。 |
+| 讲故事 | 用同一笔订单演示改动前后的差异，让读者从更新日志就能找到复现方法。 |
+| 触达 | 选定一类客户，通过两个渠道演示，保留当时的说法、版本和来源。 |
+| 转化 | 把首次处理真实订单、再次使用、付费试点和续约分开记录。 |
 
-**交接文档。** `harness checkpoint -m "…"` 把状态、决定、下一步写进任务的交接文档。
-它在 `.harness/tasks/<id>/` 里随代码提交，所以换会话、换模型、换 agent 工具、换机器都不需要重新交代。
+我们先拿自己做实验。有人在 GitHub 看懂了演示，却装不上 CLI，就该改安装流程。有人装完、做完第一项任务却再没回来，就该重新了解他的需求。只改首页标题，很难分清这两种情况。
 
-**模型分层。** 角色对应层级，层级对应任意 agent CLI 和模型，全部在配置里。
-`harness delegate --role coder "<指令>"` 把一件有边界的活以工单形式交给快模型，返回内容留作证据——
-那是待核实的说法，不是证明。`harness drive` 把无头运行的 agent 按在任务上直到完成，用于没有 stop hook 的工具。
+[第一项试用指标](https://github.com/Danceiny/harness/issues/37)想回答，开始试用的人里，有多少在七天内完成了第一项真实工作？[下一轮实验](https://github.com/Danceiny/harness/issues/38)要看这些证据有没有真正改变研发排期。这些指标仍在设计中，CLI 不会自动替我们收集这些试用数据。
 
-**前台。** 你只在一个会话里说话，背后是许多任务。你的每条消息都入档并归类——新活变成任务，
-改主意就改任务定义，反馈变成记忆——`harness board` 按优先级（紧急 × 重要）列出所有未完成的任务。
-任务只有你发话才能放下：agent 不能靠暂停或取消从任务里脱身。
+## 谁来检查验收规则？
 
-**证据与环境。** `harness verify` 和 `harness prove -- <命令>` 记录命令、退出码、完整输出和提交。
-`harness x <操作>` 以同样方式运行你们组织的运维操作，并受授权约束。
-`harness lease add` 登记任务启动的东西，`harness gc` 负责停掉和清理。
+花掉一年的 Token，换了模型，公司还能留下什么？对那家酒店来说，可能是两个边界用例、一条关于六点整的决定，以及适用的政策版本。隔壁酒店完全可以有不同的答案。
 
-**记忆。** 事实、反馈、指引跨会话保留（`harness memory add`）。犯的错记成教训；
-第二次再犯，它就变成每个任务都必须通过的检查（`harness lesson promote`）。
+1. **留下漏检和误报。** 保存一笔处理错的订单，再留一笔本来就该放行的订单。
+2. **一次只改一处。** 用 `harness evolve replay` 在历史证据上回放候选检查。[RSI 适配器](docs/rsi-adapter.md)也能接收外部研究工具提出的改动。
+3. **独立复验。** 留一批提案者没见过的案例，检查新规则能否发现错误，又不会让正常订单频繁转人工。[独立复验](https://github.com/Danceiny/harness/issues/21)列在研发路线图中。
+4. **保留、修改或撤销。** 政策更新后，昨天的正确检查可能会失效。留下当初的理由和回退办法。
 
-**方法论。** 十五份一页纸的手册——优先级、业务架构与技术架构、调用链、时间线与根因、测试、编码、长期主义等——
-用 `harness playbook` 按需加载。→ [docs/methodology.md](docs/methodology.md)
+Seller 也需要这样的研究。记下哪个承诺打动了哪一类客户，再换一批人验证。如果一句话带来了更多点击，完成首次真实任务的人却变少了，就值得重新审视这句承诺。
 
-全部命令和常用做法见 [docs/cli.md](docs/cli.md)；可直接拷贝的配置见 [examples/](examples/README.md)。
+**每小时人类注意力能换来多少经得起复查的交付？** 我们只比较难度相近的工作。 阅读、纠正和事后返工都要算。也要同时跟踪漏检、误报、必要审批和总成本。打扰少了，也可能只是系统漏看了问题。
+
+[首轮研究预算](https://github.com/Danceiny/harness/issues/14)把一半 Token 投给改进自己的工作方法。下一组人能否用更少的监督复现好结果，决定了这笔投入值不值。参阅[成本模型](docs/economics.md)和[第一次回放实验](https://github.com/Danceiny/harness/issues/15)。
 
 ## 支持的工具
 
@@ -159,52 +180,11 @@ deep（更长）——模式告诉 agent 并行开多少、验证做多深、等
 *contract* 表示只有说明，没有任何强制。验证了什么、怎么验证的，写在 [docs/integrations.md](docs/integrations.md)。
 `harness integrate --list` 显示你机器上的情况。
 
-## 一个目录就是一位工程师
+## 参与实验
 
-工程师就是一个目录（默认 `~/.harness`）：身份、策略、长期授权、记忆、教训、证据。
-在两台服务器上各装一次，就是两位工程师，各有自己的角色和记忆。
+**上一次 Agent 说“做完了”，你却忍不住再查一遍时，你回头找的是什么？**
+欢迎[分享一个隐去敏感信息的例子](https://github.com/Danceiny/harness/discussions)，或[提交 Issue](https://github.com/Danceiny/harness/issues)。
 
-一个系统用户一位工程师，什么都不用设。同一个系统用户下的第二位工程师，要有自己的 `HARNESS_HOME`，
-并且设在启动它的 agent 工具的那个环境里：hook 里不写是哪位工程师，agent 工具的环境里 `HARNESS_HOME` 是谁就算谁，
-没设就算 `~/.harness` 那位。
+[示例](examples/README.md) · [贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [安全说明](SECURITY.md) · [MIT 许可](LICENSE)
 
-```sh
-HARNESS_HOME=~/.harness-sre harness setup --name "Grace" --role "SRE" --focus "linux,observability"
-HARNESS_HOME=~/.harness-sre claude      # 这是 Grace 的会话；不带它启动，就算 ~/.harness 那位的
-```
-
-仓库的约定在 `.harness/project.toml` 里——这里“验证通过”指什么、额外的完成标准、运维操作、项目自己的识别规则。
-项目可以让工程师更严格，但永远不能给自己授权；把约定改松的改动要等你点头才生效。→ [docs/configuration.md](docs/configuration.md)
-
-## 设计原则
-
-1. **文件，不是服务。** 一切可读、可比对、可搬走。没有东西需要一直开着。
-2. **默认放行，关键处强制。** hook 永远不会把 agent 搞坏；没跑过 `harness init` 的仓库完全感觉不到 harness。
-   强制只发生在两个要紧的时刻：停下来的时候，和不可撤销的调用之前。
-3. **人的权限 agent 够不着。** 批准、长期授权、策略文件、已接受的项目约定，对 agent 会话从设计上就是拒绝的。
-4. **验证要适度。** 干活时跑最窄的检查，完整门禁只跑一次；代码没变就复用结果。
-5. **验证了什么就说什么。** 集成级别、豁免、跳过项都摆在明面上。
-6. **常驻文本要短。** 每个会话都加载的内容有预算并有测试守着；其余按需加载。
-
-为什么这样设计见 [docs/architecture.md](docs/architecture.md)；它依据的需求清单、以及每一条落在哪里，
-见 [docs/design-brief.md](docs/design-brief.md)。（文档正文为英文。）
-
-## 从一项任务到一个团队
-
-今天我们从研发交付做起。[下一步的设想](https://github.com/Danceiny/harness/issues/38)是让客户的反应改变研发排期。一个功能做出来了，客户却只用过一次。团队得弄清原因，再决定下周该做什么。
-
-今天，工程任务已经可以留下验收证据和交接记录。[org](docs/org.md) 是我们探索数字团队如何分工、授权与交接的工作名称。仓库、命令和目录仍使用 `harness`。
-
-我们想验证，换一个执行工具后，上一次人工纠正能否继续帮助下一位接手者。参阅[研发路线图](https://github.com/Danceiny/harness/issues/14)和[成本模型](docs/economics.md)，了解我们怎样衡量人工复核和返工。
-
-## 状态
-
-0.2 —— 内核已完成，有 900 多项测试：二进制的单元测试、一组录下来的会话用真实二进制回放、文档对照二进制实际
-支持的命令行检查。它们在 macOS 和 Linux 上全部通过；每次推送，CI 还会在 Linux 上跑安装脚本：下载发行版、
-从源码构建、卸载各一遍。各集成的级别见上表；不支持 Windows。
-威胁模型见 [SECURITY.md](SECURITY.md)：harness 约束的是过于积极的 agent，不是防恶意 agent 的沙箱。
-
-## 参与和许可
-
-欢迎提 issue 和 pull request，见 [CONTRIBUTING.md](CONTRIBUTING.md)。harness 用 harness 开发：门禁是 `make verify`。
-许可证：[MIT](LICENSE)。
+提交改动前请运行 `make verify`。CLI 能约束过于冒进的 Agent，但无法提供隔离恶意代码的沙箱。

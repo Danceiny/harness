@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-dc5480",
+  "label": "rsi-006 commit B (failing)",
+  "task": "",
+  "command": "sh -c 'cd rust && cargo test --offline --test golden'",
+  "cwd": ".",
+  "started": "2026-12-21T07:14:22Z",
+  "duration_s": 213.26,
+  "exit_code": 101,
+  "timed_out": false,
+  "head": "4ab21648575245880d2c91262d784a9d11c6b50d",
+  "branch": "HEAD",
+  "dirty": false,
+  "engineer": "bytedance-grvj4vdpxx",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

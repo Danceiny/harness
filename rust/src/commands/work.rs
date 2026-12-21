@@ -496,10 +496,12 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
 pub fn cmd_clock(args: &Args) -> Result<i32> {
     let project = commands::maybe_project();
     let reference = args.opt("task").to_string();
-    let task = if project.is_some() && !reference.is_empty() {
-        Some(tasks::resolve(&reference)?)
-    } else if project.is_some() {
-        tasks::focused()
+    let task = if let Some(project) = project.as_ref() {
+        if !reference.is_empty() {
+            Some(tasks::resolve(&reference)?)
+        } else {
+            tasks::focused_in(&project.root)
+        }
     } else {
         None
     };
@@ -872,7 +874,7 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
-    let focus = tasks::get_focus();
+    let focus = tasks::get_focus_in(&tasks::cwd_root());
     if listed.is_empty() {
         say(&format!(
             "No {}tasks. `harness task new \"<title>\"` starts one.",
@@ -989,7 +991,10 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
 pub fn cmd_task_focus(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = tasks::resolve(&args.first(""))?;
-    let current = tasks::focused();
+    // Focus belongs to the checkout this command runs in: taking a task up in a sibling worktree
+    // sets that checkout's focus, and pauses what was in hand there — not elsewhere.
+    let root = tasks::cwd_root();
+    let current = tasks::focused_in(&root);
     let mut reopen = String::new();
     if task.state == "cancelled" {
         // Whoever cancelled it, bringing it back is the human's word: what they cancelled stays
@@ -1026,7 +1031,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
             );
         }
     }
-    tasks::focus(&mut task, &reopen)?;
+    tasks::focus_in(&root, &mut task, &reopen)?;
     say(&format!(
         "In hand: {} — {} ({})",
         task.id,
@@ -1123,7 +1128,8 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
     }
     let note = args.opt("note").to_string();
     let note = if note.is_empty() { "unblocked" } else { &note };
-    let current = tasks::focused();
+    let root = tasks::cwd_root();
+    let current = tasks::focused_in(&root);
     if let Some(current) = current {
         if current.id != task.id && current.state == "active" {
             tasks::set_state(&mut task, "queued", note, None)?;
@@ -1135,7 +1141,7 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
         }
     }
     tasks::set_state(&mut task, "active", note, None)?;
-    tasks::set_focus(&task.id)?;
+    tasks::set_focus_in(&root, &task.id)?;
     say(&format!(
         "Unblocked {} — in hand again ({}).",
         task.id,
@@ -1667,9 +1673,13 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         Err(error) => say(&format!("  EKB: not published ({})", error.message)),
     }
     let moment = util::now();
+    let root = tasks::cwd_root();
     let mut following: Vec<Task> = tasks::all_tasks()?
         .into_iter()
-        .filter(|other| other.state == "queued" || other.state == "paused")
+        .filter(|other| {
+            tasks::in_checkout(&other.root, &root)
+                && (other.state == "queued" || other.state == "paused")
+        })
         .collect();
     following.sort_by_key(|other| tasks::sort_key(other, Some(moment)));
     if let Some(next) = following.first() {
@@ -1855,7 +1865,7 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
     if !wanted.is_empty() {
         linked = tasks::resolve(&wanted)?.id;
     } else if kind == "change" || kind == "decision" || kind == "stop" {
-        if let Some(focus) = tasks::focused() {
+        if let Some(focus) = tasks::focused_in(&tasks::cwd_root()) {
             linked = focus.id;
         }
     }
@@ -1874,7 +1884,7 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
         ));
     }
     if kind == "stop" {
-        if let Some(focus) = tasks::focused() {
+        if let Some(focus) = tasks::focused_in(&tasks::cwd_root()) {
             if focus.state == "active" {
                 let cited = ids.last().cloned().unwrap_or_default();
                 let why = format!("the human said to stop ({})", ids.join(", "));
@@ -2724,7 +2734,7 @@ mod tests {
         let task = new_task(&root, &[("dod", word("x"))], "Add retry");
         let record = tasks::load(&task).unwrap();
         assert_eq!(record.state, "active");
-        assert_eq!(tasks::get_focus(), task);
+        assert_eq!(tasks::get_focus_in(&root), task);
         assert!(tasks::task_dir(&task).join("HANDOFF.md").is_file());
     }
 
@@ -2741,7 +2751,7 @@ mod tests {
             "Second",
         );
         assert_eq!(tasks::load(&second).unwrap().state, "queued");
-        assert_eq!(tasks::get_focus(), first);
+        assert_eq!(tasks::get_focus_in(&root), first);
     }
 
     #[test]
@@ -2770,7 +2780,7 @@ mod tests {
         assert_ok(&result);
         assert_eq!(tasks::load(&first).unwrap().state, "paused");
         assert_eq!(tasks::load(&second).unwrap().state, "active");
-        assert_eq!(tasks::get_focus(), second);
+        assert_eq!(tasks::get_focus_in(&root), second);
         assert!(
             tasks::load(&first).unwrap().hold.is_none(),
             "set aside for now, not parked: the queue offers it again"
@@ -2908,6 +2918,123 @@ mod tests {
         assert_eq!(tasks::load(&task).unwrap().state, "active");
     }
 
+    // --- per-checkout focus through the commands: two linked worktrees of one repository --------
+
+    /// A linked worktree of `root` beside it, on its own branch.
+    fn linked_worktree(root: &Path, name: &str) -> PathBuf {
+        let wt = root.parent().unwrap().join(name);
+        testutil::git(
+            root,
+            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+        );
+        util::realpath(&wt)
+    }
+
+    #[test]
+    fn a_task_in_hand_belongs_to_the_checkout_it_was_taken_up_in() {
+        let mut home = Home::new("work-focus-checkout-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let a = working_repo(&home, "repo");
+        let b = linked_worktree(&a, "sibling");
+
+        // A task created in the main checkout is in hand there and nowhere else.
+        let first = new_task(&a, &[("dod", word("x"))], "Main work");
+        assert_eq!(tasks::focused_in(&a).unwrap().id, first);
+        assert!(tasks::focused_in(&b).is_none());
+        let (result, cell) = run_in(&b, || cmd_clock(&args("clock", &[], &[])));
+        assert_ok(&result);
+        assert!(
+            out_of(&cell).contains("Task: none in hand"),
+            "{}",
+            out_of(&cell)
+        );
+        for (run, what) in [
+            (cmd_dod_check as fn(&Args) -> Result<i32>, "dod check"),
+            (
+                |args: &Args| cmd_done(args),
+                "done",
+            ),
+            (cmd_checkpoint, "checkpoint"),
+            (cmd_task_pause, "task pause"),
+        ] {
+            let (result, _cell) = run_in(&b, || {
+                run(&args(what, &[("why", word("x"))], &[]))
+            });
+            let error = result.unwrap_err();
+            assert!(
+                error.message.contains("no task in focus here"),
+                "{what} in the sibling must not fall back to the main checkout's task: {}",
+                error.message
+            );
+        }
+
+        // A task taken up in the sibling pauses only what was in hand there.
+        let second = new_task(&b, &[("dod", word("x"))], "Sibling work");
+        assert_eq!(tasks::load(&second).unwrap().state, "active");
+        assert_eq!(tasks::focused_in(&b).unwrap().id, second);
+        let third = new_task(
+            &b,
+            &[("dod", word("x")), ("no_focus", Value::Bool(true))],
+            "Sibling next",
+        );
+        assert_eq!(tasks::load(&third).unwrap().state, "queued");
+        let (result, _cell) = run_in(&b, || {
+            cmd_task_focus(&args("task focus", &[], &[&third]))
+        });
+        assert_ok(&result);
+        assert_eq!(
+            tasks::load(&second).unwrap().state,
+            "paused",
+            "the sibling's own task was set aside"
+        );
+        assert_eq!(
+            tasks::load(&first).unwrap().state,
+            "active",
+            "focus in the sibling never pauses the main checkout's task"
+        );
+        assert_eq!(tasks::focused_in(&a).unwrap().id, first);
+        assert_eq!(tasks::focused_in(&b).unwrap().id, third);
+
+        // `harness done` in the main checkout clears the main's focus and leaves the sibling's.
+        let (result, _cell) = run_in(&a, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("did it"))], &[]))
+        });
+        assert_ok(&result);
+        let (result, _cell) = run_in(&a, || {
+            cmd_dod_attest(&args("dod attest", &[("evidence", word("ran it"))], &["D1"]))
+        });
+        assert_ok(&result);
+        let (result, _cell) = run_in(&a, || {
+            cmd_done(&args("done", &[("summary", word("Main work finished"))], &[]))
+        });
+        assert_ok(&result);
+        assert_eq!(tasks::load(&first).unwrap().state, "done");
+        assert!(
+            tasks::focused_in(&a).is_none(),
+            "done clears the main checkout's focus"
+        );
+        assert_eq!(
+            tasks::focused_in(&b).unwrap().id,
+            third,
+            "the sibling keeps its own task in hand"
+        );
+
+        // Closing the task in the sibling clears the sibling's focus and leaves the main's.
+        let fourth = new_task(&a, &[("dod", word("x"))], "Main next");
+        let (result, _cell) = run_in(&b, || {
+            cmd_task_cancel(&args("task cancel", &[("why", word("dropped"))], &[&third]))
+        });
+        assert_ok(&result);
+        assert!(tasks::focused_in(&b).is_none());
+        assert_eq!(
+            tasks::focused_in(&a).unwrap().id,
+            fourth,
+            "the main checkout still has its task in hand"
+        );
+        assert_eq!(tasks::load(&fourth).unwrap().state, "active");
+    }
+
     #[test]
     fn test_cancelling_and_pausing_need_a_reason() {
         let mut home = Home::new("work-task-cancel-");
@@ -2924,7 +3051,7 @@ mod tests {
         });
         assert_ok(&result);
         assert_eq!(tasks::load(&task).unwrap().state, "cancelled");
-        assert!(tasks::focused().is_none());
+        assert!(tasks::focused_in(&root).is_none());
     }
 
     #[test]
@@ -3606,7 +3733,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" | ");
         assert!(history.contains("taken up again"), "{history}");
-        assert_eq!(tasks::get_focus(), task);
+        assert_eq!(tasks::get_focus_in(&root), task);
     }
 
     #[test]
@@ -3661,17 +3788,17 @@ mod tests {
         let task = new_task(&root, &[("dod", word("x"))], "Add retry");
         let record = tasks::task_dir(&task).join("task.json");
         std::fs::write(&record, "{broken").unwrap();
-        assert!(tasks::focused().is_none());
+        assert!(tasks::focused_in(&root).is_none());
         assert!(
-            tasks::focus_problem().contains("task.json"),
+            tasks::focus_problem_in(&root).contains("task.json"),
             "{}",
-            tasks::focus_problem()
+            tasks::focus_problem_in(&root)
         );
         std::fs::write(&record, format!("{{\"id\": \"{task}\"}}")).unwrap();
         assert!(
-            tasks::focus_problem().contains("task.json"),
+            tasks::focus_problem_in(&root).contains("task.json"),
             "half a record is no record: {}",
-            tasks::focus_problem()
+            tasks::focus_problem_in(&root)
         );
     }
 

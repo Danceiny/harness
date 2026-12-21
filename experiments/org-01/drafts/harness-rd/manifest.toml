@@ -1,0 +1,56 @@
+[org]
+id = "harness-rd"
+name = "harness R&D (Danceiny/harness)"
+
+[[pack]]
+id = "verify-before-merge"
+kind = "craft"
+path = "craft/verify-before-merge"
+
+[[pack]]
+id = "rust-1-85"
+kind = "stack"
+path = "stacks/rust-1-85"
+
+[[pack]]
+id = "make-verify"
+kind = "stack"
+path = "stacks/make-verify"
+
+[[pack]]
+id = "review-gate"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/review-gate"
+
+[[pack]]
+id = "release-safety"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/release-safety"
+
+[[pack]]
+id = "data-boundaries"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/data-boundaries"
+
+[[pack]]
+id = "kernel-boundary"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/kernel-boundary"
+
+[[pack]]
+id = "rd-delivery"
+kind = "domain"
+scope = "custom"
+path = "domains/custom/rd-delivery"
+extends = ["review-gate", "release-safety"]
+
+[[pack]]
+id = "rd-experiments"
+kind = "domain"
+scope = "custom"
+path = "domains/custom/rd-experiments"
+extends = ["review-gate", "data-boundaries"]

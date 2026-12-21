@@ -374,6 +374,10 @@ The installer reads `HARNESS_VERSION`, `HARNESS_INSTALL`, `HARNESS_INSTALL_DIR`,
 $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   engineer.toml  policy.toml  auth.json
   contracts/<checkout>.json       the project contract this engineer accepted, per checkout
+  tasks/<task>/task.json          the task record (one directory per task)
+  tasks/<task>/HANDOFF.md         the handoff
+  tasks/focus-<checkout>          the task in hand in one checkout (git-dir digest, empty when none)
+  tasks/focus                     legacy single focus; read only when no focus-<checkout> exists
   memory/<name>.md
   lessons.jsonl
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts

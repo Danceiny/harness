@@ -50,7 +50,13 @@ done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
 economics diff	--after --before --json
+economics reconcile	--effective --events --json --offline --round
+economics release	--json --reason --round --target
+economics reserve	--call --candidate --cost --json --mainline --model --no-write --reservation --round --run --session --tokens
+economics round	--cost --effective --id --json --list --pricing --tokens --uncapped
 economics score	--json --layer --task -t
+economics settle	--actual-cost --attempt --cache-read --cache-write --call --candidate --event --event-id --input --json --mainline --model --note --output --reservation --round --run --session --usage-unknown
+economics void	--json --reason --round --target
 engineer	
 engineer add	--bio --focus --force --id --language --name --role
 engineer default	

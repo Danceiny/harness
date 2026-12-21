@@ -1301,7 +1301,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "economics",
-            "Evaluation: reward indicators and cost ledgers; fitness for evolve keep.",
+            "Evaluation and round budgets: reward indicators, cost ledgers, reserve/settle and reconciliation.",
             true,
             vec![],
             vec![],
@@ -1333,6 +1333,112 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("before", "baseline Score JSON").with_value_name("PATH"),
                 opt("after", "later Score JSON").with_value_name("PATH"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics reserve",
+            "Hold a token and cost upper bound against a round's cap before dispatching a model call; refuse over budget, unknown price or already-held calls.",
+            false,
+            vec![
+                required("round", "round id (see `harness economics round --list`)").with_value_name("ID"),
+                opt("call", "call id; retries share one (default: the event's `call_id`)").with_value_name("ID"),
+                opt("reservation", "reservation id (default: R-<call>)").with_value_name("ID"),
+                opt("session", "which split pays: rsi | seller | org").with_value_name("NAME"),
+                opt("run", "run id").with_value_name("ID"),
+                opt("candidate", "candidate id").with_value_name("ID"),
+                opt("mainline", "mainline id").with_value_name("ID"),
+                opt("model", "model name priced in the round's pricing").with_value_name("NAME"),
+                opt("tokens", "upper bound of tokens (input + output + cache) for the call").with_value_name("N"),
+                opt("cost", "upper bound of cost in USD (default: priced from the pricing version)").with_value_name("USD"),
+                flag("no_write", "offline: evaluate the cap without writing the reservation"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics settle",
+            "Settle a reserved call with what it spent; dedupe retries and repeated events, keep unknown usage listed apart, never as zero.",
+            false,
+            vec![
+                required("round", "round id").with_value_name("ID"),
+                opt("event", "usage event JSON, or a path (`-` reads stdin)").with_value_name("JSON|PATH"),
+                opt("call", "call id (named by the event when absent)").with_value_name("ID"),
+                opt("reservation", "reservation id, when several calls share one reservation").with_value_name("ID"),
+                opt("session", "session override (rsi | seller | org)").with_value_name("NAME"),
+                opt("run", "run id").with_value_name("ID"),
+                opt("candidate", "candidate id").with_value_name("ID"),
+                opt("mainline", "mainline id").with_value_name("ID"),
+                opt("model", "model name").with_value_name("NAME"),
+                int("input", "0", "input tokens"),
+                int("output", "0", "output tokens"),
+                int("cache_read", "0", "cache-read tokens"),
+                int("cache_write", "0", "cache-write tokens"),
+                opt("event_id", "event id (a repeat of it is a duplicate, billed once)").with_value_name("ID"),
+                int("attempt", "0", "attempt number (1 = first try)"),
+                opt("actual_cost", "what the provider billed, in USD (actual, not estimate)").with_value_name("USD"),
+                flag("usage_unknown", "the call ran but its usage is unknown: settle as unknown, never zero"),
+                opt("note", "").with_value_name("TEXT"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics release",
+            "Give a reservation back unused: the call will not happen, nothing is charged.",
+            false,
+            vec![
+                required("round", "round id").with_value_name("ID"),
+                required("target", "call id or reservation id").with_value_name("ID"),
+                opt("reason", "").with_value_name("TEXT"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics void",
+            "Void a held reservation or a settlement whose usage is unknown; a voided call no longer blocks dispatch.",
+            false,
+            vec![
+                required("round", "round id").with_value_name("ID"),
+                required("target", "call id or reservation id").with_value_name("ID"),
+                opt("reason", "").with_value_name("TEXT"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics round",
+            "Start a capped round (--id with --tokens / --cost), show one round, or list rounds.",
+            false,
+            vec![
+                opt("id", "round id to start, or to show").with_value_name("ID"),
+                opt("tokens", "absolute token cap for the round").with_value_name("N"),
+                opt("cost", "absolute cost ceiling in USD").with_value_name("USD"),
+                opt("pricing", "pricing JSON: version, micro-USD per 1M tokens by model").with_value_name("PATH"),
+                append("effective", "DELIVERY", "persist a delivery that counted (run:candidate or mainline:run)"),
+                flag("uncapped", "start a round with no cap: replay-only, nothing is dispatched against it"),
+                flag("list", "list the rounds"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics reconcile",
+            "Reconcile a round: dedupe, actual vs estimated cost, 50/10/40 allocation, unknown usage apart, cost per effective delivery and zero-delivery cases. --offline replays events read-only.",
+            false,
+            vec![
+                required("round", "round id").with_value_name("ID"),
+                opt("events", "offline replay: event JSON, JSON Lines, a path, or - for stdin").with_value_name("JSON|PATH"),
+                append("effective", "DELIVERY", "delivery that counted: run:candidate or mainline:run (repeatable)"),
+                flag("offline", "replay without dispatching or writing; an uncapped round only replays this way"),
                 flag("json", ""),
             ],
             vec![],
@@ -2343,7 +2449,7 @@ Keep the machine clean
 
 Bridges
   loopx        long-running goals: bind · unbind · push · show · status · version-ok
-  economics    evaluation: reward and cost, one score per task: score · diff
+  economics    evaluation and round budgets: score · diff · round · reserve · settle · release · void · reconcile
   evolve       what the record proposes, measured before anything is kept: keep · list · order · replay · revert · settle
   rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds
   channel      deliver a notify event to a chat (used by [notify] command)

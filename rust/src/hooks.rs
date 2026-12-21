@@ -35,7 +35,9 @@
 //!
 //! Session state lives in the engineer's home (`sessions/<project>/<session>.json`),
 //! never under a repository: hooks are active for the engineer's sessions in every
-//! directory, and the task in hand belongs to the engineer, not to a checkout.
+//! directory. The task in hand belongs to the checkout the session is in: sibling
+//! worktrees of one repository each have their own focus, so one worktree's task never
+//! holds another's stop gate.
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -703,7 +705,7 @@ fn session_start(run: &mut Run) -> Result<()> {
             MARK, trouble
         ));
     }
-    let task = brief::task_in_hand();
+    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
     let verdict = contract::review(
         run.project.as_ref().expect("the project is found"),
         task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
@@ -733,8 +735,8 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
         // Reading it is what finds the problem.
         let _ = project.config();
         probe(project.problem(), &mut found);
+        probe(tasks::focus_problem_in(&project.root), &mut found);
     }
-    probe(tasks::focus_problem(), &mut found);
     if !repairable_only {
         probe(config::problem(), &mut found);
         probe(auth::problem(), &mut found);
@@ -884,7 +886,7 @@ fn prompt(run: &mut Run) -> Result<()> {
         ));
     }
     let mut state = load_session(run);
-    let task = brief::task_in_hand();
+    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
     let mode = if task.is_some() {
         clock_mode(task.as_ref())?
     } else {
@@ -1087,7 +1089,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     if preview.action == auth::ALLOW && preview.grants.is_empty() {
         return Ok(());
     }
-    let task = brief::task_in_hand();
+    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
     let native = preview.action == auth::ASK && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
@@ -1219,18 +1221,25 @@ fn ordinal(number: i64) -> String {
     }
 }
 
-/// The task this checkout is working on: the one in focus, else the only active one.
+/// The task this checkout is working on: the one in focus here, else the only active one whose
+/// root belongs to this checkout.
 ///
-/// A focus pointer that went missing must not make an unfinished task look like no task.
+/// A focus pointer that went missing must not make an unfinished task look like no task. And a
+/// task focused in another checkout — a sibling worktree of the same repository, say — is not in
+/// hand here.
 fn in_hand(run: &Run) -> Result<Option<Task>> {
-    let _ = run;
-    let task = brief::task_in_hand();
-    if task.is_some() || !tasks::get_focus().is_empty() {
+    let root = run
+        .project
+        .as_ref()
+        .map(|project| project.root.clone())
+        .unwrap_or_else(tasks::cwd_root);
+    let task = brief::task_in_hand_in(&root);
+    if task.is_some() || !tasks::get_focus_in(&root).is_empty() {
         return Ok(task);
     }
     let active: Vec<Task> = tasks::all_tasks()?
         .into_iter()
-        .filter(|other| other.state == "active")
+        .filter(|other| other.state == "active" && tasks::in_checkout(&other.root, &root))
         .collect();
     if active.len() == 1 {
         Ok(active.into_iter().next())
@@ -1259,10 +1268,13 @@ fn next_in_queue(run: &Run, task: Option<&Task>) -> Result<(Vec<Task>, Option<Ta
         // The last thing the human said here was to stop.
         return Ok((Vec::new(), None));
     }
+    let root = &project.root;
     let mut runnable: Vec<Task> = tasks::all_tasks()?
         .into_iter()
         .filter(|other| {
-            other.state == "queued" || (other.state == "paused" && other.hold.is_none())
+            tasks::in_checkout(&other.root, root)
+                && (other.state == "queued"
+                    || (other.state == "paused" && other.hold.is_none()))
         })
         .collect();
     let moment = util::now();
@@ -1729,7 +1741,7 @@ fn pre_compact(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let project = run.project.as_ref().expect("the project is found");
-    let task = brief::task_in_hand();
+    let task = brief::task_in_hand_in(&project.root);
     let mut keep = vec![format!(
         "{} When you summarize this conversation, keep these verbatim:",
         MARK
@@ -1859,7 +1871,7 @@ fn permission_request(run: &mut Run) -> Result<()> {
     }
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
-    let task = brief::task_in_hand();
+    let task = brief::task_in_hand_in(&run.project.as_ref().expect("the project is found").root);
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
     let decision = auth::gate(
         run.project.as_ref(),
@@ -2032,6 +2044,33 @@ mod tests {
     impl World {
         fn repo(&self) -> PathBuf {
             self.dir.path().join("repo")
+        }
+
+        /// A linked worktree of `repo`, beside it, on its own branch. It carries the same
+        /// committed contract, so hooks in it are the same project as the main checkout.
+        fn worktree(&self) -> PathBuf {
+            let wt = self.dir.path().join("sibling");
+            if !wt.exists() {
+                testutil::git(
+                    &self.repo(),
+                    &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", "sibling"],
+                );
+            }
+            wt
+        }
+
+        /// One hook invocation from the linked worktree.
+        fn hook_in(&mut self, dir: &Path, event: &str, payload: Value) -> Outcome {
+            let mut body = payload;
+            if body.get("cwd").is_none() {
+                if let Value::Object(map) = &mut body {
+                    map.insert(
+                        "cwd".to_string(),
+                        Value::String(dir.to_string_lossy().into_owned()),
+                    );
+                }
+            }
+            self.hook(event, body)
         }
 
         fn advance(&mut self, at: &str) {
@@ -2705,7 +2744,7 @@ mod tests {
     fn a_blocked_task_lets_the_agent_stop_once_somebody_has_been_asked() {
         let mut world = world();
         world.make_task("Rotate key", "", &["Key rotated"], &[]);
-        let mut task = tasks::focused().unwrap();
+        let mut task = tasks::focused_in(&world.repo()).unwrap();
         tasks::block(
             &mut task,
             "The vendor console needs a login",
@@ -2737,7 +2776,7 @@ mod tests {
     fn a_fix_made_by_hand_keeps_the_gate_until_it_is_in_the_tool() {
         let mut world = world();
         world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
-        let task = tasks::focused().unwrap();
+        let task = tasks::focused_in(&world.repo()).unwrap();
         let project = Project::new(world.repo());
         let run = |command: &str| {
             crate::evidence::run_recorded(
@@ -2888,7 +2927,174 @@ mod tests {
         // Nothing is in hand: taking the next needs no word.
         let mut next = tasks::load(&second).unwrap();
         assert!(tasks::focus(&mut next, "").is_ok());
-        assert_eq!(tasks::focused().map(|task| task.id), Some(second.clone()));
+        assert_eq!(tasks::focused_in(&world.repo()).map(|task| task.id), Some(second.clone()));
+    }
+
+    // --- one task in hand per checkout: two linked worktrees of one repository ----------------
+
+    #[test]
+    fn a_task_in_hand_in_one_worktree_does_not_hold_the_stop_gate_of_a_sibling() {
+        let mut world = world();
+        let wt = world.worktree();
+        let task = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let held = world.hook("stop", json!({}));
+        assert_eq!(held.code, 2, "the main checkout is held by its own task: {}", held.stderr);
+        assert!(held.stderr.contains(&task), "{}", held.stderr);
+        let free = world.hook_in(&wt, "stop", json!({}));
+        assert_eq!(
+            (free.code, free.stderr.as_str()),
+            (0, ""),
+            "the sibling worktree has no task in hand and is not held: {}",
+            free.stderr
+        );
+        let brief = world.hook_in(&wt, "session-start", json!({"source": "startup"}));
+        assert!(
+            brief.stdout.contains("No task in hand"),
+            "the sibling's brief does not name the main checkout's task: {}",
+            brief.stdout
+        );
+        let in_hand = |text: &str| -> String {
+            text.lines()
+                .find(|line| line.starts_with("Task in hand:"))
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(!in_hand(&brief.stdout).contains(&task), "{}", brief.stdout);
+    }
+
+    #[test]
+    fn each_worktree_has_its_own_task_in_hand() {
+        let mut world = world();
+        let wt = world.worktree();
+        let main_task = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        let sibling = tasks::create(
+            &wt,
+            None,
+            "Fix the sibling",
+            "",
+            "",
+            None,
+            true,
+            &["Sibling proven"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .expect("task created")
+        .id;
+        // The main checkout's stop gate holds its own task only.
+        let held = world.hook("stop", json!({}));
+        assert_eq!(held.code, 2, "{}", held.stderr);
+        assert!(held.stderr.contains(&main_task), "{}", held.stderr);
+        assert!(
+            !held.stderr.contains(&sibling),
+            "the main checkout is not held by the sibling's task: {}",
+            held.stderr
+        );
+        // The sibling's stop gate holds its own task only.
+        let held = world.hook_in(&wt, "stop", json!({}));
+        assert_eq!(held.code, 2, "{}", held.stderr);
+        assert!(held.stderr.contains(&sibling), "{}", held.stderr);
+        assert!(
+            !held.stderr.contains(&main_task),
+            "the sibling is not held by the main checkout's task: {}",
+            held.stderr
+        );
+        // Each brief names the task of its own checkout as the one in hand.
+        let in_hand = |text: &str| -> String {
+            text.lines()
+                .find(|line| line.starts_with("Task in hand:"))
+                .unwrap_or("")
+                .to_string()
+        };
+        let main_brief = world.hook("session-start", json!({"source": "startup"}));
+        assert!(in_hand(&main_brief.stdout).contains(&main_task), "{}", main_brief.stdout);
+        assert!(!in_hand(&main_brief.stdout).contains(&sibling), "{}", main_brief.stdout);
+        let sibling_brief = world.hook_in(&wt, "session-start", json!({"source": "startup"}));
+        assert!(in_hand(&sibling_brief.stdout).contains(&sibling), "{}", sibling_brief.stdout);
+        assert!(
+            !in_hand(&sibling_brief.stdout).contains(&main_task),
+            "{}",
+            sibling_brief.stdout
+        );
+    }
+
+    #[test]
+    fn the_next_in_queue_offers_only_work_of_this_checkout() {
+        let mut world = world();
+        let wt = world.worktree();
+        let first = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        world.make_task_queued("Main checkout next", &["x"]);
+        // A queued task rooted in the sibling worktree.
+        let sibling_next = tasks::create(
+            &wt,
+            None,
+            "Sibling next",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            &[],
+            Some(false),
+        )
+        .expect("task created")
+        .id;
+        let mut task = tasks::load(&first).unwrap();
+        tasks::set_state(&mut task, "done", "finished", None).unwrap();
+        // The main checkout is offered its own queued task, never the sibling's.
+        let nudged = world.hook("stop", json!({}));
+        assert_eq!(nudged.code, 2, "{}", nudged.stderr);
+        assert!(
+            nudged.stderr.contains("Main checkout next"),
+            "{}",
+            nudged.stderr
+        );
+        assert!(
+            !nudged.stderr.contains(&sibling_next),
+            "a sibling worktree's queued task is not offered here: {}",
+            nudged.stderr
+        );
+        // The sibling has nothing in hand and nothing of its own to be offered? It has its own
+        // queued task, which is offered there — and the main checkout's queued task is not.
+        let nudged = world.hook_in(&wt, "stop", json!({}));
+        assert_eq!(nudged.code, 2, "{}", nudged.stderr);
+        assert!(nudged.stderr.contains(&sibling_next), "{}", nudged.stderr);
+        assert!(
+            !nudged.stderr.contains("Main checkout next"),
+            "the main checkout's queued task is not offered in the sibling: {}",
+            nudged.stderr
+        );
+    }
+
+    #[test]
+    fn the_only_active_task_fallback_is_limited_to_this_checkout() {
+        let mut world = world();
+        let wt = world.worktree();
+        let main_task = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        // The main checkout's focus record goes missing, but its task is still active: the only
+        // active one in its own checkout, so the fallback finds it there.
+        std::fs::remove_file(
+            paths::tasks_dir().join(format!("focus-{}", paths::checkout(&world.repo()))),
+        )
+        .unwrap();
+        let held = world.hook("stop", json!({}));
+        assert_eq!(held.code, 2, "{}", held.stderr);
+        assert!(held.stderr.contains(&main_task), "{}", held.stderr);
+        // The sibling sees no active task of its own: the main checkout's active task is not
+        // borrowed by the fallback.
+        assert!(
+            tasks::focused_in(&wt).is_none(),
+            "the sibling has nothing in hand"
+        );
+        let free = world.hook_in(&wt, "stop", json!({}));
+        assert_eq!(
+            (free.code, free.stderr.as_str()),
+            (0, ""),
+            "the sibling is not held by the main checkout's active task: {}",
+            free.stderr
+        );
     }
 
     #[test]
@@ -3197,7 +3403,7 @@ mod tests {
         )
         .stderr;
         assert!(blitz.contains("Do not wait for the answer"), "{}", blitz);
-        let mut task = tasks::focused().unwrap();
+        let mut task = tasks::focused_in(&world.repo()).unwrap();
         task.deadline = Some("2026-12-21T10:00:00Z".to_string());
         tasks::save(&mut task).unwrap();
         config::forget();
@@ -3890,7 +4096,7 @@ mod tests {
         let message = inbox::add(&project, "go ahead, add the supplier call", "", "")
             .unwrap()
             .expect("a human message");
-        let task = tasks::focused().expect("a task in hand");
+        let task = tasks::focused_in(&world.repo()).expect("a task in hand");
         inbox::triage(
             &project,
             &message.id,

@@ -1,6 +1,6 @@
 # Documentation
 
-Start with [harness · Organization Builder](../README.md) and [Org](org.md) for the product vision. For installation and tool configuration, see [Engineering setup](engineering-start.md) · [工程师接入指南](engineering-start.zh-CN.md).
+Start with the [README](../README.md): install, take one task from start to finish, then read how that seat sits inside a company. Setup detail is in [Engineering setup](engineering-start.md) · [工程师接入指南](engineering-start.zh-CN.md). The staff model is [Org](org.md).
 
 | Page | Read it when |
 |---|---|

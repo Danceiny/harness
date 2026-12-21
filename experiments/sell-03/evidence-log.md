@@ -64,6 +64,29 @@
 - 观测窗口内**人工分钟、重跑次数**未记录（未知）；**误用验证结果次数**观测为 0（未见串用），结构性风险仍在。
 - 窗口结束后 issue16 的 `make verify` 于 04:16:34Z 拿到锁，随后 exit 0（lib 976 过 / 0 败 / 1 ignored，docs 18 过，golden 15 过，见 /tmp/rsi16/verify-gate-merge.log）；issue17 于 04:32:40Z 再次排队、04:39:58Z 开跑。这两次都在观测窗口外，只作后续记录，不计入本卡指标。
 
+### 2.5 窗口外的后续观测（2026-12-21T04:36:59Z–06:24:51Z，单次，非受控；不计入 2.2/2.3 的指标）
+
+本 PR 自己的门禁也经历了一次排队，并顺带记录到一条与 C1/C6 相关的失败：
+
+- 04:36:59Z：本卡 PR 分支（`rsi/34-problem-card`，head `0d2bd59`）通过 `harness prove ... sh /tmp/harness-verify-locked.sh make verify`
+  排队（PID 73555）。前面的持锁者换了几轮（issue17 重跑、issue16、issue17 再次排队等），直到 **09:42:16Z** 才拿到锁开跑
+  —— **等锁约 5 小时 05 分（305 分钟）**，这是排队拥堵，不是单次门禁成本。
+- 09:42:16Z–10:24:51Z：本 PR 门禁完成，exit 0，证据 `E-20261221-c7112a`（prove 记录的总时长 3047.98 s 含等锁；测试自身：
+  lib 1387.85 s / 950 过 / 0 败 / 1 ignored，docs 1.89 s / 18 过，golden 191.39 s / 15 过，bridge 8 过；摘要
+  [results/verify-pr-branch-summary.txt](results/verify-pr-branch-summary.txt)）。机时 09:00:58 起进入 Clamshell Sleep，直到 10:00:13 才 Wake
+  （`pmset -g log`），期间进程被挂起，所以 lib 单测比 04:xx 的 1267–1249 s 慢了约 2 分钟。
+- **同时段有一路未持锁的 `harness prove --task T-harness-20261221-rewrite-the-readme-as-storytelle -- make verify`**
+  （main checkout，分支 `docs/founder-promise`，head `5103531`，05:00:46Z 启动，1633.41 s，exit 2，证据 `E-20261221-f41604`）：
+  - 失败 1：`auth::tests::a_very_long_command_is_weighed_quickly` —— `the long commands took 12.892624833s`（断言 <10 s；
+    `rust/src/auth.rs:4710`）。这是**机器负载/挂起导致的计时类失败**（机器在 09:00:58–10:00:13 休眠，另有并行负载），
+    不是结果串用。
+  - 失败 2：`docs` 2 例 —— `CHANGELOG.md:28`、`docs/cli.md:148`、`docs/cli.md:173` 写了 `harness rsi seeds`，而该分支的二进制
+    没有这个子命令（该分支自己的文档与代码不一致），与本卡无关。
+  - 该 lane 的 golden 15 过（188.00 s）。它在 09:42Z 之后与本 PR 的持锁运行重叠；两条 lane 的 golden 均通过，
+    **本窗口同样未观测到 golden 串用**，但两条 lane 的 golden 都落在 09:42–10:25 的休眠/唤醒窗口内，"未串用"不能当作隔离有效的证明。
+- 结论：这条后续记录不改变 v1 判定；它给 #18 的提醒是：等待分钟必须区分**排队时长**与**门禁自身时长**，计时类断言在
+  机器休眠/高负载下会误报，属于机器资源/环境因素而非协调失效。
+
 ### 2.4 复跑命令（只读）
 
 ```sh

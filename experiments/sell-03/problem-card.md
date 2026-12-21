@@ -231,6 +231,7 @@
 | [results/build.log](results/build.log) | 本 worktree 冷编译日志（16.51 s） |
 | [results/verify-main-summary.txt](results/verify-main-summary.txt) · [results/verify-issue17-summary.txt](results/verify-issue17-summary.txt) | 两条 lane 的测试结果摘要行 |
 | [results/evidence/E-20261221-2b0acd.meta.json](results/evidence/E-20261221-2b0acd.meta.json) | main 验证证据元数据副本（原记录在 engineer 证据库） |
+| [results/evidence/E-20261221-c7112a.meta.json](results/evidence/E-20261221-c7112a.meta.json) | 本 PR 分支经锁 `make verify` 证据元数据副本（exit 0） |
 | [scripts/watch_seats.sh](scripts/watch_seats.sh) | 可复跑的席位/锁采样脚本（只读） |
 | [scripts/check_card.py](scripts/check_card.py) | 最小校验：必填字段非空、无本机绝对路径 |
 

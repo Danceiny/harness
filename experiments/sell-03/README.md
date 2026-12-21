@@ -19,6 +19,8 @@
 | [results/verify-main-summary.txt](results/verify-main-summary.txt) | main checkout `harness verify` 的测试结果摘要行 |
 | [results/verify-issue17-summary.txt](results/verify-issue17-summary.txt) | issue17 worktree 经锁 `make verify` 的测试结果摘要行 |
 | [results/evidence/E-20261221-2b0acd.meta.json](results/evidence/E-20261221-2b0acd.meta.json) | main 验证证据元数据副本（原记录在 engineer 证据库） |
+| [results/evidence/E-20261221-c7112a.meta.json](results/evidence/E-20261221-c7112a.meta.json) | 本 PR 分支经锁 `make verify` 证据元数据副本（exit 0，950 lib + 18 docs + 15 golden + 8 bridge） |
+| [results/verify-pr-branch-summary.txt](results/verify-pr-branch-summary.txt) | 本 PR 分支 `make verify` 的测试结果摘要行 |
 | [scripts/watch_seats.sh](scripts/watch_seats.sh) | 只读采样脚本：golden 席位占用与机器锁状态 |
 | [scripts/check_card.py](scripts/check_card.py) | 最小校验脚本：必填字段、四个指标、继续/改题/停止规则、单一来源标注、无本机绝对路径 |
 
@@ -52,6 +54,7 @@
 - 观测是 **n=1 的被动记录**（单机 14 核 / 48 GB、单仓库 Rust 门禁），不是受控实验，更不是市场验证。
 - 观测窗口内 golden 阶段**没有重叠**，未观测到串用；串用风险是结构性的（固定席位 + `harness verify` 不持锁）。
 - 人工分钟与重跑次数本次未测（未知，不以 0 代替）；误用验证结果次数观测为 0。
+- 窗口外后续（见 [evidence-log.md](evidence-log.md) 2.5 节）：本 PR 经锁 `make verify` 排队约 5 小时 05 分后 exit 0（`E-20261221-c7112a`，head `0d2bd59`）；同窗口一路未持锁的 `make verify`（`E-20261221-f41604`）因机器休眠/负载计时断言失败 1 例、并因该分支自己的文档与代码不一致失败 2 例 docs，golden 15 过——未观测到 golden 串用，但两条 lane 的 golden 都在休眠/唤醒窗口内。
 - WebSearch 工具返回 402（余额不足），公开反例/佐证来自 GitHub issue 搜索（关键词抽样）与官方文档；
   未联系任何人，未发布，未启用遥测。
 

@@ -40,7 +40,7 @@
 | Gear 0.2.5 ACE 算法状态机、`MergePlaybook`、`CompareCandidates` | **真实** | 从 tag `v0.2.5`（commit `cb89ebaf…`）导入，`ace.py` / `playbook.py` 的 sha256 逐一校验；外部 Python 进程逐 step 驱动 `ACE.step`，所有 effect 由适配器执行 |
 | 任务尝试 | **真实** | 3 个探索回放 seed 的 start tree（`git archive`，无历史），headless `claude -p` 真实模型调用，离线 `cargo build`，隐藏 `accept.sh` 通过 `harness prove` 记证据 |
 | 元调用（curator / 直接提案） | **真实** | 真实模型调用，使用 Gear 自带的 ACE 反思 prompt + `add/replace/remove` schema（直接提案用同一 prompt/schema，只做一轮） |
-| 离线 fixture（`adapter/fixture_grade.py`、`fixture/run_fixture.sh`、`results/fixture/`） | **模拟** | 3 个"任务"是对 playbook 文本做子串检查的玩具检查（无模型、无 cargo、无网络），每份输出都标 `"simulated": true`，对照表标题写 `SIMULATED (fixture)`；只证明适配器接线，不代表任务成功率 |
+| 离线 fixture（`adapter/fixture_grade.py`、`fixture/run_fixture.sh`、`results/fixture/`） | **模拟** | 3 个"任务"是对 playbook 文本做子串检查的玩具检查（无模型、无 cargo、无网络），每份输出都标 `"simulated": true`，对照表标题写 `SIMULATED (fixture)`；只证明适配器接线，不代表任务成功率。有 Gear 时跑真实 `ACE` 状态机（`engine: "gear-0.2.5"`）；没有 Gear 时（如 CI runner）跑内置的纯标准库 ACE 形回环（`engine: "builtin-fixture"`，同样探针无模型）；`RSI007_NO_GEAR=1` 强制后者 |
 | Gear CLI `gear refine` 端到端 | **未跑成** | 本机没有 `hitch` 和 `docker`；最小失败样本在 [`results/real/gear-cli-failure-sample.txt`](results/real/gear-cli-failure-sample.txt) |
 
 ## 接入限制（Gear 0.2.5）

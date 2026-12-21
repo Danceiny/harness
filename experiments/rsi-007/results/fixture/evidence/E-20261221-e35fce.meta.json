@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-e35fce",
+  "label": "rsi007-direct-cand_1-1-rsi-149ef6c5",
+  "task": "",
+  "command": "<home>/.local/bin/python3 <repo>/experiments/rsi-007/adapter/fixture_grade.py --playbook <scratch>/rsi007-fixture-new/direct/evals/cand_1/playbook.txt --task rsi-149ef6c5",
+  "cwd": ".",
+  "started": "2026-12-21T23:35:36Z",
+  "duration_s": 0.04,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "152733512f27b87321445e419ec08a7af4e6ca5c",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "<scratch-engineer>",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

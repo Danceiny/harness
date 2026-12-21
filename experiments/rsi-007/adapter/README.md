@@ -12,7 +12,7 @@ thing harness receives is a candidate directory (`manifest.json`, `playbook.md`,
 | File | Role |
 |---|---|
 | `install_gear.sh` | clones Gear at tag `v0.2.5`, checks the commit and the sha256 of `ace.py` / `playbook.py`, prints `PYTHONPATH=…` (pure Python, no pip dependency for ACE) |
-| `gear_ace_adapter.py` | the Gear ACE adapter: drives the real `gear.algorithms.ace.ACE` state machine (`--mode real` / `--mode fixture` / `--mode fallback`) |
+| `gear_ace_adapter.py` | the Gear ACE adapter: drives the real `gear.algorithms.ace.ACE` state machine (`--mode real` / `--mode fixture` / `--mode fallback`); `--mode fixture` without an importable Gear runs the builtin pure-stdlib ACE-shaped stand-in and labels it `engine: "builtin-fixture"` |
 | `direct_proposal.py` | the direct-proposal arm: one reflection call with Gear's own ACE proposer prompt and schema, one evaluation |
 | `task_runner.py` | runs one task attempt (headless `claude -p` on a replay seed's start tree, offline cargo build) and grades it with the hidden acceptance |
 | `evals.py` | one playbook evaluation = one attempt per batch task, each graded through `harness prove` in a scratch `HARNESS_HOME` |
@@ -44,8 +44,10 @@ python3 -c "import gear; from gear.algorithms.ace import ACE; print(gear.__versi
 ## Run
 
 ```sh
-# offline fixture (SIMULATED, no network, no model call, no cargo build)
+# offline fixture (SIMULATED, no network, no model call, no cargo build; Gear optional)
 sh experiments/rsi-007/fixture/run_fixture.sh experiments/rsi-007/results/fixture
+# same fixture forced onto the no-Gear path (the CI runner's condition)
+RSI007_NO_GEAR=1 sh experiments/rsi-007/fixture/run_fixture.sh /tmp/rsi007-fixture-nogear
 
 # real comparison (costs model money; ~30-35 min)
 sh experiments/rsi-007/run_real.sh /tmp/rsi007-real

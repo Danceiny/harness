@@ -1,6 +1,6 @@
 # RSI-007 comparison — SIMULATED (fixture)
 
-Baseline (shared): **0/3** passed, cost $0.0 (0 timed-out attempt(s) cost unreported), wall 1.89 s.
+Baseline (shared): **0/3** passed, cost $0.0 (0 timed-out attempt(s) cost unreported), wall 0.75 s.
 
 | Arm | Outcome | Candidate | Passed | Failure rate | Meta calls (USD) | Candidate evaluations (USD) | Cost beyond shared baseline (USD) | Task attempts stopped by a cap | Human interventions | rsi check |
 |---|---|---|---|---|---|---|---|---|---|---|

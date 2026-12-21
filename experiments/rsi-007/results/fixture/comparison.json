@@ -12,7 +12,7 @@
       "cache_read": 0,
       "output": 0
     },
-    "wall_s": 1.89,
+    "wall_s": 0.75,
     "cost_unknown_attempts": 0,
     "attempts": {
       "attempts": 0,
@@ -31,17 +31,17 @@
       {
         "task_id": "rsi-149ef6c5",
         "passed": false,
-        "evidence_id": "E-20261221-526484"
+        "evidence_id": "E-20261221-245c90"
       },
       {
         "task_id": "rsi-23e3844a",
         "passed": false,
-        "evidence_id": "E-20261221-3ede23"
+        "evidence_id": "E-20261221-5b3332"
       },
       {
         "task_id": "rsi-41d866fd",
         "passed": false,
-        "evidence_id": "E-20261221-aa9d39"
+        "evidence_id": "E-20261221-1360f7"
       }
     ]
   },
@@ -49,6 +49,7 @@
     {
       "arm": "direct-proposal",
       "mode": "fixture",
+      "engine": "gear-0.2.5",
       "simulated": true,
       "outcome": "improved",
       "candidate_id": "cand_rsi007_direct",
@@ -69,7 +70,7 @@
         "cache_read": 0,
         "output": 0
       },
-      "candidate_eval_wall_s": 0.56,
+      "candidate_eval_wall_s": 0.6,
       "candidate_attempts": {
         "attempts": 0,
         "errored_or_timed_out": 0,
@@ -121,6 +122,7 @@
     {
       "arm": "ace",
       "mode": "fixture",
+      "engine": "gear-0.2.5",
       "simulated": true,
       "outcome": "improved",
       "candidate_id": "cand_rsi007_cand_2",
@@ -141,7 +143,7 @@
         "cache_read": 0,
         "output": 0
       },
-      "candidate_eval_wall_s": 0.98,
+      "candidate_eval_wall_s": 0.63,
       "candidate_attempts": {
         "attempts": 0,
         "errored_or_timed_out": 0,

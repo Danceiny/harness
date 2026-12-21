@@ -22,6 +22,7 @@ Standard library only (plus the pinned Gear package when available).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -66,6 +67,77 @@ FIXTURE_DELTAS = [
     ["Run one narrow test."],
     ["Close with a two-sentence summary."],
 ]
+
+# Which engine produced an ACE-shaped run: the pinned Gear ACE state machine, or the builtin
+# pure-stdlib stand-in used by the offline fixture when Gear is not installed.
+ENGINE_GEAR = "gear-0.2.5"
+ENGINE_BUILTIN = "builtin-fixture"
+
+
+def builtin_entry_id(text: str) -> str:
+    payload = json.dumps({"text": text, "metadata": None}, sort_keys=True, separators=(",", ":"))
+    return "entry_" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def builtin_apply_delta(base_body: str, delta: dict, existing: list[dict] | None = None) -> tuple[str, list[dict]]:
+    """Offline stand-in for Gear's MergePlaybook + ACE rendering (no Gear import).
+
+    Same semantics the fixture touches: stable entry ids, add/replace/remove, entries sorted by
+    id, playbook = base body + a `## Learned playbook` list. Used ONLY by --mode fixture when
+    Gear is not importable; the run is labelled simulated / builtin-fixture.
+    """
+    entries = {item["id"]: item["text"] for item in (existing or [])}
+    for text in delta.get("add") or []:
+        entries.setdefault(builtin_entry_id(text), text)
+    for item in delta.get("replace") or []:
+        entries[item["id"]] = item["text"]
+    for name in delta.get("remove") or []:
+        entries.pop(name, None)
+    ordered = [{"id": eid, "text": entries[eid], "helpful": 0, "harmful": 0} for eid in sorted(entries)]
+    instructions = "\n".join("- " + item["text"] for item in ordered)
+    text = base_body.rstrip() + "\n\n## Learned playbook\n" + instructions + "\n"
+    return text, ordered
+
+
+def builtin_fixture_ace(args, base_full: str, base_body: str, baseline: dict) -> dict:
+    """Pure-stdlib stand-in for the Gear ACE loop, used by --mode fixture when Gear is absent.
+
+    Same shape as the real loop (baseline -> per round: propose a scripted delta -> merge entries
+    -> evaluate -> keep only if strictly better -> nominate) with no Gear import and no model
+    call. Every output is marked simulated / builtin-fixture; it is never presented as a
+    measured Gear run.
+    """
+    entries: list[dict] = []
+    evaluations: dict[str, dict] = {"anchor": baseline}
+    rounds: list[dict] = []
+    current_id, current_eval = "anchor", baseline
+    started = time.time()
+    for index in range(max(1, args.rounds)):
+        delta = {"add": list(FIXTURE_DELTAS[min(index, len(FIXTURE_DELTAS) - 1)]), "replace": [], "remove": []}
+        text, entries_next = builtin_apply_delta(base_body, delta, entries)
+        cid = f"cand_{index + 1}"
+        work = args.out / "evals" / cid
+        evaluation = fixture_eval(args, text, f"{args.label}-{cid}", work)
+        (work / "playbook.txt").write_text(text, encoding="utf-8")
+        evaluations[cid] = evaluation
+        rounds.append({
+            "round": index, "candidate": cid, "playbook_sha256": sha256_text(text),
+            "diff": unified_diff(base_body, text, "rust/data/playbooks/testing.md"),
+            "delta": delta,
+        })
+        if evaluation["passed"] > current_eval["passed"]:
+            current_id, current_eval, entries = cid, evaluation, entries_next
+    nominee = current_id if current_id != "anchor" else "anchor"
+    return {
+        "engine": ENGINE_BUILTIN,
+        "terminal": "nominate" if nominee != "anchor" else "stop",
+        "nominee": nominee,
+        "outcome": None,
+        "rounds": rounds,
+        "evaluations": evaluations,
+        "meta_calls": 0,
+        "wall_s": round(time.time() - started, 1),
+    }
 
 
 def gear_import_ok() -> tuple[bool, str]:
@@ -278,6 +350,7 @@ def run_ace_loop(args, base_full: str, base_body: str, shared_baseline: dict | N
             if decision.terminal is not None:
                 nominee = decision.terminal.candidate.candidate_id if decision.terminal.candidate else None
                 return {
+                    "engine": ENGINE_GEAR,
                     "terminal": decision.terminal.kind,
                     "nominee": nominee,
                     "outcome": decision.terminal.outcome,
@@ -452,7 +525,7 @@ def finish_ace_outcome(args, base_full: str, base_body: str, baseline: dict, ace
         candidate_eval=candidate_eval, suite=args.suite,
         experiment={
             "mode": args.mode, "simulated": args.mode == "fixture", "run_id": args.run_id,
-            "arm": "ace", "outcome": outcome, "nominee": nominee,
+            "arm": "ace", "engine": ace.get("engine", ENGINE_GEAR), "outcome": outcome, "nominee": nominee,
             "gear_pin": GEAR_PIN, "rounds": ace["rounds"], "search_overhead": search_overhead,
             "baseline": {"passed": baseline["passed"], "total": baseline["total"], "cost_usd": baseline["cost_usd"],
                          "tokens": baseline["tokens"], "wall_s": baseline["wall_s"]},
@@ -468,7 +541,8 @@ def finish_ace_outcome(args, base_full: str, base_body: str, baseline: dict, ace
     copied = copy_evidence_meta(args.harness_home, sorted(set(all_ids)), args.out / "evidence")
     report = {
         "schema": "harness.rsi007.report/v0", "mode": args.mode, "simulated": args.mode == "fixture",
-        "run_id": args.run_id, "fallback": False, "outcome": outcome, "manifest": manifest, "rsi_check": check,
+        "run_id": args.run_id, "fallback": False, "outcome": outcome,
+        "engine": ace.get("engine", ENGINE_GEAR), "manifest": manifest, "rsi_check": check,
         "baseline": baseline, "ace": ace, "search_overhead": search_overhead, "meta_calls": args.meta_records,
         "evidence_copied": copied, "playbook_after_sha256": sha256_text(after_body),
     }
@@ -557,9 +631,22 @@ def main() -> int:
                           "cost_usd": baseline["cost_usd"], "wall_s": baseline["wall_s"]}, indent=1))
         return 0
 
-    if args.mode == "fallback" or not gear_ok:
+    if args.mode == "fallback" or (args.mode == "real" and not gear_ok):
         reason = args.fallback_reason if args.mode == "fallback" else f"Gear unavailable: {gear_error}"
         report = run_fallback(args, base_full, base_body, reason)
+        return 0 if report["rsi_check"]["ok"] else 1
+
+    if args.mode == "fixture" and not gear_ok:
+        # Offline fixture without Gear installed: run the builtin ACE-shaped loop (stdlib only),
+        # clearly labelled simulated / builtin-fixture; the offline fixture must not need Gear.
+        if shared_baseline is not None:
+            baseline = shared_baseline
+            (args.out / "evals" / "anchor").mkdir(parents=True, exist_ok=True)
+            (args.out / "evals" / "anchor" / "playbook.txt").write_text(base_body, encoding="utf-8")
+        else:
+            baseline = build_evaluator(args, base_body, f"{args.label}-anchor", args.out / "evals" / "anchor")
+        ace = builtin_fixture_ace(args, base_full, base_body, baseline)
+        report = finish_ace_outcome(args, base_full, base_body, baseline, ace)
         return 0 if report["rsi_check"]["ok"] else 1
 
     if shared_baseline is not None:

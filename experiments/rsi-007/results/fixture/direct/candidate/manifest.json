@@ -7,13 +7,13 @@
     "playbook:testing"
   ],
   "bad_evidence": [
-    "E-20261221-526484",
-    "E-20261221-3ede23",
-    "E-20261221-aa9d39"
+    "E-20261221-245c90",
+    "E-20261221-5b3332",
+    "E-20261221-1360f7"
   ],
   "good_evidence": [
-    "E-20261221-af2e88",
-    "E-20261221-ad770f"
+    "E-20261221-e35fce",
+    "E-20261221-6a2b45"
   ],
   "suite": "rsi-007-exploration-3",
   "diff_ref": "candidate.diff",
@@ -21,6 +21,7 @@
     "mode": "fixture",
     "simulated": true,
     "arm": "direct-proposal",
+    "engine": "gear-0.2.5",
     "run_id": "rsi007",
     "gear_pin": {
       "package": "rsi-gear",
@@ -70,7 +71,7 @@
         "cache_read": 0,
         "output": 0
       },
-      "wall_s": 1.89
+      "wall_s": 0.75
     },
     "candidate": {
       "passed": 2,
@@ -81,7 +82,7 @@
         "cache_read": 0,
         "output": 0
       },
-      "wall_s": 0.56
+      "wall_s": 0.6
     },
     "evidence_source": {
       "bad": "baseline",

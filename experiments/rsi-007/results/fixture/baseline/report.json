@@ -11,26 +11,26 @@
    {
     "task_id": "rsi-149ef6c5",
     "seed": "fixture",
-    "evidence_id": "E-20261221-526484",
+    "evidence_id": "E-20261221-245c90",
     "passed": false,
     "exit_code": 1,
-    "wall_s": 0.22
+    "wall_s": 0.37
    },
    {
     "task_id": "rsi-23e3844a",
     "seed": "fixture",
-    "evidence_id": "E-20261221-3ede23",
+    "evidence_id": "E-20261221-5b3332",
     "passed": false,
     "exit_code": 1,
-    "wall_s": 0.97
+    "wall_s": 0.19
    },
    {
     "task_id": "rsi-41d866fd",
     "seed": "fixture",
-    "evidence_id": "E-20261221-aa9d39",
+    "evidence_id": "E-20261221-1360f7",
     "passed": false,
     "exit_code": 1,
-    "wall_s": 0.7
+    "wall_s": 0.19
    }
   ],
   "passed": 0,
@@ -42,7 +42,7 @@
    "cache_read": 0,
    "output": 0
   },
-  "wall_s": 1.89,
+  "wall_s": 0.75,
   "simulated": true
  },
  "ace": null,

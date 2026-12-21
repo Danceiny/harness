@@ -1,8 +1,9 @@
 //! RSI-007 Gear ACE adapter (`experiments/rsi-007/`, issue #23): the committed comparison
 //! outputs (real and offline fixture), the playbook front-matter round trip and Gear delta
-//! merge, the failure-degradation path, and the offline fixture end to end. Python 3 standard
-//! library only; the Gear parts are skipped with a message when the pinned Gear 0.2.5 package
-//! is not on PYTHONPATH / GEAR_PYTHONPATH.
+//! merge, the failure-degradation path, and the offline fixture end to end (the builtin-fixture
+//! engine without Gear — the CI runner's condition — and the real Gear ACE state machine when
+//! the pinned Gear 0.2.5 package is on PYTHONPATH / GEAR_PYTHONPATH). Python 3 standard library
+//! only; the checks that need Gear are skipped with a message when Gear is not installed.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -59,12 +60,16 @@ fn the_rsi007_adapter_and_its_outputs_hold() {
         passed == total && total != "0",
         "not every RSI-007 adapter test passed: {summary}\n{stdout}"
     );
+    // These checks run on every machine, with or without the pinned Gear package: the offline
+    // fixture uses the builtin-fixture engine when Gear is absent (a CI runner has no Gear).
     assert!(
         stdout.contains("ok - rsi_check_real_ace")
             && stdout.contains("ok - rsi_check_real_direct")
             && stdout.contains("ok - rsi_check_fixture_ace")
             && stdout.contains("ok - fallback_rsi_check_ok")
-            && stdout.contains("ok - fixture_comparison_simulated"),
+            && stdout.contains("ok - fixture_run_exit_ok_no_gear")
+            && stdout.contains("ok - fixture_comparison_simulated_builtin")
+            && stdout.contains("ok - fixture_ace_engine_builtin"),
         "{stdout}"
     );
 }

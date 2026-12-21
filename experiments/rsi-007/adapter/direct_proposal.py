@@ -25,8 +25,11 @@ sys.path.insert(0, str(HERE))
 from common import atomic_json, rsi_check, sha256_text, unified_diff, write_candidate  # noqa: E402
 from evals import copy_evidence_meta, evaluate_playbook, gear_evidence_set  # noqa: E402
 from gear_ace_adapter import (  # noqa: E402
+    ENGINE_BUILTIN,
+    ENGINE_GEAR,
     GEAR_PIN,
     batch_tasks,
+    builtin_apply_delta,
     emit_candidate,
     fixture_eval,
     playbook_body,
@@ -173,25 +176,34 @@ def main() -> int:
     baseline_report = json.loads(Path(args.baseline_report).read_text(encoding="utf-8"))
     baseline = baseline_report["baseline"]
 
-    from gear.algorithms.ace import ACE
-    from gear.memory.playbook import MergePlaybook
-
-    algorithm = ACE(prompt_path="playbook.md")
-    prompt, schema = algorithm.proposer.prompt, algorithm.proposer.schema
     meta_input = baseline_evidence_for_prompt(batch, baseline)
     meta_input["current_prompt"] = base_body
-
     started = time.time()
-    if args.eval_mode == "fixture" and args.fixture_delta:
+    engine = ENGINE_GEAR
+    if args.eval_mode == "fixture":
+        # Offline fixture: a scripted delta, no model call and no Gear import required.
+        if not args.fixture_delta:
+            raise SystemExit("--eval-mode fixture needs --fixture-delta (a scripted delta JSON file)")
         delta = json.loads(Path(args.fixture_delta).read_text(encoding="utf-8"))
         meta_record = {"index": 1, "wall_s": 0.0, "exit": 0, "cost_usd": 0.0, "num_turns": 0,
                        "is_error": False, "subtype": "fixture", "usage": {}}
         (args.out / "meta").mkdir(parents=True, exist_ok=True)
         (args.out / "meta" / "call-1").mkdir(exist_ok=True)
         (args.out / "meta" / "call-1" / "prompt.txt").write_text(json.dumps(meta_input, indent=1), encoding="utf-8")
+        try:
+            from gear.memory.playbook import MergePlaybook
+            new_body, entries = apply_delta(base_body, delta, MergePlaybook())
+        except Exception:  # noqa: BLE001 — Gear not installed: builtin merge, same semantics
+            engine = ENGINE_BUILTIN
+            new_body, entries = builtin_apply_delta(base_body, delta)
     else:
+        from gear.algorithms.ace import ACE
+        from gear.memory.playbook import MergePlaybook
+
+        algorithm = ACE(prompt_path="playbook.md")
+        prompt, schema = algorithm.proposer.prompt, algorithm.proposer.schema
         delta, meta_record = reflect_once(args, prompt, schema, meta_input, args.out / "meta" / "call-1")
-    new_body, entries = apply_delta(base_body, delta, MergePlaybook())
+        new_body, entries = apply_delta(base_body, delta, MergePlaybook())
     after_full = with_front_matter(base_full, new_body)
     (args.out / "proposed-playbook.md").write_text(new_body, encoding="utf-8")
 
@@ -226,7 +238,7 @@ def main() -> int:
         candidate_eval=evaluation["grades"], suite=args.suite,
         experiment={
             "mode": args.eval_mode, "simulated": args.eval_mode == "fixture", "arm": "direct-proposal",
-            "run_id": args.run_id, "gear_pin": GEAR_PIN, "delta": delta, "merged_entries": entries,
+            "engine": engine, "run_id": args.run_id, "gear_pin": GEAR_PIN, "delta": delta, "merged_entries": entries,
             "search_overhead": search_overhead,
             "baseline": {k: baseline.get(k) for k in ("passed", "total", "cost_usd", "tokens", "wall_s")},
             "candidate": {"passed": evaluation["passed"], "total": evaluation["total"],
@@ -239,7 +251,7 @@ def main() -> int:
     copied = copy_evidence_meta(args.harness_home, all_ids, args.out / "evidence")
     report = {
         "schema": "harness.rsi007.report/v0", "mode": args.eval_mode, "simulated": args.eval_mode == "fixture",
-        "arm": "direct-proposal", "run_id": args.run_id, "manifest": manifest, "rsi_check": check,
+        "arm": "direct-proposal", "engine": engine, "run_id": args.run_id, "manifest": manifest, "rsi_check": check,
         "baseline": baseline, "direct": evaluation, "meta_calls": [meta_record],
         "search_overhead": search_overhead, "delta": delta, "wall_s": wall_s,
         "evidence_copied": copied, "playbook_after_sha256": sha256_text(after_full),

@@ -89,6 +89,7 @@ def summarize(name: str, report: dict) -> dict:
     return {
         "arm": name,
         "mode": report.get("mode"),
+        "engine": report.get("engine"),
         "simulated": bool(report.get("simulated")),
         "outcome": outcome or (
             "improved" if arm["passed"] > baseline["passed"]

@@ -36,7 +36,7 @@ if [ "$HEAD" != "$PIN_COMMIT" ]; then
   echo "install_gear: $GEAR is at $HEAD, expected $PIN_COMMIT ($PIN_TAG)" >&2
   exit 1
 fi
-sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+sha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 check() { # file expected
   got=$(sha "$1")
   if [ "$got" != "$2" ]; then

@@ -165,6 +165,12 @@ def test_fallback_path(repo: Path, harness: str) -> None:
 
 
 def find_gear_python() -> str:
+    """The pinned Gear 0.2.5 python/ directory, or "" when Gear is not available here.
+
+    RSI007_NO_GEAR=1 forces "" so a machine with Gear installed can play the CI runner's part.
+    """
+    if os.environ.get("RSI007_NO_GEAR") == "1":
+        return ""
     for key in ("RSI007_GEAR_PYTHONPATH", "GEAR_PYTHONPATH"):
         value = os.environ.get(key)
         if value and Path(value, "gear").is_dir():
@@ -175,39 +181,65 @@ def find_gear_python() -> str:
     return ""
 
 
-def test_fixture_end_to_end(repo: Path, harness: str) -> None:
-    gear_py = find_gear_python()
-    if not gear_py:
-        ok, why = gear_importable()
-        if ok:
-            gear_py = ""  # already importable through the current PYTHONPATH
-        else:
-            print(f"skip - fixture_end_to_end (pinned Gear 0.2.5 not available: {why}; set GEAR_PYTHONPATH)")
-            return
-    tmp = Path(tempfile.mkdtemp(prefix="rsi007-fixture-"))
-    try:
-        env = {**os.environ, "HARNESS_BIN": harness, "GEAR_PYTHONPATH": gear_py}
+def run_fixture(repo: Path, harness: str, tmp: Path, *, with_gear: bool) -> tuple[subprocess.CompletedProcess, Path]:
+    """Run run_fixture.sh once, either with the pinned Gear package or with Gear forced absent."""
+    out = tmp / ("fixture-gear" if with_gear else "fixture-nogear")
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "GEAR_PYTHONPATH", "RSI007_GEAR_PYTHONPATH")}
+    env["HARNESS_BIN"] = harness
+    if with_gear:
+        gear_py = find_gear_python()
+        env["GEAR_PYTHONPATH"] = gear_py
         if gear_py:
             env["PYTHONPATH"] = gear_py
-        done = run(["sh", str(EXP / "fixture/run_fixture.sh"), str(tmp / "fixture")], env=env, timeout=300)
-        check("fixture_run_exit_ok", done.returncode == 0, (done.stdout + done.stderr)[-400:])
-        comp_path = tmp / "fixture/comparison.json"
-        if comp_path.is_file():
-            comp = json.loads(comp_path.read_text(encoding="utf-8"))
-            check("fixture_comparison_simulated", comp.get("simulated") is True)
-            arms = {a["arm"]: a for a in comp.get("arms", [])}
-            check("fixture_ace_improved", arms["ace"]["outcome"] == "improved", str(arms["ace"].get("outcome")))
-            check("fixture_ace_candidate_passes", arms["ace"]["candidate_passed"] == 2)
-            check("fixture_direct_candidate_passes", arms["direct-proposal"]["candidate_passed"] == 2)
-            check("fixture_ace_rsi_check_ok", arms["ace"]["rsi_check_ok"] is True)
-            check("fixture_direct_rsi_check_ok", arms["direct-proposal"]["rsi_check_ok"] is True)
-            # direct arm: 1 meta call; ACE: 2 candidate evaluations (2 rounds) and 0 model calls
-            check("fixture_ace_search_two_candidates", arms["ace"]["candidates_evaluated"] == 2)
-            check("fixture_direct_one_meta_call", arms["direct-proposal"]["meta_calls"] == 1)
-            md = (tmp / "fixture/comparison.md").read_text(encoding="utf-8")
-            check("fixture_markdown_says_simulated", md.splitlines()[0].endswith("SIMULATED (fixture)"))
+    else:
+        env["RSI007_NO_GEAR"] = "1"
+    done = run(["sh", str(repo / "experiments/rsi-007/fixture/run_fixture.sh"), str(out)], env=env, timeout=300)
+    return done, out
+
+
+def check_fixture_output(out: Path, *, expected_engine: str, tag: str) -> None:
+    comp_path = out / "comparison.json"
+    if not comp_path.is_file():
+        check(f"fixture_comparison_written_{tag}", False, "comparison.json missing")
+        return
+    comp = json.loads(comp_path.read_text(encoding="utf-8"))
+    check(f"fixture_comparison_simulated_{tag}", comp.get("simulated") is True)
+    arms = {a["arm"]: a for a in comp.get("arms", [])}
+    check(f"fixture_ace_improved_{tag}", arms["ace"]["outcome"] == "improved", str(arms["ace"].get("outcome")))
+    check(f"fixture_ace_candidate_passes_{tag}", arms["ace"]["candidate_passed"] == 2)
+    check(f"fixture_direct_candidate_passes_{tag}", arms["direct-proposal"]["candidate_passed"] == 2)
+    check(f"fixture_ace_rsi_check_ok_{tag}", arms["ace"]["rsi_check_ok"] is True)
+    check(f"fixture_direct_rsi_check_ok_{tag}", arms["direct-proposal"]["rsi_check_ok"] is True)
+    # direct arm: 1 meta call; ACE: 2 candidate evaluations (2 rounds) and 0 model calls
+    check(f"fixture_ace_search_two_candidates_{tag}", arms["ace"]["candidates_evaluated"] == 2)
+    check(f"fixture_direct_one_meta_call_{tag}", arms["direct-proposal"]["meta_calls"] == 1)
+    md = (out / "comparison.md").read_text(encoding="utf-8")
+    check(f"fixture_markdown_says_simulated_{tag}", md.splitlines()[0].endswith("SIMULATED (fixture)"))
+    ace_report = json.loads((out / "ace/report.json").read_text(encoding="utf-8"))
+    direct_report = json.loads((out / "direct/report.json").read_text(encoding="utf-8"))
+    check(f"fixture_ace_engine_{tag}", ace_report.get("engine") == expected_engine, str(ace_report.get("engine")))
+    check(f"fixture_direct_engine_{tag}", direct_report.get("engine") == expected_engine, str(direct_report.get("engine")))
+    manifest = json.loads((out / "ace/candidate/manifest.json").read_text(encoding="utf-8"))
+    check(f"fixture_manifest_engine_{tag}", manifest.get("experiment", {}).get("engine") == expected_engine,
+          str(manifest.get("experiment", {}).get("engine")))
+
+
+def test_fixture_end_to_end(repo: Path, harness: str) -> None:
+    """The offline fixture runs on a runner WITHOUT Gear installed (CI) and with Gear when present."""
+    tmp = Path(tempfile.mkdtemp(prefix="rsi007-fixture-"))
+    try:
+        gear_py = find_gear_python()
+        # 1. No Gear available (the CI runner's condition): the builtin-fixture engine must run.
+        done, out = run_fixture(repo, harness, tmp, with_gear=False)
+        check("fixture_run_exit_ok_no_gear", done.returncode == 0, (done.stdout + done.stderr)[-400:])
+        check_fixture_output(out, expected_engine="builtin-fixture", tag="builtin")
+        # 2. With the pinned Gear package when this machine has it: the real ACE state machine runs.
+        if gear_py or gear_importable()[0]:
+            done, out = run_fixture(repo, harness, tmp, with_gear=True)
+            check("fixture_run_exit_ok_gear", done.returncode == 0, (done.stdout + done.stderr)[-400:])
+            check_fixture_output(out, expected_engine="gear-0.2.5", tag="gear")
         else:
-            check("fixture_comparison_written", False, "comparison.json missing")
+            print("skip - fixture_with_gear (pinned Gear 0.2.5 not available; builtin-fixture path tested above)")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

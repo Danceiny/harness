@@ -6,9 +6,9 @@
   "real_users": 0,
   "reviewers": 3,
   "result": "pass",
-  "evidence_id": "E-20261221-43b272",
-  "demo_evidence_id": "E-20261221-8eeb9a",
-  "authorization": "Q-20261221-09f05a",
+  "evidence_id": "E-20261221-c2c626",
+  "demo_evidence_id": "E-20261221-4e2b37",
+  "authorization": "Q-20261221-753fc0",
   "task": "T-sell04-20261221-run-simulated-trial",
   "note": "Offline scripted reviewers ran the demo Try action in scratch directories. Simulated results are kept apart from user validation and paid validation."
 }

@@ -44,7 +44,7 @@
     "id": "SELL-04",
     "repo": "Danceiny/harness",
     "script": "experiments/sell-04/measure_parallel_verify.sh",
-    "evidence_ids": ["E-20261221-3e3697", "E-20261221-dbc162"]
+    "evidence_ids": ["E-20261221-735230", "E-20261221-20dffe"]
   },
   "tasks": [
     {"step": "measure", "title": "Measure parallel verify contention", "task_id": "T-sell04-20261221-measure-parallel-verify-contenti", "state": "done"},
@@ -53,14 +53,14 @@
     {"step": "package-seller-workflow-pack", "title": "Package seller-workflow org pack", "task_id": "T-sell04-20261221-package-seller-workflow-org-pack", "state": "open"}
   ],
   "evidence": [
-    {"id": "E-20261221-3e3697", "kind": "measurement", "status": "recorded", "claim": "the seller-workflow org pack is pinned in the project contract and named in the brief", "artifact": "experiments/sell-04/check_pack_binding.sh"},
-    {"id": "E-20261221-dbc162", "kind": "measurement", "status": "recorded", "claim": "two concurrent workers contend on the shared seat and the serial control does not; results stay per commit", "artifact": "experiments/sell-04/measure_parallel_verify.sh"},
-    {"id": "E-20261221-8eeb9a", "kind": "demo", "status": "recorded", "claim": "the demo draft names start, expected output, failure handling and rollback and cites its evidence", "artifact": "demo/demo-draft.md"},
-    {"id": "E-20261221-43b272", "kind": "trial_simulated", "status": "recorded", "claim": "three offline scripted reviewers reach the expected output; simulated only, not real users", "artifact": "results/trial-result.json"}
+    {"id": "E-20261221-735230", "kind": "measurement", "status": "recorded", "claim": "the seller-workflow org pack is pinned in the project contract and named in the brief", "artifact": "experiments/sell-04/check_pack_binding.sh"},
+    {"id": "E-20261221-20dffe", "kind": "measurement", "status": "recorded", "claim": "two concurrent workers contend on the shared seat and the serial control does not; results stay per commit", "artifact": "experiments/sell-04/measure_parallel_verify.sh"},
+    {"id": "E-20261221-4e2b37", "kind": "demo", "status": "recorded", "claim": "the demo draft names start, expected output, failure handling and rollback and cites its evidence", "artifact": "demo/demo-draft.md"},
+    {"id": "E-20261221-c2c626", "kind": "trial_simulated", "status": "recorded", "claim": "three offline scripted reviewers reach the expected output; simulated only, not real users", "artifact": "results/trial-result.json"}
   ],
   "authorization": {
     "status": "granted",
-    "ref": "harness ask Q-20261221-09f05a answered by the owner on task T-sell04-20261221-run-simulated-trial",
+    "ref": "harness ask Q-20261221-753fc0 answered by the owner on task T-sell04-20261221-run-simulated-trial",
     "scope": "offline simulated trial only; no publishing, no customer contact, no telemetry"
   },
   "trial": {
@@ -68,16 +68,16 @@
     "status": "completed",
     "reviewers": 3,
     "result": "pass",
-    "evidence_ids": ["E-20261221-43b272"],
+    "evidence_ids": ["E-20261221-c2c626"],
     "note": "scripted offline reviewers in scratch directories; simulated results are listed separately and never count as user validation"
   },
   "validations": {
-    "technical": {"status": "passed", "evidence_ids": ["E-20261221-dbc162", "E-20261221-8eeb9a", "E-20261221-43b272"]},
+    "technical": {"status": "passed", "evidence_ids": ["E-20261221-20dffe", "E-20261221-4e2b37", "E-20261221-c2c626"]},
     "user": {"status": "not_started", "evidence_ids": []},
     "paid": {"status": "not_started", "evidence_ids": []}
   },
   "claims": [
-    {"kind": "effect", "statement": "With one shared seat lock, parallel gate runs wait visibly instead of mixing results; shown in the scaled reproduction, not yet on real users", "evidence_ids": ["E-20261221-dbc162", "E-20261221-43b272"]}
+    {"kind": "effect", "statement": "With one shared seat lock, parallel gate runs wait visibly instead of mixing results; shown in the scaled reproduction, not yet on real users", "evidence_ids": ["E-20261221-20dffe", "E-20261221-c2c626"]}
   ],
   "decision": {
     "status": "continue",

@@ -105,14 +105,14 @@ What a run does, step by step (all in the scratch repo, with the harness binary 
 
 ## Worked example: the chain #9 → #18 → demo draft → simulated trial → next task
 
-Recorded in a scratch home (`HARNESS_HOME=/tmp/sell04-worked/home`, scratch repo `/tmp/sell04-worked/repo`) with the binary built from this branch; metadata copies are in `results/evidence/`, the record in `opportunity.json`, the replay result in `results/replay-result.json`.
+Recorded in a scratch home (`HARNESS_HOME=/tmp/sell04-worked2/home`, scratch repo `/tmp/sell04-worked2/repo`) with the binary built from this branch; metadata copies are in `results/evidence/`, the record in `opportunity.json`, the replay result in `results/replay-result.json`.
 
 | Step | Task id | Evidence id | Result |
 |---|---|---|---|
-| Pack binding (seller-workflow named in the brief) | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-3e3697` | `pack_binding=ok pack=seller-workflow brief=yes` |
-| Measure #9 with the #18 script | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-dbc162` | `contention_reproduced=yes serial_clean=yes results_isolated=yes` (4.55 s) |
-| Demo draft | `T-sell04-20261221-draft-seller-demo` | `E-20261221-8eeb9a` | `demo_draft=valid sections=4 evidence_cited=yes simulated_marker=yes` |
-| Simulated trial (owner ask `Q-…` answered offline) | `T-sell04-20261221-run-simulated-trial` | `E-20261221-43b272` | `simulated_trial=pass reviewers=3 real_users=0` (2.86 s) |
+| Pack binding (seller-workflow named in the brief) | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-735230` | `pack_binding=ok pack=seller-workflow brief=yes` |
+| Measure #9 with the #18 script | `T-sell04-20261221-measure-parallel-verify-contenti` | `E-20261221-20dffe` | `contention_reproduced=yes serial_clean=yes results_isolated=yes` (4.77 s) |
+| Demo draft | `T-sell04-20261221-draft-seller-demo` | `E-20261221-4e2b37` | `demo_draft=valid sections=4 evidence_cited=yes simulated_marker=yes` |
+| Simulated trial (owner ask `Q-…` answered offline) | `T-sell04-20261221-run-simulated-trial` | `E-20261221-c2c626` | `simulated_trial=pass reviewers=3 real_users=0` (1.75 s) |
 | Next task | `T-sell04-20261221-package-seller-workflow-org-pack` | — (open, `layer=module`) | next: package the seller-workflow pack; user and paid validation not started |
 
 Evidence ids are SHA-bound to the scratch repo's commits and live in the scratch home, so the ids above are the ones from that recorded run; a fresh run prints its own ids. The evidence metadata copies keep the command, task, exit code, duration and commit.
@@ -125,7 +125,7 @@ Second run on the same scratch root: `task_created` 0, every step `resumed: task
 |---|---|
 | One worker session (this branch) | 1 worker-session budget, spent 1; tokens are accounted in the round ledger |
 | `test_validator.py` (19 tests incl. replay) | about 30 s |
-| One full replay (`measure` 4.5 s + `trial` 2.9 s + harness calls) | about 12 s |
+| One full replay (`measure` 4.8 s + `trial` 1.8 s + harness calls) | about 12 s |
 | `measure_parallel_verify.sh --seat-seconds 1` | about 5 s (two 1 s seat holds concurrent + two serial) |
 | External service spend, customer contact, publishing | 0 — offline only |
 

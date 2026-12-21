@@ -21,12 +21,12 @@
     }
   },
   "evidence_ids": [
-    "E-20261221-3e3697",
-    "E-20261221-dbc162",
-    "E-20261221-8eeb9a",
-    "E-20261221-43b272"
+    "E-20261221-735230",
+    "E-20261221-20dffe",
+    "E-20261221-4e2b37",
+    "E-20261221-c2c626"
   ],
-  "authorization": "Q-20261221-09f05a",
+  "authorization": "Q-20261221-753fc0",
   "validation": {
     "schema": "harness.sell.validation/v1",
     "opportunity_id": "opp-parallel-verify-wait",

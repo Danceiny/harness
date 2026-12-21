@@ -1,0 +1,11 @@
+{
+  "schema": "harness.rsi.reverify.state/v1",
+  "uses": {
+    "fold-a": 2,
+    "fold-b": 2
+  },
+  "history": [
+    "fold-a",
+    "fold-b"
+  ]
+}

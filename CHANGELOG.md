@@ -80,6 +80,16 @@ All notable changes to this project are recorded here. The format follows
   only: market validation stays a TODO, a trial is never a purchase, nothing published or contacted, no
   telemetry; tests `experiments/sell-07/test_feedback.py` (15) and `rust/tests/sell07.rs`. No Rust core
   command changed.
+- **Independent reverification of source candidates (RSI-011, issue #21).** `harness rsi reverify
+  <dir> --spec <holdout.json>` runs a verifier-controlled frozen holdout fold (hidden replay seeds
+  plus verifier-side shell checks) against binaries built from the candidate's base and candidate
+  commits, `repeats` times paired. It reports quality (mean paired delta), noise (delta spread,
+  standard error, flipped points) and extra cost (grader and build seconds, invocations), cites
+  evidence ids for every run, and decides `accept` / `reject` / `insufficient-evidence` against a
+  pre-declared `min_gain` and `min_repeats`. Diff screens reject hardcoding to the sample, skipping
+  verification and added human burden; fold usage rotates after `rotate_after` uses; the proposer
+  gets a summary without hidden ids, check ids, assertion text or evidence ids. See
+  `docs/rsi-adapter.md#independent-reverification-rsi-011` and `experiments/rsi-011/`.
 - **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
   `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
   `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional

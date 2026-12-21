@@ -1667,6 +1667,25 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![],
         );
+        entry(
+            &mut all,
+            "rsi reverify",
+            "Independent reverification of a source candidate: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, accept/reject/insufficient verdict with evidence, proposer summary, rotation after repeated use.",
+            false,
+            vec![
+                opt("manifest", "filename inside the candidate directory (default: manifest.json)")
+                    .with_value_name("NAME"),
+                opt("spec", "verifier-side holdout spec (folds, pre-declared min_gain and min_repeats)")
+                    .with_value_name("PATH"),
+                opt("repeats", "paired repeats per arm (default: the spec's min_repeats)").with_value_name("N"),
+                opt("fold", "run one named fold instead of the next in rotation").with_value_name("ID"),
+                opt("rsi", "the rsi/ replay-seed directory (default: rsi/)").with_value_name("PATH"),
+                opt("target_dir", "cargo target dir for the arm builds").with_long("target-dir").with_value_name("PATH"),
+                opt("out", "directory for the report and proposer summary (default: under the harness home)").with_value_name("DIR"),
+                flag("json", "print the verifier report as JSON"),
+            ],
+            vec![text("dir", "candidate directory")],
+        );
 
         // --- environment ---
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
@@ -2631,7 +2650,7 @@ Bridges
   loopx        long-running goals: bind · unbind · push · show · status · version-ok
   economics    evaluation and round budgets: score · diff · round · reserve · settle · release · void · reconcile
   evolve       what the record proposes, measured before anything is kept: keep · list · order · queue · reject · replay · review · revert · settle
-  rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds · compare
+  rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds · compare · reverify
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks

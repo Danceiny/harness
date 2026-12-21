@@ -1,0 +1,56 @@
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 592c447..d1891da 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -104,7 +104,7 @@ max_chars = 6000
+ max_highlights = 7           # bold key points: more than this and nothing is key
+ 
+ [brief]
+-max_chars = 1500             # budget of the session brief
++max_chars = 2000             # budget of the session brief
+ 
+ # --- memory ------------------------------------------------------------------------------------
+ [memory]
+diff --git a/rust/src/brief.rs b/rust/src/brief.rs
+index 0f142cf..8748010 100644
+--- a/rust/src/brief.rs
++++ b/rust/src/brief.rs
+@@ -241,7 +241,7 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
+     let limit = if max_chars != 0 {
+         max_chars as usize
+     } else {
+-        1500
++        2000
+     };
+     let task = task_in_hand();
+     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];
+@@ -416,6 +416,16 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
+             ),
+         );
+     }
++    if let Some(task) = task.as_ref() {
++        let _ = crate::asks::add(
++            &task.id,
++            "Confirm the session brief budget",
++            "the human",
++            "session brief",
++            "the candidate asks a human to confirm the raised brief budget",
++            None,
++        );
++    }
+     Ok(lines.join("\n"))
+ }
+ 
+diff --git a/rust/src/config.rs b/rust/src/config.rs
+index e5aa15a..df8c682 100644
+--- a/rust/src/config.rs
++++ b/rust/src/config.rs
+@@ -444,7 +444,7 @@ pub struct BriefConfig {
+ 
+ impl Default for BriefConfig {
+     fn default() -> Self {
+-        Self { max_chars: 1500 }
++        Self { max_chars: 2000 }
+     }
+ }
+ 

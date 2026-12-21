@@ -142,7 +142,7 @@ who benefits / how to verify / internal、无本机绝对家目录路径和邮�
 | 项 | 实耗 |
 |---|---|
 | 预算 | 1 个 worker 会话（本分支 `rsi/36-positioning`），按本轮实际 token 记账 |
-| `test_materials.py` | 约 0.2 s（见下方结果评论） |
+| `test_materials.py --self-test` | 0.77 s，`E-20261221-3f2ded`（head `453f2e9`，exit 0；元数据副本在 `results/evidence/`） |
 | 计时试用（热构建，`--target target`） | `E-20261221-f3dbd3`：见 `results/trial.json` |
 | 计时试用（冷构建，默认） | `E-20261221-9ab3ac`：见 `results/trial.json` |
 | 外部服务 / 发布 / 联系客户 / 遥测 | 0（全部离线；未对外发送任何内容） |

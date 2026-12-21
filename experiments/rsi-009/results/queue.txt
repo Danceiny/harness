@@ -11,6 +11,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 5 (distinct sessions or tasks) × impact 11 (occurrences) ÷ verify cost 2.97s
     why: met in 5 distinct session(s), 1 task(s)
+    check: harness evolve order V-1063a97f (then replay or settle, keep or revert)
  2. Q-efa92ec1  score 14.815 candidate   stall   -
     hypothesis: a check for `verify` (The project's verification passes on this tree) removes the stop-gate wall met 11×
     impact: 11   repeat: 4   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -22,6 +23,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 4 (distinct sessions or tasks) × impact 11 (occurrences) ÷ verify cost 2.97s
     why: met in 4 distinct session(s), 2 task(s)
+    check: harness evolve order V-efa92ec1 (then replay or settle, keep or revert)
  3. Q-67fa2afc  score 10.101 candidate   stall   -
     hypothesis: a check for `handoff` (The handoff is current and portable) removes the stop-gate wall met 6×
     impact: 6   repeat: 5   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -32,6 +34,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 5 (distinct sessions or tasks) × impact 6 (occurrences) ÷ verify cost 2.97s
     why: met in 5 distinct session(s), 3 task(s)
+    check: harness evolve order V-67fa2afc (then replay or settle, keep or revert)
  4. Q-6541d200  score 3.367 candidate   stall   T-harness-20261221-pr-43-main
     hypothesis: a check for `D1` (task item D1 was open), `D2` (task item D2 was open), `D3` (task item D3 was open), `D4` (task item D4 was open), `D5` (task item D5 was open), `D6` (task item D6 was open), `pushed` (HEAD is on a remote branch) removes the stop-gate wall met 5× on T-harness-20261221-pr-43-main
     impact: 5   repeat: 2   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -43,6 +46,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 2 (distinct sessions or tasks) × impact 5 (occurrences) ÷ verify cost 2.97s
     why: met in 2 distinct session(s), 1 task(s)
+    check: harness evolve order V-6541d200 (then replay or settle, keep or revert)
  5. Q-e351588a  score 2.020 candidate   stall   T-harness-20261221-claim-and-complete-github-issue
     hypothesis: a check for `M-108` (a human message was not triaged), `M-86` (a human message was not triaged) removes the stop-gate wall met 6× on T-harness-20261221-claim-and-complete-github-issue
     impact: 6   repeat: 1   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -53,6 +57,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 1 (distinct sessions or tasks) × impact 6 (occurrences) ÷ verify cost 2.97s
     why: met in 1 distinct session(s), 1 task(s)
+    check: harness evolve order V-e351588a (then replay or settle, keep or revert)
  6. Q-e83f033d  score 2.020 candidate   stall   T-harness-20261221-org-02-worker-record-that-surviv
     hypothesis: a check for `D1` (task item D1 was open), `D2` (task item D2 was open), `D3` (task item D3 was open), `D4` (task item D4 was open), `D5` (task item D5 was open) removes the stop-gate wall met 3× on T-harness-20261221-org-02-worker-record-that-surviv
     impact: 3   repeat: 2   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -63,6 +68,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 2 (distinct sessions or tasks) × impact 3 (occurrences) ÷ verify cost 2.97s
     why: met in 2 distinct session(s), 1 task(s)
+    check: harness evolve order V-e83f033d (then replay or settle, keep or revert)
  7. Q-12e577a0  score 1.347 candidate   stall   -
     hypothesis: a check for `M-125` (a human message was not triaged) removes the stop-gate wall met 4×
     impact: 4   repeat: 1   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -74,6 +80,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s
     why: met in 1 distinct session(s), 0 task(s)
+    check: harness evolve order V-12e577a0 (then replay or settle, keep or revert)
  8. Q-18de1438  score 1.347 candidate   stall   T-harness-20261221-pr-43-main
     hypothesis: a check for `M-73` (a human message was not triaged) removes the stop-gate wall met 4× on T-harness-20261221-pr-43-main
     impact: 4   repeat: 1   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -85,6 +92,7 @@ Top 8 by score:
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s
     why: met in 1 distinct session(s), 1 task(s)
+    check: harness evolve order V-18de1438 (then replay or settle, keep or revert)
 
 Exploration (2 slot(s) held, 20%):
     Q-7a03bf27  score 1.347 exploration stall   -
@@ -99,6 +107,7 @@ Exploration (2 slot(s) held, 20%):
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s
     why: met in 1 distinct session(s), 0 task(s)
+    check: harness evolve order V-7a03bf27 (then replay or settle, keep or revert)
     Q-f73704ec  score 1.347 exploration stall   T-harness-20261221-pr-43-main
     hypothesis: a check for `M-74` (a human message was not triaged) removes the stop-gate wall met 4× on T-harness-20261221-pr-43-main
     impact: 4   repeat: 1   budget: verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
@@ -111,5 +120,6 @@ Exploration (2 slot(s) held, 20%):
     why: budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)
     why: repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s
     why: met in 1 distinct session(s), 1 task(s)
+    check: harness evolve order V-f73704ec (then replay or settle, keep or revert)
 
-Next: `harness evolve order <id>` phrases the check for a queue candidate's source; `harness evolve reject <id> --reason "…"` takes a hypothesis out until new evidence appears; `harness evolve review <id> [--round <id>]` compares prediction with what came back.
+Next: `harness evolve order <V-id>` phrases the check for a candidate's source (each entry prints its check id when it has one); `harness evolve reject <Q-id> --reason "…"` takes a hypothesis out until new evidence appears; `harness evolve review <Q-id> [--round <id>]` compares prediction with what came back.

@@ -13,10 +13,12 @@ All notable changes to this project are recorded here. The format follows
   message ids, commits, or an upstream pin that moved since the task's base), a hypothesis, expected impact,
   repeat count, experiment budget and falsification condition; estimates the records cannot give are
   `unknown` with the reason, never `0`. Ranking is `repeat × impact ÷ verify cost` (verify cost = median
-  measured run time), unknown scores last, every entry with its reasons; `--json`, `--all`. Refusals at the
-  same moments merge into one incident (the marks are its evidence), a shared wall met in several tasks is
-  one candidate, hand fixes of one command merge, claims of one task per day merge, the same upstream pin
-  range merges across tasks. `harness evolve reject <id> --reason` takes a hypothesis out until new evidence
+  measured run time), unknown scores last, every entry with its reasons; `--json`, `--all`. `evolve list`
+  now counts every stop-gate refusal (`stop.block` as well as `stop.stall`) and merges the marks a refusal
+  reported together into one stall; refusals at the same moments merge into one queue incident (the marks
+  are its evidence), a shared wall met in several tasks is one candidate, hand fixes of one command merge,
+  claims of one task per day merge, the same upstream pin range merges across tasks, and a queue entry
+  prints the `V-…` id of the `evolve list` candidate it is folded from. `harness evolve reject <id> --reason` takes a hypothesis out until new evidence
   appears (`--undo`); `harness evolve queue` with `--slots`, `--explore`, `--no-explore` and `--manual` holds an
   exploration share (default 20 %) and takes manual scores; `harness evolve review <id> [--round <id>]`
   compares predicted impact, verify time, tokens and cost with the economics round's settlement and the

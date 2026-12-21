@@ -44,7 +44,8 @@
         "repeat 5 (distinct sessions or tasks) × impact 11 (occurrences) ÷ verify cost 2.97s",
         "met in 5 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-1063a97f"
     },
     {
       "id": "Q-efa92ec1",
@@ -83,7 +84,8 @@
         "repeat 4 (distinct sessions or tasks) × impact 11 (occurrences) ÷ verify cost 2.97s",
         "met in 4 distinct session(s), 2 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-efa92ec1"
     },
     {
       "id": "Q-67fa2afc",
@@ -121,7 +123,8 @@
         "repeat 5 (distinct sessions or tasks) × impact 6 (occurrences) ÷ verify cost 2.97s",
         "met in 5 distinct session(s), 3 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-67fa2afc"
     },
     {
       "id": "Q-6541d200",
@@ -172,7 +175,8 @@
         "repeat 2 (distinct sessions or tasks) × impact 5 (occurrences) ÷ verify cost 2.97s",
         "met in 2 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-6541d200"
     },
     {
       "id": "Q-e351588a",
@@ -212,7 +216,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 6 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-e351588a"
     },
     {
       "id": "Q-e83f033d",
@@ -258,7 +263,8 @@
         "repeat 2 (distinct sessions or tasks) × impact 3 (occurrences) ÷ verify cost 2.97s",
         "met in 2 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-e83f033d"
     },
     {
       "id": "Q-12e577a0",
@@ -297,7 +303,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 0 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-12e577a0"
     },
     {
       "id": "Q-18de1438",
@@ -336,7 +343,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-18de1438"
     },
     {
       "id": "Q-7a03bf27",
@@ -375,7 +383,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 0 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-7a03bf27"
     },
     {
       "id": "Q-f73704ec",
@@ -414,7 +423,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-f73704ec"
     },
     {
       "id": "Q-d6d9a2fd",
@@ -452,7 +462,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 3 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-d6d9a2fd"
     },
     {
       "id": "Q-da3151c8",
@@ -490,7 +501,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 2 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 0 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-da3151c8"
     },
     {
       "id": "Q-6e0cfc90",
@@ -527,7 +539,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-3acfe839"
     },
     {
       "id": "Q-874d4886",
@@ -563,7 +576,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-f5f066e8"
     },
     {
       "id": "Q-89f5431c",
@@ -599,7 +613,8 @@
         "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
-      "reopened": null
+      "reopened": null,
+      "evolve_id": "V-5e097caf"
     },
     {
       "id": "Q-bd19460d",
@@ -636,10 +651,59 @@
         "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
         "met in 1 distinct session(s), 1 task(s)"
       ],
+      "reopened": null,
+      "evolve_id": "V-b50e1c0e"
+    },
+    {
+      "id": "Q-3a375c04",
+      "kind": "candidate",
+      "plan": {
+        "impact": {
+          "unknown": "the upstream diff's behaviour change has not been measured"
+        },
+        "repeat": {
+          "unknown": "how often this pin moves is not known yet"
+        },
+        "budget_seconds": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_tokens": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_cost_micro": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "falsification": "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change",
+        "hypothesis": "the upstream change on T-harness-20261221-rsi-000-day-0-source-improvement (rsi/gaps.json, rsi/manifest.json) needs a harness check or adapter update to keep the contract true",
+        "source": [
+          "commit:a2b4b5bbcc",
+          "rsi/gaps.json@8feb825df9..4a9dc42726",
+          "rsi/manifest.json@8feb825df9..4a9dc42726"
+        ],
+        "source_kind": "upstream",
+        "task": "T-harness-20261221-rsi-000-day-0-source-improvement",
+        "marks": [
+          "rsi/gaps.json@8feb825df9..4a9dc42726",
+          "rsi/manifest.json@8feb825df9..4a9dc42726"
+        ]
+      },
+      "observations": 1,
+      "score": null,
+      "effective_score": null,
+      "manual": false,
+      "reasons": [
+        "source: upstream pin(s) moved since task T-harness-20261221-rsi-000-day-0-source-improvement's base 8feb825df9 → 4a9dc42726: rsi/gaps.json, rsi/manifest.json",
+        "commits touching them: a2b4b5bb",
+        "impact unknown: the behaviour change of the upstream diff has not been measured",
+        "budget unknown: an upgrade drill's tokens and cost are not recorded yet",
+        "repeat unknown (how often this pin moves is not known yet) (distinct sessions or tasks) × impact unknown (the upstream diff's behaviour change has not been measured) (occurrences) ÷ verify cost unknown (no upgrade drill has been run for this change)",
+        "met in 1 distinct session(s), 1 task(s)",
+        "score unknown — repeat: how often this pin moves is not known yet; impact: the upstream diff's behaviour change has not been measured; cost: no upgrade drill has been run for this change"
+      ],
       "reopened": null
     },
     {
-      "id": "Q-0b7ab217",
+      "id": "Q-4b1c51c6",
       "kind": "candidate",
       "plan": {
         "impact": {
@@ -692,7 +756,7 @@
       "reopened": null
     },
     {
-      "id": "Q-2b61fd0a",
+      "id": "Q-81732578",
       "kind": "candidate",
       "plan": {
         "impact": {
@@ -711,14 +775,14 @@
           "unknown": "no upgrade drill has been run for this change"
         },
         "falsification": "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change",
-        "hypothesis": "the upstream change (rsi/gaps.json, rsi/manifest.json) needs a harness check or adapter update to keep the contract true",
+        "hypothesis": "the upstream change on T-harness-20261221-claim-and-complete-github-issue (rsi/gaps.json, rsi/manifest.json) needs a harness check or adapter update to keep the contract true",
         "source": [
           "commit:a2b4b5bbcc",
           "rsi/gaps.json@0d2bd59d29..4a9dc42726",
           "rsi/manifest.json@0d2bd59d29..4a9dc42726"
         ],
         "source_kind": "upstream",
-        "task": "",
+        "task": "T-harness-20261221-claim-and-complete-github-issue",
         "marks": [
           "rsi/gaps.json@0d2bd59d29..4a9dc42726",
           "rsi/manifest.json@0d2bd59d29..4a9dc42726"
@@ -729,12 +793,60 @@
       "effective_score": null,
       "manual": false,
       "reasons": [
-        "source: upstream pin(s) moved since a task's base 0d2bd59d29 → 4a9dc42726: rsi/gaps.json, rsi/manifest.json",
+        "source: upstream pin(s) moved since task T-harness-20261221-claim-and-complete-github-issue's base 0d2bd59d29 → 4a9dc42726: rsi/gaps.json, rsi/manifest.json",
         "commits touching them: a2b4b5bb",
         "impact unknown: the behaviour change of the upstream diff has not been measured",
         "budget unknown: an upgrade drill's tokens and cost are not recorded yet",
         "repeat unknown (how often this pin moves is not known yet) (distinct sessions or tasks) × impact unknown (the upstream diff's behaviour change has not been measured) (occurrences) ÷ verify cost unknown (no upgrade drill has been run for this change)",
-        "met in 1 distinct session(s), 3 task(s)",
+        "met in 1 distinct session(s), 1 task(s)",
+        "score unknown — repeat: how often this pin moves is not known yet; impact: the upstream diff's behaviour change has not been measured; cost: no upgrade drill has been run for this change"
+      ],
+      "reopened": null
+    },
+    {
+      "id": "Q-a31cc8a2",
+      "kind": "candidate",
+      "plan": {
+        "impact": {
+          "unknown": "the upstream diff's behaviour change has not been measured"
+        },
+        "repeat": {
+          "unknown": "how often this pin moves is not known yet"
+        },
+        "budget_seconds": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_tokens": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_cost_micro": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "falsification": "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change",
+        "hypothesis": "the upstream change on T-harness-20261221-rewrite-the-readme-as-storytelle (rsi/gaps.json, rsi/manifest.json) needs a harness check or adapter update to keep the contract true",
+        "source": [
+          "commit:a2b4b5bbcc",
+          "rsi/gaps.json@895ca8d100..4a9dc42726",
+          "rsi/manifest.json@895ca8d100..4a9dc42726"
+        ],
+        "source_kind": "upstream",
+        "task": "T-harness-20261221-rewrite-the-readme-as-storytelle",
+        "marks": [
+          "rsi/gaps.json@895ca8d100..4a9dc42726",
+          "rsi/manifest.json@895ca8d100..4a9dc42726"
+        ]
+      },
+      "observations": 1,
+      "score": null,
+      "effective_score": null,
+      "manual": false,
+      "reasons": [
+        "source: upstream pin(s) moved since task T-harness-20261221-rewrite-the-readme-as-storytelle's base 895ca8d100 → 4a9dc42726: rsi/gaps.json, rsi/manifest.json",
+        "commits touching them: a2b4b5bb",
+        "impact unknown: the behaviour change of the upstream diff has not been measured",
+        "budget unknown: an upgrade drill's tokens and cost are not recorded yet",
+        "repeat unknown (how often this pin moves is not known yet) (distinct sessions or tasks) × impact unknown (the upstream diff's behaviour change has not been measured) (occurrences) ÷ verify cost unknown (no upgrade drill has been run for this change)",
+        "met in 1 distinct session(s), 1 task(s)",
         "score unknown — repeat: how often this pin moves is not known yet; impact: the upstream diff's behaviour change has not been measured; cost: no upgrade drill has been run for this change"
       ],
       "reopened": null

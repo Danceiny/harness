@@ -17,11 +17,15 @@ Run: `sh experiments/rsi-009/scripts/run_queue.sh experiments/rsi-009/results` (
 `HARNESS_HOME`; the real `~/.harness` is never touched). Output: `results/queue-top.txt`,
 `results/queue.json`, `results/queue-all.json`, `results/queue-adjusted.txt`.
 
-| Rank | Id | Source kind | What it is | repeat | impact | verify cost | score | Why it ranks here |
-|---|---|---|---|---|---|---|---|---|
-| 1 | `Q-1063a97f` | stall | Stop gate refused 11× against untriaged human messages `M-108`/`M-86` on `T-harness-20261221-claim-and-complete-github-issue` (06:18–06:57Z) | 5 sessions | 11 occurrences | 2.97 s | **18.519** | Highest repeat (5 sessions, 1 task) and high impact (11) at the same measured verify cost |
-| 2 | `Q-efa92ec1` | stall | Stop gate refused 11× against the shared `verify` item across 2 tasks (03:53–07:20Z) | 4 sessions | 11 occurrences | 2.97 s | **14.815** | Same impact, met in fewer sessions (4); shared across tasks, so it belongs to no single task |
-| 3 | `Q-67fa2afc` | stall | Stop gate refused 6× against the shared `handoff` item across 3 tasks (04:45–09:04Z) | 5 sessions | 6 occurrences | 2.97 s | **10.101** | Highest repeat tie (5 sessions, 3 tasks) but lower impact (6) than ranks 1–2 |
+| Rank | Id | Check id | Source kind | What it is | repeat | impact | verify cost | score | Why it ranks here |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | `Q-1063a97f` | `V-1063a97f` | stall | Stop gate refused 11× against untriaged human messages `M-108`/`M-86` on `T-harness-20261221-claim-and-complete-github-issue` (06:18–06:57Z) | 5 sessions | 11 occurrences | 2.97 s | **18.519** | Highest repeat (5 sessions, 1 task) and high impact (11) at the same measured verify cost |
+| 2 | `Q-efa92ec1` | `V-efa92ec1` | stall | Stop gate refused 11× against the shared `verify` item across 2 tasks (03:53–07:20Z) | 4 sessions | 11 occurrences | 2.97 s | **14.815** | Same impact, met in fewer sessions (4); shared across tasks, so it belongs to no single task |
+| 3 | `Q-67fa2afc` | `V-67fa2afc` | stall | Stop gate refused 6× against the shared `handoff` item across 3 tasks (04:45–09:04Z) | 5 sessions | 6 occurrences | 2.97 s | **10.101** | Highest repeat tie (5 sessions, 3 tasks) but lower impact (6) than ranks 1–2 |
+
+Each entry prints the `V-…` id of the `evolve list` candidate it is folded from, so the check for a
+queue entry is phrased and measured with `harness evolve order <V-id>`, then `replay`/`settle`,
+`keep`/`revert` as before.
 
 Verify cost is the median wall time of the 28 evidence runs recorded on the harness project
 (2.97 s, measured from the evidence index); tokens are `unknown` (evidence runs are not
@@ -36,6 +40,8 @@ queue (10 slots, 2 held for exploration) is `results/queue-top.txt`.
   `D1`–`D4` of the claim task (reported together 11 times) is one candidate with four marks, and
   the 2 `stop.stall` events merge into the walls they were recorded against. `D1` of the PR-43 task
   appears in the stall event and in 4 refusals; it is one candidate (rank 4, score 3.367).
+  `evolve list` itself now counts `stop.block` as well as `stop.stall` and merges the marks a
+  refusal reported together, so the queue and the list agree on what a wall is.
 - **Shared walls.** `verify`, `handoff` and `pushed` are generic DoD items; met in more than one
   task they are one candidate each, with no single task. A task's own `D1`–`D6` is scoped to that
   task, so `D1` of the claim task (rank 1) and `D1` of the PR-43 task (rank 4) are different walls.
@@ -58,7 +64,7 @@ queue (10 slots, 2 held for exploration) is `results/queue-top.txt`.
 
 | Step | Command | Result |
 |---|---|---|
-| Exploration allowance | `harness evolve queue --slots 5 --explore 40` | 3 ranked + 2 exploration picks (`results/queue-adjusted.txt`): `Q-e351588a` (M-108/M-86, 1 session) and `Q-12e577a0` (M-125, 1 session), held out of the top slots for low-repetition candidates |
+| Exploration allowance | `harness evolve queue --slots 5 --explore 40` | 3 ranked + 2 exploration picks (`results/queue-adjusted.txt`): `Q-7a03bf27` (M-153, 1 session) and `Q-f73704ec` (M-74, 1 session), held out of the top slots for low-repetition candidates |
 | Reject | `harness evolve reject Q-efa92ec1 --reason "verify is already the project gate; a second check would duplicate it"` | Leaves the queue; listed as suppressed with its evidence `stall:verify` |
 | Same evidence again | `harness evolve queue` | Still suppressed; not reopened |
 | New evidence | append one `stop.block` event against `verify` at `2026-12-21T10:00:00Z` | Reopened under "Reopened on new evidence": `Q-efa92ec1`, repeat 5, impact 12, reason `newer evidence: 2026-12-21T10:00:00Z` |

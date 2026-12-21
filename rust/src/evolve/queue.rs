@@ -163,6 +163,10 @@ pub struct Entry {
     pub reasons: Vec<String>,
     /// Set on a rejected hypothesis that is back because new evidence appeared.
     pub reopened: Option<String>,
+    /// The `evolve list` candidate (`V-…`) this entry is folded from, when there is one: its
+    /// check is phrased and measured with `harness evolve order|replay|settle <V-id>`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub evolve_id: String,
 }
 
 /// The queue as `harness evolve queue` renders it.
@@ -627,6 +631,8 @@ fn hypothesis_for(source_kind: &str, marks: &[String], task: &str, count: usize)
 /// dedupe and rejection.
 struct Built {
     id: String,
+    /// The `evolve list` candidate id (`V-…`) this entry is folded from, when there is one.
+    evolve_id: String,
     plan: Plan,
     /// Where the numbers came from: the source line, what was open, and the budget notes.
     notes: Vec<String>,
@@ -822,8 +828,15 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             ),
         );
         let hypothesis = hypothesis_for("hand-fix", &[command.clone()], &task, group.len());
+        let evolve_id = observed
+            .candidates
+            .iter()
+            .find(|c| c.kind == Kind::HandFix && c.evidence == group[0].evidence)
+            .map(Candidate::id)
+            .unwrap_or_default();
         built.push(Built {
             id: candidate_id("hand-fix", &command),
+            evolve_id,
             plan: Plan {
                 impact: Estimate::known(group.len() as f64),
                 repeat: Estimate::known(repeat),
@@ -946,8 +959,21 @@ fn build_all(observed: &Observed) -> Vec<Built> {
         let mut source: Vec<String> = marks.iter().map(|mark| format!("stall:{mark}")).collect();
         source.push(format!("times:{}", time_range(&times)));
         let tokens_seen: Vec<String> = marks.iter().map(|mark| format!("stall:{mark}")).collect();
+        // The `evolve list` candidate of the same wall: the same marks on the same task, or — for
+        // a shared wall met in several tasks — the same marks on any task.
+        let evolve_id = observed
+            .candidates
+            .iter()
+            .find(|c| {
+                c.kind == Kind::Stall
+                    && c.evidence == marks
+                    && (task.is_empty() || c.task == task || marks.iter().all(|m| generic_mark(m)))
+            })
+            .map(Candidate::id)
+            .unwrap_or_default();
         built.push(Built {
             id: candidate_id(&source_kind, &key),
+            evolve_id,
             plan: Plan {
                 impact: Estimate::known(count as f64),
                 repeat: Estimate::known(repeat),
@@ -987,6 +1013,7 @@ fn build_all(observed: &Observed) -> Vec<Built> {
         let hypothesis = hypothesis_for("correction", &candidate.evidence, &candidate.task, candidate.evidence.len());
         built.push(Built {
             id: candidate_id("correction", &candidate.evidence.join(",")),
+            evolve_id: candidate.id(),
             plan: Plan {
                 impact: Estimate::known(candidate.evidence.len() as f64),
                 repeat: Estimate::known(1.0),
@@ -1037,8 +1064,15 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             ),
         );
         let tokens_seen: Vec<String> = times.iter().map(|ts| format!("claim:{ts}")).collect();
+        let evolve_id = observed
+            .candidates
+            .iter()
+            .find(|c| c.kind == Kind::Claim && c.times.iter().any(|ts| times.contains(ts)))
+            .map(Candidate::id)
+            .unwrap_or_default();
         built.push(Built {
             id: candidate_id("claim", &key),
+            evolve_id,
             plan: Plan {
                 impact: Estimate::known(group.len() as f64),
                 repeat: Estimate::known(1.0),
@@ -1081,7 +1115,7 @@ fn build_all(observed: &Observed) -> Vec<Built> {
         let short_head: String = change.head.chars().take(10).collect();
         let mut files = change.files.clone();
         files.sort();
-        let key = format!("{}|{}", short_head, files.join(","));
+        let key = format!("{short_base}..{short_head}|{}", files.join(","));
         let entry = moved.entry(key).or_default();
         entry.files.extend(files);
         entry.commits.extend(change.commits.iter().cloned());
@@ -1089,10 +1123,8 @@ fn build_all(observed: &Observed) -> Vec<Built> {
         if entry.newest.is_empty() || change.newest > entry.newest {
             entry.newest = change.newest.clone();
         }
-        if entry.base.is_empty() {
-            entry.base = short_base;
-            entry.head = short_head;
-        }
+        entry.base = short_base;
+        entry.head = short_head;
     }
     for (key, change) in moved {
         let files: Vec<String> = change.files.into_iter().collect();
@@ -1139,6 +1171,7 @@ fn build_all(observed: &Observed) -> Vec<Built> {
         );
         built.push(Built {
             id: candidate_id("upstream", &key),
+            evolve_id: String::new(),
             plan: Plan {
                 impact: Estimate::unknown("the upstream diff's behaviour change has not been measured"),
                 repeat: Estimate::unknown("how often this pin moves is not known yet"),
@@ -1294,6 +1327,7 @@ fn to_entry(built: &Built, manual: Option<&Manual>) -> Entry {
         manual: manual_used,
         reasons,
         reopened: None,
+        evolve_id: built.evolve_id.clone(),
     }
 }
 

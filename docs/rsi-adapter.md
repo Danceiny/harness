@@ -176,8 +176,12 @@ outputs carry evidence.
 ## Research queue (RSI-009)
 
 `evolve::candidates` finds the signals; `evolve::queue` turns them into an evidence-backed research
-queue. Each candidate carries its **source** (evidence ids, journal marks, inbox message ids,
-commits, or an upstream pin that moved since the task's base), a one-sentence **hypothesis**, an
+queue. `evolve list` now counts every stop-gate refusal (`stop.block` as well as `stop.stall`) and
+merges the marks a refusal reported together into one stall candidate, so a wall refused twice is
+listed once; a queue entry prints the `V-…` id of the `evolve list` candidate it is folded from
+(`harness evolve order <V-id>` phrases its check). Each queue candidate carries its **source**
+(evidence ids, journal marks, inbox message ids, commits, or an upstream pin that moved since the
+task's base), a one-sentence **hypothesis**, an
 **expected impact** and **repeat** count, an **experiment budget**, and a **falsification
 condition**. A quantity the records cannot estimate is `unknown` with its reason — never `0`:
 verification tokens are unknown (evidence runs are not token-metered), cost is unknown (the

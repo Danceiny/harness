@@ -352,6 +352,12 @@ fn report_entry(entry: &evolve::queue::Entry, position: Option<usize>) {
     if let Some(why) = &entry.reopened {
         say(&format!("    reopened: {why}"));
     }
+    if !entry.evolve_id.is_empty() {
+        say(&format!(
+            "    check: harness evolve order {} (then replay or settle, keep or revert)",
+            entry.evolve_id
+        ));
+    }
 }
 
 pub fn cmd_evolve_queue(args: &Args) -> Result<i32> {
@@ -473,7 +479,7 @@ pub fn cmd_evolve_queue(args: &Args) -> Result<i32> {
         }
     }
     say("");
-    say("Next: `harness evolve order <id>` phrases the check for a queue candidate's source; `harness evolve reject <id> --reason \"…\"` takes a hypothesis out until new evidence appears; `harness evolve review <id> [--round <id>]` compares prediction with what came back.");
+    say("Next: `harness evolve order <V-id>` phrases the check for a candidate's source (each entry prints its check id when it has one); `harness evolve reject <Q-id> --reason \"…\"` takes a hypothesis out until new evidence appears; `harness evolve review <Q-id> [--round <id>]` compares prediction with what came back.");
     Ok(EXIT_OK)
 }
 
@@ -1285,7 +1291,8 @@ mod tests {
         assert!(out.contains("source: stall:D1, times:2026-12-21T01:00:00Z..2026-12-21T01:01:00Z"), "{out}");
         assert!(out.contains("why: repeat 2 (distinct sessions or tasks) × impact 2 (occurrences)"), "{out}");
         assert!(out.contains("why: met in 2 distinct session(s), 1 task(s)"), "{out}");
-        assert!(out.contains("harness evolve reject <id>"), "{out}");
+        assert!(out.contains("harness evolve reject <Q-id>"), "{out}");
+        assert!(out.contains("check: harness evolve order V-"), "{out}");
 
         // JSON is the same queue, machine-readable.
         let (result, cell) = world.run_in(|| {

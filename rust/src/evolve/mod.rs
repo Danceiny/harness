@@ -17,7 +17,7 @@
 //! external — no model call, no simulator of harness's own.
 pub mod queue;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -201,9 +201,13 @@ pub fn candidates() -> Result<Vec<Candidate>> {
     }
 
     // A stall met twice: the record carries the marks of the open items it stalled on, and the
-    // same mark twice is the wall, not the task.
-    let mut stalls: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
-    for record in journal::tail(JOURNAL_WINDOW, &["stop.stall"], "") {
+    // same mark twice is the wall, not the task. Every refusal counts — `stop.block` as well as
+    // `stop.stall` — because a wall refused twice by the stop gate is the same wall whether or not
+    // the gate's stall threshold was reached. Marks the gate reported at the same moments are one
+    // incident: they merge into one candidate whose marks are its evidence.
+    let generic = |mark: &str| tasks::BUILTIN_ITEMS.iter().any(|(id, _)| *id == mark);
+    let mut walls: BTreeMap<(String, String), (Vec<String>, BTreeSet<String>)> = BTreeMap::new();
+    for record in journal::tail(JOURNAL_WINDOW, &["stop.block", "stop.stall"], "") {
         let task = record
             .get("task")
             .and_then(Value::as_str)
@@ -219,19 +223,50 @@ pub fn candidates() -> Result<Vec<Candidate>> {
         };
         for mark in marks {
             let Some(mark) = mark.as_str() else { continue };
-            let entry = stalls.entry(mark.to_string()).or_default();
-            entry.0 = task.clone(); // the task of the newest record with this mark
-            entry.1.push(ts.clone());
+            // A generic mark names a wall shared by every task; a task's own mark is scoped to it.
+            let key = if generic(mark) {
+                (String::new(), mark.to_string())
+            } else {
+                (task.clone(), mark.to_string())
+            };
+            let entry = walls.entry(key).or_default();
+            entry.0.push(ts.clone());
+            if !task.is_empty() {
+                entry.1.insert(task.clone());
+            }
         }
     }
-    for (mark, (task, times)) in stalls {
+    // Incidents: walls met at the same moments are one refusal and one candidate. A wall met in
+    // more than one task belongs to no single task.
+    let mut incidents: BTreeMap<Vec<String>, (Vec<String>, Vec<String>, BTreeSet<String>)> =
+        BTreeMap::new();
+    for ((_, mark), (mut times, tasks)) in walls {
         if times.len() < 2 {
             continue;
         }
+        times.sort();
+        let entry = incidents.entry(times.clone()).or_default();
+        entry.0.push(mark);
+        for ts in times {
+            if !entry.1.contains(&ts) {
+                entry.1.push(ts);
+            }
+        }
+        entry.2.extend(tasks);
+    }
+    for (_, (mut marks, mut times, tasks)) in incidents {
+        marks.sort();
+        marks.dedup();
+        times.sort();
+        let task = if tasks.len() == 1 {
+            tasks.into_iter().next().unwrap_or_default()
+        } else {
+            String::new()
+        };
         out.push(Candidate {
             kind: Kind::Stall,
             task,
-            evidence: vec![mark],
+            evidence: marks,
             times,
         });
     }
@@ -1036,6 +1071,52 @@ mod tests {
         crate::inbox::add(project, text, "S1", "prompt")
             .unwrap()
             .expect("logged")
+    }
+
+    #[test]
+    fn refusals_met_twice_are_stalls_and_marks_reported_together_merge() {
+        let world = world("evolve-block-");
+        // Two stop.block refusals at the same moments reporting D1 and D2 together: one incident,
+        // one candidate whose marks are its evidence.
+        for ts in ["2026-12-21T01:00:00Z", "2026-12-21T01:01:00Z"] {
+            journal::log(
+                "stop.block",
+                Some(&world.project),
+                vec![
+                    ("ts", Value::String(ts.to_string())),
+                    ("task", Value::String(world.task.id.clone())),
+                    ("open", Value::Array(vec![Value::String("D1".into()), Value::String("D2".into())])),
+                ],
+            );
+        }
+        // A generic mark met twice across two tasks is one shared stall with no task.
+        journal::log(
+            "stop.block",
+            Some(&world.project),
+            vec![
+                ("ts", Value::String("2026-12-21T02:00:00Z".into())),
+                ("task", Value::String(world.task.id.clone())),
+                ("open", Value::Array(vec![Value::String("verify".into())])),
+            ],
+        );
+        journal::log(
+            "stop.block",
+            Some(&world.project),
+            vec![
+                ("ts", Value::String("2026-12-21T02:05:00Z".into())),
+                ("task", Value::String("T-other".into())),
+                ("open", Value::Array(vec![Value::String("verify".into())])),
+            ],
+        );
+        let found = of_kind(&candidates().unwrap(), Kind::Stall);
+        assert_eq!(found.len(), 2, "{found:#?}");
+        let own = found.iter().find(|c| c.evidence.contains(&"D1".to_string())).unwrap();
+        assert_eq!(own.evidence, vec!["D1".to_string(), "D2".to_string()]);
+        assert_eq!(own.task, world.task.id);
+        assert_eq!(own.times.len(), 2, "one incident per moment, not two per mark");
+        let shared = found.iter().find(|c| c.evidence == vec!["verify".to_string()]).unwrap();
+        assert_eq!(shared.task, "", "a generic mark met in two tasks belongs to neither");
+        assert_eq!(shared.times.len(), 2);
     }
 
     #[test]

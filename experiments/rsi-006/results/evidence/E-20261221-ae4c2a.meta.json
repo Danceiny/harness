@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-ae4c2a",
+  "label": "rsi-006 serial control",
+  "task": "",
+  "command": "sh -c 'cd rust && cargo test --offline --test golden'",
+  "cwd": ".",
+  "started": "2026-12-21T07:11:06Z",
+  "duration_s": 195.92,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "4c53daedb073a19c554819a4e77f5448e9fa80f0",
+  "branch": "HEAD",
+  "dirty": false,
+  "engineer": "bytedance-grvj4vdpxx",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

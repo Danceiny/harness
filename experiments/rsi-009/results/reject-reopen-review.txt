@@ -1,0 +1,29 @@
+$ harness evolve reject Q-efa92ec1 --reason "verify is already the project gate; a second check would duplicate it"
+Rejected Q-efa92ec1: it leaves the queue and comes back only when new evidence appears.
+  hypothesis: a check for `verify` (The project's verification passes on this tree) removes the stop-gate wall met 11×
+  evidence seen at rejection: stall:verify
+$ harness evolve queue --json | (suppressed ids)
+ranked: ['Q-1063a97f', 'Q-67fa2afc', 'Q-6541d200']
+suppressed: ['Q-efa92ec1']
+$ append one newer stop.block against verify (2026-12-21T10:00:00Z), then queue
+reopened: [('Q-efa92ec1', 'newer evidence: 2026-12-21T10:00:00Z', 12.0, 5.0)]
+$ harness economics round --id rsi-009-round --tokens 200000 --cost 2.00
+Round rsi-009-round · USD · pricing builtin-2026-12-20 · created 2026-12-21T10:20:49Z
+Caps: 200000 token(s) · $2.000000
+  org    40% → 80000 token(s) / $0.800000
+  rsi    50% → 100000 token(s) / $1.000000
+  seller 10% → 20000 token(s) / $0.200000
+$ harness economics reserve ... ; harness economics settle ... ; harness economics round --effective ...
+RESERVED R-c1 — call c1 · run rsi-009-run · candidate T-harness-20261221-claim-and-complete-github-issue · mainline  · model sonnet · session rsi · upper bound 40000 token(s) / $0.120000
+SETTLED c1 · run rsi-009-run · candidate T-harness-20261221-claim-and-complete-github-issue · mainline  · model sonnet [pricing builtin-2026-12-20] · session rsi · tokens in 30000 / out 3000 / cache read 5000 / cache write 0 · estimate $0.136500
+Effective delivery recorded: rsi-009-run:T-harness-20261221-claim-and-complete-github-issue
+$ harness evolve review Q-1063a97f --round rsi-009-round --note "first review on the sample"
+Review Q-1063a97f (2026-12-21T10:20:54Z): partial
+  predicted: impact 11 · verify 2.97s · tokens unknown (evidence runs are not token-metered) · cost unknown (the phrasing agent's model is not known yet)
+  actual:    impact 1 · verify unknown · tokens 38000 · cost $0.136500 (136500 micro-USD) · effective deliveries 1 (round rsi-009-round)
+  difference: impact -10 · verify unknown (no evidence recorded since the prediction) · cost unknown (predicted cost is unknown (the phrasing model is not known yet))
+  budget: unknown
+  note: first review on the sample
+$ harness evolve review --list
+2026-12-21T10:20:54Z  Q-1063a97f  verdict=partial  budget=unknown  predicted impact 11 → actual 1  cost $0.136500
+  note: first review on the sample

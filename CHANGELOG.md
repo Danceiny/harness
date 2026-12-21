@@ -26,8 +26,85 @@ All notable changes to this project are recorded here. The format follows
   expectation verdict and a decision. Anything that flipped between runs of one arm, any
   comparison without a two-run A/A estimate, and any metric inside the A/A range is marked
   `待复验` (exit 2); nothing is ever adopted (`adoption.auto: false`). Demonstration (A/A, the
-  owner-map fix `8b4c710`, a degraded binary whose stop gate never refuses) in
+  owner-map fix `8b4c710`, a degraded binary whose owners gate fails every cross-owner change) in
   `experiments/rsi-002/`.
+- **Research queue from failures, corrections and upstream changes (RSI-009, Refs #25).** `harness evolve
+  queue` folds the record into ranked candidates, each with its source (evidence ids, stop-gate marks,
+  message ids, commits, or an upstream pin that moved since the task's base), a hypothesis, expected impact,
+  repeat count, experiment budget and falsification condition; estimates the records cannot give are
+  `unknown` with the reason, never `0`. Ranking is `repeat × impact ÷ verify cost` (verify cost = median
+  measured run time), unknown scores last, every entry with its reasons; `--json`, `--all`. `evolve list`
+  now counts every stop-gate refusal (`stop.block` as well as `stop.stall`) and merges the marks a refusal
+  reported together into one stall; refusals at the same moments merge into one queue incident (the marks
+  are its evidence), a shared wall met in several tasks is one candidate, hand fixes of one command merge,
+  claims of one task per day merge, the same upstream pin range merges across tasks, and a queue entry
+  prints the `V-…` id of the `evolve list` candidate it is folded from. `harness evolve reject <id> --reason` takes a hypothesis out until new evidence
+  appears (`--undo`); `harness evolve queue` with `--slots`, `--explore`, `--no-explore` and `--manual` holds an
+  exploration share (default 20 %) and takes manual scores; `harness evolve review <id> [--round <id>]`
+  compares predicted impact, verify time, tokens and cost with the economics round's settlement and the
+  evidence recorded since, and keeps the review (`--list`). The historical sample and its top three are in
+  `experiments/rsi-009/`.
+- **Per-checkout task in hand (Refs #9, step 2).** `paths::checkout(root)` identifies a checkout by a
+  short digest of its git directory (the main checkout `.git` and each linked worktree
+  `.git/worktrees/<name>`), and the task in hand is stored per checkout in `tasks/focus-<checkout>`
+  in the engineer home. Sibling worktrees of one repository each keep their own task in hand: hooks
+  (`in_hand`, the stop gate, session start, prompt, pre-tool, pre-compact), the brief, the board, the
+  clock and the commands (`verify` without `--task`, `dod`, `done`, `checkpoint`, `handoff`, `prove`,
+  `task list/focus/unblock`, `economics`, leases, asks) resolve the focus of the checkout they run
+  in. The `in_hand` fallback ("only active task") and the stop gate's queue (`next_in_queue`) consider
+  only tasks rooted in the same checkout. `task new`, `task focus`, `task unblock`, `task done`,
+  `task cancel`, `task pause` and `task transfer` update the per-checkout focus: closing, pausing or
+  transferring a task clears every checkout focus that named it, and `task focus` in one checkout
+  pauses only what was in hand in that checkout. The old single `tasks/focus` is still read as a
+  fallback for the checkout the task it names belongs to (or the main checkout when it cannot be
+  attributed) and is never trusted by a linked worktree. Backward compatible with existing engineer
+  homes.
+
+- **SELL-06 local funnel replay (`experiments/sell-06/`, issue #37).** Three versioned local JSON Lines
+  formats — individual events (`harness.sell.funnel.event/v1`: campaign version, channel `x`/`github`/`unknown`,
+  anonymous trial id, time, `trial_started`, qualified `task_accepted` with human minutes, `reused`, `paid`
+  with evidence ref, `opt_out`), aggregated impressions and followers (`harness.sell.funnel.impressions/v1`,
+  kept apart from individual events) and deletion tombstones (`harness.sell.funnel.tombstone/v1`, id hash only).
+  `funnel.py` (stdlib only) validates and computes the main metric — among deduplicated users who started a
+  trial in the same ISO week (UTC) and whose cohort has had 7 full days by `as_of`, the share whose first
+  qualified real task was accepted within 7 days — with numerator/denominator, sample size, human minutes
+  (known/unknown apart), reuse and paid evidence; unknown attribution and follower count are listed
+  separately; descendants handle duplicates, out-of-order and multi-file input, missing fields (exit 1),
+  zero denominator (`rate: null`, never 0 %), immature windows and campaign versions. `optout` (user-level:
+  later events ignored) and `delete` (atomic rewrite + hash tombstone so late copies cannot re-enter) are
+  local-file only. A deterministic synthetic sample (`samples/make_sample.py`: 102 users, 85 eligible, x
+  12/48 = 25.00 % vs github 18/31 = 58.06 %, unknown 2/6) demonstrates the two-channel drop-off;
+  `replay_sell06.sh` regenerates, validates and reports it; tests: `experiments/sell-06/test_funnel.py`
+  (16 tests) and `rust/tests/sell06.rs`. Offline only; no Rust product code changed.
+- **SELL-05 positioning, market education and one timed trial (`experiments/sell-05/`, issue #36).** Two
+  expression variants for the same audience — tech leads running 2–4 coding agents in parallel worktrees:
+  A teaches the reader to calculate the coordination cost of parallel agents, B shows how to locate the
+  verification wait (shared seat, external lock, gate runtime). Each has a homepage hero, GitHub description,
+  README first paragraph, Changelog entry and X draft (≤280 characters), all pointing at one reproducible
+  trial action: `sh experiments/sell-05/try.sh` -> last line `sell05-try-ok` (build → scaled #9/#18 seat
+  contention → two concurrent golden lanes with no leftover seat roots; every write in a scratch directory;
+  failure keeps the logs and prints `rm -rf <scratch>`; about 15.65 s warm / 29.02 s cold on a 14-core macOS
+  machine, n=1). Every performance number in the copy is bound to harness 0.2.0, a commit and an evidence id
+  or recorded no-id reason in `claims.json`; hypotheses carry falsifiers and unbound numbers are refused by
+  `test_materials.py`. Positioning v1 (audience, one line to remember per variant, restatement test method)
+  is in `positioning.json` and `restatement-test.md`; `.github/PULL_REQUEST_TEMPLATE.md` gains "Who benefits"
+  and "How to verify" lines, skippable for purely internal changes. Tests: `experiments/sell-05/test_materials.py`
+  (125 checks incl. negative cases) and `rust/tests/sell05.rs`. Materials only: nothing published, no customer
+  contacted, no telemetry; no Rust product code changed.
+- **SELL-04 Seller workflow sample (`experiments/sell-04/`, issue #35).** A versioned opportunity record
+  (`harness.sell.opportunity/v1`) links one `opportunity_id` to its audience, problem source, hypothesis,
+  owner, budget, experiment, tasks, evidence, trial result, validations and decision; a stdlib-only
+  validator (`validate_opportunity.py`) enforces the workflow rules: missing source returns to
+  investigation, an effect claim or passed validation without recorded evidence is blocked, an
+  unauthorized opportunity stays in draft, technical / user / paid validation are recorded separately
+  (a simulated trial never counts as user validation), and an internal refactor may skip the market
+  steps. `replay_sell04.sh` reproduces #9 → #18 → demo draft → simulated trial → next task with the
+  existing `task`, `checkpoint`, `handoff`, `prove`, `ask` and `done` commands in a scratch
+  `HARNESS_HOME`; a second run resumes from the handoff and creates no duplicate task or evidence.
+  The seller-workflow org pack is plain files under `experiments/sell-04/pack/` (bound by
+  `[packs]`/`[domains]` in the scratch site, named in the brief); no Rust product code changed.
+  Tests: `experiments/sell-04/test_validator.py` (19 tests) and `rust/tests/sell04.rs`.
+
 - **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
   round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
   Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.
@@ -205,6 +282,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Two `make verify` runs at once no longer corrupt each other.** The golden corpus replayed every
+  case in a fixed seat (`/tmp/harness-golden/<case>`) and deleted and re-copied it per case, so a
+  second replay in another worktree broke the first: corrupted cases, wrong failures and leaked
+  `/tmp` directories. Each replay now seats every case under a private temporary root
+  (`$TMPDIR/harness-golden-<pid>-<seq>/<case>`), a World removes only its own root, and the next
+  replay sweeps roots whose pid is gone. Evidence ids, commits and exit codes stay bound to their
+  own run. Reproduced and measured in `experiments/rsi-006/` (Refs #18).
 - **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
 - **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
   compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every

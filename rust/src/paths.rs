@@ -209,6 +209,45 @@ pub fn place(root: &Path) -> String {
         .clone()
 }
 
+/// Which checkout of a repository `root` is, as a short digest of its git directory.
+///
+/// The main checkout (`.git`) and every linked worktree (`.git/worktrees/<name>`) have their own
+/// git directory, so sibling worktrees of one repository get distinct ids while sharing the same
+/// engineer home and the same [`place`]. A directory outside any repository is its own checkout,
+/// identified by its path.
+pub fn checkout(root: &Path) -> String {
+    static CHECKOUTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let key = root.to_string_lossy().into_owned();
+    let checkouts = CHECKOUTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut checkouts = checkouts
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    checkouts
+        .entry(key)
+        .or_insert_with_key(|key| {
+            let dir = Path::new(key);
+            let (code, out, _) = util::git(dir, &["rev-parse", "--absolute-git-dir"]);
+            let anchor = if code == 0 && !out.is_empty() {
+                let git_dir = PathBuf::from(&out);
+                if git_dir.is_absolute() {
+                    git_dir
+                } else {
+                    dir.join(git_dir)
+                }
+            } else {
+                dir.to_path_buf()
+            };
+            util::digest(&util::realpath(&anchor).to_string_lossy(), 8)
+        })
+        .clone()
+}
+
+/// Whether the checkout at `root` is its repository's main checkout (or a directory outside any
+/// repository): its git directory is the repository's common directory.
+pub fn is_main_checkout(root: &Path) -> bool {
+    place(root) == checkout(root)
+}
+
 /// Is `directory/.harness` the machine home? With `HARNESS_HOME` unset, the home directory's is.
 pub fn holds_machine_home(directory: &Path) -> bool {
     util::realpath(&directory.join(PROJECT_DIR)) == util::realpath(&crate::machine::machine_home())

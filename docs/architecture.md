@@ -165,6 +165,24 @@ repository, the cheapest way to pass a gate is to rewrite it.
 
 **Cost.** The first contract seen is trusted. Review it before adopting a repository you did not write.
 
+### The task in hand belongs to a checkout
+
+**Decision.** Focus is stored per checkout — `tasks/focus-<checkout>`, keyed by a digest of the checkout's
+git directory (the main checkout `.git` and each linked worktree `.git/worktrees/<name>` differ) — and
+hooks, the brief and the commands resolve the task in hand from the checkout they run in. Tasks, evidence,
+memory and the engineer home are shared by every checkout; only the focus is per checkout. The old single
+`tasks/focus` is still read when a checkout has no record of its own, but only for the task's own checkout.
+
+**Why.** Several sessions working in parallel worktrees of one repository were in each other's way: a task
+focused in worktree A made worktree B's stop gate hold the agent to A's task, B's stop refused to offer its
+own queued work because A's task was "in hand", and `harness verify` in B recorded evidence against A's
+task. Sharing one engineer home is what makes identity, memory and the board one place; the task in hand is
+the one thing that must not be shared.
+
+**Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
+focus` in one checkout pauses only what was in hand in that checkout. Steps 3–6 of issue #9 (per-checkout
+DoD cache, contracts/auth per checkout, the per-place gate slot, shared write safety) are still follow-ups.
+
 ### A task is put down on the human's word
 
 **Decision.** Pausing, cancelling or switching away from the task in hand needs the human's terminal or the

@@ -15,7 +15,9 @@
 //!
 //! It stays small: reading records, two worktrees, a runner, a journal. What is external stays
 //! external — no model call, no simulator of harness's own.
-use std::collections::{BTreeMap, HashMap};
+pub mod queue;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -199,9 +201,15 @@ pub fn candidates() -> Result<Vec<Candidate>> {
     }
 
     // A stall met twice: the record carries the marks of the open items it stalled on, and the
-    // same mark twice is the wall, not the task.
-    let mut stalls: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
-    for record in journal::tail(JOURNAL_WINDOW, &["stop.stall"], "") {
+    // same mark twice is the wall, not the task. Every refusal counts — `stop.block` as well as
+    // `stop.stall` — because a wall refused twice by the stop gate is the same wall whether or not
+    // the gate's stall threshold was reached. Marks the gate reported at the same moments are one
+    // incident: they merge into one candidate whose marks are its evidence.
+    let generic = |mark: &str| tasks::BUILTIN_ITEMS.iter().any(|(id, _)| *id == mark);
+    // (occurrence times, distinct moments, tasks that met it)
+    let mut walls: BTreeMap<(String, String), (Vec<String>, BTreeSet<String>, BTreeSet<String>)> =
+        BTreeMap::new();
+    for record in journal::tail(JOURNAL_WINDOW, &["stop.block", "stop.stall"], "") {
         let task = record
             .get("task")
             .and_then(Value::as_str)
@@ -217,19 +225,63 @@ pub fn candidates() -> Result<Vec<Candidate>> {
         };
         for mark in marks {
             let Some(mark) = mark.as_str() else { continue };
-            let entry = stalls.entry(mark.to_string()).or_default();
-            entry.0 = task.clone(); // the task of the newest record with this mark
-            entry.1.push(ts.clone());
+            // A generic mark names a wall shared by every task; a task's own mark is scoped to it.
+            let key = if generic(mark) {
+                (String::new(), mark.to_string())
+            } else {
+                (task.clone(), mark.to_string())
+            };
+            let entry = walls.entry(key).or_default();
+            entry.0.push(ts.clone());
+            entry.1.insert(ts.clone());
+            if !task.is_empty() {
+                entry.2.insert(task.clone());
+            }
         }
     }
-    for (mark, (task, times)) in stalls {
+    // Incidents: walls met at the same moments are one refusal and one candidate. A wall met in
+    // more than one task belongs to no single task.
+    // One incident per set of distinct moments: walls refused at the same moments are one
+    // refusal. Each incident's `times` holds the moments with their multiplicity — a wall
+    // refused twice at the same second counts twice; marks reported in the same refusal count
+    // once per refusal, not once per mark.
+    let mut incidents: BTreeMap<Vec<String>, (Vec<String>, BTreeMap<String, usize>, BTreeSet<String>)> =
+        BTreeMap::new();
+    for ((_, mark), (times, moments, tasks)) in walls {
         if times.len() < 2 {
             continue;
         }
+        let key: Vec<String> = moments.into_iter().collect();
+        let entry = incidents.entry(key).or_default();
+        entry.0.push(mark);
+        for ts in times {
+            *entry.1.entry(ts).or_insert(0) += 1;
+        }
+        entry.2.extend(tasks);
+    }
+    for (key, (mut marks, counts, tasks)) in incidents {
+        marks.sort();
+        marks.dedup();
+        let mut times: Vec<String> = Vec::new();
+        for moment in &key {
+            // The counts sum over the incident's walls: divide by how many walls saw the moment
+            // to recover how many refusals there were at it.
+            let seen_by = counts.get(moment).copied().unwrap_or(1);
+            let refusals = (seen_by / marks.len().max(1)).max(1);
+            for _ in 0..refusals {
+                times.push(moment.clone());
+            }
+        }
+        times.sort();
+        let task = if tasks.len() == 1 {
+            tasks.into_iter().next().unwrap_or_default()
+        } else {
+            String::new()
+        };
         out.push(Candidate {
             kind: Kind::Stall,
             task,
-            evidence: vec![mark],
+            evidence: marks,
             times,
         });
     }
@@ -821,6 +873,14 @@ fn reverted() -> Vec<Reverted> {
         .collect()
 }
 
+/// Whether a check was reverted for one of these evidence items (so the queue does not propose
+/// the same wall again).
+pub(super) fn reverted_evidence(kind: &str, evidence: &[String]) -> bool {
+    reverted().iter().any(|gone| {
+        gone.kind == kind && gone.evidence.iter().any(|item| evidence.contains(item))
+    })
+}
+
 /// Journal that a check failed replay, and remember the pair, so the same evidence does not
 /// propose it — or anything for it — again.
 pub fn revert(candidate: &Candidate, check: &str, measurement: &Measurement) -> Result<()> {
@@ -1026,6 +1086,52 @@ mod tests {
         crate::inbox::add(project, text, "S1", "prompt")
             .unwrap()
             .expect("logged")
+    }
+
+    #[test]
+    fn refusals_met_twice_are_stalls_and_marks_reported_together_merge() {
+        let world = world("evolve-block-");
+        // Two stop.block refusals at the same moments reporting D1 and D2 together: one incident,
+        // one candidate whose marks are its evidence.
+        for ts in ["2026-12-21T01:00:00Z", "2026-12-21T01:01:00Z"] {
+            journal::log(
+                "stop.block",
+                Some(&world.project),
+                vec![
+                    ("ts", Value::String(ts.to_string())),
+                    ("task", Value::String(world.task.id.clone())),
+                    ("open", Value::Array(vec![Value::String("D1".into()), Value::String("D2".into())])),
+                ],
+            );
+        }
+        // A generic mark met twice across two tasks is one shared stall with no task.
+        journal::log(
+            "stop.block",
+            Some(&world.project),
+            vec![
+                ("ts", Value::String("2026-12-21T02:00:00Z".into())),
+                ("task", Value::String(world.task.id.clone())),
+                ("open", Value::Array(vec![Value::String("verify".into())])),
+            ],
+        );
+        journal::log(
+            "stop.block",
+            Some(&world.project),
+            vec![
+                ("ts", Value::String("2026-12-21T02:05:00Z".into())),
+                ("task", Value::String("T-other".into())),
+                ("open", Value::Array(vec![Value::String("verify".into())])),
+            ],
+        );
+        let found = of_kind(&candidates().unwrap(), Kind::Stall);
+        assert_eq!(found.len(), 2, "{found:#?}");
+        let own = found.iter().find(|c| c.evidence.contains(&"D1".to_string())).unwrap();
+        assert_eq!(own.evidence, vec!["D1".to_string(), "D2".to_string()]);
+        assert_eq!(own.task, world.task.id);
+        assert_eq!(own.times.len(), 2, "one incident per moment, not two per mark");
+        let shared = found.iter().find(|c| c.evidence == vec!["verify".to_string()]).unwrap();
+        assert_eq!(shared.task, "", "a generic mark met in two tasks belongs to neither");
+        assert_eq!(shared.times.len(), 2);
     }
 
     #[test]

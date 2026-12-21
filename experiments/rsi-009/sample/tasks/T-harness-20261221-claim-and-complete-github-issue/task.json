@@ -1,0 +1,119 @@
+{
+  "id": "T-harness-20261221-claim-and-complete-github-issue",
+  "title": "claim and complete GitHub issue #34 (SELL-03 problem card)",
+  "goal": "Deliver the first versioned customer problem card from #9, measurement requirements for #18, counter-evidence search, and a PR + result comment on #34",
+  "state": "blocked",
+  "urgent": null,
+  "important": true,
+  "created": "2026-12-21T04:43:18Z",
+  "started": "2026-12-21T04:44:24Z",
+  "updated": "2026-12-21T07:34:56Z",
+  "closed": null,
+  "deadline": "2026-12-21T07:43:18Z",
+  "owner": "",
+  "branch": "rsi/34-problem-card",
+  "base": "0d2bd59d2952efb4e5c27023e3e6f71615120037",
+  "origin": [
+    "M-68"
+  ],
+  "dod": [
+    {
+      "id": "D1",
+      "text": "experiments/sell-03/ card with source, user, budget decider, trigger, alternatives, loss, counter-evidence, unknowns, team-size comparison, region/language",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "experiments/sell-03/problem-card.md + problem-card.json (opp-20261221-parallel-verify-wait, harness.sell.problem-card/v1): source, user, budget decider, trigger, alternatives, loss, 8 counter-evidence items, unknowns, team-size comparison, region/language, continue/change/stop rules; checker E-20261221-d78a5a, E-20261221-16ae16",
+      "why": "",
+      "at": "2026-12-21T07:02:09Z",
+      "head": "04c9180d95ec"
+    },
+    {
+      "id": "D2",
+      "text": "measurement requirements for #18 (waiting minutes, rerun count, human minutes, misused verification results)",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "experiments/sell-03/measurement-requirements.md: waiting minutes per qualified delivery, rerun count with reasons, human minutes, misused verification results; posted to #18 (issuecomment-7901751668)",
+      "why": "",
+      "at": "2026-12-21T07:02:09Z",
+      "head": "04c9180d95ec"
+    },
+    {
+      "id": "D3",
+      "text": "PR opened on rsi/34-problem-card with card, requirements, evidence log; make verify passes",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "PR https://github.com/Danceiny/harness/pull/50 (branch rsi/34-problem-card, head 04c9180); locked make verify exit 0 at 0d2bd59 = E-20261221-c7112a; final-SHA locked verify pending",
+      "why": "",
+      "at": "2026-12-21T07:02:09Z",
+      "head": "04c9180d95ec"
+    },
+    {
+      "id": "D4",
+      "text": "one result comment on issue #34 with 复现命令、证据、实耗、结论、下一条假设",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "to be posted: result comment on https://github.com/Danceiny/harness/issues/34 with 复现命令/证据/实耗/结论/下一条假设",
+      "why": "",
+      "at": "2026-12-21T07:02:09Z",
+      "head": "04c9180d95ec"
+    }
+  ],
+  "blocked": {
+    "reason": "PR #50 is merged (5bb0cef, 07:04:05Z) and #34/#18 comments are posted; only the generic 'verify' DoD item for the final SHA 04c9180 is open because the final-SHA locked make verify never acquired the machine-wide golden verify lock: two attempts queued 04:36-09:42Z and 07:05:53Z-07:30:49Z (killed e…",
+    "need": "If a final-SHA gate record is required, run the locked make verify on origin/main (04c9180 or later) when the verify lock is free; no other action is needed from the owner.",
+    "since": "2026-12-21T07:34:56Z"
+  },
+  "summary": "",
+  "result": null,
+  "history": [
+    {
+      "at": "2026-12-21T04:43:18Z",
+      "by": "default-grvj4vdpxx",
+      "what": "created"
+    },
+    {
+      "at": "2026-12-21T04:44:24Z",
+      "by": "default-grvj4vdpxx",
+      "what": "queued -> active"
+    },
+    {
+      "at": "2026-12-21T07:02:09Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D1"
+    },
+    {
+      "at": "2026-12-21T07:02:09Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D2"
+    },
+    {
+      "at": "2026-12-21T07:02:09Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D3"
+    },
+    {
+      "at": "2026-12-21T07:02:09Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D4"
+    },
+    {
+      "at": "2026-12-21T07:34:56Z",
+      "by": "default-grvj4vdpxx",
+      "what": "active -> blocked: PR #50 is merged (5bb0cef, 07:04:05Z) and #34/#18 comments are posted; only the generic 'verify' DoD item for the final SHA 04c9180 is open because the final-SHA locked make verify never acquired the machine-wide golden verify lock: two attempts queued 04:36-09:42Z and 07:05:53Z-07:30:49Z (killed e…"
+    }
+  ],
+  "root": "",
+  "baselines": [
+    {
+      "path": "",
+      "place": "1c7d72d3",
+      "head": "0d2bd59d2952efb4e5c27023e3e6f71615120037",
+      "tree": "f98c5e07fdb232dac3d3eb7be6bed0b765424ca5",
+      "branch": "rsi/34-problem-card"
+    }
+  ]
+}

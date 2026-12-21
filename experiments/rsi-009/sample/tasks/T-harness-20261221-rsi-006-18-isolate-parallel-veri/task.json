@@ -1,0 +1,112 @@
+{
+  "id": "T-harness-20261221-rsi-006-18-isolate-parallel-veri",
+  "title": "RSI-006 #18: isolate parallel verify (PR #55)",
+  "goal": "",
+  "state": "done",
+  "urgent": null,
+  "important": true,
+  "created": "2026-12-21T07:38:28Z",
+  "started": "2026-12-21T07:38:28Z",
+  "updated": "2026-12-21T07:39:03Z",
+  "closed": "2026-12-21T07:39:03Z",
+  "deadline": "2026-12-21T08:38:28Z",
+  "owner": "",
+  "branch": "rsi/18-parallel-verify",
+  "base": "00e11239b8d126f5e7e941660e84e553379b0610",
+  "origin": [
+    "M-71"
+  ],
+  "dod": [
+    {
+      "id": "D1",
+      "text": "Concurrency script + serial control recorded; process-private golden seats with tests; PR #55 + comments on #18 and #9",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "PR #55 (branch rsi/18-parallel-verify, commits 65ec82e 4c53dae e52a417 00e1123); experiments/rsi-006/run.py + README.md + results/results.jsonl + results/evidence/*.meta.json + metrics.json; serial control E-20261221-ae4c2a (193.37s exit 0 17/17), concurrent A E-20261221-9649e7 (exit 0) / B E-20261221-dc5480 (exit 101), interrupt survivor exit 0, lease+gc reclaimed; support::seats::* tests; docs tests E-20261221-a9901a (18 passed); comments on #18 and #9",
+      "why": "",
+      "at": "2026-12-21T07:38:58Z",
+      "head": "00e11239b8d1"
+    }
+  ],
+  "blocked": null,
+  "summary": "RSI-006 #18: process-private golden seats + stale sweep (tests, docs, CHANGELOG), experiment script/report in experiments/rsi-006, PR #55 opened, #18/#9 comments posted; full locked make verify still…",
+  "result": {
+    "head": "00e11239b8d126f5e7e941660e84e553379b0610",
+    "at": "2026-12-21T07:39:03Z",
+    "items": [
+      {
+        "id": "acceptance",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "inbox",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "approvals",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "handoff",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "untouched",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "leases",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "installer",
+        "status": "skip",
+        "evidence": ""
+      },
+      {
+        "id": "plugin-manifest",
+        "status": "skip",
+        "evidence": ""
+      },
+      {
+        "id": "D1",
+        "status": "pass",
+        "evidence": ""
+      }
+    ]
+  },
+  "history": [
+    {
+      "at": "2026-12-21T07:38:29Z",
+      "by": "default-grvj4vdpxx",
+      "what": "created"
+    },
+    {
+      "at": "2026-12-21T07:38:58Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D1"
+    },
+    {
+      "at": "2026-12-21T07:39:03Z",
+      "by": "default-grvj4vdpxx",
+      "what": "active -> done: RSI-006 #18: process-private golden seats + stale sweep (tests, docs, CHANGELOG), experiment script/report in experiments/rsi-006, PR #55 opened, #18/#9 comments posted; full locked make verify still…"
+    }
+  ],
+  "root": "",
+  "baselines": [
+    {
+      "path": "",
+      "place": "1c7d72d3",
+      "head": "00e11239b8d126f5e7e941660e84e553379b0610",
+      "tree": "c1366d42d8cda4d85ad2c87d7b0c469816337fea",
+      "branch": "rsi/18-parallel-verify"
+    }
+  ]
+}

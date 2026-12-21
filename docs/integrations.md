@@ -78,7 +78,7 @@ every hook is silent. `HARNESS_HOOKS=off` silences them everywhere.
 | human message | Logs the message, attaches the time and the task line, records an approval typed in the chat |
 | before a tool call | Authorization gate: undoable work passes silently; an irreversible action is stopped and asked |
 | after a tool call | Marks progress; confirms a native approval was actually used |
-| stop | The stop gate: refuses while the Definition of Done has open items or a message is untriaged |
+| stop | The stop gate: refuses while the Definition of Done has open items, a message is untriaged, a completion claim cites no run, lists what is still left, or names no task record |
 | before compaction | Says what must survive the summary (Claude Code) |
 | session end | Keeps the transcript with the evidence |
 

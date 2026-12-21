@@ -188,7 +188,9 @@ line between what 0.2 enforces today and what is still under research or constru
   (`--layer` P5–P9, [docs/org-layers.md](docs/org-layers.md)), and enforce multi-owner directory gates.
   Multiple engineers on one machine share a read-only team board (`harness board --team`), send peer
   asks (`harness ask send --channel engineer`), inspect peer evidence by ID, and transfer open tasks
-  (`harness task transfer`).
+  (`harness task transfer`). Task records live only in the engineer home (never committed);
+  `harness task export` / `harness task import` move a task, its handoff and the evidence it cites
+  between machines or engineers as a SHA-256-bound portable bundle.
 - **Economics & RSI foundation.** `harness economics score` evaluates four reward indicators per task
   or per ownership layer (`--layer`). Repeated mistakes promote into checks (`harness lesson promote`),
   and `harness evolve` / `harness rsi` gate candidate changes with evidence, ΔScore checks, and

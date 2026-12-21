@@ -2586,6 +2586,79 @@
           ]
         }
       ]
+    },
+    {
+      "id": "tasks-v1/task-export-import",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven"
+          ],
+          "capture": {
+            "T": "out:T-[a-z0-9-]+"
+          }
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "retries in"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "export",
+            "$T",
+            "--out",
+            "bundle.json"
+          ]
+        },
+        {
+          "sh": "rm -rf \"$ROOT/engineer/tasks\""
+        },
+        {
+          "argv": [
+            "task",
+            "import",
+            "bundle.json"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "show",
+            "$T"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "import",
+            "bundle.json"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -100,6 +100,17 @@ of the checkout's git directory: the main checkout `.git` and each linked worktr
 are distinct), with the old single `tasks/focus` read only as a fallback for its own checkout. Tasks,
 evidence and memory stay the engineer's and are shared across checkouts.
 
+Tasks live **only** in the engineer home — there is no in-repository mirror and task records are never
+committed. Moving one task to another machine or engineer is an explicit portable bundle (owner decision
+of 2026-12-21, item 3): `harness task export <id> [--out FILE]` writes one JSON file (schema
+`harness.task.bundle/v1`) with the task record, `HANDOFF.md`, `asks.json` and the evidence records the
+task references (each file with a SHA-256 digest and byte count); `harness task import <bundle>
+[--to <engineer>] [--root PATH]` validates it, writes the evidence into the receiving engineer's
+`evidence/<project>/<day>/<id>/`, places the task in their `tasks/<id>/`, and re-points `root` (and each
+baseline's `place` digest) at the local checkout. The bundle does **not** carry leases, auth grants, the
+focus pointer, other tasks, memory, inbox, the journal, evidence artifacts, or the engineer's identity
+and policy.
+
 ## 2. Contract — product repository
 
 Site gates, tools, DoD — no org pack **bodies**, only **pins** and id lists.

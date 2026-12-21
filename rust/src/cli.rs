@@ -706,6 +706,25 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task export",
+            "Write one task as a portable bundle (schema harness.task.bundle/v1): task record, handoff, asks and the evidence records it references, each file bound by SHA-256. Does not carry leases, auth grants, the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy.",
+            false,
+            vec![opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE")],
+            vec![text("task", "task id or a unique part of it")],
+        );
+        entry(
+            &mut all,
+            "task import",
+            "Import a portable task bundle into this engineer's home (or another engineer's with --to): validates schema, task id, every evidence digest, re-points the task's root at the local checkout, and refuses to overwrite an existing task id or evidence with different content.",
+            false,
+            vec![
+                opt("to", "another engineer on this machine who receives the task").with_value_name("ENGINEER"),
+                opt("root", "local checkout the task works on (default: the repository of the current directory)").with_value_name("PATH"),
+            ],
+            vec![text("bundle", "path of the bundle file written by `harness task export`")],
+        );
+        entry(
+            &mut all,
             "task list",
             "List tasks by priority.",
             false,
@@ -916,7 +935,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 required("summary", "the outcome in one line: what is now true").with_short('m'),
-                flag("no_sync", "do not commit the task record").with_long("no-sync"),
+                flag("no_sync", "kept for compatibility; task records are never committed").with_long("no-sync"),
                 flag("ekb_strict", "fail close when EKB publish fails")
                     .with_long("ekb-strict"),
                 task_opt(),
@@ -931,7 +950,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required("message", "state, decision or next step — what a successor needs")
                     .with_short('m'),
-                flag("sync", "commit and push the handoff now"),
+                flag("sync", "kept for compatibility; handoffs are never committed"),
                 task_opt(),
             ],
             vec![],
@@ -951,7 +970,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "sync",
-            "Commit and push the task record and handoff.",
+            "Nothing to sync: task records and handoffs live in the engineer home, never committed. Use `harness task export` / `harness task import` to move a task.",
             false,
             vec![flag("no_push", "").with_long("no-push"), task_opt()],
             vec![],
@@ -2558,12 +2577,12 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
-  task         new · fork · inquire · relate · suggest-context · writeback · list · show · focus · pause · block · unblock · cancel · due · edit
+  task         new · fork · inquire · relate · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   dod          the Definition of Done: list · add · rm · waive · attest · check
   checkpoint   note progress in the task's handoff
   handoff      print or check the handoff
-  sync         commit and push the task record and handoff
+  sync         task records live in the engineer home; export / import moves one
   done         close the task once everything passes
   board        every open task, by priority
   clock        how much time is left, and what that changes

@@ -154,8 +154,9 @@ installed and nothing committed. From wave 2 on, port to this model, not to the 
   or a directory above when the work spans repositories. At creation every git repository under that
   root gets a baseline (its HEAD and its tree id); at the Definition of Done, each repository that left
   its baseline must be committed, pushed and pass its own verification. Handoff references are
-  workspace-relative. Task records and handoffs live in the home and are never written into a repository
-  unless the engineer asks for that repository (`handoff.in_repo`).
+  workspace-relative. Task records and handoffs live only in the engineer home and are never written
+  into a repository (owner decision of 2026-12-21, item 3: no in-repo mirror; `handoff.in_repo` stays
+  unimplemented). Moving a task is `harness task export` / `harness task import`.
 - **The inbox and the board belong to the engineer**, not to a repository: the human talks to one
   engineer in one front desk while the work sits in many repositories. Messages are tagged with the
   session and the directory they were said in.

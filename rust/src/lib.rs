@@ -10,6 +10,7 @@ pub mod auth;
 pub mod bootstrap;
 pub mod bridge;
 pub mod brief;
+pub mod bundle;
 
 pub use bridge::loopx;
 pub use bridge::openviking;

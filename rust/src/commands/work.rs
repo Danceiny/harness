@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use crate::auth;
 use crate::bail;
 use crate::bootstrap;
+use crate::bundle;
 use crate::brief;
 use crate::cli::Args;
 use crate::clock;
@@ -863,6 +864,97 @@ pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
             .join(handoff::FILE)
             .display()
     ));
+    Ok(EXIT_OK)
+}
+
+/// Write one task as a portable bundle: to FILE with `--out`, else to stdout (JSON only, so it
+/// can be redirected; warnings go to stderr).
+pub fn cmd_task_export(args: &Args) -> Result<i32> {
+    let reference = args.first("");
+    if reference.trim().is_empty() {
+        bail!("name the task: `harness task export <id> [--out FILE]`");
+    }
+    let exported = bundle::export(reference.trim())?;
+    let value = serde_json::to_value(&exported.bundle)
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    let text = util::json_text(&value)?;
+    let out = args.opt("out").trim();
+    if out.is_empty() || out == "-" {
+        for line in text.trim_end_matches('\n').lines() {
+            say(line);
+        }
+        for warning in &exported.warnings {
+            eprintln!("harness: note: {warning}");
+        }
+        return Ok(EXIT_OK);
+    }
+    let path = paths::expand_user(out);
+    // The bundle inlines evidence logs (which may echo secrets): private, like the evidence store.
+    util::atomic_write(&path, &text, util::PRIVATE_MODE)?;
+    say(&format!(
+        "wrote {} — task {}: {} evidence record(s){}",
+        path.display(),
+        exported.bundle.task_id,
+        exported.bundle.evidence.len(),
+        if exported.bundle.asks.is_some() {
+            ", asks included"
+        } else {
+            ""
+        }
+    ));
+    for warning in &exported.warnings {
+        say(&format!("  note: {warning}"));
+    }
+    say(&format!(
+        "  not carried: {}",
+        bundle::NOT_CARRIED.join(", ")
+    ));
+    Ok(EXIT_OK)
+}
+
+/// Import a portable bundle into this engineer's home (or another engineer's on this machine with
+/// `--to`), re-pointed at the local checkout. Refuses on any invalid or tampered content, on an
+/// existing task id, or on evidence that exists with different content; nothing is written then.
+pub fn cmd_task_import(args: &Args) -> Result<i32> {
+    let raw = args.first("");
+    if raw.trim().is_empty() {
+        bail!("name the bundle: `harness task import <bundle> [--to <engineer>] [--root PATH]`");
+    }
+    let path = paths::expand_user(raw.trim());
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let root = {
+        let given = args.opt("root");
+        if given.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(given))
+        }
+    };
+    let imported = bundle::import(&path, args.opt("to"), root.as_deref(), &cwd)?;
+    say(&format!(
+        "Imported {} — {} ({})",
+        imported.task.id, imported.task.title, imported.task.state
+    ));
+    say(&format!("  owner: {}", imported.task.owner));
+    say(&format!("  home: {}", imported.home.display()));
+    say(&format!("  root: {}", imported.root.display()));
+    if !imported.root_note.is_empty() {
+        say(&format!("  {}", imported.root_note));
+    }
+    say(&format!(
+        "  evidence: {} written, {} already present",
+        imported.evidence_written, imported.evidence_present
+    ));
+    say(&format!("  handoff: {}", imported.handoff.display()));
+    if imported.task.state == "done" || imported.task.state == "cancelled" {
+        say("  closed task: the record is here; `harness task show <id>` reads it.");
+    } else {
+        say(&format!(
+            "  next: `harness task focus {}` in {} to take it up",
+            imported.task.id,
+            imported.root.display()
+        ));
+    }
     Ok(EXIT_OK)
 }
 
@@ -1847,6 +1939,10 @@ pub fn cmd_sync(args: &Args) -> Result<i32> {
          sync.",
         paths::home().display()
     ));
+    say(
+        "Move a task to another machine or engineer: `harness task export <id> --out <file>`, then \
+         `harness task import <file>` there.",
+    );
     Ok(EXIT_OK)
 }
 
@@ -2040,6 +2136,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task inquire" => cmd_task_inquire,
         "task writeback" => cmd_task_writeback,
         "task transfer" => cmd_task_transfer,
+        "task export" => cmd_task_export,
+        "task import" => cmd_task_import,
         "task list" => cmd_task_list,
         "task show" => cmd_task_show,
         "task focus" => cmd_task_focus,
@@ -2532,6 +2630,122 @@ mod tests {
             id_line(&second, "default"),
             "two engineers on one machine must not share an id"
         );
+    }
+
+    #[test]
+    fn test_task_export_writes_a_bundle_and_task_import_reads_it_back() {
+        let mut home = Home::new("work-cli-export-import-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task_id = new_task(&root, &[("dod", word("Retries proven"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        // Export to a file: the summary names the task and what the bundle does not carry.
+        let bundle_path = home.dir.path().join("retry.task.json");
+        let bundle = bundle_path.to_string_lossy().into_owned();
+        let (result, cell) = run_in(&root, || {
+            cmd_task_export(&args(
+                "task export",
+                &[("out", word(&bundle))],
+                &[&task_id],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains(&format!("wrote {bundle}")), "{out}");
+        assert!(out.contains(&task_id), "{out}");
+        assert!(out.contains("not carried: leases"), "{out}");
+        assert!(bundle_path.is_file());
+        let value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&bundle_path).unwrap()).unwrap();
+        assert_eq!(value["schema"], bundle::SCHEMA);
+        assert_eq!(value["task_id"], task_id.as_str());
+        assert!(value["handoff"].as_str().unwrap().contains("three attempts with jitter"));
+
+        // Export to stdout: JSON only, so it can be redirected.
+        let (result, cell) = run_in(&root, || {
+            cmd_task_export(&args("task export", &[], &[&task_id]))
+        });
+        assert_ok(&result);
+        let printed: Value = serde_json::from_str(&out_of(&cell)).unwrap();
+        assert_eq!(printed["task_id"], task_id.as_str());
+
+        // An empty reference says how to call it.
+        let error = cmd_task_export(&args("task export", &[], &[])).unwrap_err();
+        assert!(error.message.contains("harness task export <id>"), "{}", error.message);
+
+        // Remove the record, then import: the task and its handoff are here again.
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_task_import(&args("task import", &[], &[&bundle]))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains(&format!("Imported {task_id}")), "{out}");
+        assert!(out.contains("evidence: 0 written, 0 already present"), "{out}");
+        assert!(tasks::task_dir(&task_id).join(tasks::TASK_FILE).is_file());
+        assert!(out.contains("harness task focus"), "{out}");
+
+        // A second import refuses and says the task exists.
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_import(&args("task import", &[], &[&bundle]))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("already exists"), "{}", error.message);
+
+        // No bundle named: how to call it.
+        let error = cmd_task_import(&args("task import", &[], &[])).unwrap_err();
+        assert!(error.message.contains("harness task import <bundle>"), "{}", error.message);
+    }
+
+    #[test]
+    fn test_sync_says_records_are_never_committed_and_names_export_and_import() {
+        let mut home = Home::new("work-cli-sync-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let (result, cell) = run_in(&root, || {
+            cmd_sync(&args("sync", &[("no_push", Value::Bool(true))], &[]))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains("nothing to sync"), "{out}");
+        assert!(!out.contains("Commit and push"), "{out}");
+        assert!(
+            out.contains("harness task export <id> --out <file>") && out.contains("harness task import <file>"),
+            "{out}"
+        );
+        // The help says the same truth: no commit-and-push, export/import named.
+        let help = crate::cli::main_outcome(&["sync".to_string(), "--help".to_string()]);
+        assert_eq!(help.code, 0);
+        assert!(
+            !help.stdout.to_lowercase().contains("commit and push"),
+            "{}",
+            help.stdout
+        );
+        assert!(
+            help.stdout.contains("harness task export") && help.stdout.contains("harness task import"),
+            "{}",
+            help.stdout
+        );
+        // The shipped command reference says the same: records live in the engineer home.
+        let cli = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/cli.md"),
+        )
+        .unwrap();
+        let row = cli
+            .lines()
+            .find(|line| line.starts_with("| `harness sync` |"))
+            .expect("the sync row in docs/cli.md");
+        assert!(!row.to_lowercase().contains("commit and push"), "{row}");
+        assert!(row.contains("never committed") && row.contains("task export"), "{row}");
     }
 
     #[test]

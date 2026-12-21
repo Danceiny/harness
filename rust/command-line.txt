@@ -113,6 +113,7 @@ memory search	--limit
 memory show	
 playbook	
 prove	--artifact --label --task --timeout -t
+record	--json --period --project
 report	--for --task -t
 retro	--all --days --hygiene -a
 route	

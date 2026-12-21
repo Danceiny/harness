@@ -665,6 +665,16 @@ fn read_session_state(project: &Project, session: &str) -> SessionState {
     state
 }
 
+/// The agent and model a session recorded at its start; empty when the session is unknown.
+/// Read-only: `harness done` puts them on the closure line.
+pub fn session_identity(project: &Project, session: &str) -> (String, String) {
+    if session.trim().is_empty() {
+        return (String::new(), String::new());
+    }
+    let state = read_session_state(project, session);
+    (state.agent, state.model)
+}
+
 fn write_session_state(project: &Project, session: &str, state: &mut SessionState) -> Result<()> {
     state.seen = util::iso(util::now());
     let value =
@@ -754,6 +764,7 @@ fn session_start(run: &mut Run) -> Result<()> {
                 run.project.as_ref(),
                 vec![
                     ("agent", Value::String(run.agent.clone())),
+                    ("model", Value::String(state.model.clone())),
                     ("source", Value::String(state.source.clone())),
                 ],
             );
@@ -783,6 +794,7 @@ fn session_start(run: &mut Run) -> Result<()> {
         run.project.as_ref(),
         vec![
             ("agent", Value::String(run.agent.clone())),
+            ("model", Value::String(state.model.clone())),
             ("source", Value::String(state.source.clone())),
         ],
     );
@@ -2615,6 +2627,36 @@ mod tests {
                 outcome.stdout
             );
         }
+    }
+
+    #[test]
+    fn session_start_records_the_model_on_the_session_and_the_journal_line() {
+        let mut world = world();
+        let outcome = world.hook(
+            "session-start",
+            json!({"source": "startup", "model": "claude-opus-5-5"}),
+        );
+        assert_eq!(outcome.code, 0);
+        let records = journal::tail(20, &["session.start"], "");
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0]["model"], "claude-opus-5-5");
+        assert_eq!(records[0]["agent"], "claude");
+        // The session file keeps the model, and `done` can read it back by session.
+        let project = Project::new(world.repo());
+        let (agent, model) = session_identity(&project, "S1");
+        assert_eq!(agent, "claude");
+        assert_eq!(model, "claude-opus-5-5");
+        // A delegated session records the model too, and no brief.
+        let outcome = world.hook_as(
+            "session-start",
+            json!({"source": "startup", "model": "claude-haiku-5-5"}),
+            "claude",
+            &[("HARNESS_DELEGATED", "1")],
+        );
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (0, ""));
+        let records = journal::tail(20, &["session.start"], "");
+        assert_eq!(records.len(), 2, "{records:#?}");
+        assert_eq!(records[1]["model"], "claude-haiku-5-5");
     }
 
     #[test]

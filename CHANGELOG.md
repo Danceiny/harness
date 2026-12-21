@@ -77,6 +77,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- Both READMEs now walk through checking a payment retry and inspecting the evidence before introducing the wider org design.
+
 - **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
   is sent back again however many times it is offered; the stall rule, not a second free pass, is the
   way out. A paragraph below the conclusion may run to three conclusions' worth, so each layer is a

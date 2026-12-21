@@ -1,37 +1,14 @@
 # harness
 
-**留下 leader，执行交给 token。**
+**人来定方向，执行交给 Agent，验收有据可查。**
 
-工作品牌名：**org**。命令行、家目录和本仓库暂留 `harness`，等安装名迁移时再换。第一句话打创始人：
-不必先招齐开发团队。留下能 lead 的人，执行编制用 token。
+[English](README.md) · [安装](#安装) · [一分钟上手](#一分钟上手) · [支持的工具](#支持的工具) · [文档](docs/README.md) · [更新记录](CHANGELOG.md)
 
-[English](README.md) · [工程编制](docs/org.md) · [文档](docs/README.md) · [经济学](docs/economics.md) · [更新记录](CHANGELOG.md)
+两个 Agent 连夜改完了代码。早上，你怎么知道哪次测试对应准备发布的提交？如果换人接手，谁还记得昨天没解决的问题？
 
-运行时（dsh、Claude Code、Codex）让模型能调用工具。工作台（Orca）让多个 agent 并行。经验包把资深习惯写成
-skills，靠模型自觉遵守。这些都还不是编制。一次会话结束，身份、授权、证据、教训、未完成任务都不构成一个
-可继续运转的工程师。
+`harness` 是配合现有编程 Agent 使用的命令行工具。你为任务写下**验收条件**，它记录每次检查的命令、结果和提交，并把未完成的工作写进**交接记录**。你可以直接查看证据，把时间留给需要判断的事。
 
-harness 把编制做成有状态的系统。装到一台机器上，这台机器就有了一位有名有姓的工程师：每个任务它一直负责到
-**机器可判定的完成标准（Definition of Done）**通过为止；每次验证都**留证据**；**只在不可撤销的事情上问你**；
-**看着钟**干活；并留下一份任何 agent、任何模型、任何机器都能接手的**交接文档**。Leader 留在前台。
-执行席位把活干完——任何仓库，任何 coding agent。
-
-- 一个很小的命令行 `harness`：macOS 和 Linux 各一个二进制文件。不需要解释器，没有常驻进程，没有服务，不需要账号。
-- 状态全是普通文件：你可以读、改、提交、搬走。
-- 与模型无关、与 agent 工具无关。工具有 hook 就用 hook，没有就由 harness 在外面驱动循环。
-
-## 它改变了什么
-
-| 没有它 | 有 harness |
-|---|---|
-| “完成了”只是一句话 | 完成是 `harness done`：每条验收项都在这个提交上通过，并带证据编号 |
-| agent 停下来等人推一把 | 任务还有未完成项时，stop hook 拒绝结束这一轮 |
-| 要么不停弹授权，要么完全不管 | 能撤销的直接做；不可撤销的按场景问你，同一件事连续批准三次后自动放行 |
-| 重启或上下文压缩后全忘了 | 每个任务一份交接文档，随代码提交，引用全部用工作区相对路径 |
-| 旗舰模型包办一切 | 旗舰模型负责想；便宜的快模型按工单做有边界的活 |
-| 你说过的话被刷走了 | 每条消息都入档并必须归类：新任务、需求变更、决定、反馈 |
-| 一小时和一周用同一种干法 | 时间模式决定并行度、验证深度、等授权等多久 |
-| 测试记录消失，临时数据越堆越多 | 每次验证至少保留 90 天；任务启动的东西要登记、要归还 |
+它在 macOS 和 Linux 上以单个二进制文件运行。状态保存在普通文件中，无需常驻服务或额外账号。不同工具能执行的检查不同，接入前请查看[集成级别](docs/integrations.md)。
 
 ## 安装
 
@@ -39,10 +16,9 @@ harness 把编制做成有状态的系统。装到一台机器上，这台机器
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-一条命令，什么都不用回答。它会下载你这台机器对应的发行版（macOS 的 Apple Silicon 和 Intel，Linux 的 x86_64 和
-arm64），校验哈希值，把命令链接到 `~/.local/bin/harness`，创建这台机器上的工程师，接入它找到的 agent 工具，
-最后跑一遍 `harness doctor`。也可以让 agent 替你跑：它什么都不问，在 agent 的 shell 里和在你的终端里结果一样。
-想指定它做什么：
+安装脚本下载并校验适合本机的发行版，把命令链接到 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，最后运行 `harness doctor`。支持 Apple Silicon 和 Intel Mac，以及 x86_64 和 arm64 Linux。
+
+如需限制会修改配置的工具，可在安装时指定名单：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- \
@@ -76,7 +52,7 @@ harness init                      # 自动找到你的验证命令（make verify
 git add .harness && git commit -m "adopt harness"
 ```
 
-然后在这个仓库里启动你的 coding agent，把活交给它。接下来发生的事由 harness 保证：
+在仓库里启动 Agent。下面的示例假设已启用 stop hook，且项目定义了 `make test-retry`。请换成自己项目的测试命令。
 
 ```text
 你       给支付客户端加重试。3 小时内要。
@@ -92,6 +68,14 @@ harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three time
           evidence: E-20260301-9d8892
 ```
 
+**测试通过，能证明客户不会被重复扣款吗？** 看看测试是否覆盖了“扣款成功，但响应超时后又重试”的情况。示例中的幂等性评审是一项独立的验收条件。
+
+| 想知道什么 | 在仓库里运行 |
+|---|---|
+| 当前任务还缺什么，谁在等我决定？ | `harness brief` |
+| 哪些验收条件还没通过？ | `harness dod check` |
+| 哪次运行提供了证据？ | `harness evidence show E-20260301-9d8892`，换成实际输出的证据编号 |
+
 如果 agent 要做不可撤销的事，会被拦下来，然后问你：
 
 ```text
@@ -100,6 +84,19 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
         Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
 你       approve R-20260301-a1b2c3
 ```
+
+## 它改变了什么
+
+| 没有它 | 有 harness |
+|---|---|
+| “完成了”只是一句话 | 完成是 `harness done`：每条验收项都在这个提交上通过，并带证据编号 |
+| agent 停下来等人推一把 | 启用 stop hook 后，任务还有未完成项时，它 拒绝结束这一轮 |
+| 要么不停弹授权，要么完全不管 | 能撤销的直接做；不可撤销的按场景问你，同一件事连续批准三次后自动放行 |
+| 重启或上下文压缩后全忘了 | 每个任务一份交接文档，随代码提交，引用全部用工作区相对路径 |
+| 旗舰模型包办一切 | 旗舰模型负责想；便宜的快模型按工单做有边界的活 |
+| 你说过的话被刷走了 | 每条消息都入档并必须归类：新任务、需求变更、决定、反馈 |
+| 一小时和一周用同一种干法 | 时间模式决定并行度、验证深度、等授权等多久 |
+| 测试记录消失，临时数据越堆越多 | 每次验证至少保留 90 天；任务启动的东西要登记、要归还 |
 
 ## 组成部分
 
@@ -189,6 +186,12 @@ HARNESS_HOME=~/.harness-sre claude      # 这是 Grace 的会话；不带它启�
 
 为什么这样设计见 [docs/architecture.md](docs/architecture.md)；它依据的需求清单、以及每一条落在哪里，
 见 [docs/design-brief.md](docs/design-brief.md)。（文档正文为英文。）
+
+## 从一项任务到一个团队
+
+今天，工程任务已经可以留下验收证据和交接记录。[org](docs/org.md) 是我们探索数字团队如何分工、授权与交接的工作名称。仓库、命令和目录仍使用 `harness`。
+
+我们想验证，换一个执行工具后，上一次人工纠正能否继续帮助下一位接手者。参阅[研发路线图](https://github.com/Danceiny/harness/issues/14)和[成本模型](docs/economics.md)，了解我们怎样衡量人工复核和返工。
 
 ## 状态
 

@@ -130,10 +130,16 @@ sh /tmp/harness-verify-locked.sh cargo test --manifest-path rust/Cargo.toml --of
 
 ## Gate (`make verify`)
 
-Run through the machine-wide lock on the final commit (`3ebd490`): exit 0 in 26 m 19 s wall —
-lib 1010 passed, 0 failed, 1 ignored; `tests/docs.rs` 18 passed; `tests/golden.rs` 15 passed;
-`tests/main.rs` 5 passed; `tests/rsi_seeds.rs` 5 passed; `tests/org_packs.rs` 5 passed;
+Run directly (no lock) on the merged tree (`d1fedf8`, after merging `origin/main` `16f68c5`): exit 0
+in 27 m 17 s wall — lib 1012 passed, 0 failed, 1 ignored; `tests/docs.rs` 18 passed;
+`tests/golden.rs` 17 passed; `tests/main.rs` 5 passed; `tests/rsi_seeds.rs` 5 passed;
+`tests/org_packs.rs` 5 passed; `tests/sell04.rs` 1, `tests/sell05.rs` 2, `tests/sell06.rs` 2;
 `harness-bridge` 8 passed.
+
+Earlier on `3ebd490` (through the lock): exit 0, lib 1010, docs 18, golden 15. CI on Linux had
+failed three queue tests because a sub-5 ms command recorded `duration_s = 0.0`, which the queue
+read as "no recorded runs": fixed in `d1fedf8` (evidence floors a recorded run at 0.01 s; the queue
+accepts a legacy `0.0` record as a measured run at 0.01 s; the queue tests use a 50 ms sleep).
 
 ## Known limits
 

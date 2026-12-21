@@ -1,0 +1,14 @@
+[1s] 1/4 build old (cb50517)
+[12s] 2/4 build candidate (cb50517 + candidate.diff)
+[21s] 3/4 frozen assertions (23) on old, then on candidate
+[26s] 4/4 candidate diff vs merged reference fix 2b710a9 (code files)
+
+== RSI-000 frozen assertions (experiments/rsi-000/assert_brief.py)
+binary      exit  passed failed  long  control  budget  failed assertions
+old            1     20      3  1458     1467     957  tail.skills, tail.method, tail.done
+candidate      0     23      0  1743     1468     958  -
+
+candidate diff == merged fix 2b710a9 code diff: YES
+elapsed: 26 s
+verdict: REPRODUCED (old 20/23 exit 1, candidate 23/23 exit 0, diff identical)
+kept: /tmp/sell-01-demo

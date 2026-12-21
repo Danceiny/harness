@@ -4,7 +4,7 @@
 - **承诺（Promise）：** 给我一个想法。我帮你把它做出来，找到客户，卖出去，并持续改进。
 - **机制（Mechanism）：** 投入 Token，沉淀能力，复利增长。
 
-[English](README.md) · [核心命题](#瓶颈不再是写出来) · [系统架构](#公司的运转闭环) · [今天能跑什么](#今天能跑起来什么与正在建什么) · [安装](#安装) · [一分钟上手](#一分钟上手) · [支持的工具](#支持的工具) · [文档](docs/README.md)
+[English](README.md) · [核心命题](#瓶颈不再是写出来) · [系统架构](#公司的运转闭环) · [今天能跑什么](#今天能跑起来什么与正在建什么) · [安装](#安装) · [一分钟上手](#一分钟上手) · [支持的工具](#支持的工具) · [文档](docs/README.zh-CN.md)
 
 今天装上 `harness`（0.2），你先拿到的是这套体系里已经跑起来的第一块：一位有名有姓的工程师席位。它和现有编程 Agent 配合工作，用机器可核对的完成标准管住交付，在不可撤销的操作前停下来等你拍板，留下绑定具体提交的证据，并在会话结束时写下可直接交接的记录。
 
@@ -21,7 +21,7 @@ harness 长期研究的是另一个问题：***人还能放心地把多少事交
 
 **用可扩展的 Token 和算力，节约不可扩展的人类注意力（Spend tokens to save human attention）。**
 
-任何一项任务都在消耗四类资源：**Token**、**算力（Compute）**、**日历时间（Time）**和**人类注意力（Human Attention）**。前两样能靠花钱线性扩展，最后一样不能。在[经济学文档](docs/economics.md)里，我们按「谁买单」把账拆成四本：**会话税**（运行中的 Agent 买单）、**维护税**（未来每次会话买单）、**人类注意力成本**（桌前的负责人买单）、**协作成本**（等别人或外部系统买单）。多花一点便宜的 Token 把验证和交接做扎实，是很划算的交换；为了省 Token 放松检查、把错误留给客户去发现，是亏本买卖。
+任何一项任务都在消耗四类资源：**Token**、**算力（Compute）**、**日历时间（Time）**和**人类注意力（Human Attention）**。前两样能靠花钱线性扩展，最后一样不能。在[经济学文档](docs/economics.zh-CN.md)里，我们按「谁买单」把账拆成四本：**会话税**（运行中的 Agent 买单）、**维护税**（未来每次会话买单）、**人类注意力成本**（桌前的负责人买单）、**协作成本**（等别人或外部系统买单）。多花一点便宜的 Token 把验证和交接做扎实，是很划算的交换；为了省 Token 放松检查、把错误留给客户去发现，是亏本买卖。
 
 我们的北极星指标是 **Verified Value per Human Attention Hour**：每消耗一小时人类注意力，系统能产出多少经过验证的有效价值。
 
@@ -103,7 +103,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 
 同一个目标，在三人初创公司和拥有多个事业部的企业里，对应的组织形态完全不同。初创公司创始人可能每天亲自见客户，最缺稳定的工程交付；大公司研发和销售都在，难的是界定谁能承诺交付日期、谁有权改动其他团队依赖的公共服务。
 
-组织层要做的，是从目标和现实约束出发，定清楚缺什么岗位、预算怎么分、拿到什么证据继续或叫停、每项决定归谁拍板。换人或者换模型时，接手者拿到的不是一堆零散聊天记录，而是完整的承诺、历史决策依据、未完成的工作和清晰的权限边界（见 [docs/org.md](docs/org.md)）。
+组织层要做的，是从目标和现实约束出发，定清楚缺什么岗位、预算怎么分、拿到什么证据继续或叫停、每项决定归谁拍板。换人或者换模型时，接手者拿到的不是一堆零散聊天记录，而是完整的承诺、历史决策依据、未完成的工作和清晰的权限边界（见 [docs/org.zh-CN.md](docs/org.zh-CN.md)）。
 
 三条协作硬边界防止授权失控：
 
@@ -117,13 +117,13 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 
 **0.2 今天装上就能跑的内核（工程席位）：**
 
-- **完成标准（DoD）与证据链。** 每个任务自带通用检查项（写明验收、消息归类、交接文档最新、验证通过、已提交、已推送、无遗留进程与临时资源）加上项目项和任务项。每一项只能由命令退出码、带证据编号的声明或写明理由的豁免来判定（`harness verify`、`harness prove`、`harness dod check`）。代码未改动时复用已通过的结果；证据至少保留 90 天。→ [docs/concepts.md](docs/concepts.md)
-- **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的归入六类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权。→ [docs/authorization.md](docs/authorization.md)
+- **完成标准（DoD）与证据链。** 每个任务自带通用检查项（写明验收、消息归类、交接文档最新、验证通过、已提交、已推送、无遗留进程与临时资源）加上项目项和任务项。每一项只能由命令退出码、带证据编号的声明或写明理由的豁免来判定（`harness verify`、`harness prove`、`harness dod check`）。代码未改动时复用已通过的结果；证据至少保留 90 天。→ [docs/concepts.zh-CN.md](docs/concepts.zh-CN.md)
+- **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的归入六类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权。→ [docs/authorization.zh-CN.md](docs/authorization.zh-CN.md)
 - **时钟与可迁移交接。** 按截止时间自动切入时间模式（`blitz`、`sprint`、`standard`、`deep`），约束并行度、验证深度和等待授权的耐心。`harness checkpoint` 把状态、决定和下一步写进 `HANDOFF.md`，换会话、换模型、换工具、换机器都不用从头交代。
 - **模型分层与前台。** 配置里把角色映射到模型层级；`harness delegate` 把有边界的工单交给快模型，返回结果记为待核实的证据，而不是既成证明。没有 stop hook 的工具用 `harness drive` 从外部兜住循环。人类消息全量入档归类，Agent 不能自行暂停或取消任务。
-- **多仓库、子任务与 P5–P9 责任分层。** 单个任务可跨多仓库，可派生[子任务](docs/task-lineage.md)并把结论回写父任务，支持标注 P5–P9 责任层（`--layer`，见 [docs/org-layers.md](docs/org-layers.md)）和跨负责人目录门禁（owner map）。同一台机器上的多位工程师共享只读团队看板（`harness board --team`），支持跨席位提问（`harness ask send --channel engineer`）、按 ID 查阅同事证据、以及移交任务（`harness task transfer`）。
-- **经济学评分与 RSI 接缝。** `harness economics score` 按单个任务或责任层（`--layer`）计算四项指标；重复犯的错可通过 `harness lesson promote` 升级为强制检查；`harness evolve` 与 `harness rsi` 用证据、ΔScore 和独立工作树回滚验证把关候选改进（见 [docs/rsi-adapter.md](docs/rsi-adapter.md)）。
-- **按需加载的方法论。** 一页纸工程手册，通过 `harness playbook` 按需读取，不塞爆常驻上下文。→ [docs/methodology.md](docs/methodology.md)
+- **多仓库、子任务与 P5–P9 责任分层。** 单个任务可跨多仓库，可派生[子任务](docs/task-lineage.zh-CN.md)并把结论回写父任务，支持标注 P5–P9 责任层（`--layer`，见 [docs/org-layers.zh-CN.md](docs/org-layers.zh-CN.md)）和跨负责人目录门禁（owner map）。同一台机器上的多位工程师共享只读团队看板（`harness board --team`），支持跨席位提问（`harness ask send --channel engineer`）、按 ID 查阅同事证据、以及移交任务（`harness task transfer`）。
+- **经济学评分与 RSI 接缝。** `harness economics score` 按单个任务或责任层（`--layer`）计算四项指标；重复犯的错可通过 `harness lesson promote` 升级为强制检查；`harness evolve` 与 `harness rsi` 用证据、ΔScore 和独立工作树回滚验证把关候选改进（见 [docs/rsi-adapter.zh-CN.md](docs/rsi-adapter.zh-CN.md)）。
+- **按需加载的方法论。** 一页纸工程手册，通过 `harness playbook` 按需读取，不塞爆常驻上下文。→ [docs/methodology.zh-CN.md](docs/methodology.zh-CN.md)
 
 **正在推进和验证（路线图，今天还不是已上线命令）：**
 
@@ -165,7 +165,9 @@ Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate`
 **状态目录结构。** 一位工程师对应 `~/.harness` 下的一个目录（可用 `HARNESS_HOME` 覆盖）：身份、策略、长期授权、记忆、教训、证据都在里面。同一台机器用 `harness engineer add` 新增工程师，或用独立的 `HARNESS_HOME` 隔离。仓库契约写在 `.harness/project.toml` 里——仓库可以让工程师更严格，但永远不能给自己放宽授权，任何放松契约的改动都要等你点头。
 
 更多接入与命令说明：[工程师接入指南](docs/engineering-start.zh-CN.md) ·
-[配置说明](docs/configuration.md) · [命令手册](docs/cli.md)（部分文档为英文）。
+[配置说明](docs/configuration.zh-CN.md) · [命令手册](docs/cli.zh-CN.md)。
+`docs/` 下的每一页都提供英文与简体中文两个版本，带双语链接的完整索引见
+[docs/README.zh-CN.md](docs/README.zh-CN.md) · [docs/README.md](docs/README.md)。
 
 ## 一分钟上手
 
@@ -215,14 +217,14 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
 | Claude Code | enforced | hook（简报、消息入档、授权闸门、停止闸门、压缩、会话记录）、skill、约定；也支持插件安装 |
 | Codex CLI | documented | 通过 `hooks.json` 安装同一套 hook、skill、约定 |
 | ZCode · Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 从外部维持循环 |
-| CC Switch 其余工具（Grok Build、Kimi Code、Hermes 等） | contract 或 experimental | 见 `harness integrate --list` 与[能力矩阵](docs/ecosystem-capability-matrix.md)；没有现场闸门实测的不升到 enforced |
+| CC Switch 其余工具（Grok Build、Kimi Code、Hermes 等） | contract 或 experimental | 见 `harness integrate --list` 与[能力矩阵](docs/ecosystem-capability-matrix.zh-CN.md)；没有现场闸门实测的不升到 enforced |
 | dsh | contract | `AGENTS.md` 与共享 skills 根；上游已有 hook 桥但本仓尚未接线；由 `harness drive` 维持循环 |
 | LoopX | bridge | 任务映射为 todo，完成校验绑定该任务的完成标准 |
 | OpenViking | bridge | 简报和搜索中的语义召回；事实与已关闭任务写回会话 |
 | Orca · CC Switch | coexist | 无需安装；原有 hook 与文件原样不动 |
 | Key | channel | 授权请求和卡住的任务直达聊天窗口 |
 
-集成级别如实标明：**enforced** 表示端到端实测通过，**documented** 表示按工具公开的 hook 规范实现，**contract** 表示只有文本约定、没有机械强制。详细验证记录见 [docs/integrations.md](docs/integrations.md)，或运行 `harness integrate --list`。
+集成级别如实标明：**enforced** 表示端到端实测通过，**documented** 表示按工具公开的 hook 规范实现，**contract** 表示只有文本约定、没有机械强制。详细验证记录见 [docs/integrations.zh-CN.md](docs/integrations.zh-CN.md)，或运行 `harness integrate --list`。
 
 ## 设计约束
 
@@ -233,12 +235,12 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
 - **常驻文本有硬预算。** 每个会话默认加载的内容受字数预算和测试守卫；方法论放在按需加载的手册里。
 - **边界摆在明面上。** 集成级别、豁免、跳过项都明确打印，不藏着。
 
-实现与取舍理由：[docs/architecture.md](docs/architecture.md) ·
-[docs/design-brief.md](docs/design-brief.md) · [examples/](examples/README.md)。
+实现与取舍理由：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) ·
+[docs/design-brief.zh-CN.md](docs/design-brief.zh-CN.md) · [examples/](examples/README.md)。
 
 ## 状态与许可
 
 **0.2** —— 工程内核已有 900+ 项测试：单元测试、通过真实二进制回放的录制会话语料、以及将文档里的每条命令、参数和链接与二进制实际命令行对齐的文档测试。每次推送，CI 会在 Linux 上跑完整测试和真实安装脚本（发行版下载、源码构建、卸载）；测试在 macOS 和 Linux 上均通过。不支持 Windows。
 
-威胁模型见 [SECURITY.md](SECURITY.md)：`harness` 约束的是过于积极的 Agent，不是防恶意 Agent 的沙箱。欢迎贡献（[CONTRIBUTING.md](CONTRIBUTING.md)），门禁是 `make verify`。
-[更新记录](CHANGELOG.md) · 许可证：[MIT](LICENSE)。
+威胁模型见 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)（[English](SECURITY.md)）：`harness` 约束的是过于积极的 Agent，不是防恶意 Agent 的沙箱。欢迎贡献（[CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) · [English](CONTRIBUTING.md)），门禁是 `make verify`。
+[更新记录](CHANGELOG.zh-CN.md)（[English](CHANGELOG.md)） · 许可证：[MIT](LICENSE)。

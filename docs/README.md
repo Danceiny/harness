@@ -1,30 +1,40 @@
 # Documentation
 
+[简体中文](README.zh-CN.md)
+
 Start with the [README](../README.md): why human attention is the bottleneck, how Builder, Seller, independent verification and RSI fit together, and how to install and run a task in sixty seconds. Setup detail is in [Engineering setup](engineering-start.md) · [工程师接入指南](engineering-start.zh-CN.md). The staff model is [Org](org.md).
 
 | Page | Read it when |
 |---|---|
-| [Concepts](concepts.md) | You want to know what an engineer, a task, the Definition of Done, evidence, the clock, the handoff, the inbox, tiers, memory and leases are — and why each exists |
-| [Task ids](task-ids.md) | How `task new` builds readable ids (project + date + slug) and how to resolve them |
-| [Task lineage](task-lineage.md) | Fork sub-tasks, unlimited threads, writeback into the parent handoff |
-| [Task recall bridge](task-recall-bridge.md) | Runtime hook for semantic multi-task context (JSON subprocess) |
-| [Authorization](authorization.md) | You want to know what is asked, what is not, how standing grants appear, and how to tune the policy |
-| [Integrations](integrations.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
-| [Ecosystem capability matrix](ecosystem-capability-matrix.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |
-| [Configuration](configuration.md) | You are editing `engineer.toml`, `project.toml` or the notify channel |
-| [Command reference](cli.md) | You need a command, an exit code or a recipe |
-| [Engineering method](methodology.md) | You want the playbooks and how method turns into checks |
-| [Economics](economics.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) |
-| [Data organization](data-organization.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
-| [Org](org.md) | How founders assign responsibility, budget work and preserve decisions across tools |
-| [Meta harness](meta-harness.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
-| [Org layers](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
-| [Enterprise R&D stack](enterprise-stack.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |
-| [Skills and levels](skills-and-levels.md) | Skill kind vs partition; domain shared/custom; ladder pointer |
-| [EKB + lark-cli](ekb-lark-cli.md) | Close-task publish to Feishu/Lark or a custom `[archive] command` |
-| [HotelByte org pack](case-hotel-be-org-pack.md) | First domain/stack bridge for the hotel monorepo family |
-| [Architecture](architecture.md) | You want to change harness, or to understand a design decision |
-| [Design brief](design-brief.md) | You want to see the requirements harness was built from, and where each one lives |
+| [Concepts](concepts.md) · [中文](concepts.zh-CN.md) | You want to know what an engineer, a task, the Definition of Done, evidence, the clock, the handoff, the inbox, tiers, memory and leases are — and why each exists |
+| [Task ids](task-ids.md) · [中文](task-ids.zh-CN.md) | How `task new` builds readable ids (project + date + slug) and how to resolve them |
+| [Task lineage](task-lineage.md) · [中文](task-lineage.zh-CN.md) | Fork sub-tasks, unlimited threads, writeback into the parent handoff |
+| [Task recall bridge](task-recall-bridge.md) · [中文](task-recall-bridge.zh-CN.md) | Runtime hook for semantic multi-task context (JSON subprocess) |
+| [Authorization](authorization.md) · [中文](authorization.zh-CN.md) | You want to know what is asked, what is not, how standing grants appear, and how to tune the policy |
+| [Integrations](integrations.md) · [中文](integrations.zh-CN.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
+| [Ecosystem capability matrix](ecosystem-capability-matrix.md) · [中文](ecosystem-capability-matrix.zh-CN.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |
+| [Configuration](configuration.md) · [中文](configuration.zh-CN.md) | You are editing `engineer.toml`, `project.toml` or the notify channel |
+| [Command reference](cli.md) · [中文](cli.zh-CN.md) | You need a command, an exit code or a recipe |
+| [Engineering method](methodology.md) · [中文](methodology.zh-CN.md) | You want the playbooks and how method turns into checks |
+| [Economics](economics.md) · [中文](economics.zh-CN.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) · [中文](rsi-adapter.zh-CN.md) |
+| [Data organization](data-organization.md) · [中文](data-organization.zh-CN.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
+| [Org](org.md) · [中文](org.zh-CN.md) | How founders assign responsibility, budget work and preserve decisions across tools |
+| [Meta harness](meta-harness.md) · [中文](meta-harness.zh-CN.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
+| [Org layers](org-layers.md) · [中文](org-layers.zh-CN.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
+| [Enterprise R&D stack](enterprise-stack.md) · [中文](enterprise-stack.zh-CN.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |
+| [Skills and levels](skills-and-levels.md) · [中文](skills-and-levels.zh-CN.md) | Skill kind vs partition; domain shared/custom; ladder pointer |
+| [EKB + lark-cli](ekb-lark-cli.md) · [中文](ekb-lark-cli.zh-CN.md) | Close-task publish to Feishu/Lark or a custom `[archive] command` |
+| [HotelByte org pack](case-hotel-be-org-pack.md) · [中文](case-hotel-be-org-pack.zh-CN.md) | First domain/stack bridge for the hotel monorepo family |
+| [Architecture](architecture.md) · [中文](architecture.zh-CN.md) | You want to change harness, or to understand a design decision |
+| [Design brief](design-brief.md) · [中文](design-brief.zh-CN.md) | You want to see the requirements harness was built from, and where each one lives |
 
 Also: [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) ·
 [Examples](../examples/README.md) · [简体中文](../README.zh-CN.md)
+
+**Bilingual scope.** Every page in `docs/` and the repository-root `README.md`, `CONTRIBUTING.md`,
+`SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md` and `CHANGELOG.md` has an English and a Simplified
+Chinese edition (`<name>.zh-CN.md`); the sync test in `rust/tests/docs.rs` holds each pair to the same
+heading structure, code block count and language switch links. `experiments/` is not translated: its
+notes and drafts are historical records, and translating them would not make the product more
+trustworthy while letting them drift from the frozen runs they describe. Texts compiled into the binary
+(`rust/data/`), `examples/` and `rsi/` are also outside this scope.

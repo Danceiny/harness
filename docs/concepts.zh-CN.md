@@ -1,0 +1,266 @@
+# 概念
+
+[English](concepts.md)
+
+harness 的活动部件不多。本页解释每个部件是什么、为什么存在，以及涉及它的命令。
+
+- [工程师](#工程师)
+- [项目](#项目)
+- [任务](#任务)
+- [完成标准](#完成标准)
+- [证据](#证据)
+- [时钟](#时钟)
+- [交接](#交接)
+- [收件箱：前台](#收件箱前台)
+- [模型分层、委派与驱动](#模型分层委派与驱动)
+- [记忆与教训](#记忆与教训)
+- [租约与回收](#租约与回收)
+- [报告](#报告)
+- [日志](#日志)
+
+授权有[自己的页面](authorization.zh-CN.md)。
+
+## 工程师
+
+工程师是一个目录——默认 `~/.harness`，除非 `HARNESS_HOME` 另有指定。它保存一切属于*谁在工作*而非*正在做什么*的东西：
+
+| 文件 | 是什么 |
+|---|---|
+| `engineer.toml` | 身份（名称、角色、关注领域、语言）、模型分层、通知渠道、保留期 |
+| `policy.toml` | 授权策略：场景、阈值、绊线 |
+| `auth.json` | 请求、长期授权的计数以及授权本身 |
+| `contracts/` | 该工程师接受的项目契约，按检出保存 |
+| `memory/*.md` | 长期记忆，每文件一条事实 |
+| `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
+| `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |
+| `leases.json` | 任务启动且尚未归还的东西 |
+| `journal/` | 只追加的事件日志 |
+| `inbox/<project>.jsonl` | 人的消息以及每条消息的归类 |
+
+一个主目录就是一位工程师。两台服务器就是两位工程师；同一台机器上的第二个 `HARNESS_HOME` 就是那里的第二位工程师。除非你复制，它们不共享任何东西。`harness setup` 创建工程师，`harness whoami` 显示它，`harness doctor` 检查它。hook 不指定主目录——它们从启动 Agent 工具的环境中继承 `HARNESS_HOME`——所以第二位工程师的会话就是带着它启动的会话。
+
+角色很重要：它会出现在每个会话简报里，所以同一仓库上的「release engineer」和「frontend engineer」会从不同的直觉出发。
+
+**同一台机器上的多位工程师。** `harness engineer add <name>` 在这位工程师旁边创建另一位工程师，拥有自己的主目录；`harness engineer list` 列出他们，以及把目录路由到各自的规则。默认情况下他们不共享任何东西——权限和记忆仍然如此。协作面是显式且基于文件的：
+
+```sh
+harness board --team                                    # every engineer here and their open tasks, read-only
+harness task transfer T-… --to <engineer>               # hand one open task to them: the record moves, owner changes
+harness ask send Q-… --channel engineer --to <engineer> # deliver an ask to their mailbox
+harness ask reply Q-… "<what was done>"                 # answer a peer ask: the reply goes back to the asker
+harness evidence show E-…                               # reads a peer's record by id when you have none (SHA-bound)
+```
+
+`harness brief` 显示你邮箱里的同伴请示以及对你已发请示的任何回复。另一位工程师的权限文件永不会被触碰（→ [授权](authorization.zh-CN.md#agent-不能做什么)）。
+
+## 项目
+
+仓库通过 `harness init` 加入，它会写入 `.harness/project.toml`——项目契约：
+
+- `[gates] verify`——说「这棵树没问题」的那一条命令。`init` 会找到它（`make verify`、`npm run test`、`cargo test`、`go test ./...`、`pytest`、……），你也可以修改。
+- `[[dod.item]]`——这里每个任务额外的完成标准项。
+- `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。
+- `[[auth.rule]]`——项目专属的不可撤销操作。
+
+在仓库拥有这个文件之前，harness 在那里保持沉默：没有 hook 会说什么或阻止什么。
+
+项目可以让工程师更严格。它不能授予权限：`decision = "allow"` 的项目规则会被忽略并报告。它也不能悄悄放松自己：工程师记住每个检出接受的契约，削弱它的改动——换一个 `verify` 命令、移除检查或绊线、关闭通用项——会变成向人的提问，未经同意不生效（→ [项目契约](authorization.zh-CN.md#项目契约)）。
+
+## 任务
+
+任务是工作的单位：标题、目标、截止时间、优先级和完成标准。
+
+```sh
+harness task new "Add retry to the payment client" --due 3h \
+    --dod "Idempotency reviewed with the payments owner" \
+    --check "Retry tests pass :: make test-retry"
+```
+
+**优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
+
+**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。它会显示在 `harness task show`、会话简报和交接中；在根因之下修复时拒绝的升级闸门尚未实现（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
+
+**状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。
+
+**每个检出一个手头任务。** 同一仓库的兄弟 git 工作树是不同检出：各自有自己的焦点（工程师主目录里的 `tasks/focus-<checkout>`，是检出 git 目录的短摘要）。在一个工作树聚焦的任务在另一个工作树里不是手头任务，所以停止闸门、简报、时钟以及一个工作树里的 `harness done` / `dod check` / `checkpoint` 永远不会解析到兄弟工作树里拿起的任务；`in_hand` 回退和停止闸门的队列只提供植根于它们所运行检出的任务。会话、证据、记忆和任务仍属于工程师，跨检出共享；任务记录指明它的工作区根（`Task::root`）。仍然只有旧版单一 `tasks/focus` 的主目录可以继续工作：那条记录只对它所属任务的检出生效，无法归属时只对主检出生效，且永不被链接工作树信任。
+
+**放下任务必须有人发话。** 停止闸门把 Agent 约束在手头任务上，所以暂停、取消或切换到另一个任务不能成为出路。每一项都需要人——在他们自己的终端，或由 Agent 指名他们这样说的那条消息：
+
+```sh
+harness task pause --why "the vendor moved the date" --from M-12
+```
+
+消息必须存在且比任务新；系统会向人展示被当作了授权的话（通知事件 `parked`），如果是误读，人可以用 `harness task focus <id>` 重新拿起任务——对已取消的任务也有效，但同样只能由其发话。Agent 只能独自决定自己临时起意且从未开始的任务。侧线工作根本不需要切换：直接做，然后 `harness done --task <id>` 关闭。
+
+任务 ID 为可读性生成——见[任务 ID](task-ids.zh-CN.md)。记录位于**工程师主目录**（0.2 中是 `$HARNESS_HOME/tasks/<id>/`）。产品仓库里可选的温镜像 `.harness/tasks/<id>/` 仅用于机器间 git 交接。
+
+**动态粒度：** 一个父任务打开期间可以派生无限多个**分叉**（`harness task fork`）处理侧线；每个分叉用自己的完成标准关闭并**回写**父任务交接。父任务 **done** 之后，可以发起无限多个**追问**（`harness task inquire`）回答后来的问题；每个回答归档到父任务上，并成为**下一次提问的上下文**。→ [任务脉络](task-lineage.zh-CN.md)。
+
+## 完成标准
+
+「完成」是软件领域最被滥用的词。在这里它是一个清单，每一项都由 Agent 的信心以外的东西判定。
+
+每个任务都有**通用项**：
+
+| 项 | 何时通过 |
+|---|---|
+| `acceptance` | 任务至少声明了自己的一条验收项 |
+| `inbox` | 人的每条消息都已归类 |
+| `approvals` | 该任务没有仍在等待的授权请求 |
+| `handoff` | 交接已更新且不含机器相关路径 |
+| `verify` | 项目的验证命令在当前代码树上通过 |
+| `committed` | 没有未提交的内容 |
+| `pushed` | 分支已推送到远端 |
+| `leases` | 任务启动的东西没有还在运行或遗留 |
+
+再加上项目的 `[[dod.item]]` 条目，以及**任务自己的项**（`D1`、`D2`、……），在创建时定义、范围变化时修改（`harness dod add`、`harness dod rm --why`）。修改「完成」的含义是允许的，但绝不静默：被移除的项连同理由于留在记录中，并像豁免一样列在给人看的关闭报告里。通用项不能为单个任务移除或豁免；人可以在 `[dod] disable` 下为项目关闭某一项。
+
+一项通过三种方式之一判定：
+
+- **命令**——`harness dod add "Retry tests pass" --check "make test-retry"`；退出码 0 即通过，运行留存为证据；
+- **证明（attestation）**——`harness dod attest D1 --evidence "reviewed with the payments owner, see PR thread"`；用于命令无法判定的事，且绝不能不说证据是什么；
+- **豁免（waiver）**——`harness dod waive D2 --why "<reason>"`；在交接和关闭记录中可见。
+
+`harness dod check` 评估全部内容，只有全部通过才退出 0。`harness done --summary "<one line: the outcome>"` 关闭任务，记录验证时的提交和证据 ID，并提交推送记录。
+
+**频繁检查很便宜。** 代码树未变时，已通过的命令不会重跑：结果按工作树内容缓存。失败从不缓存。这同时回答了两个失败模式——跳过验证，以及每次编辑后重跑整套门禁。
+
+**它是强制的，不是建议。** Agent 工具有停止 hook 时，带着未完成项结束回合会被拒绝并列出未完成项。没有时，`harness drive` 从外部维持循环。持续尝试停止而中间不做任何工作的 Agent（默认三次拒绝）不会永远循环：任务变为 `stalled` 并通知人。手里没有任务但有等待任务时，停止会被拒绝一次并点名下一个（`[stop] advance_queue`）。无法读取的项目文件或任务记录本身就是拒绝的理由——看不见的闸门不会打开——如果闸门本身崩溃，它仍然约束住，然后把任务交给人。
+
+## 证据
+
+没有运行的断言只是猜测。每次验证都会被记录：
+
+```sh
+harness verify                                   # the project's gate
+harness prove --label bench -- make bench        # any command
+harness evidence list
+harness evidence show E-20260301-9d8892
+```
+
+每条记录保存命令、工作目录、退出码、耗时、完整输出、提交和分支，以及用 `--artifact` 指名的文件。记录至少保留 90 天——这个下限无法通过配置取消——`harness gc` 移除更旧的记录。Agent 工具交出会话记录时也会一并保存。
+
+完成标准和关闭记录通过 ID 引用证据，所以「它通过了」永远可以被打开查看。
+
+## 时钟
+
+每个有截止时间的任务处于一个时间模式中，每次查看时重新计算：
+
+| 模式 | 剩余时间 | 改变什么 |
+|---|---|---|
+| `blitz` | ≤ 1 小时 | 一个目标，范围砍到必须有；立即铺开；窄验证；不等待批准——走可撤销的路线 |
+| `sprint` | ≤ 4 小时 | 并行独立部分；工作时窄验证，完整门禁一次；最多等批准 15 分钟 |
+| `standard` | ≤ 24 小时 | 先规划；委派执行；完整验证；最多等 2 小时 |
+| `deep` | 更长 | 先设计再写代码；记录决定；顺手偿还技术债；最多等 8 小时 |
+| `overdue` | 已过期 | 先说出来，与人重新规划，削减范围 |
+
+模式在会话简报里，当前时间随人的每条消息一起带上——Agent 自己没有时钟，而「你上次说话是 6 小时前」会改变下一步该怎么走。`harness clock` 打印模式及其含义；`harness task due` 修改截止时间。
+
+## 交接
+
+`HANDOFF.md` 位于任务记录旁边。顶部区块由 harness 从任务重写（状态、截止时间、完成标准及通过情况）；下面的内容属于正在做事的人：当前状态、决定及理由、下一步、引用、带日期的日志。
+
+```sh
+harness checkpoint -m "Backoff implemented; idempotency key still missing for refunds; next: test_refund_retry"
+harness handoff            # print it
+harness handoff --check    # is it portable?
+```
+
+两条规则让它跨会话、模型、Agent 工具和机器工作：
+
+1. **它随代码提交并推送**（`harness sync`，`done` 时自动）。
+2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录和无法解析的链接。
+
+被压缩或恢复的会话会被要求：以交接为准，而不是以自己的记忆为准。
+
+## 收件箱：前台
+
+人在一次对话里说话；工作有很多任务。没有结构的话，一条消息会被执行、执行一半、或遗忘。所以每条消息都会入档（`M-1`、`M-2`、……），且在 Agent 可以停止之前必须**归类（triage）**：
+
+```sh
+harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also retry on 429"
+```
+
+| 类别 | 含义 | 接下来做什么 |
+|---|---|---|
+| `task` | 新工作 | `harness task new "<title>" --from M-7 …` |
+| `change` | 已有任务的定义变了 | 更新它的完成标准 |
+| `question` | 他们想要一个答案 | 回答它 |
+| `decision` | 他们对悬而未决的事做了决定 | 记入交接 |
+| `feedback` | 他们希望工作怎么做 | `harness memory add --type feedback --from M-7 …` |
+| `stop` | 停止或切换 | 任务暂停，Agent 可以停止 |
+| `other` | 都不是 | — |
+
+仅仅是一条批准（`approve R-…`）的消息会自行归类。
+
+## 模型分层、委派与驱动
+
+所有事都用最强模型又慢又贵；所有事都用最便宜的会在难的部分失败。harness 区分**角色**、**层级**和**运行器**：
+
+- 角色 `architect`、`planner`、`reviewer`、`debugger` → `flagship` 层级；
+- 角色 `coder`、`tester`、`runner`、`scribe` → `flash` 层级；
+- 一个层级是一个 Agent CLI 加一个模型，在 `engineer.toml` 中设置——任何 CLI、任何模型、任何厂商。
+
+```sh
+harness route                     # who does what
+harness delegate --role coder "Implement backoff in client/retry.py per the handoff; run make test-retry"
+```
+
+`delegate` 写一份**工单**——任务、交接的相关部分、指令、边界以及要求的回复格式（`RESULT / CHANGED / EVIDENCE / OPEN`）——在该层级上运行，并把输出留作证据。返回的内容是一个断言：仍由完成标准决定。
+
+`harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
+
+因为任务、交接和完成标准都是仓库里的文件，同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
+
+## 记忆与教训
+
+**记忆**是应该比对话活得更久的东西：人是谁、他们希望怎么做事情、不在代码里的约束、东西放在哪。每条事实一个 Markdown 文件，由工程师拥有——而不是模型或 Agent 工具。
+
+```sh
+harness memory add --type feedback "Reports to the owner: conclusion first, no ticket numbers in the first paragraph"
+harness memory search deploy
+```
+
+最相关的记忆会出现在会话简报中。配置了 [OpenViking](integrations.zh-CN.md#openviking--bridge) 时，召回是语义化的，新事实也会发往那里。
+
+**教训**是工程师自己的错误。第一次，教训是一条笔记。第二次（`harness lesson add --same L-1 …`）就证明笔记不管用，应该不再只是文字：
+
+```sh
+harness lesson promote L-1 --check "make docs-check" --text "API docs regenerated"
+```
+
+把它变成项目里以后每个任务都必须通过的完成标准项。这就是自我改进循环：错误变成检查，而不是提醒。`harness retro` 读取日志并显示时间花在哪里——停止闸门最常抓住哪些项、任务多久停滞一次、豁免了什么。
+
+## 租约与回收
+
+Agent 会启动开发服务器、创建临时目录、构建工作树和容器——然后忘记它们。任务启动的任何东西都应登记：
+
+```sh
+harness lease add process 48213 --note "dev server on :8080"
+harness lease add path /tmp/load-test-data --ttl 2h
+harness gc --task T-20260301-load-test      # stop and remove what that task holds
+harness gc                                  # everything expired or orphaned, plus evidence past retention
+```
+
+`leases` 项在任务仍持有东西时让任务保持打开，所以清理是完成的一部分，而不是人情。`harness gc --dry-run` 显示将会释放什么。
+
+## 报告
+
+报告是为读者写的。`harness report --for <audience>` 打印一个骨架，第一行是结论，形态贴合读者：
+
+| 受众 | 读者 | 他们需要什么 |
+|---|---|---|
+| `programmer` | 评审或继续代码的人 | 微观视角：改了什么、在哪里、怎么证明的 |
+| `architect` | 拥有系统形态的人 | 宏观视角：边界、依赖、权衡、债务 |
+| `quality` | 对稳定性负责的人 | 双向兼容性、覆盖率、失败与回滚 |
+| `lead` | 只有一分钟的管理者 | 结果，以及你需要的决定或支持 |
+| `product-logic` | 产品经理 | 规则：情境 → 结果，以及你选择的默认值 |
+| `product-design` | 设计师 | 用户遇到的流程 |
+| `visual` | 评判外观的人 | 屏幕与状态，前后对比 |
+| `business` | 业务负责人 | 用他们的单位表示的影响与结果 |
+
+`harness report lint <file>` 检查草稿：结论在最先且简短，整体在预算内，读者绝不能错过的少数要点被标出——是少数，不是全部。安装了停止 hook 时，埋没结论的长最终消息会被发回一次。
+
+## 日志
+
+以上一切都会写入只追加的日志：任务开启与关闭、停止闸门拒绝、批准、长期授权、委派、hook 错误。它是 `harness retro` 读取的内容，也是你想知道你的工程师实际做了什么时读取的内容。

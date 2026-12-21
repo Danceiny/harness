@@ -1,5 +1,7 @@
 # The benchmark case: a hotel-benefits feature that took twenty-five days
 
+[简体中文](case-hotel-benefits.zh-CN.md)
+
 The roadmap is judged against one real task. Between 2026-11-23 and 2026-12-18 a single requirement —
 let travellers filter hotels by amenities and book rates that carry negotiated benefits, across ten
 repositories in three languages — was developed with two coding agents under one person's supervision.

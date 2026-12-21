@@ -1,0 +1,206 @@
+# 集成
+
+[English](integrations.md)
+
+harness 不是 Agent。它是围绕你所运行 Agent 的那一层。它能多紧地约束 Agent，取决于该 Agent 工具暴露了什么，所以每个集成都带一个**级别**，级别精确说明你能得到什么。
+
+| 级别 | 含义 |
+|---|---|
+| `enforced` | hook 已安装，并已针对真实工具端到端跑过 |
+| `documented` | 按工具公开的契约安装 hook；此处未端到端验证 |
+| `experimental` | 一条看起来合理但没人验证过的路径 |
+| `contract` | 只有说明和 skill；没有任何强制——配合 `harness drive` 使用 |
+| `bridge` | 通过工具自己的 CLI 或 API 交换状态 |
+| `coexist` | 无需安装；harness 不挡它的路 |
+| `channel` | 触达人的一种方式 |
+
+```sh
+harness integrate              # wire every tool found on this machine (user scope)
+harness integrate --list       # what is known, at which level, and whether it is here
+harness integrate claude codex # only these
+harness integrate --dry-run    # show what would change
+harness integrate --remove     # take it all back out
+```
+
+**`integrate` 从不做什么：** 它不替换自己没有写过的文件。hook 合并进工具自己的设置文件，与已有内容并存；约定写进标记块（`<!-- harness:begin -->` … `<!-- harness:end -->`），harness 加入仓库 `CLAUDE.md` 的 `@AGENTS.md` import 也是如此（已经 import 了 `AGENTS.md` 的 `CLAUDE.md` 什么都不会得到）；skill 是链接，不是 harness 创建的 `skills/harness` 原样不动。首次修改设置文件前会保留副本（放在旁边，或仓库内的 `.harness/local/backups`）。这些文件中的机密从不打印。
+
+**`--remove` 归还什么：** 期间没有其他改动时，harness 动过的每个文件都逐字节还原——行尾、末尾换行、空文件、文件权限。只包含 harness 写入内容的文件会被删除，并移除 harness 为其创建的空目录；工具自己的目录（`~/.claude`、`~/.codex`、……）保留。备份也一并删除。`--remove --dry-run` 说明将会移除什么。
+
+**harness 无法使用的文件**——不是 UTF-8、不可读、只读，或位于无法写入的目录——会被点名并原样保留。它所属的工具完全不接入（没有约定的 hook 看起来接入了实际却没有）；其他工具仍然接入，命令以 1 退出并说明留下了多少文件。`--remove` 会尽力移除其余所有内容。
+
+**范围（Scopes）。** `--scope user`（默认）为这位工程师在本机接入工具，不向任何仓库写入。`--scope project` 写入一个仓库共享且提交的接线（`AGENTS.md` 块，以及未安装 harness 时保持静默的可移植 hook）。`--scope local` 只接入一个检出，写入 `.claude/settings.local.json`。除非 git 已经忽略或跟踪该文件，harness 会把它列进仓库自己的忽略文件（`git rev-parse --git-path info/exclude`，位于 `# harness:begin` 和 `# harness:end` 之间），免得检出在完成标准看来未提交；`--remove` 精确移除这些行。链接工作树共享那个忽略文件：只要另一个工作树的 `settings.local.json` 里还有 harness hook，这些行就保留。git 之外无需忽略。
+
+**每个操作系统用户一位工程师**无需任何设置即可工作：hook 不指定工程师主目录，因此 hook 属于启动 Agent 工具的环境中 `HARNESS_HOME` 指向的那位，未设置时属于 `~/.harness`。同一操作系统用户下的第二位工程师需要在启动其 Agent 工具的环境中设置 `HARNESS_HOME`；hook 从那里继承。当使用的主目录不是 `~/.harness` 时，`harness setup` 和 `harness integrate` 会说明这一点。
+
+**doctor 的视角。** 只有工具自己的部件存在时（Claude Code 和 Codex 是 hook；仅有共享 `AGENTS.md` 块什么也没接入），该工具才算在该范围接入。缺少部件的接线会被报告为不完整并点名缺什么；harness 无法读取的文件是单独的警告。
+
+## Hook 方言
+
+每个 hook 都是同一个程序 `harness hook <event> --agent <tool>`，说一种刻意很小的方言，让一套实现服务所有带 hook 的工具：
+
+- **上下文**是 stdout 上的纯文本；
+- **拒绝**是退出码 2 加 stderr 上的原因；
+- 没有别的，除了 Claude Code 原生的 "ask" 交互式权限提示。
+
+hook **默认放行**：畸形输入、未知事件或 harness 内部崩溃永远不会弄坏 Agent——错误写入日志，`harness doctor` 会显示。在未运行 `harness init` 的仓库里，所有 hook 保持静默。`HARNESS_HOOKS=off` 在任何地方都让它们静默。
+
+| 事件 | harness 做什么 |
+|---|---|
+| 会话开始 | 简报：你是谁、时间、手头任务、其时钟、未完成项、相关记忆 |
+| 人的消息 | 记录消息，附加时间和任务行，记录在聊天里输入的批准 |
+| 工具调用前 | 授权闸门：可撤销工作静默通过；不可撤销操作被拦下并询问 |
+| 工具调用后 | 标记进展；确认原生批准确实被使用 |
+| 停止 | 停止闸门：完成标准有未完成项或消息未归类时拒绝 |
+| 压缩前 | 说明摘要中必须保留什么（Claude Code） |
+| 会话结束 | 把会话记录与证据一同保存 |
+
+在 user 或 local 范围写入的 hook 用绝对路径启动写它的二进制，绝不使用 PATH 上碰巧排在前面的 `harness`：Agent 工具的 PATH 经常不是你的 shell 的。工具拿到的 skill 是 harness 用编译进二进制的 skill 写出的文件；它以 harness 的标记结尾，所以下一个 harness 会替换它，别人写的文件永不被触碰。
+
+Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `install.sh` 放置的位置（`~/.local/share/harness/bin/harness`；`HARNESS_BIN` 可指定别处），再找 `PATH`。都没有时，hook 什么也不做：在 stderr 上说如何安装，并以 0 退出——hook 默认放行。
+
+## Claude Code — `enforced`
+
+**安装**（user 范围）：七个 hook 合并进 `~/.claude/settings.json`，约定写进 `~/.claude/CLAUDE.md` 的标记块，skill 放在 `~/.claude/skills/harness`。
+
+**或者作为插件**，带来同样的 hook 和 skill：
+
+```text
+/plugin install harness --marketplace Danceiny/harness
+```
+
+二选一。两者都装时每个 hook 会跑两遍；`harness doctor` 会警告。插件安装并启用期间，`harness integrate claude` 在 user 范围不写任何东西并说明原因，`harness doctor` 报告 Claude Code 以插件方式接入。
+
+**已验证：**
+
+- hook 契约逐事件通过真实二进制验证（`hooks` 单元测试和黄金语料的 `hooks-v1` 区域：每个事件都按插件启动器与已接入设置中命名的两种方式验证）；
+- 真实 Claude Code 客户端（2.1）针对脚本化的替身模型端点运行，一次把 hook 放在设置里，一次把本仓库作为插件加载（`claude --plugin-dir`）：简报进入模型的上下文；`git push --force origin main` 在运行前被拒绝并提交请求；带着未完成项结束回合被拒绝，会话继续；无进展的重复停止以 `stalled` 加通知结束而非死循环；可撤销命令无需提示即运行；作为插件，skill 提供给了模型；
+- `claude plugin validate .` 通过。上面的客户端运行针对的是 Python 版 harness；使用二进制时，同一契约通过插件启动器回放，客户端运行尚未重做。通过上面 marketplace 一行安装未经演练：需要客户端能访问该仓库。
+
+当你在交互式会话中时，不可撤销操作会变成 Claude Code 自己的权限提示；在那里允许即算批准。在无头运行中，或你离开时，操作被拒绝并提交请求——没人会点的提示会挂住整个运行。
+
+## Codex CLI — `documented`
+
+**安装**（user 范围）：六个 hook 写入 `~/.codex/hooks.json`，约定写入 `~/.codex/AGENTS.md`，skill 放在 `~/.codex/skills/harness`。
+
+需要知道两件事：
+
+- Codex 在运行 hook 前会审查它们：打开 Codex，运行 `/hooks`，信任 harness 条目——每次 `harness integrate codex` 后都要重做，因为信任绑定文件内容。
+- Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复。
+
+**已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
+
+## ZCode、Qoder、MiniMax Code，以及任何读取 `AGENTS.md` 的工具 — `contract`
+
+**安装：** 在工具有 skills 目录的位置安装 skill（`~/.zcode/skills`、`~/.qoder/skills`、`~/.minimax/skills`，共享的工具用 `~/.agents/skills`）；`--scope project` 时，把约定写入仓库的 `AGENTS.md`（Qoder 另加规则文件）。
+
+这些工具中没有任何东西强制约定：Agent 只是被*告知*如何工作，忽视指令的模型可以无视它。需要强制时从外部驱动——见下文。
+
+## dsh — `contract`
+
+dsh 是一个 Agent 运行时。`harness integrate dsh` 写入项目 `AGENTS.md` 块。dsh 还会读取共享 skills 根 `~/.agents/skills`，由 `harness integrate agents` 填充。
+
+2026-12-20 本机运行了 dsh `0.3.0-rc.4`：
+
+- 存在无头入口：`dsh --profile headless --json` 启动会话并写出换行分隔的事件。一次模型列表请求到达了 provider。回合本身因 `QUOTA`（余额不足）停止，所以没有真实工具调用运行。
+- `@deepseek-ai/dsh-skill-filesystem` 指定的 skill 根包括 `~/.agents/skills`。harness skill 已经在那里。`~/.dsh/skills` 不存在。
+- 官方 Claude hook 桥 `@deepseek-ai/dsh-hooks-claude-code` 已发布。`dsh plugin add` 在这里失败，因为 profile 插件管理器无法运行 pnpm。在隔离的 `DSH_HOME` 中手工挂载该桥能到达 `--dump-config`，但启动失败：`latest` `0.0.1-rc.5` 因与 dsh `0.3.0-rc.4` 不兼容被拒绝；桥的 `0.3.0-rc.4` 在已安装运行时上 import 失败（`HOOK_BLOCKED`，然后 `extractTextContent`）。
+- 桥的 README 把 Claude 的 `PreToolUse` deny 和 `Stop` block 映射到 dsh 的拦截点，并说明 `SessionStart` 上的纯 stdout 上下文未被消费。harness 把简报写成纯 stdout。该不匹配在真实会话中未验证。
+
+级别保持 `contract`。真实 dsh 会话尚未触发 harness 授权或停止闸门。设置 `[runners.dsh]` 后配 `harness drive`，例如 `command = ["dsh", "--profile", "headless", "{prompt}"]`。
+
+## 为 contract 级工具驱动
+
+要拿回强制，让 harness 从外部维持循环：
+
+```toml
+# engineer.toml — a runner is the tool's own headless command line; {prompt} and {model} are filled in
+[runners.myagent]
+command = ["myagent-cli", "--model", "{model}", "--prompt", "{prompt}"]
+
+[tiers.flash]
+agent = "myagent"
+model = "the-model-you-use"
+```
+
+```sh
+harness drive          # runs the agent on the task in hand until the Definition of Done passes
+```
+
+harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
+
+## LoopX — `bridge`
+
+[LoopX](https://github.com/loopx-project/loopx) 让长目标跨会话和 Agent 保持存活。harness 给它的每个 todo 一条真正的终点线。
+
+```sh
+harness loopx bind <goal-id>     # this project's tasks belong to that goal
+harness loopx push               # add the task in hand as a todo
+harness loopx show
+```
+
+项目绑定期间（且 `[loopx] mirror` 默认开启），每个新任务都会作为 todo 加入目标，其**完成验证命令就是该任务的完成标准**——对该任务运行 `harness dod check`。在 harness 说任务完成之前，LoopX 无法完成该 todo；已关闭的任务无论代码树走了多远，都从其关闭记录回答。
+
+这座桥按设计是单向的：认领和完成 todo 使用 LoopX 自己的租约协议，所以留在 LoopX。绑定属于工程师，不属于仓库。LoopX 的拒绝或错误永远不会让任务付出代价。
+
+**已验证**：针对 LoopX 2.3.0 和一次性注册表——bind、push、任务创建时镜像、优先级映射以及验证命令。Rust 桥保留版本矩阵（`loopx::SUPPORTED`，目前 `2.3.0`+）和可选的只读 `status_pull`（从不认领或完成）。第五波可能会把进程封装移出内核 crate；桥的**契约**保留——这不是放弃 LoopX。
+
+## OpenViking — `bridge`
+
+[OpenViking](https://github.com/volcengine/OpenViking) 是面向 Agent 的上下文数据库。harness 用它作为自己文件背后的长期记忆。
+
+- `harness memory add` 写入文件，**并**把该事实作为会话提交到 OpenViking。
+- `harness memory search` 把服务器召回的内容加到文件内容之上。
+- 会话简报召回首头任务相关的内容。
+- 已关闭的任务留下一条案例记录：问过什么、做了什么、什么证明了它。
+
+```toml
+# engineer.toml
+[memory]
+backend = "auto"            # "auto": use OpenViking when configured · "files": never · "openviking": require it
+
+[memory.openviking]
+url = "http://127.0.0.1:1933"
+api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, never stored or printed
+```
+
+`backend = "auto"` 且没有 `url` 时，harness 使用 `ov` CLI 配置的服务器。服务器宕机从不阻止工作：文件仍然是事实来源。
+
+**已验证（契约 mock）：** 公开 HTTP API 由 `bridge::openviking` 测试中的 crate 内替身服务器演练（find/sessions/commit）。普通 `http://` 用 std 客户端；`https://` 通过 PATH 上的 `curl`（无 Rust TLS 依赖）——由 `https_urls_are_routed_through_curl_on_path` 覆盖。**真实服务器：** 针对 `OPENVIKING_URL` 的可选 `rust/tests/openviking_live.sh`（官方容器 `ghcr.io/volcengine/openviking`）；不属于默认 `make verify`。Mem0 仅保留为试验性第二后端；见[全景](integrations-landscape.zh-CN.md)。
+
+## Orca 与 CC Switch — `coexist`
+
+**Orca** 在面板里运行 Agent，并安装它自己的 hook。harness 把自己的 hook 合并到旁边，卸载时保持它们不动，并记录会话在哪个面板运行。
+
+2026-12-20，本机运行着 Orca `1.4.315`。Claude Code 的设置里同时有 harness hook 和 Orca 状态 hook（7 条 harness 命令，16 条 Orca 命令）。harness 工作树里的探测终端能看到 `ORCA_PANE_KEY` 和 `ORCA_WORKTREE_ID`。在该面板下、隔离的 `HARNESS_HOME` 中运行 `harness hook session-start --agent claude`，把面板键写入了会话文件。工作树 id 是 `<repo-id>::<checkout-path>`；该检出的 harness 任务留在仓库里。Orca 面板内的真实 Claude Code 会话未启动。完成仍由 `harness dod check` 决定；Orca 的 working/waiting/done 是 UI 状态。
+
+**CC Switch** 决定某个模型别名背后是哪个 provider 和模型。harness 按别名（`opus`、`haiku`、……）路由，从不写 CC Switch 的文件——所以在那里切换 provider 会改变各层级运行的模型，而不用碰 harness。`harness doctor` 显示别名当前指向什么，因为 "flash" 悄悄指向旗舰（或反过来）是值得知道的事。
+
+## Key — `channel`
+
+在 Key 工作区（HappyClaw 家族聊天工作区）内，`harness integrate key` 把 `[notify]` 渠道指向它：批准请求、停滞和新的长期授权交给工作区的消息工具。Key 的宿主只有在消息点名聊天时才把消息发到网页之外的聊天，所以该渠道点名工作区正在答复的那个（`HAPPYCLAW_CHAT_JID`）；从网页访问时，没有别的聊天，消息落在页面上。
+
+你在终端用 `harness auth approve <id>` 答复。在对话中输入的 `approve <id>` 只有在那个聊天是已注册渠道时才算你的答复（见[配置](configuration.zh-CN.md#通知触达人类)）：Agent 的 SDK 启动的会话会把程序的提示当成人的，而 Key 尚未标记携带人的消息的回合。
+
+**已验证**：2026-12-19 针对真实宿主——一个 Key 宿主的临时实例和真实的 `happyclaw-tool`。`harness integrate key` 从工作区内部写入了渠道；批准请求到达工作区队列，宿主接收了它，并因为没点名聊天而为网页保留。其余部分依据宿主自己的规则阅读：回合之外，消息只有点名工作区绑定的聊天才能到达聊天。未演练：投递到真实 IM 聊天，以及在 harness 下由 Agent 运行的回合。
+
+工作区之外，`[notify] command` 可接任何程序——见[配置](configuration.zh-CN.md#通知触达人类)。
+
+## Gemini CLI、OpenCode、GitHub Copilot — `experimental`
+
+列出来是为了让 `harness integrate --list` 说真话：每个都有公开的 hook 或插件面，但 harness **不**为它们自带新的内核方言。`harness integrate gemini|opencode|copilot` 仍会安装共享 skill，且当 **agent-hooks** 或 **agentseam** 在 PATH 上时还会运行 `adapter_wire::wire`（本地 hook → `harness hook auto`，然后运行该适配器的安装器）。来自 agent-hooks 的 hook 载荷在 `hooks::normalize_borrowed_payload` 中归一化。级别保持 `experimental`，直到此处记录到针对真实 CLI 的端到端运行。OpenCode 的进程内插件由 agent-hooks 的分阶段插件桥覆盖——不是设置合并。
+
+## CC Switch 的其他 Agent 工具
+
+CC Switch 目前管理 19 个工具。`harness integrate --list` 点名每一个。此前列表中缺失的工具在记录到真实闸门之前是 `contract` 或 `experimental`；没有一个仅凭文档就升到 `enforced`。Claude Desktop 是 `coexist`。包括发现、调用、停止、证据和卸载的 measured / documented / unknown 在内的能力矩阵见[生态能力矩阵](ecosystem-capability-matrix.zh-CN.md)。
+
+## 全景、同行、RSI、借用清单
+
+谁拥有哪个平面（内核 vs LoopX vs OpenViking vs RSI vs 同行 harness），以及第五波所说的「变薄封装而不抛弃 LoopX」是什么意思：
+
+- [集成全景](integrations-landscape.zh-CN.md)
+- [生态能力矩阵](ecosystem-capability-matrix.zh-CN.md)
+- [RSI 适配器草案](rsi-adapter.zh-CN.md)
+
+## 添加工具
+
+一个集成是 `integrations::TOOLS` 中的一个条目（`rust/src/integrations.rs`）：如何检测工具、它读哪些文件，以及哪些动作（hooks 文件、约定块、skill 链接）在哪个范围适用。如果工具拥有能注入文本并拒绝操作的 hook，它无需新的 hook 代码就能达到 `documented`——优先借用适配器而不是新方言。如实说明级别，并在本页写明你验证了什么、怎么验证的。

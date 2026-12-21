@@ -1,5 +1,7 @@
 # EKB publish (enterprise knowledge base)
 
+[简体中文](ekb-lark-cli.zh-CN.md)
+
 Hot work stays in the engineer home (`tasks/<id>/`, handoff, evidence). When a task **closes**
 (`harness done` with all DoD items passing), harness may publish a **cold** snapshot to your
 organization knowledge base (EKB): Feishu/Lark docs today via **lark-cli**, or any adapter you

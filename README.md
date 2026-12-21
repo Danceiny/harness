@@ -246,6 +246,8 @@ loosening the contract waits for human approval.
 
 More setup detail: [docs/engineering-start.md](docs/engineering-start.md) ·
 [docs/configuration.md](docs/configuration.md) · [docs/cli.md](docs/cli.md).
+Every page in `docs/` is available in English and Simplified Chinese: the index with both editions is
+[docs/README.md](docs/README.md) · [docs/README.zh-CN.md](docs/README.zh-CN.md).
 
 ## Sixty seconds
 
@@ -331,6 +333,6 @@ sessions replayed through the real binary, and doc tests that verify every CLI c
 link against the binary itself. CI runs the suite and real installer tests (release download, source
 build, uninstall) on Linux on every push; tests pass on macOS and Linux. Windows is not supported.
 
-Threat model: [SECURITY.md](SECURITY.md) — `harness` restrains an over-eager agent, not a hostile
-one. Contributions welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); `make verify` is the gate.
-[Changelog](CHANGELOG.md) · Licensed under [MIT](LICENSE).
+Threat model: [SECURITY.md](SECURITY.md) · [简体中文](SECURITY.zh-CN.md) — `harness` restrains an over-eager agent, not a hostile
+one. Contributions welcome ([CONTRIBUTING.md](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md)); `make verify` is the gate.
+[Changelog](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md) · Licensed under [MIT](LICENSE).

@@ -1,5 +1,7 @@
 # Code of Conduct
 
+[简体中文](CODE_OF_CONDUCT.zh-CN.md)
+
 ## Our pledge
 
 We want participation in this project to be a harassment-free experience for everyone, whatever their age,

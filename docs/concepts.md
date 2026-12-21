@@ -1,5 +1,7 @@
 # Concepts
 
+[简体中文](concepts.zh-CN.md)
+
 harness has few moving parts. This page explains each one, why it exists, and the commands that touch it.
 
 - [Engineer](#engineer)

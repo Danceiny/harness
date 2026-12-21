@@ -1,5 +1,7 @@
 # Design brief
 
+[简体中文](design-brief.zh-CN.md)
+
 harness was built from a written brief: what an engineer who works unattended has to get right. This
 page keeps that brief next to the code. **Each requirement of the brief, what enforces it today, and —
 where nothing does — the mechanism that will, and when.** Nothing here is counted as covered because a

@@ -1,5 +1,7 @@
 # Ecosystem capability matrix
 
+[简体中文](ecosystem-capability-matrix.zh-CN.md)
+
 Issue [#11](https://github.com/Danceiny/harness/issues/11) asks harness to support every agent
 software form that [CC Switch](https://ccswitch.io/en/docs?section=getting-started) supports.
 Issue [#27](https://github.com/Danceiny/harness/issues/27) asks for this matrix first: discover,

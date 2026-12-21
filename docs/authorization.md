@@ -1,5 +1,7 @@
 # Authorization
 
+[简体中文](authorization.zh-CN.md)
+
 An agent that asks permission for everything is useless; one that asks for nothing is dangerous. harness
 draws the line with a single question:
 

@@ -1,5 +1,7 @@
 # Skills and levels
 
+[简体中文](skills-and-levels.zh-CN.md)
+
 Three **orthogonal** axes for any harness (通用 meta + 组织 object):
 
 | Axis | Doc |

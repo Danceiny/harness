@@ -1,0 +1,365 @@
+# 配置
+
+[English](configuration.md)
+
+三个文件，都是 TOML，除 `harness setup` 和 `harness init` 写出的内容外全部可选：
+
+| 文件 | 范围 | 由谁写入 | 是否提交 |
+|---|---|---|---|
+| `$HARNESS_HOME/engineer.toml` | 这位工程师，所有项目 | `harness setup` | 否——它属于工程师自己 |
+| `$HARNESS_HOME/policy.toml` | 这位工程师的授权策略 | `harness setup` | 否 |
+| `<repo>/.harness/project.toml` | 一个仓库，所有工程师 | `harness init` | 是 |
+
+`HARNESS_HOME` 默认是 `~/.harness`。`harness doctor` 检查这三个文件，无法加载就失败。下文所有默认值都是键缺失时得到的内容。
+
+- [engineer.toml](#engineertoml)
+- [project.toml](#projecttoml)
+- [policy.toml](#policytoml)
+- [通知：触达人类](#通知触达人类)
+- [环境变量](#环境变量)
+- [状态放在哪里](#状态放在哪里)
+
+## engineer.toml
+
+```toml
+[engineer]
+id = "ada-buildbox"          # unique per engineer; in every journal line and evidence record
+name = "Ada"
+role = "backend engineer"    # any role you can name: frontend, SRE, QA, data, mobile, architect ...
+focus = ["go", "postgres", "payments"]
+level = ""                   # display shorthand (e.g. P5); structured grade below
+language = ""                # language for reports to people; empty follows the person
+bio = ""                     # one line on how this engineer works
+
+[engineer.grade]             # normative layer; ladder tops at P9 (platform)
+layer = ""                   # entry | task | module | system | cross_org | platform
+label = ""                   # P5 … P9
+
+# Channel grades by problem-domain × stack (optional)
+# [[profiles]]
+# domain = "payments"
+# stack = "go"
+# layer = "module"
+# label = "P6"
+
+# --- model tiers: which model does which kind of work -------------------------------------
+[tiers.flagship]             # architecture, planning, review, hard debugging
+agent = "claude"
+model = "opus"
+
+[tiers.flash]                # the bulk of execution: coding, tests, running, writing
+agent = "claude"
+model = "haiku"
+
+[roles]                      # role → tier; add your own roles
+architect = "flagship"
+planner = "flagship"
+reviewer = "flagship"
+debugger = "flagship"
+coder = "flash"
+tester = "flash"
+runner = "flash"
+scribe = "flash"
+
+[runners.claude]             # how to run an agent headlessly; {prompt} and {model} are filled in
+command = ["claude", "-p", "{prompt}", "--model", "{model}"]
+extra = []                   # arguments appended to every run
+
+[runners.codex]
+command = ["codex", "exec", "-m", "{model}", "-s", "workspace-write", "{prompt}"]
+
+# --- reaching the human ---------------------------------------------------------------------
+[notify]
+command = ""                 # any program; see "Notify" below
+timeout_seconds = 15
+
+# --- authorization ---------------------------------------------------------------------------
+[auth]
+auto_after = 3               # approvals in a row before a standing grant; policy.toml can override per scenario
+request_ttl_hours = 24       # an unanswered request expires
+approval_ttl_hours = 4       # an unused approval expires
+native_prompt = "auto"       # Claude Code's own prompt: "auto" (only when you are there) | "always" | "never"
+chat_approval = true         # `approve R-…` sent as a message of its own in the agent's chat is your answer
+channels = []                # chat bridges allowed to relay your decisions; see "Notify" below
+protected_branches = ["main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod", "production"]
+                             # a force-push or a delete of these asks; the remote's default branch always does
+
+# --- the stop gate ---------------------------------------------------------------------------
+[stop]
+enforce = true               # false: the stop hook only reports
+max_blocks_without_progress = 3    # refusals in a row with no tool call in between, then the task stalls
+max_blocks_same_gaps = 10          # refusals against the same open items even with work in between
+advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
+
+# --- the human's messages --------------------------------------------------------------------
+[inbox]
+require_triage = true
+max_chars = 4000             # a longer message is stored truncated
+
+# --- reports -----------------------------------------------------------------------------------
+[report]
+enforce_on_stop = true       # send back a final message that is not a pyramid (every time, until it fits)
+lint_over_chars = 800        # shorter answers are never linted
+lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
+max_chars = 6000
+max_highlights = 5           # bold key points: more than this and nothing is key
+
+[brief]
+max_chars = 2000             # budget of the session brief
+
+# --- memory ------------------------------------------------------------------------------------
+[memory]
+backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
+recall_in_brief = true
+recall_limit = 3
+
+[memory.openviking]
+url = ""                     # empty: use what the `ov` CLI is configured for; http:// or https://
+api_key_env = "OPENVIKING_API_KEY"
+config_file = ""
+timeout_seconds = 4
+# https:// needs curl on PATH; files remain the source of truth either way.
+
+# --- task recall (default: lark-cli + local corpus; docs/task-recall-bridge.md) ---
+[task_recall]
+provider = "auto"
+suggest = "harness task-recall bridge"
+index = "harness task-recall bridge"
+timeout_seconds = 8
+
+[loopx]
+mirror = true                # add every new task of a bound project to its LoopX goal
+
+# --- closed-task archive (enterprise knowledge base) ---------------------------------------------
+# On `harness done`, publish a closed-task snapshot when configured.
+# Built-in Feishu/Lark: backend = "lark-cli" (needs lark-cli on PATH, authenticated).
+# Custom: set command (stdin JSON + HARNESS_EKB_* env); command wins over backend.
+# See docs/ekb-lark-cli.md and docs/data-organization.md
+[archive]
+on_close = true
+backend = ""                 # "lark-cli" for built-in publisher
+command = ""
+timeout_seconds = 60
+
+[archive.lark]
+parent_position = ""        # preferred: wiki node where closed-task docs land
+# folder_token = ""         # or --parent-token for a folder
+# wiki_token = ""
+doc_format = "markdown"
+as_identity = ""
+dry_run = false
+
+# --- evidence ----------------------------------------------------------------------------------
+[retention]
+evidence_days = 90           # 90 is the floor: a smaller number is raised to it
+
+# --- harness drive -----------------------------------------------------------------------------
+[run]
+max_iterations = 6
+time_limit = "2h"
+
+# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
+# [tools.vpn-up]
+# run = "sudo wg-quick up office"
+# about = "Bring the office VPN up"
+# scenario = "infra"           # 0.5: maps to auth.policy scenario
+```
+
+层级是 token 效率的杠杆。一个层级可以是任何 Agent CLI 加任何模型：让 `flash` 指向本地模型、更便宜的厂商，或完全不同的 Agent 工具。`harness route` 显示当前生效的映射，`harness doctor` 在某个层级的 runner 不在 `PATH` 上时给出警告。
+
+## project.toml
+
+```toml
+[project]
+id = "payments"              # stable across machines; names the evidence and inbox of this project
+name = "Payments"
+base = ""                    # the branch changes are measured against; empty: the remote's default branch
+
+# Org-tier pack git (skill bodies); harness manages checkout — see docs/data-organization.md
+# [packs]
+# remote = "git@example.com:org/acme-packs.git"
+# rev = "2026.12.18"
+# [domains]
+# ids = ["payments", "acme-payments"]
+# [stacks]
+# ids = ["go"]
+
+[gates]
+verify = "make verify"       # the one command that says this tree is good
+timeout_minutes = 30
+
+[dod]
+disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
+
+# Extra Definition-of-Done items for every task in this repository.
+[[dod.item]]
+id = "api-tests"
+text = "Backend API tests pass"
+run = "make test-api"
+when = ["api/**", "server/**"]    # only for changes that touch these paths
+
+# The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
+[tools.deploy-staging]
+run = "make deploy-staging"
+about = "Deploy the current commit to staging"
+
+[tools.prod-migrate]
+run = "make migrate-prod"
+about = "Apply pending migrations to production"
+scenario = "data-loss"       # cannot be undone: needs the human's yes
+scope = "prod-database"
+
+# Project-specific irreversible actions. A project rule can ask or deny, never allow.
+[[auth.rule]]
+id = "prod-ssh"
+scenario = "data-loss"
+command = '^ssh\s+(?:\S+@)?prod-'    # `^`: the program ssh, not the word in a commit message
+scope = "prod"
+
+[state]
+dir = ".harness/tasks"       # task records and handoffs; must stay inside the workspace
+
+[sync]
+auto_commit = true           # commit the task record when it changes state
+auto_push = true
+message = "chore(harness): {action} {task} — {summary}"
+
+[core]
+path = ["src/trade/service/**/*.go"]                  # the paths whose dependencies are the human's to decide
+dependency = ['^\s*import\s+".*/supplier', "client\\.New\\("]   # a line of a core path that matches one is a dependency
+
+# Problem domains and stacks this repo participates in (see docs/skills-and-levels.md).
+[domains]
+ids = []                     # e.g. ["hotel-distribution", "payments"]
+
+[stacks]
+ids = []                     # e.g. ["go", "typescript"]
+
+[org.ladder]                 # display map; normative layers still use English ids
+id = "alibaba-p-series"
+entry = "入职门槛"
+task = "P5"
+module = "P6"
+cross_module = "P7"
+cross_org = "P8"
+platform = "P9"              # formal top of the ladder
+
+[org.ladder.aliases]         # ByteDance comparison column — not official
+task = "1-2"
+module = "2-1"
+cross_module = "2-2"
+cross_org = "3-1"
+platform = "3-2"
+
+# Separate git repo of org packs — see docs/data-organization.md
+[packs]
+remote = ""                  # git remote of the org-packs repo
+rev = ""                     # tag or commit on the org-packs repo
+```
+
+
+`when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对任务开始时——已提交或未提交——不同的所有内容，或相对分支离开默认分支的位置，取回溯更远的那个。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样。没有 `when` 时，条目适用于每个任务。
+
+`[tools]` 是团队为运维操作拿到一个可发现入口的方式——部署、迁移、日志查询、测试账号——而不是一页 shell 片段 wiki。每次运行都记录为证据，不可撤销的操作照常走授权。
+
+`[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意即成为长期授权。shell 写入的内容在 Agent 尝试停止时判定：在每一行这样的内容被已批准的 `harness auth request owner-decision "<file>: <the line>" --scope core-path` 覆盖，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）覆盖之前，任务无法关闭。什么都没声明的仓库什么都不会被问。
+
+`[[owners.area]]` 说明哪个团队拥有哪个目录树（`owner = "payments"`、`path = ["payments/**"]`，单个 glob 或列表）。当改动触及两个及以上 owner 时，任务的完成标准会增加 `owners` 项：交接记录需要 `## Owner map` 小节，每个被触及的 owner 一行（`behavior | owner | consumers | decider | evidence`——见 `business-architecture` 手册）。没有声明区域的项目什么都不会被问，`[dod] disable = ["owners"]` 可关闭该项。
+→ [组织分层](org-layers.zh-CN.md)
+
+### 契约是接受，不只是阅读
+
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]` 和 `[[auth.rule]]`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查或绊线、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+
+## policy.toml
+
+见[授权](authorization.zh-CN.md#调整它)。`harness auth policy` 打印当前生效的策略；`harness auth policy --edit` 打开文件。
+
+## 通知：触达人类
+
+`[notify] command` 可以是任何程序。每个事件它都会在 stdin 收到一个 JSON 对象，同时以 `HARNESS_EVENT_<FIELD>` 环境变量收到相同字段：
+
+```json
+{
+  "kind": "approval",
+  "title": "Approval needed: Data or history is destroyed (protected-branch:main#baadb3a010)",
+  "body": "git push --force origin main\n\nApprove: harness auth approve R-20260301-a1b2c3 ...",
+  "urgent": true,
+  "engineer": "ada-buildbox",
+  "engineer_name": "Ada",
+  "project": "payments",
+  "task": "T-20260301-add-retry",
+  "request": "R-20260301-a1b2c3",
+  "at": "2026-03-01T09:30:00Z"
+}
+```
+
+| `kind` | 何时 |
+|---|---|
+| `approval` | 有不可撤销操作在等你的同意——或问题已撤回 |
+| `blocked` | 任务没有你就走不动，并说明确切需要什么 |
+| `stalled` | Agent 在任务上停止取得进展 |
+| `grant` | 创建了长期授权 |
+| `parked` | Agent 根据对你某条消息的解读，暂停、取消或搁置了任务——引用原文，并给出重新拿起任务的命令 |
+| `done` | 任务已关闭：结果、验证时的提交、证据、任何豁免 |
+
+`urgent` 在等待你的事项上为 true：批准、停滞，以及时间紧张的任务的阻塞。在环境中它是字符串 `true` 或 `false`。
+
+对大多数渠道来说一行就够：
+
+```toml
+[notify]
+# macOS (the title and the body go in as arguments: read out of the environment, some text makes osascript fail)
+command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' \"$HARNESS_EVENT_TITLE\" \"$HARNESS_EVENT_BODY\""
+# Linux desktop
+# command = 'notify-send "harness" "$HARNESS_EVENT_TITLE"'
+# any webhook that accepts JSON
+# command = 'curl -fsS -X POST -H "Content-Type: application/json" --data-binary @- "$MY_WEBHOOK_URL"'
+```
+
+没有配置命令时，事件只写入日志，你在对话里看到批准请求。
+
+一个同时把**你的决定**转回来的聊天桥——在你从手机答复时运行 `harness auth approve`——必须是你注册过的桥：把它的名字列在 `[auth] channels` 下，并让桥把 `HARNESS_HUMAN_CHANNEL` 设置为该名字。未注册的名字会被忽略；命令来自 Agent 的 shell 时，已注册的名字也会被忽略。
+
+## 环境变量
+
+| 变量 | 含义 |
+|---|---|
+| `HARNESS_HOME` | 工程师主目录（默认 `~/.harness`）。不同的主目录就是不同的工程师。hook 不指定主目录：它们从启动 Agent 工具的环境中继承，所以同一操作系统用户下的第二位工程师要在那里设置它 |
+| `HARNESS_HOOKS=off` | 让所有 hook 静默（总开关） |
+| `HARNESS_PROJECT` | 把这个目录当作项目，而不是从工作目录发现 |
+| `HARNESS_HUMAN_CHANNEL` | 由转发人的决定的聊天桥设置；只有名字列在 `[auth] channels` 中才被承认 |
+| `HARNESS_NOW` | 固定时钟（ISO 8601）——用于测试与回放 |
+| `HARNESS_APPLICATIONS` | 查找应用包的位置（默认 `/Applications`）——席位把它指向空目录 |
+| `HARNESS_BIN` | Agent 插件启动器（`bin/harness`）在既不在 `install.sh` 位置也不在 `PATH` 上时，去哪里找二进制 |
+| `HARNESS_SESSION`, `HARNESS_DELEGATED`, `HARNESS_DRIVEN`, `HARNESS_ROLE` | 由 harness 为它启动的进程设置；不需要你来设 |
+
+安装脚本读取 `HARNESS_VERSION`、`HARNESS_INSTALL`、`HARNESS_INSTALL_DIR`、`HARNESS_BIN_DIR`、`HARNESS_REPO`、`HARNESS_RELEASE_URL` 和 `HARNESS_REF`；见 `install.sh --help`。
+
+## 状态放在哪里
+
+```text
+$HARNESS_HOME/                    the engineer (mode 700; not in any repository)
+  engineer.toml  policy.toml  auth.json
+  contracts/<checkout>.json       the project contract this engineer accepted, per checkout
+  tasks/<task>/task.json          the task record (one directory per task)
+  tasks/<task>/HANDOFF.md         the handoff
+  tasks/focus-<checkout>          the task in hand in one checkout (git-dir digest, empty when none)
+  tasks/focus                     legacy single focus; read only when no focus-<checkout> exists
+  memory/<name>.md
+  lessons.jsonl
+  evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
+  evidence/<project>/<day>/sessions/<session>.jsonl
+  inbox/<project>.jsonl
+  journal/<month>.jsonl
+  leases.json
+  projects/<project>/             per-project engineer state (e.g. the LoopX binding)
+
+<repo>/.harness/
+  project.toml                    the project contract                          committed
+  tasks/<task>/task.json          the task record                               committed
+  tasks/<task>/HANDOFF.md         the handoff                                   committed
+  local/                          session state, caches, backups                ignored
+```
+
+代码和文档——包括任务记录和交接——都会提交并推送，所以任何机器都能继续。一切可以重新生成的东西留在本地。

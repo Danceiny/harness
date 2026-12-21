@@ -1,5 +1,7 @@
 # Contributing
 
+[简体中文](CONTRIBUTING.zh-CN.md)
+
 Thank you for helping. harness is small on purpose; the bar for a change is that it makes an engineer more
 reliable without making harness harder to trust.
 

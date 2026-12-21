@@ -1,5 +1,7 @@
 # Org — engineering staff as a system
 
+[简体中文](org.zh-CN.md)
+
 The [README](../README.md) sets out the company loop: build it, find customers, sell it, and
 improve it — spending tokens to save human attention. This page is the organization model beneath
 that loop. Leaders keep the decisions; execution seats run on tokens. Responsibilities, authority,

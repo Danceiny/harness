@@ -1,5 +1,7 @@
 # Task ids
 
+[简体中文](task-ids.zh-CN.md)
+
 Task ids are **filesystem paths** under `$HARNESS_HOME/tasks/<id>/` and appear in journal,
 evidence, EKB, and `harness task focus`. They are chosen for **semantic readability** (humans and
 agents grep and remember) and **recall efficiency** (prefix + index, not opaque UUIDs).

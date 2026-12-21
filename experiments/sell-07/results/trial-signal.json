@@ -1,0 +1,1 @@
+{"started":1,"reached_expected_output":1,"failed":[],"action":"sh experiments/sell-05/try.sh","expected_output":"sell05-try-ok","duration_s":17,"status":"pass","log":"results/trial.log"}

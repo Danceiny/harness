@@ -231,6 +231,17 @@ predicted, or cost over budget — is recorded as such.
 The historical-sample report with the top three and the reasons is in
 [`experiments/rsi-009/`](../experiments/rsi-009/README.md).
 
+A market-feedback round can also feed the queue: the SELL-07 feedback loop
+([`experiments/sell-07/`](../experiments/sell-07/README.md)) maps a round's outcome to one action
+(understanding gap → change the message; launch failure → change onboarding; real delivery failure →
+a candidate for #25; no demand evidence → pause expansion), and when the real-delivery-failure branch
+is taken and Builder accepts the engineering suggestion, it emits a candidate
+(`harness.sell.feedback.candidate/v1`) whose `evolve_entry` has the shape of an `evolve queue` entry
+(`source_kind = repeated-failure`, budget unknown where the records cannot estimate it) so RSI can
+fold it into `harness evolve queue --json` or score it with `--manual`. The loop is offline only:
+its dry run uses synthetic data, keeps the market-validation TODO open and never treats a trial as a
+purchase; no Rust core command changed.
+
 ## Replay seeds (RSI-001)
 
 A replay seed is a task cut from history that **fails on its starting tree and passes on the fix**:

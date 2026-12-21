@@ -1,0 +1,130 @@
+{
+  "schema": "harness.sell.feedback.remeasure/v1",
+  "experiment": "SELL-07",
+  "issue": "Danceiny/harness#38",
+  "round_id": "sell07-dry-run-r2",
+  "measured_at": "2026-12-21T17:34:51Z",
+  "provenance": "synthetic",
+  "metric": "first_qualified_delivery_rate_within_7d",
+  "freeze": {
+    "frozen_at": "2026-12-21T16:54:00Z",
+    "freeze_digest": "2cfe99bfebc57ecbf5f99f45095d24bdf0b26ef9058b1668cb799a2ef9561141",
+    "rules_sha256": "76b46610c633a5b765a5b16b1a42862fe0e434ba6f8ac31dcd1a5c4866f39d22",
+    "minimum_meaningful_difference_pp": 10,
+    "min_eligible_users_per_arm": 20,
+    "verdicts": {
+      "keep": "delta_pp = (current_rate - baseline_rate) * 100 >= minimum_meaningful_difference_pp and both rounds have >= min_eligible_users_per_arm eligible users",
+      "revert": "delta_pp <= -minimum_meaningful_difference_pp and both rounds have >= min_eligible_users_per_arm eligible users",
+      "insufficient": "any other case: |delta_pp| < minimum_meaningful_difference_pp, or either round has < min_eligible_users_per_arm eligible users, or a denominator is 0 (immature cohorts only)"
+    }
+  },
+  "baseline_round_id": "sell07-dry-run-r1",
+  "arms": [
+    {
+      "variant": "B-locate-the-wait",
+      "campaign_version": "sell07-2026-w51-b",
+      "baseline": {
+        "campaign_version": "sell07-2026-w48-b",
+        "numerator": 0,
+        "denominator": 40,
+        "rate": 0.0,
+        "rate_percent": 0.0
+      },
+      "current": {
+        "name": "first_qualified_delivery_rate_within_7d",
+        "status": "ok",
+        "numerator": 12,
+        "denominator": 40,
+        "rate": 0.3,
+        "rate_percent": 30.0,
+        "sample_size": 44,
+        "eligible_sample_size": 40,
+        "immature_users": 4,
+        "human_minutes": {
+          "known": 12,
+          "unknown": 0,
+          "total": 252,
+          "mean": 21.0,
+          "median": 21.5,
+          "unit": "minutes per first qualified real task"
+        },
+        "reuse": {
+          "users": 4,
+          "events": 4
+        },
+        "paid_evidence": {
+          "users": 0,
+          "records": 0,
+          "amount_usd": 0.0,
+          "unknown_amount_records": 0
+        }
+      },
+      "data_quality": {
+        "unqualified_task_accepted": 4,
+        "immature_users": 4,
+        "event_sources": [
+          "synthetic: sell-07 sample generator (make_sample.py)"
+        ],
+        "impression_sources": [
+          "synthetic: sell-07 sample generator (make_sample.py)"
+        ]
+      },
+      "delta_pp": 30.0,
+      "minimum_meaningful_difference_pp": 10,
+      "verdict": "keep",
+      "verdict_reason": "delta +30.00 pp >= +10 pp minimum meaningful difference",
+      "outcome": "demand_signal",
+      "action": "continue_next_round",
+      "owner": "Seller; owner decides expansion",
+      "counterexample": "The qualified acceptances came from the author's own accounts or from people who never ran the trial; then the rate is not demand and the outcome should be no_demand_evidence.",
+      "evaluated": [
+        {
+          "outcome": "understanding_gap",
+          "fired": false,
+          "detail": "restatement test did not run (no reader data)"
+        },
+        {
+          "outcome": "launch_failure",
+          "fired": false,
+          "detail": "trial runs: 20 started, 20 reached the expected output, 0 failed"
+        },
+        {
+          "outcome": "delivery_failure",
+          "fired": false,
+          "detail": "eligible 40 (min 20), qualified 12, unqualified attempts 4 (ratio 0.1000, max 0.25)"
+        },
+        {
+          "outcome": "insufficient_evidence",
+          "fired": false,
+          "detail": "eligible 40 (min 20), immature users 4"
+        },
+        {
+          "outcome": "no_demand_evidence",
+          "fired": false,
+          "detail": "eligible 40, qualified 12, unqualified attempts 4"
+        },
+        {
+          "outcome": "weak_demand",
+          "fired": false,
+          "detail": "rate 0.3000 vs demand signal threshold 0.30"
+        },
+        {
+          "outcome": "demand_signal",
+          "fired": true,
+          "detail": "rate 0.3000 vs demand signal threshold 0.30"
+        }
+      ]
+    }
+  ],
+  "verdict": "keep",
+  "verdict_meaning": "keep the variant: the change moved the same metric by at least the minimum meaningful difference",
+  "market_validation": {
+    "status": "open",
+    "todo": true,
+    "provenance": "synthetic",
+    "purchase_claimed": false,
+    "paid_evidence_users": 0,
+    "trial_is_not_purchase": true,
+    "note": "only simulated data in this round: market validation remains a TODO and a trial is not a purchase"
+  }
+}

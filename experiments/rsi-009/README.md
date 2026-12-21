@@ -4,17 +4,18 @@
 which every candidate carries its **source**, a **hypothesis**, **expected impact**, an
 **experiment budget** and a **falsification condition**; anything the records cannot estimate is
 `unknown` with its reason, never `0`. On the historical sample (one engineer's records of
-2026-12-20/21: 7 tasks, 412 journal events, 348 inbox lines, 28 evidence runs) it merges duplicate
-events into **20 candidates** (12 stall, 4 upstream, 2 hand-fix, 2 claim; 0 correction, 0 repeated
-failure) and ranks the **top three**: the untriaged-messages wall of task
-`T-harness-20261221-claim-and-complete-github-issue` (score 18.519), the shared `verify` wall
-(14.815) and the shared `handoff` wall (10.101). Rejection, reopening on new evidence, the
-exploration allowance, manual scores and predicted-vs-actual review all work on the same sample.
+2026-12-20/21: 7 tasks, 412 journal events — 61 `stop.block` and 4 `stop.stall` — 348 inbox lines,
+21 evidence runs on the harness project) it merges duplicate events into **20 candidates** (12
+stall, 4 upstream, 2 hand-fix, 2 claim; 0 correction, 0 repeated failure) and ranks the **top
+three**: the untriaged-messages wall of task `T-harness-20261221-claim-and-complete-github-issue`
+(score 18.519), the shared `verify` wall (14.815) and the shared `handoff` wall (10.101).
+Rejection, reopening on new evidence, the exploration allowance, manual scores and
+predicted-vs-actual review all work on the same sample.
 
 ## The queue on the historical sample — top three and why
 
 Run: `sh experiments/rsi-009/scripts/run_queue.sh experiments/rsi-009/results` (scratch
-`HARNESS_HOME`; the real `~/.harness` is never touched). Output: `results/queue-top.txt`,
+`HARNESS_HOME`; the real `~/.harness` is never touched). Output: `results/queue.txt`,
 `results/queue.json`, `results/queue-all.json`, `results/queue-adjusted.txt`.
 
 | Rank | Id | Check id | Source kind | What it is | repeat | impact | verify cost | score | Why it ranks here |
@@ -27,21 +28,23 @@ Each entry prints the `V-…` id of the `evolve list` candidate it is folded fro
 queue entry is phrased and measured with `harness evolve order <V-id>`, then `replay`/`settle`,
 `keep`/`revert` as before.
 
-Verify cost is the median wall time of the 28 evidence runs recorded on the harness project
-(2.97 s, measured from the evidence index); tokens are `unknown` (evidence runs are not
-token-metered) and cost is `unknown` (the phrasing agent's model is not known yet). The full
-20-candidate list and each candidate's `reasons` are in `results/queue-all.json`; the top-8 printed
-queue (10 slots, 2 held for exploration) is `results/queue-top.txt`.
+Verify cost is the median wall time of the evidence runs recorded for the candidate's task on the
+harness project (19 runs for the claim task, 2.97 s; measured from the evidence index); tokens are
+`unknown` (evidence runs are not token-metered) and cost is `unknown` (the phrasing agent's model
+is not known yet). The full 20-candidate list and each candidate's `reasons` are in
+`results/queue-all.json`; the top-8 printed queue (10 slots, 2 held for exploration) is
+`results/queue.txt`.
 
 ### What merged, and what the sample shows
 
-- **Duplicate events merged.** The 50 `stop.block`/`stop.stall` events of the sample name 18
-  distinct walls met twice or more; refusals recorded at the same moments are one incident, so
-  `D1`–`D4` of the claim task (reported together 11 times) is one candidate with four marks, and
-  the 2 `stop.stall` events merge into the walls they were recorded against. `D1` of the PR-43 task
-  appears in the stall event and in 4 refusals; it is one candidate (rank 4, score 3.367).
-  `evolve list` itself now counts `stop.block` as well as `stop.stall` and merges the marks a
-  refusal reported together, so the queue and the list agree on what a wall is.
+- **Duplicate events merged.** The 65 `stop.block`/`stop.stall` events of the sample name 104
+  task-scoped walls, 26 of them met twice or more; grouped by the moments they were refused, those
+  26 walls are 12 incidents (one candidate each). `D1`–`D4` of the claim task, reported together 11
+  times, is one candidate with four marks; the 4 `stop.stall` events merge into the walls they
+  were recorded against. `D1` of the PR-43 task appears in the stall event and in 4 refusals; it
+  is one candidate (rank 4, score 3.367). `evolve list` itself now counts `stop.block` as well as
+  `stop.stall` and merges the marks a refusal reported together, so the queue and the list agree
+  on what a wall is.
 - **Shared walls.** `verify`, `handoff` and `pushed` are generic DoD items; met in more than one
   task they are one candidate each, with no single task. A task's own `D1`–`D6` is scoped to that
   task, so `D1` of the claim task (rank 1) and `D1` of the PR-43 task (rank 4) are different walls.
@@ -127,7 +130,7 @@ sh /tmp/harness-verify-locked.sh cargo test --manifest-path rust/Cargo.toml --of
 
 ## Known limits
 
-- The sample is one engineer's two days on one machine (7 tasks, 28 evidence runs). It validates
+- The sample is one engineer's two days on one machine (7 tasks, 21 evidence runs on the harness project). It validates
   the mechanics; it says nothing about how often the top-ranked wall is the right thing to fix.
 - `verify cost` is the median run time of the task's recorded evidence (all runs, not only the
   check that would be added): a proxy, labelled as such in every reason line. Token and cost

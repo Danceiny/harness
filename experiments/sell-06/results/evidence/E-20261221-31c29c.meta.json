@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-31c29c",
+  "label": "sell-06 funnel tests and replay (16 python tests + 2 rust tests)",
+  "task": "",
+  "command": "sh -c 'python3 experiments/sell-06/test_funnel.py | tail -1 && sh experiments/sell-06/replay_sell06.sh --out /tmp/sell06-ev-replay'",
+  "cwd": ".",
+  "started": "2026-12-21T09:56:57Z",
+  "duration_s": 3.29,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "df434577463e72376640c29df7577dd99785bb7b",
+  "branch": "rsi/37-funnel",
+  "dirty": false,
+  "engineer": "bytedance-grvj4vdpxx",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

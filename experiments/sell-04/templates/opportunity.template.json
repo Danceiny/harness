@@ -1,0 +1,94 @@
+{
+  "schema": "harness.sell.opportunity/v1",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "kind": "external",
+  "title": "Cut the wait and human coordination of qualified deliveries when several agents run in parallel",
+  "audience": {
+    "segment": "engineering teams running several coding agents in parallel worktrees on one repository",
+    "users": "tech leads and platform engineers who run two or more agents at once",
+    "budget_decider": "engineering manager or platform owner who pays for agent seats and review time"
+  },
+  "problem": {
+    "source": [
+      {
+        "type": "issue",
+        "ref": "Danceiny/harness#9",
+        "note": "local worktrees running make verify in parallel stall each other; keep the necessary information in sync"
+      },
+      {
+        "type": "issue",
+        "ref": "Danceiny/harness#18",
+        "note": "measure lock wait, build dirs, ports and evidence seats in a concurrent run and a serial control"
+      }
+    ],
+    "statement": "When two agents run the repository gate in parallel worktrees, the second waits on a shared seat (fixed replay directory or build directory) and the wait is invisible until someone reruns or coordinates by hand.",
+    "cost_hypothesis": "Each parallel delivery pays the gate wait again plus human minutes to decide whether a failure came from its own commit or from the neighbour's run."
+  },
+  "hypothesis": {
+    "statement": "If parallel gate runs share one machine-wide seat lock instead of racing on the same fixed seat, then each run's exit code and evidence stay with its own commit and the waiting time becomes visible as lock wait instead of a corrupt or rerun result.",
+    "falsifier": "Two concurrent runs with the lock still mix exit codes or evidence, or the serial control waits as long as the concurrent run.",
+    "measure": "lock wait seconds, rerun count, human minutes, mixed evidence count (issue #18 requirements)"
+  },
+  "owner": {
+    "accountable": "harness creator worker (branch rsi/35-opportunity-pack)",
+    "role": "seller and builder for this sample",
+    "decides": "owner decides invest, stop or change direction from the weekly review of this opportunity"
+  },
+  "budget": {
+    "unit": "worker-session",
+    "amount": 1,
+    "spent": 1,
+    "note": "one worker session; tokens are accounted in the round ledger, not here"
+  },
+  "experiment": {
+    "id": "SELL-04",
+    "repo": "Danceiny/harness",
+    "script": "experiments/sell-04/measure_parallel_verify.sh",
+    "evidence_ids": ["{{EV_PACK}}", "{{EV_MEASURE}}"]
+  },
+  "tasks": [
+    {"step": "measure", "title": "Measure parallel verify contention", "task_id": "{{T_MEASURE}}", "state": "done"},
+    {"step": "demo-draft", "title": "Draft seller demo", "task_id": "{{T_DEMO}}", "state": "done"},
+    {"step": "run-simulated-trial", "title": "Run simulated trial", "task_id": "{{T_TRIAL}}", "state": "done"},
+    {"step": "package-seller-workflow-pack", "title": "Package seller-workflow org pack", "task_id": "{{T_NEXT}}", "state": "open"}
+  ],
+  "evidence": [
+    {"id": "{{EV_PACK}}", "kind": "measurement", "status": "recorded", "claim": "the seller-workflow org pack is pinned in the project contract and named in the brief", "artifact": "experiments/sell-04/check_pack_binding.sh"},
+    {"id": "{{EV_MEASURE}}", "kind": "measurement", "status": "recorded", "claim": "two concurrent workers contend on the shared seat and the serial control does not; results stay per commit", "artifact": "experiments/sell-04/measure_parallel_verify.sh"},
+    {"id": "{{EV_DEMO}}", "kind": "demo", "status": "recorded", "claim": "the demo draft names start, expected output, failure handling and rollback and cites its evidence", "artifact": "demo/demo-draft.md"},
+    {"id": "{{EV_TRIAL}}", "kind": "trial_simulated", "status": "recorded", "claim": "three offline scripted reviewers reach the expected output; simulated only, not real users", "artifact": "results/trial-result.json"}
+  ],
+  "authorization": {
+    "status": "granted",
+    "ref": "harness ask {{ASK_ID}} answered by the owner on task {{T_TRIAL}}",
+    "scope": "offline simulated trial only; no publishing, no customer contact, no telemetry"
+  },
+  "trial": {
+    "mode": "simulated",
+    "status": "completed",
+    "reviewers": 3,
+    "result": "pass",
+    "evidence_ids": ["{{EV_TRIAL}}"],
+    "note": "scripted offline reviewers in scratch directories; simulated results are listed separately and never count as user validation"
+  },
+  "validations": {
+    "technical": {"status": "passed", "evidence_ids": ["{{EV_MEASURE}}", "{{EV_DEMO}}", "{{EV_TRIAL}}"]},
+    "user": {"status": "not_started", "evidence_ids": []},
+    "paid": {"status": "not_started", "evidence_ids": []}
+  },
+  "claims": [
+    {"kind": "effect", "statement": "With one shared seat lock, parallel gate runs wait visibly instead of mixing results; shown in the scaled reproduction, not yet on real users", "evidence_ids": ["{{EV_MEASURE}}", "{{EV_TRIAL}}"]}
+  ],
+  "decision": {
+    "status": "continue",
+    "by": "owner",
+    "at": "2026-12-21",
+    "note": "continue: technical pass and the simulated trial hold; user validation and paid validation are still not started, so the next task packages the pack and seeks real trials under separate authorization"
+  },
+  "next_task": {
+    "title": "Package seller-workflow org pack",
+    "why": "turn the offline sample into a reusable org pack entry and prepare authorized real trials",
+    "layer": "module",
+    "task_id": "{{T_NEXT}}"
+  }
+}

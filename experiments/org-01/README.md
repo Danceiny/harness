@@ -117,6 +117,9 @@ written by `diff_drafts.py`. Open questions per draft are in `drafts/<company>/o
   - `pinecone-desk`: `doctor` shows the gate `sh scripts/verify-helpdesk.sh`; `dod check --no-run`
     lists all six project items (they FAIL until the company repo's scripts exist).
   - This repository's own `.harness/project.toml` was not modified.
+- Full gate on the PR branch (`sh /tmp/harness-verify-locked.sh make verify` through `harness prove`,
+  evidence `E-20261221-12d814`, head `067aeb5`, exit 0, 2483.1 s): lib 980 passed / 0 failed /
+  1 ignored, docs 18 passed, golden 15 passed, `org_packs` 5 passed, bridge crate tests passed.
 
 ## 5. Sample task by one worker following the `harness-rd` draft
 

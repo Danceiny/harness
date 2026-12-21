@@ -32,7 +32,11 @@ except BlockingIOError:
     lock=held
   fi
   seats=$(ls /tmp/harness-golden 2>/dev/null | sort | tr '\n' ',' | sed 's/,$//')
-  n=$(printf '%s' "$seats" | awk -F, 'NF>1{print NF} NF==1&&$1!=""{print 1} NF==0{print 0}')
+  if [ -z "$seats" ]; then
+    n=0
+  else
+    n=$(printf '%s\n' "$seats" | awk -F, '{print NF}')
+  fi
   printf '%s lock=%s seats=[%s] n=%s\n' "$ts" "$lock" "$seats" "$n" >> "$OUT"
   sleep 3
 done

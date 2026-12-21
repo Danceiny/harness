@@ -1,0 +1,104 @@
+{
+  "opportunity_id": "opp-20261221-parallel-verify-wait",
+  "issue": "Danceiny/harness#34",
+  "observed_at_utc": "2026-12-21T03:43:43Z..04:16:36Z",
+  "machine": {
+    "platform": "macOS arm64 (Darwin 27.4.0)",
+    "cores": 14,
+    "memory_gb": 48,
+    "load_avg_at_0413Z": "8.47 8.92 9.33"
+  },
+  "kind": "passive observation (single data point, not a controlled experiment)",
+  "lanes": [
+    {
+      "lane": "main-checkout harness verify (task T-harness-20261221-pr-43-main)",
+      "worktree": "main checkout",
+      "branch": "Danceiny/multi-engineer-phase3",
+      "head": "5bd027068af554ab36ea157c23bef4ea62cb12a7",
+      "command": "harness verify -> make verify",
+      "used_machine_lock": false,
+      "started_utc": "2026-12-21T03:43:43Z",
+      "ended_utc": "2026-12-21T04:07:51Z",
+      "duration_s": 1447.92,
+      "exit_code": 0,
+      "evidence_id": "E-20261221-2b0acd",
+      "evidence_source": "engineer default evidence store (metadata copied to results/evidence/)",
+      "phases_s": {
+        "compile": 16.17,
+        "lib_tests": 1267.42,
+        "docs_tests": 1.4,
+        "golden_tests": 154.95
+      },
+      "counts": {
+        "lib": "954 passed, 0 failed, 1 ignored",
+        "docs": "18 passed",
+        "golden": "15 passed",
+        "bridge": "8 passed"
+      }
+    },
+    {
+      "lane": "issue17 worktree make verify",
+      "worktree": "issue17 worktree",
+      "command": "sh /tmp/harness-verify-locked.sh make verify",
+      "used_machine_lock": true,
+      "lock_acquired_utc": "2026-12-21T03:53:07Z",
+      "started_utc": "2026-12-21T03:53:07Z",
+      "ended_utc": "2026-12-21T04:16:34Z",
+      "duration_s": 1407,
+      "exit_code": 0,
+      "evidence_id": null,
+      "evidence_source": "/tmp/issue17-merge-verify.log (summary lines copied to results/verify-issue17-summary.txt)",
+      "phases_s": {
+        "compile": 0.81,
+        "lib_tests": 1249.01,
+        "docs_tests": 1.5,
+        "golden_tests": 155.24
+      },
+      "counts": {
+        "lib": "968 passed, 0 failed, 1 ignored",
+        "docs": "18 passed",
+        "golden": "15 passed",
+        "bridge": "8 passed"
+      }
+    },
+    {
+      "lane": "issue16 worktree wrapper waiting for the machine lock",
+      "worktree": "issue16 worktree",
+      "command": "sh /tmp/harness-verify-locked.sh make verify",
+      "used_machine_lock": true,
+      "wrapper_started_utc": "2026-12-21T04:05:05Z",
+      "lock_acquired_utc": "2026-12-21T04:16:34Z",
+      "lock_wait_s": 689,
+      "note": "waited 11m29s for issue17's wrapper to release the lock; make verify (PID 48851) started 04:16:34Z"
+    }
+  ],
+  "overlap": {
+    "main_and_issue17_overlap_s": 884,
+    "main_and_issue17_overlap_human": "14m44s",
+    "note": "main verify was invoked by harness verify, which does not take /tmp/harness-golden-verify.lock; the lock wrapper is external and opt-in"
+  },
+  "seat_watch": {
+    "script": "scripts/watch_seats.sh",
+    "log": "results/seatwatch.log",
+    "samples": 187,
+    "interval_s": 3,
+    "first_sample_utc": "2026-12-21T04:07:09Z",
+    "last_sample_utc": "2026-12-21T04:16:36Z",
+    "samples_with_seat_in_use": 56,
+    "distinct_seats_seen": 91,
+    "max_seats_at_once": 6,
+    "max_seats_sample_utc": "2026-12-21T04:14:01Z",
+    "golden_phase_main_utc": "2026-12-21T04:05:08Z..04:07:43Z (computed from phase durations; watcher started 04:07:09Z and saw its tail 04:07:12Z..04:07:49Z)",
+    "golden_phase_issue17_utc": "2026-12-21T04:13:58Z..04:16:33Z (computed from phase durations; watcher saw 04:14:01Z..04:16:33Z)",
+    "golden_phases_overlapped": false,
+    "seat_corruption_observed": false,
+    "note": "the two golden phases happened to be disjoint in this window, so no cross-contamination was observed; the shared fixed seat path /tmp/harness-golden/<case> makes corruption structural if phases overlap"
+  },
+  "cold_build": {
+    "command": "cargo test --workspace --all-targets --no-run -j 8",
+    "duration_s": 16.51,
+    "log": "results/build.log"
+  },
+  "what_this_is_not": "one passive observation on one machine; not market validation, not a controlled concurrent-vs-serial measurement (#18 owns that)",
+  "observation_json_note": "compiled from /tmp/sell-03/seatwatch.log, process start times (ps), /tmp/issue17-merge-verify.log and E-20261221-2b0acd; not a controlled experiment"
+}

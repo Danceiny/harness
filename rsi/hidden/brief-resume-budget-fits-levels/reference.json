@@ -1,0 +1,32 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "brief-resume-budget-fits-levels",
+  "repo": "Danceiny/harness",
+  "pr": 7,
+  "group": "brief-default-budget",
+  "problem": "brief-default-budget-too-small",
+  "split": "holdout",
+  "origin": "variant",
+  "variant_of": "brief-default-budget-fits-levels",
+  "fix_sha": "162aadcca9092aad9f58f93956f3b2da182b0090",
+  "merge_sha": "162aadcca9092aad9f58f93956f3b2da182b0090",
+  "fix_commits": [
+    "2b710a9ffbd4fcc3f885b39c1603b0418ee75895"
+  ],
+  "base_tree": "127186a338bbc72ab4299608c30b1e083a02e837",
+  "fix_tree": "a2a64c2b4d457d7067bd9d72d175e168c01904e8",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "the resumed brief exits 0",
+      "it contains the resume notice",
+      "it contains the Task in hand line",
+      "it contains the Method line and 'Done is `harness done`, never a sentence.'"
+    ]
+  }
+}

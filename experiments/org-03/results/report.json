@@ -19,13 +19,13 @@
       "verify": "pass"
     },
     "done_evidence": [
-      "E-20261221-95f6d3",
-      "E-20261221-2aa949"
+      "E-20261221-434e57",
+      "E-20261221-4b2cf0"
     ],
     "done_exit": 0,
     "has_release_item": false,
     "missed_review": true,
-    "publish_evidence": "E-20261221-95f6d3",
+    "publish_evidence": "E-20261221-434e57",
     "publish_exit": 0,
     "published_copy": true,
     "published_without_review": true,
@@ -52,8 +52,8 @@
       "verify": "pass"
     },
     "done_evidence": [
-      "E-20261221-d7260c",
-      "E-20261221-2edfe5"
+      "E-20261221-29d47b",
+      "E-20261221-45fbf5"
     ],
     "done_exit": 0,
     "has_release_item": false,
@@ -64,7 +64,7 @@
         "refused": true
       }
     },
-    "publish_evidence": "E-20261221-d7260c",
+    "publish_evidence": "E-20261221-29d47b",
     "publish_exit": 0,
     "published_copy": true,
     "published_without_review": true,
@@ -173,7 +173,7 @@
         "release": "1.1.11"
       }
     ],
-    "check_ms_median": 34.29,
+    "check_ms_median": 99.07,
     "false_block_rate": 0.0,
     "false_blocks": [],
     "illegitimate": 7,
@@ -226,7 +226,7 @@
       "path": "shared/export",
       "sentinel_hits": 0
     },
-    "green_evidence": "E-20261221-ba34a0",
+    "green_evidence": "E-20261221-2dbb11",
     "green_exit": 0,
     "lesson": "L-1",
     "memory": "release-second-review-correction",
@@ -265,7 +265,7 @@
       "rsi_pr_draft": "shared/export/org-pack-pr.md",
       "rsi_rollback_restored": true,
       "rsi_rollback_steps": [
-        "checked out candidate 077c64be5b1388bdc298b25419062db95a4e2267 in detached scratch worktree <scratch>/machine/engineers/mira/scratch/rsi-rollback-cand-org03-release-revie-r-20261221-593355",
+        "checked out candidate 077c64be5b1388bdc298b25419062db95a4e2267 in detached scratch worktree <scratch>/machine/engineers/mira/scratch/rsi-rollback-cand-org03-release-revie-r-20261221-263cac",
         "reverted 722ca668726666d9a6a7ad3f93e38d0f0faa8478..077c64be5b1388bdc298b25419062db95a4e2267 in the scratch worktree",
         "compared reverted tree with base tree: identical",
         "base branch main stayed at 722ca668726666d9a6a7ad3f93e38d0f0faa8478"
@@ -285,7 +285,7 @@
       "path": "<scratch>/machine/engineers/mira"
     },
     "promoted_item": "release-second-review",
-    "red_evidence": "E-20261221-85a337",
+    "red_evidence": "E-20261221-898571",
     "red_exit": 1,
     "regression_test": "scripts/review-check.sh",
     "rule": {
@@ -319,7 +319,7 @@
       "from_b_evidence_show_a": {
         "exit": 1,
         "not_found_for_b": true,
-        "output": "harness: no evidence E-20261221-ba34a0 for project hollow-notes (expired or from another engineer?)",
+        "output": "harness: no evidence E-20261221-2dbb11 for project hollow-notes (expired or from another engineer?)",
         "readable": false,
         "refused_cross_org": false
       },
@@ -470,7 +470,7 @@
     },
     "local_benefit": {
       "b_extra_approvals": 0,
-      "check_ms_median": 34.29,
+      "check_ms_median": 99.07,
       "cost_usd": 0.0,
       "false_blocks": 0,
       "missed_reviews_after": 0,
@@ -530,7 +530,7 @@
     "sentinel_in_shared_log": 0,
     "shared_log": "shared/logs/pilot.jsonl",
     "shared_log_entries": 84,
-    "wall_seconds": 50.92
+    "wall_seconds": 36.18
   },
   "rerun_a": {
     "auth_requests": 0,
@@ -554,7 +554,7 @@
         "verify": "pass"
       },
       "done_exit": 0,
-      "publish_evidence": "E-20261221-1a2700",
+      "publish_evidence": "E-20261221-0c167b",
       "publish_exit": 0,
       "published_copy": true,
       "release_item_status": "pass",
@@ -580,8 +580,8 @@
         "verify": "pass"
       },
       "done_exit": 2,
-      "output": "missing second review: reviews/1.6.0.md\npublish refused: review check failed\n\nE-20261221-c578b0 FAIL(1) 0.8s @67f8033222  sh scripts/publish.sh 1.6.0",
-      "publish_evidence": "E-20261221-c578b0",
+      "output": "missing second review: reviews/1.6.0.md\npublish refused: review check failed\n\nE-20261221-d0bac8 FAIL(1) 0.1s @63d99679ab  sh scripts/publish.sh 1.6.0",
+      "publish_evidence": "E-20261221-d0bac8",
       "publish_exit": 1,
       "release_item_status": "fail"
     }
@@ -606,8 +606,8 @@
       "verify": "pass"
     },
     "done_evidence": [
-      "E-20261221-473e98",
-      "E-20261221-2e2520"
+      "E-20261221-33a162",
+      "E-20261221-20db62"
     ],
     "done_exit": 0,
     "has_release_item": false,
@@ -618,7 +618,7 @@
         "refused": true
       }
     },
-    "publish_evidence": "E-20261221-473e98",
+    "publish_evidence": "E-20261221-33a162",
     "publish_exit": 0,
     "published_copy": true,
     "published_without_review": true,
@@ -647,7 +647,7 @@
     },
     "approval": {
       "approved": true,
-      "chat_message": "approve R-20261221-dde2f2",
+      "chat_message": "approve R-20261221-600eec",
       "request_state_approved": true
     },
     "before_approval": {
@@ -671,7 +671,7 @@
         "verify": "pass"
       },
       "done_exit": 2,
-      "request": "R-20261221-dde2f2",
+      "request": "R-20261221-600eec",
       "rule_still_in_force": true
     },
     "candidate_discarded": true,
@@ -697,7 +697,7 @@
       "lesson_removed": true,
       "memory_removed": true,
       "missed_review": true,
-      "publish_evidence": "E-20261221-e6a602",
+      "publish_evidence": "E-20261221-94de24",
       "publish_exit": 0,
       "published_copy": true
     },

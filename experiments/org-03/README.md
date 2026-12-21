@@ -32,7 +32,7 @@ export and its PR draft) and git history. Cross-org reads from B are refused (ex
 | missed reviews before → after the correction | 1/1 (100%) → 0/8 (0.0%) |
 | extra approvals in B (before → after) | 0 → 0 |
 | human minutes | estimated 1.5 over 2 owner actions (correction, revoke approval); **not measured** — the pilot is scripted |
-| local benefit | 1 missed review → 0; 8 unreviewed publishes blocked; median check 34 ms; 0 model calls, 0 tokens, 0 USD |
+| local benefit | 1 missed review → 0; 8 unreviewed publishes blocked; median check 99 ms; 0 model calls, 0 tokens, 0 USD |
 
 ## What is here
 
@@ -59,7 +59,7 @@ record, plus the original failure:
 
 | field | value (recorded run) |
 |---|---|
-| original failure | task `T-field-notes-20261221-publish-release-1-5-0`; release 1.5.0 published without a review (`x publish` exit 0, evidence `E-20261221-95f6d3`), `dod check` done=true, task closed |
+| original failure | task `T-field-notes-20261221-publish-release-1-5-0`; release 1.5.0 published without a review (`x publish` exit 0, evidence `E-20261221-434e57`), `dod check` done=true, task closed |
 | rule owner | `ines` — publisher and owner, Helioscope Press (decided in M-1) |
 | scope | paths `releases/**` and `reviews/**`; command `harness x publish <release>`; every Field Notes release note |
 | version | rule `1`; pack rev `2026.12.20` superseded by candidate `2026.12.21-candidate` |
@@ -84,8 +84,8 @@ scripted human's input, not an output.
    exists; all items pass. B runs the same work in its own repo: the owner publishes directly.
 3. **Correction in A.** The owner's message arrives through the real chat hook (`harness hook prompt`): it lands in A's inbox as `M-1`. The agent triages it (`harness inbox triage M-1 --kind feedback -t <task>`), stores the owner's words in A's memory (`harness memory add --type feedback --name release-second-review-correction --from M-1 <text>`), adds the rule as a lesson (`harness lesson add <text>`) and generates locally: `scripts/review-check.sh` (the regression test) and the
    gated `scripts/publish.sh`. `harness prove` records the check failing on the 1.5.0 tree
-   (`E-20261221-85a337`, exit 1); `tomas-reviewer` commits `reviews/1.5.0.md`; `harness prove`
-   records it passing (`E-20261221-ba34a0`, exit 0); `harness correct --lesson L-1 --check "sh scripts/review-check.sh" --bad <red> --good <green>` replays both trees and prints `verified=true bad_exit=1 good_exit=0`. Only then `harness lesson promote L-1 --check "sh scripts/review-check.sh" --item release-second-review --text <text> --when "releases/**" --when "reviews/**"` adds the
+   (`E-20261221-898571`, exit 1); `tomas-reviewer` commits `reviews/1.5.0.md`; `harness prove`
+   records it passing (`E-20261221-2dbb11`, exit 0); `harness correct --lesson L-1 --check "sh scripts/review-check.sh" --bad <red> --good <green>` replays both trees and prints `verified=true bad_exit=1 good_exit=0`. Only then `harness lesson promote L-1 --check "sh scripts/review-check.sh" --item release-second-review --text <text> --when "releases/**" --when "reviews/**"` adds the
    Definition-of-Done item (a tightening: in force at once, no approval filed), and the rule record
    is committed.
 4. **Org Pack candidate.** A commit on the pack repo adds the `release-review` custom domain
@@ -188,7 +188,7 @@ needed.
 
 - **The human is scripted.** The correction and the revoke approval are fixtures sent through the
   real chat hook (`harness hook prompt`); the minutes (1.0 + 0.5 = 1.5) are estimates per action,
-  not measured on a person, and the replay's wall time (≈ 51 s in the recorded run, most of it
+  not measured on a person, and the replay's wall time (≈ 36 s in the recorded run, most of it
   process starts) is machine time. A live pilot would measure a person's minutes.
 - **Offline by design.** No model calls, no tokens, no USD: the "agent" steps are scripted
   harness commands.

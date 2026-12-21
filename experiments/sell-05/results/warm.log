@@ -1,0 +1,9 @@
+# SELL-05 trial (no publishing, no customer contact, no telemetry; scratch HOME, TMPDIR and cargo target; nothing touches ~/.harness)
+commit=4a9dc427265f version=0.2.0 fix=private-seat-roots
+scratch=/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T//sell05-try.i0TVX2
+step=build build_s=1 log=/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T//sell05-try.i0TVX2/logs/build.log
+step=seat_contention seat_s=5 concurrent_wait_s=0,1 serial_wait_s=0,0 contention_reproduced=yes serial_clean=yes results_isolated=yes
+step=concurrent_golden area=golden_setup wall_s=9 lane_a_exit=0 lane_b_exit=0 lane_a_s=9 lane_b_s=9 passed_per_lane=1 leftover_seat_roots=0
+timings total_s=15 build_s=1 seat_s=5 concurrent_golden_wall_s=9
+scratch_cleaned=yes
+sell05-try-ok

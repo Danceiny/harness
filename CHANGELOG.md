@@ -24,7 +24,21 @@ All notable changes to this project are recorded here. The format follows
   12/48 = 25.00 % vs github 18/31 = 58.06 %, unknown 2/6) demonstrates the two-channel drop-off;
   `replay_sell06.sh` regenerates, validates and reports it; tests: `experiments/sell-06/test_funnel.py`
   (16 tests) and `rust/tests/sell06.rs`. Offline only; no Rust product code changed.
-
+- **SELL-05 positioning, market education and one timed trial (`experiments/sell-05/`, issue #36).** Two
+  expression variants for the same audience — tech leads running 2–4 coding agents in parallel worktrees:
+  A teaches the reader to calculate the coordination cost of parallel agents, B shows how to locate the
+  verification wait (shared seat, external lock, gate runtime). Each has a homepage hero, GitHub description,
+  README first paragraph, Changelog entry and X draft (≤280 characters), all pointing at one reproducible
+  trial action: `sh experiments/sell-05/try.sh` -> last line `sell05-try-ok` (build → scaled #9/#18 seat
+  contention → two concurrent golden lanes with no leftover seat roots; every write in a scratch directory;
+  failure keeps the logs and prints `rm -rf <scratch>`; about 15.65 s warm / 29.02 s cold on a 14-core macOS
+  machine, n=1). Every performance number in the copy is bound to harness 0.2.0, a commit and an evidence id
+  or recorded no-id reason in `claims.json`; hypotheses carry falsifiers and unbound numbers are refused by
+  `test_materials.py`. Positioning v1 (audience, one line to remember per variant, restatement test method)
+  is in `positioning.json` and `restatement-test.md`; `.github/PULL_REQUEST_TEMPLATE.md` gains "Who benefits"
+  and "How to verify" lines, skippable for purely internal changes. Tests: `experiments/sell-05/test_materials.py`
+  (125 checks incl. negative cases) and `rust/tests/sell05.rs`. Materials only: nothing published, no customer
+  contacted, no telemetry; no Rust product code changed.
 - **SELL-04 Seller workflow sample (`experiments/sell-04/`, issue #35).** A versioned opportunity record
   (`harness.sell.opportunity/v1`) links one `opportunity_id` to its audience, problem source, hypothesis,
   owner, budget, experiment, tasks, evidence, trial result, validations and decision; a stdlib-only

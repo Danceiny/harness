@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-f3dbd3",
+  "label": "sell-05 timed trial warm",
+  "task": "",
+  "command": "sh -c 'sh experiments/sell-05/try.sh --target target 2>&1 | tee /tmp/sell05-ev2/out/warm.log'",
+  "cwd": ".",
+  "started": "2026-12-21T10:29:04Z",
+  "duration_s": 15.65,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "4a9dc427265ff4cd3ccd0139c8dccc5dfd006d65",
+  "branch": "rsi/36-positioning",
+  "dirty": true,
+  "engineer": "bytedance-grvj4vdpxx",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

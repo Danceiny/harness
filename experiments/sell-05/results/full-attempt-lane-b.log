@@ -1,0 +1,29 @@
+            Blocking waiting for file lock on build directory
+    Finished `test` profile [unoptimized] target(s) in 0.55s
+     Running tests/golden.rs (<repo>/target/debug/deps/golden-c2096c543e698e1a)
+
+running 17 tests
+test support::recording::a_string_is_written_as_python_writes_it ... ok
+test support::recording::an_entry_is_found_by_its_braces_not_by_what_its_strings_say ... ok
+test support::recording::an_entry_is_written_the_way_the_recorder_wrote_it ... ok
+test support::recording::recording_rewrites_one_entry_in_place_and_adds_one_at_the_end ... ok
+test support::seats::a_world_removes_only_its_own_seat_root_and_never_the_shared_one ... ok
+test support::seats::stale_roots_of_dead_replays_are_reclaimed_and_live_ones_are_kept ... ok
+test normalizer_matches_the_recorded_samples ... ok
+test golden_init_v1 ... ok
+test golden_report ... ok
+test golden_leases ... ok
+test golden_setup ... ok
+test golden_memory ... ok
+test golden_evidence_v1 ... ok
+test golden_auth has been running for over 60 seconds
+test golden_auth_check has been running for over 60 seconds
+test golden_hooks_v1 has been running for over 60 seconds
+test golden_tasks_v1 has been running for over 60 seconds
+test golden_auth ... ok
+test golden_hooks_v1 ... ok
+test golden_tasks_v1 ... ok
+test golden_auth_check ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 263.25s
+

@@ -69,8 +69,11 @@ evolve
 evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
 evolve list	--kind
 evolve order	
+evolve queue	--all --explore --json --manual --no-explore --note --slots
+evolve reject	--reason --undo
 evolve replay	--bad --check --good --quiet
 evolve revert	--bad --check --good --quiet --run
+evolve review	--json --list --note --round
 evolve settle	--check --run
 formal	
 formal check	
@@ -111,7 +114,7 @@ memory show
 playbook	
 prove	--artifact --label --task --timeout -t
 report	--for --task -t
-retro	--all --days -a
+retro	--all --days --hygiene -a
 route	
 rsi	
 rsi adopt	--baseline --manifest
@@ -124,8 +127,9 @@ self
 setup	--bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	
-task block	--need --reason --task -t
+task block	--need --reason --recommend --task -t
 task cancel	--from --why
+task detach	--session
 task due	--task -t
 task edit	--goal --important --layer --not-important --not-urgent --task --title --urgent -t
 task focus	--from
@@ -152,4 +156,11 @@ tools
 verify	--task -t
 version	
 whoami	
+worker	
+worker check	--json --worker
+worker deliver	--delivery --evidence --note --root --task -t
+worker init	--force --id --org --owner --round
+worker migrate	--force --from --org --owner --round --write
+worker show	--json --worker
+worker use	--evidence --model --note --round --task --version -t
 x	

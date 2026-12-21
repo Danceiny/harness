@@ -25,8 +25,9 @@ harness playbook call-chain       # one page
 | `long-term` | 想走捷径时；同一个纠正出现两次；比会话更长寿的工作 | 维护而不是支撑；短期方案是带到期日的声明式例外；教训只学一次 |
 | `authorization` | 做任何可能不可撤销的事情之前 | 可撤销：直接做。不可撤销：按场景请示 |
 | `environment` | 运行运维操作；验证；创建会留存的东西 | 运维只有一个入口；保留证据；拿走什么就归还什么 |
-| `expression` | 写任何要给人读的东西 | 结论先行、简短、标出要点——为那个读者而写 |
-| `definition-of-done` | 创建任务；结束回合；说「做完了」 | Done 是由检查决定的清单，不是感觉 |
+| `expression` | 写任何要给人读的东西 | 结论先行、坦诚（不含糊、坏消息放前面）、简短、标出要点——为那个读者而写 |
+| `leadership` | 制定目标/战略、跨席位授权、对齐 P7–P9（`2-2`–`3-2`）的工作、升级或做复盘 | 给上下文而非控制、高标尺（`interrogate`）、全局最优、坦诚升级（`--recommend`）、Day-1 卫生 |
+| `definition-of-done` | 创建任务；结束回合；说「做完了」 | Done 是由检查决定的清单，不是感觉；通过检查是地板，不是天花板 |
 | `token-efficiency` | 规划大任务；选择模型；委派 | 旗舰模型思考，快模型执行；任何模型都能接手的交接——会话税那一页；见[经济学](economics.zh-CN.md) |
 | `super-agent` | 作为与人对话的唯一入口 | 给每条消息建模、保持多个任务、不丢任务地切换 |
 | `time-sense` | 每个回合；任何截止时间 | 一小时和一天是不同的工作：并行度、深度、等待 |
@@ -38,7 +39,7 @@ harness template                  # the list
 harness template rca              # one, to stdout
 ```
 
-`task-brief`、`design`、`adr`、`rca`、`test-plan`、`status`——把结论放在最前面的骨架，并在本该写断言的地方要求提供证据。
+`task-brief`、`context-brief`、`design`、`adr`、`rca`、`test-plan`、`status`——把结论放在最前面、厘清上下文与自主边界的骨架，并在本该写断言的地方要求提供证据。
 
 ## 方法在哪里变成机制
 
@@ -54,9 +55,11 @@ harness template rca              # one, to stdout
 | 人说过的话不能丢 | 收件箱及其归类 |
 | 知道现在几点 | 简报里的时钟与每条消息上的时间 |
 | 留下交接 | `handoff` 检查项及其可移植性检查 |
-| 结论先行 | `harness report lint`，以及对过长最终消息的检查 |
+| 结论先行且坦诚 | `harness report lint`（金字塔形态 + 结论含糊检查），以及对过长最终消息的检查 |
+| 带着建议升级 | `harness task block --recommend`（以及可选的 `[gates] require_block_recommendation`） |
+| 高影响工作用高标尺 | `harness interrogate`（在 `[gates] interrogate_layers` 上自动强制） |
 | 收拾干净 | `leases` 检查项；`harness gc` |
-| 同一个错不犯第二次 | `harness lesson promote` 把它变成检查 |
+| 同一个错不犯第二次——并保持精简 | `harness lesson promote` 把重复变成检查；`harness retro --hygiene` 审计维护税与流程表演 |
 
 无法检查的东西仍然是建议，放在需要它的那一页上。
 

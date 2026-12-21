@@ -104,6 +104,7 @@ lint_over_chars = 800        # shorter answers are never linted
 lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
 max_chars = 6000
 max_highlights = 5           # bold key points: more than this and nothing is key
+check_hedging = true         # flag vague hedging ("probably", "mostly done", "基本完成") in the opening conclusion
 
 [brief]
 max_chars = 2000             # budget of the session brief
@@ -190,6 +191,8 @@ base = ""                    # the branch changes are measured against; empty: t
 [gates]
 verify = "make verify"       # the one command that says this tree is good
 timeout_minutes = 30
+interrogate_layers = []      # optional high-bar layers (e.g. ["system", "cross_org", "platform"] or ["2-2", "3-1", "3-2"]) requiring `harness interrogate`
+require_block_recommendation = false  # require `--recommend` on `harness task block` so escalations carry options/defaults
 
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote

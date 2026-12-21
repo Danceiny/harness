@@ -1,0 +1,90 @@
+# Worker 记录——切换 Agent 工具，工作不丢
+
+[English](worker-record.md)
+
+**worker** 是一位在执行它的 Agent 工具变化时仍能保住工作的席位。Claude Code、Codex、其他 CLI 或云端 runner 是可互换的**执行（execution）**；worker 是拥有任务、预算、交付物和历史记录的席位。切换工具只改变 `executions` 列表，别的都不变。
+
+记录文件是工程师主目录中的 `worker.json`（`$HARNESS_HOME/engineers/<name>/worker.json`，与 `engineer.toml` 同级），schema 为 `harness.worker/v1`。它由下面的内核命令写入；其中没有任何内容对内核已在别处保存的事实具有权威性。
+
+## 记录保存什么——以及指向什么
+
+| 资产 | 事实来源在哪 | `worker.json` 保存什么 |
+|---|---|---|
+| 负责人、组织 | `worker.json` | `id`、`org`、`owner`、`engineer`——永不因切换工具而改变 |
+| 预算余额 | 轮次账本（`rounds/<id>/`、`harness economics reconcile`） | `round`——只存 id；`worker show` 从账本读取余额 |
+| 交付物 | `worker.json` + 磁盘上的文件 | `deliverables`：路径、SHA-256、大小、证据、**交付键**、修订版本 |
+| 未完成项 | 任务记录（`tasks/<id>/task.json`、`asks.json`、`HANDOFF.md`） | 不存——`worker show` 从同一主目录读取 |
+| 历史与证据 | `worker.json` 的 `executions` + 证据库 | 每一步：`seq`、`at`、`tool`、`version`、`model`、`task`、`session`、`evidence`、`authority`、`what` |
+| 权限 | `engineer.toml`、`policy.toml`——属于人 | 每次执行的摘要（`authority`），由 `worker check` 检查；`worker` 永不编辑它们 |
+
+为什么是指向而不是复制：预算或完成标准的第二份副本就是第二个事实来源。授权内核从不读取 `worker.json`，所以写入记录的任何内容——无论是切换工具还是 Agent 写的——都不能扩大权限。每次执行保存 `engineer.toml` + `policy.toml` 的摘要；切换工具记录相同摘要，而之后的人工编辑会被 `harness worker check` 报告，直到下一次 `harness worker use` 重新建立基线。
+
+## 最小字段（`harness.worker/v1`）
+
+只有六个键是必需的；其余可选，为空时省略。
+
+| 字段 | 含义 |
+|---|---|
+| `schema` | `"harness.worker/v1"` |
+| `id` | Worker id（默认：工程师 id） |
+| `org` | Worker 所属组织（`harness-rd`、`pinecone-desk`、……）；空的 `org` 会被 `init`/`migrate` 拒绝 |
+| `owner` | 对工作负责的工程师 id（默认：工程师 id） |
+| `engineer` | 本机上的工程师主目录名（`engineers/<name>`） |
+| `executions` | 带版本的历史（可为空） |
+
+可选：`round`（账本轮次）、`current`（最新的工具与版本）、`deliverables`、`migrated_from`（迁移记录来自的旧 Engineer 数据）。未知键保留。
+
+一次执行是 `{seq, at, tool, version, model?, task?, session?, evidence?, authority, what?}`。`version` 必须是真实版本：不用 `--version` 记录的步骤存为 `"unknown"`，`harness worker check` 会报告它。交付物是 `{id, at, path, root?, sha256, bytes, task?, evidence?, delivery, note?, versions[]}`；`versions` 中每一项是一个修订 `{revision, at, sha256, bytes, evidence?, execution, note?}`。
+
+## 命令
+
+```sh
+harness worker init --org harness-rd --round round-1   # write worker.json for this engineer home
+harness worker use claude --version 2.1.353 --model deepseek-flash --evidence E-… --task T-…
+harness worker deliver retry.py --delivery run-1:cand-1 --evidence E-… --task T-…
+harness worker show                                     # owner, current tool, budget balance, executions, deliverables, open items, evidence
+harness worker show --json
+harness worker check                                    # exit 0 when sound; 2 with the problems otherwise
+harness worker migrate --org harness-rd                 # old Engineer data → a v1 record (prints; --write writes)
+```
+
+- `worker use <tool> --version <v> [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]` 追加一次执行（`seq` 1、2、……），设置 `current`，并把权限摘要与上一步比较。它永不写 `engineer.toml` 或 `policy.toml`。
+- `worker deliver <path> --delivery <key> [--evidence E] [--task T] [--root DIR] [--note TEXT]` 对工作区内的文件做内容寻址。一个交付物是 `(delivery, path)`：
+  - 内容相同——不新增（「不重复添加」）；
+  - 内容变化——同一交付物的**新修订**，交付键不变；
+  - 同一键下的第二个文件——同键的第二个交付物。
+  一个交付键就是轮次账本里的一行，无论消耗了多少次执行、文件和修订，都只计费一次。
+- `worker check` 校验 schema、id、执行顺序与版本、权限摘要、磁盘上的交付物（SHA-256）、本主目录证据库中的证据 id，以及轮次预算（`over_budget` 算问题）。缺失的轮次或缺失的交付物算问题，绝不猜一个值。
+
+## 三条保证
+
+**拒绝跨组织访问。** 同一台机器上的两个工程师主目录都有带组织的 worker 记录且组织不同时，当前 worker 不能读取对方的记录、检查它、按 id 查看其证据、在团队看板列出其任务，或向其移交任务。每项都以退出码 4 拒绝，消息为 `cross-organization access refused: this worker belongs to organization …`。`harness board --team` 按名字和组织列出另一组织的工程师并打印 `another organization — not shown`，不读取他们的任何任务。**没有** worker 记录的主目录没有组织，所以旧 Engineer 数据照常工作。
+
+**权限不会随工具扩大。** 授权内核只读 `policy.toml` 和 `engineer.toml`。`harness worker use` 在每次执行旁记录这两个文件的摘要；切换前后摘要相同，`harness auth policy` 逐字节一致，`harness auth check` 对同一命令返回同样判定，pre-tool hook 在新工具名下拒绝同一命令。人工修改规则时 `worker check` 报告 `authority changed since execution N`——它永不回滚这些修改。
+
+**同一交付不会重复计费。** 分两部分：
+- worker 记录：一个交付键 → 一行账本；同键下的修订和额外文件不增加第二次交付；重复交付相同内容不会新增；
+- 轮次账本：`harness economics reserve` 拒绝已被预留或结算的 call id，`harness economics settle` 把重复的 `event_id`（或同一 `call_id` 的重试）折叠为一次计费，`harness economics reconcile` 每个交付键列一行。
+
+## 旧 Engineer 数据与迁移
+
+旧 Engineer 数据——只有身份和分层的 `engineer.toml`，没有 `root`、`baselines`、`layer` 或 `parent` 的任务，没有 `worker.json`——**照旧可读**：
+
+- `harness whoami`、`harness task list`、`harness task show`、`harness handoff` 原样读取（任务记录的新字段是可选的）；
+- `harness worker show` 说明没有记录以及如何创建（退出 1）；`harness worker check` 同样说明；
+- 没有组织 → 没有跨组织拒绝。
+
+要派生 v1 记录：`harness worker migrate --org <id>` 读取 `engineer.toml`（以及 `--from <old home>` 指定的另一个主目录，只读）并打印记录；`--write` 写入当前主目录的 `worker.json`（没有 `--force` 时不覆盖已有文件）。派生记录把 `id` 和 `owner` 设为工程师 id，`engineer` 设为主目录名，`org`/`round` 来自参数，`migrated_from` 设为 `{engineer_toml, engineer_id, engineer_name, at}`。其他内容都不重写。样例在 [`experiments/worker-01/migration/old-engineer/`](../experiments/worker-01/migration/README.md)（步骤见[迁移 README](../experiments/worker-01/migration/README.md)），测试 `rust/tests/worker_record.rs` 对它的临时副本运行迁移。
+
+## 演示（ORG-02，issue #29）
+
+[`experiments/worker-01/`](../experiments/worker-01/README.md) 跑了一个研发任务（在 Python 仓库里把 `retry.backoff` 封顶到 8 秒）和一个非研发任务（按 ORG-01 `pinecone-desk` 草稿的 Org Pack 规则，为工单 TK-1042 写客服回复与 FAQ 草稿）。每个任务第 1 步在 Claude Code 无头模式下运行，第 2 步在 Codex CLI 无头模式下运行，共用同一任务记录、交接、证据库、轮次账本和 worker 记录。记录的运行（`results/run.json`）显示负责人、预算余额、交付物、未完成项和证据在切换后仍在，跨组织拒绝生效，策略未变，对账每个交付一行。
+
+## 相关
+
+- [概念](concepts.zh-CN.md#工程师)——工程师、任务、交接、证据
+- [组织](org.zh-CN.md)——席位、负责人、组织对象
+- [组织分层](org-layers.zh-CN.md)——P5–P9、跨工程师主目录的协作面
+- [经济学](economics.zh-CN.md#轮次预算预留结算对账a3-记账)——轮次预算、预留/结算、去重、对账
+- [授权](authorization.zh-CN.md)——Agent 不能做什么
+- [元 harness](meta-harness.zh-CN.md)——组织 pack

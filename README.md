@@ -141,9 +141,12 @@ engineering execution; a larger company may have both engineers and sales reps w
 who can promise a ship date or modify a shared service.
 
 The organization layer maps a goal against real constraints — who is missing, how budget is split,
-what evidence earns another round or stops the work, and who holds which decision rights. When a
-person or a model is replaced, the successor inherits the commitments, the rationale behind prior
-decisions, the unfinished work, and the exact boundary of its authority ([docs/org.md](docs/org.md)).
+what evidence earns another round or stops the work, and who holds which decision rights. It runs on
+**Context, not Control**: leaders set clear goals, business context, a high quality bar, and
+irreversible boundaries; seats act boldly and autonomously inside those boundaries. When a person or
+a model is replaced, the successor inherits the commitments, the rationale behind prior decisions,
+the unfinished work, and the exact boundary of its authority ([docs/org.md](docs/org.md),
+[docs/principles.md](docs/principles.md)).
 
 Three collaboration rules keep delegation from drifting:
 
@@ -151,8 +154,9 @@ Three collaboration rules keep delegation from drifting:
   and what can keep running.
 - **Peers coordinate directly.** If one seat needs a fact another seat owns, it asks directly instead
   of routing ten sessions through the founder.
-- **Escalate while there is still a choice.** When a call exceeds a seat's authority, surface it
-  early with facts, options, costs, and a recommendation — and keep unblocked work moving.
+- **Escalate candidly while there is still a choice.** When a call exceeds a seat's authority, surface
+  bad news early with facts, options, costs, and a recommendation (`harness task block --recommend`) —
+  and keep unblocked work moving.
 
 ## What runs today vs. what we are building
 
@@ -319,12 +323,16 @@ and test records: [docs/integrations.md](docs/integrations.md), or run `harness 
   relaxations are refused inside agent process trees by construction.
 - **Proportionate verification.** Narrow checks while iterating, full gate once, receipts cached on
   an unchanged tree.
-- **Budgeted always-on text.** What loads into every session is size-capped and tested; craft lives
-  in on-demand playbooks.
-- **Honest boundaries.** Integration levels, waivers, and skips are printed, not hidden.
+- **Budgeted always-on text & Day-1 leanness.** What loads into every session is size-capped and
+  tested; craft lives in on-demand playbooks, and `harness retro --hygiene` audits maintenance tax
+  and process theater so the harness never becomes bureaucracy.
+- **Honest boundaries & high bar.** Integration levels, waivers, and skips are printed, not hidden;
+  conclusions are linted against hedging, and high-layer work (`P7`–`P9` / `2-2`–`3-2`) can enforce
+  independent counterexample review (`harness interrogate`).
 
 Implementation rationale: [docs/architecture.md](docs/architecture.md) ·
-[docs/design-brief.md](docs/design-brief.md) · [examples/](examples/README.md).
+[docs/principles.md](docs/principles.md) · [docs/design-brief.md](docs/design-brief.md) ·
+[examples/](examples/README.md).
 
 ## Status and license
 

@@ -19,6 +19,7 @@
 | [经济学](economics.zh-CN.md) · [English](economics.md) | 想了解为什么有时钟、模型分层、交接和小约定——按谁付钱划分的四本成本账，用 hotel-benefits 案例定价；外层 RSI 适应度见 [rsi-adapter](rsi-adapter.zh-CN.md) · [English](rsi-adapter.md) |
 | [数据组织](data-organization.zh-CN.md) · [English](data-organization.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
 | [组织](org.zh-CN.md) · [English](org.md) | 创始人如何分配责任、给工作做预算，并跨工具保存决策 |
+| [运营原则与领导力](principles.zh-CN.md) · [English](principles.md) | 六条运营原则、五条领导力原则、Context not Control，以及反官僚主义不变式 |
 | [元 harness](meta-harness.zh-CN.md) · [English](meta-harness.md) | 通用内核**管理 & 创造**非通用 harness（组织 pack、sync、creator、evolve） |
 | [组织分层](org-layers.zh-CN.md) · [English](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
 | [企业研发栈](enterprise-stack.zh-CN.md) · [English](enterprise-stack.md) | 打通完整内部栈：H1 运维、Agent、CI、IM、EKB、数据——轻量桥接 |
@@ -27,6 +28,7 @@
 | [HotelByte 组织 pack](case-hotel-be-org-pack.zh-CN.md) · [English](case-hotel-be-org-pack.md) | 面向酒店单体仓库家族的第一个 domain/stack 桥 |
 | [架构](architecture.zh-CN.md) · [English](architecture.md) | 想修改 harness，或理解某个设计决策 |
 | [设计纲要](design-brief.zh-CN.md) · [English](design-brief.md) | 想看 harness 的需求来源，以及每条需求落在哪里 |
+| [Worker 记录](worker-record.zh-CN.md) · [English](worker-record.md) | 切换 Agent 工具，工作不丢——worker 记录、执行历史、交付物、迁移 |
 
 另见：[安全](../SECURITY.zh-CN.md) · [参与贡献](../CONTRIBUTING.zh-CN.md) · [更新记录](../CHANGELOG.zh-CN.md) ·
 [示例](../examples/README.md) · [English](../README.md)

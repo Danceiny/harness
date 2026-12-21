@@ -133,6 +133,30 @@ RSI host → write candidate + manifest
 
 harness 不实现 GEPA、OPRO、ACE 或 RRSI 搜索。当那些**输出**携带证据时，它接受它们。
 
+## 调研队列（RSI-009）
+
+`evolve::candidates` 找到信号；`evolve::queue` 把它们变成有证据支撑的调研队列。`evolve list` 现在统计每一次停止闸门拒绝（`stop.block` 以及 `stop.stall`），并把一次拒绝同时报告的标记合并为一个停滞候选，所以被拒绝两次的同一面墙只列一次；队列条目会打印它所折叠自的 `evolve list` 候选的 `V-…` id（`harness evolve order <V-id>` 措辞其检查）。每个队列候选携带其**来源**（证据 id、日志标记、收件箱消息 id、提交，或自任务基线以来移动过的上游 pin）、一句**假设**、**预期影响**与**重复**次数、**实验预算**和**证伪条件**。记录无法估计的量标为 `unknown` 并附原因——绝不为 `0`：验证 token 未知（证据运行不计 token）、成本未知（措辞 Agent 的模型还未知）、上游变更的影响在升级演练测量前未知。有证据运行时，验证时间是任务证据运行实际耗时的中位数。
+
+| 命令 | 做什么 |
+|---|---|
+| `harness evolve queue` | 给队列排序并打印每个位置的前几个槽位及理由；`--json` 供机器读取；`--all` 列出所有候选 |
+| `harness evolve queue --slots <n> --explore <percent> --no-explore` | 调整队列：显示多少个槽位，以及留给探索的份额（默认 20 %），持久化在工程师主目录下 |
+| `harness evolve queue --manual <id>=<score>` | 人工评分替代某个候选的计算分（`ID=clear` 移除）；计算分仍并列显示，并打印理由 |
+| `harness evolve reject <id> --reason "<why>"` | 拒绝一个假设：它离开队列，只有出现新证据才回来（它此前没有的标记、证据 id 或 pin，或更新的时间戳）；`--undo` 移除拒绝 |
+| `harness evolve review <id> [--round <id>]` | 把预测与实际回来的结果比较：经济学轮次已结算的 token、成本和有效交付，以及之后记录的证据运行；`--list` 显示保留的评审 |
+
+**排序。** `score = repeat × impact ÷ verify cost`，其中 `repeat` 是遇到问题的不同会话（或任务）数，`impact` 是出现次数，`verify cost` 是实测运行时间中位数。任一因子未知则分数未知，未知分数排在所有已知分数之后；平局按观察次数、再按 id 打破。每个条目打印其理由：三个因子、有多少会话和任务遇到它，以及来源。
+
+**去重。** 同一时刻记录的拒绝算一次事件：停止闸门同时报告的标记（例如同一任务的 `D1`–`D4`，或整个 `stop.stall`）合并为一个候选，标记就是它的证据。多个任务撞上的同一面墙（`verify`、`handoff`）是一个不属于单个任务的候选。同一命令的手工修复合并；内容词相同的纠正合并；同一任务一天内的断言合并；同一上游 pin 移动区间跨任务为一个候选。被 `harness evolve revert` 回退的检查不会为同一证据再次提出。
+
+**探索配额。** `--explore` 保留一部分槽位（默认 20 %，队列有空位时至少一个）给低重复候选（只见过一次或重复未知），它们本来进不了前几个槽位，这样满是高频停滞的队列不会挤掉新信号。人工评分覆盖顺序并标记 `manual`；计算分仍并列显示。
+
+**拒绝。** 被拒绝的假设连同拒绝时拥有的每个证据 token 一起保存。只有当它的候选获得此前没有的 token 或更新的时间戳时，才在「Reopened on new evidence」下回来——同样的证据再次出现不会让它回来。
+
+**评审。** `harness evolve review <id> --round <round>` 把预测与实际记录在 `evolve-reviews.jsonl` 中并写入日志 `evolve.review`：影响（点名该任务的有效交付对比预测）、验证时间（自预测以来记录的证据运行中位数对比预算）、token 与成本（轮次已结算的数字；预测 token 和成本未知，所以差额保持未知）、`budget_verdict`（`within` / `over` / `unknown`）和 `verdict`（`confirmed` / `partial` / `refuted` / `unknown`）。负面结果——收益低于预测或成本超预算——如实记录。
+
+带前三名和理由的历史样例报告在 [`experiments/rsi-009/`](../experiments/rsi-009/README.md)。
+
 ## 回放种子（RSI-001）
 
 回放种子是从历史中切出的任务，**在起始树上失败、在修复上通过**：生成器只看到任务和起始 SHA，验证器持有隐藏验收。目录位于 [`rsi/`](../rsi/README.md)：给生成器的卡片在 `rsi/seeds/`，隐藏验收脚本和参考元数据在 `rsi/hidden/`，拆分和分组在 `rsi/manifest.json`，筛除候选和缺口在 `rsi/gaps.json`。

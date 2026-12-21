@@ -6,9 +6,21 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **按仓库是否采用与按会话限定 hook、收件箱过滤、捕获 `AskUserQuestion`，以及 `stop_hook_active`（Fixes #64）。**
+  - 没有 `.harness/project.toml` 的目录不再收到任务/完成标准/时钟注入或停止闸门拒绝（`session-start` 最多打印一行提示；`prompt`、`stop`、`pre-compact` 和 `session-end` 保持不打扰），与 `CLAUDE.md` 和 `harness brief` 一致。
+  - 任务在会话中创建或聚焦时记录认领会话（`Task::session`，来自 `HARNESS_SESSION`）；hook 只注入或按住与当前检出/根及会话匹配的任务（或该检出中未被认领的任务）。`harness task detach [task] [--session <id>]` 提供会话内的退出方式，不改变全局任务状态。
+  - `inbox::strip_system_reminders` 在记录前剥离 `<system-reminder>…</system-reminder>` 块，使子 Agent 报告与后台通知永远不会被记成人的消息，混合提示只保留人的话。
+  - `post-tool` 把 `AskUserQuestion` / `AskQuestion` 的回答记入收件箱（`source = "ask-user-question"`），使问答对话框中的回答可以被归类（包括 `--kind stop`）。
+  - `stop` 尊重 Claude Code 的 `stop_hook_active: true` 标志并放行，而不是无限循环。
+
 ### Added
 
 - **双语文档（Refs #53）。** 仓库根目录（`README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`AGENTS.md`、`CHANGELOG.md`）与 `docs/` 下的全部文档均提供简体中文版（`<name>.zh-CN.md`），两版顶部都有语言切换链接；`rust/tests/docs.rs` 中的 `every_english_document_has_a_synced_chinese_edition` 在译本缺失、为空、缺少切换链接，或标题结构与代码块数量与英文版不一致时报错。`experiments/` 下的实验记录属历史产物，保持纯英文；范围与理由写在 `docs/README.zh-CN.md`。未改变 Rust 产品行为。
+
+- **Worker 记录——Agent 工具换了，同一份工作继续（ORG-02，Refs #29）。** `harness worker init --org <id> [--owner <id>] [--round <id>]` 在工程师主目录写入 `worker.json`（schema `harness.worker/v1`）：worker id、组织、负责人、工程师、可选轮次、执行记录、交付物和 `migrated_from`。`harness worker use <tool> --version <v> [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]` 追加一条带版本的执行步骤（工具、版本、模型、任务、会话、证据 id、`engineer.toml` + `policy.toml` 的权限摘要、做了什么）并设置 `current`；它永不写权限文件。`harness worker deliver <path> --delivery <key> [--evidence E] [--task T] [--root DIR]` 记录一个用 SHA-256 内容寻址、归属一个交付键的交付物；相同内容不重复添加，内容变化是同一交付物的新修订，同键下第二个文件是同键的第二个交付物——一个交付键对应一行账本，只计费一次。`harness worker show [--worker <name>] [--json]` 读取负责人、当前工具、执行记录、交付物、从轮次账本读取的预算余额（不复制进记录）、从任务记录读取的未完成项以及证据 id；`harness worker check` 校验 schema、id、执行顺序与版本（`unknown` 版本算问题）、权限摘要（人工编辑会被报告，不回滚）、磁盘上的交付物、证据 id 和 `over_budget`（有问题时退出 2）。跨组织访问被拒绝（退出 4，`cross-organization access refused`）：对 worker 记录指向另一组织的工程师执行 `worker show|check --worker`、`evidence show <id>` 和 `task transfer` 均被拒绝，`board --team` 按名字和组织列出该工程师并显示 `another organization — not shown`，不读取其任务。没有 worker 记录的主目录没有组织，旧 Engineer 数据照旧可读；`harness worker migrate --org <id> [--from <dir>] [--write]` 从旧 Engineer 数据派生 v1 记录（`migrated_from` 保留旧文件名、id 和名称）。层级记分板在存在 worker 时点名其 worker id。演示 `experiments/worker-01/` 运行一个研发任务和一个非研发任务，每个任务先由 Claude Code 无头执行、再由 Codex CLI 无头执行，共用同一记录；迁移样例在 `experiments/worker-01/migration/`；`rust/tests/worker_record.rs` 检查样例与录制结果。文档：[worker record](docs/worker-record.zh-CN.md)。
+- **从失败、纠正和上游变更生成的调研队列（RSI-009，Refs #25）。** `harness evolve queue` 把记录折叠为排序后的候选，每个候选带来源（证据 id、停止闸门标记、消息 id、提交，或自任务基线以来移动过的上游 pin）、假设、预期影响、重复次数、实验预算和证伪条件；记录无法估计的量标为 `unknown` 并附原因，绝不为 `0`。排序公式为 `重复 × 影响 ÷ 验证成本`（验证成本 = 实测运行时间中位数），未知分数排在最后，每个条目附理由；`--json`、`--all`。`evolve list` 现在统计每一次停止闸门拒绝（`stop.block` 以及 `stop.stall`），并把一次拒绝同时报告的标记合并为一个停滞；同一时刻的拒绝合并为一条队列事件（标记即证据），多个任务撞上的同一面墙是一个候选，同一命令的手工修复合并，同一任务每天的断言合并，同一上游 pin 区间跨任务合并，队列条目会打印它所折叠自的 `evolve list` 候选的 `V-…` id。`harness evolve reject <id> --reason` 把假设移出队列直到出现新证据（`--undo` 撤销）；`harness evolve queue` 的 `--slots`、`--explore`、`--no-explore` 和 `--manual` 保留探索份额（默认 20 %）并接受人工评分；`harness evolve review <id> [--round <id>]` 把预测的影响、验证时间、token 与成本和经济学轮次的结算以及之后记录的证据比较，并保留评审（`--list`）。历史样例及前三名在 `experiments/rsi-009/`。
 
 - **按检出记录手头任务（Refs #9，第 2 步）。** `paths::checkout(root)` 用检出 git 目录的短摘要标识检出（主检出 `.git` 与各链接工作树 `.git/worktrees/<name>` 各不相同），手头任务按检出存放在工程师主目录的 `tasks/focus-<checkout>`。同一仓库的兄弟工作树各自保留自己的手头任务：hook（`in_hand`、停止闸门、会话启动、prompt、pre-tool、pre-compact）、简报、看板、时钟以及命令（不带 `--task` 的 `verify`、`dod`、`done`、`checkpoint`、`handoff`、`prove`、`task list/focus/unblock`、`economics`、租约、请示）都解析它们所运行检出的焦点。`in_hand` 回退（「唯一活动任务」）和停止闸门的队列（`next_in_queue`）只考虑根植于同一检出的任务。`task new`、`task focus`、`task unblock`、`task done`、`task cancel`、`task pause` 和 `task transfer` 会更新按检出的焦点：关闭、暂停或移交任务会清除所有点名它的检出焦点，而在一个检出里执行 `task focus` 只暂停该检出原本的手头任务。旧的单一 `tasks/focus` 仍作为回退读取，只对它点名任务所属的检出生效（无法归属时为该主检出），且永不被链接工作树信任。向后兼容已有工程师主目录。
 

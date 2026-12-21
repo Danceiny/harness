@@ -21,7 +21,7 @@
 | 对象 | 是什么 | 今天住在哪 | 谁写 |
 |---|---|---|---|
 | **负责人（Leader）** | 决定什么重要、什么不可撤销的人 | 桌前的人；已注册渠道上的批准 | 人 |
-| **席位（Seat）** | 有身份、记忆、权限和证据的具名工作者 | 工程师主目录（`HARNESS_HOME`） | 席位，在闸门之下 |
+| **席位（Seat）** | 有身份、记忆、权限和证据的具名工作者；其 worker 记录（`harness.worker/v1`）标明所属组织与负责人，并跨 Agent 工具切换保留执行历史（[worker 记录](worker-record.zh-CN.md)） | 工程师主目录（`HARNESS_HOME`） | 席位，在闸门之下 |
 | **制度（Institution）** | 可复用的方法与公司规则 | 本仓库 `data/` 里的通用 craft；公司规则在一个组织 pack git | 维护者 / 组织所有者 |
 | **Site** | 一个仓库的契约：验证、完成标准、操作 | `.harness/project.toml` | site |
 | **工作（Work）** | 带完成标准的一项任务 | 任务记录 + `HANDOFF.md` | 手头席位 |
@@ -45,20 +45,21 @@
 
 ## 负责人与 token
 
-这个分工就是产品本身。
+这个分工就是产品本身——由 **Context, not Control（给足上下文，而非微操指令）** 治理（[运营原则与领导力](principles.zh-CN.md)）。
 
-**负责人保留**需要人类适应力的工作：
+**负责人保留**需要人类判断与领导力的工作：
 
-- 做什么、不做什么、什么紧急；
-- 不可撤销的行为：钱、外部消息、数据丢失、暴露、发布、owner 决策（`harness auth policy`）；
-- 品味、合作伙伴冲突，以及对制度本身的修改。
+- **清晰的目标与战略：** 做什么、不做什么（非目标）、什么紧急，以及真正重要的标尺；
+- **上下文与自主边界：** 给席位完整业务上下文与权衡规则（`harness template context-brief`），而不是一步步微操；
+- **不可撤销的行为：** 钱、外部消息、数据丢失、暴露、发布、owner 决策（`harness auth policy`）；
+- **品味、全局权衡与制度健康：** 化解跨团队冲突、抬高标尺、修剪死掉的闸门（`harness retro --hygiene`）。
 
 **跑在 token 上的席位保留**可以明确、可检查、可交接的工作：
 
-- 把任务带到 `harness done`；
-- 用 `harness prove` / `harness verify` 证明；
-- 工作需要时加载手册（`harness playbook`）；
-- 对超出席位能力范围的事及早请示（`harness ask add`）；
+- 在可逆边界内带着完整主人翁意识把任务带到 `harness done`；
+- 用 `harness prove` / `harness verify` 证明，并用 `harness interrogate` 质疑高标准的工作；
+- 工作需要时加载手册（`harness playbook`，P7–P9 / `2-2`–`3-2` 席位包括 `leadership`）；
+- 及早请示同级负责人（`harness ask add`、`harness ask send --channel engineer`），并带着 `--recommend` 坦诚升级阻塞；
 - 留下可移植的交接（`harness handoff --check`）。
 
 完成断言引用证据。带着未完成项停止会被拒绝。负责人不是催促循环。
@@ -192,6 +193,7 @@ dsh 是运行时：skills 根、`AGENTS.md`、插件闸门、无头运行。集�
 
 ## 相关
 
+- [运营原则与领导力](principles.zh-CN.md)——六条运营原则、五条领导力原则、Context not Control
 - [概念](concepts.zh-CN.md)——席位、工作、完成标准、证据、时钟、交接
 - [架构](architecture.zh-CN.md)——文件、两个状态根、默认放行
 - [元 harness](meta-harness.zh-CN.md)——管理和创造公司的制度

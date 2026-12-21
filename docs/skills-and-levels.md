@@ -37,19 +37,21 @@ Litmus: strip org nouns — still binds outsiders in the industry? → shared. N
 | domain | — | `domains/shared|custom/` | cite |
 | site | — | — | `.harness/` |
 
-## Layer ladder (P5–P9)
+## Layer ladder (P5–P9 / 1-2–3-2)
 
-Lowest layer that can **own** the fix (on `task.layer`):
+Lowest layer that can **own** the fix (on `task.layer`; accepts canonical names, `P5`–`P9`, or `1-2`–`3-2`):
 
-| Layer | Owns |
-|-------|------|
-| `task` | Single task change |
-| `module` | Module / package |
-| `system` | One service or bounded system |
-| `cross_org` | Multiple teams |
-| `platform` | Org portfolio, domains, pack manifest (P9) |
+| Layer | Codes | Owns |
+|-------|-------|------|
+| `task` | `P5` / `1-2` | Single task change |
+| `module` | `P6` / `2-1` | Module / package |
+| `system` | `P7` / `2-2` | One service or bounded system |
+| `cross_org` | `P8` / `3-1` | Multiple teams |
+| `platform` | `P9` / `3-2` | Org portfolio, domains, pack manifest (P9 / 3-2) |
 
 **Problem identification:** fix at `task.layer`; higher root cause → **escalate** — no down-level
-patch to close. Org pack **promote** and new domain ids → **platform** gate.
+patch to close. Senior layers (`system` / `cross_org` / `platform`) pair execution with
+`harness playbook leadership` and optional `[gates] interrogate_layers` adversarial review. Org pack
+**promote** and new domain ids → **platform** gate.
 
 Full org pack tree, binding, and governance per layer: [org layers](org-layers.md).

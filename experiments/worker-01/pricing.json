@@ -1,0 +1,8 @@
+{
+  "version": "worker-01-assumed-2026-12-21",
+  "unit": "micro_usd_per_million_tokens",
+  "models": {
+    "deepseek-flash": {"input": 3000000, "output": 15000000, "cache_read": 300000, "cache_write": 3750000},
+    "gpt-6.3-astra": {"input": 2500000, "output": 10000000, "cache_read": 250000, "cache_write": 0}
+  }
+}

@@ -20,15 +20,15 @@
 
 | 层级 | 编码（示例） | 在这个级别负责修复 | 典型组织产物 |
 |-------|----------------|----------------|----------------------|
-| task | P5 | 一个任务 / 一项改动 | 任务完成标准、交接 |
-| module | P6 | 一个模块 / 包 | Site `AGENTS.md` 引用 |
-| system | P7 | 一个服务或有边界的系统 | Domain **custom** 绑定 |
-| cross_org | P8 | 多个团队 / 系统 | 组织 pack 中的 Domain **shared** |
-| platform | P9 | 组织组合、新领域 | Manifest id、提升、`[packs].rev` 策略 |
+| task | P5（`1-2`） | 一个任务 / 一项改动 | 任务完成标准、交接 |
+| module | P6（`2-1`） | 一个模块 / 包 | Site `AGENTS.md` 引用 |
+| system | P7（`2-2`） | 一个服务或有边界的系统 | Domain **custom** 绑定；`harness playbook leadership` |
+| cross_org | P8（`3-1`） | 多个团队 / 系统 | 组织 pack 中的 Domain **shared**；跨 owner 对齐 |
+| platform | P9（`3-2`） | 组织组合、新领域 | Manifest id、提升、`[packs].rev` 策略 |
 
 **升维：** `task.layer` = 能承担修复的最低层级。根因在更高层 → **升级**；不能用低层级补丁关掉工单却留下平台债务。
 
-**已落地（0.2，P7 基础）：** 任务会记录自己的层级（`harness task new|edit --layer <name|P5–P9>`，归一化为 `task|module|system|cross_org|platform`）；空层级不会写入记录，因此已有任务读起来和以前一样。该层级会显示在 `harness task show`、会话简报和交接的托管区块中。升级闸门本身（根因高于 `task.layer` 时在停止闸门拒绝）尚未实现。
+**已落地（0.2，P7 基础）：** 任务会记录自己的层级（`harness task new|edit --layer <name|P5–P9|1-2–3-2>`，归一化为 `task|module|system|cross_org|platform`）；空层级不会写入记录，因此已有任务读起来和以前一样。该层级会显示在 `harness task show`、会话简报和交接的托管区块中。项目可以通过在 `.harness/project.toml` 中设置 `[gates] interrogate_layers = ["system", "cross_org", "platform"]`（或 `["2-2", "3-1", "3-2"]`）对高层级席位强制高标准：停止前必须有带证据的 `harness interrogate` 报告（[运营原则与领导力](principles.zh-CN.md)）。自动的根因升级闸门本身（根因高于 `task.layer` 时在停止闸门拒绝）尚未实现。
 
 **已落地（owner map，M4）：** 项目在 `.harness/project.toml` 的 `[[owners.area]]` 中声明各团队目录（`owner`、`path` glob）。触及两个及以上 owner 的改动会在任务完成标准中增加一项 `owners`：交接记录必须带有 `## Owner map` 小节，逐行写出触及的 owner，否则任务无法关闭。没有声明区域的项目不会被要求；`[dod] disable = ["owners"]` 可关闭该项（[配置](configuration.zh-CN.md#projecttoml)）。
 
@@ -43,8 +43,11 @@
 | 同伴请示 | `harness ask send <id> --channel engineer --to <engineer>` | 草稿请示投递到另一位工程师的邮箱（`<home>/inbox/peer.jsonl`）；接收方在 `harness brief` 里看到并用 `harness ask reply <id> "<what was done>"` 回复，回复会写回提问方邮箱 |
 | 按 ID 查看证据 | `harness evidence show <E-id>` | 证据 ID 绑定 SHA；本工程师没有时 `show` 会读取本机同伴的记录，说明属于谁，且不写任何文件 |
 | 层级记分板 | `harness economics score --layer <P5–P9>` | 本机所有工程师在该责任层上的全部任务，只读，以整层为单位持有四项奖励指标（[经济学](economics.zh-CN.md#已落地的评估)） |
+| Worker 记录 | `harness worker show --worker <engineer>` | 同伴的 worker 记录（owner、org、执行记录、交付物、从对方的轮次账本读取的预算余额），只读——两份 worker 记录组织不同时拒绝（exit 4）（[worker 记录](worker-record.zh-CN.md)） |
 
 刻意**不**跨越的：另一位工程师的权限（`policy.toml`、`auth.json`、`engineer.toml`）、除移交之外的任务，以及他们的记忆——与[授权](authorization.zh-CN.md#agent-不能做什么)相同的规则。
+
+**同一台机器上的多个组织（ORG-02）。** worker 记录（`harness.worker/v1`，工程师主目录里的 `worker.json`）标明席位所属的组织。两个主目录都声明了组织且名字不同时，团队看板按名字和组织列出另一组织的工程师并显示 `another organization — not shown`，不读取其任何任务；对那位工程师的 `harness worker show --worker`、`harness worker check --worker`、`harness evidence show <id>` 和 `harness task transfer` 均以 exit 4 拒绝（`cross-organization access refused`）。没有 worker 记录的主目录没有组织，读取方式与以前一样。切换执行 worker 的 Agent 工具（`harness worker use <tool> --version <v>`）会追加一次带版本的执行，永不触碰 `engineer.toml` 或 `policy.toml`，因此权限不会随工具扩大。
 
 元 harness 在简报里弱执行（0.5+），在 **keep / promote** 门禁里强执行（组合级移动需要 P9 + 人工）。
 

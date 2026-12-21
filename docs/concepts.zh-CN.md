@@ -53,6 +53,8 @@ harness evidence show E-…                               # reads a peer's recor
 
 `harness brief` 显示你邮箱里的同伴请示以及对你已发请示的任何回复。另一位工程师的权限文件永不会被触碰（→ [授权](authorization.zh-CN.md#agent-不能做什么)）。
 
+**Worker 记录。** 工程师主目录在 `engineer.toml` 旁边可以放 `worker.json`（`harness.worker/v1`）：worker id、所属组织与负责人、预算所在账本的轮次，以及执行历史——每一步由哪个 Agent 工具和版本运行、带证据 id 和权限摘要——和交付物历史（在一个交付键下做内容寻址）。它就是同一份工作在执行的工具变化时继续的方式（→ [worker 记录](worker-record.zh-CN.md)）。
+
 ## 项目
 
 仓库通过 `harness init` 加入，它会写入 `.harness/project.toml`——项目契约：

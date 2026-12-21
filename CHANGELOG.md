@@ -8,6 +8,15 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
+  - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.
+  - Tasks record the claiming session (`Task::session`, from `HARNESS_SESSION`) when created or focused in a session; hooks only inject or hold tasks matching the current checkout/root and session (or unclaimed tasks in that checkout). `harness task detach [task] [--session <id>]` gives a session-local exit without altering global task state.
+  - `inbox::strip_system_reminders` strips `<system-reminder>…</system-reminder>` blocks before logging so subagent reports and background notifications are never recorded as human messages and mixed prompts keep only the human's words.
+  - `post-tool` records `AskUserQuestion` / `AskQuestion` answers into the inbox (`source = "ask-user-question"`) so answers given in question dialogs can be triaged (including `--kind stop`).
+  - `stop` respects Claude Code's `stop_hook_active: true` flag and releases instead of looping infinitely.
+
 ### Added
 
 - **Bilingual documentation (Refs #53).** Every document in the repository root (`README.md`,
@@ -18,6 +27,49 @@ All notable changes to this project are recorded here. The format follows
   count drifts from the English page. `experiments/` records are historical and stay English-only; the
   scope and its reason are stated in `docs/README.md`. No Rust product behaviour changed.
 
+- **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
+  `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
+  `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional
+  round, executions, deliverables and `migrated_from`. `harness worker use <tool> --version <v>
+  [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]` appends a versioned execution
+  step (tool, version, model, task, session, evidence id, an authority digest of `engineer.toml`
+  + `policy.toml`, what) and sets `current`; it never writes the authority files. `harness worker
+  deliver <path> --delivery <key> [--evidence E] [--task T] [--root DIR]` records a deliverable
+  content-addressed by SHA-256 under one delivery key; the same content is not added twice, changed
+  content is a new revision of the same deliverable, and a second file under the key is a second
+  deliverable with the same key — one delivery key is one ledger row, charged once. `harness
+  worker show [--worker <name>] [--json]` reads owner, current tool, executions, deliverables, the
+  budget balance from the round ledger (not copied into the record), the open items from the task
+  records, and the evidence ids; `harness worker check` validates schema, ids, execution sequence
+  and versions (`unknown` version is a problem), authority digest (a human edit is reported, not
+  reverted), deliverables on disk, evidence ids and `over_budget` (exit 2 with the problems).
+  Cross-organization access is refused (exit 4, `cross-organization access refused`): `worker
+  show|check --worker`, `evidence show <id>` and `task transfer` to an engineer whose worker
+  record names another organization, and `board --team` lists that engineer by name and org with
+  `another organization — not shown` without reading their tasks. A home without a worker record
+  has no organization, so old Engineer data reads as before; `harness worker migrate --org <id>
+  [--from <dir>] [--write]` derives a v1 record from old Engineer data (`migrated_from` names the
+  old file, id and name). The layer scoreboard row names the worker id when one exists. The
+  demonstration `experiments/worker-01/` runs one R&D task and one non-R&D task, each executed by
+  Claude Code headless then Codex CLI headless on the same record, with the migration sample
+  under `experiments/worker-01/migration/`; `rust/tests/worker_record.rs` checks the sample and
+  the recorded results. Docs: [worker record](docs/worker-record.md).
+- **Research queue from failures, corrections and upstream changes (RSI-009, Refs #25).** `harness evolve
+  queue` folds the record into ranked candidates, each with its source (evidence ids, stop-gate marks,
+  message ids, commits, or an upstream pin that moved since the task's base), a hypothesis, expected impact,
+  repeat count, experiment budget and falsification condition; estimates the records cannot give are
+  `unknown` with the reason, never `0`. Ranking is `repeat × impact ÷ verify cost` (verify cost = median
+  measured run time), unknown scores last, every entry with its reasons; `--json`, `--all`. `evolve list`
+  now counts every stop-gate refusal (`stop.block` as well as `stop.stall`) and merges the marks a refusal
+  reported together into one stall; refusals at the same moments merge into one queue incident (the marks
+  are its evidence), a shared wall met in several tasks is one candidate, hand fixes of one command merge,
+  claims of one task per day merge, the same upstream pin range merges across tasks, and a queue entry
+  prints the `V-…` id of the `evolve list` candidate it is folded from. `harness evolve reject <id> --reason` takes a hypothesis out until new evidence
+  appears (`--undo`); `harness evolve queue` with `--slots`, `--explore`, `--no-explore` and `--manual` holds an
+  exploration share (default 20 %) and takes manual scores; `harness evolve review <id> [--round <id>]`
+  compares predicted impact, verify time, tokens and cost with the economics round's settlement and the
+  evidence recorded since, and keeps the review (`--list`). The historical sample and its top three are in
+  `experiments/rsi-009/`.
 - **Per-checkout task in hand (Refs #9, step 2).** `paths::checkout(root)` identifies a checkout by a
   short digest of its git directory (the main checkout `.git` and each linked worktree
   `.git/worktrees/<name>`), and the task in hand is stored per checkout in `tasks/focus-<checkout>`

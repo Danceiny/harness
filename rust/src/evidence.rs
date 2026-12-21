@@ -240,7 +240,10 @@ pub fn run_recorded_env(
             )))
         }
     };
-    let duration = (wall.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+    // Hundredths of a second, with a floor of 0.01 for a run that did happen: a recorded run that
+    // took less than 5 ms is still a measured run, not a zero — `evolve queue` reads a positive
+    // duration as "this task has recorded runs" and a 0.0 would make a real run look like none.
+    let duration = ((wall.elapsed().as_secs_f64() * 100.0).round() / 100.0).max(0.01);
 
     let status = util::git_status_lines(&project.root);
     let head = util::git_head(&project.root);
@@ -727,6 +730,20 @@ pub fn locate(project: &Project, evidence_id: &str) -> Option<PathBuf> {
     locate_in(&store(project), evidence_id)
 }
 
+/// Whether one engineer home holds an evidence id in any of its projects, read-only: the worker
+/// record names evidence ids without naming a project, and `harness worker check` looks them up.
+pub fn locate_in_home(home: &Path, evidence_id: &str) -> Option<PathBuf> {
+    let projects = home.join("evidence");
+    let mut found: Vec<PathBuf> = fs::read_dir(&projects)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.path())
+        .collect();
+    found.sort();
+    found.iter().find_map(|project| locate_in(project, evidence_id))
+}
+
 fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
     if !store.is_dir() {
         return None;
@@ -776,6 +793,16 @@ pub fn load_anywhere(project: &Project, evidence_id: &str) -> Result<Found> {
     for name in crate::machine::names() {
         let home = crate::machine::engineer_home(&name);
         if util::realpath(&home) == util::realpath(&crate::paths::home()) {
+            continue;
+        }
+        // Another organization's record is refused, not read: a worker in an organization reads
+        // only evidence of its own organization (a home without a worker record has no
+        // organization and stays readable, as old Engineer data did).
+        if let Some(reason) = crate::worker::cross_org_refusal(&home) {
+            let store = home.join("evidence").join(project.id());
+            if locate_in(&store, evidence_id).is_some() {
+                return Err(HarnessError::refused(reason));
+            }
             continue;
         }
         let store = home.join("evidence").join(project.id());
@@ -1325,6 +1352,31 @@ mod tests {
             load(&project, &meta.id).unwrap().artifacts,
             vec!["report.html".to_string()]
         );
+    }
+
+    #[test]
+    fn a_recorded_run_takes_positive_time_even_when_it_is_fast() {
+        // A command that returns at once is still a measured run: its duration is floored at
+        // 0.01 s, never 0.0, so a reader can tell "a run happened" from "no run recorded".
+        let (_home, _repo, project) = sandbox("evidence-duration-");
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell("true".into()),
+            "",
+            "T-1",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(
+            meta.duration_s >= 0.01,
+            "a fast run records at least 0.01 s, not {}",
+            meta.duration_s
+        );
+        let loaded = load(&project, &meta.id).unwrap();
+        assert_eq!(loaded.duration_s, meta.duration_s);
     }
 
     #[test]

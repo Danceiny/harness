@@ -373,6 +373,11 @@ fn rounds_dir() -> PathBuf {
 
 /// A round by id, validated as a plain name (no separators, no `..`).
 pub fn round_dir(id: &str) -> Result<PathBuf> {
+    round_dir_in(&paths::home(), id)
+}
+
+/// [`round_dir`] for any engineer home — read-only views of a peer's round (`harness worker show`).
+pub fn round_dir_in(home: &Path, id: &str) -> Result<PathBuf> {
     let plain = !id.is_empty()
         && !id.starts_with('.')
         && id
@@ -381,7 +386,7 @@ pub fn round_dir(id: &str) -> Result<PathBuf> {
     if !plain || id.contains("..") {
         bail!("round id {id:?} is not a plain name (letters, digits, - or _)");
     }
-    Ok(rounds_dir().join(id))
+    Ok(home.join("rounds").join(id))
 }
 
 /// Round ids under the engineer home, oldest first.
@@ -400,7 +405,12 @@ pub fn list_rounds() -> Result<Vec<String>> {
 }
 
 pub fn load_budget(round: &str) -> Result<Budget> {
-    let path = round_dir(round)?.join("budget.json");
+    load_budget_in(&paths::home(), round)
+}
+
+/// [`load_budget`] for any engineer home, read-only.
+pub fn load_budget_in(home: &Path, round: &str) -> Result<Budget> {
+    let path = round_dir_in(home, round)?.join("budget.json");
     let value = util::read_json(&path)?.ok_or_else(|| {
         HarnessError::new(format!(
             "no round {round:?} — start one with `harness economics round --id {round} --tokens <n> --cost <usd>`"
@@ -2003,8 +2013,18 @@ pub fn reconcile(round: &str) -> Result<Reconcile> {
 /// Reconcile the ledger with extra effective deliveries named on the command line (nothing written;
 /// persist them with `harness economics round --id <id> --effective <delivery>`).
 pub fn reconcile_with_effective(round: &str, extra_effective: &[String]) -> Result<Reconcile> {
-    let dir = round_dir(round)?;
-    let budget = load_budget(round)?;
+    reconcile_in_with_effective(&paths::home(), round, extra_effective)
+}
+
+/// [`reconcile_with_effective`] for any engineer home, read-only: the worker view reads the balance
+/// of a round from the ledger that holds it instead of copying a number into the worker record.
+pub fn reconcile_in(home: &Path, round: &str) -> Result<Reconcile> {
+    reconcile_in_with_effective(home, round, &[])
+}
+
+fn reconcile_in_with_effective(home: &Path, round: &str, extra_effective: &[String]) -> Result<Reconcile> {
+    let dir = round_dir_in(home, round)?;
+    let budget = load_budget_in(home, round)?;
     let records = read_records(&dir)?;
     let calls = fold(&records);
     let settle_records = records

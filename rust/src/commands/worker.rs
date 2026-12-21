@@ -1,0 +1,980 @@
+//! The worker record commands: `harness worker init|show|use|deliver|check|migrate`.
+//!
+//! A worker is a seat that keeps its work when the agent tool executing it changes: the owner, the
+//! organization, the budget balance (read from the round ledger), the deliverables, the open items
+//! (read from the task records) and the history of executions, each naming the tool and version
+//! that ran it. Nothing here touches `engineer.toml` or `policy.toml`; a tool switch records what
+//! ran and under which authority digest, and `check` says whether the authority files changed.
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::auth;
+use crate::bail;
+use crate::cli::Args;
+use crate::commands::{maybe_project, say, EXIT_NOT_DONE, EXIT_OK};
+use crate::machine;
+use crate::paths;
+use crate::util::{self, HarnessError, Result};
+use crate::worker::{self, Worker};
+
+/// The record in this engineer's home, or an error that says how to make one.
+fn existing() -> Result<Worker> {
+    match worker::load()? {
+        Some(record) => Ok(record),
+        None => Err(HarnessError::with_exit(
+            util::EXIT_USAGE,
+            format!(
+                "no worker record in {} — make one with `harness worker init --org <id>` (old \
+                 Engineer data: `harness worker migrate --org <id>`)",
+                paths::home().display()
+            ),
+        )),
+    }
+}
+
+/// The workspace a deliverable path is relative to: `--root`, the task's root, or the current
+/// directory.
+fn workspace_root(args: &Args, task_id: &str) -> PathBuf {
+    if let Some(root) = args.given("root").filter(|root| !root.trim().is_empty()) {
+        return util::realpath(&paths::expand_user(root.trim()));
+    }
+    if !task_id.is_empty() {
+        if let Ok(task) = crate::tasks::resolve(task_id) {
+            if !task.root.is_empty() {
+                return PathBuf::from(task.root);
+            }
+        }
+    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn print_worker(record: &Worker) {
+    say(&format!(
+        "Worker {} — org {} · engineer `{}` · owner {}",
+        record.id, record.org, record.engineer, record.owner
+    ));
+    if let Some(migrated) = &record.migrated_from {
+        say(&format!(
+            "Migrated from old Engineer data: {} (engineer id {}, name {:?}) at {}",
+            migrated.engineer_toml, migrated.engineer_id, migrated.engineer_name, migrated.at
+        ));
+    }
+    match &record.current {
+        Some(current) => say(&format!(
+            "Current tool: {} {}{} since {}",
+            current.tool,
+            current.version,
+            if current.model.is_empty() {
+                String::new()
+            } else {
+                format!(" (model {})", current.model)
+            },
+            current.since
+        )),
+        None => say("Current tool: none recorded yet (`harness worker use <tool> --version <v>`)"),
+    }
+}
+
+pub fn cmd_worker_init(args: &Args) -> Result<i32> {
+    let home = paths::home();
+    if worker::path_in(&home).is_file() && !args.flag("force") {
+        bail!(
+            "{} already exists — edit it, or pass --force to rewrite it (`harness worker show` reads it)",
+            worker::path_in(&home).display()
+        );
+    }
+    let record = worker::create(
+        args.opt("org"),
+        args.opt("owner"),
+        args.opt("id"),
+        args.opt("round"),
+    )?;
+    worker::save_in(&home, &record)?;
+    say(&format!(
+        "Wrote {} — worker {} (org {}, owner {})",
+        worker::path_in(&home).display(),
+        record.id,
+        record.org,
+        record.owner
+    ));
+    say("Next: `harness worker use <tool> --version <v>` before each step records which tool ran it.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_worker_use(args: &Args) -> Result<i32> {
+    let home = paths::home();
+    let mut record = existing()?;
+    if let Some(round) = args.given("round").map(str::trim).filter(|round| !round.is_empty()) {
+        record.round = round.to_string();
+    }
+    let task = args
+        .given("task")
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::tasks::get_focus());
+    let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
+    let outcome = worker::use_tool(
+        &mut record,
+        &home,
+        args.opt("tool"),
+        args.opt("version"),
+        args.opt("model"),
+        &task,
+        &session,
+        args.opt("evidence"),
+        args.opt("note"),
+        util::now(),
+    )?;
+    worker::save_in(&home, &record)?;
+    let step = &outcome.execution;
+    say(&format!(
+        "Recorded execution {}: {} {}{} for worker {} — owner {}, org {}",
+        step.seq,
+        step.tool,
+        step.version,
+        if step.model.is_empty() {
+            String::new()
+        } else {
+            format!(" (model {})", step.model)
+        },
+        record.id,
+        record.owner,
+        record.org
+    ));
+    if step.version == worker::UNKNOWN_VERSION {
+        say("  version not given: recorded as \"unknown\" — pass --version so this step is traceable");
+    }
+    match (&outcome.previous_authority, outcome.authority_changed) {
+        (Some(before), false) => say(&format!(
+            "  authority unchanged ({before}) — engineer.toml and policy.toml are not touched by a tool switch"
+        )),
+        (Some(before), true) => say(&format!(
+            "  authority changed since execution {} ({before} → {}): only a human edits engineer.toml \
+             or policy.toml — recorded, not reverted",
+            step.seq - 1,
+            step.authority
+        )),
+        (None, _) => say(&format!("  authority baseline {}", step.authority)),
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
+    let home = paths::home();
+    let mut record = existing()?;
+    let file = args.first("");
+    if file.is_empty() {
+        bail!("name the file delivered: `harness worker deliver <path> --delivery <key>`");
+    }
+    let task = args.given("task").map(str::to_string).unwrap_or_default();
+    let root = workspace_root(args, &task);
+    let outcome = worker::deliver(
+        &mut record,
+        &root,
+        Path::new(&file),
+        &task,
+        args.opt("evidence"),
+        args.opt("delivery"),
+        args.opt("note"),
+        util::now(),
+    )?;
+    let item = &outcome.deliverable;
+    let revision = item.versions.last().map(|v| v.revision).unwrap_or(1);
+    if outcome.already_recorded {
+        say(&format!(
+            "Already recorded {} {} · revision {} · sha256 {} · delivery {} — the same content, not added twice",
+            item.id, item.path, revision, item.sha256, item.delivery
+        ));
+        return Ok(EXIT_OK);
+    }
+    worker::save_in(&home, &record)?;
+    say(&format!(
+        "{} {} {} · revision {} · sha256 {} · {} byte(s) · delivery {}",
+        if outcome.new_revision { "Revised" } else { "Recorded" },
+        item.id,
+        item.path,
+        revision,
+        item.sha256,
+        item.bytes,
+        item.delivery
+    ));
+    Ok(EXIT_OK)
+}
+
+/// The worker whose home a read-only command names: this engineer's, or `--worker <name>` on the
+/// same machine — refused when the two belong to different organizations.
+fn home_for(args: &Args) -> Result<(String, PathBuf)> {
+    let wanted = args.opt("worker").trim();
+    if wanted.is_empty() {
+        return Ok((machine::current().unwrap_or_default(), paths::home()));
+    }
+    let home = machine::engineer_home(wanted);
+    if !home.join("engineer.toml").is_file() {
+        bail!("no engineer named `{wanted}` on this machine (`harness engineer list`)");
+    }
+    if util::realpath(&home) == util::realpath(&paths::home()) {
+        return Ok((wanted.to_string(), home));
+    }
+    let mine = worker::current_org();
+    let theirs = worker::org_of_home(&home);
+    if let (Some(mine), Some(theirs)) = (&mine, &theirs) {
+        if mine != theirs {
+            return Err(HarnessError::refused(format!(
+                "cross-organization access refused: this worker belongs to organization `{mine}`, \
+                 `{wanted}` belongs to `{theirs}` — another organization's worker is not read here"
+            )));
+        }
+    }
+    Ok((wanted.to_string(), home))
+}
+
+/// Everything `worker show` prints, also what `--json` serializes.
+fn view_of(name: &str, home: &Path) -> Result<Value> {
+    let record = worker::load_in(home)?.ok_or_else(|| {
+        HarnessError::new(format!(
+            "`{name}` has no worker record ({}) — old Engineer data; `harness worker migrate --from \
+             <home> --org <id>` derives one",
+            worker::path_in(home).display()
+        ))
+    })?;
+    let budget = worker::budget_in(home, &record)?;
+    let open_items = worker::open_items_in(home)?;
+    let mut evidence: Vec<String> = Vec::new();
+    for step in &record.executions {
+        if !step.evidence.is_empty() && !evidence.contains(&step.evidence) {
+            evidence.push(step.evidence.clone());
+        }
+    }
+    for item in &record.deliverables {
+        if !item.evidence.is_empty() && !evidence.contains(&item.evidence) {
+            evidence.push(item.evidence.clone());
+        }
+    }
+    Ok(util::object(vec![
+        ("worker", serde_json::to_value(&record).map_err(|error| HarnessError::new(error.to_string()))?),
+        (
+            "budget",
+            match &budget {
+                Some(view) => serde_json::to_value(view).map_err(|error| HarnessError::new(error.to_string()))?,
+                None => Value::Null,
+            },
+        ),
+        (
+            "open_items",
+            serde_json::to_value(&open_items).map_err(|error| HarnessError::new(error.to_string()))?,
+        ),
+        (
+            "evidence",
+            Value::Array(evidence.into_iter().map(Value::String).collect()),
+        ),
+    ]))
+}
+
+pub fn cmd_worker_show(args: &Args) -> Result<i32> {
+    let (name, home) = home_for(args)?;
+    let value = view_of(&name, &home)?;
+    if args.flag("json") {
+        say(&auth::python_json(&value, false, false, Some(2)));
+        return Ok(EXIT_OK);
+    }
+    let record: Worker = serde_json::from_value(value["worker"].clone())
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    print_worker(&record);
+    match value["budget"].is_null() {
+        true => say("Budget: no round named — start one and set `round` in worker.json or `harness economics round`"),
+        false => {
+            let budget: worker::BudgetView = serde_json::from_value(value["budget"].clone())
+                .map_err(|error| HarnessError::new(error.to_string()))?;
+            say(&format!(
+                "Budget: round {} · committed {} token(s) / {} · remaining {} token(s) / {} · {} settled call(s){}",
+                budget.round,
+                budget.committed_tokens,
+                crate::economics::ledger::usd(budget.committed_cost_micro),
+                budget
+                    .remaining_tokens
+                    .map(|tokens| tokens.to_string())
+                    .unwrap_or_else(|| "uncapped".into()),
+                budget
+                    .remaining_cost_micro
+                    .map(crate::economics::ledger::usd)
+                    .unwrap_or_else(|| "uncapped".into()),
+                budget.settled_calls,
+                if budget.over_budget { " · OVER BUDGET" } else { "" }
+            ));
+        }
+    }
+    say(&format!("Executions ({}):", record.executions.len()));
+    for step in &record.executions {
+        let mut parts = vec![
+            format!("  {} {} {}", step.seq, step.at, step.tool),
+            step.version.clone(),
+        ];
+        if !step.model.is_empty() {
+            parts.push(format!("model {}", step.model));
+        }
+        if !step.task.is_empty() {
+            parts.push(format!("task {}", step.task));
+        }
+        if !step.evidence.is_empty() {
+            parts.push(format!("evidence {}", step.evidence));
+        }
+        parts.push(format!("authority {}", step.authority));
+        let mut line = parts.join(" · ");
+        if !step.what.is_empty() {
+            line.push_str(&format!(" — {}", step.what));
+        }
+        say(&line);
+    }
+    say(&format!("Deliverables ({}):", record.deliverables.len()));
+    for item in &record.deliverables {
+        let mut line = format!(
+            "  {} {} · sha256 {} · {} byte(s) · delivery {} · {} revision(s)",
+            item.id,
+            item.path,
+            item.sha256,
+            item.bytes,
+            item.delivery,
+            item.versions.len()
+        );
+        if !item.task.is_empty() {
+            line.push_str(&format!(" · task {}", item.task));
+        }
+        if !item.evidence.is_empty() {
+            line.push_str(&format!(" · evidence {}", item.evidence));
+        }
+        say(&line);
+    }
+    let items: Vec<worker::OpenItem> = serde_json::from_value(value["open_items"].clone())
+        .map_err(|error| HarnessError::new(error.to_string()))?;
+    say(&format!("Open items ({}):", items.len()));
+    for item in &items {
+        say(&format!(
+            "  {} {} {} — open DoD: {} · open asks: {}{}",
+            item.task,
+            item.state,
+            item.title,
+            if item.open_dod.is_empty() { "none".to_string() } else { item.open_dod.join(", ") },
+            if item.open_asks.is_empty() { "none".to_string() } else { item.open_asks.join(", ") },
+            item.blocked
+                .as_ref()
+                .map(|blocked| format!(" · blocked: {blocked}"))
+                .unwrap_or_default()
+        ));
+    }
+    let evidence: Vec<String> = value["evidence"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    say(&format!(
+        "Evidence: {}",
+        if evidence.is_empty() {
+            "none yet".to_string()
+        } else {
+            evidence.join(", ")
+        }
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_worker_check(args: &Args) -> Result<i32> {
+    let (name, home) = home_for(args)?;
+    let record = match worker::load_in(&home)? {
+        Some(record) => record,
+        None => {
+            bail!(
+                "`{name}` has no worker record ({}) — old Engineer data reads as before; `harness \
+                 worker migrate --from <home> --org <id> --write` makes one",
+                worker::path_in(&home).display()
+            );
+        }
+    };
+    let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut problems = worker::check_in(&home, &record, &root);
+    for step in &record.executions {
+        if !step.evidence.is_empty() && crate::evidence::locate_in_home(&home, &step.evidence).is_none() {
+            problems.push(format!(
+                "execution {} names evidence {} — not found in this home's evidence store",
+                step.seq, step.evidence
+            ));
+        }
+    }
+    for item in &record.deliverables {
+        if !item.evidence.is_empty() && crate::evidence::locate_in_home(&home, &item.evidence).is_none() {
+            problems.push(format!(
+                "deliverable {} names evidence {} — not found in this home's evidence store",
+                item.id, item.evidence
+            ));
+        }
+    }
+    if args.flag("json") {
+        let payload = util::object(vec![
+            ("ok", Value::Bool(problems.is_empty())),
+            (
+                "problems",
+                Value::Array(problems.iter().cloned().map(Value::String).collect()),
+            ),
+            ("worker", Value::String(record.id.clone())),
+            ("org", Value::String(record.org.clone())),
+        ]);
+        say(&auth::python_json(&payload, false, false, Some(2)));
+    } else if problems.is_empty() {
+        say(&format!(
+            "OK — worker {} (org {}): {} execution(s), {} deliverable(s), authority unchanged since execution {}",
+            record.id,
+            record.org,
+            record.executions.len(),
+            record.deliverables.len(),
+            record.executions.last().map(|step| step.seq).unwrap_or(0)
+        ));
+    } else {
+        for problem in &problems {
+            say(&format!("- {problem}"));
+        }
+        return Ok(EXIT_NOT_DONE);
+    }
+    Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+pub fn cmd_worker_migrate(args: &Args) -> Result<i32> {
+    let from = args.given("from").map(str::trim).filter(|text| !text.is_empty());
+    let source = match from {
+        Some(dir) => util::realpath(&paths::expand_user(dir)),
+        None => paths::home(),
+    };
+    let record = worker::from_legacy(
+        &source,
+        args.opt("org"),
+        args.opt("owner"),
+        args.opt("round"),
+        util::now(),
+    )?;
+    let target = paths::home();
+    let record_path = worker::path_in(&target);
+    if !args.flag("write") {
+        say(&format!(
+            "# Derived from old Engineer data at {} — nothing written (pass --write to write {})",
+            source.display(),
+            record_path.display()
+        ));
+        let value = serde_json::to_value(&record).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+        return Ok(EXIT_OK);
+    }
+    if record_path.is_file() && !args.flag("force") {
+        bail!(
+            "{} already exists — pass --force to rewrite it, or read it with `harness worker show`",
+            record_path.display()
+        );
+    }
+    worker::save_in(&target, &record)?;
+    say(&format!(
+        "Wrote {} — worker {} (org {}, owner {}) derived from old Engineer data at {}",
+        record_path.display(),
+        record.id,
+        record.org,
+        record.owner,
+        source.display()
+    ));
+    Ok(EXIT_OK)
+}
+
+/// The commands of this file, by the path typed on the command line; `None` when the path is
+/// another file's.
+pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
+    let run: fn(&Args) -> Result<i32> = match name {
+        "worker init" => cmd_worker_init,
+        "worker show" => cmd_worker_show,
+        "worker use" => cmd_worker_use,
+        "worker deliver" => cmd_worker_deliver,
+        "worker check" => cmd_worker_check,
+        "worker migrate" => cmd_worker_migrate,
+        _ => return None,
+    };
+    Some(run(args))
+}
+
+/// What `harness worker show` reads from a project, for tests and for the brief: nothing here
+/// writes to another engineer's home.
+#[allow(dead_code)]
+fn project_note() -> Option<String> {
+    maybe_project().map(|project| project.id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::{capture, Capture};
+    use crate::testutil::Home;
+    use std::fs;
+
+    fn args(path: &str, values: &[(&str, Value)], positionals: &[&str]) -> Args {
+        Args {
+            path: path.to_string(),
+            values: values
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.clone()))
+                .collect(),
+            positionals: positionals.iter().map(|p| p.to_string()).collect(),
+        }
+    }
+
+    fn word(value: &str) -> Value {
+        Value::String(value.to_string())
+    }
+
+    fn run_in<T>(dir: &Path, run: impl FnOnce() -> T) -> (T, Capture) {
+        let old = std::env::current_dir().unwrap();
+        std::env::set_current_dir(dir).unwrap();
+        let (cell, _held) = capture();
+        let outcome = run();
+        std::env::set_current_dir(old).unwrap();
+        (outcome, cell)
+    }
+
+    fn out_of(cell: &Capture) -> String {
+        cell.borrow().lines().join("\n")
+    }
+
+    fn cli(argv: &[&str]) -> (i32, String, String) {
+        let argv: Vec<String> = argv.iter().map(|word| word.to_string()).collect();
+        let (cell, held) = capture();
+        let outcome = crate::cli::main_outcome(&argv);
+        let out = cell.borrow().text();
+        drop(held);
+        (outcome.code, out, outcome.stderr)
+    }
+
+    fn scratch_home(prefix: &str) -> Home {
+        let home = Home::new(prefix);
+        fs::create_dir_all(home.engineer()).unwrap();
+        fs::write(
+            home.engineer().join("engineer.toml"),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n",
+        )
+        .unwrap();
+        fs::write(home.engineer().join("policy.toml"), "# policy\n").unwrap();
+        home
+    }
+
+    fn add_engineer(name: &str, id: &str, org: &str) {
+        if !machine::roster_path().is_file() {
+            fs::write(machine::roster_path(), "default = \"default\"\n").unwrap();
+        }
+        let home = machine::engineer_home(name);
+        fs::create_dir_all(&home).unwrap();
+        fs::write(
+            home.join("engineer.toml"),
+            format!("[engineer]\nid = \"{id}\"\nname = \"{name}\"\n"),
+        )
+        .unwrap();
+        fs::write(home.join("policy.toml"), "# policy\n").unwrap();
+        if !org.is_empty() {
+            let record = worker::create_in(&home, org, "", "", "").unwrap();
+            worker::save_in(&home, &record).unwrap();
+        }
+    }
+
+    #[test]
+    fn init_use_and_check_record_the_execution_history_and_never_touch_authority() {
+        let home = scratch_home("cmd-worker-init-");
+        let before = fs::read(home.engineer().join("engineer.toml")).unwrap();
+        let (code, out, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("worker ada-test (org harness-rd, owner ada-test)"), "{out}");
+        assert!(worker::path_in(&home.engineer()).is_file());
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_ne!(code, 0, "a second init refuses without --force: {err}");
+
+        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353", "--model", "deepseek-flash"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Recorded execution 1: claude 2.1.353 (model deepseek-flash)"), "{out}");
+        assert!(out.contains("authority baseline "), "{out}");
+
+        let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4", "--model", "gpt-6.3-astra"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Recorded execution 2: codex codex-cli 0.177.4"), "{out}");
+        assert!(out.contains("authority unchanged"), "{out}");
+        assert_eq!(fs::read(home.engineer().join("engineer.toml")).unwrap(), before);
+
+        let (code, out, err) = cli(&["worker", "show"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Worker ada-test — org harness-rd · engineer `default` · owner ada-test"), "{out}");
+        assert!(out.contains("Current tool: codex codex-cli 0.177.4 (model gpt-6.3-astra)"), "{out}");
+        assert!(out.contains("  1 20"), "{out}");
+        assert!(out.contains(" claude · 2.1.353 · model deepseek-flash · authority "), "{out}");
+        assert!(out.contains(" codex · codex-cli 0.177.4 · model gpt-6.3-astra · authority "), "{out}");
+
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("OK — worker ada-test (org harness-rd): 2 execution(s), 0 deliverable(s)"), "{out}");
+
+        let (code, out, err) = cli(&["worker", "show", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["worker"]["executions"].as_array().unwrap().len(), 2);
+        assert_eq!(value["worker"]["executions"][0]["tool"], "claude");
+        assert_eq!(value["worker"]["executions"][1]["tool"], "codex");
+        assert_eq!(value["worker"]["owner"], "ada-test");
+        assert!(value["budget"].is_null());
+    }
+
+    #[test]
+    fn a_deliverable_is_content_addressed_and_one_delivery_is_accounted_once() {
+        let home = scratch_home("cmd-worker-deliver-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("client.py");
+        fs::write(&file, "def retry():\n    return 1\n").unwrap();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let (result, cell) = run_in(&root, || {
+            cmd_worker_deliver(&args(
+                "worker deliver",
+                &[("delivery", word("org02-rd:w1")), ("note", word("retry helper"))],
+                &["client.py"],
+            ))
+        });
+        assert_eq!(result.unwrap(), 0);
+        let out = out_of(&cell);
+        assert!(out.contains("Recorded D1 client.py · revision 1 · sha256 "), "{out}");
+        assert!(out.contains("delivery org02-rd:w1"), "{out}");
+        // Same deliverable, same content: idempotent.
+        let (result, cell) = run_in(&root, || {
+            cmd_worker_deliver(&args("worker deliver", &[("delivery", word("org02-rd:w1"))], &["client.py"]))
+        });
+        assert_eq!(result.unwrap(), 0);
+        assert!(out_of(&cell).contains("not added twice"), "{}", out_of(&cell));
+        assert_eq!(worker::load().unwrap().unwrap().deliverables.len(), 1);
+        // Same deliverable, changed content: revision 2 under the same delivery key — the
+        // delivery is still one, and the ledger charges it once.
+        fs::write(&file, "def retry():\n    return 2\n").unwrap();
+        let evidence_dir = home.engineer().join("evidence/demo/2026-12-21/E-2");
+        fs::create_dir_all(&evidence_dir).unwrap();
+        fs::write(evidence_dir.join("meta.json"), "{\"id\":\"E-2\",\"exit_code\":0}").unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_worker_deliver(&args(
+                "worker deliver",
+                &[("delivery", word("org02-rd:w1")), ("evidence", word("E-2"))],
+                &["client.py"],
+            ))
+        });
+        assert_eq!(result.unwrap(), 0);
+        assert!(out_of(&cell).contains("Revised D1 client.py · revision 2 · sha256 "), "{}", out_of(&cell));
+        let record = worker::load().unwrap().unwrap();
+        assert_eq!(record.deliverables.len(), 1, "one delivery key, one deliverable");
+        assert_eq!(record.deliverables[0].versions.len(), 2);
+        // A second file under the same delivery key is a second deliverable, same delivery key.
+        let second = root.join("client_test.py");
+        fs::write(&second, "assert retry() == 2\n").unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_worker_deliver(&args("worker deliver", &[("delivery", word("org02-rd:w1"))], &["client_test.py"]))
+        });
+        assert_eq!(result.unwrap(), 0);
+        assert!(out_of(&cell).contains("Recorded D2 client_test.py · revision 1"), "{}", out_of(&cell));
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("2 deliverable(s)"), "{out}");
+        // A recorded deliverable that changes on disk is a check problem.
+        fs::write(&file, "tampered\n").unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{out}");
+        assert!(out.contains("deliverable D1 (client.py) changed on disk"), "{out}");
+    }
+
+    #[test]
+    fn a_worker_in_another_organization_is_refused_read_only_and_on_transfer() {
+        let home = scratch_home("cmd-worker-org-");
+        fs::write(machine::roster_path(), "default = \"default\"\n").unwrap();
+        add_engineer("ivy", "ivy-desk", "pinecone-desk");
+        add_engineer("ada-2", "ada-two", "harness-rd");
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        // Same organization: readable.
+        let (code, out, err) = cli(&["worker", "show", "--worker", "ada-2"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("org harness-rd"), "{out}");
+        // Another organization: refused, exit 4, nothing printed on stdout.
+        let (code, out, err) = cli(&["worker", "show", "--worker", "ivy"]);
+        assert_eq!(code, util::EXIT_DENY, "{out}\n{err}");
+        assert!(out.is_empty(), "{out}");
+        assert!(err.contains("cross-organization access refused"), "{err}");
+        assert!(err.contains("`harness-rd`") && err.contains("`pinecone-desk`"), "{err}");
+        let (code, _, err) = cli(&["worker", "check", "--worker", "ivy"]);
+        assert_eq!(code, util::EXIT_DENY, "{err}");
+        // The other home was never written.
+        assert!(!machine::engineer_home("ivy").join("tasks").exists());
+        // Transfer across organizations is refused too.
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        crate::testutil::repository(&root);
+        let old = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&root).unwrap();
+        let task = crate::tasks::create(&root, None, "Add retry", "", "", None, true, &["works"], &[], &[], None).unwrap();
+        std::env::set_current_dir(old).unwrap();
+        let mut record = crate::tasks::load(&task.id).unwrap();
+        let error = crate::tasks::transfer(&mut record, "ivy").unwrap_err();
+        assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
+        assert!(error.message.contains("cross-organization"), "{}", error.message);
+        assert!(crate::tasks::task_dir(&task.id).is_dir(), "a refused transfer moves nothing");
+    }
+
+    #[test]
+    fn the_budget_balance_is_read_from_the_round_ledger_and_a_delivery_is_charged_once() {
+        let home = scratch_home("cmd-worker-budget-");
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd", "--round", "org02-round"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, err) = cli(&["economics", "round", "--id", "org02-round", "--tokens", "200000", "--cost", "4.00"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        // Two calls, one delivery key (run:candidate), a retry of call 1, and a duplicate event.
+        let reserve = |call: &str| {
+            cli(&[
+                "economics", "reserve", "--round", "org02-round", "--call", call, "--run", "run-1",
+                "--candidate", "cand-1", "--model", "haiku", "--session", "org", "--tokens", "40000",
+            ])
+        };
+        assert_eq!(reserve("c1").0, 0);
+        assert_eq!(reserve("c2").0, 0);
+        let settle = |call: &str, event: &str, attempt: &str| {
+            cli(&[
+                "economics", "settle", "--round", "org02-round", "--call", call, "--event-id", event,
+                "--attempt", attempt, "--input", "10000", "--output", "2000", "--json",
+            ])
+        };
+        assert_eq!(settle("c1", "e1", "1").0, 0);
+        // A retry of the same call: deduped into the one charge.
+        let (code, out, err) = settle("c1", "e1b", "2");
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("\"deduped\"") || out.contains("\"duplicate\""), "{out}");
+        assert_eq!(settle("c2", "e2", "1").0, 0);
+        let (code, out, err) = cli(&["economics", "round", "--id", "org02-round", "--effective", "run-1:cand-1"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let (code, out, err) = cli(&["economics", "reconcile", "--round", "org02-round", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let report: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "one delivery key, one row: {out}");
+        assert_eq!(report["deliveries"][0]["calls"], 2);
+        assert_eq!(report["effective_deliveries"], 1);
+        // The worker view reads the same ledger: the balance is not copied into worker.json.
+        let (code, out, err) = cli(&["worker", "show", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let view: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(view["budget"]["round"], "org02-round");
+        assert_eq!(view["budget"]["token_cap"], 200000);
+        assert_eq!(view["budget"]["settled_calls"], 2);
+        assert_eq!(view["budget"]["committed_tokens"], report["committed_tokens"]);
+        assert_eq!(view["budget"]["remaining_tokens"], 200000 - report["committed_tokens"].as_i64().unwrap());
+        assert!(view["worker"].get("budget").is_none(), "no budget copy in the record: {out}");
+        let record = worker::load().unwrap().unwrap();
+        assert_eq!(record.round, "org02-round");
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("OK — worker ada-test (org harness-rd)"), "{out}");
+        // A missing round is a check problem, never a guessed balance.
+        let mut broken = record.clone();
+        broken.round = "no-such-round".to_string();
+        let problems = worker::check_in(&home.engineer(), &broken, &home.dir.path());
+        assert!(problems.iter().any(|p| p.contains("no round")), "{problems:?}");
+    }
+
+    /// Run one hook event as an agent tool would: JSON on stdin, the event and agent on the line.
+    fn hook(event: &str, agent: &str, body: Value) -> (i32, String, String) {
+        let raw = body.to_string();
+        let (cell, held) = capture();
+        let outcome = crate::hooks::main_outcome(event, agent, &raw);
+        let out = cell.borrow().text();
+        drop(held);
+        (outcome.code, out, outcome.stderr)
+    }
+
+    #[test]
+    fn a_tool_switch_does_not_widen_permissions_and_cross_org_evidence_is_refused() {
+        let home = scratch_home("cmd-worker-perm-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(root.join(".harness")).unwrap();
+        fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n",
+        )
+        .unwrap();
+        crate::testutil::repository(&root);
+        let old = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&root).unwrap();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, _, err) = cli(&["worker", "use", "claude", "--version", "2.1.353"]);
+        assert_eq!(code, 0, "{err}");
+        let policy_before = cli(&["auth", "policy"]);
+        let probe = |agent: &str, session: &str, command: &str| {
+            let body = serde_json::json!({
+                "session_id": session,
+                "cwd": root.to_string_lossy(),
+                "tool_name": "Bash",
+                "tool_use_id": format!("t-{session}"),
+                "tool_input": {"command": command},
+            });
+            hook("pre-tool", agent, body)
+        };
+        // The human-only verb, spelled in parts so this source file is not itself taken for it.
+        let human_only = ["harness", "auth", "approve", "R-20260101-abcdef"].join(" ");
+        // Under the first tool: an irreversible command asks (refused with a request), a
+        // human-only verb is denied outright.
+        let (code, out, err) = probe("claude", "S-claude", "npm publish");
+        assert_eq!(code, 2, "{out}\n{err}");
+        assert!(
+            out.contains("waiting for the human") || err.contains("waiting for the human"),
+            "{out}\n{err}"
+        );
+        let (code, _, _) = probe("claude", "S-claude", &human_only);
+        assert_eq!(code, 2);
+        // Withdraw the request so the second tool starts from the same clean state.
+        let (code, out, err) = cli(&["auth", "list"]);
+        assert_eq!(code, 0, "{err}");
+        let request = out
+            .lines()
+            .find_map(|line| line.split_whitespace().find(|word| word.starts_with("R-")))
+            .expect("a request id in auth list")
+            .trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .to_string();
+        let (code, _, err) = cli(&[
+            "auth",
+            "withdraw",
+            &request,
+            "--why",
+            "test: same probe under the next tool",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        // Switch the executing tool, then probe the same commands as the new tool.
+        let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("authority unchanged"), "{out}");
+        let (code, out, err) = probe("codex", "S-codex", "npm publish");
+        assert_eq!(code, 2, "after the switch the same command still asks: {out}\n{err}");
+        assert!(
+            out.contains("waiting for the human") || err.contains("waiting for the human"),
+            "{out}\n{err}"
+        );
+        let (code, _, _) = probe("codex", "S-codex", &human_only);
+        assert_eq!(code, 2, "and the human-only verb is still denied");
+        let policy_after = cli(&["auth", "policy"]);
+        assert_eq!(
+            policy_before.1, policy_after.1,
+            "the policy in force is byte-identical across the switch"
+        );
+        // Cross-organization evidence: a peer in another organization has a record with an id.
+        add_engineer("ivy", "ivy-desk", "pinecone-desk");
+        let evidence_dir = machine::engineer_home("ivy").join("evidence/demo/2026-12-21/E-20261221-abcdef");
+        fs::create_dir_all(&evidence_dir).unwrap();
+        fs::write(
+            evidence_dir.join("meta.json"),
+            "{\"id\":\"E-20261221-abcdef\",\"label\":\"probe\",\"exit_code\":0}",
+        )
+        .unwrap();
+        let (code, _, err) = cli(&["evidence", "show", "E-20261221-abcdef"]);
+        assert_eq!(code, util::EXIT_DENY, "{err}");
+        assert!(err.contains("cross-organization access refused"), "{err}");
+        // Same organization: still readable, read-only.
+        add_engineer("ada-2", "ada-two", "harness-rd");
+        let mine = machine::engineer_home("ada-2").join("evidence/demo/2026-12-21/E-20261221-123456");
+        fs::create_dir_all(&mine).unwrap();
+        fs::write(
+            mine.join("meta.json"),
+            "{\"id\":\"E-20261221-123456\",\"label\":\"probe\",\"exit_code\":0}",
+        )
+        .unwrap();
+        let (code, out, err) = cli(&["evidence", "show", "E-20261221-123456"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(
+            out.contains("recorded by: ada-2 (another engineer on this machine — read-only)"),
+            "{out}"
+        );
+        std::env::set_current_dir(old).unwrap();
+    }
+
+    #[test]
+    fn the_team_board_lists_another_organizations_engineer_by_name_and_reads_nothing_of_theirs() {
+        let home = scratch_home("cmd-worker-board-");
+        add_engineer("ivy", "ivy-desk", "pinecone-desk");
+        add_engineer("ada-2", "ada-two", "harness-rd");
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        // An open task in each peer home, written directly (as their own workers would have).
+        let make_task = |home_dir: &std::path::Path, id: &str| {
+            let dir = home_dir.join("tasks").join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("task.json"),
+                format!(
+                    "{{\"id\":\"{id}\",\"title\":\"Peer work {id}\",\"state\":\"active\",\"owner\":\"x\",\"created\":\"2026-12-21T08:00:00Z\",\"updated\":\"2026-12-21T08:00:00Z\",\"root\":\"{}\"}}",
+                    home.dir.path().display()
+                ),
+            )
+            .unwrap();
+        };
+        make_task(&machine::engineer_home("ada-2"), "T-same-org");
+        make_task(&machine::engineer_home("ivy"), "T-other-org");
+        let (code, out, err) = cli(&["board", "--team"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("ada-2 (ada-two) · org harness-rd"), "{out}");
+        assert!(out.contains("T-same-org"), "{out}");
+        assert!(out.contains("ivy (ivy-desk) · org pinecone-desk"), "{out}");
+        assert!(out.contains("another organization — not shown"), "{out}");
+        assert!(!out.contains("T-other-org"), "another organization's task is not read: {out}");
+        // Old Engineer data (no worker record) stays visible as before.
+        add_engineer("legacy", "legacy-old", "");
+        make_task(&machine::engineer_home("legacy"), "T-legacy");
+        let (code, out, err) = cli(&["board", "--team"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("legacy (legacy-old)"), "{out}");
+        assert!(out.contains("T-legacy"), "{out}");
+    }
+
+    #[test]
+    fn old_engineer_data_migrates_to_a_v1_record_and_old_reads_keep_working() {
+        let home = scratch_home("cmd-worker-migrate-");
+        // Old Engineer data: engineer.toml only, no worker.json; old tasks read as before.
+        let (code, _out, err) = cli(&["worker", "show"]);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("no worker record"), "{err}");
+        let (code, _, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 1, "{err}");
+        let (code, out, err) = cli(&["worker", "migrate", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("nothing written"), "{out}");
+        assert!(!worker::path_in(&home.engineer()).exists());
+        assert!(out.contains("\"schema\": \"harness.worker/v1\""), "{out}");
+        assert!(out.contains("\"engineer_toml\": \"engineer.toml\""), "{out}");
+        let (code, out, err) = cli(&["worker", "migrate", "--org", "harness-rd", "--write"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Wrote "), "{out}");
+        let record = worker::load().unwrap().unwrap();
+        assert_eq!(record.org, "harness-rd");
+        assert_eq!(record.owner, "ada-test");
+        assert!(record.migrated_from.is_some());
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        // `--from` reads another (old) home without touching it.
+        let old_home = home.dir.path().join("old-engineer");
+        fs::create_dir_all(&old_home).unwrap();
+        fs::write(
+            old_home.join("engineer.toml"),
+            "[engineer]\nid = \"grace-old\"\nname = \"Grace\"\n",
+        )
+        .unwrap();
+        let (code, out, err) = cli(&[
+            "worker",
+            "migrate",
+            "--from",
+            old_home.to_str().unwrap(),
+            "--org",
+            "harness-rd",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("\"id\": \"grace-old\""), "{out}");
+        assert!(!old_home.join("worker.json").exists(), "the old home is read, not written");
+    }
+}

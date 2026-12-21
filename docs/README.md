@@ -19,6 +19,7 @@ Start with the [README](../README.md): why human attention is the bottleneck, ho
 | [Economics](economics.md) · [中文](economics.zh-CN.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) · [中文](rsi-adapter.zh-CN.md) |
 | [Data organization](data-organization.md) · [中文](data-organization.zh-CN.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
 | [Org](org.md) · [中文](org.zh-CN.md) | How founders assign responsibility, budget work and preserve decisions across tools |
+| [Operating Principles & Leadership](principles.md) · [中文](principles.zh-CN.md) | Six operating principles, five leadership principles, Context not Control, and the anti-bureaucracy invariant |
 | [Meta harness](meta-harness.md) · [中文](meta-harness.zh-CN.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
 | [Org layers](org-layers.md) · [中文](org-layers.zh-CN.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
 | [Enterprise R&D stack](enterprise-stack.md) · [中文](enterprise-stack.zh-CN.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |
@@ -27,6 +28,7 @@ Start with the [README](../README.md): why human attention is the bottleneck, ho
 | [HotelByte org pack](case-hotel-be-org-pack.md) · [中文](case-hotel-be-org-pack.zh-CN.md) | First domain/stack bridge for the hotel monorepo family |
 | [Architecture](architecture.md) · [中文](architecture.zh-CN.md) | You want to change harness, or to understand a design decision |
 | [Design brief](design-brief.md) · [中文](design-brief.zh-CN.md) | You want to see the requirements harness was built from, and where each one lives |
+| [Worker record](worker-record.md) · [中文](worker-record.zh-CN.md) | Switch the agent tool, keep the work — worker record, executions, deliverables, migration |
 
 Also: [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) ·
 [Examples](../examples/README.md) · [简体中文](../README.zh-CN.md)

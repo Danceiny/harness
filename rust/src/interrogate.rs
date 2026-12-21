@@ -181,17 +181,55 @@ pub fn required(task: &Task) -> bool {
         || hay.contains("try to break")
 }
 
-/// Stop-gate problems when an interrogate was required.
+/// Whether this task requires adversarial review by goal/DoD keywords or by the project's
+/// `[gates].interrogate_layers` high-bar gate (e.g. `["system", "cross_org", "platform"]`).
+pub fn required_for(project: Option<&Project>, task: &Task) -> bool {
+    if required(task) {
+        return true;
+    }
+    if task.layer.is_empty() {
+        return false;
+    }
+    let Ok(task_layer) = crate::levels::Layer::parse(&task.layer) else {
+        return false;
+    };
+    let Some(project) = project else {
+        return false;
+    };
+    let Ok(cfg) = crate::config::load_project(project) else {
+        return false;
+    };
+    cfg.gates.interrogate_layers.iter().any(|entry| {
+        crate::levels::Layer::parse(entry)
+            .map(|configured| configured == task_layer)
+            .unwrap_or(false)
+    })
+}
+
+/// Stop-gate problems when an interrogate was required (keyword check only).
 pub fn gate_problems(task: &Task) -> Vec<String> {
-    if !required(task) {
+    gate_problems_for(None, task)
+}
+
+/// Stop-gate problems when an interrogate was required by keywords or by project layer gate.
+pub fn gate_problems_for(project: Option<&Project>, task: &Task) -> Vec<String> {
+    if !required_for(project, task) {
         return Vec::new();
     }
     let path = file_of(&task.id);
     let Ok(Some(value)) = util::read_json(&path) else {
-        return vec![
+        let why = if !required(task) && !task.layer.is_empty() {
+            format!(
+                "this task is at layer {} ({}) which requires high-bar adversarial review (`[gates].interrogate_layers`), \
+                 but there is no report — run `harness interrogate` with challenges that cite failing evidence (or conclude none found)",
+                tasks::layer_code(&task.layer),
+                task.layer
+            )
+        } else {
             "this task requires interrogate, but there is no report — run `harness interrogate` with challenges that cite failing evidence (or conclude none found)"
-                .to_string(),
-        ];
+                .to_string()
+        };
+        return vec![why];
     };
     let Ok(report) = serde_json::from_value::<Report>(value) else {
         return vec![format!(
@@ -314,5 +352,28 @@ mod tests {
         assert!(gaps[0].contains("no report"));
         let _ = run(&project, &task, &[]).unwrap();
         assert!(gate_problems(&task).is_empty());
+    }
+
+    #[test]
+    fn gate_requires_report_when_layer_matches_project_interrogate_layers() {
+        let (_home, project, mut task) = world("interrogate-layer-");
+        fs::write(
+            project.root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n[gates]\nverify = \"true\"\ninterrogate_layers = [\"2-2\", \"platform\"]\n",
+        )
+        .unwrap();
+        crate::config::forget();
+        task.layer = "module".into();
+        assert!(!required_for(Some(&project), &task));
+        assert!(gate_problems_for(Some(&project), &task).is_empty());
+
+        task.layer = "system".into();
+        assert!(required_for(Some(&project), &task));
+        let gaps = gate_problems_for(Some(&project), &task);
+        assert_eq!(gaps.len(), 1);
+        assert!(gaps[0].contains("interrogate_layers"), "{}", gaps[0]);
+
+        let _ = run(&project, &task, &[]).unwrap();
+        assert!(gate_problems_for(Some(&project), &task).is_empty());
     }
 }

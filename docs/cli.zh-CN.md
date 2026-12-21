@@ -34,6 +34,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
+| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行；`deliver` 在一个交付键下记录内容寻址的交付物；`check` 校验它；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
 | `harness self path` | harness 安装在哪里 |
 | `harness self update` | 更新安装 |
@@ -49,8 +50,9 @@ harness [-C <dir>] <command> [<args>]
 | `harness task list` | 按优先级列出任务 |
 | `harness task show` | 显示一个任务 |
 | `harness task focus` | 在当前检出拿起一个任务（每个检出一个手头任务：兄弟工作树各有各的）。让另一个活动任务让位由人决定：`--from M-n` 指名他们如此说的消息 |
+| `harness task detach` | 把当前会话（`HARNESS_SESSION` 或 `--session`）从任务上解绑，不改变全局任务状态 |
 | `harness task pause` | 放下任务；它留在看板上。人的决定：在终端，或用 `--from M-n` |
-| `harness task block` | 说明任务走不动，以及需要人提供什么 |
+| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值 |
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外 |
 | `harness task due` | 设置或清除截止时间 |
@@ -116,7 +118,7 @@ harness [-C <dir>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness playbook` | 工程方法，每本一页 |
-| `harness template` | 任务简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
+| `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
@@ -135,7 +137,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
 | `harness lesson rm` | 移除教训 |
-| `harness retro` | 日志对工作过程的回顾 |
+| `harness retro` | 日志对工作过程的回顾；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
 | `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep） |
 | `harness economics round` | 启动有上限的实验轮（`--id` 配 `--tokens`、`--cost`，可选 `--pricing`），或 `--uncapped` 仅用于回放；显示某一轮；`--effective <run:candidate\|mainline:run>` 标记计入的交付；`--list`；`--json` |
@@ -152,6 +154,20 @@ harness [-C <dir>] <command> [<args>]
 | `harness rsi pr` | 为已验证的源码候选写可评审 PR 草稿（`--out PATH`）；纯文本，从不推送或合并 |
 | `harness rsi rollback` | 在分离的临时工作树中演示源码候选的回滚，并证明 base 分支没有移动 |
 | `harness rsi seeds` | 从历史回放种子：验证拆分，`--blind <dir>` 写出给生成器的包，`--verify` 检查 base 失败而修复通过，`--report` 打印分组与缺口 |
+
+## Evolve
+
+| 命令 | 做什么 |
+|---|---|
+| `harness evolve list` | 记录中的每个信号：手工修复、遇到两次的停滞、听到两次的纠正、被退回的断言 |
+| `harness evolve queue` | 调研队列：每个候选带来源、假设、预期影响、预算和证伪条件，附理由排序；未知估计标为 unknown。`--slots`、`--explore`、`--no-explore`、`--manual ID=SCORE`、`--all`、`--json` |
+| `harness evolve reject` | 拒绝一个假设：它离开队列，只有出现新证据才回来；`--reason`、`--undo` |
+| `harness evolve review` | 对账一个候选的预测与实际（`--round <id>` 计入经济学轮次的结算；`--note`）；`--list`、`--json` |
+| `harness evolve order` | 让 Agent 为候选措辞其检查的工单 |
+| `harness evolve replay` | 在两次录制运行的树上测量一个检查；不保留任何东西 |
+| `harness evolve settle` | 在本机测量手工修复的步骤；不保留任何东西 |
+| `harness evolve keep` | 再次测量、询问人，并把验证过的内容写到它所在的位置 |
+| `harness evolve revert` | 永久放下一个检查：记入日志，且不会为该证据再次提出 |
 
 ## 保持机器干净
 
@@ -228,6 +244,17 @@ harness drive --max-iterations 8 --time-limit 3h
 harness lease list
 harness gc --dry-run
 harness gc
+```
+
+**从记录生成调研队列**
+
+```sh
+harness evolve queue                               # top slots with the reasons for each position
+harness evolve queue --slots 5 --explore 20       # persist how many slots, and the exploration share
+harness evolve queue --manual Q-1063a97f=50 --note "blocks the release"
+harness evolve reject Q-efa92ec1 --reason "a one-off, not a wall"
+harness evolve review Q-1063a97f --round round-1 --note "after the round"
+harness evolve review --list
 ```
 
 **带 token 与成本上限的轮次**

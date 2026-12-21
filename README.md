@@ -1,6 +1,8 @@
 # harness
 
-**Keep the leaders. Run the bench on tokens.**
+**Give me an idea. I'll help you build it, find customers, sell it, and improve it.**
+
+That’s our vision. We’re starting with engineering, where AI can write code faster than you can review it.
 
 [简体中文](README.zh-CN.md) · [Install](#install) · [Sixty seconds](#sixty-seconds) · [Works with](#works-with) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
@@ -207,6 +209,10 @@ Why it is built this way: [docs/architecture.md](docs/architecture.md). The requ
 and where each one lives: [docs/design-brief.md](docs/design-brief.md).
 
 ## From one task to a team
+
+Today, we’re working on the first part of that promise. The [longer-term plan](https://github.com/Danceiny/harness/issues/38)
+connects building to selling. If customers try a feature once and never return, that evidence
+should change what the team builds next.
 
 Today you can inspect the evidence and handoff for an engineering task. [Org](docs/org.md) is
 the working name for our broader design for staffing, authority and continuity across tools.

@@ -1,6 +1,6 @@
 # Documentation
 
-Start with the [README](../README.md): keep the leaders, run the bench on tokens; then install, and take one task from start to finish. The object model is [Org](org.md).
+Start with the [README](../README.md) to install the CLI and follow one task from request to verified delivery. [Org](org.md) describes the broader vision for founders.
 
 | Page | Read it when |
 |---|---|

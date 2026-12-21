@@ -71,3 +71,14 @@ python3 experiments/rsi-006/run.py old-concurrent --base /tmp/rsi-006 --old-rev 
 - **外部包装锁 `/tmp/harness-golden-verify.lock`** 不再是 golden 正确性的必要条件（修复后并发无需串行）；但 `make verify` 全量 15–20 分钟仍是单机最重瓶颈，
   多 worker 排队建议改并行 CI 或按区域切片。
 - **端口**：仓库测试没有绑定固定端口（`openviking` 测试用 `127.0.0.1:0` 临时端口），未观察到端口冲突。
+
+## 对 #34（SELL-03）测量要求的回答（`results/metrics.json`）
+
+- **M1 等待分钟**（n=1，单机）：修复后并发 0.0 分钟（无锁等待、无席位等待）；串行对照 0.0。修复前并发不等待而是互相破坏。
+- **M2 重跑次数**：0 / 交付（脚本一次跑完；并发两路各自一次通过/预期失败）。
+- **M3 人工分钟**：0（无人介入，脚本启动）；`human_events: []`。
+- **M4 误用验证结果**：0。A `E-20261221-9649e7` head `4c53daedb073…` exit 0；B `E-20261221-dc5480` head `4ab216485752…` exit 101；
+  串行对照 `E-20261221-ae4c2a`；并发 prove `E-20261221-9c0b9f`(exit 0) / `E-20261221-6c1440`(exit 3)。每条证据 meta 的 head/exit_code 与自身 lane 一致。
+- **等待来自哪里**：全量 `make verify` 约 21 分钟，其中 lib 单测约 20 分钟，golden 约 3.5 分钟；共享席位在修复前造成的是**损坏**而非等待。
+  隔离后共享席位不再需要串行；剩下的共享资源是工程师 home 的无锁写入与同 checkout 的 cargo `target/` 锁。
+- **样本量**：每个条件 n=1，不能当作稳定结论；负载均值 11–15（14 核）。

@@ -142,6 +142,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
 | `harness rsi check` | Validate an outer RSI candidate directory (manifest + evidence ids); nothing is kept |
 | `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config become owner asks |
+| `harness rsi seeds` | Replay seeds from history: validate the split, `--blind <dir>` writes the generator bundle, `--verify` checks base fails and fix passes, `--report` prints groups and gaps |
 
 ## Keep the machine clean
 
@@ -164,6 +165,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness loopx version-ok` | Whether the installed LoopX CLI matches `loopx::SUPPORTED` |
 | `harness rsi check` | Validate an RSI candidate directory (`manifest.json` + bad/good evidence) |
 | `harness rsi adopt` | Adopt a validated candidate via `correct` or owner-decision |
+| `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
 | `harness comments scan` | List restating comments in a file (Comment Sicko) |
 | `harness comments apply` | Delete whole-line restatements from a file |
 | `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |

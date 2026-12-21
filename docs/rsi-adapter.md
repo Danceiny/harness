@@ -6,7 +6,8 @@ Recursive self-improvement hosts ([Gear](https://github.com/rsi-gear/gear),
 engineer works. harness remains the authority for **evidence, authorization, economics fitness, and
 what is kept**.
 
-This page is the contract. Rust surface: `harness::rsi`. CLI: `harness rsi check|adopt`.
+This page is the contract. Rust surface: `harness::rsi` (candidates) and `harness::rsi_seeds` (replay
+seeds). CLI: `harness rsi check|adopt|seeds`.
 
 ## What an RSI host may change
 
@@ -80,3 +81,25 @@ asks/attention hygiene — same fitness door as [`evolve keep`](economics.md#rsi
 
 harness does not implement GEPA, OPRO, ACE, or RRSI search. It accepts their **outputs** when those
 outputs carry evidence.
+
+## Replay seeds (RSI-001)
+
+A replay seed is a task cut from history that **fails on its starting tree and passes on the fix**:
+the generator sees only the task and the start SHA, the verifier owns the hidden acceptance. The
+catalog lives in [`rsi/`](../rsi/README.md): generator-facing cards in `rsi/seeds/`, hidden
+acceptance scripts and reference metadata in `rsi/hidden/`, the split and groups in
+`rsi/manifest.json`, screened-out candidates and gaps in `rsi/gaps.json`.
+
+| Command | What it does |
+|---|---|
+| `harness rsi seeds` | Validate the catalog and the split, then print the splits, groups, screened-out candidates and gaps |
+| `harness rsi seeds --report` | The same report printed on request |
+| `harness rsi seeds --blind <dir> [--split exploration\|holdout\|all]` | Write the generator bundle: opaque ids, start SHA, task, environment, start-tree export commands; refuses a bundle that leaks a reference fix, hash, assertion or private log |
+| `harness rsi seeds --verify [--repo <path>] [--only <id>] [--target-dir <path>]` | Check out each seed's start and fix commits in scratch worktrees, build `harness` in each, run the hidden acceptance: holds only when the start tree fails and the fix tree passes |
+| `harness rsi seeds --json` | The catalog and gaps as JSON |
+
+Isolation: the generator gets the blind bundle and `git archive <start_sha>` (no `.git`, no later
+commits), never `rsi/hidden/`. The validator refuses answer fields, private log markers, unknown
+groups, variants outside their original's group, a holdout problem with no exploration seed, and
+descriptions that repeat a hidden assertion or name a fix commit. It is a file and manifest boundary,
+not a sandbox: a generator with the full history or the network can still read later commits.

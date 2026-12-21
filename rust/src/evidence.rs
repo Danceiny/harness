@@ -727,6 +727,20 @@ pub fn locate(project: &Project, evidence_id: &str) -> Option<PathBuf> {
     locate_in(&store(project), evidence_id)
 }
 
+/// Whether one engineer home holds an evidence id in any of its projects, read-only: the worker
+/// record names evidence ids without naming a project, and `harness worker check` looks them up.
+pub fn locate_in_home(home: &Path, evidence_id: &str) -> Option<PathBuf> {
+    let projects = home.join("evidence");
+    let mut found: Vec<PathBuf> = fs::read_dir(&projects)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.path())
+        .collect();
+    found.sort();
+    found.iter().find_map(|project| locate_in(project, evidence_id))
+}
+
 fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
     if !store.is_dir() {
         return None;
@@ -776,6 +790,16 @@ pub fn load_anywhere(project: &Project, evidence_id: &str) -> Result<Found> {
     for name in crate::machine::names() {
         let home = crate::machine::engineer_home(&name);
         if util::realpath(&home) == util::realpath(&crate::paths::home()) {
+            continue;
+        }
+        // Another organization's record is refused, not read: a worker in an organization reads
+        // only evidence of its own organization (a home without a worker record has no
+        // organization and stays readable, as old Engineer data did).
+        if let Some(reason) = crate::worker::cross_org_refusal(&home) {
+            let store = home.join("evidence").join(project.id());
+            if locate_in(&store, evidence_id).is_some() {
+                return Err(HarnessError::refused(reason));
+            }
             continue;
         }
         let store = home.join("evidence").join(project.id());

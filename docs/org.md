@@ -26,7 +26,7 @@ roles.
 | Object | What it is | Where it lives today | Who writes it |
 |---|---|---|---|
 | **Leader** | A human who decides what matters and what may not be undone | The person at the desk; approvals on a registered channel | The human |
-| **Seat** | A named worker with identity, memory, authority and evidence | Engineer home (`HARNESS_HOME`) | The seat, under gates |
+| **Seat** | A named worker with identity, memory, authority and evidence; its worker record (`harness.worker/v1`) names its organization and owner and keeps the execution history across agent-tool switches ([worker record](worker-record.md)) | Engineer home (`HARNESS_HOME`) | The seat, under gates |
 | **Institution** | Reusable method and company rules | Universal craft in this repo's `data/`; company rules in one org pack git | Maintainers / org owners |
 | **Site** | One repository's contract: verify, DoD, operations | `.harness/project.toml` | The site |
 | **Work** | One task with a Definition of Done | Task record + `HANDOFF.md` | The seat in hand |

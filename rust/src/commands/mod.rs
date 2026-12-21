@@ -13,6 +13,7 @@ pub mod memory;
 pub mod poteto;
 pub mod route;
 pub mod work;
+pub mod worker;
 
 use std::cell::RefCell;
 
@@ -25,6 +26,7 @@ use crate::util::{self, HarnessError, Result};
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     work::dispatch(name, args)
+        .or_else(|| worker::dispatch(name, args))
         .or_else(|| gates::dispatch(name, args))
         .or_else(|| evolve::dispatch(name, args))
         .or_else(|| route::dispatch(name, args))
@@ -174,7 +176,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 9] = [
+    let sources: [(&str, &str); 10] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
@@ -184,6 +186,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("poteto.rs", include_str!("poteto.rs")),
         ("route.rs", include_str!("route.rs")),
         ("work.rs", include_str!("work.rs")),
+        ("worker.rs", include_str!("worker.rs")),
     ];
     let served = Regex::new(
         r#"((?:"[a-z][a-z -]*"\s*\|\s*)*"[a-z][a-z -]*")\s*=>\s*(?:Some\()?\s*(cmd_\w+)"#,

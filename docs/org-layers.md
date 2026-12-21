@@ -56,10 +56,21 @@ read-only, and the one write across homes is an explicit transfer that moves the
 | Peer ask | `harness ask send <id> --channel engineer --to <engineer>` | A draft ask is delivered to the other engineer's mailbox (`<home>/inbox/peer.jsonl`); the recipient sees it in `harness brief` and answers with `harness ask reply <id> "<what was done>"`, which writes the reply back to the asker's mailbox |
 | Evidence by id | `harness evidence show <E-id>` | An evidence id is SHA-bound; the show reads a peer's record on the same machine when this engineer has none, says whose it is, and writes nothing |
 | Layer scoreboard | `harness economics score --layer <P5–P9>` | Every task at one ownership layer across the engineers here, read-only, with the four reward indicators held for the layer as a whole ([economics](economics.md#landed-evaluation)) |
+| Worker record | `harness worker show --worker <engineer>` | The peer's worker record (owner, org, executions, deliverables, budget balance read from their round ledger), read-only — refused (exit 4) when the two worker records name different organizations ([worker record](worker-record.md)) |
 
 What is deliberately **not** crossed: another engineer's authority (`policy.toml`, `auth.json`,
 `engineer.toml`), their tasks other than through a transfer, and their memory — the same rule as
 [authorization](authorization.md#what-an-agent-cannot-do).
+
+**Organizations on one machine (ORG-02).** A worker record (`harness.worker/v1`, `worker.json` in
+the engineer home) names the organization a seat belongs to. When two homes both name one and the
+names differ, the team board lists the other organization's engineer by name and org with
+`another organization — not shown` and reads none of their tasks; `harness worker show --worker`
+and `harness worker check --worker`, `harness evidence show <id>` and `harness task transfer` to
+that engineer are refused with exit 4 (`cross-organization access refused`). A home without a
+worker record has no organization and is read as before. Switching the agent tool that executes a
+worker (`harness worker use <tool> --version <v>`) appends a versioned execution and never touches
+`engineer.toml` or `policy.toml`, so a permission cannot widen with the tool.
 
 Meta harness enforces this weakly in brief (0.5+) and strongly in **keep / promote** gates
 (P9 + human for portfolio moves).

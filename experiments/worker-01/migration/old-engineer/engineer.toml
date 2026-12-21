@@ -1,0 +1,16 @@
+# Old Engineer data: an identity and model tiers only — no worker fields.
+[engineer]
+id = "ada-old"
+name = "Ada"
+role = "backend engineer"
+focus = ["python", "payments"]
+language = "en"
+bio = "Small diffs, tests first."
+
+[tiers.flagship]
+agent = "claude"
+model = "opus"
+
+[tiers.flash]
+agent = "claude"
+model = "haiku"

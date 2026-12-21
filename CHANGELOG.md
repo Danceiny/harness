@@ -8,6 +8,33 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
+  `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
+  `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional
+  round, executions, deliverables and `migrated_from`. `harness worker use <tool> --version <v>
+  [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]` appends a versioned execution
+  step (tool, version, model, task, session, evidence id, an authority digest of `engineer.toml`
+  + `policy.toml`, what) and sets `current`; it never writes the authority files. `harness worker
+  deliver <path> --delivery <key> [--evidence E] [--task T] [--root DIR]` records a deliverable
+  content-addressed by SHA-256 under one delivery key; the same content is not added twice, changed
+  content is a new revision of the same deliverable, and a second file under the key is a second
+  deliverable with the same key — one delivery key is one ledger row, charged once. `harness
+  worker show [--worker <name>] [--json]` reads owner, current tool, executions, deliverables, the
+  budget balance from the round ledger (not copied into the record), the open items from the task
+  records, and the evidence ids; `harness worker check` validates schema, ids, execution sequence
+  and versions (`unknown` version is a problem), authority digest (a human edit is reported, not
+  reverted), deliverables on disk, evidence ids and `over_budget` (exit 2 with the problems).
+  Cross-organization access is refused (exit 4, `cross-organization access refused`): `worker
+  show|check --worker`, `evidence show <id>` and `task transfer` to an engineer whose worker
+  record names another organization, and `board --team` lists that engineer by name and org with
+  `another organization — not shown` without reading their tasks. A home without a worker record
+  has no organization, so old Engineer data reads as before; `harness worker migrate --org <id>
+  [--from <dir>] [--write]` derives a v1 record from old Engineer data (`migrated_from` names the
+  old file, id and name). The layer scoreboard row names the worker id when one exists. The
+  demonstration `experiments/worker-01/` runs one R&D task and one non-R&D task, each executed by
+  Claude Code headless then Codex CLI headless on the same record, with the migration sample
+  under `experiments/worker-01/migration/`; `rust/tests/worker_record.rs` checks the sample and
+  the recorded results. Docs: [worker record](docs/worker-record.md).
 - **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
   round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
   Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.

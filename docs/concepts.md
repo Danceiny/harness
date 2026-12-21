@@ -60,6 +60,12 @@ harness evidence show E-…                               # reads a peer's recor
 `harness brief` shows the peer asks in your mailbox and any reply to your own. Another engineer's
 authority files are never touched (→ [authorization](authorization.md#what-an-agent-cannot-do)).
 
+**Worker record.** Beside `engineer.toml` an engineer home can hold `worker.json`
+(`harness.worker/v1`): the worker id, its organization and owner, the round whose ledger holds its
+budget, and the history of executions — which agent tool and version ran each step, with its
+evidence id and an authority digest — and of deliverables, content-addressed under one delivery
+key. It is how the same work continues when the executing tool changes (→ [worker record](worker-record.md)).
+
 ## Project
 
 A repository joins with `harness init`, which writes `.harness/project.toml` — the project's contract:

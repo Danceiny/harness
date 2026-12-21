@@ -17,6 +17,22 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Closure record — the engineer's growth record that survives a model change (item 4).** `harness done`
+  now writes a `closure` line into the engineer home journal right after the task closes, built only
+  from records the binary already holds: task, project, commit and close time; the session's agent and
+  model (and `session.start` journal lines now carry `model`); every Definition-of-Done verdict with its
+  id, source, status, evidence id, exit code and commit; counts of the task's evolve signals (hand fix,
+  stall, correction, claim); stop-gate blocks; human messages attributed to the task (total, decision,
+  feedback); and authorization requests/approvals/denials. Exit codes and commits live on the line so
+  the facts survive evidence retention. `harness record [--period 7d|14d|30d] [--project <id>] [--json]`
+  is a read-only report: per project, the current period against the previous equal-length one —
+  closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and
+  decisions, each kept check's hits (blocked vs passed) from the evidence index rows labelled with the
+  check id, and authorization usage. Fewer than 3 closed tasks in a period prints "not comparable";
+  periods crossing a model change are reported per model, side by side, never compared across models
+  as one trend. No composite score and no automatic relaxation; old journals without closure lines
+  still work (closures are derived from `task.state` done lines). Docs:
+  [closure record](docs/record.md).
 - **Compare two harness binaries on the same task (RSI-002).** `harness rsi compare --plan <file>
   [--bins <dir>] [--out <dir>] [--only <id>] [--dry-run] [--json]` runs a baseline and a candidate
   `harness` binary on one fixture task — same start commit, prompt, model, `--max-budget-usd`

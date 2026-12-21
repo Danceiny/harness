@@ -1483,6 +1483,31 @@ pub fn cmd_retro(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// `harness record`: the engineer's closure record, read-only. Per project, the current period
+/// against the previous equal-length one — closed tasks (exposure), per-closed-task counts of
+/// corrections, stop-gate blocks, unsupported claims and decisions, each kept check's hits, and
+/// authorization usage. No composite score; nothing is relaxed. A period with fewer than three
+/// closed tasks is not comparable; periods crossing a model change are reported per model.
+pub fn cmd_record(args: &Args) -> Result<i32> {
+    let period = args.opt("period");
+    let filter = args.opt("project");
+    let report = crate::record::report(
+        period,
+        if filter.is_empty() { None } else { Some(filter) },
+        util::now(),
+    )?;
+    if args.flag("json") {
+        let text = serde_json::to_string_pretty(&report)
+            .map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&text);
+    } else {
+        for line in crate::record::render(&report) {
+            say(&line);
+        }
+    }
+    Ok(EXIT_OK)
+}
+
 // --- RSI adapter ---------------------------------------------------------------------------------
 
 pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
@@ -2708,6 +2733,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "x" => cmd_x,
         "report" => cmd_report,
         "retro" => cmd_retro,
+        "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
         "economics round" => cmd_economics_round,
@@ -3612,6 +3638,44 @@ mod command_tests {
         ] {
             assert!(outcome.out.contains(expected), "missing {:?} in\n{}", expected, outcome.out);
         }
+    }
+
+    #[test]
+    fn record_prints_the_period_comparison_and_not_comparable_under_three_closed_tasks() {
+        let mut sandbox = Sandbox::new("gates-record-");
+        // Two synthetic closure lines in the current period (NOW is pinned in the sandbox): fewer
+        // than three closed tasks, so the periods are not comparable.
+        let project = sandbox.project();
+        for (task, ts) in [
+            ("T-r-1", "2026-12-15T10:00:00Z"),
+            ("T-r-2", "2026-12-16T10:00:00Z"),
+        ] {
+            journal::log(
+                "closure",
+                Some(&project),
+                vec![
+                    ("ts", Value::String(ts.to_string())),
+                    ("closed_at", Value::String(ts.to_string())),
+                    ("task", Value::String(task.to_string())),
+                    ("model", Value::String("claude-opus-5-5".to_string())),
+                    ("blocks", Value::from(1)),
+                ],
+            );
+        }
+        let outcome = sandbox.ok("record", &["record", "--period", "7d", "--project", "demo"]);
+        assert!(outcome.out.contains("Project demo"), "{}", outcome.out);
+        assert!(outcome.out.contains("not comparable"), "{}", outcome.out);
+        assert!(outcome.out.contains("2 — not comparable"), "{}", outcome.out);
+        let json = sandbox.ok("record", &["record", "--period", "7d", "--project", "demo", "--json"]);
+        let parsed: Value = serde_json::from_str(json.out.trim()).unwrap();
+        assert_eq!(parsed["min_closed_tasks"], 3);
+        assert_eq!(parsed["projects"][0]["project"], "demo");
+        assert_eq!(parsed["projects"][0]["comparable"], false);
+        assert_eq!(parsed["projects"][0]["current"]["counts"]["closed_tasks"], 2);
+        // A bad period is refused clearly.
+        let bad = sandbox.run("record", &["record", "--period", "soon"], &[]);
+        assert_ne!(bad.code, 0);
+        assert!(bad.err.contains("not a duration"), "{}", bad.err);
     }
 
     // --- test_auth.py, the command parts ---------------------------------------------------------

@@ -240,7 +240,10 @@ pub fn run_recorded_env(
             )))
         }
     };
-    let duration = (wall.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+    // Hundredths of a second, with a floor of 0.01 for a run that did happen: a recorded run that
+    // took less than 5 ms is still a measured run, not a zero — `evolve queue` reads a positive
+    // duration as "this task has recorded runs" and a 0.0 would make a real run look like none.
+    let duration = ((wall.elapsed().as_secs_f64() * 100.0).round() / 100.0).max(0.01);
 
     let status = util::git_status_lines(&project.root);
     let head = util::git_head(&project.root);
@@ -1325,6 +1328,31 @@ mod tests {
             load(&project, &meta.id).unwrap().artifacts,
             vec!["report.html".to_string()]
         );
+    }
+
+    #[test]
+    fn a_recorded_run_takes_positive_time_even_when_it_is_fast() {
+        // A command that returns at once is still a measured run: its duration is floored at
+        // 0.01 s, never 0.0, so a reader can tell "a run happened" from "no run recorded".
+        let (_home, _repo, project) = sandbox("evidence-duration-");
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell("true".into()),
+            "",
+            "T-1",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(
+            meta.duration_s >= 0.01,
+            "a fast run records at least 0.01 s, not {}",
+            meta.duration_s
+        );
+        let loaded = load(&project, &meta.id).unwrap();
+        assert_eq!(loaded.duration_s, meta.duration_s);
     }
 
     #[test]

@@ -185,6 +185,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Two `make verify` runs at once no longer corrupt each other.** The golden corpus replayed every
+  case in a fixed seat (`/tmp/harness-golden/<case>`) and deleted and re-copied it per case, so a
+  second replay in another worktree broke the first: corrupted cases, wrong failures and leaked
+  `/tmp` directories. Each replay now seats every case under a private temporary root
+  (`$TMPDIR/harness-golden-<pid>-<seq>/<case>`), a World removes only its own root, and the next
+  replay sweeps roots whose pid is gone. Evidence ids, commits and exit codes stay bound to their
+  own run. Reproduced and measured in `experiments/rsi-006/` (Refs #18).
 - **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
 - **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
   compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every

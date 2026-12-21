@@ -1,0 +1,6 @@
+{
+  "status": "draft",
+  "approved": false,
+  "in_force": false,
+  "note": "Draft org pack for harness R&D (Danceiny/harness). Not approved and not in force until the repository owner resolves the open questions (budget conflict, approval channel, release signing, issue-tracker data, org pack remote) and records approval."
+}

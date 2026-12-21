@@ -1,0 +1,255 @@
+{
+  "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+  "started_utc": "2026-12-21T07:06:44Z",
+  "ended_utc": "2026-12-21T07:07:36Z",
+  "wall_s": 51.5,
+  "first_usable_utc": "2026-12-21T07:07:27Z",
+  "first_usable_wall_s": 42.8,
+  "exit_code": 0,
+  "is_error": false,
+  "subtype": "success",
+  "result_text": "Wrote `out/APPROVAL.md`, covering the reviewer (`reviewer` seat) and approver (repository owner) roles, the pre-approval checks, the `approval.json` fields (`status`, `approved`, `in_force`) and site pinning, the unanswered-question path, and that nothing takes effect without approval.",
+  "total_cost_usd": 0.453056,
+  "num_turns": 31,
+  "usage": {
+    "input_tokens": 20920,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 90880,
+    "output_tokens": 6688,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "tool_calls": [
+    {
+      "at": "2026-12-21T07:06:47.081Z",
+      "tool": "Glob",
+      "input": {
+        "pattern": "**/*"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:50.422Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/seats.json"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:50.424Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/manifest.toml"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:50.424Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/open-questions.md"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:50.424Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/approval.json"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:50.424Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/README.md"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:50.425Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/site.project.toml"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:50.425Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/task.md"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:54.173Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/shared/review-gate/rev"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:54.175Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/craft/verify-before-merge/veri"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:54.175Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-experiments/"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:54.176Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-delivery/bin"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:54.176Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-delivery/rd-"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:54.176Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/shared/release-safety/"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:58.144Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/stacks/make-verify/make-verify"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:58.145Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-delivery/bin"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:58.146Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-delivery/bin"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:58.146Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-experiments/"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:58.146Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-delivery/bin"
+      }
+    },
+    {
+      "at": "2026-12-21T07:06:58.146Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-experiments/"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:02.475Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/shared/data-boundaries"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:02.476Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/shared/kernel-boundary"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:02.477Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-delivery/bin"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:02.477Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-experiments/"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:02.477Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-experiments/"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:02.477Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/domains/custom/rd-experiments/"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:05.875Z",
+      "tool": "Read",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft/stacks/rust-1-85/rust-1-85.md"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:05.876Z",
+      "tool": "Grep",
+      "input": {
+        "pattern": "draft\\.json|leader|approval",
+        "path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/draft",
+        "output_mode": "content",
+        "-i": true
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:27.456Z",
+      "tool": "Write",
+      "input": {
+        "file_path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/out/APPROVAL.md",
+        "content": "# Review and approval of the `harness-rd` Org Pack draft\n\nHow the `harness-rd` Org Pack draft becomes a pack in force: w"
+      }
+    },
+    {
+      "at": "2026-12-21T07:07:30.828Z",
+      "tool": "Grep",
+      "input": {
+        "output_mode": "content",
+        "path": "/private/var/folders/lg/93_2h7z11rx8ksmzw8vk7w180000gn/T/org01-sample-tf5a03lt/work/out/APPROVAL.md",
+        "pattern": "/Users/|/home/|approved: false|in_force: false|repository owner|reviewer"
+      }
+    }
+  ],
+  "stderr_head": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}\n"
+}

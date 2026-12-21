@@ -133,7 +133,7 @@
       "exit_code": 2,
       "failures": [
         "auth::tests::a_very_long_command_is_weighed_quickly: the long commands took 12.892624833s (assert <10s; src/auth.rs:4710) — timing flake under sleep/load, not cross-contamination",
-        "docs: CHANGELOG.md:28, docs/cli.md:148, docs/cli.md:173 name `harness rsi seeds`, unknown on that branch's binary — branch's own doc/code mismatch, unrelated to this card"
+        "docs: CHANGELOG.md:28, docs/cli.md:148, docs/cli.md:173 name the command harness rsi seeds, which that branch's binary does not have — the branch's own doc/code mismatch, unrelated to this card"
       ],
       "golden": "15 passed in 188.00 s",
       "note": "overlapped this PR's locked run after 09:42Z; both lanes' golden passed; golden phases fell inside the sleep/wake window, so this is not proof that isolation works"

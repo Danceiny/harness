@@ -80,7 +80,7 @@
   - 失败 1：`auth::tests::a_very_long_command_is_weighed_quickly` —— `the long commands took 12.892624833s`（断言 <10 s；
     `rust/src/auth.rs:4710`）。这是**机器负载/挂起导致的计时类失败**（机器在 09:00:58–10:00:13 休眠，另有并行负载），
     不是结果串用。
-  - 失败 2：`docs` 2 例 —— `CHANGELOG.md:28`、`docs/cli.md:148`、`docs/cli.md:173` 写了 `harness rsi seeds`，而该分支的二进制
+  - 失败 2：`docs` 2 例 —— `CHANGELOG.md:28`、`docs/cli.md:148`、`docs/cli.md:173` 写了 “harness rsi seeds”（该分支二进制无此子命令），而该分支的二进制
     没有这个子命令（该分支自己的文档与代码不一致），与本卡无关。
   - 该 lane 的 golden 15 过（188.00 s）。它在 09:42Z 之后与本 PR 的持锁运行重叠；两条 lane 的 golden 均通过，
     **本窗口同样未观测到 golden 串用**，但两条 lane 的 golden 都落在 09:42–10:25 的休眠/唤醒窗口内，"未串用"不能当作隔离有效的证明。

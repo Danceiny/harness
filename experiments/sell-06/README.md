@@ -15,7 +15,7 @@
 | [replay_sell06.sh](replay_sell06.sh) | 一键重放：在临时目录重新生成样例并比对、校验、出 JSON + Markdown 报表并断言主指标 |
 | [results/report.json](results/report.json) | 合成样例的报表 JSON（一次真实运行的输出） |
 | [results/report.md](results/report.md) | 同一份报表的 Markdown 版 |
-| [results/evidence/](results/evidence/) | 用 `harness prove` 记录的验证证据元数据副本（临时 `HARNESS_HOME`） |
+| [results/evidence/](results/evidence/) | 用 `harness prove` 记录的验证证据元数据副本 `E-20261221-31c29c`（临时 `HARNESS_HOME`，head `df43457`，exit 0） |
 
 ## 事件格式（`harness.sell.funnel.event/v1`，摘要）
 
@@ -132,9 +132,10 @@ cmp /tmp/sell06-samples/events.jsonl experiments/sell-06/samples/events.jsonl
 | 项 | 值 |
 |---|---|
 | 一个 worker 会话（本分支） | 1 个 worker-session 预算；token 按本轮账本记账 |
-| `test_funnel.py`（16 条） | 约 1 s |
-| `replay_sell06.sh` | 约 0.1 s |
-| `cargo test --test sell06`（两条集成测试） | 首次编译依赖后约 2 s |
+| `test_funnel.py`（16 条） | 3.05 s（暖机实测） |
+| `replay_sell06.sh` | 0.18 s（暖机实测） |
+| `funnel.py validate`（合成样例） | 0.02 s |
+| 证据 `E-20261221-31c29c`（`harness prove`，临时 `HARNESS_HOME`） | 3.29 s，exit 0，head `df43457`，branch `rsi/37-funnel`，dirty=false；输出 `funnel tests: 16/16 passed` 与 `sell06-replay-ok … main=32/85=0.3765` |
 | 外部服务、发布、联系客户、遥测 | 0 —— 全程离线 |
 
 ## 数据来源与真实性

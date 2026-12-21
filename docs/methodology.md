@@ -27,8 +27,9 @@ reaches for the right page at the right moment instead of reading everything up 
 | `long-term` | Tempted by a shortcut; the same correction twice; work that outlives a session | Maintain rather than support; a short-term fix is a declared exception with an expiry; learn once |
 | `authorization` | Before anything that might not be undoable | Undoable: act. Not undoable: ask, by scenario |
 | `environment` | Running operations; verifying; creating anything that stays behind | One entry point for operations; keep the evidence; give back what you took |
-| `expression` | Writing anything a person will read | Conclusion first, short, key points marked — and written for that reader |
-| `definition-of-done` | Creating a task; ending a turn; saying "done" | Done is a list decided by checks, not a feeling |
+| `expression` | Writing anything a person will read | Conclusion first, candid (no hedging, bad news up front), short, key points marked — for that reader |
+| `leadership` | Setting goals/strategy, delegating across seats, aligning P7–P9 (`2-2`–`3-2`) work, escalating or running retros | Context not control, high bar (`interrogate`), global optimality, candid escalation (`--recommend`), Day-1 hygiene |
+| `definition-of-done` | Creating a task; ending a turn; saying "done" | Done is a list decided by checks, not a feeling; passing checks is the floor, not the ceiling |
 | `token-efficiency` | Planning large work; choosing a model; delegating | Flagship thinks, flash does; a handoff any model can pick up — the session-tax playbook; see [Economics](economics.md) |
 | `super-agent` | Being the human's one conversation | Model every message, keep many tasks, switch without dropping one |
 | `time-sense` | Every turn; any deadline | One hour and one day are different jobs: parallelism, depth, waiting |
@@ -40,8 +41,7 @@ harness template                  # the list
 harness template rca              # one, to stdout
 ```
 
-`task-brief`, `design`, `adr`, `rca`, `test-plan`, `status` — skeletons that put the conclusion first and ask
-for evidence where a claim would otherwise go.
+`task-brief`, `context-brief`, `design`, `adr`, `rca`, `test-plan`, `status` — skeletons that put the conclusion first, clarify context and autonomy boundaries, and ask for evidence where a claim would otherwise go.
 
 ## Where method becomes mechanism
 
@@ -58,9 +58,11 @@ instead of repeating it:
 | Nothing the human said gets lost | The inbox and its triage |
 | Know what time it is | The clock in the brief and on every message |
 | Leave a handoff | The `handoff` item, with its portability check |
-| Conclusion first | `harness report lint`, and the check on a long final message |
+| Conclusion first and candid | `harness report lint` (pyramid shape + conclusion hedge check), and the check on a long final message |
+| Escalate with a recommendation | `harness task block --recommend` (and optional `[gates] require_block_recommendation`) |
+| High bar on high-impact work | `harness interrogate` (auto-enforced on `[gates] interrogate_layers`) |
 | Clean up | The `leases` item; `harness gc` |
-| Do not make the same mistake twice | `harness lesson promote` turns it into a check |
+| Do not make the same mistake twice — and stay lean | `harness lesson promote` turns repeats into checks; `harness retro --hygiene` audits maintenance tax and process theater |
 
 What cannot be checked stays advice, on the page where it is needed.
 

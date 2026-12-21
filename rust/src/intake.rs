@@ -185,6 +185,20 @@ fn match_playbook(goal: &str, done: &str) -> (String, String) {
             &["timeout", "dependency", "latency", "downstream", "request path"],
             "the ask touches a request path or dependency",
         ),
+        (
+            "leadership",
+            &[
+                "strategy",
+                "okr",
+                "cross-team",
+                "cross_org",
+                "delegate",
+                "align",
+                "roadmap",
+                "ownership",
+            ],
+            "the ask sets direction, aligns owners, or delegates across seats",
+        ),
     ];
     for (name, needles, why) in rules {
         if needles.iter().any(|needle| hay.contains(needle)) {

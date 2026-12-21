@@ -410,6 +410,17 @@ fn structured() -> &'static Regex {
     })
 }
 
+/// Vague hedging phrases in an opening conclusion that blur verified facts and unknowns.
+fn hedge() -> &'static Regex {
+    static HEDGE: OnceLock<Regex> = OnceLock::new();
+    HEDGE.get_or_init(|| {
+        Regex::new(
+            r"(?i)\b(?:probably|mostly\s+(?:done|works?|working|fixed|passing)|should\s+(?:work|be\s+fine|pass)|seems?\s+(?:to\s+work|fine|good|ok)|looks?\s+(?:fine|good|ok)\s+to\s+me|might\s+work|roughly\s+done)\b|基本(?:完成|没问题|正常|可用|搞定|好了)|大致(?:完成|正常|没问题|可用)|应该(?:没问题|可以|能跑|正常|好了)|好像(?:好了|没问题|正常)|差不多(?:完成|好了|行了)",
+        )
+        .expect("hedge pattern")
+    })
+}
+
 /// The first paragraph a reader meets, skipping headings and rules.
 pub fn lead_of(text: &str) -> String {
     for block in paragraph_breaks().split(text.trim()) {
@@ -460,6 +471,14 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
                 "the opening paragraph introduces instead of concluding (it ends with a colon): state the outcome"
                     .to_string(),
             );
+        }
+        if cfg.check_hedging {
+            if let Some(found) = hedge().find(&lead) {
+                problems.push(format!(
+                    "the opening conclusion hedges (\"{}\"): state verified facts directly and list anything unverified separately",
+                    found.as_str()
+                ));
+            }
         }
     }
     // Below the conclusion each layer is a paragraph of its own: a wall of text is not a pyramid.
@@ -535,6 +554,7 @@ mod tests {
             lead_max_chars: 60,
             max_chars: 300,
             max_highlights: 3,
+            check_hedging: true,
         }
     }
 
@@ -975,5 +995,30 @@ mod tests {
         assert!(!skeleton("lead", Some(&bare))
             .unwrap()
             .contains("Facts on record"));
+    }
+
+    #[test]
+    fn hedging_in_the_opening_conclusion_is_flagged_in_english_and_chinese() {
+        for sample in [
+            "Retries probably work now. **E-1**",
+            "Migration is mostly done. **E-1**",
+            "功能基本完成，**E-1**。",
+            "改动应该没问题，**E-1**。",
+        ] {
+            let problems = lint_with(sample, None);
+            assert!(
+                problems.iter().any(|p| p.contains("conclusion hedges")),
+                "expected hedge finding for {:?}, got {:?}",
+                sample,
+                problems
+            );
+        }
+        // Disabling check_hedging skips the hedge check.
+        let mut cfg = limits();
+        cfg.check_hedging = false;
+        assert_eq!(
+            lint("Retries probably work now. **E-1**", Some(&cfg), None).unwrap(),
+            Vec::<String>::new()
+        );
     }
 }

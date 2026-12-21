@@ -735,6 +735,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task detach",
+            "Detach this session from a task without changing global task state.",
+            false,
+            vec![opt(
+                "session",
+                "session id to detach (default: HARNESS_SESSION)",
+            )],
+            vec![text_opt("task", "")],
+        );
+        entry(
+            &mut all,
             "task pause",
             "Put the task down on the human's word; it stays on the board.",
             false,
@@ -758,6 +769,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required("reason", "what stops it"),
                 required("need", "the one thing the human must do or decide"),
+                opt(
+                    "recommend",
+                    "your recommended option or default action when escalating",
+                ),
                 task_opt(),
             ],
             vec![],
@@ -1372,7 +1387,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             "retro",
             "What the journal says about how work has gone.",
             false,
-            vec![int("days", "7", ""), flag("all", "every project").with_short('a')],
+            vec![
+                int("days", "7", ""),
+                flag("all", "every project").with_short('a'),
+                flag(
+                    "hygiene",
+                    "run a Day-1 anti-bureaucracy and maintenance-tax audit",
+                ),
+            ],
             vec![],
         );
         entry(

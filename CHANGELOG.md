@@ -6,6 +6,15 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
+  - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.
+  - Tasks record the claiming session (`Task::session`, from `HARNESS_SESSION`) when created or focused in a session; hooks only inject or hold tasks matching the current checkout/root and session (or unclaimed tasks in that checkout). `harness task detach [task] [--session <id>]` gives a session-local exit without altering global task state.
+  - `inbox::strip_system_reminders` strips `<system-reminder>…</system-reminder>` blocks before logging so subagent reports and background notifications are never recorded as human messages and mixed prompts keep only the human's words.
+  - `post-tool` records `AskUserQuestion` / `AskQuestion` answers into the inbox (`source = "ask-user-question"`) so answers given in question dialogs can be triaged (including `--kind stop`).
+  - `stop` respects Claude Code's `stop_hook_active: true` flag and releases instead of looping infinitely.
+
 ### Added
 
 - **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**

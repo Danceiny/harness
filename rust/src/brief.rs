@@ -243,6 +243,13 @@ fn waiting(project: &Project) -> Result<Vec<String>> {
 
 /// The briefing an agent gets when a session begins.
 pub fn session_brief(project: &Project, source: &str) -> Result<String> {
+    let task = task_in_hand_in(&project.root);
+    session_brief_for(project, source, task.as_ref())
+}
+
+/// The briefing an agent gets when a session begins, scoped to the task this session actually owns
+/// (or `None` when the checkout's focused task belongs to another session or was detached).
+pub fn session_brief_for(project: &Project, source: &str, task: Option<&Task>) -> Result<String> {
     let moment = util::now();
     let max_chars = config::load_engineer()?.brief.max_chars;
     let limit = if max_chars != 0 {
@@ -250,7 +257,7 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
     } else {
         2000
     };
-    let task = task_in_hand_in(&project.root);
+    let task = task.cloned();
     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];
     let bio = config::load_engineer()?.engineer.bio;
     if !bio.is_empty() {
@@ -310,9 +317,14 @@ pub fn session_brief(project: &Project, source: &str) -> Result<String> {
         body.push(format!("  {}", levels::brief_problem_identify_line()));
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
+                let rec = if blocked.recommend.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · recommended: {}", blocked.recommend)
+                };
                 body.push(format!(
-                    "  Blocked: {} — needs: {} (if the human has answered: `harness task unblock`)",
-                    blocked.reason, blocked.need
+                    "  Blocked: {} — needs: {}{} (if the human has answered: `harness task unblock`)",
+                    blocked.reason, blocked.need, rec
                 ));
             }
         }
@@ -482,8 +494,21 @@ pub fn prompt_line(
     announce_mode: bool,
     session: &str,
 ) -> Result<String> {
-    let moment = util::now();
     let task = task_in_hand_in(&project.root);
+    prompt_line_for(project, task.as_ref(), message, notes, announce_mode, session)
+}
+
+/// [`prompt_line`] scoped to the task this session actually owns (or `None`).
+pub fn prompt_line_for(
+    project: &Project,
+    task: Option<&Task>,
+    message: Option<&Message>,
+    notes: &[String],
+    announce_mode: bool,
+    session: &str,
+) -> Result<String> {
+    let moment = util::now();
+    let task = task.cloned();
     let mut parts = vec![format!("{} now {}", MARK, util::local_stamp(moment))];
     let mut mode = clock::Mode::Open;
     if let Some(task) = task
@@ -647,9 +672,14 @@ pub fn board(project: &Project) -> Result<String> {
             lines.push(format!("    next: {}", step));
         }
         if let Some(blocked) = &in_hand.blocked {
+            let rec = if blocked.recommend.is_empty() {
+                String::new()
+            } else {
+                format!(" · recommended: {}", blocked.recommend)
+            };
             lines.push(format!(
-                "    blocked: {} — needs: {}",
-                blocked.reason, blocked.need
+                "    blocked: {} — needs: {}{}",
+                blocked.reason, blocked.need, rec
             ));
         }
     } else {
@@ -1199,6 +1229,26 @@ mod tests {
             board.contains("blocked: The vendor console needs a login"),
             "{}",
             board
+        );
+        // When a recommendation is supplied on escalation, brief, board and handoff surface it.
+        tasks::block_with(
+            &mut task,
+            "The vendor console needs a login",
+            "the vendor login",
+            "Option A: rotate via staging key first",
+        )
+        .unwrap();
+        let brief_rec = session_brief(&project, "").unwrap();
+        assert!(
+            brief_rec.contains("recommended: Option A: rotate via staging key first"),
+            "{}",
+            brief_rec
+        );
+        let board_rec = super::board(&project).unwrap();
+        assert!(
+            board_rec.contains("recommended: Option A: rotate via staging key first"),
+            "{}",
+            board_rec
         );
         world.advance("2026-12-18T10:00:01Z");
     }

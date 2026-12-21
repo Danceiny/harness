@@ -1,0 +1,32 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "report-pyramid-defaults",
+  "repo": "Danceiny/harness",
+  "pr": 12,
+  "group": "report-pyramid-defaults",
+  "problem": "report-lint-defaults-too-loose",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "e66e2def5b7b4e5cf551d6bc31a76932d70b0f17",
+  "merge_sha": "e66e2def5b7b4e5cf551d6bc31a76932d70b0f17",
+  "fix_commits": [
+    "d9cf502029cdd1b3adf6e0086c7241f2b760b828"
+  ],
+  "base_tree": "148a24e6c213aa3a44bdbc2b69203fb61a3792ad",
+  "fix_tree": "240ee3bfb9082ca0d94b1c37a5848c60f2530a40",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "six bold key points is refused with 'keep at most 5'",
+      "a 210-character conclusion is refused with 'conclusion must fit in 200'",
+      "a 700-character prose paragraph is refused with 'a layer is at most 600'",
+      "a 700-character list layer is accepted",
+      "the skeleton states at most 200 and at most 5"
+    ]
+  }
+}

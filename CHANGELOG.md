@@ -21,6 +21,12 @@ All notable changes to this project are recorded here. The format follows
   The seller-workflow org pack is plain files under `experiments/sell-04/pack/` (bound by
   `[packs]`/`[domains]` in the scratch site, named in the brief); no Rust product code changed.
   Tests: `experiments/sell-04/test_validator.py` (19 tests) and `rust/tests/sell04.rs`.
+- **Owner map gate (M4).** `.harness/project.toml` can declare `[[owners.area]]` (`owner`, `path` globs).
+  A change that touches two owners or more adds an `owners` item to the Definition of Done: the handoff
+  must carry an `## Owner map` section naming each owner touched (`behavior | owner | consumers | decider
+  | evidence`), or the task cannot close. A project with no areas is asked nothing; `[dod] disable =
+  ["owners"]` switches it off. `[dod] disable` now applies to every generic item uniformly (a per-repo
+  verdict like `pushed@api` included), not only to project checks.
 - **RSI source candidates (schema `harness.rsi.candidate/v1`).** A code change committed in an
   independent git worktree enters review with a manifest that binds `base_sha`, `candidate_sha`,
   `diff_sha256`, hypothesis, evidence, `allowed_paths`, rollback instruction, worktree and the
@@ -32,6 +38,16 @@ All notable changes to this project are recorded here. The format follows
   `harness rsi pr <dir> [--out PATH]` writes a reviewable PR draft, and
   `harness rsi rollback <dir>` demonstrates the rollback in a detached scratch worktree and
   proves the base tree is restored and the base branch did not move. v0 manifests keep working.
+- **Replay seeds from history (RSI-001).** `harness rsi seeds` validates a seed catalog under `rsi/`
+  (generator-facing cards in `rsi/seeds/`, hidden acceptance scripts and reference metadata in
+  `rsi/hidden/`, splits and groups in `rsi/manifest.json`, screened-out candidates and gaps in
+  `rsi/gaps.json`), prints the splits, groups and gaps, writes the blind generator bundle with
+  `--blind <dir>` (opaque ids, start SHA, task, environment — refusing any reference fix, hash,
+  hidden assertion or private log), and with `--verify` checks out each seed's start and fix
+  commits in scratch worktrees, builds the binary in each and requires the hidden acceptance to
+  fail on the start tree and pass on the fix. First batch: 4 seeds in 3 problem groups from #7, #10
+  and #12 (3 exploration, 1 holdout variant); the pipeline is validated, no generalization claim.
+  See [`rsi/README.md`](rsi/README.md) and [`docs/rsi-adapter.md`](docs/rsi-adapter.md).
 - **Multi-engineer collaboration on one machine (P7 foundation).** `harness board --team` shows every
   engineer on this machine and their open tasks, read-only. `harness task transfer <id> --to <engineer>`
   moves one open task's record (task, handoff, asks) to the receiving engineer's home; the owner changes
@@ -50,7 +66,7 @@ All notable changes to this project are recorded here. The format follows
   indicators for the layer as a whole — the `R_layer` unit the economics page names.
 - **Org technical shape** (`docs/org.md`): founder thesis, leaders vs token seats, objects, state, control loop, and honest gaps. Working brand **org**. The command line stays `harness` until the install name is migrated.
 - **CC Switch ecosystem list.** `harness integrate --list` now names all 19 tools CC Switch manages. Missing ones are `contract` or `experimental`; Claude Desktop is `coexist`. None was raised to `enforced` without a live gate. Capability matrix: `docs/ecosystem-capability-matrix.md`.
-- **Founder positioning** on the README: keep the leaders, run the bench on tokens. Runtime, workbench and skill packs are named as neighbouring planes, not as this product.
+- **Founder vision.** Both READMEs connect the engineering seat that ships today to the longer job: build it, find customers, sell it, and improve it.
 - **dsh integration notes** now name skills roots, headless JSON, and the official hook bridges. Level stays `contract` after a 2026-12-20 probe.
 - **Orca coexist notes** record a pane probe: harness session state stored the Orca pane key; Claude settings already held both hook sets.
 - **Scratch test homes clear agent markers.** `CURSOR_AGENT` and the other markers no longer leak from the shell that started `cargo test` into `integrate --remove` checks.
@@ -83,6 +99,8 @@ All notable changes to this project are recorded here. The format follows
 - `harness-bridge::decode_response`: OpenViking envelope unwrap shared with the bridge.
 
 ### Changed
+
+- **README.** Both READMEs lay out the three-tier narrative (Vision, Promise, Mechanism), the attention-vs-token thesis (Verified Value per Human Attention Hour), independent verification, the upstream/downstream Seller loop, constraint-shaped organization design, and a clear boundary between what ships in 0.2 (with install and the sixty-second walkthrough on the front page) and what is still on the roadmap. Setup detail lives in the engineering guides.
 
 - **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
   is sent back again however many times it is offered; the stall rule, not a second free pass, is the

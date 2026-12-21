@@ -49,7 +49,7 @@ const ENGINEER_TABLES: &[&str] = &[
 ];
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs",
+    "packs", "owners",
 ];
 
 /// Pin to an organization-packs git repo (separate remote); harness loads read-only at `rev`.
@@ -790,6 +790,43 @@ impl Default for OrgConfig {
     }
 }
 
+/// Who owns which directory tree: `[[owners.area]]` in project.toml. A change that touches two
+/// owners or more needs an owner map in the handoff (M4, Conway's law).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnerArea {
+    pub owner: String,
+    /// Globs against a file's path from the repository's root (`payments/**`).
+    #[serde(
+        rename = "path",
+        deserialize_with = "crate::rules::one_or_many::deserialize",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub path: Vec<String>,
+}
+
+impl Default for OwnerArea {
+    fn default() -> Self {
+        Self {
+            owner: String::new(),
+            path: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnersConfig {
+    #[serde(rename = "area")]
+    pub areas: Vec<OwnerArea>,
+}
+
+impl Default for OwnersConfig {
+    fn default() -> Self {
+        Self { areas: Vec::new() }
+    }
+}
+
 /// `<repo>/.harness/project.toml`, with every default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -810,6 +847,8 @@ pub struct ProjectConfig {
     pub org: OrgConfig,
     #[serde(default)]
     pub packs: PacksConfig,
+    #[serde(default)]
+    pub owners: OwnersConfig,
 }
 
 impl Default for ProjectConfig {
@@ -827,6 +866,7 @@ impl Default for ProjectConfig {
             stacks: StacksConfig::default(),
             org: OrgConfig::default(),
             packs: PacksConfig::default(),
+            owners: OwnersConfig::default(),
         }
     }
 }

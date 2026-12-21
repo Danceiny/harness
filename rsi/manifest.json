@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.seeds/v0",
+  "note": "Generator-facing manifest: every field here is safe to show the task generator. Reference diffs, fix commits' patches and hidden acceptance scripts are deliberately absent; rsi/hidden/ holds the scripts and rsi/hidden/README.md states the rule.",
+  "exploration": [
+    "brief-default-budget-fits-levels",
+    "zcode-integrate-timeout-ms",
+    "report-pyramid-defaults"
+  ],
+  "filter": [],
+  "holdout": [
+    "brief-resume-budget-fits-levels"
+  ],
+  "groups": [
+    {
+      "id": "brief-default-budget",
+      "problem": "brief-default-budget-too-small",
+      "seeds": ["brief-default-budget-fits-levels", "brief-resume-budget-fits-levels"],
+      "variants": true
+    },
+    {
+      "id": "zcode-integrate-state",
+      "problem": "zcode-hook-timeout-field-mismatch",
+      "seeds": ["zcode-integrate-timeout-ms"],
+      "variants": false
+    },
+    {
+      "id": "report-pyramid-defaults",
+      "problem": "report-lint-defaults-too-loose",
+      "seeds": ["report-pyramid-defaults"],
+      "variants": false
+    }
+  ]
+}

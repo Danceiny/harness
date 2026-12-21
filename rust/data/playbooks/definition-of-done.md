@@ -13,14 +13,15 @@ Done means every acceptance item is proven on the final SHA and no unknown is le
 3. **Drive by gaps**: after each step run `harness dod check`, take the first failing item and work it. Do not ask the human what to do next when the DoD already says. Produces: a shrinking gap list.
 4. **Attest what no command can check**: `harness dod attest <id> --evidence "<what was done; where the proof is: evidence id, URL, file>"`. Produces: attested items.
 5. **Bind evidence to the SHA**: a commit after a verification invalidates it; re-run with `harness verify` on the final SHA. Produces: evidence ids at the final SHA.
-6. **Run the pre-claim ritual** and record the answers with `harness checkpoint -m`. Produces: ritual record.
+6. **Raise the bar beyond minimum pass**: passing unit tests is the floor, not the ceiling. For high-risk or `system`/`cross_org`/`platform` (`P7`–`P9` / `2-2`–`3-2`) changes, run an adversarial counterexample pass (`harness interrogate`) before claiming done; never game a check while leaving the root cause intact. Produces: interrogate report or negative probe evidence.
+7. **Run the pre-claim ritual** and record the answers with `harness checkpoint -m`. Produces: ritual record.
    - What exactly was asked? Quote it.
    - What is this task's DoD? (`harness task show`)
    - What did I execute, on which SHA, with what exit code? Cite evidence ids.
    - What would prove me wrong, and did I run it? (negative probe, failure path, real environment)
    - What remains, and is each item declared as waived, blocked or follow-up?
-7. **Close only with** `harness done --summary "<one-line conclusion>"`. It runs every DoD item; if one fails, fix the first failure and re-run. Never reword the summary around a failure. Produces: a closed task, or the list of failing items.
-8. **Block with facts when stuck**: `harness task block --reason "<observed fact>" --need "<what only the human can provide>"`, then move to the next task. Produces: a blocked task the human can unblock in one action.
+8. **Close only with** `harness done --summary "<one-line conclusion>"`. It runs every DoD item; if one fails, fix the first failure and re-run. Never reword the summary around a failure. Produces: a closed task, or the list of failing items.
+9. **Block with facts and a recommendation when stuck**: `harness task block --reason "<observed fact>" --need "<what only the human can provide>" --recommend "<option and why>"`, then move to the next task. Produces: a blocked task the human can unblock in one action.
 
 ## Checks
 - Is each DoD item an observable outcome, with a check command where one can exist?

@@ -117,14 +117,16 @@ impl Layer {
     pub fn parse(raw: &str) -> Result<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "" | "entry" => Ok(Self::Entry),
-            "task" | "p5" => Ok(Self::Task),
-            "module" | "p6" => Ok(Self::Module),
-            "system" | "cross_module" | "cross-module" | "p7" => Ok(Self::CrossModule),
-            "cross_org" | "cross-org" | "p8" => Ok(Self::CrossOrg),
-            "platform" | "product" | "p9" => Ok(Self::Platform),
+            "task" | "p5" | "1-2" | "1_2" => Ok(Self::Task),
+            "module" | "p6" | "2-1" | "2_1" => Ok(Self::Module),
+            "system" | "cross_module" | "cross-module" | "p7" | "2-2" | "2_2" => {
+                Ok(Self::CrossModule)
+            }
+            "cross_org" | "cross-org" | "p8" | "3-1" | "3_1" => Ok(Self::CrossOrg),
+            "platform" | "product" | "p9" | "3-2" | "3_2" => Ok(Self::Platform),
             other => bail!(
                 "unknown layer `{other}`: want entry, task, module, system \
-                 (cross_module), cross_org, or platform (P9)"
+                 (cross_module), cross_org, or platform (P5–P9 / 1-2–3-2)"
             ),
         }
     }
@@ -411,6 +413,12 @@ mod tests {
         assert_eq!(Layer::parse("p8").unwrap(), Layer::CrossOrg);
         assert_eq!(Layer::parse("P9").unwrap(), Layer::Platform);
         assert_eq!(Layer::parse("platform").unwrap(), Layer::Platform);
+        // ByteDance grade aliases 1-2..3-2
+        assert_eq!(Layer::parse("1-2").unwrap(), Layer::Task);
+        assert_eq!(Layer::parse("2-1").unwrap(), Layer::Module);
+        assert_eq!(Layer::parse("2-2").unwrap(), Layer::CrossModule);
+        assert_eq!(Layer::parse("3-1").unwrap(), Layer::CrossOrg);
+        assert_eq!(Layer::parse("3-2").unwrap(), Layer::Platform);
     }
 
     #[test]

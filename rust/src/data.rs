@@ -49,6 +49,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/expression.md"),
     ),
     (
+        "leadership.md",
+        include_str!("../data/playbooks/leadership.md"),
+    ),
+    (
         "long-term.md",
         include_str!("../data/playbooks/long-term.md"),
     ),
@@ -88,6 +92,10 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     (
         "adr",
         include_str!("../data/templates/adr.md"),
+    ),
+    (
+        "context-brief",
+        include_str!("../data/templates/context-brief.md"),
     ),
     (
         "design",

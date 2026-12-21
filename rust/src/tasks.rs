@@ -136,6 +136,11 @@ pub struct Task {
     /// older records stay byte for byte as they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layer: String,
+    /// The agent session that claimed this task (`HARNESS_SESSION` / hook `session_id`), when one
+    /// did. Empty when unclaimed (for example, created in a human terminal outside any agent
+    /// session). Kept out of the record when empty so existing records stay unchanged.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session: String,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -156,18 +161,18 @@ pub fn layer_code(layer: &str) -> &'static str {
     }
 }
 
-/// A layer as the record keeps it: the layer name, or its P-code (`p7` → `system`). Empty clears it.
+/// A layer as the record keeps it: the layer name, or its P-code / ByteDance grade (`p7`/`2-2` → `system`). Empty clears it.
 pub fn normalize_layer(layer: &str) -> Result<String> {
     let layer = layer.trim().to_lowercase().replace('-', "_");
     if layer.is_empty() || layer == "none" {
         return Ok(String::new());
     }
     let by_code = match layer.as_str() {
-        "p5" => Some("task"),
-        "p6" => Some("module"),
-        "p7" => Some("system"),
-        "p8" => Some("cross_org"),
-        "p9" => Some("platform"),
+        "p5" | "1_2" => Some("task"),
+        "p6" | "2_1" => Some("module"),
+        "p7" | "2_2" => Some("system"),
+        "p8" | "3_1" => Some("cross_org"),
+        "p9" | "3_2" => Some("platform"),
         _ => None,
     };
     if let Some(name) = by_code {
@@ -182,7 +187,7 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
         return Ok(layer);
     }
     bail!(
-        "unknown layer `{}`: use one of {} (P5–P9)",
+        "unknown layer `{}`: use one of {} (P5–P9 / 1-2–3-2)",
         layer,
         LAYERS.join(", ")
     );
@@ -222,6 +227,7 @@ impl Default for Task {
             related: Vec::new(),
             context_tasks: Vec::new(),
             layer: String::new(),
+            session: String::new(),
             rest: Map::new(),
         }
     }
@@ -278,6 +284,9 @@ impl Default for Item {
 pub struct Blocked {
     pub reason: String,
     pub need: String,
+    /// Recommended option or default action when escalating candidly; omitted when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub recommend: String,
     pub since: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -288,6 +297,7 @@ impl Default for Blocked {
         Self {
             reason: String::new(),
             need: String::new(),
+            recommend: String::new(),
             since: String::new(),
             rest: Map::new(),
         }
@@ -667,6 +677,33 @@ fn legacy_focus_id() -> String {
     read_focus_text(&legacy_focus_file()).unwrap_or_default()
 }
 
+/// Normalize a session identifier the same way session filenames do, so `HARNESS_SESSION`
+/// exported into `CLAUDE_ENV_FILE` and `session_id` in hook payloads always match.
+pub fn normalize_session(session: &str) -> String {
+    let cleaned: String = session
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    cleaned.chars().take(80).collect()
+}
+
+/// The agent session this process runs inside (`HARNESS_SESSION`), normalized, or empty.
+pub fn current_session() -> String {
+    let raw = std::env::var("HARNESS_SESSION").unwrap_or_default();
+    if raw.trim().is_empty() {
+        String::new()
+    } else {
+        normalize_session(&raw)
+    }
+}
+
 /// The old single `tasks/focus`, trusted only for the checkout the task it names belongs to, or
 /// for the main checkout when the record cannot be attributed. A linked worktree never inherits it.
 fn legacy_focus_for(root: &Path) -> String {
@@ -676,14 +713,20 @@ fn legacy_focus_for(root: &Path) -> String {
     }
     let trusted_for_main = paths::is_main_checkout(root);
     match load(&id) {
-        Ok(task) if !task.root.is_empty() && Path::new(&task.root).is_dir() => {
-            if paths::checkout(Path::new(&task.root)) == paths::checkout(root) {
+        Ok(task) if !task.root.is_empty() => {
+            if Path::new(&task.root).is_dir() {
+                if paths::checkout(Path::new(&task.root)) == paths::checkout(root) {
+                    id
+                } else {
+                    String::new()
+                }
+            } else if util::realpath(Path::new(&task.root)) == util::realpath(root) {
                 id
             } else {
                 String::new()
             }
         }
-        // The record cannot say which checkout it belongs to (missing, or its root is gone):
+        // The record cannot say which checkout it belongs to (damaged, or no root recorded):
         // the main checkout may have it; a linked worktree never inherits it.
         _ => {
             if trusted_for_main {
@@ -1223,6 +1266,11 @@ fn spawn_lineage(
         related: Vec::new(),
         context_tasks: Vec::new(),
         layer: parent.layer.clone(),
+        session: if take_focus {
+            current_session()
+        } else {
+            String::new()
+        },
         rest: Map::new(),
     };
     if kind == LineageKind::Inquiry {
@@ -1507,6 +1555,11 @@ pub fn create(
         related: Vec::new(),
         context_tasks: Vec::new(),
         layer: String::new(),
+        session: if take_focus {
+            current_session()
+        } else {
+            String::new()
+        },
         rest: Map::new(),
     };
     for text in dod {
@@ -1757,6 +1810,11 @@ pub struct EngineerTasks {
     pub name: String,
     pub id: String,
     pub home: PathBuf,
+    /// The organization the engineer's worker record names, when there is one.
+    pub org: String,
+    /// False when this engineer's worker belongs to another organization than the current one:
+    /// the engineer is listed by name, and nothing of theirs (tasks, asks, evidence) is read.
+    pub visible: bool,
     pub tasks: Vec<Task>,
 }
 
@@ -1765,16 +1823,28 @@ pub struct EngineerTasks {
 /// cannot be read is still listed, named by its directory.
 pub fn team() -> Result<Vec<EngineerTasks>> {
     let current = paths::home();
+    let mine = crate::worker::current_org();
     let mut out = Vec::new();
     for name in crate::machine::names() {
         let home = crate::machine::engineer_home(&name);
         let identity = config::identity_in(&home).unwrap_or_default();
-        let tasks = tasks_in(&home).unwrap_or_default();
-        let _ = current; // the caller decides which row is this engineer's
+        let org = crate::worker::org_of_home(&home).unwrap_or_default();
+        let visible = match (&mine, org.is_empty()) {
+            (Some(mine), false) => *mine == org,
+            _ => true,
+        };
+        let tasks = if visible {
+            tasks_in(&home).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let _ = &current; // the caller decides which row is this engineer's
         out.push(EngineerTasks {
             name,
             id: identity.id,
             home,
+            org,
+            visible,
             tasks,
         });
     }
@@ -1807,6 +1877,9 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
     }
     if util::realpath(&target_home) == util::realpath(&paths::home()) {
         bail!("{} is already in this engineer's home: a task is not transferred to itself", task.id);
+    }
+    if let Some(reason) = crate::worker::cross_org_refusal(&target_home) {
+        return Err(HarnessError::refused(reason));
     }
     let target_id = config::identity_in(&target_home)
         .map(|identity| identity.id)
@@ -1938,6 +2011,7 @@ pub fn set_state(
         task.closed = Some(util::iso(util::now()));
     }
     if state == "done" || state == "cancelled" || state == "paused" {
+        task.session.clear();
         clear_focus_for(task)?;
     }
     note(
@@ -2008,19 +2082,31 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
         }
     }
     set_focus_in(root, &task.id)?;
+    let session = current_session();
+    let session_changed = task.session != session;
+    if session_changed {
+        task.session = session;
+    }
     if ["queued", "paused", "stalled"].contains(&task.state.as_str()) {
         set_state(task, "active", "", None)?;
+    } else if session_changed {
+        save(task)?;
     }
     Ok(())
 }
 
 pub fn block(task: &mut Task, reason: &str, need: &str) -> Result<()> {
+    block_with(task, reason, need, "")
+}
+
+pub fn block_with(task: &mut Task, reason: &str, need: &str, recommend: &str) -> Result<()> {
     if reason.trim().is_empty() || need.trim().is_empty() {
         bail!("blocking needs --reason (the fact) and --need (what only the human can provide)");
     }
     let blocked = Blocked {
         reason: util::one_line(reason, 300),
         need: util::one_line(need, 300),
+        recommend: util::one_line(recommend, 300),
         since: util::iso(util::now()),
         rest: Map::new(),
     };
@@ -2032,17 +2118,17 @@ pub fn block(task: &mut Task, reason: &str, need: &str) -> Result<()> {
         &format!("{} -> blocked: {}", previous, blocked.reason),
     );
     save(task)?;
-    journal::log(
-        "task.state",
-        project_of(task).as_ref(),
-        vec![
-            ("task", Value::String(task.id.clone())),
-            ("state", Value::String("blocked".to_string())),
-            ("previous", Value::String(previous)),
-            ("why", Value::String(blocked.reason.clone())),
-            ("need", Value::String(blocked.need.clone())),
-        ],
-    );
+    let mut fields = vec![
+        ("task", Value::String(task.id.clone())),
+        ("state", Value::String("blocked".to_string())),
+        ("previous", Value::String(previous)),
+        ("why", Value::String(blocked.reason.clone())),
+        ("need", Value::String(blocked.need.clone())),
+    ];
+    if !blocked.recommend.is_empty() {
+        fields.push(("recommend", Value::String(blocked.recommend.clone())));
+    }
+    journal::log("task.state", project_of(task).as_ref(), fields);
     Ok(())
 }
 
@@ -5502,6 +5588,11 @@ mod tests {
         assert_eq!(normalize_layer(" p8 ").unwrap(), "cross_org");
         assert_eq!(normalize_layer("cross-org").unwrap(), "cross_org");
         assert_eq!(normalize_layer("platform").unwrap(), "platform");
+        assert_eq!(normalize_layer("1-2").unwrap(), "task");
+        assert_eq!(normalize_layer("2-1").unwrap(), "module");
+        assert_eq!(normalize_layer("2-2").unwrap(), "system");
+        assert_eq!(normalize_layer("3-1").unwrap(), "cross_org");
+        assert_eq!(normalize_layer("3-2").unwrap(), "platform");
         assert_eq!(normalize_layer("none").unwrap(), "");
         assert_eq!(normalize_layer("").unwrap(), "");
         let error = normalize_layer("team").unwrap_err();
@@ -5612,6 +5703,42 @@ mod tests {
         assert!(
             !other_home.join("tasks").exists(),
             "reading the team view must not write into another engineer's home"
+        );
+    }
+
+    #[test]
+    fn task_records_claiming_session_on_create_and_focus_and_clears_on_pause() {
+        let (mut home, root) = sandbox("tasks-session-");
+        home.set_more("HARNESS_SESSION", "S-alpha");
+        let mut task = new_task(&root, "Alpha task", NewTask::default());
+        assert_eq!(task.session, "S-alpha");
+        assert_eq!(load(&task.id).unwrap().session, "S-alpha");
+
+        // Focusing from another session transfers the session claim.
+        home.set_more("HARNESS_SESSION", "S-beta");
+        focus_in(&root, &mut task, "").unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "S-beta");
+
+        // Pausing clears the session claim.
+        set_state(&mut task, "paused", "stepping away", None).unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "");
+    }
+
+    #[test]
+    fn legacy_focus_for_deleted_root_does_not_leak_to_another_repo() {
+        let (_home, root_a) = sandbox("tasks-legacy-leak-");
+        let root_b = root_a.parent().unwrap().join("other-repo");
+        crate::testutil::repository(&root_b);
+        let task = new_task(&root_a, "Only in A", NewTask::default());
+        // Simulate an older engineer home with a single `tasks/focus` and a deleted root_a.
+        let _ = std::fs::remove_file(focus_file_for(&root_a));
+        util::atomic_write(&legacy_focus_file(), &format!("{}\n", task.id), util::DEFAULT_MODE)
+            .unwrap();
+        std::fs::remove_dir_all(&root_a).unwrap();
+        assert_eq!(
+            get_focus_in(&root_b),
+            "",
+            "a deleted root's legacy focus must not leak into an unrelated repo"
         );
     }
 }

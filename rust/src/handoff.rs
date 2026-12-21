@@ -154,9 +154,14 @@ pub fn render_meta(task: &Task) -> String {
         lines.push(String::new());
     }
     if let Some(blocked) = &task.blocked {
+        let rec = if blocked.recommend.is_empty() {
+            String::new()
+        } else {
+            format!(" · recommended: {}", blocked.recommend)
+        };
         lines.push(format!(
-            "**Blocked** — {} · needs: {}",
-            blocked.reason, blocked.need
+            "**Blocked** — {} · needs: {}{}",
+            blocked.reason, blocked.need, rec
         ));
         lines.push(String::new());
     }
@@ -854,6 +859,7 @@ mod tests {
         task.blocked = Some(crate::tasks::Blocked {
             reason: "gateway sandbox down".to_string(),
             need: "a working sandbox".to_string(),
+            recommend: String::new(),
             since: String::new(),
             rest: Default::default(),
         });

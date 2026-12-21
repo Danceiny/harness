@@ -414,6 +414,94 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "worker",
+            "The worker record: one seat that keeps its work when the agent tool changes.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "worker init",
+            "Write this engineer home's worker record (schema harness.worker/v1): id, organization, owner, round.",
+            false,
+            vec![
+                opt("org", "the organization this worker belongs to (e.g. harness-rd, pinecone-desk)"),
+                opt("owner", "the engineer id accountable for this worker's work (default: this engineer)"),
+                opt("id", "worker id (default: this engineer's id)"),
+                opt("round", "the round whose ledger holds this worker's budget (rounds/<id>)"),
+                flag("force", "rewrite worker.json"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "worker show",
+            "One worker: owner, organization, current tool, budget balance (from the round ledger), executions, deliverables, open items.",
+            false,
+            vec![
+                opt("worker", "another engineer on this machine (same organization only)"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "worker use",
+            "Record which agent tool and version executes next: appends a versioned execution step; authority files are never touched.",
+            false,
+            vec![
+                opt("version", "the tool's version (e.g. 2.1.353, codex-cli 0.177.4)").with_value_name("VERSION"),
+                opt("model", "the model the tool runs"),
+                task_opt(),
+                opt("evidence", "evidence id this step produced").with_value_name("ID"),
+                opt("round", "the round whose ledger holds this worker's budget (sets worker.round)").with_value_name("ID"),
+                opt("note", "what this step does").with_value_name("TEXT"),
+            ],
+            vec![text("tool", "the agent tool that executes next (claude, codex, ...)")],
+        );
+        entry(
+            &mut all,
+            "worker deliver",
+            "Record a deliverable: SHA-256, evidence id and the delivery key it is accounted under; one delivery is recorded once.",
+            false,
+            vec![
+                required("delivery", "the delivery key this file is accounted under (e.g. run:candidate)").with_value_name("KEY"),
+                opt("evidence", "evidence id that proved it").with_value_name("ID"),
+                task_opt(),
+                opt("root", "workspace root the path is relative to (default: the task's root, else here)").with_value_name("DIR"),
+                opt("note", "").with_value_name("TEXT"),
+            ],
+            vec![text("path", "the file delivered, inside the workspace")],
+        );
+        entry(
+            &mut all,
+            "worker check",
+            "Check a worker record: schema, ids, execution sequence, deliverables on disk, budget, and whether authority changed since the last step.",
+            false,
+            vec![
+                opt("worker", "another engineer on this machine (same organization only)"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "worker migrate",
+            "Derive a v1 worker record from old Engineer data (engineer.toml + tasks); prints it, --write writes worker.json here.",
+            false,
+            vec![
+                opt("from", "the old engineer home (default: this home)").with_value_name("DIR"),
+                opt("org", "the organization this worker belongs to"),
+                opt("owner", "the engineer id accountable for this worker's work"),
+                opt("round", "the round whose ledger holds this worker's budget"),
+                flag("write", "write worker.json in this home"),
+                flag("force", "rewrite an existing worker.json"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "init",
             "Adopt the repository you are in.",
             false,
@@ -647,6 +735,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task detach",
+            "Detach this session from a task without changing global task state.",
+            false,
+            vec![opt(
+                "session",
+                "session id to detach (default: HARNESS_SESSION)",
+            )],
+            vec![text_opt("task", "")],
+        );
+        entry(
+            &mut all,
             "task pause",
             "Put the task down on the human's word; it stays on the board.",
             false,
@@ -670,6 +769,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required("reason", "what stops it"),
                 required("need", "the one thing the human must do or decide"),
+                opt(
+                    "recommend",
+                    "your recommended option or default action when escalating",
+                ),
                 task_opt(),
             ],
             vec![],
@@ -1284,7 +1387,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             "retro",
             "What the journal says about how work has gone.",
             false,
-            vec![int("days", "7", ""), flag("all", "every project").with_short('a')],
+            vec![
+                int("days", "7", ""),
+                flag("all", "every project").with_short('a'),
+                flag(
+                    "hygiene",
+                    "run a Day-1 anti-bureaucracy and maintenance-tax audit",
+                ),
+            ],
             vec![],
         );
         entry(
@@ -2440,6 +2550,7 @@ usage: harness [-C <dir>] <command> [<args>]
 Start
   setup        create this machine's engineer: identity, policy, memory
   engineer     the machine's engineers: list · add · default · remove
+  worker       the worker record: init · show · use · deliver · check · migrate
   init         adopt the repository you are in
   integrate    wire harness into the agent tools on this machine
   doctor       check that everything is set up and healthy

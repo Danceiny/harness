@@ -75,7 +75,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `bridge::{loopx,openviking}`, `notify` | Bridges (module boundary for Wave-5 extraction; see [landscape](integrations-landscape.md)) |
 | `adapter_wire` | Borrowed hook adapters (agent-hooks / agentseam → `harness hook`) |
 | `rsi` | RSI candidate validation + adopt (v0 targets; v1 source binding, PR draft, rollback demo; never writes main) |
-| `rsi_seeds`, `rsi_compare` | Replay seeds from history (blind bundle, base-fails/fix-passes verification); two harness binaries run on one task in isolated homes with an itemized diff and A/A noise (待复验, never adopted) |
+| `rsi_seeds`, `rsi_compare`, `rsi_reverify` | Replay seeds from history (blind bundle, base-fails/fix-passes verification); two harness binaries run on one task in isolated homes with an itemized diff and A/A noise (待复验, never adopted); independent reverification on verifier-side frozen holdout folds with screens, repeated paired measurement and rotation |
 | `report`, `retro`, `journal` | Report shapes and lint; the retrospective; the append-only log |
 | `evolve`, `economics`, `rsi` | Inner keep loop; Score / ΔScore fitness; outer RSI candidate seam ([meta-harness](meta-harness.md)) |
 | `util`, `data` | Time, text, git and file helpers; the files compiled into the binary — the policy, the contract, the skill, the playbooks, the templates |

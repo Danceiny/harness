@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-015767",
+  "label": "rsi reverify: hidden seed brief-resume-budget-fits-levels",
+  "task": "",
+  "command": "env -i PATH=/usr/bin:/bin:/usr/local/bin LANG=en_US.UTF-8 TZ=UTC HARNESS_NOW=2026-12-18T10:00:00Z HOME='/tmp/rsi-rv-83036-w-20261221-504fda/home' HARNESS_HOME='/tmp/rsi-rv-83036-w-20261221-504fda/harness' TMPDIR='/tmp/rsi-rv-83036-w-20261221-504fda/scratch' HARNESS_APPLICATIONS='/tmp/rsi-rv-83036-w-20261221-504fda/home/nowhere' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='/tmp/rsi-rv-83036-w-20261221-504fda/home/gitconfig' sh '<repo>/rsi/hidden/brief-resume-budget-fits-levels/accept.sh' '<repo>/experiments/rsi-011/results/insufficient/bin/harness-base'",
+  "cwd": "<repo>/experiments/rsi-011/results/insufficient/base-tree",
+  "started": "2026-12-21T22:00:12Z",
+  "duration_s": 2.85,
+  "exit_code": 1,
+  "timed_out": false,
+  "head": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "holdout-verifier",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

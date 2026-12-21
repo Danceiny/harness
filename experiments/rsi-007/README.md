@@ -31,7 +31,7 @@
 - **人工时间**：全部 headless，**0 次人工干预**（`--permission-mode bypassPermissions`，stdin 关闭，
   `permission_denials` 0，无审批等待）；一键复跑脚本见下。采用与否是 owner 决策（`harness rsi adopt`
   会登记 owner-decision ask，本轮没有发起）。适配器实现 + 探索 + 运行 + 文档 = 本 worker 会话约 8 小时
-  （其中真实对比运行约 25 分钟墙钟）。
+  （其中真实对比运行约 30 分钟墙钟）。
 
 **真与模拟，分清：**
 
@@ -124,7 +124,7 @@ export PYTHONPATH=/tmp/rsi007-gear-pin/gear/python
 # 2. 离线 fixture（无网络、无模型、无 cargo；SIMULATED）
 sh experiments/rsi-007/fixture/run_fixture.sh experiments/rsi-007/results/fixture
 
-# 3. 真实对比（需要 claude CLI + 模型代理，花真实模型费用，约 25–35 分钟）
+# 3. 真实对比（需要 claude CLI + 模型代理，花真实模型费用，约 30–35 分钟）
 WARM_TARGET=/tmp/rsi007-pilot/target sh experiments/rsi-007/run_real.sh /tmp/rsi007-real
 
 # 4. 用 harness 校验提交里的候选（把提交的证据元数据恢复进一个 scratch HARNESS_HOME）
@@ -165,7 +165,7 @@ python3 experiments/rsi-007/adapter/test_adapter.py --bin target/debug/harness
   对比正式运行 $0.4626（基线）+ $0.0572 + $1.3806（直接提案）+ $0.0647 + $0.5024 + $0.5214（ACE）
   = **$2.99 报告值**，另有 3 次超时尝试成本未报。正式运行之前的结构校准与试跑（brief/zcode/report
   各次约 $0.26–$0.52，另加 2 次被杀）约 **$1.6 报告值**。合计约 **$4.6 报告值**（模型费用，非精确账单）。
-- **墙钟**：真实对比一次约 25 分钟（基线 501 s + 直接提案 384 s + ACE 两轮各约 8 分钟，任务尝试 3 路
+- **墙钟**：真实对比一次约 30 分钟（基线 501 s + 直接提案 384 s + ACE 两轮各约 8 分钟，任务尝试 3 路
   并发）；本 worker 会话总耗时约 8 小时（含 Gear CLI 探索、校准、适配器实现、真实运行、结果整理与文档）。
 - **人工时间**：运行期间 0 次人工干预（headless）；适配器实现与探索是一次性的，已固化在
   `experiments/rsi-007/adapter/`。

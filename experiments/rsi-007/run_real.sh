@@ -1,7 +1,7 @@
 #!/bin/sh
 # RSI-007 real comparison: direct proposal vs Gear ACE on the same batch, model and budgets.
 #
-# Costs real model money and takes ~25-35 minutes (3 baseline task attempts, 1 direct proposal
+# Costs real model money and takes ~30-35 minutes (3 baseline task attempts, 1 direct proposal
 # call + 3 task attempts, 2 ACE meta calls + 6 task attempts). Needs:
 #   - a built harness binary (cd rust && cargo build --locked --bin harness)
 #   - claude CLI with a model proxy configured (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN)

@@ -47,7 +47,7 @@ python3 -c "import gear; from gear.algorithms.ace import ACE; print(gear.__versi
 # offline fixture (SIMULATED, no network, no model call, no cargo build)
 sh experiments/rsi-007/fixture/run_fixture.sh experiments/rsi-007/results/fixture
 
-# real comparison (costs model money; ~25-35 min)
+# real comparison (costs model money; ~30-35 min)
 sh experiments/rsi-007/run_real.sh /tmp/rsi007-real
 ```
 

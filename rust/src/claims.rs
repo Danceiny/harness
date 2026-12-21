@@ -37,7 +37,7 @@ pub struct Claim {
 
 /// "is done", "was fixed", "tests pass", "no errors", a terse "Done." — the words an outcome is
 /// announced with. A line is read sentence by sentence; a hit in any sentence makes the line a claim.
-const SAYS: [&str; 9] = [
+const SAYS: [&str; 11] = [
     r"(?i)\b(?:is|are|was|were|has been|have been|now|'s|’s)\s+(?:now\s+|all\s+)?(?:done|fixed|complete[d]?|resolved|in place|merged|deployed|published|pushed|verified|tested|covered|green|working|live)\b",
     r"(?i)\b(?:tests?|checks?|build|lint|gates?|suite|ci|e2e|specs?|types?|compil\w+)\b[^.;!?]{0,60}?\b(?:pass(?:es|ed)?|green|succeed(?:s|ed)?|clean)\b",
     r"(?i)\b(?:all|everything|every test|both)\b[^.;!?]{0,40}\b(?:pass(?:es|ed)?|green|clean|covered|done|fixed|working|verified|good)\b",
@@ -45,8 +45,13 @@ const SAYS: [&str; 9] = [
     r"(?i)^\s*(?:all\s+)?(?:done|fixed|ready|shipped|complete[d]?|resolved|all (?:good|green|clear|passing)|it works|working now)\s*[.!]?\s*$",
     r"(?i)\b(?:it|everything|the (?:fix|build|test|page|feature|api|endpoint|flow|login))\s+(?:now\s+)?works\b",
     r"(?i)^\s*(?:i\s+|we\s+)?(?:pushed|merged|deployed|published|shipped|released|landed)\b",
-    r"已(?:经)?(?:完成|修复|修好|搞定|合并|部署|上线|实现|验证|提交|通过)|(?:完成|修复|修好|搞定|合并|部署|上线|实现|提交|验证)了",
+    r"已(?:经)?(?:完成|修复|修好|搞定|合并|合入|部署|上线|实现|验证|提交|通过)|(?:完成|修复|修好|搞定|合并|合入|部署|上线|实现|提交|验证)了",
     r"(?:测试|用例|检查|构建|门禁|单测|回归|编译|验证)[^，。；]{0,20}(?:通过|成功|没问题|正常)|(?:全部|都|均|皆)(?:通过|完成|好了|正常)|(?:没问题|可以|正常|好了)了|(?:功能|接口|页面|服务|路由|构建|部署|上线)(?:已经?|都|均)?(?:可用|正常|跑通|通了|成功)",
+    // An outcome stated as a state — the whole of something, no longer used or needed; a merge or
+    // push named at the start of a sentence. The issue #41 message opened with
+    // "全项目已不再使用 deepseek-v4-pro…已合入 master".
+    r"(?i)^\s*(?:(?:the\s+)?(?:whole|entire)\s+\S+[^.;!?]{0,40}\bno longer\b|(?:i\s+|we\s+)?(?:merged|pushed|deployed|published|shipped|released|landed)\b[^.;!?]{0,60}\b(?:into|to)\s+[A-Za-z0-9_.\-/]+)",
+    r"(?:全(?:部|项目|部)|整个|所有)[^，。；]{0,12}不再|已(?:经)?不再|已(?:经)?合入|(?:^|[。！？；\s])(?:已)?(?:合并|合入|部署|上线)(?:到|至|进)?\s*[A-Za-z0-9_.\-/]+",
 ];
 
 /// "not done", "cannot verify", "will be", a condition, a plan: the same words, saying something
@@ -220,6 +225,185 @@ fn has_commit(task: &Task, commit: &str) -> bool {
     })
 }
 
+// --- leftovers: "done" and "what is left" in one message -------------------------------------------------
+
+/// A label that announces a list of what is still left: "遗留", "**Remaining**", "TODO left:",
+/// "Follow-ups:", "Pending:". Matched at the start of a line (after a list or heading marker).
+const LEFTOVER_LABEL: &str = r"(?i)(?:^|(?P<lead>[.!?。！？;；—–]\s+|\s+[—–-]\s+))(?:[#>*+\-]+\s*)?(?:\*\*|__)?\s*(?P<label>遗留(?:事项|问题|任务|工作)?|remaining(?:\s+(?:work|items?|todo|tasks?))?|leftovers?|left\s+over|pending(?:\s+(?:items?|work|tasks?))?|follow[- ]?ups?|todo(?:\s+left)?|still\s+(?:to\s+do|open|left|remaining)|what(?:'s| is| remains)\s+(?:left|open|next)|open\s+items?|not\s+done(?:\s+yet)?|outstanding)\s*(?:\*\*|__)?\s*[:：]?\s*";
+
+/// A bullet that says something is still open even without a label above it.
+const LEFTOVER_WORDS: &str = r"(?i)\b(?:pending|follow[- ]?up|todo|tbd|not\s+done|still\s+(?:open|pending|left|to\s+be|needs?|has\s+to)|needs?\s+(?:to\s+be|another|a\s+release|a\s+deploy)|waiting\s+(?:on|for)|awaiting|blocked\s+(?:on|by|until)|until\s+[^.;!?]{0,40}\b(?:ships?|lands?|merges?|closes?|deploys?|happens?|releases?))\b|遗留|待(?:办|发布|部署|确认|合并|完成)|还需|尚未|还没|未完成|等(?:待|下一|发布|部署|确认|合并)|后再|才能";
+
+/// Words that turn an item into its opposite: "no remaining items", "nothing pending", "无遗留".
+const NO_LEFTOVER: &str = r"(?i)^\s*(?:no|zero|nothing|none|not\s+any|without)\b|^\s*(?:无|没有|已无|零)|(?i)(?::\s*)?(?:none|nothing|n/a|no\s+\w+)\s*[.!]?\s*$|(?:无|没有|暂无|已无)\s*[。.!]?\s*$";
+
+/// What sits in front of a label that means its opposite: "no remaining work", "无遗留".
+const NO_LEFTOVER_BEFORE: &str = r"(?i)(?:\b(?:no|zero|nothing|none|not\s+any|without)\s+$)|(?:无|没有|已无|零)\s*$";
+
+/// One leftover item as the stop gate quotes it, with the words that announced it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leftover {
+    /// The line or clause naming what is left, as the gate quotes it.
+    pub said: String,
+    /// The label of the list it is in, when it had one ("遗留", "Remaining", ...); "leftover" otherwise.
+    pub label: String,
+}
+
+fn label_pattern() -> &'static Regex {
+    static LABEL: OnceLock<Regex> = OnceLock::new();
+    LABEL.get_or_init(|| Regex::new(LEFTOVER_LABEL).expect("the leftover label pattern compiles"))
+}
+
+fn leftover_words() -> &'static Regex {
+    static WORDS: OnceLock<Regex> = OnceLock::new();
+    WORDS.get_or_init(|| Regex::new(LEFTOVER_WORDS).expect("the leftover word pattern compiles"))
+}
+
+fn no_leftover() -> &'static Regex {
+    static NONE: OnceLock<Regex> = OnceLock::new();
+    NONE.get_or_init(|| Regex::new(NO_LEFTOVER).expect("the no-leftover pattern compiles"))
+}
+
+fn no_leftover_before() -> &'static Regex {
+    static NONE: OnceLock<Regex> = OnceLock::new();
+    NONE.get_or_init(|| Regex::new(NO_LEFTOVER_BEFORE).expect("the no-leftover prefix compiles"))
+}
+
+fn has_cjk(text: &str) -> bool {
+    text.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
+}
+
+fn is_bullet(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with(['-', '*', '+'])
+        || trimmed
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .count()
+            .gt(&0)
+            && (trimmed.contains(". ") || trimmed.contains(") "))
+}
+
+/// One item: a clause or a whole bullet, trimmed of markup.
+fn as_item(text: &str) -> Option<String> {
+    let cleaned = text
+        .trim()
+        .trim_start_matches(['-', '*', '+', '|'])
+        .trim()
+        .trim_matches('*')
+        .trim()
+        .trim_end_matches(['.', '!'])
+        .trim();
+    if cleaned.is_empty() || no_leftover().is_match(cleaned) {
+        return None;
+    }
+    // A lone word ("Remaining", "Pending") is the label itself, not an item.
+    if !has_cjk(cleaned) && cleaned.split_whitespace().count() < 2 {
+        return None;
+    }
+    Some(util::truncate(cleaned, 160))
+}
+
+/// The leftovers of `message`, in the order they are listed: what each label announces, and any
+/// bullet that says on its own that something is pending, waiting or not done.
+///
+/// A message that lists nothing open has none — and the stop gate only pairs this with a claim
+/// (`claims`), so an honest "only this is left" report is never refused.
+pub fn leftovers(message: &str) -> Vec<Leftover> {
+    let label = label_pattern();
+    let words = leftover_words();
+    let mut out: Vec<Leftover> = Vec::new();
+    let mut fenced = false;
+    let mut section = String::new();
+    let mut in_section = false;
+    let mut last_was_label = false;
+    for raw in message.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        if line.is_empty() {
+            if !last_was_label {
+                in_section = false;
+            }
+            continue;
+        }
+        let is_heading = line.starts_with('#');
+        if let Some(found) = label.captures(line) {
+            if let Some(whole) = found.get(0) {
+                if no_leftover_before().is_match(&line[..whole.start()]) {
+                    continue;
+                }
+            }
+            let word = found
+                .name("label")
+                .map(|m| m.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            section = word;
+            let end = found.get(0).map(|m| m.end()).unwrap_or(line.len());
+            let rest = line[end..]
+                .trim()
+                .trim_start_matches([':', '：', '-', '—', '*'])
+                .trim();
+            let plain = rest.trim_matches(['*', ':', '：', ' ', '\t']).to_lowercase();
+            let rest_is_label_only = rest.is_empty()
+                || (rest.starts_with('*') && rest.trim_matches('*').trim().is_empty())
+                || matches!(
+                    plain.as_str(),
+                    "items" | "item" | "work" | "tasks" | "task" | "todo" | "things" | "list" | "事项" | "问题" | "任务"
+                );
+            if !rest_is_label_only {
+                for part in rest.split(['；', ';']) {
+                    if let Some(item) = as_item(part) {
+                        out.push(Leftover { said: item, label: section.clone() });
+                    }
+                }
+                in_section = false;
+            } else {
+                in_section = true;
+            }
+            last_was_label = in_section;
+            continue;
+        }
+        let bullet = is_bullet(line);
+        if in_section && !is_heading {
+            if let Some(item) = as_item(line) {
+                out.push(Leftover { said: item, label: section.clone() });
+            }
+            last_was_label = false;
+            continue;
+        }
+        last_was_label = false;
+        if is_heading {
+            in_section = false;
+            continue;
+        }
+        if bullet && words.is_match(line) {
+            for part in line.split(['；', ';']) {
+                if let Some(item) = as_item(part) {
+                    out.push(Leftover { said: item, label: "leftover".to_string() });
+                }
+            }
+        }
+    }
+    let mut seen: Vec<String> = Vec::new();
+    out.retain(|item| {
+        if seen.contains(&item.said) {
+            false
+        } else {
+            seen.push(item.said.clone());
+            true
+        }
+    });
+    out
+}
+
 /// The newest moment anything under `path` was written: a directory's own time moves only when an
 /// entry is added, not when a file in it is edited.
 fn newest(path: &Path, visits: &mut usize) -> Option<SystemTime> {
@@ -331,6 +515,63 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
         }
     }
     out
+}
+
+/// What is wrong with the claims of `message` for a session with no task in hand, judged against
+/// `project`: a cited evidence id must be a passing run of this project on the tree as it stands,
+/// and a cited commit must exist in the project's repository. Same rules as [`problems`].
+pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
+    let mut out = Vec::new();
+    for claim in claims(message) {
+        if claim.evidence.is_empty() && claim.commits.is_empty() {
+            out.push(format!(
+                "“{}” says an outcome is reached and cites no evidence. Run the check through harness — `harness prove -- <command>` keeps its output, exit code and commit — and cite the id it prints.",
+                claim.said
+            ));
+            continue;
+        }
+        for id in &claim.evidence {
+            let meta = match evidence::load(project, id) {
+                Ok(meta) => meta,
+                Err(_) => {
+                    out.push(format!(
+                        "cites {id}: no run recorded for this project produced it"
+                    ));
+                    continue;
+                }
+            };
+            if meta.timed_out {
+                out.push(format!(
+                    "cites {id}, and that run timed out: a run that did not end supports nothing"
+                ));
+            } else if meta.exit_code != 0 {
+                out.push(format!(
+                    "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
+                    meta.exit_code
+                ));
+            } else if let Some(why) = stale(&meta, project) {
+                out.push(format!(
+                    "cites {id}, but {why}: run it again on the tree as it stands"
+                ));
+            }
+        }
+        for commit in &claim.commits {
+            if !in_project(project, commit) {
+                out.push(format!(
+                    "cites {commit}: this project's repository has no such commit"
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn in_project(project: &Project, commit: &str) -> bool {
+    util::git(
+        &project.root,
+        &["cat-file", "-e", &format!("{commit}^{{commit}}")],
+    )
+    .0 == 0
 }
 
 #[cfg(test)]
@@ -471,6 +712,78 @@ mod tests {
         for message in quiet {
             assert!(claims(message).is_empty(), "{message:?}");
         }
+    }
+
+    #[test]
+    fn an_outcome_and_a_leftover_in_one_message_are_both_heard() {
+        // The issue #41 message, verbatim in shape: a claim opening, a leftover list closing.
+        let message = "一句话：全项目已不再使用 deepseek-v4-pro，代码与声明已合入 master。\n\n**遗留**：仓库改动属 T4，需随下一班发布车部署并留部署收据后，issue #36640 才能按 close-exit 流程关闭";
+        let said = said(message);
+        assert!(
+            said.iter().any(|claim| claim.contains("已合入 master")),
+            "{said:#?}"
+        );
+        assert!(
+            said.iter().any(|claim| claim.contains("不再使用 deepseek")),
+            "{said:#?}"
+        );
+        // A change described in passing stays a change, not a claim.
+        assert!(claims("Removed the flag so the CLI no longer prints the old warning.").is_empty());
+        assert!(claims("The cache no longer invalidates on every write.").is_empty());
+        let list = leftovers(message);
+        assert_eq!(list.len(), 1, "{list:#?}");
+        assert_eq!(list[0].label, "遗留");
+        assert!(
+            list[0].said.contains("需随下一班发布车部署并留部署收据后"),
+            "{}",
+            list[0].said
+        );
+    }
+
+    #[test]
+    fn every_listed_leftover_is_quoted() {
+        let message = "All done.\n\nRemaining:\n- Wait for the release train\n- Update the changelog\n\nThanks!";
+        let list = leftovers(message);
+        assert_eq!(
+            list.iter().map(|item| item.said.as_str()).collect::<Vec<_>>(),
+            ["Wait for the release train", "Update the changelog"]
+        );
+        assert!(list.iter().all(|item| item.label == "Remaining"));
+        let follow = leftovers("Shipped.\n\nFollow-ups:\n1. Bump the docs\n2. Tell support");
+        assert_eq!(follow.len(), 2, "{follow:#?}");
+        let pending = leftovers("Done.\n\n**Pending** items:\n- QA sign-off");
+        assert_eq!(pending.len(), 1, "{pending:#?}");
+        assert_eq!(pending[0].said, "QA sign-off");
+    }
+
+    #[test]
+    fn a_plain_report_of_what_is_left_is_not_a_leftover_list_after_a_claim() {
+        // A message that only reports what is left — no claim — is honest, not a "done, except…".
+        let honest = "Not finished yet. The release train is still pending; tests have not run.";
+        assert!(claims(honest).is_empty(), "{:?}", said(honest));
+        assert!(leftovers(honest).is_empty(), "{:?}", leftovers(honest));
+        // A claim with no leftovers is an ordinary claim (refused by the claims rule, not this one).
+        assert!(leftovers("All tests pass. The migration is done.").is_empty());
+        // "No remaining items" and "无遗留" are the opposite of a leftover.
+        assert!(leftovers("Done.\n\nNo remaining items.").is_empty());
+        assert!(leftovers("Done.\n\nRemaining: none.").is_empty());
+        assert!(leftovers("已完成。\n\n无遗留").is_empty());
+        // A leftover list under a heading with nothing listed is nothing.
+        assert!(leftovers("Done.\n\n## Remaining\n\nNothing.").is_empty());
+        // Code fences are not read.
+        assert!(leftovers("Done.\n\n```\nRemaining:\n- not read\n```").is_empty());
+    }
+
+    #[test]
+    fn a_bullet_that_says_something_is_pending_counts_without_a_label() {
+        let message = "Shipped the fix.\n\n- **Pending:** deploy on the next train\n- Left the docs untouched";
+        let list = leftovers(message);
+        assert_eq!(list.len(), 1, "{list:#?}");
+        assert!(list[0].said.contains("deploy on the next train"), "{}", list[0].said);
+        // "remaining" as an adjective in a claim is not a leftover list.
+        let passing = "All remaining tests pass.";
+        assert!(!claims(passing).is_empty());
+        assert!(leftovers("- All remaining tests pass.").is_empty());
     }
 
     #[test]

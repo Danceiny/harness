@@ -1518,6 +1518,25 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![],
         );
+        entry(
+            &mut all,
+            "rsi compare",
+            "Run a baseline and a candidate harness on the same task (both binaries, same fixture, model, budget): JSON item-by-item diff, A/A noise, failures and timeouts in the denominator, unstable results marked 待复验 and never adopted.",
+            false,
+            vec![
+                opt("plan", "comparison plan JSON (harness.rsi.compare.plan/v1; default examples/rsi-compare-plan.json)")
+                    .with_value_name("PATH"),
+                opt("out", "output directory for the report and run records (default: <harness home>/projects/rsi-compare/<plan id>)")
+                    .with_value_name("DIR"),
+                opt("bins", "directory holding the harness binaries the plan's arms name (default: <out>/bin)")
+                    .with_value_name("DIR"),
+                opt("only", "run only this comparison id (default: every comparison in the plan)")
+                    .with_value_name("ID"),
+                flag("dry_run", "validate the plan and print the runs it would execute; run nothing"),
+                flag("json", "print the report as JSON instead of the text summary"),
+            ],
+            vec![],
+        );
 
         // --- environment ---
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
@@ -2440,7 +2459,7 @@ Bridges
   loopx        long-running goals: bind · unbind · push · show · status · version-ok
   economics    evaluation and round budgets: score · diff · round · reserve · settle · release · void · reconcile
   evolve       what the record proposes, measured before anything is kept: keep · list · order · replay · revert · settle
-  rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds
+  rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds · compare
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks

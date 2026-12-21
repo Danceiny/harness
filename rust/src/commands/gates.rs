@@ -1669,6 +1669,119 @@ pub fn cmd_rsi_seeds(args: &Args) -> Result<i32> {
     Ok(if failed { EXIT_NOT_DONE } else { EXIT_OK })
 }
 
+/// `harness rsi compare`: run a baseline and a candidate harness binary on the same task (same
+/// fixture, model, budget and timeout), each in its own scratch HOME, HARNESS_HOME and workdir,
+/// and write the item-by-item JSON diff report. Nothing is adopted; unstable results are marked
+/// 待复验 and exit 2.
+pub fn cmd_rsi_compare(args: &Args) -> Result<i32> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let explicit = args.opt("plan");
+    let plan_path = if !explicit.is_empty() {
+        paths::expand_user(explicit)
+    } else {
+        let default = cwd.join("examples/rsi-compare-plan.json");
+        if default.is_file() {
+            default
+        } else {
+            bail!(
+                "no comparison plan: pass --plan <PATH> (a harness.rsi.compare.plan/v1 JSON file; see examples/rsi-compare-plan.json)"
+            );
+        }
+    };
+    let mut plan = crate::rsi_compare::load_plan(&plan_path)?;
+    let only = args.given("only").unwrap_or("");
+    if !only.is_empty() {
+        let wanted: Vec<crate::rsi_compare::Comparison> = plan
+            .comparisons
+            .iter()
+            .filter(|comparison| comparison.id == only)
+            .cloned()
+            .collect();
+        if wanted.is_empty() {
+            bail!(
+                "no comparison {only:?} in {} (comparisons: {})",
+                plan_path.display(),
+                plan.comparisons
+                    .iter()
+                    .map(|comparison| comparison.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        // Keep only the arms the chosen comparison needs, in plan order.
+        let labels: Vec<&str> = wanted
+            .iter()
+            .flat_map(|comparison| [comparison.baseline.as_str(), comparison.candidate.as_str()])
+            .collect();
+        plan.arms.retain(|arm| labels.contains(&arm.label.as_str()));
+        plan.comparisons = wanted;
+        crate::rsi_compare::validate_plan(&plan)?;
+    }
+    let out = if args.opt("out").is_empty() {
+        paths::home()
+            .join("projects")
+            .join("rsi-compare")
+            .join(util::slugify(&plan.id, 40))
+    } else {
+        paths::expand_user(args.opt("out"))
+    };
+    let bins = if args.opt("bins").is_empty() {
+        out.join("bin")
+    } else {
+        paths::expand_user(args.opt("bins"))
+    };
+    if args.flag("dry_run") {
+        say(&format!(
+            "plan {} — {} arm(s) × {} run(s), {} comparison(s)",
+            plan.id,
+            plan.arms.len(),
+            plan.runs,
+            plan.comparisons.len()
+        ));
+        for arm in &plan.arms {
+            say(&format!(
+                "  arm {}: binary {} ({})",
+                arm.label,
+                arm.binary,
+                if arm.variant.is_empty() { "no variant note" } else { &arm.variant }
+            ));
+        }
+        for comparison in &plan.comparisons {
+            say(&format!(
+                "  comparison {} ({}): {} → {}",
+                comparison.id, comparison.kind, comparison.baseline, comparison.candidate
+            ));
+        }
+        say(&format!(
+            "would run {} time(s), each ≤ {}s, model {} on {}",
+            plan.arms.len() * plan.runs,
+            plan.runner.timeout_s,
+            plan.runner.model,
+            plan.runner.cli
+        ));
+        say(&format!("out: {}", out.display()));
+        return Ok(EXIT_OK);
+    }
+    let plan_text = std::fs::read_to_string(&plan_path).unwrap_or_default();
+    let report = crate::rsi_compare::run_plan(
+        &plan,
+        &plan_path,
+        &crate::util::digest(&plan_text, 64),
+        &out,
+        &bins,
+        &mut |line| say(line),
+    )?;
+    say(&format!("report: {}", out.join("report.json").display()));
+    if args.flag("json") {
+        say(&auth::python_json(&report.to_json()?, false, false, Some(2)));
+    } else {
+        for line in report.render_lines() {
+            say(&line);
+        }
+    }
+    Ok(if report.ok() { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
 // --- economics (evaluation) ----------------------------------------------------------------------
 
 pub fn cmd_economics(args: &Args) -> Result<i32> {
@@ -2601,6 +2714,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "rsi pr" => cmd_rsi_pr,
         "rsi rollback" => cmd_rsi_rollback,
         "rsi seeds" => cmd_rsi_seeds,
+        "rsi compare" => cmd_rsi_compare,
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,

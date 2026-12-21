@@ -50,7 +50,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>` |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
-| `harness task focus` | Take a task in hand. Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
+| `harness task focus` | Take a task in hand in the current checkout (one task in hand per checkout: a sibling worktree keeps its own). Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
 | `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
 | `harness task block` | Say the task cannot move, and exactly what is needed from the human |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |

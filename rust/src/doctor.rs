@@ -454,7 +454,7 @@ pub fn run(project: Option<&Project>) -> Report {
                                 .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
                                 .count();
                             report.add(OK, format!("{} open task(s)", open), "");
-                            let broken = tasks::focus_problem();
+                            let broken = tasks::focus_problem_in(&project.root);
                             if !broken.is_empty() {
                                 report.add(FAIL, broken, "");
                             }

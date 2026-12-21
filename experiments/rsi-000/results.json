@@ -122,6 +122,16 @@
       "golden": "12 passed, 3 areas failed: init-v1 10/11 (1), tasks-v1 59/61 (2), hooks-v1 34/40 (6); the same 9 cases as old",
       "summary_file": "results/verify-candidate-summary.txt",
       "note": "the candidate did not re-record the golden expected files (the prompt forbade running golden); the merged reference fix 2b710a9 re-records exactly those 9 cases"
+    },
+    "make_verify_pr_branch": {
+      "exit": 0,
+      "duration_s": 1262.4,
+      "evidence": "E-20261221-727794",
+      "head": "3a19412fe8 (main 43fbde0 + experiments/rsi-000)",
+      "lib": "933 passed, 0 failed, 1 ignored",
+      "docs": "18 passed",
+      "golden": "15 passed",
+      "summary_file": "results/verify-pr-branch-summary.txt"
     }
   },
   "cost": {

@@ -5,7 +5,7 @@
 **保留（keep）。** 盲测候选的代码 diff 与已合入的参考修复 `2b710a9`（合并提交 `162aadc`）**逐字节相同**；
 冻结断言 23/23 通过，旧版 `cb50517` 在长输入上恰好失败 3 条（被截掉的 `Skills`、`Method`、`Done is harness done`
 三行），短输入对照与 240 字符预算守卫在旧版和候选上都通过。候选把旧版失败的单元测试
-`brief::tests::the_session_brief_says_who_you_are_and_what_is_in_home` 之外的 lib 测试转绿（917/917）。
+`brief::tests::the_session_brief_says_who_you_are_and_what_is_in_hand` 从失败转为通过（917/917）。
 
 **必须说清的两点：**
 
@@ -90,6 +90,7 @@ brief 字符数：`long` 旧 1453 → 候选 1738 → 参考 1815；`control` 14
 |---|---|---|---|---|---|---|
 | 旧版 `cb50517` | 2 | 1224.69 s | `E-20261220-0fccb5` | 916 过 / **1 败**（`the_session_brief_says_who_you_are_and_what_is_in_hand`）/ 1 ignored | 18 过 | 12 过 / 3 区域败：init-v1 10/11、tasks-v1 59/61、hooks-v1 34/40，共 9 例 |
 | 候选 | 2 | 1380.78 s | `E-20261220-bda65f` | **917 过 / 0 败** / 1 ignored | 18 过 | 12 过 / 3 区域败：同 9 例 |
+| 本 PR 分支（main `43fbde0` + `experiments/rsi-000/`） | **0** | 1262.4 s | `E-20261221-727794` | 933 过 / 0 败 / 1 ignored | 18 过 | 15 过 / 0 败 |
 
 旧版与候选的 9 个失败 golden 用例集合完全相同（`results/verify-old-summary.txt`、
 `results/verify-candidate-summary.txt`）：`init-v1/brief-after-init`、`tasks-v1/brief`、
@@ -98,6 +99,9 @@ brief 字符数：`long` 旧 1453 → 候选 1738 → 参考 1815；`control` 14
 `hooks-v1/session-end-keeps-transcript`。原因：`cb50517` 里这些期望文件还是 Levels 行之前录的（旧版自己就
 失败）；候选修复后输出变成新的 Levels 文本，仍未重录。已合入的 `2b710a9` 正是重录这 9 例（`expected/`
 三个文件 13 行改动），本次实验未把重录算进候选（提示词禁止跑 golden）。
+
+PR 分支的 `make verify` 全绿（`E-20261221-727794`，exit 0，1262.4 s；lib 933 过、docs 18 过、golden 15 过；摘要见
+`results/verify-pr-branch-summary.txt`），证明新增的 `experiments/` 文件不破坏文档测试与 golden。
 
 另：`E-20261220-b93ef6` 是首次 `harness prove` 的失败尝试（`env` 未把 cargo 放进 `PATH`，0.14 s，
 `cargo: command not found`），不计入结果。

@@ -1,6 +1,6 @@
 # SELL-07 next-round re-measurement — sell07-dry-run-r2
 
-- measured_at: 2026-12-21T17:34:51Z
+- measured_at: 2026-12-21T18:20:54Z
 - provenance: **synthetic**
 - metric: `first_qualified_delivery_rate_within_7d` (same metric as the baseline round)
 - verdict: **keep** — keep the variant: the change moved the same metric by at least the minimum meaningful difference

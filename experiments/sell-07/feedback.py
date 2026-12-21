@@ -221,9 +221,6 @@ def _validate_round(round_doc, freeze):
         seen.add(variant)
         for field in ("campaign_version", "events", "impressions"):
             _require(isinstance(arm.get(field), str) and arm.get(field), "arm %s needs %s" % (variant, field))
-        frozen_campaigns = {v["campaign_version"] for v in frozen_fixed.get("variants", [])}
-        _require(arm["campaign_version"] not in frozen_campaigns,
-                 "arm %s campaign_version %r is the baseline round's; the next round needs a new campaign version" % (variant, arm["campaign_version"]))
     # Provenance guard on every arm's declared sources before any evaluation (synthetic and
     # authorized-import data are never mixed; authorized imports must name their source).
     for arm in arms:
@@ -722,6 +719,8 @@ def remeasure(freeze_path, rules_path, baseline_path, round_path, now):
         base_arm = baseline_arms.get(arm["variant"])
         if base_arm is None:
             raise Refused("next round arm %s has no baseline arm in %s" % (arm["variant"], baseline_path))
+        _require(arm["campaign_version"] != base_arm["campaign_version"],
+                 "next round arm %s reuses the baseline campaign_version %r; the next round needs its own campaign version" % (arm["variant"], arm["campaign_version"]))
         report, events = _arm_report(funnel, arm, base_dir, round_doc["as_of"], provenance)
         weeks = _unqualified_by_week(funnel, events, report, arm["campaign_version"])
         evaluated, outcome, weeks = evaluate_arm(freeze, arm, report, weeks)

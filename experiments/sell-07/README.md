@@ -37,7 +37,7 @@ Builder 接受工程建议，RSI 复核确认，生成候选 **`Q-sell07-6551e9c
 ## 运行前冻结（FREEZE.json）
 
 冻结于 **2026-12-21T16:54:00Z**，先于首次离线演练（`results/dry-run.json` 的 `started_at` 为
-`2026-12-21T17:34:32Z`）。`check_freeze.py` 校验：`rules.json` 哈希、`samples/make_sample.py` 哈希、
+`2026-12-21T18:20:38Z`）。`check_freeze.py` 校验：`rules.json` 哈希、`samples/make_sample.py` 哈希、
 `freeze_digest`（冻结字段的规范化哈希）、冻结与规则文件必须位于冻结路径，以及演练开始时间晚于 `frozen_at`
 且携带同一 `freeze_digest` / `rules_sha256`。任何一项被改动即退出 1。
 
@@ -79,23 +79,23 @@ Builder 接受工程建议，RSI 复核确认，生成候选 **`Q-sell07-6551e9c
 sh experiments/sell-07/run_dry_run.sh --out /tmp/sell07-dry-run
 ```
 
-本次实跑输出（`results/dry-run.json` 记录 `started_at=2026-12-21T17:34:32Z`，`duration_s=19`，exit 0）：
+本次实跑输出（`results/dry-run.json` 记录 `started_at=2026-12-21T18:20:38Z`，`duration_s=16`，exit 0）：
 
 ```text
 # SELL-07 dry run (synthetic data only; no publishing, no customer contact, no telemetry)
-started_at=2026-12-21T17:34:32Z out=/tmp/sell07-dry-run
+started_at=2026-12-21T18:20:38Z out=/tmp/sell07-dry-run
 step=freeze_check ok=yes
 step=sample_regenerated identical=yes
 step=funnel_reports arms=2 next_round=1
-step=trial_action status=pass last=sell05-try-ok duration_s=17
+step=trial_action status=pass last=sell05-try-ok duration_s=15
 step=decide wrote=results/decision.json
 step=remeasure wrote=results/remeasure.json
-sell07-dry-run-ok started_at=2026-12-21T17:34:32Z frozen_at=2026-12-21T16:54:00Z arm_a=21/42=0.5000(demand_signal->continue_next_round) arm_b=0/40=0.0000(delivery_failure->candidate_for_25) candidate=Q-sell07-6551e9c5 next_round=12/40=0.3000 delta=+30.00pp verdict=keep trial=pass duration_s=19
+sell07-dry-run-ok started_at=2026-12-21T18:20:38Z frozen_at=2026-12-21T16:54:00Z arm_a=21/42=0.5000(demand_signal->continue_next_round) arm_b=0/40=0.0000(delivery_failure->candidate_for_25) candidate=Q-sell07-6551e9c5 next_round=12/40=0.3000 delta=+30.00pp verdict=keep trial=pass duration_s=16
 ```
 
 演练步骤：① `check-freeze`；② 重新生成合成样例并与提交的 8 个文件逐字节比对；③ 用 **SELL-06 `funnel.py report`**
 出 3 份报表（A、B 的 `as_of=2026-12-21T12:00:00Z`，下一轮的 `as_of=2026-12-28T12:00:00Z`）；④ 跑 **SELL-05 计时试用**
-`try.sh`（临时 `--root`，热构建复用仓库 `target/`，末行 `sell05-try-ok`，本次 17 s），把结果写成 `trial_runs` 信号；
+`try.sh`（临时 `--root`，热构建复用仓库 `target/`，末行 `sell05-try-ok`，本次 15 s，trial 日志记录的 commit 为 `dedfc0a`），把结果写成 `trial_runs` 信号；
 ⑤ `feedback.py decide` 写决策记录与 #25 候选；⑥ `feedback.py remeasure` 写下一轮复测；⑦ 复查冻结早于演练。
 `--no-trial` 跳过第 ④ 步并用已记录的 `results/trial-signal.json`；`--results DIR` 把结果写到别处（不覆盖提交的
 `results/`）。
@@ -178,14 +178,14 @@ Rust 侧测试 `rust/tests/sell07.rs` 在 `make verify` 里运行：跑 `test_fe
   `launch_failure` 规则只在测试夹具与 `--trial-signal` 路径上验证过。
 - `feedback.py decide` 不调用 `harness evolve queue`：候选以 `evolve_entry` JSON 输出，由 RSI 并入 #25 队列；
   合并脚本留待 #25 的下一轮。
-- 计时试用的时长（热构建约 16–20 s）来自本机 14 核 macOS、n=1；冷构建更慢。
+- 计时试用的时长（热构建约 15–20 s）来自本机 14 核 macOS、n=1；冷构建更慢。
 
 ## 实耗
 
 | 项 | 实耗 |
 |---|---|
 | 预算 | 1 worker-session（分支 `rsi/38-feedback-loop`，Orca dispatch `ctx_36f670a1ed0c`）；Token/费用按本轮账本记账 |
-| 离线演练 `run_dry_run.sh`（含 SELL-05 计时试用） | 19 s（`results/dry-run.json` `duration_s=19`，其中试用 17 s），exit 0 |
+| 离线演练 `run_dry_run.sh`（含 SELL-05 计时试用） | 16 s（`results/dry-run.json` `duration_s=16`，其中试用 15 s），exit 0 |
 | `run_dry_run.sh --no-trial` | 1 s，exit 0 |
 | `test_feedback.py`（15 条） | 约 1 s，exit 0 |
 | 外部服务 / 发布 / 联系客户 / 遥测 | 0（全程离线） |

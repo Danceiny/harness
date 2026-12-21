@@ -3,15 +3,15 @@
   "experiment": "SELL-07",
   "issue": "Danceiny/harness#38",
   "provenance": "synthetic",
-  "started_at": "2026-12-21T17:34:32Z",
-  "finished_at": "2026-12-21T17:34:51Z",
-  "duration_s": 19,
+  "started_at": "2026-12-21T18:20:38Z",
+  "finished_at": "2026-12-21T18:20:54Z",
+  "duration_s": 16,
   "freeze_digest": "2cfe99bfebc57ecbf5f99f45095d24bdf0b26ef9058b1668cb799a2ef9561141",
   "rules_sha256": "76b46610c633a5b765a5b16b1a42862fe0e434ba6f8ac31dcd1a5c4866f39d22",
   "frozen_at": "2026-12-21T16:54:00Z",
   "trial_action": {
     "status": "pass",
-    "duration_s": 17,
+    "duration_s": 15,
     "expected_output": "sell05-try-ok"
   },
   "results": {
@@ -52,7 +52,7 @@
     "freeze_digest": "2cfe99bfebc57ecbf5f99f45095d24bdf0b26ef9058b1668cb799a2ef9561141",
     "frozen_at": "2026-12-21T16:54:00Z",
     "problems": [],
-    "dry_run_started_at": "2026-12-21T17:34:32Z",
+    "dry_run_started_at": "2026-12-21T18:20:38Z",
     "frozen_before_dry_run": true
   }
 }

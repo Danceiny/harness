@@ -4,7 +4,7 @@
   "issue": "Danceiny/harness#38",
   "round_id": "sell07-dry-run-r1",
   "opportunity_id": "opp-parallel-verify-wait",
-  "decided_at": "2026-12-21T17:34:51Z",
+  "decided_at": "2026-12-21T18:20:54Z",
   "provenance": "synthetic",
   "authorization": {
     "status": "offline_only",
@@ -76,7 +76,7 @@
           "failed": [],
           "action": "sh experiments/sell-05/try.sh",
           "expected_output": "sell05-try-ok",
-          "duration_s": 17,
+          "duration_s": 15,
           "status": "pass",
           "log": "results/trial.log"
         }
@@ -316,7 +316,7 @@
           "failed": [],
           "action": "sh experiments/sell-05/try.sh",
           "expected_output": "sell05-try-ok",
-          "duration_s": 17,
+          "duration_s": 15,
           "status": "pass",
           "log": "results/trial.log"
         }

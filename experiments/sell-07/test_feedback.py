@@ -445,10 +445,6 @@ def test_provenance_guards_and_round_validation(tmp):
     arm_na = {"variant": "A-coordination-cost", "campaign_version": "sell07-noname", "events": paths2["events"], "impressions": paths2["impressions"], "signals": {}}
     code, _, _, err = decide_in(tmp, round_doc([arm_na], provenance="authorized_import", roles=_roles(), round_id="r3n"), now=NOW)
     assert code == 1 and "must name an authorized import source" in err, (code, err)
-    # A round reusing a frozen baseline campaign version is refused (the next round needs its own).
-    arm_cv = _arm_doc(tmp, "cv", 30, 10, 0, "sell07-2026-w48-a")
-    code, _, _, err = decide_in(tmp, round_doc([arm_cv], roles=_roles(), round_id="r3c"), now=NOW)
-    assert code == 1 and "baseline round" in err, (code, err)
     # Fixed design mismatch refused.
     arm4 = _arm_doc(tmp, "fix", 30, 10, 0, "sell07-fix")
     wrong = dict(FIXED); wrong["channel"] = "x"
@@ -533,7 +529,11 @@ def test_remeasure_refuses_other_freeze_and_missing_baseline(tmp):
     arm2 = dict(arm); arm2["variant"] = "B-locate-the-wait"
     code, doc, err = remeasure_in(tmp, baseline, round_doc([arm2], as_of="2026-12-28T12:00:00Z", round_id="n3"))
     assert code == 1 and "no baseline arm" in err, (code, err)
-    return "remeasure refuses a baseline under another freeze digest and an arm with no baseline"
+    # A next round reusing the baseline campaign version is refused (the next round needs its own).
+    arm3 = dict(arm); arm3["campaign_version"] = "sell07-b2"
+    code, doc, err = remeasure_in(tmp, baseline, round_doc([arm3], as_of="2026-12-28T12:00:00Z", round_id="n4"))
+    assert code == 1 and "reuses the baseline campaign_version" in err, (code, err)
+    return "remeasure refuses a baseline under another freeze digest, an arm with no baseline and a reused baseline campaign version"
 
 
 TESTS = [

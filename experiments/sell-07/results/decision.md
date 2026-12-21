@@ -1,6 +1,6 @@
 # SELL-07 decision record — sell07-dry-run-r1
 
-- decided_at: 2026-12-21T17:34:51Z
+- decided_at: 2026-12-21T18:20:54Z
 - provenance: **synthetic** (synthetic dry run only; not market validation)
 - freeze: frozen_at 2026-12-21T16:54:00Z, digest `2cfe99bfebc57ecbf5f99f45095d24bdf0b26ef9058b1668cb799a2ef9561141`
 - status: **decided**

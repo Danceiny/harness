@@ -3,7 +3,7 @@
   "experiment": "SELL-07",
   "issue": "Danceiny/harness#38",
   "round_id": "sell07-dry-run-r2",
-  "measured_at": "2026-12-21T17:34:51Z",
+  "measured_at": "2026-12-21T18:20:54Z",
   "provenance": "synthetic",
   "metric": "first_qualified_delivery_rate_within_7d",
   "freeze": {

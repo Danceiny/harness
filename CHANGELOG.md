@@ -8,6 +8,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **RSI source candidates (schema `harness.rsi.candidate/v1`).** A code change committed in an
+  independent git worktree enters review with a manifest that binds `base_sha`, `candidate_sha`,
+  `diff_sha256`, hypothesis, evidence, `allowed_paths`, rollback instruction, worktree and the
+  round descriptor (`harness.rsi.round/v1`) at the base commit. `harness rsi check` and
+  `harness rsi adopt` refuse missing evidence, files outside `allowed_paths`, baseline drift
+  (base moved, round changed), any `auto_adopt`/`auto_merge` request, and any change to the
+  round's grader, permissions or budget; they never write the base branch and never merge.
+  `harness rsi sample <dir>` generates a self-contained sample candidate,
+  `harness rsi pr <dir> [--out PATH]` writes a reviewable PR draft, and
+  `harness rsi rollback <dir>` demonstrates the rollback in a detached scratch worktree and
+  proves the base tree is restored and the base branch did not move. v0 manifests keep working.
 - **Multi-engineer collaboration on one machine (P7 foundation).** `harness board --team` shows every
   engineer on this machine and their open tasks, read-only. `harness task transfer <id> --to <engineer>`
   moves one open task's record (task, handoff, asks) to the receiving engineer's home; the owner changes

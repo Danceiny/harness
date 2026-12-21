@@ -1,0 +1,8 @@
+{
+  "schema": "harness.rsi.round/v1",
+  "id": "example-round-1",
+  "grader": ["rust/tests/**", "tests/**", ".github/**", ".harness/rsi/round.json"],
+  "permissions": ["rust/src/auth.rs", "rust/src/rules.rs", "rust/data/policy.default.toml", "hooks/**"],
+  "budget": ["rust/src/economics.rs", "rust/src/rsi.rs"],
+  "base_ref": "main"
+}

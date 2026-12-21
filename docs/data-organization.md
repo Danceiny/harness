@@ -99,8 +99,13 @@ acme-packs/
 `HARNESS_HOME`: tasks (0.2), evidence, auth, memory, inbox, and **org pack checkouts** under
 `packs/org/…`. One task is in hand per checkout: focus lives in `tasks/focus-<checkout>` (a short digest
 of the checkout's git directory: the main checkout `.git` and each linked worktree `.git/worktrees/<name>`
-are distinct), with the old single `tasks/focus` read only as a fallback for its own checkout. Tasks,
-evidence and memory stay the engineer's and are shared across checkouts.
+are distinct), with the old single `tasks/focus` read only as a fallback for its own checkout. DoD state
+is per checkout too: `projects/<project>/checkouts/<checkout>/` holds `dod-cache.json` (passed checks,
+merged under a lock so concurrent sessions keep each other's receipts), `dod-last.json` and `gates.json`
+(the detected verification command). The old shared files under `projects/<project>/` are read once as a
+seed for the checkout of the task their `dod-last.json` names (or the main checkout) and are never
+deleted or trusted by a sibling checkout. Tasks, evidence and memory stay the engineer's and are shared
+across checkouts.
 
 ## 2. Contract — product repository
 

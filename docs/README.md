@@ -1,6 +1,6 @@
 # Documentation
 
-Start with the [career ladder](../README.md) and [Org](org.md) for the product vision. For installation and tool configuration, see [Engineering setup](engineering-start.md) · [工程师接入指南](engineering-start.zh-CN.md).
+Start with [harness · Organization Builder](../README.md) and [Org](org.md) for the product vision. For installation and tool configuration, see [Engineering setup](engineering-start.md) · [工程师接入指南](engineering-start.zh-CN.md).
 
 | Page | Read it when |
 |---|---|

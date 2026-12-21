@@ -1,15 +1,13 @@
-# Org — engineering staff as a system
+# Organization Builder — roles, authority and continuity
 
 **Give me an idea. I'll help you build it, find customers, sell it, and improve it.**
 
-That’s the vision behind **org**. The CLI, home directory and repository still use the name
-`harness`. Our first use case is engineering. A founder sets priorities and decides what needs
-human approval. The team spends tokens to carry out the work and keeps the evidence and lessons
-for whoever takes over next.
+As an **Organization Builder**, harness starts with a founder's goal, budget and decision
+rights. This document describes how the organization can assign work to people and agents,
+preserve decisions across handoffs and adapt its structure as its needs change.
 
-This is not a second agent runtime and not a skill pack. A skill pack is advice. An org is a
-**stateful staff**: named seats, authority, a clock, a Definition of Done, a handoff, and a method
-that becomes a check when it can be checked.
+Engineering is the first implementation. The CLI, home directory and repository use the
+name `harness`. The [README](../README.md) describes how Builder and Seller work together.
 
 ## What already exists
 

@@ -79,6 +79,16 @@ export GIT_COMMITTER_DATE="2026-12-21T10:00:00+00:00"
 OPP="opp-parallel-verify-wait"
 LOG="$ROOT/replay.log"
 : > "$LOG"
+# If a step fails under `set -e`, print the log to stderr so the failure is never silent.
+REPLAY_DONE=0
+on_exit() {
+  rc=$?
+  if [ "$REPLAY_DONE" != 1 ] && [ "$rc" -ne 0 ]; then
+    cat "$LOG" >&2
+  fi
+  exit "$rc"
+}
+trap on_exit EXIT
 # say: progress goes to the log (never stdout: stdout carries the value a helper returns).
 say() { printf '%s\n' "$*" >> "$LOG"; }
 # h: run the harness binary, logging the command line the way a person would type it.
@@ -268,6 +278,7 @@ fi
 # closed (the next run resumes from the trial step). Never set in a normal run.
 if [ "${SELL04_STOP_AFTER:-}" = "demo" ]; then
   say "interrupted after demo (SELL04_STOP_AFTER=demo)"
+  REPLAY_DONE=1
   cat "$LOG"
   exit 0
 fi
@@ -436,3 +447,4 @@ open(out, "w", encoding="utf-8").write(json.dumps(doc, indent=2, ensure_ascii=Fa
 print("replay ok=%s tasks=%d evidence=%s" % (ok, len(tasks), ",".join(doc["evidence_ids"])))
 sys.exit(0 if ok == "true" else 1)
 PY
+REPLAY_DONE=1

@@ -236,38 +236,48 @@ def test_replay_idempotent_and_resume(binary, tmp):
     root = os.path.join(tmp, "replay")
     env = dict(os.environ)
     env["SELL04_STOP_AFTER"] = "demo"
-    first = subprocess.run(
-        ["sh", REPLAY, "--bin", binary, "--root", root], capture_output=True, text=True, env=env
-    )
-    assert first.returncode == 0, first.stdout + first.stderr
-    assert "interrupted after demo" in first.stdout, first.stdout
-    assert "step_trial" not in first.stdout, first.stdout
-    second = subprocess.run(
-        ["sh", REPLAY, "--bin", binary, "--root", root], capture_output=True, text=True
-    )
-    assert second.returncode == 0, second.stdout + second.stderr
-    assert second.stdout.count("task_created") == 2, second.stdout
-    assert "task_exists" in second.stdout and "step_measure=done (resumed" in second.stdout, second.stdout
-    assert "step_trial=done" in second.stdout, second.stdout
-    third = subprocess.run(
-        ["sh", REPLAY, "--bin", binary, "--root", root], capture_output=True, text=True
-    )
-    assert third.returncode == 0, third.stdout + third.stderr
-    assert third.stdout.count("task_created") == 0, third.stdout
-    assert third.stdout.count("evidence_exists") >= 1, third.stdout
+    def run(extra_env=None):
+        run_env = dict(os.environ)
+        run_env.update(extra_env or {})
+        proc = subprocess.run(
+            ["sh", REPLAY, "--bin", binary, "--root", root],
+            capture_output=True, text=True, env=run_env,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    code, out, err = run({"SELL04_STOP_AFTER": "demo"})
+    assert code == 0, "first run (interrupted after demo) exit=%d\nstdout:\n%s\nstderr:\n%s" % (code, out, err)
+    assert "interrupted after demo" in out, "first run has no interrupt marker; stdout:\n%s" % out
+    assert "step_trial" not in out, "first run went past the interrupt; stdout:\n%s" % out
+
+    code, out, err = run()
+    assert code == 0, "second run (resume) exit=%d\nstdout:\n%s\nstderr:\n%s" % (code, out, err)
+    created = out.count("task_created")
+    assert created == 2, "second run created %d tasks (want 2: trial + next)\nstdout:\n%s" % (created, out)
+    assert "task_exists" in out and "step_measure=done (resumed" in out, "second run did not reuse the closed tasks; stdout:\n%s" % out
+    assert "step_trial=done" in out, "second run did not finish the trial step; stdout:\n%s" % out
+
+    code, out, err = run()
+    assert code == 0, "third run exit=%d\nstdout:\n%s\nstderr:\n%s" % (code, out, err)
+    created = out.count("task_created")
+    assert created == 0, "third run created %d tasks (want 0)\nstdout:\n%s" % (created, out)
+    again = out.count("evidence_exists")
+    assert again >= 1, "third run recorded evidence again (evidence_exists=%d)\nstdout:\n%s" % (again, out)
+
     index = os.path.join(root, "home", "engineers", "default", "evidence", "sell04", "index.jsonl")
     rows = [line for line in open(index, encoding="utf-8").read().splitlines() if line.strip()]
-    assert len(rows) == 5, "evidence rows after three runs: %d" % len(rows)
+    assert len(rows) == 5, "evidence rows after three runs: %d (want 5)\n%s" % (len(rows), "\n".join(rows))
     result = json.load(open(os.path.join(root, "replay-result.json"), encoding="utf-8"))
-    assert result["ok"] is True, result
-    assert len(result["tasks"]) == 4, result
-    assert result["tasks"]["package-seller-workflow-pack"]["state"] in ("active", "queued"), result
+    assert result["ok"] is True, "replay result not ok: %r" % (result,)
+    assert len(result["tasks"]) == 4, "replay result tasks: %r" % (result["tasks"],)
+    assert result["tasks"]["package-seller-workflow-pack"]["state"] in ("active", "queued"), "next task state: %r" % (result["tasks"],)
     tasks = subprocess.run([binary, "task", "list", "--all", "--json"], capture_output=True, text=True, env={
         **os.environ, "HARNESS_HOME": os.path.join(root, "home"), "HOME": os.path.join(root, "user"),
         "HARNESS_NOW": "2026-12-21T10:00:00Z", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
     }, cwd=os.path.join(root, "repo"))
-    listed = json.loads(tasks.stdout)
-    assert len(listed) == 4, [t["id"] for t in listed]
+    listed = json.loads(tasks.stdout) if tasks.stdout.strip() else []
+    ids = [t["id"] for t in listed]
+    assert len(listed) == 4, "task list has %d tasks (want 4): %r; exit=%d err=%s" % (len(listed), ids, tasks.returncode, tasks.stderr)
     return "replay: interrupted after demo, resumed, third run creates 0 tasks / 0 evidence; 4 tasks total"
 
 

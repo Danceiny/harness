@@ -173,6 +173,60 @@ asks/attention hygiene — same fitness door as [`evolve keep`](economics.md#rsi
 harness does not implement GEPA, OPRO, ACE, or RRSI search. It accepts their **outputs** when those
 outputs carry evidence.
 
+## Research queue (RSI-009)
+
+`evolve::candidates` finds the signals; `evolve::queue` turns them into an evidence-backed research
+queue. Each candidate carries its **source** (evidence ids, journal marks, inbox message ids,
+commits, or an upstream pin that moved since the task's base), a one-sentence **hypothesis**, an
+**expected impact** and **repeat** count, an **experiment budget**, and a **falsification
+condition**. A quantity the records cannot estimate is `unknown` with its reason — never `0`:
+verification tokens are unknown (evidence runs are not token-metered), cost is unknown (the
+phrasing agent's model is not known yet), and an upstream change's impact is unknown until an
+upgrade drill measures it. Verify time is the median wall time of the task's recorded evidence runs
+when there are any.
+
+| Command | What it does |
+|---|---|
+| `harness evolve queue` | Rank the queue and print the top slots with the reasons for each position; `--json` for machines; `--all` for every candidate |
+| `harness evolve queue --slots <n> --explore <percent> --no-explore` | Adjust the queue: how many slots it shows, and the share held for exploration (default 20 %), persisted under the engineer's home |
+| `harness evolve queue --manual <id>=<score>` | A human's score replaces the computed one for one candidate (`ID=clear` removes it); the computed score stays beside it and the reason is printed |
+| `harness evolve reject <id> --reason "<why>"` | Reject a hypothesis: it leaves the queue and comes back only when new evidence appears (a mark, evidence id or pin it did not have, or a newer timestamp); `--undo` removes the rejection |
+| `harness evolve review <id> [--round <id>]` | Compare the prediction with what actually came back: the economics round's settled tokens, cost and effective deliveries, and the evidence runs recorded since; `--list` shows the reviews kept |
+
+**Ranking.** `score = repeat × impact ÷ verify cost`, where `repeat` is the distinct sessions (or
+tasks) that met the problem, `impact` is the number of occurrences, and `verify cost` is the
+measured median run time. Any unknown factor makes the score unknown, and unknown scores sort after
+every known one; ties break by observation count, then by id. Every entry prints its reasons:
+the three factors, how many sessions and tasks met it, and the source.
+
+**Dedupe.** Refusals recorded at the same moments are one incident: the marks the stop gate
+reported together (for example `D1`–`D4` of one task, or a whole `stop.stall`) merge into one
+candidate whose marks are its evidence. A wall met in more than one task (`verify`, `handoff`) is
+one candidate belonging to no single task. Hand fixes of the same command merge; corrections with
+the same content words merge; claims of one task within a day merge; the same moved upstream pin
+range is one candidate across tasks. A check reverted with `harness evolve revert` is not proposed
+again for the same evidence.
+
+**Exploration allowance.** `--explore` holds a share of the slots (default 20 %, at least one when
+the queue has room) for low-repetition candidates (seen once, or with unknown repetition) that
+would not make the top slots, so a queue of high-count stalls cannot crowd out a new signal. A
+manual score overrides the order and is tagged `manual`; the computed score stays beside it.
+
+**Rejection.** A rejected hypothesis is kept with every evidence token it had when rejected. It
+returns under "Reopened on new evidence" only when its candidate gains a token it did not have, or
+a newer timestamp — the same evidence seen again does not bring it back.
+
+**Review.** `harness evolve review <id> --round <round>` records predicted vs actual in
+`evolve-reviews.jsonl` and journals `evolve.review`: impact (effective deliveries naming the task
+vs predicted), verify time (median of evidence runs recorded since the prediction vs the budget),
+tokens and cost (the round's settled figures; predicted tokens and cost are unknown, so their
+differences stay unknown), a `budget_verdict` (`within` / `over` / `unknown`) and a `verdict`
+(`confirmed` / `partial` / `refuted` / `unknown`). A negative result — less benefit than
+predicted, or cost over budget — is recorded as such.
+
+The historical-sample report with the top three and the reasons is in
+[`experiments/rsi-009/`](../experiments/rsi-009/README.md).
+
 ## Replay seeds (RSI-001)
 
 A replay seed is a task cut from history that **fails on its starting tree and passes on the fix**:

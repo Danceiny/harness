@@ -15,6 +15,8 @@
 //!
 //! It stays small: reading records, two worktrees, a runner, a journal. What is external stays
 //! external — no model call, no simulator of harness's own.
+pub mod queue;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -819,6 +821,14 @@ fn reverted() -> Vec<Reverted> {
         .into_iter()
         .filter_map(|record| serde_json::from_value(record).ok())
         .collect()
+}
+
+/// Whether a check was reverted for one of these evidence items (so the queue does not propose
+/// the same wall again).
+pub(super) fn reverted_evidence(kind: &str, evidence: &[String]) -> bool {
+    reverted().iter().any(|gone| {
+        gone.kind == kind && gone.evidence.iter().any(|item| evidence.contains(item))
+    })
 }
 
 /// Journal that a check failed replay, and remember the pair, so the same evidence does not

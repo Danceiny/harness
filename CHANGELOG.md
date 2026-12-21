@@ -8,6 +8,20 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Research queue from failures, corrections and upstream changes (RSI-009, Refs #25).** `harness evolve
+  queue` folds the record into ranked candidates, each with its source (evidence ids, stop-gate marks,
+  message ids, commits, or an upstream pin that moved since the task's base), a hypothesis, expected impact,
+  repeat count, experiment budget and falsification condition; estimates the records cannot give are
+  `unknown` with the reason, never `0`. Ranking is `repeat × impact ÷ verify cost` (verify cost = median
+  measured run time), unknown scores last, every entry with its reasons; `--json`, `--all`. Refusals at the
+  same moments merge into one incident (the marks are its evidence), a shared wall met in several tasks is
+  one candidate, hand fixes of one command merge, claims of one task per day merge, the same upstream pin
+  range merges across tasks. `harness evolve reject <id> --reason` takes a hypothesis out until new evidence
+  appears (`--undo`); `harness evolve queue` with `--slots`, `--explore`, `--no-explore` and `--manual` holds an
+  exploration share (default 20 %) and takes manual scores; `harness evolve review <id> [--round <id>]`
+  compares predicted impact, verify time, tokens and cost with the economics round's settlement and the
+  evidence recorded since, and keeps the review (`--list`). The historical sample and its top three are in
+  `experiments/rsi-009/`.
 - **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
   round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
   Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.

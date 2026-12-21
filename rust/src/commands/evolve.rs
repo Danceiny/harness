@@ -1,8 +1,14 @@
 //! The evolution loop on the command line (M11): `harness evolve list|order|replay|settle|keep|
-//! revert`. Harness perceives from the record and measures; the agent phrases the check; the human
-//! decides what is kept. Nothing is adopted on an opinion ([`crate::evolve`]).
+//! revert`, plus the research queue (RSI-009): `queue`, `reject`, `review`. Harness perceives from
+//! the record and measures; the agent phrases the check; the human decides what is kept. Nothing
+//! is adopted on an opinion ([`crate::evolve`]).
 //!
 //! - `list` shows what the records propose, each by its id.
+//! - `queue` shows the research queue: each candidate with its source, hypothesis, expected
+//!   impact, budget and falsification condition, ranked with reasons; unknown estimates are marked
+//!   unknown. `--slots`, `--explore`, `--no-explore` and `--manual ID=SCORE` adjust it.
+//! - `reject <id>` takes a hypothesis out of the queue until new evidence appears; `--undo` puts it
+//!   back. `review <id> [--round <id>]` compares the prediction with what actually came back.
 //! - `order <id>` prints the work order that has the agent phrase the check.
 //! - `replay <id>` measures a check on the trees of two recorded runs; `settle <id>` measures a
 //!   hand fix's step on this machine. Both only measure.
@@ -290,6 +296,284 @@ pub fn cmd_evolve_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn queue_json(queue: &evolve::queue::Queue) -> Result<String> {
+    serde_json::to_string_pretty(queue).map_err(|error| crate::util::HarnessError::new(error.to_string()))
+}
+
+/// A seconds estimate with its unit only when it is a number: `0.02s`, or `unknown (why)`.
+fn seconds(estimate: &evolve::queue::Estimate) -> String {
+    match estimate {
+        evolve::queue::Estimate::Known(_) => format!("{}s", estimate.show()),
+        _ => estimate.show(),
+    }
+}
+
+/// One queue entry, as `evolve queue` prints it.
+fn report_entry(entry: &evolve::queue::Entry, position: Option<usize>) {
+    let plan = &entry.plan;
+    let head = match position {
+        Some(at) => format!("{at:>2}. {}  ", entry.id),
+        None => format!("    {}  ", entry.id),
+    };
+    let score = match entry.effective_score {
+        Some(value) => format!("score {value:.3}"),
+        None => "score unknown".to_string(),
+    };
+    let tags = match (entry.kind.as_str(), entry.manual) {
+        ("manual", _) => "manual",
+        ("exploration", _) => "exploration",
+        _ => "candidate",
+    };
+    say(&format!(
+        "{head}{:<10} {:<11} {:<7} {}",
+        score,
+        tags,
+        plan.source_kind,
+        if plan.task.is_empty() { "-" } else { &plan.task }
+    ));
+    say(&format!("    hypothesis: {}", plan.hypothesis));
+    say(&format!(
+        "    impact: {}   repeat: {}   budget: verify {} · tokens {} · cost {}",
+        plan.impact.show(),
+        plan.repeat.show(),
+        seconds(&plan.budget_seconds),
+        plan.budget_tokens.show(),
+        plan.budget_cost_micro.show(),
+    ));
+    say(&format!("    falsification: {}", plan.falsification));
+    say(&format!(
+        "    source: {} (observations {})",
+        plan.source.join(", "),
+        entry.observations
+    ));
+    for reason in &entry.reasons {
+        say(&format!("    why: {reason}"));
+    }
+    if let Some(why) = &entry.reopened {
+        say(&format!("    reopened: {why}"));
+    }
+}
+
+pub fn cmd_evolve_queue(args: &Args) -> Result<i32> {
+    // Persist adjustments first, so what is printed is what is in force.
+    let slots = match args.opt("slots").trim() {
+        "" => None,
+        text => Some(text.parse::<usize>().map_err(|_| {
+            crate::util::HarnessError::new(format!("--slots needs a whole number, not {text:?}"))
+        })?),
+    };
+    let explore = match args.opt("explore").trim() {
+        "" => None,
+        text => Some(text.parse::<usize>().map_err(|_| {
+            crate::util::HarnessError::new(format!("--explore needs a percentage, not {text:?}"))
+        })?),
+    };
+    let no_explore = if args.flag("no_explore") {
+        Some(true)
+    } else if explore.is_some() {
+        Some(false)
+    } else {
+        None
+    };
+    let quiet = args.flag("json");
+    if slots.is_some() || explore.is_some() || no_explore.is_some() {
+        let in_force = evolve::queue::save_settings(slots, explore, no_explore)?;
+        if !quiet {
+            say(&format!(
+                "Queue settings saved: slots {} · exploration {}%{}.",
+                in_force.slots.unwrap_or(evolve::queue::DEFAULT_SLOTS),
+                in_force.explore_percent.unwrap_or(evolve::queue::DEFAULT_EXPLORE_PERCENT),
+                if in_force.no_explore.unwrap_or(false) { " (off)" } else { "" }
+            ));
+        }
+    }
+    let note = args.opt("note");
+    for change in args.list("manual") {
+        let (id, value) = change.split_once('=').ok_or_else(|| {
+            crate::util::HarnessError::new(format!(
+                "--manual takes ID=SCORE (or ID=clear), not {change:?}"
+            ))
+        })?;
+        let value = value.trim();
+        if value.eq_ignore_ascii_case("clear") {
+            let manual = evolve::queue::set_manual(id, None, note)?;
+            if !quiet {
+                say(&format!("Manual score cleared for {}.", manual.id));
+            }
+        } else {
+            let score: f64 = value.parse().map_err(|_| {
+                crate::util::HarnessError::new(format!(
+                    "--manual takes a number after `=`, not {value:?}"
+                ))
+            })?;
+            let manual = evolve::queue::set_manual(id, Some(score), note)?;
+            if !quiet {
+                say(&format!("Manual score {score} set for {}.", manual.id));
+            }
+        }
+    }
+    let queue = if args.flag("all") {
+        evolve::queue::queue_all()?
+    } else {
+        evolve::queue::queue()?
+    };
+    if args.flag("json") {
+        say(&queue_json(&queue)?);
+        return Ok(EXIT_OK);
+    }
+    say(&evolve::queue::summary(&queue));
+    if queue.ranked.is_empty() && queue.exploration.is_empty() && queue.reopened.is_empty() {
+        say("No candidate in the queue: no hand fix, repeated stall, correction, claim or upstream change in the records.");
+        return Ok(EXIT_OK);
+    }
+    say("");
+    say(&format!("Top {} by score:", queue.ranked.len()));
+    for (at, entry) in queue.ranked.iter().enumerate() {
+        report_entry(entry, Some(at + 1));
+    }
+    if !queue.exploration.is_empty() {
+        say("");
+        say(&format!(
+            "Exploration ({} slot(s) held, {}%):",
+            queue.exploration.len(),
+            queue.explore_percent
+        ));
+        for entry in &queue.exploration {
+            report_entry(entry, None);
+        }
+    }
+    if !queue.reopened.is_empty() {
+        say("");
+        say("Reopened on new evidence:");
+        for entry in &queue.reopened {
+            report_entry(entry, None);
+        }
+    }
+    if !queue.suppressed.is_empty() {
+        say("");
+        say("Rejected (suppressed until new evidence appears):");
+        for gone in &queue.suppressed {
+            say(&format!(
+                "    {}  rejected {}: {} — {}",
+                gone.id, gone.rejected_at, gone.reason, gone.hypothesis
+            ));
+        }
+    }
+    if !queue.manual.is_empty() {
+        say("");
+        say("Manual scores in force:");
+        for manual in &queue.manual {
+            say(&format!(
+                "    {}  score {}  {}{}",
+                manual.id,
+                manual.score.map(|v| format!("{v}")).unwrap_or_else(|| "-".to_string()),
+                manual.note,
+                if manual.at.is_empty() { String::new() } else { format!(" ({})", manual.at) }
+            ));
+        }
+    }
+    say("");
+    say("Next: `harness evolve order <id>` phrases the check for a queue candidate's source; `harness evolve reject <id> --reason \"…\"` takes a hypothesis out until new evidence appears; `harness evolve review <id> [--round <id>]` compares prediction with what came back.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_evolve_reject(args: &Args) -> Result<i32> {
+    let id = args.first("");
+    if args.flag("undo") {
+        evolve::queue::unreject(&id)?;
+        say(&format!(
+            "Rejection removed for {}: it is proposed again.",
+            evolve::queue::normalize_id(&id)
+        ));
+        return Ok(EXIT_OK);
+    }
+    let reason = args.opt("reason");
+    let reason = if reason.trim().is_empty() {
+        "no reason given"
+    } else {
+        reason.trim()
+    };
+    let record = evolve::queue::reject(&id, reason)?;
+    say(&format!(
+        "Rejected {}: it leaves the queue and comes back only when new evidence appears.",
+        record.id
+    ));
+    say(&format!("  hypothesis: {}", record.hypothesis));
+    say(&format!("  evidence seen at rejection: {}", if record.evidence_seen.is_empty() { "(none)".to_string() } else { record.evidence_seen.join(", ") }));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_evolve_review(args: &Args) -> Result<i32> {
+    if args.flag("list") {
+        let reviews = evolve::queue::all_reviews();
+        if args.flag("json") {
+            let text = serde_json::to_string_pretty(&reviews)
+                .map_err(|error| crate::util::HarnessError::new(error.to_string()))?;
+            say(&text);
+            return Ok(EXIT_OK);
+        }
+        if reviews.is_empty() {
+            say("No review recorded yet: `harness evolve review <id> [--round <id>]` compares a candidate's prediction with what came back.");
+            return Ok(EXIT_OK);
+        }
+        for review in &reviews {
+            say(&format!(
+                "{}  {}  verdict={}  budget={}  predicted impact {} → actual {}  cost {}",
+                review.at,
+                review.id,
+                review.verdict,
+                review.budget_verdict,
+                review.predicted_impact.show(),
+                review.actual_impact.map(|v| format!("{v}")).unwrap_or_else(|| "unknown".to_string()),
+                review.actual_cost_micro.map(|micro| evolve::queue::usd(micro)).unwrap_or_else(|| "unknown".to_string()),
+            ));
+            if !review.note.is_empty() {
+                say(&format!("  note: {}", review.note));
+            }
+        }
+        return Ok(EXIT_OK);
+    }
+    let id = args.first("");
+    if id.is_empty() {
+        bail!("name the candidate to review: `harness evolve review <id> [--round <id>]`, or `--list`");
+    }
+    let review = evolve::queue::review(&id, args.opt("round"), args.opt("note"))?;
+    if args.flag("json") {
+        let text = serde_json::to_string_pretty(&review)
+            .map_err(|error| crate::util::HarnessError::new(error.to_string()))?;
+        say(&text);
+        return Ok(EXIT_OK);
+    }
+    say(&format!("Review {} ({}): {}", review.id, review.at, review.verdict));
+    say(&format!(
+        "  predicted: impact {} · verify {} · tokens {} · cost {}",
+        review.predicted_impact.show(),
+        seconds(&review.predicted_verify_seconds),
+        review.predicted_tokens.show(),
+        review.predicted_cost_micro.show(),
+    ));
+    say(&format!(
+        "  actual:    impact {} · verify {} · tokens {} · cost {} · effective deliveries {}{}",
+        review.actual_impact.map(|v| format!("{v}")).unwrap_or_else(|| "unknown".to_string()),
+        review.actual_verify_seconds.map(|v| format!("{v:.2}s")).unwrap_or_else(|| "unknown".to_string()),
+        review.actual_tokens.map(|v| v.to_string()).unwrap_or_else(|| "unknown".to_string()),
+        review.actual_cost_micro.map(|micro| format!("{} ({} micro-USD)", evolve::queue::usd(micro), micro)).unwrap_or_else(|| "unknown".to_string()),
+        review.effective_deliveries,
+        if review.round.is_empty() { String::new() } else { format!(" (round {})", review.round) },
+    ));
+    say(&format!(
+        "  difference: impact {} · verify {} · cost {}",
+        review.impact_delta.show(),
+        seconds(&review.verify_seconds_delta),
+        review.cost_delta_micro.show(),
+    ));
+    say(&format!("  budget: {}", review.budget_verdict));
+    if !review.note.is_empty() {
+        say(&format!("  note: {}", review.note));
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_evolve_order(args: &Args) -> Result<i32> {
     let candidate = candidate_named(&args.first(""))?;
     say(&evolve::proposal_task(&candidate));
@@ -462,6 +746,9 @@ pub fn cmd_evolve_revert(args: &Args) -> Result<i32> {
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "evolve list" => cmd_evolve_list,
+        "evolve queue" => cmd_evolve_queue,
+        "evolve reject" => cmd_evolve_reject,
+        "evolve review" => cmd_evolve_review,
         "evolve order" => cmd_evolve_order,
         "evolve replay" => cmd_evolve_replay,
         "evolve settle" => cmd_evolve_settle,
@@ -965,5 +1252,183 @@ mod tests {
             "Nothing proposes itself: no hand fix, stall, correction or sent-back claim in the records."
         );
         assert_eq!((failed.exit_code, passed.exit_code), (1, 0));
+    }
+
+    #[test]
+    fn the_research_queue_prints_ranked_candidates_with_reasons_and_unknowns() {
+        let world = World::new("cmd-evolve-queue-");
+        // A recorded run gives the task a measured verify time; two refusals against D1 make a wall.
+        world.prove("true");
+        for (at, session) in [("2026-12-21T01:00:00Z", "s1"), ("2026-12-21T01:01:00Z", "s2")] {
+            journal::log(
+                "stop.block",
+                Some(&world.project),
+                vec![
+                    ("ts", text(at)),
+                    ("task", text(&world.task.id)),
+                    ("session", text(session)),
+                    ("open", Value::Array(vec![text("D1")])),
+                ],
+            );
+        }
+        let (result, cell) = world.run_in(|| cmd_evolve_queue(&args("evolve queue", &[], &[])));
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(out.starts_with("slots 10 · exploration 20%"), "{out}");
+        assert!(out.contains("Top 1 by score:"), "{out}");
+        assert!(out.contains("1. Q-"), "{out}");
+        assert!(out.contains("hypothesis: a check for `D1`"), "{out}");
+        assert!(out.contains("impact: 2   repeat: 2"), "{out}");
+        assert!(out.contains("tokens unknown (evidence runs are not token-metered)"), "{out}");
+        assert!(out.contains("cost unknown (the phrasing agent's model is not known yet)"), "{out}");
+        assert!(out.contains("falsification: a check built from D1"), "{out}");
+        assert!(out.contains("source: stall:D1, times:2026-12-21T01:00:00Z..2026-12-21T01:01:00Z"), "{out}");
+        assert!(out.contains("why: repeat 2 (distinct sessions or tasks) × impact 2 (occurrences)"), "{out}");
+        assert!(out.contains("why: met in 2 distinct session(s), 1 task(s)"), "{out}");
+        assert!(out.contains("harness evolve reject <id>"), "{out}");
+
+        // JSON is the same queue, machine-readable.
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_queue(&args("evolve queue", &[("json", Value::Bool(true))], &[]))
+        });
+        let json: Value = serde_json::from_str(&out_of(&cell)).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        assert_eq!(json["slots"], 10);
+        let id = json["ranked"][0]["id"].as_str().unwrap().to_string();
+        assert!(id.starts_with("Q-"));
+        assert_eq!(json["ranked"][0]["plan"]["budget_tokens"]["unknown"], "evidence runs are not token-metered");
+    }
+
+    #[test]
+    fn the_queue_is_adjusted_rejected_and_reviewed_on_the_command_line() {
+        let world = World::new("cmd-evolve-queue-adjust-");
+        world.prove("true");
+        for index in 0..4 {
+            for step in 0..=(index + 1) {
+                journal::log(
+                    "stop.block",
+                    Some(&world.project),
+                    vec![
+                        ("ts", text(&format!("2026-12-21T0{index}:0{step}:00Z"))),
+                        ("task", text(&world.task.id)),
+                        ("session", text(&format!("s{index}"))),
+                        ("open", Value::Array(vec![text(&format!("D{}", index + 1))])),
+                    ],
+                );
+            }
+        }
+        // Settings persist: 2 slots, exploration off.
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_queue(&args(
+                "evolve queue",
+                &[("slots", text("2")), ("no_explore", Value::Bool(true))],
+                &[],
+            ))
+        });
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(out.starts_with("Queue settings saved: slots 2 · exploration 20% (off)."), "{out}");
+        assert!(out.contains("Top 2 by score:"), "{out}");
+        assert!(out.contains("`D4`") && out.contains("`D3`"), "{out}");
+        assert!(!out.contains("Exploration ("), "{out}");
+
+        // Manual: score the last candidate first, then clear it.
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_queue(&args("evolve queue", &[("all", Value::Bool(true)), ("json", Value::Bool(true))], &[]))
+        });
+        let json: Value = serde_json::from_str(&out_of(&cell)).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let last_entry = json["ranked"].as_array().unwrap().last().unwrap().clone();
+        let last = last_entry["id"].as_str().unwrap().to_string();
+        let predicted_impact = last_entry["plan"]["impact"].as_f64().unwrap();
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_queue(&args(
+                "evolve queue",
+                &[("manual", Value::Array(vec![text(&format!("{last}=1000000"))])), ("note", text("blocks the release"))],
+                &[],
+            ))
+        });
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(out.contains(&format!("Manual score 1000000 set for {last}.")), "{out}");
+        assert!(out.contains(&format!("1. {last}  score 1000000.000")), "{out}");
+        assert!(out.contains("manual score 1000000 set by a human: blocks the release"), "{out}");
+        assert!(out.contains("Manual scores in force:"), "{out}");
+
+        // Reject the top candidate: it leaves the queue and is listed as suppressed.
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_reject(&args(
+                "evolve reject",
+                &[("reason", text("a one-off; the check would not generalise"))],
+                &[&last],
+            ))
+        });
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(out.starts_with(&format!("Rejected {last}: it leaves the queue")), "{out}");
+        assert!(out.contains("evidence seen at rejection: stall:D1"), "{out}");
+        assert!(out.contains("predicted impact") || out.contains("hypothesis:"), "{out}");
+        let (result, cell) = world.run_in(|| cmd_evolve_queue(&args("evolve queue", &[("json", Value::Bool(true))], &[])));
+        let json: Value = serde_json::from_str(&out_of(&cell)).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        assert!(json["ranked"].as_array().unwrap().iter().all(|e| e["id"] != last.as_str()));
+        assert_eq!(json["suppressed"][0]["id"], last.as_str());
+        assert!(json["suppressed"][0]["reason"].as_str().unwrap().contains("one-off"));
+
+        // Review with a round: predicted vs actual.
+        crate::economics::ledger::create_round("cmd-round", Some(100_000), Some(2.0), None, None).unwrap();
+        let event = crate::economics::ledger::Event {
+            event_id: "ev-1".to_string(),
+            call_id: "call-1".to_string(),
+            run: "run-1".to_string(),
+            candidate: format!("cand-{}", world.task.id),
+            model: "sonnet".to_string(),
+            session: "rsi".to_string(),
+            attempt: 1,
+            usage: Some(crate::economics::ledger::Usage { input: 10_000, ..Default::default() }),
+            ..Default::default()
+        };
+        assert!(crate::economics::ledger::reserve("cmd-round", &event, None).unwrap().ok);
+        assert!(crate::economics::ledger::settle("cmd-round", &event, None).unwrap().ok);
+        crate::economics::ledger::mark_effective("cmd-round", &format!("run-1:cand-{}", world.task.id)).unwrap();
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_review(&args(
+                "evolve review",
+                &[("round", text("cmd-round")), ("note", text("after the round"))],
+                &[&last],
+            ))
+        });
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(out.starts_with(&format!("Review {last} (")), "{out}");
+        assert!(out.contains("partial"), "{out}");
+        assert!(out.contains("actual:    impact 1 · verify"), "{out}");
+        assert!(out.contains("tokens 10000 · cost $0.03"), "{out}");
+        assert!(out.contains("(round cmd-round)"), "{out}");
+        assert!(out.contains(&format!("predicted: impact {predicted_impact} · verify")), "{out}");
+        assert!(out.contains("tokens unknown (evidence runs are not token-metered)"), "{out}");
+        let delta = 1.0 - predicted_impact;
+        let delta_text = if delta.fract().abs() < 1e-9 { format!("{}", delta as i64) } else { format!("{delta:.2}") };
+        assert!(out.contains(&format!("difference: impact {delta_text} · verify")), "{out}");
+        assert!(out.contains("note: after the round"), "{out}");
+
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_review(&args("evolve review", &[("list", Value::Bool(true))], &[]))
+        });
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(out.contains(&format!("{last}  verdict=partial")), "{out}");
+        assert!(out.contains("note: after the round"), "{out}");
+
+        // Undo the rejection: the candidate is back.
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_reject(&args("evolve reject", &[("undo", Value::Bool(true))], &[&last]))
+        });
+        assert_eq!(result.unwrap(), 0, "{}", out_of(&cell));
+        let (result, cell) = world.run_in(|| cmd_evolve_queue(&args("evolve queue", &[("json", Value::Bool(true))], &[])));
+        let json: Value = serde_json::from_str(&out_of(&cell)).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        assert!(json["ranked"].as_array().unwrap().iter().any(|e| e["id"] == last.as_str()));
+        assert_eq!(json["suppressed"].as_array().unwrap().len(), 0);
     }
 }

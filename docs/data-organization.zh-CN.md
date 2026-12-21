@@ -93,7 +93,7 @@ acme-packs/
 
 ## 1. 运行时 — 工程师主目录
 
-`HARNESS_HOME`：任务（0.2）、证据、授权、记忆、收件箱，以及 `packs/org/…` 下的**组织 pack 检出**。每个检出只有一个手头任务：焦点保存在 `tasks/focus-<checkout>`（对该检出 git 目录的短摘要：主检出 `.git` 和每个链接工作树 `.git/worktrees/<name>` 各不相同），旧版单一 `tasks/focus` 只作为它自己检出的回退读取。任务、证据和记忆属于工程师，跨检出共享。
+`HARNESS_HOME`：任务（0.2）、证据、授权、记忆、收件箱，以及 `packs/org/…` 下的**组织 pack 检出**。每个检出只有一个手头任务：焦点保存在 `tasks/focus-<checkout>`（对该检出 git 目录的短摘要：主检出 `.git` 和每个链接工作树 `.git/worktrees/<name>` 各不相同），旧版单一 `tasks/focus` 只作为它自己检出的回退读取。完成标准状态同样按检出：`projects/<project>/checkouts/<checkout>/` 保存 `dod-cache.json`（已通过的检查，在锁下合并，使并发会话保留彼此的回执）、`dod-last.json` 和 `gates.json`（检测到的验证命令）。`projects/<project>/` 下的旧共享文件只被读取一次，作为其 `dod-last.json` 点名的任务所属检出（或主检出）的种子，永不被删除，也不被兄弟检出信任。任务、证据和记忆属于工程师，跨检出共享。
 
 ## 2. 契约 — 产品仓库
 

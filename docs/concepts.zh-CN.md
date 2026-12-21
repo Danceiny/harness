@@ -30,6 +30,7 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `policy.toml` | 授权策略：场景、阈值、绊线 |
 | `auth.json` | 请求、长期授权的计数以及授权本身 |
 | `contracts/` | 该工程师接受的项目契约，按检出保存 |
+| `projects/<project>/checkouts/<checkout>/` | 完成标准缓存、最近判定与检测到的门禁，按检出保存 |
 | `memory/*.md` | 长期记忆，每文件一条事实 |
 | `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
 | `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |
@@ -126,6 +127,8 @@ harness task pause --why "the vendor moved the date" --from M-12
 `harness dod check` 评估全部内容，只有全部通过才退出 0。`harness done --summary "<one line: the outcome>"` 关闭任务，记录验证时的提交和证据 ID，并提交推送记录。
 
 **频繁检查很便宜。** 代码树未变时，已通过的命令不会重跑：结果按工作树内容缓存。失败从不缓存。这同时回答了两个失败模式——跳过验证，以及每次编辑后重跑整套门禁。
+
+**完成标准状态属于检出。** 判定缓存（`dod-cache.json`）、最近判定（`dod-last.json`）和检测到的验证命令（`gates.json`）位于工程师主目录 `projects/<project>/checkouts/<checkout>/` 下，键与焦点相同的 git 目录摘要。一个工作树缓存通过的检查永不会被兄弟工作树信任，写入是带锁的合并，所以同一检出里的两个会话会保留彼此的回执，而不是替换文件。此前布局写入的主目录仍然可用：旧的跨项目 `projects/<project>/dod-cache.json`、`dod-last.json` 和 `gates.json` 只作为一次性种子，给其 `dod-last.json` 点名的任务所属检出（无法归属时为主检出）；其他检出永不信任它们，它们也永不被删除。
 
 **它是强制的，不是建议。** Agent 工具有停止 hook 时，带着未完成项结束回合会被拒绝并列出未完成项。没有时，`harness drive` 从外部维持循环。持续尝试停止而中间不做任何工作的 Agent（默认三次拒绝）不会永远循环：任务变为 `stalled` 并通知人。手里没有任务但有等待任务时，停止会被拒绝一次并点名下一个（`[stop] advance_queue`）。无法读取的项目文件或任务记录本身就是拒绝的理由——看不见的闸门不会打开——如果闸门本身崩溃，它仍然约束住，然后把任务交给人。
 

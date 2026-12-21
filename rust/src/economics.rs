@@ -373,6 +373,9 @@ pub struct LayerTask {
     pub title: String,
     pub state: String,
     pub engineer: String,
+    /// The worker id that carried the task, when the engineer home has a worker record.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub worker: String,
     pub reachable_seconds: i64,
     pub waiting_seconds: i64,
     pub decisions: i64,
@@ -441,7 +444,11 @@ impl LayerScore {
                 row.task,
                 row.state,
                 util::one_line(&row.title, 60),
-                row.engineer,
+                if row.worker.is_empty() {
+                    row.engineer.clone()
+                } else {
+                    format!("{} (worker {})", row.engineer, row.worker)
+                },
                 util::human_delta(TimeDelta::seconds(row.reachable_seconds)),
                 row.decisions,
                 DECISION_BUDGET,
@@ -487,6 +494,11 @@ pub fn layer_score(layer: &str, moment: Option<Moment>) -> Result<LayerScore> {
     let mut owners: Vec<String> = Vec::new();
     let mut ask_problems: Vec<String> = Vec::new();
     for member in tasks::team()? {
+        let worker_id = crate::worker::load_in(&member.home)
+            .ok()
+            .flatten()
+            .map(|worker| worker.id)
+            .unwrap_or_default();
         for task in member.tasks.iter().filter(|task| task.layer == layer) {
             let dir = member.home.join("tasks").join(&task.id);
             let tied = inbox::for_task_in(&member.home, &task.id);
@@ -522,6 +534,7 @@ pub fn layer_score(layer: &str, moment: Option<Moment>) -> Result<LayerScore> {
                 title: task.title.clone(),
                 state: task.state.clone(),
                 engineer: member.name.clone(),
+                worker: worker_id.clone(),
                 reachable_seconds: reachable,
                 waiting_seconds: waiting,
                 decisions,

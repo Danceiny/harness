@@ -1,0 +1,7 @@
+# Site contract of the R&D task's workspace (task A): a tiny Python repo whose gate is check.sh.
+[project]
+id = "retry-lab"
+name = "retry-lab"
+
+[gates]
+verify = "sh check.sh"

@@ -156,4 +156,11 @@ tools
 verify	--task -t
 version	
 whoami	
+worker	
+worker check	--json --worker
+worker deliver	--delivery --evidence --note --root --task -t
+worker init	--force --id --org --owner --round
+worker migrate	--force --from --org --owner --round --write
+worker show	--json --worker
+worker use	--evidence --model --note --round --task --version -t
 x	

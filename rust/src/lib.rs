@@ -58,4 +58,5 @@ pub mod toolgen;
 pub mod tools;
 pub mod tripwires;
 pub mod util;
+pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

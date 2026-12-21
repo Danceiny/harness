@@ -1810,6 +1810,11 @@ pub struct EngineerTasks {
     pub name: String,
     pub id: String,
     pub home: PathBuf,
+    /// The organization the engineer's worker record names, when there is one.
+    pub org: String,
+    /// False when this engineer's worker belongs to another organization than the current one:
+    /// the engineer is listed by name, and nothing of theirs (tasks, asks, evidence) is read.
+    pub visible: bool,
     pub tasks: Vec<Task>,
 }
 
@@ -1818,16 +1823,28 @@ pub struct EngineerTasks {
 /// cannot be read is still listed, named by its directory.
 pub fn team() -> Result<Vec<EngineerTasks>> {
     let current = paths::home();
+    let mine = crate::worker::current_org();
     let mut out = Vec::new();
     for name in crate::machine::names() {
         let home = crate::machine::engineer_home(&name);
         let identity = config::identity_in(&home).unwrap_or_default();
-        let tasks = tasks_in(&home).unwrap_or_default();
-        let _ = current; // the caller decides which row is this engineer's
+        let org = crate::worker::org_of_home(&home).unwrap_or_default();
+        let visible = match (&mine, org.is_empty()) {
+            (Some(mine), false) => *mine == org,
+            _ => true,
+        };
+        let tasks = if visible {
+            tasks_in(&home).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let _ = &current; // the caller decides which row is this engineer's
         out.push(EngineerTasks {
             name,
             id: identity.id,
             home,
+            org,
+            visible,
             tasks,
         });
     }
@@ -1860,6 +1877,9 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
     }
     if util::realpath(&target_home) == util::realpath(&paths::home()) {
         bail!("{} is already in this engineer's home: a task is not transferred to itself", task.id);
+    }
+    if let Some(reason) = crate::worker::cross_org_refusal(&target_home) {
+        return Err(HarnessError::refused(reason));
     }
     let target_id = config::identity_in(&target_home)
         .map(|identity| identity.id)

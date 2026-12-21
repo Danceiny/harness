@@ -835,11 +835,20 @@ pub fn team_board(project: &Project) -> Result<String> {
     }
     for member in &team {
         let marker = if member.name == current { "*" } else { " " };
+        let org = if member.org.is_empty() {
+            String::new()
+        } else {
+            format!(" · org {}", member.org)
+        };
         lines.push(format!(
-            "{marker} {} ({})",
+            "{marker} {} ({}){org}",
             member.name,
             if member.id.is_empty() { "?" } else { &member.id }
         ));
+        if !member.visible {
+            lines.push("    another organization — not shown (cross-organization access refused)".to_string());
+            continue;
+        }
         let mut open: Vec<&Task> = member
             .tasks
             .iter()

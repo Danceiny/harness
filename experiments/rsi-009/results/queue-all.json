@@ -1,0 +1,859 @@
+{
+  "slots": 100000,
+  "explore_percent": 20,
+  "ranked": [
+    {
+      "id": "Q-1063a97f",
+      "kind": "candidate",
+      "plan": {
+        "impact": 11.0,
+        "repeat": 5.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from D1 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept on T-harness-20261221-claim-and-complete-github-issue",
+        "hypothesis": "a check for `D1` (task item D1 was open), `D2` (task item D2 was open), `D3` (task item D3 was open), `D4` (task item D4 was open) removes the stop-gate wall met 11× on T-harness-20261221-claim-and-complete-github-issue",
+        "source": [
+          "stall:D1",
+          "stall:D2",
+          "stall:D3",
+          "stall:D4",
+          "times:2026-12-21T04:45:27Z..2026-12-21T06:57:07Z"
+        ],
+        "source_kind": "stall",
+        "task": "T-harness-20261221-claim-and-complete-github-issue",
+        "marks": [
+          "D1",
+          "D2",
+          "D3",
+          "D4"
+        ]
+      },
+      "observations": 11,
+      "score": 18.51851851851852,
+      "effective_score": 18.51851851851852,
+      "manual": false,
+      "reasons": [
+        "source: 11 stop-gate refusal(s) at 11 distinct moment(s), across 5 session(s) and 1 task(s) (2026-12-21T04:45:27Z..2026-12-21T06:57:07Z)",
+        "what was open: D1 (task item D1 was open); D2 (task item D2 was open); D3 (task item D3 was open); D4 (task item D4 was open)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 5 (distinct sessions or tasks) × impact 11 (occurrences) ÷ verify cost 2.97s",
+        "met in 5 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-1063a97f"
+    },
+    {
+      "id": "Q-efa92ec1",
+      "kind": "candidate",
+      "plan": {
+        "impact": 11.0,
+        "repeat": 4.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from verify does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept",
+        "hypothesis": "a check for `verify` (The project's verification passes on this tree) removes the stop-gate wall met 11×",
+        "source": [
+          "stall:verify",
+          "times:2026-12-21T03:53:01Z..2026-12-21T07:20:45Z"
+        ],
+        "source_kind": "stall",
+        "task": "",
+        "marks": [
+          "verify"
+        ]
+      },
+      "observations": 11,
+      "score": 14.814814814814813,
+      "effective_score": 14.814814814814813,
+      "manual": false,
+      "reasons": [
+        "source: 11 stop-gate refusal(s) at 11 distinct moment(s), across 4 session(s) and 2 task(s) (2026-12-21T03:53:01Z..2026-12-21T07:20:45Z)",
+        "a stop.stall was recorded: the gate itself called this a wall",
+        "what was open: verify (The project's verification passes on this tree)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 4 (distinct sessions or tasks) × impact 11 (occurrences) ÷ verify cost 2.97s",
+        "met in 4 distinct session(s), 2 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-efa92ec1"
+    },
+    {
+      "id": "Q-67fa2afc",
+      "kind": "candidate",
+      "plan": {
+        "impact": 6.0,
+        "repeat": 5.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from handoff does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept",
+        "hypothesis": "a check for `handoff` (The handoff is current and portable) removes the stop-gate wall met 6×",
+        "source": [
+          "stall:handoff",
+          "times:2026-12-21T04:45:27Z..2026-12-21T09:04:24Z"
+        ],
+        "source_kind": "stall",
+        "task": "",
+        "marks": [
+          "handoff"
+        ]
+      },
+      "observations": 6,
+      "score": 10.1010101010101,
+      "effective_score": 10.1010101010101,
+      "manual": false,
+      "reasons": [
+        "source: 6 stop-gate refusal(s) at 6 distinct moment(s), across 5 session(s) and 3 task(s) (2026-12-21T04:45:27Z..2026-12-21T09:04:24Z)",
+        "what was open: handoff (The handoff is current and portable)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 5 (distinct sessions or tasks) × impact 6 (occurrences) ÷ verify cost 2.97s",
+        "met in 5 distinct session(s), 3 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-67fa2afc"
+    },
+    {
+      "id": "Q-6541d200",
+      "kind": "candidate",
+      "plan": {
+        "impact": 5.0,
+        "repeat": 2.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from D1 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept on T-harness-20261221-pr-43-main",
+        "hypothesis": "a check for `D1` (task item D1 was open), `D2` (task item D2 was open), `D3` (task item D3 was open), `D4` (task item D4 was open), `D5` (task item D5 was open), `D6` (task item D6 was open), `pushed` (HEAD is on a remote branch) removes the stop-gate wall met 5× on T-harness-20261221-pr-43-main",
+        "source": [
+          "stall:D1",
+          "stall:D2",
+          "stall:D3",
+          "stall:D4",
+          "stall:D5",
+          "stall:D6",
+          "stall:pushed",
+          "times:2026-12-21T03:53:01Z..2026-12-21T03:59:40Z"
+        ],
+        "source_kind": "stall",
+        "task": "T-harness-20261221-pr-43-main",
+        "marks": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "pushed"
+        ]
+      },
+      "observations": 5,
+      "score": 3.3670033670033668,
+      "effective_score": 3.3670033670033668,
+      "manual": false,
+      "reasons": [
+        "source: 5 stop-gate refusal(s) at 5 distinct moment(s), across 2 session(s) and 1 task(s) (2026-12-21T03:53:01Z..2026-12-21T03:59:40Z)",
+        "a stop.stall was recorded: the gate itself called this a wall",
+        "what was open: D1 (task item D1 was open); D2 (task item D2 was open); D3 (task item D3 was open); D4 (task item D4 was open); D5 (task item D5 was open); D6 (task item D6 was open); pushed (HEAD is on a remote branch)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 2 (distinct sessions or tasks) × impact 5 (occurrences) ÷ verify cost 2.97s",
+        "met in 2 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-6541d200"
+    },
+    {
+      "id": "Q-e351588a",
+      "kind": "candidate",
+      "plan": {
+        "impact": 6.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from M-108 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept on T-harness-20261221-claim-and-complete-github-issue",
+        "hypothesis": "a check for `M-108` (a human message was not triaged), `M-86` (a human message was not triaged) removes the stop-gate wall met 6× on T-harness-20261221-claim-and-complete-github-issue",
+        "source": [
+          "stall:M-108",
+          "stall:M-86",
+          "times:2026-12-21T06:18:28Z..2026-12-21T06:57:07Z"
+        ],
+        "source_kind": "stall",
+        "task": "T-harness-20261221-claim-and-complete-github-issue",
+        "marks": [
+          "M-108",
+          "M-86"
+        ]
+      },
+      "observations": 6,
+      "score": 2.02020202020202,
+      "effective_score": 2.02020202020202,
+      "manual": false,
+      "reasons": [
+        "source: 6 stop-gate refusal(s) at 6 distinct moment(s), across 1 session(s) and 1 task(s) (2026-12-21T06:18:28Z..2026-12-21T06:57:07Z)",
+        "what was open: M-108 (a human message was not triaged); M-86 (a human message was not triaged)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 6 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-e351588a"
+    },
+    {
+      "id": "Q-e83f033d",
+      "kind": "candidate",
+      "plan": {
+        "impact": 3.0,
+        "repeat": 2.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from D1 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept on T-harness-20261221-org-02-worker-record-that-surviv",
+        "hypothesis": "a check for `D1` (task item D1 was open), `D2` (task item D2 was open), `D3` (task item D3 was open), `D4` (task item D4 was open), `D5` (task item D5 was open) removes the stop-gate wall met 3× on T-harness-20261221-org-02-worker-record-that-surviv",
+        "source": [
+          "stall:D1",
+          "stall:D2",
+          "stall:D3",
+          "stall:D4",
+          "stall:D5",
+          "times:2026-12-21T09:02:47Z..2026-12-21T09:04:24Z"
+        ],
+        "source_kind": "stall",
+        "task": "T-harness-20261221-org-02-worker-record-that-surviv",
+        "marks": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5"
+        ]
+      },
+      "observations": 3,
+      "score": 2.02020202020202,
+      "effective_score": 2.02020202020202,
+      "manual": false,
+      "reasons": [
+        "source: 3 stop-gate refusal(s) at 3 distinct moment(s), across 2 session(s) and 1 task(s) (2026-12-21T09:02:47Z..2026-12-21T09:04:24Z)",
+        "what was open: D1 (task item D1 was open); D2 (task item D2 was open); D3 (task item D3 was open); D4 (task item D4 was open); D5 (task item D5 was open)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 2 (distinct sessions or tasks) × impact 3 (occurrences) ÷ verify cost 2.97s",
+        "met in 2 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-e83f033d"
+    },
+    {
+      "id": "Q-12e577a0",
+      "kind": "candidate",
+      "plan": {
+        "impact": 4.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from M-125 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept",
+        "hypothesis": "a check for `M-125` (a human message was not triaged) removes the stop-gate wall met 4×",
+        "source": [
+          "stall:M-125",
+          "times:2026-12-21T08:52:08Z..2026-12-21T08:52:47Z"
+        ],
+        "source_kind": "stall",
+        "task": "",
+        "marks": [
+          "M-125"
+        ]
+      },
+      "observations": 4,
+      "score": 1.3468013468013467,
+      "effective_score": 1.3468013468013467,
+      "manual": false,
+      "reasons": [
+        "source: 4 stop-gate refusal(s) at 4 distinct moment(s), across 1 session(s) and 0 task(s) (2026-12-21T08:52:08Z..2026-12-21T08:52:47Z)",
+        "a stop.stall was recorded: the gate itself called this a wall",
+        "what was open: M-125 (a human message was not triaged)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 0 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-12e577a0"
+    },
+    {
+      "id": "Q-18de1438",
+      "kind": "candidate",
+      "plan": {
+        "impact": 4.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from M-73 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept on T-harness-20261221-pr-43-main",
+        "hypothesis": "a check for `M-73` (a human message was not triaged) removes the stop-gate wall met 4× on T-harness-20261221-pr-43-main",
+        "source": [
+          "stall:M-73",
+          "times:2026-12-21T03:58:12Z..2026-12-21T03:59:40Z"
+        ],
+        "source_kind": "stall",
+        "task": "T-harness-20261221-pr-43-main",
+        "marks": [
+          "M-73"
+        ]
+      },
+      "observations": 4,
+      "score": 1.3468013468013467,
+      "effective_score": 1.3468013468013467,
+      "manual": false,
+      "reasons": [
+        "source: 4 stop-gate refusal(s) at 4 distinct moment(s), across 1 session(s) and 1 task(s) (2026-12-21T03:58:12Z..2026-12-21T03:59:40Z)",
+        "a stop.stall was recorded: the gate itself called this a wall",
+        "what was open: M-73 (a human message was not triaged)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-18de1438"
+    },
+    {
+      "id": "Q-7a03bf27",
+      "kind": "candidate",
+      "plan": {
+        "impact": 4.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from M-153 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept",
+        "hypothesis": "a check for `M-153` (a human message was not triaged) removes the stop-gate wall met 4×",
+        "source": [
+          "stall:M-153",
+          "times:2026-12-21T08:02:27Z..2026-12-21T08:02:47Z"
+        ],
+        "source_kind": "stall",
+        "task": "",
+        "marks": [
+          "M-153"
+        ]
+      },
+      "observations": 4,
+      "score": 1.3468013468013467,
+      "effective_score": 1.3468013468013467,
+      "manual": false,
+      "reasons": [
+        "source: 4 stop-gate refusal(s) at 4 distinct moment(s), across 1 session(s) and 0 task(s) (2026-12-21T08:02:27Z..2026-12-21T08:02:47Z)",
+        "a stop.stall was recorded: the gate itself called this a wall",
+        "what was open: M-153 (a human message was not triaged)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 0 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-7a03bf27"
+    },
+    {
+      "id": "Q-f73704ec",
+      "kind": "candidate",
+      "plan": {
+        "impact": 4.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from M-74 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept on T-harness-20261221-pr-43-main",
+        "hypothesis": "a check for `M-74` (a human message was not triaged) removes the stop-gate wall met 4× on T-harness-20261221-pr-43-main",
+        "source": [
+          "stall:M-74",
+          "times:2026-12-21T04:05:35Z..2026-12-21T04:06:21Z"
+        ],
+        "source_kind": "stall",
+        "task": "T-harness-20261221-pr-43-main",
+        "marks": [
+          "M-74"
+        ]
+      },
+      "observations": 4,
+      "score": 1.3468013468013467,
+      "effective_score": 1.3468013468013467,
+      "manual": false,
+      "reasons": [
+        "source: 4 stop-gate refusal(s) at 4 distinct moment(s), across 1 session(s) and 1 task(s) (2026-12-21T04:05:35Z..2026-12-21T04:06:21Z)",
+        "a stop.stall was recorded: the gate itself called this a wall",
+        "what was open: M-74 (a human message was not triaged)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 4 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-f73704ec"
+    },
+    {
+      "id": "Q-d6d9a2fd",
+      "kind": "candidate",
+      "plan": {
+        "impact": 3.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from M-111 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept on T-harness-20261221-claim-and-complete-github-issue",
+        "hypothesis": "a check for `M-111` (a human message was not triaged) removes the stop-gate wall met 3× on T-harness-20261221-claim-and-complete-github-issue",
+        "source": [
+          "stall:M-111",
+          "times:2026-12-21T06:37:57Z..2026-12-21T06:57:07Z"
+        ],
+        "source_kind": "stall",
+        "task": "T-harness-20261221-claim-and-complete-github-issue",
+        "marks": [
+          "M-111"
+        ]
+      },
+      "observations": 3,
+      "score": 1.01010101010101,
+      "effective_score": 1.01010101010101,
+      "manual": false,
+      "reasons": [
+        "source: 3 stop-gate refusal(s) at 3 distinct moment(s), across 1 session(s) and 1 task(s) (2026-12-21T06:37:57Z..2026-12-21T06:57:07Z)",
+        "what was open: M-111 (a human message was not triaged)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 3 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-d6d9a2fd"
+    },
+    {
+      "id": "Q-da3151c8",
+      "kind": "candidate",
+      "plan": {
+        "impact": 2.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "a check built from M-65 does not fail on a tree where it is open and pass where it is closed, or the mark keeps appearing after the check is kept",
+        "hypothesis": "a check for `M-65` (a human message was not triaged) removes the stop-gate wall met 2×",
+        "source": [
+          "stall:M-65",
+          "times:2026-12-21T04:26:57Z..2026-12-21T04:27:18Z"
+        ],
+        "source_kind": "stall",
+        "task": "",
+        "marks": [
+          "M-65"
+        ]
+      },
+      "observations": 2,
+      "score": 0.6734006734006733,
+      "effective_score": 0.6734006734006733,
+      "manual": false,
+      "reasons": [
+        "source: 2 stop-gate refusal(s) at 2 distinct moment(s), across 1 session(s) and 0 task(s) (2026-12-21T04:26:57Z..2026-12-21T04:27:18Z)",
+        "what was open: M-65 (a human message was not triaged)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), all recorded runs, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 2 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 0 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-da3151c8"
+    },
+    {
+      "id": "Q-6e0cfc90",
+      "kind": "candidate",
+      "plan": {
+        "impact": 1.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "the check fails on the passing run's tree or passes on the failing run's tree, or the fix step fails when run twice",
+        "hypothesis": "a tool step that repeats the hand fix of `make verify` on T-harness-20261221-pr-43-main stops the same failure from being fixed by hand again",
+        "source": [
+          "E-20261221-9e6d98",
+          "E-20261221-2b0acd"
+        ],
+        "source_kind": "hand-fix",
+        "task": "T-harness-20261221-pr-43-main",
+        "marks": [
+          "make verify"
+        ]
+      },
+      "observations": 1,
+      "score": 0.33670033670033667,
+      "effective_score": 0.33670033670033667,
+      "manual": false,
+      "reasons": [
+        "source: hand fix of `make verify` between run E-20261221-9e6d98 and run E-20261221-2b0acd (same commit)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-3acfe839"
+    },
+    {
+      "id": "Q-874d4886",
+      "kind": "candidate",
+      "plan": {
+        "impact": 1.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "the claim passes on replay, or the failing run it names exists on the tree where it was made",
+        "hypothesis": "a check for the claimed outcome on T-harness-20261221-org-02-worker-record-that-surviv stops an unsupported claim from reaching the human",
+        "source": [
+          "claim:2026-12-21T09:04:24Z"
+        ],
+        "source_kind": "claim",
+        "task": "T-harness-20261221-org-02-worker-record-that-surviv",
+        "marks": [
+          "claims.unsupported"
+        ]
+      },
+      "observations": 1,
+      "score": 0.33670033670033667,
+      "effective_score": 0.33670033670033667,
+      "manual": false,
+      "reasons": [
+        "source: 1 sent-back claim(s) of an outcome with no run behind it (2026-12-21T09:04:24Z)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-f5f066e8"
+    },
+    {
+      "id": "Q-89f5431c",
+      "kind": "candidate",
+      "plan": {
+        "impact": 1.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "the claim passes on replay, or the failing run it names exists on the tree where it was made",
+        "hypothesis": "a check for the claimed outcome on T-harness-20261221-claim-and-complete-github-issue stops an unsupported claim from reaching the human",
+        "source": [
+          "claim:2026-12-21T06:19:35Z"
+        ],
+        "source_kind": "claim",
+        "task": "T-harness-20261221-claim-and-complete-github-issue",
+        "marks": [
+          "claims.unsupported"
+        ]
+      },
+      "observations": 1,
+      "score": 0.33670033670033667,
+      "effective_score": 0.33670033670033667,
+      "manual": false,
+      "reasons": [
+        "source: 1 sent-back claim(s) of an outcome with no run behind it (2026-12-21T06:19:35Z)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-5e097caf"
+    },
+    {
+      "id": "Q-bd19460d",
+      "kind": "candidate",
+      "plan": {
+        "impact": 1.0,
+        "repeat": 1.0,
+        "budget_seconds": 2.97,
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "falsification": "the check fails on the passing run's tree or passes on the failing run's tree, or the fix step fails when run twice",
+        "hypothesis": "a tool step that repeats the hand fix of `cargo test --manifest-path rust/Cargo.toml --test docs --offline` on T-harness-20261221-rewrite-the-readme-as-storytelle stops the same failure from being fixed by hand again",
+        "source": [
+          "E-20261221-376a65",
+          "E-20261221-917afe"
+        ],
+        "source_kind": "hand-fix",
+        "task": "T-harness-20261221-rewrite-the-readme-as-storytelle",
+        "marks": [
+          "cargo test --manifest-path rust/Cargo.toml --test docs --offline"
+        ]
+      },
+      "observations": 1,
+      "score": 0.33670033670033667,
+      "effective_score": 0.33670033670033667,
+      "manual": false,
+      "reasons": [
+        "source: hand fix of `cargo test --manifest-path rust/Cargo.toml --test docs --offline` between run E-20261221-376a65 and run E-20261221-917afe (same commit)",
+        "budget: verify ≈ 2.97s (median of 19 recorded run(s), this task, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
+        "repeat 1 (distinct sessions or tasks) × impact 1 (occurrences) ÷ verify cost 2.97s",
+        "met in 1 distinct session(s), 1 task(s)"
+      ],
+      "reopened": null,
+      "evolve_id": "V-b50e1c0e"
+    },
+    {
+      "id": "Q-3a375c04",
+      "kind": "candidate",
+      "plan": {
+        "impact": {
+          "unknown": "the upstream diff's behaviour change has not been measured"
+        },
+        "repeat": {
+          "unknown": "how often this pin moves is not known yet"
+        },
+        "budget_seconds": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_tokens": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_cost_micro": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "falsification": "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change",
+        "hypothesis": "the upstream change on T-harness-20261221-rsi-000-day-0-source-improvement (rsi/gaps.json, rsi/manifest.json) needs a harness check or adapter update to keep the contract true",
+        "source": [
+          "commit:a2b4b5bbcc",
+          "rsi/gaps.json@8feb825df9..4a9dc42726",
+          "rsi/manifest.json@8feb825df9..4a9dc42726"
+        ],
+        "source_kind": "upstream",
+        "task": "T-harness-20261221-rsi-000-day-0-source-improvement",
+        "marks": [
+          "rsi/gaps.json@8feb825df9..4a9dc42726",
+          "rsi/manifest.json@8feb825df9..4a9dc42726"
+        ]
+      },
+      "observations": 1,
+      "score": null,
+      "effective_score": null,
+      "manual": false,
+      "reasons": [
+        "source: upstream pin(s) moved since task T-harness-20261221-rsi-000-day-0-source-improvement's base 8feb825df9 → 4a9dc42726: rsi/gaps.json, rsi/manifest.json",
+        "commits touching them: a2b4b5bb",
+        "impact unknown: the behaviour change of the upstream diff has not been measured",
+        "budget unknown: an upgrade drill's tokens and cost are not recorded yet",
+        "repeat unknown (how often this pin moves is not known yet) (distinct sessions or tasks) × impact unknown (the upstream diff's behaviour change has not been measured) (occurrences) ÷ verify cost unknown (no upgrade drill has been run for this change)",
+        "met in 1 distinct session(s), 1 task(s)",
+        "score unknown — repeat: how often this pin moves is not known yet; impact: the upstream diff's behaviour change has not been measured; cost: no upgrade drill has been run for this change"
+      ],
+      "reopened": null
+    },
+    {
+      "id": "Q-4b1c51c6",
+      "kind": "candidate",
+      "plan": {
+        "impact": {
+          "unknown": "the upstream diff's behaviour change has not been measured"
+        },
+        "repeat": {
+          "unknown": "how often this pin moves is not known yet"
+        },
+        "budget_seconds": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_tokens": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_cost_micro": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "falsification": "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change",
+        "hypothesis": "the upstream change on T-harness-20261221-pr-43-main (rsi/gaps.json, rsi/manifest.json, rust/data/contract.md, rust/data/skill/SKILL.md) needs a harness check or adapter update to keep the contract true",
+        "source": [
+          "commit:a2b4b5bbcc",
+          "commit:d9cf502029",
+          "rsi/gaps.json@8b4c7108ad..4a9dc42726",
+          "rsi/manifest.json@8b4c7108ad..4a9dc42726",
+          "rust/data/contract.md@8b4c7108ad..4a9dc42726",
+          "rust/data/skill/SKILL.md@8b4c7108ad..4a9dc42726"
+        ],
+        "source_kind": "upstream",
+        "task": "T-harness-20261221-pr-43-main",
+        "marks": [
+          "rsi/gaps.json@8b4c7108ad..4a9dc42726",
+          "rsi/manifest.json@8b4c7108ad..4a9dc42726",
+          "rust/data/contract.md@8b4c7108ad..4a9dc42726",
+          "rust/data/skill/SKILL.md@8b4c7108ad..4a9dc42726"
+        ]
+      },
+      "observations": 1,
+      "score": null,
+      "effective_score": null,
+      "manual": false,
+      "reasons": [
+        "source: upstream pin(s) moved since task T-harness-20261221-pr-43-main's base 8b4c7108ad → 4a9dc42726: rsi/gaps.json, rsi/manifest.json, rust/data/contract.md, rust/data/skill/SKILL.md",
+        "commits touching them: a2b4b5bb, d9cf5020",
+        "impact unknown: the behaviour change of the upstream diff has not been measured",
+        "budget unknown: an upgrade drill's tokens and cost are not recorded yet",
+        "repeat unknown (how often this pin moves is not known yet) (distinct sessions or tasks) × impact unknown (the upstream diff's behaviour change has not been measured) (occurrences) ÷ verify cost unknown (no upgrade drill has been run for this change)",
+        "met in 1 distinct session(s), 1 task(s)",
+        "score unknown — repeat: how often this pin moves is not known yet; impact: the upstream diff's behaviour change has not been measured; cost: no upgrade drill has been run for this change"
+      ],
+      "reopened": null
+    },
+    {
+      "id": "Q-81732578",
+      "kind": "candidate",
+      "plan": {
+        "impact": {
+          "unknown": "the upstream diff's behaviour change has not been measured"
+        },
+        "repeat": {
+          "unknown": "how often this pin moves is not known yet"
+        },
+        "budget_seconds": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_tokens": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_cost_micro": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "falsification": "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change",
+        "hypothesis": "the upstream change on T-harness-20261221-claim-and-complete-github-issue (rsi/gaps.json, rsi/manifest.json) needs a harness check or adapter update to keep the contract true",
+        "source": [
+          "commit:a2b4b5bbcc",
+          "rsi/gaps.json@0d2bd59d29..4a9dc42726",
+          "rsi/manifest.json@0d2bd59d29..4a9dc42726"
+        ],
+        "source_kind": "upstream",
+        "task": "T-harness-20261221-claim-and-complete-github-issue",
+        "marks": [
+          "rsi/gaps.json@0d2bd59d29..4a9dc42726",
+          "rsi/manifest.json@0d2bd59d29..4a9dc42726"
+        ]
+      },
+      "observations": 1,
+      "score": null,
+      "effective_score": null,
+      "manual": false,
+      "reasons": [
+        "source: upstream pin(s) moved since task T-harness-20261221-claim-and-complete-github-issue's base 0d2bd59d29 → 4a9dc42726: rsi/gaps.json, rsi/manifest.json",
+        "commits touching them: a2b4b5bb",
+        "impact unknown: the behaviour change of the upstream diff has not been measured",
+        "budget unknown: an upgrade drill's tokens and cost are not recorded yet",
+        "repeat unknown (how often this pin moves is not known yet) (distinct sessions or tasks) × impact unknown (the upstream diff's behaviour change has not been measured) (occurrences) ÷ verify cost unknown (no upgrade drill has been run for this change)",
+        "met in 1 distinct session(s), 1 task(s)",
+        "score unknown — repeat: how often this pin moves is not known yet; impact: the upstream diff's behaviour change has not been measured; cost: no upgrade drill has been run for this change"
+      ],
+      "reopened": null
+    },
+    {
+      "id": "Q-a31cc8a2",
+      "kind": "candidate",
+      "plan": {
+        "impact": {
+          "unknown": "the upstream diff's behaviour change has not been measured"
+        },
+        "repeat": {
+          "unknown": "how often this pin moves is not known yet"
+        },
+        "budget_seconds": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_tokens": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "budget_cost_micro": {
+          "unknown": "no upgrade drill has been run for this change"
+        },
+        "falsification": "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change",
+        "hypothesis": "the upstream change on T-harness-20261221-rewrite-the-readme-as-storytelle (rsi/gaps.json, rsi/manifest.json) needs a harness check or adapter update to keep the contract true",
+        "source": [
+          "commit:a2b4b5bbcc",
+          "rsi/gaps.json@895ca8d100..4a9dc42726",
+          "rsi/manifest.json@895ca8d100..4a9dc42726"
+        ],
+        "source_kind": "upstream",
+        "task": "T-harness-20261221-rewrite-the-readme-as-storytelle",
+        "marks": [
+          "rsi/gaps.json@895ca8d100..4a9dc42726",
+          "rsi/manifest.json@895ca8d100..4a9dc42726"
+        ]
+      },
+      "observations": 1,
+      "score": null,
+      "effective_score": null,
+      "manual": false,
+      "reasons": [
+        "source: upstream pin(s) moved since task T-harness-20261221-rewrite-the-readme-as-storytelle's base 895ca8d100 → 4a9dc42726: rsi/gaps.json, rsi/manifest.json",
+        "commits touching them: a2b4b5bb",
+        "impact unknown: the behaviour change of the upstream diff has not been measured",
+        "budget unknown: an upgrade drill's tokens and cost are not recorded yet",
+        "repeat unknown (how often this pin moves is not known yet) (distinct sessions or tasks) × impact unknown (the upstream diff's behaviour change has not been measured) (occurrences) ÷ verify cost unknown (no upgrade drill has been run for this change)",
+        "met in 1 distinct session(s), 1 task(s)",
+        "score unknown — repeat: how often this pin moves is not known yet; impact: the upstream diff's behaviour change has not been measured; cost: no upgrade drill has been run for this change"
+      ],
+      "reopened": null
+    }
+  ],
+  "exploration": [],
+  "suppressed": [],
+  "reopened": [],
+  "manual": []
+}

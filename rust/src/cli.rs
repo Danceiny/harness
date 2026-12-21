@@ -1798,6 +1798,46 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "evolve queue",
+            "The research queue: every candidate with its source, hypothesis, expected impact, budget and falsification condition, ranked with reasons; unknown estimates are marked unknown.",
+            false,
+            vec![
+                opt("slots", "how many candidates to show (default 10; persisted)").with_value_name("N"),
+                opt("explore", "share of slots held for low-repetition candidates, percent (default 20; persisted)").with_value_name("PERCENT"),
+                flag("no_explore", "turn the exploration allowance off (persisted)").with_long("no-explore"),
+                append("manual", "ID=SCORE", "set a manual score for a candidate (ID=clear removes it); persisted"),
+                opt("note", "why the manual score was set").with_value_name("TEXT"),
+                flag("all", "show every candidate, not only the slots"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "evolve reject",
+            "Reject a hypothesis: it leaves the queue and comes back only when new evidence appears.",
+            false,
+            vec![
+                opt("reason", "why the hypothesis is rejected").with_value_name("TEXT"),
+                flag("undo", "remove the rejection so the hypothesis is proposed again"),
+            ],
+            vec![text("id", "a queue candidate's id, as `harness evolve queue` prints it")],
+        );
+        entry(
+            &mut all,
+            "evolve review",
+            "Review predicted vs actual: compare a candidate's prediction with the evidence and the economics round it was charged to.",
+            false,
+            vec![
+                opt("round", "economics round id whose settlement is the actual cost").with_value_name("ID"),
+                opt("note", "what the review found, in one line").with_value_name("TEXT"),
+                flag("list", "list the reviews recorded so far"),
+                flag("json", ""),
+            ],
+            vec![text_opt("id", "a queue candidate's id (omit with --list)")],
+        );
+        entry(
+            &mut all,
             "evolve order",
             "The work order that has the agent phrase the check.",
             false,
@@ -2528,7 +2568,7 @@ Keep the machine clean
 Bridges
   loopx        long-running goals: bind · unbind · push · show · status · version-ok
   economics    evaluation and round budgets: score · diff · round · reserve · settle · release · void · reconcile
-  evolve       what the record proposes, measured before anything is kept: keep · list · order · replay · revert · settle
+  evolve       what the record proposes, measured before anything is kept: keep · list · order · queue · reject · replay · review · revert · settle
   rsi          RSI adapter: sample · check · adopt · pr · rollback · seeds
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)

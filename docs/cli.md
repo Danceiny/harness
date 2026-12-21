@@ -156,6 +156,20 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness rsi rollback` | Demonstrate a source candidate's rollback in a detached scratch worktree and prove the base branch did not move |
 | `harness rsi seeds` | Replay seeds from history: validate the split, `--blind <dir>` writes the generator bundle, `--verify` checks base fails and fix passes, `--report` prints groups and gaps |
 
+## Evolve
+
+| Command | What it does |
+|---|---|
+| `harness evolve list` | Every signal in the records: a hand fix, a stall met twice, a correction heard twice, a claim sent back |
+| `harness evolve queue` | The research queue: each candidate with its source, hypothesis, expected impact, budget and falsification condition, ranked with reasons; unknown estimates are marked unknown. `--slots`, `--explore`, `--no-explore`, `--manual ID=SCORE`, `--all`, `--json` |
+| `harness evolve reject` | Reject a hypothesis: it leaves the queue and returns only when new evidence appears; `--reason`, `--undo` |
+| `harness evolve review` | Review predicted vs actual for one candidate (`--round <id>` charges the economics round's settlement; `--note`); `--list`, `--json` |
+| `harness evolve order` | The work order that has the agent phrase the check for a candidate |
+| `harness evolve replay` | Measure a check on the trees of two recorded runs; nothing is kept |
+| `harness evolve settle` | Measure a hand fix's step on this machine; nothing is kept |
+| `harness evolve keep` | Measure again, ask the human, and write what is verified where it lives |
+| `harness evolve revert` | Put a check down for good: journaled, and not proposed again for that evidence |
+
 ## Keep the machine clean
 
 | Command | What it does |
@@ -231,6 +245,17 @@ harness drive --max-iterations 8 --time-limit 3h
 harness lease list
 harness gc --dry-run
 harness gc
+```
+
+**A research queue from the record**
+
+```sh
+harness evolve queue                               # top slots with the reasons for each position
+harness evolve queue --slots 5 --explore 20       # persist how many slots, and the exploration share
+harness evolve queue --manual Q-1063a97f=50 --note "blocks the release"
+harness evolve reject Q-efa92ec1 --reason "a one-off, not a wall"
+harness evolve review Q-1063a97f --round round-1 --note "after the round"
+harness evolve review --list
 ```
 
 **A round with token and cost caps**

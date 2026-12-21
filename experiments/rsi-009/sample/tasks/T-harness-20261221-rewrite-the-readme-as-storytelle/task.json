@@ -1,0 +1,183 @@
+{
+  "id": "T-harness-20261221-rewrite-the-readme-as-storytelle",
+  "title": "Rewrite the README as storyteller and architecture",
+  "goal": "The GitHub README fuses the founder thesis, the four-verb company loop, verification as the scarce resource, and the installable 0.2 kernel — honest about what ships today.",
+  "state": "blocked",
+  "urgent": false,
+  "important": true,
+  "created": "2026-12-21T04:56:00Z",
+  "started": null,
+  "updated": "2026-12-21T09:07:35Z",
+  "closed": null,
+  "deadline": "2026-12-21T07:56:00Z",
+  "owner": "",
+  "branch": "main",
+  "base": "895ca8d10049590e5482ad86b5a30315cf6319c2",
+  "origin": [],
+  "dod": [
+    {
+      "id": "D1",
+      "text": "README.md leads with vision, promise and mechanism, then states what 0.2 actually installs",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "README.md @407aef0 leads with Vision/Promise/Mechanism and states 0.2 seat; E-20261221-3e7a40",
+      "why": "",
+      "at": "2026-12-21T06:45:06Z",
+      "head": "407aef0ece2a"
+    },
+    {
+      "id": "D2",
+      "text": "README.zh-CN.md stays in lockstep with the English narrative",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "README.zh-CN.md @407aef0 stays in lockstep with README.md; E-20261221-3e7a40",
+      "why": "",
+      "at": "2026-12-21T06:45:06Z",
+      "head": "407aef0ece2a"
+    },
+    {
+      "id": "D3",
+      "text": "Every capability claim is labelled as shipped, partial or destination; Seller is not sold as a command",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "README @407aef0 separates 0.2 kernel from roadmap (#14/#28/#38); Seller is not sold as a command",
+      "why": "",
+      "at": "2026-12-21T06:45:06Z",
+      "head": "407aef0ece2a"
+    },
+    {
+      "id": "D4",
+      "text": "Documentation holds to the command line and links resolve",
+      "check": "cargo test --manifest-path rust/Cargo.toml --test docs --offline",
+      "when": [],
+      "status": "open",
+      "evidence": "",
+      "why": "",
+      "at": ""
+    },
+    {
+      "id": "D5",
+      "text": "The project gate passes",
+      "check": "make verify",
+      "when": [],
+      "status": "open",
+      "evidence": "",
+      "why": "",
+      "at": ""
+    },
+    {
+      "id": "D6",
+      "text": "PR 52 README rewritten in plain language; founder story kept; install and sixty seconds stay on the README",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "Gemini-rewritten READMEs @407aef0 remove AI voice, restore full thesis + install/60s",
+      "why": "",
+      "at": "2026-12-21T06:45:06Z",
+      "head": "407aef0ece2a"
+    },
+    {
+      "id": "D7",
+      "text": "Change is on docs/founder-promise and pushed to PR 52",
+      "check": "",
+      "when": [],
+      "status": "attested",
+      "evidence": "pushed docs/founder-promise @407aef0 to PR #52",
+      "why": "",
+      "at": "2026-12-21T06:45:06Z",
+      "head": "407aef0ece2a"
+    }
+  ],
+  "blocked": {
+    "reason": "README work is delivered and merged (PR #52 -> main c3e1032); its remaining DoD checks D4/D5 must run on this checkout, but the main checkout (~/work/harness) now holds another session's uncommitted work (37 dirty files on docs/founder-promise, including rust/src/*.rs), so a gate run…",
+    "need": "the other session in ~/work/harness to commit or stash its changes (or a clean checkout of main to run the D4/D5 checks on)",
+    "since": "2026-12-21T09:07:35Z"
+  },
+  "summary": "",
+  "result": null,
+  "history": [
+    {
+      "at": "2026-12-21T04:56:00Z",
+      "by": "default-grvj4vdpxx",
+      "what": "created"
+    },
+    {
+      "at": "2026-12-21T06:20:46Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.add D6: PR 52 README rewritten in plain language; founder story kept; install and sixty seconds stay on the README"
+    },
+    {
+      "at": "2026-12-21T06:20:46Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.add D7: Change is on docs/founder-promise and pushed to PR 52"
+    },
+    {
+      "at": "2026-12-21T06:31:02Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D1"
+    },
+    {
+      "at": "2026-12-21T06:31:02Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D2"
+    },
+    {
+      "at": "2026-12-21T06:31:02Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D3"
+    },
+    {
+      "at": "2026-12-21T06:31:02Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D6"
+    },
+    {
+      "at": "2026-12-21T06:31:02Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D7"
+    },
+    {
+      "at": "2026-12-21T06:45:06Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D1"
+    },
+    {
+      "at": "2026-12-21T06:45:06Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D2"
+    },
+    {
+      "at": "2026-12-21T06:45:06Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D3"
+    },
+    {
+      "at": "2026-12-21T06:45:06Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D6"
+    },
+    {
+      "at": "2026-12-21T06:45:06Z",
+      "by": "default-grvj4vdpxx",
+      "what": "dod.attest D7"
+    },
+    {
+      "at": "2026-12-21T09:07:35Z",
+      "by": "default-grvj4vdpxx",
+      "what": "queued -> blocked: README work is delivered and merged (PR #52 -> main c3e1032); its remaining DoD checks D4/D5 must run on this checkout, but the main checkout (~/work/harness) now holds another session's uncommitted work (37 dirty files on docs/founder-promise, including rust/src/*.rs), so a gate run…"
+    }
+  ],
+  "root": "",
+  "baselines": [
+    {
+      "path": "",
+      "place": "1c7d72d3",
+      "head": "895ca8d10049590e5482ad86b5a30315cf6319c2",
+      "tree": "7acafb9a2fb66b759a731a71a97d72b6760529d1",
+      "branch": "main"
+    }
+  ]
+}

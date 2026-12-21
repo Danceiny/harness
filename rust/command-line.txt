@@ -69,8 +69,11 @@ evolve
 evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
 evolve list	--kind
 evolve order	
+evolve queue	--all --explore --json --manual --no-explore --note --slots
+evolve reject	--reason --undo
 evolve replay	--bad --check --good --quiet
 evolve revert	--bad --check --good --quiet --run
+evolve review	--json --list --note --round
 evolve settle	--check --run
 formal	
 formal check	

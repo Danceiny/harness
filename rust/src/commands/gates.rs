@@ -1483,6 +1483,31 @@ pub fn cmd_retro(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// `harness record`: the engineer's closure record, read-only. Per project, the current period
+/// against the previous equal-length one — closed tasks (exposure), per-closed-task counts of
+/// corrections, stop-gate blocks, unsupported claims and decisions, each kept check's hits, and
+/// authorization usage. No composite score; nothing is relaxed. A period with fewer than three
+/// closed tasks is not comparable; periods crossing a model change are reported per model.
+pub fn cmd_record(args: &Args) -> Result<i32> {
+    let period = args.opt("period");
+    let filter = args.opt("project");
+    let report = crate::record::report(
+        period,
+        if filter.is_empty() { None } else { Some(filter) },
+        util::now(),
+    )?;
+    if args.flag("json") {
+        let text = serde_json::to_string_pretty(&report)
+            .map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&text);
+    } else {
+        for line in crate::record::render(&report) {
+            say(&line);
+        }
+    }
+    Ok(EXIT_OK)
+}
+
 // --- RSI adapter ---------------------------------------------------------------------------------
 
 pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
@@ -1676,6 +1701,119 @@ pub fn cmd_rsi_seeds(args: &Args) -> Result<i32> {
         }
     }
     Ok(if failed { EXIT_NOT_DONE } else { EXIT_OK })
+}
+
+/// `harness rsi compare`: run a baseline and a candidate harness binary on the same task (same
+/// fixture, model, budget and timeout), each in its own scratch HOME, HARNESS_HOME and workdir,
+/// and write the item-by-item JSON diff report. Nothing is adopted; unstable results are marked
+/// 待复验 and exit 2.
+pub fn cmd_rsi_compare(args: &Args) -> Result<i32> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let explicit = args.opt("plan");
+    let plan_path = if !explicit.is_empty() {
+        paths::expand_user(explicit)
+    } else {
+        let default = cwd.join("examples/rsi-compare-plan.json");
+        if default.is_file() {
+            default
+        } else {
+            bail!(
+                "no comparison plan: pass --plan <PATH> (a harness.rsi.compare.plan/v1 JSON file; see examples/rsi-compare-plan.json)"
+            );
+        }
+    };
+    let mut plan = crate::rsi_compare::load_plan(&plan_path)?;
+    let only = args.given("only").unwrap_or("");
+    if !only.is_empty() {
+        let wanted: Vec<crate::rsi_compare::Comparison> = plan
+            .comparisons
+            .iter()
+            .filter(|comparison| comparison.id == only)
+            .cloned()
+            .collect();
+        if wanted.is_empty() {
+            bail!(
+                "no comparison {only:?} in {} (comparisons: {})",
+                plan_path.display(),
+                plan.comparisons
+                    .iter()
+                    .map(|comparison| comparison.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        // Keep only the arms the chosen comparison needs, in plan order.
+        let labels: Vec<&str> = wanted
+            .iter()
+            .flat_map(|comparison| [comparison.baseline.as_str(), comparison.candidate.as_str()])
+            .collect();
+        plan.arms.retain(|arm| labels.contains(&arm.label.as_str()));
+        plan.comparisons = wanted;
+        crate::rsi_compare::validate_plan(&plan)?;
+    }
+    let out = if args.opt("out").is_empty() {
+        paths::home()
+            .join("projects")
+            .join("rsi-compare")
+            .join(util::slugify(&plan.id, 40))
+    } else {
+        paths::expand_user(args.opt("out"))
+    };
+    let bins = if args.opt("bins").is_empty() {
+        out.join("bin")
+    } else {
+        paths::expand_user(args.opt("bins"))
+    };
+    if args.flag("dry_run") {
+        say(&format!(
+            "plan {} — {} arm(s) × {} run(s), {} comparison(s)",
+            plan.id,
+            plan.arms.len(),
+            plan.runs,
+            plan.comparisons.len()
+        ));
+        for arm in &plan.arms {
+            say(&format!(
+                "  arm {}: binary {} ({})",
+                arm.label,
+                arm.binary,
+                if arm.variant.is_empty() { "no variant note" } else { &arm.variant }
+            ));
+        }
+        for comparison in &plan.comparisons {
+            say(&format!(
+                "  comparison {} ({}): {} → {}",
+                comparison.id, comparison.kind, comparison.baseline, comparison.candidate
+            ));
+        }
+        say(&format!(
+            "would run {} time(s), each ≤ {}s, model {} on {}",
+            plan.arms.len() * plan.runs,
+            plan.runner.timeout_s,
+            plan.runner.model,
+            plan.runner.cli
+        ));
+        say(&format!("out: {}", out.display()));
+        return Ok(EXIT_OK);
+    }
+    let plan_text = std::fs::read_to_string(&plan_path).unwrap_or_default();
+    let report = crate::rsi_compare::run_plan(
+        &plan,
+        &plan_path,
+        &crate::util::digest(&plan_text, 64),
+        &out,
+        &bins,
+        &mut |line| say(line),
+    )?;
+    say(&format!("report: {}", out.join("report.json").display()));
+    if args.flag("json") {
+        say(&auth::python_json(&report.to_json()?, false, false, Some(2)));
+    } else {
+        for line in report.render_lines() {
+            say(&line);
+        }
+    }
+    Ok(if report.ok() { EXIT_OK } else { EXIT_NOT_DONE })
 }
 
 // --- economics (evaluation) ----------------------------------------------------------------------
@@ -2595,6 +2733,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "x" => cmd_x,
         "report" => cmd_report,
         "retro" => cmd_retro,
+        "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
         "economics round" => cmd_economics_round,
@@ -2609,6 +2748,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "rsi pr" => cmd_rsi_pr,
         "rsi rollback" => cmd_rsi_rollback,
         "rsi seeds" => cmd_rsi_seeds,
+        "rsi compare" => cmd_rsi_compare,
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,
@@ -3498,6 +3638,44 @@ mod command_tests {
         ] {
             assert!(outcome.out.contains(expected), "missing {:?} in\n{}", expected, outcome.out);
         }
+    }
+
+    #[test]
+    fn record_prints_the_period_comparison_and_not_comparable_under_three_closed_tasks() {
+        let mut sandbox = Sandbox::new("gates-record-");
+        // Two synthetic closure lines in the current period (NOW is pinned in the sandbox): fewer
+        // than three closed tasks, so the periods are not comparable.
+        let project = sandbox.project();
+        for (task, ts) in [
+            ("T-r-1", "2026-12-15T10:00:00Z"),
+            ("T-r-2", "2026-12-16T10:00:00Z"),
+        ] {
+            journal::log(
+                "closure",
+                Some(&project),
+                vec![
+                    ("ts", Value::String(ts.to_string())),
+                    ("closed_at", Value::String(ts.to_string())),
+                    ("task", Value::String(task.to_string())),
+                    ("model", Value::String("claude-opus-5-5".to_string())),
+                    ("blocks", Value::from(1)),
+                ],
+            );
+        }
+        let outcome = sandbox.ok("record", &["record", "--period", "7d", "--project", "demo"]);
+        assert!(outcome.out.contains("Project demo"), "{}", outcome.out);
+        assert!(outcome.out.contains("not comparable"), "{}", outcome.out);
+        assert!(outcome.out.contains("2 — not comparable"), "{}", outcome.out);
+        let json = sandbox.ok("record", &["record", "--period", "7d", "--project", "demo", "--json"]);
+        let parsed: Value = serde_json::from_str(json.out.trim()).unwrap();
+        assert_eq!(parsed["min_closed_tasks"], 3);
+        assert_eq!(parsed["projects"][0]["project"], "demo");
+        assert_eq!(parsed["projects"][0]["comparable"], false);
+        assert_eq!(parsed["projects"][0]["current"]["counts"]["closed_tasks"], 2);
+        // A bad period is refused clearly.
+        let bad = sandbox.run("record", &["record", "--period", "soon"], &[]);
+        assert_ne!(bad.code, 0);
+        assert!(bad.err.contains("not a duration"), "{}", bad.err);
     }
 
     // --- test_auth.py, the command parts ---------------------------------------------------------

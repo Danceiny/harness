@@ -250,6 +250,14 @@ pub fn triage(
         let Some(found) = messages.iter().position(|message| message.id == ident) else {
             bail!("no message {} (see `harness inbox list`)", ident);
         };
+        // New work is a task record, not a label: a message triaged as `task` names the task it
+        // became (issue #41). `harness task new --from M-n` links it in one step; `--task <id>`
+        // links one that already exists.
+        if kind == "task" && task.trim().is_empty() {
+            bail!(
+                "{ident} cannot be triaged as task without its task: create it with `harness task new \"<title>\" --from {ident} --due <when> --dod \"<acceptance>\"` (which links this message), or link an existing task with `harness inbox triage {ident} --kind task --task <id>`"
+            );
+        }
         let moment = util::now();
         let record = util::object(vec![
             ("ev", Value::String("triage".to_string())),
@@ -308,11 +316,17 @@ pub fn untriaged(project: &Project, session: Option<&str>) -> Vec<Message> {
     messages(project)
         .into_iter()
         .filter(|message| {
-            message.kind.is_empty()
+            is_open(message)
                 && session
                     .is_none_or(|asked| message.session.is_empty() || message.session == asked)
         })
         .collect()
+}
+
+/// A message still needs an answer: it has no kind yet, or it was triaged as `task` without a task
+/// record (a record older harness versions accepted) — the work it stands for has no home.
+pub fn is_open(message: &Message) -> bool {
+    message.kind.is_empty() || (message.kind == "task" && message.task.is_empty())
 }
 
 pub fn get(project: &Project, ident: &str) -> Result<Message> {
@@ -588,9 +602,58 @@ mod tests {
         let project = world.project();
         for (number, kind) in KINDS.iter().enumerate() {
             add(&project, &format!("message {}", number + 1), "S1", "prompt").unwrap();
-            let message = triage(&project, &format!("M-{}", number + 1), kind, "", "").unwrap();
+            // `task` names the task the message became (issue #41); the others need no task.
+            let task = if *kind == "task" { "T-1" } else { "" };
+            let message = triage(&project, &format!("M-{}", number + 1), kind, task, "").unwrap();
             assert_eq!(message.kind, *kind);
         }
+    }
+
+    #[test]
+    fn a_task_kind_without_a_task_is_refused_and_stays_open() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        let error = triage(&project, "M-1", "task", "", "new work").unwrap_err();
+        assert!(
+            error.message.contains("cannot be triaged as task without its task"),
+            "{}",
+            error.message
+        );
+        assert!(error.message.contains("harness task new"), "{}", error.message);
+        assert!(
+            error.message.contains("--from M-1"),
+            "{}",
+            error.message
+        );
+        let message = get(&project, "M-1").unwrap();
+        assert_eq!(message.kind, "", "nothing was recorded");
+        assert_eq!(ids_of(&untriaged(&project, None)), ["M-1"]);
+    }
+
+    #[test]
+    fn a_task_triage_record_without_a_task_stays_open() {
+        // A record written before triage required the task link: still an open item until linked.
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        add(&project, "Please add retries", "S1", "prompt").unwrap();
+        let path = paths::inbox_file();
+        util::append_jsonl(
+            &path,
+            &util::object(vec![
+                ("ev", Value::String("triage".to_string())),
+                ("id", Value::String("M-1".to_string())),
+                ("at", Value::String("2026-01-01T09:05:00Z".to_string())),
+                ("kind", Value::String("task".to_string())),
+                ("task", Value::String(String::new())),
+                ("note", Value::String("new work".to_string())),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(get(&project, "M-1").unwrap().kind, "task");
+        assert_eq!(ids_of(&untriaged(&project, None)), ["M-1"]);
+        triage(&project, "M-1", "task", "T-1", "new work").unwrap();
+        assert!(untriaged(&project, None).is_empty());
     }
 
     #[test]

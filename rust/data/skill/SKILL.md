@@ -59,7 +59,8 @@ Every message is logged (`harness inbox list`). Triage each one so nothing is lo
 harness inbox triage M-4 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note "<intent>"]
 ```
 
-`task` → `harness task new … --from M-4`. `change` → update DoD. `feedback` → `harness memory add --type feedback --from M-4 "<rule, why, when>"`.
+`task` → `harness task new … --from M-4` (needs the task: `--from M-4` or `--task <id>`). `change` → update DoD.
+`feedback` → `harness memory add --type feedback --from M-4 "<rule, why, when>"`.
 `stop` → pauses the task. Several tasks can be open; one is in hand (`harness board`, `harness task focus`).
 
 ## The clock

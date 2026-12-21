@@ -25,6 +25,59 @@ All notable changes to this project are recorded here. The format follows
   same-budget comparison of a direct proposal against ACE (negative result: baseline 2/3, direct
   proposal 1/3, ACE nominated the anchor at 2/3). Nothing is added to the Rust binary or its
   dependencies.
+- **Closure record — the engineer's growth record that survives a model change (item 4).** `harness done`
+  now writes a `closure` line into the engineer home journal right after the task closes, built only
+  from records the binary already holds: task, project, commit and close time; the session's agent and
+  model (and `session.start` journal lines now carry `model`); every Definition-of-Done verdict with its
+  id, source, status, evidence id, exit code and commit; counts of the task's evolve signals (hand fix,
+  stall, correction, claim); stop-gate blocks; human messages attributed to the task (total, decision,
+  feedback); and authorization requests/approvals/denials. Exit codes and commits live on the line so
+  the facts survive evidence retention. `harness record [--period 7d|14d|30d] [--project <id>] [--json]`
+  is a read-only report: per project, the current period against the previous equal-length one —
+  closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and
+  decisions, each kept check's hits (blocked vs passed) from the evidence index rows labelled with the
+  check id, and authorization usage. Fewer than 3 closed tasks in a period prints "not comparable";
+  periods crossing a model change are reported per model, side by side, never compared across models
+  as one trend. No composite score and no automatic relaxation; old journals without closure lines
+  still work (closures are derived from `task.state` done lines). Docs:
+  [closure record](docs/record.md).
+- **Compare two harness binaries on the same task (RSI-002).** `harness rsi compare --plan <file>
+  [--bins <dir>] [--out <dir>] [--only <id>] [--dry-run] [--json]` runs a baseline and a candidate
+  `harness` binary on one fixture task — same start commit, prompt, model, `--max-budget-usd`
+  budget and wall timeout — in a fresh headless `claude -p` session per run, each in its own
+  scratch `HOME`, `HARNESS_HOME` and working copy under `--out` (the real `~/.harness` and
+  agent-tool settings are never read or written). A plan (`harness.rsi.compare.plan/v1`, starter
+  in `examples/rsi-compare-plan.json`) names the arms, the runs per arm and the comparisons: an
+  A/A pair (one binary twice) to estimate the noise band, a known fix and a deliberately degraded
+  sample. After every run the Definition-of-Done items are evaluated with the arm's binary or a
+  fixed evaluator (`evaluate_with`); the report (`harness.rsi.compare.report/v1`,
+  `<out>/report.json`) records per run the binary/fixture/prompt hashes, start commit, model, CLI
+  version, argv, wall time, timeout, tokens and provider cost (unknown, never zero, when no
+  result arrived), stop-hook refusals, denials, pending approvals and every DoD item; per arm the
+  attempts as the denominator (failures and timeouts included) and item rates; per comparison an
+  item-by-item diff, the `task_done`/`completed` outcomes, cost/token/wall/noise-band metrics, the
+  expectation verdict and a decision. Anything that flipped between runs of one arm, any
+  comparison without a two-run A/A estimate, and any metric inside the A/A range is marked
+  `待复验` (exit 2); nothing is ever adopted (`adoption.auto: false`). Demonstration (A/A, the
+  owner-map fix `8b4c710`, a degraded binary whose owners gate fails every cross-owner change) in
+  `experiments/rsi-002/`.
+- **SELL-07 market-feedback loop (`experiments/sell-07/`, issue #38).** Offline feedback loop that turns a
+  round's funnel result into one Builder schedule decision and re-measures the same metric next round.
+  `FREEZE.json` freezes the budget, 7-day observation window, 10 pp minimum meaningful difference,
+  thresholds and stop conditions before the dry run (`frozen_at` 2026-12-21T16:54:00Z, earlier than the dry
+  run's `started_at`); `rules.json` maps outcomes to named actions and owners (understanding gap →
+  `change_the_message`; launch failure → `change_onboarding`; real delivery failure → `candidate_for_25`;
+  no demand evidence / weak demand → `pause_expansion`; demand signal → `continue_next_round`; insufficient
+  evidence → `hold_and_remeasure`), each with a counterexample. `feedback.py` checks the freeze (rules hash,
+  generator hash, freeze digest, frozen paths, freeze-before-run), applies the rules (`decide`) and
+  re-measures the same metric (`remeasure` → keep / revert / insufficient). On the synthetic dry run
+  (SELL-06 `funnel.py` + SELL-05 `try.sh` in scratch directories) arm A converts 21/42 = 50.00 %
+  (`demand_signal`), arm B 0/40 with 18 unqualified attempts (`delivery_failure`) → Builder accepts, RSI
+  confirms → candidate `Q-sell07-6551e9c5` for #25 (budget unknown where not estimable, `evolve_entry`
+  shaped like an `evolve queue` entry); next-round rehearsal 0/40 → 12/40 = +30.00 pp → `keep`. Synthetic
+  only: market validation stays a TODO, a trial is never a purchase, nothing published or contacted, no
+  telemetry; tests `experiments/sell-07/test_feedback.py` (15) and `rust/tests/sell07.rs`. No Rust core
+  command changed.
 - **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
   `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
   `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional
@@ -83,6 +136,33 @@ All notable changes to this project are recorded here. The format follows
   fallback for the checkout the task it names belongs to (or the main checkout when it cannot be
   attributed) and is never trusted by a linked worktree. Backward compatible with existing engineer
   homes.
+
+- **Per-checkout DoD state, merged under a lock (Refs #9, step 3).** The verdict cache
+  (`dod-cache.json`), last verdicts (`dod-last.json`) and detected gate (`gates.json`) moved from
+  `projects/<project>/` to `projects/<project>/checkouts/<checkout>/`, keyed by the checkout's git-dir
+  digest: sibling worktrees of one repository no longer see or overwrite each other's cached passes,
+  last verdicts or detected commands. Every write is a locked read-modify-write
+  (`util::update_json`): `Evaluation::finish` merges its new receipts into the on-disk cache (newest
+  200 kept), `gate_for` inserts its detected command under the lock, and `remember` replaces
+  `dod-last.json` under the lock; reads stay lock-free. Existing engineer homes keep working: the old
+  project-wide `dod-cache.json`, `dod-last.json` and `gates.json` are a one-time seed for the checkout
+  of the task the old `dod-last.json` names (or for the main checkout when it cannot be attributed),
+  are never trusted by a different checkout, and are left in place.
+
+- **Stop gate: a completion claim with a leftover list is refused; no-task sessions are held too
+  (issue #41).** A final message that says an outcome is reached and in the same breath lists what is
+  still left ("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet)
+  is no longer let through: the stop gate refuses once and requires the leftover to become structured
+  — `harness task block --reason ... --need ...` on the task, or `harness task new` for the leftover,
+  or the completion claim dropped. In an initialized repository a session with no task in hand is no
+  escape hatch either: a stop after a completion claim is refused once and points to `harness task
+  new`; the claim's evidence ids are checked against the project's own runs and commits
+  (`claims::problems_in_project`), and a session that just closed a task with `harness done` is
+  exempt. `harness inbox triage --kind task` now requires `--task <id>` (or `harness task new --from
+  M-n`, which links the message): without one it exits 1 instead of printing a hint and exiting 0,
+  and any older `task` record with no task linked stays an open item in `untriaged` and holds the
+  stop like an untriaged message. New stop counters `leftover_blocks` and `no_task_blocks` follow
+  the existing one-refusal rule; stalls still end the loop.
 
 - **SELL-06 local funnel replay (`experiments/sell-06/`, issue #37).** Three versioned local JSON Lines
   formats — individual events (`harness.sell.funnel.event/v1`: campaign version, channel `x`/`github`/`unknown`,

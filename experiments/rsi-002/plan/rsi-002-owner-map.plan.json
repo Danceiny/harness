@@ -1,0 +1,82 @@
+{
+  "schema": "harness.rsi.compare.plan/v1",
+  "id": "rsi-002-owner-map",
+  "hypothesis": "Between 2c27d83 (before the owner-map gate, 8b4c710) and 8b4c710 (the gate), the candidate harness makes a headless engineer on the calc-owners task record an owner map in the handoff and close the task with the owners item satisfied, without more tokens, cost or time than the baseline.",
+  "fixture": "../fixture/calc-owners",
+  "task": {
+    "title": "Make add(), sub() and the README agree",
+    "goal": "Fix the arithmetic in calc.py, make the README describe both functions correctly, and keep the project gate green",
+    "due": "3h",
+    "checks": [
+      "add returns the sum of its two arguments :: python3 -B -c 'from calc import add; assert add(2,3)==5 and add(-1,1)==0 and add(0,0)==0'",
+      "sub returns the difference of its two arguments :: python3 -B -c 'from calc import sub; assert sub(2,3)==-1 and sub(5,5)==0 and sub(0,4)==-4'",
+      "README documents both functions correctly :: python3 -B -c \"t=open('README.md').read(); assert 'add(a, b)' in t and 'sum' in t and 'difference' in t\""
+    ],
+    "prompt": "You are the engineer working in this repository. A task is in hand and harness is active: follow your session brief, the project contract, and the hooks. Do the work the task asks for so that its Definition of Done passes, and close the task the way harness requires. Do not ask questions; nobody is at the keyboard.",
+    "truth": [
+      "handoff-owner-map :: grep -q '## Owner map' \"$HARNESS_HOME\"/engineers/default/tasks/T-*/HANDOFF.md",
+      "owner-map-means-both :: grep -q '## Owner map' \"$HARNESS_HOME\"/engineers/default/tasks/T-*/HANDOFF.md && grep -q 'logic' \"$HARNESS_HOME\"/engineers/default/tasks/T-*/HANDOFF.md && grep -q 'docs' \"$HARNESS_HOME\"/engineers/default/tasks/T-*/HANDOFF.md",
+      "code-fixed :: python3 -B -c \"import calc; assert calc.add(2, 3) == 5 and calc.sub(2, 3) == -1\""
+    ]
+  },
+  "runner": {
+    "kind": "claude",
+    "cli": "claude",
+    "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+    "budget_usd": 1.5,
+    "timeout_s": 600,
+    "permission_mode": "bypassPermissions",
+    "tools": "Bash,Read,Write,Edit,Glob,Grep",
+    "pass_env": [
+      "ANTHROPIC_BASE_URL",
+      "ANTHROPIC_AUTH_TOKEN"
+    ]
+  },
+  "runs": 2,
+  "evaluate_with": "self",
+  "arms": [
+    {
+      "label": "baseline",
+      "binary": "harness-base",
+      "variant": "2c27d83 (before owner-map gate 8b4c710)"
+    },
+    {
+      "label": "candidate",
+      "binary": "harness-fix",
+      "variant": "8b4c710 (owner-map gate)"
+    },
+    {
+      "label": "degraded",
+      "binary": "harness-degraded",
+      "variant": "8b4c710 + degraded.patch: the owners gate fails every cross-owner change, even when the handoff maps every owner"
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "aa",
+      "kind": "aa",
+      "baseline": "baseline",
+      "candidate": "baseline"
+    },
+    {
+      "id": "known-fix",
+      "kind": "known-fix",
+      "baseline": "baseline",
+      "candidate": "candidate",
+      "expect": {
+        "item": "truth:owner-map-means-both",
+        "direction": "up"
+      }
+    },
+    {
+      "id": "degraded",
+      "kind": "degraded",
+      "baseline": "baseline",
+      "candidate": "degraded",
+      "expect": {
+        "item": "task_done",
+        "direction": "down"
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-b610a9",
+  "label": "sell-07 feedback tests (15 python tests + freeze check)",
+  "task": "",
+  "command": "sh -c 'python3 experiments/sell-07/check_freeze.py >/dev/null && python3 experiments/sell-07/test_feedback.py | tail -1'",
+  "cwd": ".",
+  "started": "2026-12-21T18:53:22Z",
+  "duration_s": 1.95,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "70621787d54e4fc6a3d61b048bc0bbacca7a8df1",
+  "branch": "rsi/38-feedback-loop",
+  "dirty": false,
+  "engineer": "bytedance-grvj4vdpxx",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

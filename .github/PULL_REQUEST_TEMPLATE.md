@@ -2,6 +2,10 @@
 
 **What is true now** —
 
+**Who benefits (skip for purely internal changes)** — who sees the difference, and what changes for them.
+
+**How to verify (skip for purely internal changes)** — the command or steps a reviewer runs to see it, and the expected result.
+
 **How you know** — the checks you ran and what they showed.
 
 - [ ] `make verify` passes

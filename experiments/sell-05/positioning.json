@@ -1,0 +1,101 @@
+{
+  "schema": "harness.sell.positioning/v1",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "issue": "Danceiny/harness#36",
+  "roadmap": "Danceiny/harness#14",
+  "owner": "harness creator worker (branch rsi/36-positioning)",
+  "budget": "1 worker session; offline materials only; no publishing, no customer contact, no telemetry",
+  "updated_at": "2026-12-21",
+  "audience": {
+    "segment": "engineering teams running several coding agents in parallel worktrees on one repository",
+    "primary_hypothesis": "tech lead of a small team (2-5 engineers) running 2-4 coding agents concurrently in separate git worktrees on one machine",
+    "users": "tech leads and platform engineers who run two or more agents at once",
+    "budget_decider": "engineering manager or platform owner who pays for agent seats and review time; approval path unknown",
+    "evidence_level": "hypothesis_from_one_repo_observation; zero external sources (experiments/sell-03/problem-card.json)"
+  },
+  "evidence_base": {
+    "problem_card": "experiments/sell-03/problem-card.json",
+    "opportunity_record": "experiments/sell-04/opportunity.json",
+    "measurement": "experiments/rsi-006/results/metrics.json",
+    "measurement_results": "experiments/rsi-006/results/results.jsonl",
+    "measurement_evidence_meta": [
+      "experiments/rsi-006/results/evidence/E-20261221-9649e7.meta.json",
+      "experiments/rsi-006/results/evidence/E-20261221-ae4c2a.meta.json",
+      "experiments/rsi-006/results/evidence/E-20261221-dc5480.meta.json"
+    ],
+    "harness_version": "0.2.0 (rust/Cargo.toml); release tag v0.2.0 is b48e1bb and predates the fix",
+    "fix_commit": "4c53daedb073a19c554819a4e77f5448e9fa80f0 (merged in d5cb9deadf7fda0d88e8b9511a389b8e7d59c2f9)",
+    "limitations": "n=1 per condition, one 14-core macOS machine, golden corpus only (17 cases); no real-user validation, no payment validation"
+  },
+  "trial": {
+    "action": "sh experiments/sell-05/try.sh",
+    "expected_output": "sell05-try-ok",
+    "script": "experiments/sell-05/try.sh",
+    "compatible_version": "harness 0.2.0 at d5cb9de or later (requires private seat roots: fn private_seat_root in rust/tests/support/mod.rs)",
+    "evidence_commit": "4a9dc42",
+    "evidence_ids": [
+      "E-20261221-f3dbd3",
+      "E-20261221-9ab3ac"
+    ],
+    "evidence_duration_s": {
+      "warm": 15.65,
+      "cold": 29.02
+    },
+    "note": "measured on 14-core aarch64 macOS, n=1 per condition; see results/trial.json",
+    "evidence_head_note": "recorded head 4a9dc42 with dirty=true (uncommitted SELL-05 files during the run; the script reads only the checkout's tracked test code)"
+  },
+  "versions": [
+    {
+      "version": "v1",
+      "date": "2026-12-21",
+      "status": "draft_offline_not_published",
+      "variants": [
+        {
+          "id": "A-coordination-cost",
+          "dir": "experiments/sell-05/variants/A-coordination-cost",
+          "expression": "teach the reader to calculate the coordination cost of parallel agents",
+          "one_liner_en": "Every parallel agent adds a coordination bill: measure it before you pay it.",
+          "one_liner_zh": "每多开一个并行 Agent，就多一笔协调成本：先量，再付。",
+          "key_concept": "coordination cost of parallel agents: wait minutes, blocked lanes, human minutes and mixed results; calculate cost per qualified delivery before adding another agent",
+          "hook": "formula + timed trial that prints the wait minutes",
+          "hypotheses": [
+            "H1",
+            "H2"
+          ]
+        },
+        {
+          "id": "B-locate-the-wait",
+          "dir": "experiments/sell-05/variants/B-locate-the-wait",
+          "expression": "show the reader directly how to locate the verification wait",
+          "one_liner_en": "Before you add another agent, find where the verification wait actually is.",
+          "one_liner_zh": "加下一个 Agent 之前，先定位验证等待到底在哪里。",
+          "key_concept": "verification wait has three hiding places — shared seat, external lock, gate runtime — locate it before choosing a fix",
+          "hook": "question + timed trial that separates seat wait from gate runtime",
+          "hypotheses": [
+            "H-B",
+            "H-B2"
+          ]
+        }
+      ],
+      "shared": {
+        "audience": "tech leads running 2-4 coding agents in parallel worktrees on one repository",
+        "trial_action": "sh experiments/sell-05/try.sh",
+        "expected_output": "sell05-try-ok",
+        "assets_per_variant": [
+          "hero.md",
+          "github-description.txt",
+          "readme-first-paragraph.md",
+          "changelog-entry.md",
+          "x-draft.md"
+        ],
+        "restatement_test": "experiments/sell-05/restatement-test.md"
+      },
+      "decision": "hold both variants as offline drafts; no publication and no reader contact without separate authorization; next step is the restatement test with 3-5 target readers plus >=3 independent external sources (SELL-03 continue rule)"
+    }
+  ],
+  "next_hypothesis": {
+    "statement": "If 3-5 target readers see one hero for 30 seconds, at least 3 of 5 restate the variant's key concept in their own words and at least 2 of 5 recall the timed trial action, then the expression can be taken to an authorized pilot; the variant with more restatements is the one to publish first.",
+    "falsifier": "Fewer than 2 of 5 restate the key concept, or any reader repeats a performance number that is not in the claim bindings (a claim leak), or readers recall the trial action but not the idea.",
+    "status": "not_run_offline_only"
+  }
+}

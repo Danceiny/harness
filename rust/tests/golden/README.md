@@ -21,7 +21,12 @@ failed for differing — its result is written into `expected/<area>.json`, in p
 the file already has. A second run, without it, must pass: if it does not, the case is not
 deterministic — find what varies before committing.
 
-Cases run in fixed seats, so two replays at once work in the same directories: run one at a time.
+Each replay runs in seats of its own: every case gets a private temporary root,
+`$TMPDIR/harness-golden-<pid>-<seq>/<case id>`, and the World removes only its own root. Two
+replays at once — two worktrees running `make verify` in parallel, say — therefore never share a
+directory; a replay that was killed leaves its root behind and the next replay's
+`Template::build` sweeps roots whose pid is gone. The shared `/tmp/harness-golden` of older
+builds is never touched.
 
 Every area runs with the rest of `cargo test` (about eight minutes: each case builds a seat with
 git and runs the real binary), and a failing area ends its output with
@@ -57,7 +62,8 @@ One JSON entry in `cases/<area>.json` (several cases per file); its result is re
 }
 ```
 
-Every case runs in a fresh scratch world at its **seat**, `/tmp/harness-golden/<case id>`: a git
+Every case runs in a fresh scratch world at its **seat**, `<seat root>/<case id>` (see above: the
+root belongs to the replay process, so the same case id in two replays is two directories): a git
 repository on `main` with one commit, a bare `origin`, and an engineer (`harness setup --name Ada
 --role "backend engineer" --id ada-test`, plus `[auth] channels = ["test"]`, which is what lets a
 step speak as the human with `HARNESS_HUMAN_CHANNEL=test`). Each step's environment is built from
@@ -92,10 +98,13 @@ The rules are in `rust/tests/support/mod.rs` (`normalize`). In order:
 
 Everything else compares byte for byte — the point is to catch wording differences. Task ids are
 **not** normalized (`T-20261218-add-retry` is a slug of the title, not random), and code-commit
-hashes are not either: the git identity and commit dates are pinned, and the seats are at a fixed
-path, because harness hashes paths into its records (`demo@<place>`) and those records into its
-commits. Only the hash of harness's *own* record commit — its tree carries randomly named evidence
-ids — is normalized to `(<SHA>)`.
+hashes are not either: the git identity and commit dates are pinned, and a case's path within its
+seat is fixed, because harness hashes paths into its records (`demo@<place>`) and those records
+into its commits. The seat root itself is the replay process's own (`$TMPDIR/harness-golden-<pid>-<seq>`),
+so a recorded place digest differs from the one a fixed `/tmp/harness-golden` produced; every
+recorded place sits in a `root`/`baselines` block `decided` drops, or under `@<PLACE>`/`#<FP>`,
+which the normalizer masks, so the comparison is unaffected. Only the hash of harness's *own*
+record commit — its tree carries randomly named evidence ids — is normalized to `(<SHA>)`.
 
 `normalize_samples.json` holds one `{"raw", "normalized"}` pair per rule branch, including near
 misses that must stay as they are; the test asserts the normalizer reproduces every pair. The

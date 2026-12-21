@@ -29,6 +29,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `policy.toml` | The authorization policy: scenarios, thresholds, tripwires |
 | `auth.json` | Requests, the counts towards standing grants, and the grants |
 | `contracts/` | The project contract this engineer accepted, per checkout |
+| `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
@@ -183,6 +184,16 @@ commits and pushes the record.
 result is cached against the content of the working tree. Failures are never cached. That is the answer to
 both failure modes — skipping verification, and running the whole gate after every edit.
 
+**DoD state belongs to a checkout.** The verdict cache (`dod-cache.json`), the last verdicts
+(`dod-last.json`) and the detected verification command (`gates.json`) live in the engineer home under
+`projects/<project>/checkouts/<checkout>/`, keyed by the same git-directory digest as the focus. A pass
+cached in one worktree is never trusted in a sibling, and the writes are locked merges, so two sessions
+in one checkout keep each other's receipts instead of replacing the file. A home written before this
+layout keeps working: the old project-wide `projects/<project>/dod-cache.json`, `dod-last.json` and
+`gates.json` are a one-time seed for the checkout of the task their `dod-last.json` names (or for the main
+checkout when it cannot be attributed), are never trusted by a different checkout, and are never
+deleted.
+
 **It is enforced, not suggested.** Where the agent tool has a stop hook, ending a turn with open items is
 refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An
 agent that keeps trying to stop without doing any work in between (three refusals, by default) is not looped
@@ -190,6 +201,19 @@ forever: the task becomes `stalled` and the human is notified. With nothing in h
 is refused once, naming the next one (`[stop] advance_queue`). A project file or task record that cannot be
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
+
+**"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
+("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
+the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"`,
+with `harness ask add` first when somebody else must act), a task of its own (`harness task new`), or the
+completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+are counted for the record.
+
+**No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
+installed mid-session, or no task created) that stops after claiming an outcome is refused once and pointed
+at `harness task new` — a sentence is not a record. The claim's evidence ids are checked against the
+project's own runs and commits, by the same rules as a task's; a session that just closed a task with
+`harness done` is reporting a verified record and passes.
 
 ## Evidence
 
@@ -257,7 +281,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 
 | Kind | Meaning | What follows |
 |---|---|---|
-| `task` | New work | `harness task new "<title>" --from M-7 …` |
+| `task` | New work | `harness task new "<title>" --from M-7 …` (the message must name the task: `--from M-7` at creation, or `--task <id>`; without one, triage refuses and the message stays open) |
 | `change` | The definition of an existing task changed | Update its Definition of Done |
 | `question` | They want an answer | Answer it |
 | `decision` | They decided something that was open | Record it in the handoff |
@@ -266,6 +290,11 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `other` | None of these | — |
 
 A message that is only an approval (`approve R-…`) is triaged by itself.
+
+Triage is what the stop gate reads: a message with no kind holds the stop. `harness inbox triage M-7
+--kind task` without `--task` is refused (exit 1) rather than recorded as triaged with no task behind it,
+and a `task` record written before that rule, with no task linked, stays in `harness inbox list` and holds
+the stop like an untriaged message.
 
 ## Model tiers, delegation and driving
 

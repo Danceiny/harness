@@ -475,9 +475,79 @@ fn home_relative(path: &Path) -> String {
     }
 }
 
-/// The engineer-side state of one workspace: caches and last verdicts, keyed by its project id.
+/// The engineer-side DoD state of one checkout: the verdict cache, the last verdicts and the
+/// detected gate, under `<engineer home>/projects/<project id>/checkouts/<checkout>/`.
+///
+/// Sibling worktrees of one repository are distinct checkouts ([`paths::checkout`]), so they never
+/// read or write each other's cache. The old project-wide files beside `checkouts/` are read only
+/// as a one-time seed ([`owns_legacy_state`]).
 fn workspace_state_dir(root: &Path) -> PathBuf {
+    legacy_workspace_state_dir(root)
+        .join("checkouts")
+        .join(paths::checkout(root))
+}
+
+/// The project-wide state directory of older builds: `<engineer home>/projects/<project id>/`.
+fn legacy_workspace_state_dir(root: &Path) -> PathBuf {
     paths::project_state_dir(&Project::new(root).id())
+}
+
+/// Whether the old shared state files (`dod-cache.json`, `dod-last.json`, `gates.json`) belong to
+/// the checkout at `root`: the checkout of the task the old `dod-last.json` names, when that task's
+/// root still exists, else the main checkout. Every other checkout ignores them, so a cached pass
+/// from one checkout never reaches a sibling; the old files are never deleted.
+fn owns_legacy_state(root: &Path) -> bool {
+    let legacy = legacy_workspace_state_dir(root);
+    if let Ok(Some(data)) = util::read_json(&legacy.join("dod-last.json")) {
+        let named = data.get("task").and_then(Value::as_str).unwrap_or("");
+        if !named.is_empty() {
+            if let Ok(task) = load(named) {
+                if !task.root.is_empty() && Path::new(&task.root).is_dir() {
+                    return paths::checkout(Path::new(&task.root)) == paths::checkout(root);
+                }
+            }
+        }
+    }
+    paths::is_main_checkout(root)
+}
+
+/// A state file of this checkout, lock-free (atomic renames make it safe to read): its own file,
+/// or — while that does not exist yet and this checkout owns the old project-wide files — the old
+/// file as a one-time seed.
+fn read_state_json(root: &Path, name: &str) -> Result<Option<Value>> {
+    if let Some(value) = util::read_json(&workspace_state_dir(root).join(name))? {
+        return Ok(Some(value));
+    }
+    legacy_seed(root, name)
+}
+
+/// The old project-wide file to start this checkout's own file from on its first write: `None`
+/// when this checkout does not own it or it does not exist.
+fn legacy_seed(root: &Path, name: &str) -> Result<Option<Value>> {
+    let old = legacy_workspace_state_dir(root).join(name);
+    if !old.exists() || !owns_legacy_state(root) {
+        return Ok(None);
+    }
+    util::read_json(&old)
+}
+
+/// How many receipts the verdict cache keeps: the newest, by `at`.
+const CACHE_RECEIPTS: usize = 200;
+
+/// Keep the newest receipts only and in the order of their time; the file is a cache, not a record.
+fn prune_cache(book: &mut Map<String, Value>) {
+    let mut pairs: Vec<(String, Value)> = book
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    pairs.sort_by_key(|(_key, value)| {
+        value
+            .get("at")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    });
+    *book = pairs.into_iter().rev().take(CACHE_RECEIPTS).rev().collect();
 }
 
 pub fn load(task_id: &str) -> Result<Task> {
@@ -2296,7 +2366,8 @@ struct Evaluation<'a> {
     /// The tree identity the verdict cache is keyed by: every repository's content id.
     content: String,
     cache: Map<String, Value>,
-    cache_dirty: bool,
+    /// Receipts this pass added: the only entries [`Evaluation::finish`] merges into the file.
+    new_receipts: Map<String, Value>,
     changed: Option<Option<Vec<String>>>,
 }
 
@@ -2356,18 +2427,16 @@ impl<'a> Evaluation<'a> {
                 content.push_str(&content_id);
             }
         }
-        let cache =
-            util::read_json_or(&workspace_state_dir(root).join("dod-cache.json"), json!({}))?
-                .as_object()
-                .cloned()
-                .unwrap_or_default();
+        let cache = read_state_json(root, "dod-cache.json")?
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
         Ok(Self {
             task,
             run,
             repos,
             content,
             cache,
-            cache_dirty: false,
+            new_receipts: Map::new(),
             changed: None,
         })
     }
@@ -2473,11 +2542,9 @@ impl<'a> Evaluation<'a> {
         )?;
         if meta.exit_code == 0 {
             if !key.is_empty() {
-                self.cache.insert(
-                    key.clone(),
-                    json!({"at": meta.started, "evidence": meta.id, "item": item_id}),
-                );
-                self.cache_dirty = true;
+                let receipt = json!({"at": meta.started, "evidence": meta.id, "item": item_id});
+                self.cache.insert(key.clone(), receipt.clone());
+                self.new_receipts.insert(key, receipt);
             }
             return Ok(ItemResult {
                 id: item_id.to_string(),
@@ -2512,27 +2579,29 @@ impl<'a> Evaluation<'a> {
     }
 
     fn finish(&self, root: &Path) -> Result<()> {
-        if !self.cache_dirty {
+        if self.new_receipts.is_empty() {
             return Ok(());
         }
-        // Keep the newest receipts only; the file is a cache, not a record.
-        let mut pairs: Vec<(String, Value)> = self
-            .cache
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        pairs.sort_by_key(|(_key, value)| {
-            value
-                .get("at")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string()
-        });
-        let kept: Map<String, Value> = pairs.into_iter().rev().take(200).rev().collect();
-        util::write_json(
+        // Merge this pass's receipts into what is on disk under the lock, so a session in a sibling
+        // worktree (or the same checkout) that wrote meanwhile keeps its entries too.
+        let fallback = legacy_seed(root, "dod-cache.json")?.unwrap_or_else(|| json!({}));
+        let fresh = self.new_receipts.clone();
+        util::update_json(
             &workspace_state_dir(root).join("dod-cache.json"),
-            &Value::Object(kept),
+            fallback,
             util::DEFAULT_MODE,
+            move |value| {
+                if !value.is_object() {
+                    *value = json!({});
+                }
+                if let Some(book) = value.as_object_mut() {
+                    for (key, receipt) in fresh {
+                        book.insert(key, receipt);
+                    }
+                    prune_cache(book);
+                }
+                Ok(())
+            },
         )
     }
 }
@@ -3149,24 +3218,31 @@ pub fn run_verify(root: &Path, task: Option<&Task>) -> Result<ItemResult> {
 
 /// Keep the last verdicts so the stop hook can answer without running anything.
 fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> Result<()> {
-    util::write_json(
+    let record = json!({
+        "task": task.id,
+        "at": util::iso(util::now()),
+        "content": content,
+        "results": results
+            .iter()
+            .map(|r| json!({"id": r.id, "status": r.status}))
+            .collect::<Vec<_>>(),
+    });
+    // One task only: replace the record, under the lock, so concurrent writers in this checkout
+    // never interleave bytes.
+    util::update_json(
         &workspace_state_dir(root).join("dod-last.json"),
-        &json!({
-            "task": task.id,
-            "at": util::iso(util::now()),
-            "content": content,
-            "results": results
-                .iter()
-                .map(|r| json!({"id": r.id, "status": r.status}))
-                .collect::<Vec<_>>(),
-        }),
+        json!({}),
         util::DEFAULT_MODE,
+        move |value| {
+            *value = record;
+            Ok(())
+        },
     )
 }
 
-/// The verdicts of the last check of this task in this workspace, without running anything.
+/// The verdicts of the last check of this task in this checkout, without running anything.
 pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
-    let data = match util::read_json(&workspace_state_dir(root).join("dod-last.json")) {
+    let data = match read_state_json(root, "dod-last.json") {
         Ok(Some(data)) => data,
         _ => return None,
     };
@@ -3242,10 +3318,11 @@ pub fn gate_for(root: &Path) -> Result<String> {
             return Ok(cfg.gates.verify.clone());
         }
     }
-    // Automatic detection, cached per repository so it is not re-derived on every check.
-    let cache_path = paths::project_state_dir(&project.id()).join("gates.json");
+    // Automatic detection, cached per checkout so it is not re-derived on every check and sibling
+    // worktrees never overwrite each other's detected command.
+    let cache_path = workspace_state_dir(root).join("gates.json");
     let place = paths::place(root);
-    let cached = util::read_json_or(&cache_path, json!({}))?;
+    let cached = read_state_json(root, "gates.json")?.unwrap_or_else(|| json!({}));
     if let Some(entry) = cached.get(&place) {
         return Ok(entry
             .get("command")
@@ -3254,14 +3331,23 @@ pub fn gate_for(root: &Path) -> Result<String> {
             .to_string());
     }
     let (command, why) = detect_gate(root);
-    let mut updated = cached;
-    if let Some(book) = updated.as_object_mut() {
-        book.insert(
-            place.clone(),
-            json!({"command": command, "why": why, "at": util::iso(util::now())}),
-        );
-    }
-    util::write_json(&cache_path, &updated, util::DEFAULT_MODE)?;
+    let fallback = legacy_seed(root, "gates.json")?.unwrap_or_else(|| json!({}));
+    let entry = json!({"command": command, "why": why, "at": util::iso(util::now())});
+    let key = place.clone();
+    util::update_json(
+        &cache_path,
+        fallback,
+        util::DEFAULT_MODE,
+        move |value| {
+            if !value.is_object() {
+                *value = json!({});
+            }
+            if let Some(book) = value.as_object_mut() {
+                book.insert(key, entry);
+            }
+            Ok(())
+        },
+    )?;
     Ok(command)
 }
 
@@ -5013,8 +5099,7 @@ mod tests {
         let scratch = util::TempDir::new("gatefor-").unwrap();
         std::fs::write(scratch.path().join("Cargo.toml"), "[package]\n").unwrap();
         assert_eq!(gate_for(scratch.path()).unwrap(), "cargo test");
-        let cache =
-            paths::project_state_dir(&paths::derive_project_id(scratch.path())).join("gates.json");
+        let cache = workspace_state_dir(scratch.path()).join("gates.json");
         let cached = util::read_json(&cache).unwrap().unwrap();
         let place = paths::place(scratch.path());
         assert_eq!(cached[place.as_str()]["command"], "cargo test");
@@ -5506,6 +5591,343 @@ mod tests {
         transfer(&mut record, "grace").unwrap();
         assert!(get_focus_in(&root).is_empty(), "the task's checkout lets it go");
         assert!(get_focus_in(&wt).is_empty(), "so does any checkout that named it");
+    }
+
+    // --- per-checkout DoD state ------------------------------------------------------------------
+
+    /// How many times the counted check in `counter` ran.
+    fn counted_runs(counter: &Path) -> usize {
+        std::fs::read_to_string(counter)
+            .map(|text| text.matches("run").count())
+            .unwrap_or(0)
+    }
+
+    /// A checkout tree's content id, as [`Evaluation`] keys its verdict cache.
+    fn content_id(root: &Path) -> String {
+        let exclude = Project::new(root)
+            .config()
+            .map(|config| config.state.dir.clone())
+            .unwrap_or_default();
+        util::git_content_id(root, &exclude)
+    }
+
+    #[test]
+    fn a_dod_cache_entry_in_one_worktree_is_not_visible_in_a_sibling() {
+        let (home, root) = sandbox("tasks-dod-cache-checkout-");
+        let wt = linked_worktree(&root, "sibling");
+        let counter = home.dir.path().join("runs");
+        let check = format!("Counted :: sh -c 'echo run >> {}'", counter.display());
+        let task = new_task(
+            &root,
+            "Add retry",
+            NewTask {
+                checks: vec![check.clone()],
+                ..NewTask::default()
+            },
+        );
+        assert_eq!(
+            content_id(&root),
+            content_id(&wt),
+            "both checkouts hold the same tree content, so a shared cache would have hit"
+        );
+
+        let results = evaluate(&root, &task, true).unwrap();
+        assert_eq!(verdicts(&results, "D1").status, "pass");
+        assert_eq!(counted_runs(&counter), 1);
+        assert!(workspace_state_dir(&root).join("dod-cache.json").is_file());
+        assert!(!workspace_state_dir(&wt).join("dod-cache.json").exists());
+
+        let sibling = new_task(
+            &wt,
+            "Fix the sibling",
+            NewTask {
+                checks: vec![check.clone()],
+                ..NewTask::default()
+            },
+        );
+        let results = evaluate(&wt, &sibling, true).unwrap();
+        let d1 = verdicts(&results, "D1");
+        assert_eq!(d1.status, "pass");
+        assert!(!d1.detail.contains("cached"), "{}", d1.detail);
+        assert_eq!(counted_runs(&counter), 2, "the sibling ran its own check");
+        assert!(workspace_state_dir(&wt).join("dod-cache.json").is_file());
+        assert_ne!(workspace_state_dir(&root), workspace_state_dir(&wt));
+        assert_eq!(paths::place(&root), paths::place(&wt), "the siblings share a place");
+
+        // Each checkout keeps its own receipt: evaluating either again hits its own cache.
+        let results = evaluate(&root, &task, true).unwrap();
+        assert!(verdicts(&results, "D1")
+            .detail
+            .contains("cached: unchanged since"));
+        let results = evaluate(&wt, &sibling, true).unwrap();
+        assert!(verdicts(&results, "D1")
+            .detail
+            .contains("cached: unchanged since"));
+        assert_eq!(counted_runs(&counter), 2);
+
+        // The last verdicts are kept per checkout too: neither evaluation overwrote the other's.
+        assert_eq!(last_verdicts(&root, &task).unwrap()["task"], task.id.as_str());
+        assert_eq!(
+            last_verdicts(&wt, &sibling).unwrap()["task"],
+            sibling.id.as_str()
+        );
+        assert!(last_verdicts(&root, &sibling).is_none());
+        assert!(last_verdicts(&wt, &task).is_none());
+    }
+
+    #[test]
+    fn concurrent_finishes_keep_both_cache_entries() {
+        let (_home, root) = sandbox("tasks-cache-merge-");
+        let task = new_task(&root, "Add retry", NewTask::default());
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for index in 0..2 {
+                let barrier = &barrier;
+                let root = root.as_path();
+                let task = &task;
+                scope.spawn(move || {
+                    // Both sessions read the cache before either writes: each one's receipt must
+                    // survive the other's finish.
+                    let mut ev = Evaluation::new(root, task, false).unwrap();
+                    let key = format!("key-{index}");
+                    let receipt = json!({
+                        "at": format!("2026-03-01T09:00:0{index}Z"),
+                        "evidence": format!("E-{index}"),
+                        "item": "D1",
+                    });
+                    ev.cache.insert(key.clone(), receipt.clone());
+                    ev.new_receipts.insert(key, receipt);
+                    barrier.wait();
+                    ev.finish(root).unwrap();
+                });
+            }
+        });
+        let cache = util::read_json(&workspace_state_dir(&root).join("dod-cache.json"))
+            .unwrap()
+            .unwrap();
+        let book = cache.as_object().unwrap();
+        assert_eq!(book.len(), 2, "{book:?}");
+        assert!(book.contains_key("key-0"), "{book:?}");
+        assert!(book.contains_key("key-1"), "{book:?}");
+    }
+
+    #[test]
+    fn a_merge_keeps_the_newest_two_hundred_receipts() {
+        let (_home, root) = sandbox("tasks-cache-prune-");
+        let task = new_task(&root, "Add retry", NewTask::default());
+        let path = workspace_state_dir(&root).join("dod-cache.json");
+        let mut old = Map::new();
+        for index in 0..200 {
+            old.insert(
+                format!("old-{index:03}"),
+                json!({
+                    "at": format!("2026-01-01T00:{:02}:{:02}Z", index / 60, index % 60),
+                    "evidence": format!("E-old-{index}"),
+                    "item": "D1",
+                }),
+            );
+        }
+        util::write_json(&path, &Value::Object(old), util::DEFAULT_MODE).unwrap();
+        let mut ev = Evaluation::new(&root, &task, false).unwrap();
+        let receipt = json!({"at": "2026-03-01T09:00:00Z", "evidence": "E-new", "item": "D1"});
+        ev.cache.insert("new".into(), receipt.clone());
+        ev.new_receipts.insert("new".into(), receipt);
+        ev.finish(&root).unwrap();
+        let cache = util::read_json(&path).unwrap().unwrap();
+        let book = cache.as_object().unwrap();
+        assert_eq!(book.len(), 200);
+        assert!(book.contains_key("new"), "the newest receipt survived");
+        assert!(!book.contains_key("old-000"), "the oldest receipt was evicted");
+        assert!(book.contains_key("old-001"));
+        assert!(book.contains_key("old-199"));
+    }
+
+    #[test]
+    fn gate_for_stores_the_detected_command_per_checkout() {
+        let (_home, root) = sandbox("tasks-gates-checkout-");
+        // A repository that declares no gate of its own: `gate_for` detects and caches it.
+        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"demo\"\n").unwrap();
+        commit(&root);
+        let wt = linked_worktree(&root, "sibling");
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        std::fs::write(wt.join("go.mod"), "module x\n").unwrap();
+
+        assert_eq!(gate_for(&root).unwrap(), "cargo test");
+        assert_eq!(gate_for(&wt).unwrap(), "go test ./...");
+
+        let place = paths::place(&root);
+        assert_eq!(place, paths::place(&wt));
+        let main_cache = util::read_json(&workspace_state_dir(&root).join("gates.json"))
+            .unwrap()
+            .unwrap();
+        let sibling_cache = util::read_json(&workspace_state_dir(&wt).join("gates.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(main_cache[place.as_str()]["command"], "cargo test");
+        assert_eq!(sibling_cache[place.as_str()]["command"], "go test ./...");
+        assert_ne!(workspace_state_dir(&root), workspace_state_dir(&wt));
+
+        // Each call still finds its own cached command; neither cache overwrote the other.
+        assert_eq!(gate_for(&root).unwrap(), "cargo test");
+        assert_eq!(gate_for(&wt).unwrap(), "go test ./...");
+        let main_cache = util::read_json(&workspace_state_dir(&root).join("gates.json"))
+            .unwrap()
+            .unwrap();
+        let sibling_cache = util::read_json(&workspace_state_dir(&wt).join("gates.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(main_cache[place.as_str()]["command"], "cargo test");
+        assert_eq!(sibling_cache[place.as_str()]["command"], "go test ./...");
+    }
+
+    #[test]
+    fn a_legacy_shared_gate_file_seeds_only_the_main_checkout() {
+        let (_home, root) = sandbox("tasks-gates-legacy-");
+        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"demo\"\n").unwrap();
+        commit(&root);
+        let wt = linked_worktree(&root, "sibling");
+        let place = paths::place(&root);
+        let legacy = legacy_workspace_state_dir(&root).join("gates.json");
+        util::write_json(
+            &legacy,
+            &json!({ place.clone(): {"command": "make legacy", "why": "Detected: the old file.", "at": "2026-03-01T09:00:00Z"} }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        // Nothing attributes the old shared file elsewhere, so the main checkout owns it.
+        assert_eq!(gate_for(&root).unwrap(), "make legacy");
+        // A linked worktree ignores it and detects from its own files.
+        std::fs::write(wt.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        assert_eq!(gate_for(&wt).unwrap(), "cargo test");
+        assert!(legacy.is_file(), "the old shared file is never deleted");
+        let sibling_cache = util::read_json(&workspace_state_dir(&wt).join("gates.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(sibling_cache[place.as_str()]["command"], "cargo test");
+    }
+
+    #[test]
+    fn a_legacy_shared_cache_gives_a_cached_pass_only_to_its_own_checkout() {
+        let (home, root) = sandbox("tasks-dod-cache-legacy-");
+        let wt = linked_worktree(&root, "sibling");
+        let counter = home.dir.path().join("runs");
+        let command = format!("sh -c 'echo run >> {}'", counter.display());
+        assert_eq!(
+            content_id(&root),
+            content_id(&wt),
+            "the sibling holds the same tree content, so the old key would match if trusted"
+        );
+        let key = util::digest(&format!("{}\0{}", command, content_id(&root)), 24);
+        let legacy = legacy_workspace_state_dir(&root).join("dod-cache.json");
+        util::write_json(
+            &legacy,
+            &json!({ key.clone(): {"at": "2026-03-01T09:00:00Z", "evidence": "E-legacy-0", "item": "D1"} }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let task = new_task(
+            &root,
+            "Add retry",
+            NewTask {
+                checks: vec![format!("Counted :: {}", command)],
+                ..NewTask::default()
+            },
+        );
+
+        // The main checkout keeps the old cached pass without running anything.
+        let results = evaluate(&root, &task, true).unwrap();
+        let d1 = verdicts(&results, "D1");
+        assert_eq!(d1.status, "pass");
+        assert!(
+            d1.detail.contains("cached: unchanged since 2026-03-01T09:00:00Z"),
+            "{}",
+            d1.detail
+        );
+        assert_eq!(d1.evidence, "E-legacy-0");
+        assert_eq!(counted_runs(&counter), 0, "the legacy pass was not re-run");
+
+        // The sibling never trusts the old shared cache: same command, same content, still runs.
+        let sibling = new_task(
+            &wt,
+            "Fix the sibling",
+            NewTask {
+                checks: vec![format!("Counted :: {}", command)],
+                ..NewTask::default()
+            },
+        );
+        let results = evaluate(&wt, &sibling, true).unwrap();
+        let d1 = verdicts(&results, "D1");
+        assert_eq!(d1.status, "pass");
+        assert!(!d1.detail.contains("cached"), "{}", d1.detail);
+        assert_eq!(counted_runs(&counter), 1);
+        assert!(legacy.is_file(), "the old shared file is never deleted");
+
+        // The first new pass the main checkout writes starts from the old shared entries once.
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        assert_eq!(verdicts(&results, "D1").status, "pass");
+        assert_eq!(counted_runs(&counter), 2);
+        let own = util::read_json(&workspace_state_dir(&root).join("dod-cache.json"))
+            .unwrap()
+            .unwrap();
+        assert!(
+            own.get(&key).is_some(),
+            "the legacy receipt was carried into the checkout's own cache: {own}"
+        );
+        assert!(legacy.is_file());
+    }
+
+    #[test]
+    fn a_legacy_shared_cache_belongs_to_the_checkout_of_the_task_it_names() {
+        let (home, root) = sandbox("tasks-dod-cache-legacy-task-");
+        let wt = linked_worktree(&root, "sibling");
+        let counter = home.dir.path().join("runs");
+        let command = format!("sh -c 'echo run >> {}'", counter.display());
+        let key = util::digest(&format!("{}\0{}", command, content_id(&wt)), 24);
+        let sibling = new_task(
+            &wt,
+            "Fix the sibling",
+            NewTask {
+                checks: vec![format!("Counted :: {}", command)],
+                ..NewTask::default()
+            },
+        );
+        let legacy_dir = legacy_workspace_state_dir(&root);
+        util::write_json(
+            &legacy_dir.join("dod-last.json"),
+            &json!({"task": sibling.id, "at": "2026-03-01T08:00:00Z", "content": "", "results": []}),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        util::write_json(
+            &legacy_dir.join("dod-cache.json"),
+            &json!({ key.clone(): {"at": "2026-03-01T09:00:00Z", "evidence": "E-legacy-0", "item": "D1"} }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+
+        // The legacy verdicts resolve for the checkout of the task they name, and no other.
+        assert!(last_verdicts(&wt, &sibling).is_some());
+        assert!(last_verdicts(&root, &sibling).is_none());
+        // So does the legacy cache: the sibling reuses its receipt, the main checkout runs anew.
+        let results = evaluate(&wt, &sibling, true).unwrap();
+        assert!(verdicts(&results, "D1")
+            .detail
+            .contains("cached: unchanged since"));
+        assert_eq!(counted_runs(&counter), 0);
+        let main_task = new_task(
+            &root,
+            "Add retry",
+            NewTask {
+                checks: vec![format!("Counted :: {}", command)],
+                ..NewTask::default()
+            },
+        );
+        let results = evaluate(&root, &main_task, true).unwrap();
+        let d1 = verdicts(&results, "D1");
+        assert_eq!(d1.status, "pass");
+        assert!(!d1.detail.contains("cached"), "{}", d1.detail);
+        assert_eq!(counted_runs(&counter), 1);
     }
 
     #[test]

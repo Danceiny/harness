@@ -73,6 +73,24 @@ pub fn tail(limit: usize, kinds: &[&str], project_id: &str) -> Vec<Value> {
     out
 }
 
+/// Every event in the journal, oldest first.
+pub fn all() -> Vec<Value> {
+    let directory = paths::journal_dir();
+    let Ok(entries) = std::fs::read_dir(&directory) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .flat_map(|path| util::read_jsonl(path))
+        .collect()
+}
+
 /// Hooks fail open; this is where their failures become visible (`harness doctor`).
 pub fn hook_error(event: &str, error: &str) {
     let record = util::object(vec![

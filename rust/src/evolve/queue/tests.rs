@@ -102,7 +102,8 @@ fn every_candidate_carries_source_hypothesis_impact_budget_and_falsification() {
     assert_eq!(entry.plan.impact, Estimate::known(1.0));
     // Verify time is measured from the two recorded runs; tokens and cost are not measured
     // anywhere, so they are unknown — never zero.
-    assert!(entry.plan.budget_seconds.value().is_some(), "{:?}", entry.plan.budget_seconds);
+    let verify = entry.plan.budget_seconds.value().expect("verify time is measured from the two recorded runs");
+    assert!(verify > 0.0, "a recorded run takes positive time, even when it is fast: {verify}");
     assert!(entry.plan.budget_tokens.is_unknown(), "tokens must be unknown, not zero");
     assert!(entry.plan.budget_cost_micro.is_unknown(), "cost must be unknown, not zero");
     // The score is known: repeat × impact ÷ verify seconds (the measured proxy).
@@ -140,8 +141,9 @@ fn duplicates_merge_and_a_shared_wall_is_one_candidate_with_marks_as_evidence() 
 #[test]
 fn the_top_three_come_with_their_ranking_reasons() {
     let world = world("queue-top3-");
-    // A recorded run gives the task a measured verify time, so the scores are known.
-    prove(&world, "true");
+    // A recorded run gives the task a measured verify time, so the scores are known. It sleeps
+    // 50 ms so the recorded duration is clearly positive on a fast CI runner.
+    prove(&world, "sleep 0.05");
     // Three walls with different repetition.
     block(&world.task.id, &["D1"], "2026-12-21T01:00:00Z", "s1");
     block(&world.task.id, &["D1"], "2026-12-21T01:01:00Z", "s2");
@@ -261,27 +263,42 @@ fn a_rejected_hypothesis_returns_only_when_new_evidence_appears() {
 #[test]
 fn exploration_allowance_and_manual_adjustments_change_the_queue() {
     let world = world("queue-explore-");
-    prove(&world, "true");
-    // Ten walls with descending counts; the lowest one is seen once and would never make the slots.
-    for (index, count) in (2..=10).enumerate() {
-        for step in 0..count {
-            block(&world.task.id, &[&format!("D{}", index + 1)], &format!("2026-12-21T01:{step:02}:00Z"), "s1");
-        }
+    prove(&world, "sleep 0.05");
+    // Ten high-repetition walls (D1 met in 3 sessions, D2..D10 in 2 sessions each): enough to fill
+    // every ranked slot without the exploration allowance.
+    for (index, session) in ["s1", "s2", "s3"].iter().enumerate() {
+        block(&world.task.id, &["D1"], &format!("2026-12-21T01:0{index}:00Z"), session);
     }
-    block(&world.task.id, &["M-99"], "2026-12-21T03:00:00Z", "s9");
-    block(&world.task.id, &["M-99"], "2026-12-21T03:01:00Z", "s9");
+    for (index, mark) in (2..=10).map(|n| format!("D{n}")).enumerate() {
+        let base = 2 + index;
+        block(&world.task.id, &[&mark], &format!("2026-12-21T{base:02}:00:00Z"), "s1");
+        block(&world.task.id, &[&mark], &format!("2026-12-21T{base:02}:01:00Z"), "s2");
+    }
+    // Two low-repetition walls, each met twice in one session: the lowest scores in the queue.
+    block(&world.task.id, &["M-99"], "2026-12-21T15:00:00Z", "s9");
+    block(&world.task.id, &["M-99"], "2026-12-21T15:01:00Z", "s9");
+    block(&world.task.id, &["M-98"], "2026-12-21T16:00:00Z", "s8");
+    block(&world.task.id, &["M-98"], "2026-12-21T16:01:00Z", "s8");
 
-    // Default: 10 slots, 20% held (2 picks) for low-repetition candidates.
+    // Default: 10 slots, 20% held (2 picks) for low-repetition candidates — the two one-session
+    // walls get in through the allowance although their scores are the lowest.
     let default = queue().unwrap();
     assert_eq!(default.slots, 10);
     assert_eq!(default.explore_percent, 20);
-    assert_eq!(default.ranked.len(), 8);
+    assert_eq!(default.ranked.len(), 8, "10 slots − 2 held for exploration");
     assert_eq!(default.exploration.len(), 2, "20% of 10 slots rounds up to 2");
+    let picked: Vec<&str> = default.exploration.iter().map(|e| e.plan.marks[0].as_str()).collect();
+    assert!(picked.contains(&"M-99") && picked.contains(&"M-98"), "{picked:?}");
     assert!(default.exploration.iter().all(|e| e.kind == "exploration"));
     assert!(default
         .exploration
         .iter()
         .all(|e| e.reasons[0].contains("exploration pick")));
+    let ranked_marks: Vec<&str> = default.ranked.iter().map(|e| e.plan.marks[0].as_str()).collect();
+    assert!(ranked_marks.contains(&"D1"), "{ranked_marks:?}");
+    assert!(!ranked_marks.contains(&"M-99") && !ranked_marks.contains(&"M-98"), "{ranked_marks:?}");
+    let scores: Vec<f64> = default.ranked.iter().map(|e| e.score.unwrap()).collect();
+    assert!(scores.windows(2).all(|w| w[0] >= w[1]), "ranked best first: {scores:?}");
 
     // Adjust: 3 slots, no exploration — the top 3 by score, none held back.
     save_settings(Some(3), None, Some(true)).unwrap();
@@ -289,15 +306,18 @@ fn exploration_allowance_and_manual_adjustments_change_the_queue() {
     assert_eq!(off.slots, 3);
     assert!(off.exploration.is_empty());
     assert_eq!(off.ranked.len(), 3);
+    assert_eq!(off.ranked[0].plan.marks[0], "D1", "the 3-session wall ranks first");
     let top: Vec<f64> = off.ranked.iter().map(|e| e.score.unwrap()).collect();
-    assert!(top[0] > top[1] && top[1] > top[2], "{top:?}");
+    assert!(top[0] > top[1] && top[1] >= top[2], "{top:?}");
 
-    // Exploration on at 50% of 4 slots: 2 held for low-repetition candidates.
+    // Exploration on at 50% of 4 slots: 2 held for the two low-repetition candidates.
     save_settings(Some(4), Some(50), Some(false)).unwrap();
     let half = queue().unwrap();
     assert_eq!(half.explore_percent, 50);
-    assert_eq!(half.exploration.len(), 2);
     assert_eq!(half.ranked.len(), 2);
+    assert_eq!(half.exploration.len(), 2);
+    let picked: Vec<&str> = half.exploration.iter().map(|e| e.plan.marks[0].as_str()).collect();
+    assert!(picked.contains(&"M-99") && picked.contains(&"M-98"), "{picked:?}");
 
     // Manual: a human's score replaces the computed one for one candidate and moves it to the top.
     save_settings(Some(3), None, Some(true)).unwrap();
@@ -415,6 +435,40 @@ fn a_reverted_check_is_not_proposed_again() {
     super::super::revert(&candidate, "test -f nope", &super::super::Measurement { runs: Vec::new() }).unwrap();
     let after = queue().unwrap();
     assert!(!after.ranked.iter().any(|e| e.id == entry.id), "a reverted check's candidate is not proposed again");
+}
+
+#[test]
+fn a_legacy_zero_duration_record_is_still_a_measured_run() {
+    let world = world("queue-zero-duration-");
+    // A record written before the duration floor: the row exists with duration_s 0.0.
+    let failed = prove(&world, "test -f never");
+    let index = paths::evidence_dir(&world.project.id()).join("index.jsonl");
+    let text = std::fs::read_to_string(&index).unwrap();
+    let patched: String = text
+        .lines()
+        .map(|line| {
+            let mut row: Value = serde_json::from_str(line).unwrap();
+            if row.get("id").and_then(Value::as_str) == Some(failed.id.as_str()) {
+                row["duration_s"] = Value::from(0.0);
+            }
+            serde_json::to_string(&row).unwrap()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    std::fs::write(&index, patched).unwrap();
+    // A wall met twice on the task reads the run as a measured run: verify time is 0.01 s (the
+    // smallest step the record keeps), never "no recorded evidence runs".
+    block(&world.task.id, &["D9"], "2026-12-21T01:00:00Z", "s1");
+    block(&world.task.id, &["D9"], "2026-12-21T01:01:00Z", "s1");
+    let shown = queue().unwrap();
+    let entry = shown
+        .ranked
+        .iter()
+        .find(|e| e.plan.marks == vec!["D9".to_string()])
+        .expect("the wall is a candidate");
+    assert_eq!(entry.plan.budget_seconds, Estimate::known(0.01), "{:#?}", entry.reasons);
+    assert!(entry.score.is_some(), "a zero-duration record still gives a known score: {:#?}", entry.reasons);
 }
 
 #[test]

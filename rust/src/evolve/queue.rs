@@ -685,7 +685,7 @@ fn estimate_budget(observed: &Observed, task: &str) -> (Estimate, Estimate, Esti
             durations.extend(
                 rows.iter()
                     .map(|(_, duration, _)| *duration)
-                    .filter(|duration| duration.is_finite() && *duration > 0.0),
+                    .filter(|duration| duration.is_finite() && *duration >= 0.0),
             );
         }
     } else if let Some(record) = observed.tasks.get(task) {
@@ -695,7 +695,7 @@ fn estimate_budget(observed: &Observed, task: &str) -> (Estimate, Estimate, Esti
                 durations = rows
                     .iter()
                     .map(|(_, duration, _)| *duration)
-                    .filter(|duration| duration.is_finite() && *duration > 0.0)
+                    .filter(|duration| duration.is_finite() && *duration >= 0.0)
                     .collect();
             }
         }
@@ -713,7 +713,9 @@ fn estimate_budget(observed: &Observed, task: &str) -> (Estimate, Estimate, Esti
     }
     durations.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let median = durations[durations.len() / 2];
-    let seconds = (median * 100.0).round() / 100.0;
+    // A record written before the floor (duration 0.0) is still a run that happened: the cost of
+    // verifying is never zero, so the estimate floors at the smallest step the record keeps.
+    let seconds = ((median * 100.0).round() / 100.0).max(0.01);
     notes.push(format!(
         "budget: verify ≈ {seconds:.2}s (median of {} recorded run(s), {scope}, measured); tokens unknown (evidence runs are not token-metered); cost unknown (the phrasing agent's model is not known yet)",
         durations.len()

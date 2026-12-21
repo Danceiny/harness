@@ -149,6 +149,7 @@ deep（更长）——模式告诉 agent 并行开多少、验证做多深、等
 | Claude Code | enforced | hook（简报、消息入档、授权闸门、停止闸门、压缩、会话记录）、skill、约定；也可作为插件安装 |
 | Codex CLI | documented | 通过 `hooks.json` 装同一套 hook、skill、约定 |
 | ZCode · Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 驱动循环 |
+| CC Switch 其余工具（Grok Build、Kimi Code、Hermes 等） | contract 或 experimental | 出现在 `harness integrate --list`；详见 [能力矩阵](docs/ecosystem-capability-matrix.md)。没有现场闸门记录的，不升到 enforced |
 | dsh | contract | `AGENTS.md` 与共享 skills 根；上游已有 Claude/Codex hook 桥，本仓库尚未接线；由 `harness drive` 驱动循环 |
 | LoopX | bridge | 任务变成一条 todo，其完成校验就是该任务的完成标准 |
 | OpenViking | bridge | 简报和搜索里的语义召回；事实和已关闭任务作为会话写入 |

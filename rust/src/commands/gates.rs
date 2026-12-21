@@ -1481,7 +1481,8 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
     if dir.is_empty() {
         bail!("usage: harness rsi check <dir> [--manifest NAME]");
     }
-    let candidate = rsi::check_dir(Path::new(&dir), args.opt("manifest"))?;
+    let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
+    let candidate = checked.candidate();
     say(&format!(
         "ok {} host={} targets={} bad={} good={}",
         candidate.id,
@@ -1490,6 +1491,21 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
         candidate.bad_evidence.len(),
         candidate.good_evidence.len()
     ));
+    if let Some(source) = checked.source() {
+        say(&format!(
+            "source base={} candidate={} diff={} round={} files={} allowed={}",
+            source.base_sha,
+            source.candidate_sha,
+            source.diff_sha256,
+            source.round_id,
+            source.changed_files.len(),
+            source.allowed_paths.join(",")
+        ));
+        say(&format!(
+            "base branch {} at {}; main checkout untouched",
+            source.base_ref, source.base_ref_sha
+        ));
+    }
     Ok(EXIT_OK)
 }
 
@@ -1499,15 +1515,86 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
         bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH]");
     }
     let project = project()?;
-    let candidate = rsi::check_dir(Path::new(&dir), args.opt("manifest"))?;
+    let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
     let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
-    let report = rsi::adopt(&project, &candidate, baseline)?;
+    let report = rsi::adopt_checked(&project, &checked, baseline)?;
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
         say(&format!("  · {step}"));
     }
     if report.needs_owner {
-        say("owner decision still required — harness did not write playbooks/tools/config");
+        if checked.source().is_some() {
+            say("owner decision still required — harness did not write the base branch and did not merge");
+        } else {
+            say("owner decision still required — harness did not write playbooks/tools/config");
+        }
+        return Ok(EXIT_NOT_DONE);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_rsi_sample(args: &Args) -> Result<i32> {
+    let dir = args.first("");
+    if dir.is_empty() {
+        bail!("usage: harness rsi sample <dir>");
+    }
+    let report = rsi::make_sample(Path::new(&dir))?;
+    say(&format!("sample source candidate in {}", report.dir.display()));
+    say(&format!("  repo: {}", report.repo.display()));
+    say(&format!("  candidate worktree: {}", report.worktree.display()));
+    say(&format!("  manifest: {}", report.manifest.display()));
+    say(&format!(
+        "  base={} candidate={} diff={} round_sha256={}",
+        report.base_sha, report.candidate_sha, report.diff_sha256, report.round_sha256
+    ));
+    say(&format!("next: harness rsi check {}", report.dir.display()));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_rsi_pr(args: &Args) -> Result<i32> {
+    let dir = args.first("");
+    if dir.is_empty() {
+        bail!("usage: harness rsi pr <dir> [--manifest NAME] [--out PATH]");
+    }
+    let draft = rsi::pr_draft(Path::new(&dir), args.opt("manifest"))?;
+    let out = args.opt("out").trim();
+    if out.is_empty() {
+        for line in draft.trim_end().split('\n') {
+            say(line);
+        }
+    } else {
+        util::atomic_write(Path::new(out), &draft, util::DEFAULT_MODE)?;
+        say(&format!("wrote PR draft {out} — review it, then push and open a PR by hand; harness did not merge"));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_rsi_rollback(args: &Args) -> Result<i32> {
+    let dir = args.first("");
+    if dir.is_empty() {
+        bail!("usage: harness rsi rollback <dir> [--manifest NAME]");
+    }
+    let report = rsi::rollback_demo(Path::new(&dir), args.opt("manifest"))?;
+    say(&format!("rollback demo for {}", report.candidate_id));
+    say(&format!("  rollback instruction: {}", report.rollback));
+    for step in &report.steps {
+        say(&format!("  · {step}"));
+    }
+    say(&format!(
+        "base tree {} / reverted tree {} — {}",
+        report.base_tree,
+        if report.reverted_tree.is_empty() { "(none)" } else { &report.reverted_tree },
+        if report.restored { "restored (identical)" } else { "NOT restored" }
+    ));
+    if !report.base_ref_unchanged {
+        bail!(
+            "base branch {} moved during the rollback demonstration ({})",
+            report.base_ref,
+            report.base_ref_sha
+        );
+    }
+    if !report.restored {
+        say(&format!("rollback did not restore the base tree: {}", report.problem));
         return Ok(EXIT_NOT_DONE);
     }
     Ok(EXIT_OK)
@@ -2441,6 +2528,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "economics reconcile" => cmd_economics_reconcile,
         "rsi check" => cmd_rsi_check,
         "rsi adopt" => cmd_rsi_adopt,
+        "rsi sample" => cmd_rsi_sample,
+        "rsi pr" => cmd_rsi_pr,
+        "rsi rollback" => cmd_rsi_rollback,
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,
@@ -3665,6 +3755,122 @@ mod command_tests {
         sandbox
             .ok("bootstrap", &["bootstrap", "--write"])
             .says("Kept .harness/tools.toml: it is already somebody's work");
+    }
+
+    #[test]
+    fn rsi_sample_pr_and_rollback_work_through_the_cli_without_touching_main() {
+        let mut sandbox = Sandbox::new("gates-rsi-source-");
+        let sample_dir = sandbox.tree.path().join("sample");
+        let sample = sample_dir.to_string_lossy().into_owned();
+        sandbox
+            .ok("rsi sample", &["rsi", "sample", &sample])
+            .says("sample source candidate in");
+        let checked = sandbox.ok("rsi check", &["rsi", "check", &sample]);
+        checked
+            .says("ok cand_sample_v1")
+            .says("source base=")
+            .says("main checkout untouched");
+        let candidate_repo = sample_dir.join("repo");
+        let main_sample_before = util::git_head(&candidate_repo);
+        let candidate_before = util::git_head(&sample_dir.join("candidate"));
+        assert_ne!(main_sample_before, candidate_before, "sample has base and candidate commits");
+
+        sandbox
+            .ok(
+                "task new",
+                &[
+                    "task",
+                    "new",
+                    "Review the sample RSI candidate",
+                    "--due",
+                    "2h",
+                    "--dod",
+                    "PR draft reviewed",
+                ],
+            );
+        sandbox
+            .run("rsi adopt", &["rsi", "adopt", &sample], &[])
+            .ends_with("rsi adopt", EXIT_NOT_DONE)
+            .says("adopted prep for cand_sample_v1")
+            .says("owner decision still required — harness did not write the base branch and did not merge");
+        assert_eq!(util::git_head(&candidate_repo), main_sample_before, "adopt did not write main");
+        assert_ne!(
+            util::git(&candidate_repo, &["merge-base", "--is-ancestor", &candidate_before, "main"]).0,
+            0,
+            "adopt did not merge the candidate"
+        );
+
+        let draft_path = sandbox.tree.path().join("pr.md");
+        let draft = draft_path.to_string_lossy().into_owned();
+        sandbox
+            .ok("rsi pr", &["rsi", "pr", &sample, "--out", &draft])
+            .says("wrote PR draft");
+        let text = fs::read_to_string(&draft_path).unwrap();
+        assert!(text.contains("cand_sample_v1"), "{text}");
+        assert!(text.contains(&main_sample_before), "{text}");
+        assert!(text.contains(&candidate_before), "{text}");
+        assert!(text.contains("harness rsi rollback"), "{text}");
+        assert!(text.contains("harness does not push, merge or adopt"), "{text}");
+        let printed = sandbox.ok("rsi pr", &["rsi", "pr", &sample]);
+        printed.says("# RSI candidate cand_sample_v1");
+
+        sandbox
+            .ok("rsi rollback", &["rsi", "rollback", &sample])
+            .says("rollback demo for cand_sample_v1")
+            .says("restored (identical)")
+            .says("base branch main stayed at");
+        assert_eq!(util::git_head(&candidate_repo), main_sample_before, "rollback left main alone");
+        assert_eq!(
+            util::git_head(&sample_dir.join("candidate")),
+            candidate_before,
+            "rollback left the candidate worktree alone"
+        );
+
+        // Tamper with the manifest: an auto-adopt request and an out-of-scope path are refused.
+        let manifest_path = sample_dir.join("manifest.json");
+        let original: Value = serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        let mut auto = original.clone();
+        auto["auto_adopt"] = json!(true);
+        fs::write(&manifest_path, serde_json::to_string_pretty(&auto).unwrap()).unwrap();
+        sandbox
+            .run("rsi check", &["rsi", "check", &sample], &[])
+            .ends_with("rsi check", EXIT_ERROR)
+            .refuses_with("auto_adopt");
+        let mut scope = original.clone();
+        scope["source"]["allowed_paths"] = json!(["docs/**"]);
+        fs::write(&manifest_path, serde_json::to_string_pretty(&scope).unwrap()).unwrap();
+        sandbox
+            .run("rsi check", &["rsi", "check", &sample], &[])
+            .ends_with("rsi check", EXIT_ERROR)
+            .refuses_with("outside the allowed scope");
+        let mut drift = original.clone();
+        drift["source"]["base_sha"] = json!("0".repeat(40));
+        fs::write(&manifest_path, serde_json::to_string_pretty(&drift).unwrap()).unwrap();
+        sandbox
+            .run("rsi check", &["rsi", "check", &sample], &[])
+            .ends_with("rsi check", EXIT_ERROR)
+            .refuses_with("baseline drift");
+        fs::write(&manifest_path, serde_json::to_string_pretty(&original).unwrap()).unwrap();
+        sandbox.ok("rsi check", &["rsi", "check", &sample]);
+    }
+
+    #[test]
+    fn rsi_check_still_accepts_a_v0_sample() {
+        let mut sandbox = Sandbox::new("gates-rsi-v0-");
+        let evidence = paths::home().join("evidence/demo/2026-12-18");
+        fs::create_dir_all(evidence.join("ev_bad")).unwrap();
+        fs::create_dir_all(evidence.join("ev_good")).unwrap();
+        let dir = sandbox.tree.path().join("v0");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            r#"{"schema":"harness.rsi.candidate/v0","id":"cand_v0_cli","host":"gear","hypothesis":"old sample still passes","targets":["playbook:intake"],"bad_evidence":["ev_bad"],"good_evidence":["ev_good"]}"#,
+        )
+        .unwrap();
+        let sample = dir.to_string_lossy().into_owned();
+        sandbox
+            .ok("rsi check", &["rsi", "check", &sample])
+            .says("ok cand_v0_cli host=gear targets=1 bad=1 good=1");
     }
 
     #[test]

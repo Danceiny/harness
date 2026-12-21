@@ -1826,7 +1826,7 @@ pub struct ToolDef {
     pub default_scope: &'static str,
 }
 
-pub const TOOLS: [ToolDef; 15] = [
+pub const TOOLS: [ToolDef; 25] = [
     ToolDef {
         name: "claude",
         title: "Claude Code",
@@ -1898,6 +1898,86 @@ pub const TOOLS: [ToolDef; 15] = [
         summary: "AGENTS.md contract; `harness drive` once a runner is configured",
         scopes: &["project"],
         default_scope: "project",
+    },
+    ToolDef {
+        name: "claude-desktop",
+        title: "Claude Desktop",
+        level: "coexist",
+        summary: "desktop app whose provider CC Switch manages; harness does not write its files",
+        scopes: &[],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "grok",
+        title: "Grok Build",
+        level: "experimental",
+        summary: "Claude-like hooks exist; not wired here. Skill and AGENTS.md only until a live gate is recorded",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "antigravity",
+        title: "Antigravity CLI",
+        level: "experimental",
+        summary: "hooks.json exists on this family of installs; not wired here. AGENTS.md contract until a live gate is recorded",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "openclaw",
+        title: "OpenClaw",
+        level: "contract",
+        summary: "skill and AGENTS.md contract",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "hermes",
+        title: "Hermes",
+        level: "contract",
+        summary: "skill and AGENTS.md contract; Hermes has its own hook dialect, not wired here",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "pi",
+        title: "Pi",
+        level: "contract",
+        summary: "skill and AGENTS.md contract",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "oh-my-pi",
+        title: "Oh My Pi",
+        level: "contract",
+        summary: "skill and AGENTS.md contract",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "kimi",
+        title: "Kimi Code",
+        level: "contract",
+        summary: "skill and AGENTS.md contract; Kimi hooks are a separate dialect, not wired here",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "codebuddy",
+        title: "CodeBuddy CLI",
+        level: "experimental",
+        summary: "hooks documented upstream; not wired here. Skill and AGENTS.md only until a live gate is recorded",
+        scopes: &["user", "project"],
+        default_scope: "user",
+    },
+    ToolDef {
+        name: "workbuddy",
+        title: "WorkBuddy",
+        level: "contract",
+        summary: "desktop app; skill and AGENTS.md contract until a live gate is recorded",
+        scopes: &["user", "project"],
+        default_scope: "user",
     },
     ToolDef {
         name: "agents",
@@ -1974,7 +2054,7 @@ fn agents_md(project: &Project) -> PathBuf {
 /// A tool by name; the names people actually use are aliases for the ones harness knows.
 pub fn tool(name: &str) -> Result<ToolDef> {
     let wanted = name.trim().to_lowercase();
-    let aliases: [(&str, &str); 18] = [
+    let aliases: [(&str, &str); 32] = [
         ("claude-code", "claude"),
         ("cc", "claude"),
         ("chatgpt", "codex"),
@@ -1993,6 +2073,20 @@ pub fn tool(name: &str) -> Result<ToolDef> {
         ("viking", "openviking"),
         ("ov", "openviking"),
         ("open-code", "opencode"),
+        ("grok-build", "grok"),
+        ("kimi-code", "kimi"),
+        ("hermes-agent", "hermes"),
+        ("antigravity-cli", "antigravity"),
+        ("agy", "antigravity"),
+        ("codebuddy-cli", "codebuddy"),
+        ("deepseek-harness", "dsh"),
+        ("claude-desktop-app", "claude-desktop"),
+        ("omp", "oh-my-pi"),
+        ("ohmypi", "oh-my-pi"),
+        ("open-claw", "openclaw"),
+        ("workbuddy-ai", "workbuddy"),
+        ("qoder-cli", "qoder"),
+        ("zcode-cli", "zcode"),
     ];
     let wanted = aliases
         .iter()
@@ -2118,10 +2212,33 @@ fn user_actions(name: &str) -> Vec<Action> {
         "minimax" => vec![Action::Skill(SkillFile::new(
             paths::user_home().join(".minimax").join("skills"),
         ))],
-        "agents" | "gemini" | "opencode" | "copilot" => vec![Action::Skill(
-            SkillFile::new(paths::user_home().join(".agents").join("skills"))
-                .kept_by(paths::user_home()),
-        )],
+        "grok" => vec![Action::Skill(SkillFile::new(
+            paths::user_home().join(".grok").join("skills"),
+        ))],
+        "openclaw" => vec![Action::Skill(SkillFile::new(
+            paths::user_home().join(".openclaw").join("skills"),
+        ))],
+        "hermes" => vec![Action::Skill(SkillFile::new(
+            paths::user_home().join(".hermes").join("skills"),
+        ))],
+        "pi" => vec![Action::Skill(SkillFile::new(
+            paths::user_home().join(".pi").join("agent").join("skills"),
+        ))],
+        "oh-my-pi" => vec![Action::Skill(SkillFile::new(
+            paths::user_home().join(".omp").join("agent").join("skills"),
+        ))],
+        "codebuddy" => vec![Action::Skill(SkillFile::new(
+            paths::user_home().join(".codebuddy").join("skills"),
+        ))],
+        "workbuddy" => vec![Action::Skill(SkillFile::new(
+            paths::user_home().join(".workbuddy").join("skills"),
+        ))],
+        "agents" | "gemini" | "opencode" | "copilot" | "kimi" | "antigravity" => {
+            vec![Action::Skill(
+                SkillFile::new(paths::user_home().join(".agents").join("skills"))
+                    .kept_by(paths::user_home()),
+            )]
+        }
         "key" => {
             if present("key").is_empty() {
                 Vec::new()
@@ -2209,7 +2326,20 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
              and use `harness drive`."
                 .to_string(),
         ],
-        "qoder" | "minimax" => vec![skill_tool_note(name)],
+        "qoder" | "minimax" | "openclaw" | "hermes" | "pi" | "oh-my-pi" | "kimi" | "workbuddy" => {
+            vec![skill_tool_note(name)]
+        }
+        "grok" | "antigravity" | "codebuddy" => vec![
+            "Experimental: this tool has a hook surface, but harness has not wired it and has not \
+             recorded a live gate. Until then only the skill and the AGENTS.md contract are installed."
+                .to_string(),
+            skill_tool_note(name),
+        ],
+        "claude-desktop" => vec![
+            "Claude Desktop is a different app from Claude Code. CC Switch manages its provider; \
+             harness does not write its files. Drive Claude Code when a gate is required."
+                .to_string(),
+        ],
         "gemini" | "opencode" | "copilot" => vec![
             "Experimental: no in-kernel hook dialect yet. Prefer a borrowed adapter \
              (agent-hooks or agentseam) that speaks harness's exit-2 / stdout context dialect; \
@@ -2283,6 +2413,25 @@ pub fn present(name: &str) -> String {
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
+    let path_or_home = |program: &str, home: PathBuf| {
+        let found = on_path(program);
+        if found.is_empty() {
+            home_note(home)
+        } else {
+            found
+        }
+    };
+    let app_bundle = |name: &str| {
+        let applications = std::env::var_os("HARNESS_APPLICATIONS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/Applications"));
+        let candidate = applications.join(name);
+        if candidate.exists() {
+            short(&candidate)
+        } else {
+            String::new()
+        }
+    };
     match name {
         "claude" => {
             let found = on_path("claude");
@@ -2305,6 +2454,59 @@ pub fn present(name: &str) -> String {
         "minimax" => home_note(paths::user_home().join(".minimax")),
         "dsh" => home_note(paths::user_home().join(".dsh")),
         "agents" => "always available".to_string(),
+        "claude-desktop" => app_bundle("Claude.app"),
+        "grok" => path_or_home("grok", paths::user_home().join(".grok")),
+        "antigravity" => {
+            let found = on_path("agy");
+            if !found.is_empty() {
+                found
+            } else {
+                let cli = home_note(paths::user_home().join(".gemini").join("antigravity-cli"));
+                if cli.is_empty() {
+                    app_bundle("Antigravity.app")
+                } else {
+                    cli
+                }
+            }
+        }
+        "openclaw" => path_or_home("openclaw", paths::user_home().join(".openclaw")),
+        "hermes" => path_or_home("hermes", paths::user_home().join(".hermes")),
+        "pi" => path_or_home("pi", paths::user_home().join(".pi")),
+        "oh-my-pi" => {
+            let found = on_path("omp");
+            if found.is_empty() {
+                home_note(paths::user_home().join(".omp"))
+            } else {
+                found
+            }
+        }
+        "kimi" => path_or_home("kimi", paths::user_home().join(".kimi-code")),
+        "codebuddy" => {
+            let found = on_path("codebuddy");
+            if !found.is_empty() {
+                found
+            } else {
+                let home = home_note(paths::user_home().join(".codebuddy"));
+                if home.is_empty() {
+                    app_bundle("CodeBuddy CN.app")
+                } else {
+                    home
+                }
+            }
+        }
+        "workbuddy" => {
+            let home = home_note(paths::user_home().join(".workbuddy"));
+            if !home.is_empty() {
+                home
+            } else {
+                let app = app_bundle("WorkBuddy.app");
+                if app.is_empty() {
+                    app_bundle("WorkBuddy AI.app")
+                } else {
+                    app
+                }
+            }
+        }
         "gemini" => {
             let found = on_path("gemini");
             if found.is_empty() {
@@ -2797,7 +2999,7 @@ pub fn cmd_integrate(
     if args.list {
         for item in TOOLS {
             say(&format!(
-                "{:<11} {:<12} {}",
+                "{:<15} {:<12} {}",
                 item.name,
                 format!("[{}]", item.level),
                 item.title
@@ -2807,7 +3009,7 @@ pub fn cmd_integrate(
             } else {
                 ""
             };
-            say(&format!("{:<11} {:<12} {}{}", "", "", item.summary, suffix));
+            say(&format!("{:<15} {:<12} {}{}", "", "", item.summary, suffix));
         }
         say("");
         for (level, meaning) in LEVELS {
@@ -3582,11 +3784,62 @@ mod tests {
             ("keyclaw", "key"),
             ("ov", "openviking"),
             ("ccswitch", "cc-switch"),
+            ("grok-build", "grok"),
+            ("kimi-code", "kimi"),
+            ("agy", "antigravity"),
+            ("omp", "oh-my-pi"),
+            ("deepseek-harness", "dsh"),
         ] {
             assert_eq!(tool(alias).unwrap().name, name, "{alias}");
         }
         assert_eq!(tool("gemini").unwrap().level, "experimental");
-        assert_eq!(TOOLS.len(), 15);
+        assert_eq!(tool("grok").unwrap().level, "experimental");
+        assert_eq!(tool("kimi").unwrap().level, "contract");
+        assert_eq!(tool("claude-desktop").unwrap().level, "coexist");
+        assert_eq!(TOOLS.len(), 25);
+        assert_ne!(tool("grok").unwrap().level, "enforced");
+        assert_ne!(tool("kimi").unwrap().level, "enforced");
+        for title in [
+            "Claude Code",
+            "Claude Desktop",
+            "Codex CLI (ChatGPT)",
+            "Gemini CLI",
+            "Grok Build",
+            "Antigravity CLI",
+            "OpenCode",
+            "OpenClaw",
+            "Hermes",
+            "Pi",
+            "Oh My Pi",
+            "MiniMax Code",
+            "Kimi Code",
+            "dsh",
+            "GitHub Copilot (CLI / IDE hooks)",
+            "WorkBuddy",
+            "CodeBuddy CLI",
+            "ZCode",
+            "Qoder",
+        ] {
+            assert!(
+                TOOLS.iter().any(|item| item.title == title),
+                "CC Switch tool missing from integrate --list: {title}"
+            );
+        }
+    }
+
+    #[test]
+    fn grok_integrate_writes_the_skill_and_no_hooks() {
+        let mut world = World::new("integ-grok");
+        fs::create_dir_all(world.user.join(".grok")).unwrap();
+        let code = world.integrate(&["grok"]);
+        assert_eq!(code, 0, "{:?} {:?}", world.out, world.err);
+        let skill = world.user.join(".grok").join("skills").join("harness").join("SKILL.md");
+        assert!(skill.is_file(), "grok skill missing");
+        assert!(
+            !world.user.join(".grok").join("hooks").exists(),
+            "harness must not invent Grok hook files"
+        );
+        assert_eq!(tool("grok").unwrap().level, "experimental");
     }
 
     #[test]

@@ -1,0 +1,116 @@
+# Ecosystem capability matrix
+
+Issue [#11](https://github.com/Danceiny/harness/issues/11) asks harness to support every agent
+software form that [CC Switch](https://ccswitch.io/en/docs?section=getting-started) supports.
+Issue [#27](https://github.com/Danceiny/harness/issues/27) asks for this matrix first: discover,
+invoke, stop, evidence, uninstall — each cell marked **measured**, **documented**, or **unknown**.
+
+Levels stay those of [Integrations](integrations.md). A tool is never called `enforced` because
+CC Switch can switch its provider.
+
+Survey date: 2026-12-20. CC Switch **4.0.58** on this machine. Source of the 19-tool list:
+[CC Switch getting started](https://ccswitch.io/en/docs?section=getting-started) and
+[farion1231/cc-switch](https://github.com/farion1231/cc-switch).
+
+Coexist tools keep their own job:
+
+| Tool | Owns | harness does not |
+|---|---|---|
+| CC Switch | which provider and model sit behind an alias | write CC Switch files |
+| Orca | panes, worktrees, its own status hooks | treat Orca working/waiting/done as Definition of Done |
+| Claude Desktop | the desktop chat app and its 3P profiles | reuse Claude Code hooks unless a live run proves they apply |
+
+## How to read a cell
+
+| Mark | Meaning |
+|---|---|
+| measured | this repository ran it, on a named version, and recorded the result |
+| documented | the tool's own docs or files say so; harness has not exercised it end to end |
+| unknown | nobody here has a source that settles it |
+
+Columns:
+
+- **Discover** — `harness integrate --list` / `doctor` can see the tool
+- **Invoke** — a headless or print command harness can put in `[runners.*]`
+- **Stop** — a hook or outer loop can refuse to end while DoD is open
+- **Evidence** — a run can be kept with `harness prove` / `harness verify`
+- **Uninstall** — `harness integrate --remove` can take harness's pieces back out
+
+## Matrix
+
+| Tool | CC Switch | Level now | Discover | Invoke | Stop | Evidence | Uninstall |
+|---|---|---|---|---|---|---|---|
+| Claude Code | Switch | `enforced` | measured: `claude` 2.1.353 on PATH | measured: existing stand-in client run (docs/integrations.md); this round did not spend tokens | measured: hooks exercised end to end in earlier client run; this round replayed the hook dialect offline | measured: evidence ids from `harness prove` | measured: integrate tests restore files |
+| Claude Desktop | Switch | `coexist` | measured: `Claude.app` 5.11492.5 | unknown: no harness runner | unknown: desktop hooks not inspected here | unknown | coexist: nothing to uninstall |
+| Codex | Switch | `documented` | measured: `codex-cli` 0.179.0 | documented: Codex headless exists; live session not re-run here | documented: `hooks.json` wired; live E2E not re-run | documented: same kernel evidence path | measured: integrate tests |
+| Gemini CLI | Switch | `experimental` | measured: `gemini` 0.74.1; `gemini hooks` exists | documented: print mode exists; not driven here | documented: Gemini hooks; harness has not wired them | unknown for a live Gemini turn | measured: skill uninstall path in tests |
+| Grok Build | Switch | `experimental` | measured: `grok` 1.0.116; app 3.35.11; `~/.grok/hooks` holds Orca JSON | measured: `grok -p` exists on `--help`; live turn not run | documented: Grok README hooks; measured: Orca already writes Claude-like Stop hooks. harness has not wired them | unknown for a live Grok turn | not wired: nothing of harness's in Grok hooks yet |
+| Antigravity CLI | Switch | `experimental` | measured: `agy` 1.6.1; `Antigravity.app`; `~/.gemini/config/hooks.json` present | measured: `agy -p` on `--help`; live turn not run | documented: hooks.json; not wired | unknown | not wired |
+| OpenCode | Coexist | `experimental` | measured: `opencode` v2.6.5; plugins dir holds Orca plugins | documented: `opencode run`; not driven here | documented: in-process plugins; not wired | unknown for a live turn | measured: skill uninstall path |
+| OpenClaw | Coexist | `contract` | measured: OpenClaw 2026.6.10; `~/.openclaw/skills` present | documented: `openclaw agent`; not driven here | documented: HOOK.md handlers; not wired | unknown | skill path not yet exercised in a live remove |
+| Hermes | Coexist | `contract` | measured: Hermes Agent v1.0.7; `hermes hooks list` ran and reported none configured | documented: `hermes -z`; not driven here | documented: `hermes hooks`; own dialect, not wired | unknown | skill path not yet exercised live |
+| Pi | Coexist | `contract` | unknown here: `pi` not on PATH, no `~/.pi` | documented: Pi CLI; not installed here | documented: TypeScript extensions, not harness hooks | unknown | unknown |
+| Oh My Pi | Coexist | `contract` | unknown here: not installed | documented: `.omp` layout; not installed here | documented: `hooks/pre` and `hooks/post`; not wired | unknown | unknown |
+| MiniMax Code | Coexist | `contract` | measured: MiniMax Code.app present; `minimax` not on PATH | unknown here | unknown here | unknown | documented skill path in existing contract wiring |
+| Kimi Code | Coexist | `contract` | measured: `kimi` 2.10.1; `--skills-dir` on `--help` | measured: `kimi -p` on `--help`; live turn not run | documented: hooks in `~/.kimi-code/config.toml`; not wired | unknown | shared skill path |
+| DeepSeek Harness (dsh) | Coexist | `contract` | measured: dsh 0.3.0-rc.4 | measured: headless JSON starts; live turn stopped on quota (2026-12-20) | documented: official Claude/Codex bridges; measured: bridge did not boot | measured: earlier probe evidence | project `AGENTS.md` block |
+| GitHub Copilot CLI | Hybrid | `experimental` | unknown here: `copilot` not on PATH | documented | documented hooks; not wired | unknown | skill path |
+| WorkBuddy | Coexist | `contract` | measured: `WorkBuddy.app` present | unknown: desktop app, no CLI probed | unknown | unknown | unknown |
+| CodeBuddy CLI | Coexist | `experimental` | measured: `~/.codebuddy` and `CodeBuddy CN.app`; CLI not on PATH | unknown here | documented: CodeBuddy hooks beta; not wired | unknown | unknown |
+| ZCode | Coexist | `enforced` | unknown here: `zcode` not on PATH this round | documented | measured in earlier ZCode work; not re-run here | documented | measured: integrate tests |
+| Qoder CLI | Coexist | `contract` | measured: `qoder` 1.1.89 | documented: `-p`; not driven here | unknown: no harness stop gate | unknown | skill path |
+
+Orca is not in the CC Switch 19. It stays `coexist`. A 2026-12-20 pane probe is in
+[Integrations](integrations.md#orca-and-cc-switch--coexist).
+
+## Upgrade drill (two pinned Claude Code versions)
+
+No token budget was set for this round, so the drill is offline: no paid model turn.
+
+Pinned versions already on this machine, not the npm copies (those binaries were unsigned and
+were killed with exit 137):
+
+- Claude Code `2.1.301`
+- Claude Code `2.1.353`
+
+Same task on both, in a scratch `HOME`, `HARNESS_HOME` and `CLAUDE_CONFIG_DIR`:
+
+1. Each binary printed its version.
+2. A foreign `Stop` hook was planted, then `harness integrate claude` ran.
+3. The foreign hook stayed. Each file held 7 harness hooks and one harness `Stop`.
+4. The same hook sequence ran: `session-start` printed the brief; `git push --force origin main`
+   was refused (exit 2); `stop` with an open Definition of Done was refused (exit 2).
+5. Each binary was then started with `-p` against a local stand-in that returns 401. Both wrote a
+   new harness session file (`source: startup`), so SessionStart ran inside the real client. The
+   model turn did not complete: no token budget was set, and the stand-in refused the request.
+
+| Version | Foreign hook kept | Harness hooks | Force-push refused | Stop refused | Live SessionStart | Evidence |
+|---|---|---|---|---|---|---|
+| 2.1.301 | yes | 7 | exit 2 | exit 2 | yes, session `bf92d58e-5085-4f10-b6cb-d3cb650195c1` | `E-20261220-c0179a` (`--version`) |
+| 2.1.353 | yes | 7 | exit 2 | exit 2 | yes, session `efddb4c8-c8ad-4ccb-9159-c4d381873cf9` | `E-20261220-afa7aa` (`--version`) |
+
+Capability change between the two versions: none observed on this task. Cost: 0. Rollback: delete
+the scratch homes. No second stop authority was installed.
+
+## Adaptation order for #11
+
+1. Keep Claude Code `enforced` and ZCode `enforced`. Do not add a second stop authority next to
+   Orca or any peer harness.
+2. Codex: run one live session and raise to `enforced` only if the gates fire.
+3. Borrow adapters for Gemini CLI, OpenCode, Copilot, Grok Build, Antigravity, CodeBuddy — tools
+   that already have hooks. Do not grow a new in-kernel dialect per vendor.
+4. Contract + `harness drive` for Kimi Code, Hermes, OpenClaw, Pi, Oh My Pi, MiniMax, Qoder, dsh,
+   WorkBuddy, until a live gate is recorded.
+5. Claude Desktop stays `coexist`. CC Switch keeps provider switching.
+
+## One function not to build
+
+Do **not** rebuild CC Switch. Provider switching, local routing, aggregation, tray icons and usage
+stats belong to CC Switch. harness routes by alias (`opus`, `haiku`, …) and never writes
+`~/.cc-switch`.
+
+Dependency: CC Switch 4.x on the machine, or the user edits the agent tool's own provider files.
+Authorization: switching a provider can spend money; that stays a human decision. harness must not
+call CC Switch to change providers.
+
+A second avoid: do not vendor `agent-hooks` / `agentseam`. Borrow them when they are on PATH.

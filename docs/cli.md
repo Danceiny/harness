@@ -148,6 +148,11 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness economics reconcile` | Reconcile a round: dedupe counts and findings, actual vs estimated cost, 50/10/40 allocation, unknown calls listed apart, cost per effective delivery and zero-delivery cases; `--offline --events <file\|json\|->` replays raw events read-only and writes nothing; `--json` |
 | `harness rsi check` | Validate an outer RSI candidate directory (manifest + evidence ids); nothing is kept |
 | `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config become owner asks |
+| `harness rsi sample` | Generate a self-contained sample source candidate (repo + linked worktree + round + v1 manifest) under `<dir>` |
+| `harness rsi check` | Validate an outer RSI candidate: v0 manifest + evidence ids, or v1 source binding (base/candidate SHAs, diff hash, scope, round, worktree, rollback); nothing is kept |
+| `harness rsi adopt` | Prepare adoption after validation; `--baseline` applies economics fitness; playbook/tool/config/source become owner asks; never writes the base branch or merges |
+| `harness rsi pr` | Write a reviewable PR draft for a validated source candidate (`--out PATH`); text only, never pushes or merges |
+| `harness rsi rollback` | Demonstrate a source candidate's rollback in a detached scratch worktree and prove the base branch did not move |
 
 ## Keep the machine clean
 
@@ -168,8 +173,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness loopx show` | The binding and the tasks pushed |
 | `harness loopx status` | Read-only todo status pull (never claims) |
 | `harness loopx version-ok` | Whether the installed LoopX CLI matches `loopx::SUPPORTED` |
-| `harness rsi check` | Validate an RSI candidate directory (`manifest.json` + bad/good evidence) |
+| `harness rsi check` | Validate an RSI candidate directory (`manifest.json` + bad/good evidence, or a v1 source binding) |
 | `harness rsi adopt` | Adopt a validated candidate via `correct` or owner-decision |
+| `harness rsi pr` | PR draft for a validated source candidate (no push, no merge) |
+| `harness rsi rollback` | Rollback demonstration for a validated source candidate |
 | `harness comments scan` | List restating comments in a file (Comment Sicko) |
 | `harness comments apply` | Delete whole-line restatements from a file |
 | `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |

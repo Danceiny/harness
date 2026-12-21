@@ -53,7 +53,7 @@ All notable changes to this project are recorded here. The format follows
   indicators for the layer as a whole — the `R_layer` unit the economics page names.
 - **Org technical shape** (`docs/org.md`): founder thesis, leaders vs token seats, objects, state, control loop, and honest gaps. Working brand **org**. The command line stays `harness` until the install name is migrated.
 - **CC Switch ecosystem list.** `harness integrate --list` now names all 19 tools CC Switch manages. Missing ones are `contract` or `experimental`; Claude Desktop is `coexist`. None was raised to `enforced` without a live gate. Capability matrix: `docs/ecosystem-capability-matrix.md`.
-- **Founder positioning** on the README: keep the leaders, run the bench on tokens. Runtime, workbench and skill packs are named as neighbouring planes, not as this product.
+- **Founder vision.** Both READMEs connect the engineering seat that ships today to the longer job: build it, find customers, sell it, and improve it.
 - **dsh integration notes** now name skills roots, headless JSON, and the official hook bridges. Level stays `contract` after a 2026-12-20 probe.
 - **Orca coexist notes** record a pane probe: harness session state stored the Orca pane key; Claude settings already held both hook sets.
 - **Scratch test homes clear agent markers.** `CURSOR_AGENT` and the other markers no longer leak from the shell that started `cargo test` into `integrate --remove` checks.
@@ -87,7 +87,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
-- Both READMEs now walk through checking a payment retry and inspecting the evidence before introducing the wider org design.
+- **README.** Both READMEs lay out the three-tier narrative (Vision, Promise, Mechanism), the attention-vs-token thesis (Verified Value per Human Attention Hour), independent verification, the upstream/downstream Seller loop, constraint-shaped organization design, and a clear boundary between what ships in 0.2 (with install and the sixty-second walkthrough on the front page) and what is still on the roadmap. Setup detail lives in the engineering guides.
 
 - **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
   is sent back again however many times it is offered; the stall rule, not a second free pass, is the

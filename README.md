@@ -1,18 +1,207 @@
 # harness
 
-**Keep the leaders. Run the bench on tokens.**
+- **Vision:** Turn ideas into self-improving businesses.
+- **Promise:** Give me an idea. I'll help you build it, find customers, sell it, and improve it.
+- **Mechanism:** Invest tokens. Accumulate capabilities. Compound returns.
 
-[简体中文](README.zh-CN.md) · [Install](#install) · [Sixty seconds](#sixty-seconds) · [Works with](#works-with) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
+[简体中文](README.zh-CN.md) · [Why](#the-bottleneck-is-no-longer-building) · [Architecture](#the-company-loop) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Sixty seconds](#sixty-seconds) · [Works with](#works-with) · [Docs](docs/README.md)
 
-Two coding agents worked overnight. Which tests ran on the commit you’re about to ship?
-If another agent takes over, how will it know what still needs your judgment?
+Install `harness` today (0.2) and you get the first working seat of that system: a named engineer
+that runs alongside your coding agent, holds tasks to a machine-checked Definition of Done, gates
+irreversible actions behind human approval, records commit-bound evidence, and leaves a portable
+handoff when a session ends.
 
-`harness` is a CLI that works alongside your coding agent. Set **acceptance criteria** for a task,
-inspect the command, result and commit behind each check, and pick up unfinished work from a
-**handoff**. You can review the decisions that matter without reconstructing a chat.
+One static Rust binary on macOS and Linux. Plain files on disk. No daemon, no database, no
+separate account.
 
-One binary runs on macOS and Linux. State lives in plain files. No daemon or separate account is
-required. Check the [integration levels](docs/integrations.md) to see what your tool can enforce.
+## The bottleneck is no longer building
+
+Models now write code faster than a human can read it. The marginal cost of generating software is
+falling toward zero; the cost of trusting what was generated has not moved.
+
+Most tools in this space ask: *How much more can AI build?*
+harness is built around the other question: ***How much more can humans confidently delegate?***
+
+You can buy more tokens and more compute. You cannot buy a twenty-fifth hour in the day. Add ten
+coding agents without an organization around them and the founder becomes the bottleneck for all ten
+— splitting every goal, nudging stalled sessions, reading every diff, and guessing which test ran on
+the commit about to ship.
+
+That leads to our core product principle:
+
+**Spend tokens to save human attention.**
+
+Every run spends four distinct resources: **tokens**, **compute**, **calendar time**, and **human
+attention**. Only the first two scale cleanly with money. In [docs/economics.md](docs/economics.md)
+we split the bill into four cost ledgers by *who pays* — **session tax** (the running agent),
+**maintenance tax** (every future session), **human attention cost** (the owner at the desk), and
+**coordination cost** (waiting on other people or external systems). Trading cheap tokens for lower
+human attention is a good trade; hiding a bad check so a customer finds it later is not.
+
+Our north star metric is **Verified Value per Human Attention Hour**: how much checked, usable output
+a company produces for every hour a human spends directing, reviewing, or correcting it.
+
+## The company loop
+
+The four verbs in the promise map directly to the architecture:
+
+- **Build it** → **Builder**: turns a product judgment into working, verifiable software.
+- **Find customers** → **Educator & Marketer**: studies the market, tests positioning, and reaches
+  people who have the problem.
+- **Sell it** → **Seller**: closes the value exchange and brings real conversion signals back into
+  product decisions.
+- **Improve it** → **RSI (Recursive Self-Improvement)**: turns corrections, misses, and market
+  outcomes into durable checks, playbooks, and org rules across both Builder and Seller.
+
+```text
+  Founder: goal, budget, decision boundaries
+      │
+      ▼
+  Organization: seats, roles, authority, handoffs (shaped to company constraints)
+      │
+      ├──► Seller (upstream & downstream) ──── customer problem & evidence ───┐
+      │      Educator · Positioning · Customer Intelligence                   │
+      │      Storytelling · Distribution · Conversion                         ▼
+      │                                                                   Builder
+      │                                                                      │
+      │                                             Human Intent → Acceptance Contract
+      │                                                                      │
+      │                                                           Independent Verification
+      │                                                                      │
+      │                                                         Evidence → Accept / Human
+      │                                                                      │
+      │◄──────────────── try, buy, renew, or churn ◄──────────── Product & Commitments
+      │
+      └──► RSI ◄─── delivery misses, verifier false positives/negatives, conversion data
+             │
+             └───► tested checks, playbooks, org rules (human-approved)
+```
+
+### Independent verification is infrastructure
+
+You do not let the worker who wrote the patch sign off on its own release. Verification has to sit
+outside the builder loop:
+
+```text
+Human Intent → Acceptance Contract → Builder → Independent Verification → Evidence → Accept / Human Decision
+```
+
+Checking is layered by cost so human time is spent last, not first:
+
+1. **Deterministic checks** — compilers, tests, linters, static and contract gates.
+2. **Behavioral checks** — end-to-end runs, replay corpora, real environment probes.
+3. **Independent agent review** — a separate reviewer looking for counterexamples, regressions, and
+   untested assumptions.
+4. **Statistical sampling** — audits across runs when exhaustive checks do not exist.
+5. **Human judgment** — irreversible actions, taste, and calls where the contract itself must change.
+
+**Who verifies the verifier?** Two failure modes tell us where the verifier is broken: a **miss**
+(a human or customer caught something the checks passed) and a **false alarm** (the gate interrupted
+a human without cause). Every correction and every unnecessary interruption feeds back into RSI so
+the next run carries a tighter check (`harness lesson promote`, `harness evolve`, `harness rsi`).
+
+### Seller sits both upstream and downstream of Builder
+
+A digital company reduces to two primary functions — **Builder** and **Seller** — with **RSI**
+compounding both into institutional memory.
+
+Seller is not "post a launch thread after engineering finishes." Upstream, it is the research system
+that decides *what is worth building*: **Educator**, **Positioning**, **Customer Intelligence**,
+**Storytelling**, **Distribution**, and **Conversion**. Downstream, it measures what happened when
+real people met the product.
+
+Market education works at three depths:
+
+1. **Named pain** — coding agents stop halfway, claim "done" without proof, or lose state across
+   sessions.
+2. **Reframed demand** — running multiple agents without roles, authority limits, or handoffs turns
+   the founder into a full-time dispatcher.
+3. **New awareness** — after spending a year and a million dollars in tokens, what durable asset does
+   the company own? If you swap every model and CLI tomorrow, what can the team still take with it?
+
+When conversion fails, six root causes point to completely different work:
+
+- **Never saw it** → distribution problem.
+- **Did not understand it** → positioning and explanation problem.
+- **Did not believe it** → missing proof, demos, or credible evidence.
+- **Too hard to install** → onboarding and packaging problem.
+- **Installed it, got no value** → core product gap for Builder.
+- **Need is not strong enough** → wrong audience or wrong problem.
+
+Mixing those up wastes weeks of engineering on copy problems, or weeks of marketing on a broken
+product. We treat harness itself as our first test company: the Seller research and conversion loops
+we build for harness are the same capabilities we intend to ship to other companies. Our marketing
+spend is product R&D.
+
+### Organization built around constraints, not templates
+
+The same goal requires a completely different team in a three-person startup and a multi-unit
+enterprise. A startup founder may already talk to customers every morning and lack reliable
+engineering execution; a larger company may have both engineers and sales reps while struggling over
+who can promise a ship date or modify a shared service.
+
+The organization layer maps a goal against real constraints — who is missing, how budget is split,
+what evidence earns another round or stops the work, and who holds which decision rights. When a
+person or a model is replaced, the successor inherits the commitments, the rationale behind prior
+decisions, the unfinished work, and the exact boundary of its authority ([docs/org.md](docs/org.md)).
+
+Three collaboration rules keep delegation from drifting:
+
+- **Humans can redirect at any time.** Change priority and see which commitments moved, who adjusted,
+  and what can keep running.
+- **Peers coordinate directly.** If one seat needs a fact another seat owns, it asks directly instead
+  of routing ten sessions through the founder.
+- **Escalate while there is still a choice.** When a call exceeds a seat's authority, surface it
+  early with facts, options, costs, and a recommendation — and keep unblocked work moving.
+
+## What runs today vs. what we are building
+
+Engineering is the first function where this design is running on real repositories. We draw a hard
+line between what 0.2 enforces today and what is still under research or construction.
+
+**Ships in 0.2 (the engineering kernel):**
+
+- **Definition of Done & evidence.** Generic checks (acceptance stated, messages triaged, handoff
+  current, verification passes, committed, pushed, leases clean) plus project and task items. Items
+  close by command exit code, evidence-backed attestation, or reasoned waiver (`harness verify`,
+  `harness prove`, `harness dod check`). Passed commands are cached against an unchanged working tree;
+  evidence is retained for at least 90 days. → [docs/concepts.md](docs/concepts.md)
+- **Reversibility-based authorization.** One question: *can this be undone?* Undoable actions run
+  silently. Irreversible actions map to six scenarios (`money`, `external-message`, `data-loss`,
+  `exposure`, `publish`, `owner-decision`) and wait for human approval. Agent process trees cannot
+  approve their own requests. Three consecutive approvals for the same scoped action in the same
+  project become a revocable standing grant. → [docs/authorization.md](docs/authorization.md)
+- **Clock & portable handoff.** Deadlines pick a time mode (`blitz`, `sprint`, `standard`, `deep`)
+  that guides parallelism, check depth, and approval wait budgets. `harness checkpoint` writes state,
+  decisions, and next steps into `HANDOFF.md`, so work moves across sessions, models, tools, and
+  machines without re-briefing.
+- **Model tiers & front desk.** Roles map to model tiers in config; `harness delegate` sends bounded
+  work orders to a fast tier and keeps outputs as claims to check, not proof. `harness drive` holds
+  headless agents on a task when a tool has no stop hook. Human messages are logged and triaged; an
+  agent cannot pause or cancel a task on its own.
+- **Multi-repo, subtasks & P5–P9 ownership.** A task can span multiple repositories, fork
+  [subtasks](docs/task-lineage.md) that write findings back to the parent, record its ownership layer
+  (`--layer` P5–P9, [docs/org-layers.md](docs/org-layers.md)), and enforce multi-owner directory gates.
+  Multiple engineers on one machine share a read-only team board (`harness board --team`), send peer
+  asks (`harness ask send --channel engineer`), inspect peer evidence by ID, and transfer open tasks
+  (`harness task transfer`).
+- **Economics & RSI foundation.** `harness economics score` evaluates four reward indicators per task
+  or per ownership layer (`--layer`). Repeated mistakes promote into checks (`harness lesson promote`),
+  and `harness evolve` / `harness rsi` gate candidate changes with evidence, ΔScore checks, and
+  worktree rollback verification ([docs/rsi-adapter.md](docs/rsi-adapter.md)).
+- **On-demand method.** One-page engineering playbooks loaded via `harness playbook` instead of
+  bloating every prompt. → [docs/methodology.md](docs/methodology.md)
+
+**In progress (roadmap, not commands you install today):**
+
+- Generating revisable team structures from a company's constraints
+  ([#28](https://github.com/Danceiny/harness/issues/28)).
+- Higher verification layers: cross-agent counterexample review and closed-loop routing of verifier
+  misses and false alarms into RSI.
+- The Seller system — customer intelligence, six-cause conversion attribution, and market feedback
+  driving engineering priority ([#38](https://github.com/Danceiny/harness/issues/38)) — plus RSI
+  spanning both Builder and Seller ([#14](https://github.com/Danceiny/harness/issues/14)).
+- Non-engineering knowledge roles on the same kernel, once a real site can state Done as checks.
 
 ## Install
 
@@ -20,47 +209,54 @@ required. Check the [integration levels](docs/integrations.md) to see what your 
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-The installer downloads and verifies the release for your machine (Apple Silicon or Intel Mac,
-x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, configures detected
-agent tools and runs `harness doctor`.
+This downloads and checksum-verifies the binary for your platform (Apple Silicon or Intel Mac,
+x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, wires detected agent
+tools, and runs `harness doctor`.
 
-To limit which tools the installer configures, name them explicitly.
+To wire only specific tools:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- \
   --name "Ada" --role "backend engineer" --agents claude,codex
 ```
 
-With the Rust toolchain (1.85 or later) the binary can be built from source instead — from a checkout (a
-clone, or a submodule of your repository), or through the same one-liner:
+With Rust 1.85+, you can build from source instead:
 
 ```sh
 git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
 ```
 
-To update, run the installer again. To take it out, run `~/.local/share/harness/install.sh --uninstall`
-from your own terminal: the agent tools are restored — the files harness touched, byte for byte when nothing
-else changed them — and the command and the binary go; the engineer home stays. `install.sh --help` lists
-every option.
+Run the installer again to update. To uninstall, run `~/.local/share/harness/install.sh --uninstall`
+from your own terminal: agent tool configs are restored byte for byte (when unmodified elsewhere),
+the binary is removed, and your engineer home is kept.
 
-Claude Code can also take it as a plugin, which brings the hooks and the skill. The plugin ships no binary:
-run the installer first, with `--no-integrate` so Claude Code is not wired twice.
+Claude Code also supports installing the hooks and skill as a plugin (install the binary first with
+`--no-integrate` so hooks are not wired twice):
 
 ```text
 /plugin install harness --marketplace Danceiny/harness
 ```
 
+**State layout.** An engineer is a directory under `~/.harness` (override with `HARNESS_HOME`):
+identity, policy, grants, memory, lessons, evidence. Add a second engineer on the same machine with
+`harness engineer add`, or isolate with a separate `HARNESS_HOME`. A repository's contract lives in
+`.harness/project.toml` — a repo can make an engineer stricter, never grant itself authority, and
+loosening the contract waits for human approval.
+
+More setup detail: [docs/engineering-start.md](docs/engineering-start.md) ·
+[docs/configuration.md](docs/configuration.md) · [docs/cli.md](docs/cli.md).
+
 ## Sixty seconds
 
 ```sh
 cd your-repository
-harness init                      # finds your verification command (make verify, npm test, cargo test, ...)
+harness init                      # detects your verify command (make verify, npm test, cargo test, ...)
 git add .harness && git commit -m "adopt harness"
 ```
 
-Start your agent in that repository. This example assumes an active stop hook and a project
-with a `make test-retry` target. Substitute your own test command.
+Start your agent in that repository (this walkthrough assumes an active stop hook and a
+`make test-retry` target; substitute your own command):
 
 ```text
 you     Add a retry to the payment client. Due in 3 hours.
@@ -76,16 +272,16 @@ harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three time
           evidence: E-20260301-9d8892
 ```
 
-**Could a retry charge someone twice?** Check whether the tests cover a payment that succeeds
-but times out before the response arrives. The example tracks idempotency review separately.
+Notice why idempotency review is a separate DoD item: a passing unit test does not by itself prove
+a payment that succeeded before a response timeout won't charge twice.
 
-| Review question | Run in the repository |
+| Review question | Command |
 |---|---|
-| What is open or waiting for me? | `harness brief` |
-| Which acceptance criteria still fail? | `harness dod check` |
-| What ran and on which commit? | `harness evidence show E-20260301-9d8892` (use the ID from your run) |
+| What is open or waiting on me? | `harness brief` |
+| Which acceptance items still fail? | `harness dod check` |
+| What ran, and on which commit? | `harness evidence show E-20260301-9d8892` (use your run's ID) |
 
-If the agent reaches for something that cannot be undone, it is stopped and you are asked:
+When the agent reaches for an irreversible action, the gate stops it and asks you:
 
 ```text
 agent   git push --force origin main
@@ -94,138 +290,47 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
 you     approve R-20260301-a1b2c3
 ```
 
-## What it changes
-
-| Without it | With harness |
-|---|---|
-| "Done!" is a sentence | Done is `harness done`: every acceptance item passed on this commit, with evidence ids |
-| The agent stops and waits for a nudge | On tools with an active stop hook, the hook refuses to end the turn while the task has open items |
-| Either constant permission prompts or none | Undoable actions run; irreversible ones ask once per scenario, and three approvals in a row make it standing |
-| Context is gone after a restart or a compaction | A per-task handoff, committed with the code, with workspace-relative references |
-| The flagship model does everything | The flagship thinks; a fast, cheap tier does the bounded work as work orders |
-| Your message scrolls away | Every message is logged and must be triaged: a task, a change, a decision, feedback |
-| An hour and a week are worked the same way | Time modes change parallelism, depth of verification and how long to wait for you |
-| Test runs vanish; scratch data piles up | Every verification is kept at least 90 days; what a task starts is leased and given back |
-
-## The pieces
-
-**Definition of Done.** Every task carries generic items (acceptance stated, messages triaged, handoff
-current, verification passes, committed, pushed, nothing left running) plus its own, defined when the task is
-created and changed when the scope changes. An item is decided by a command, an attestation with evidence,
-or a waiver with a reason — never by assertion. A passed command is not re-run on an unchanged tree, so
-checking often is cheap. → [docs/concepts.md](docs/concepts.md)
-
-**Authorization.** One question: *can this be undone?* If yes, the agent acts. If no, the action belongs to a
-scenario — `money`, `external-message`, `data-loss`, `exposure`, `publish`, `owner-decision` — and needs your
-yes. You answer in the chat or a terminal; the agent cannot answer for you, not even through a terminal it
-makes itself. Three approvals in a row for the same thing in the same project — the same command, or for a
-message the same recipient — become a standing grant you can revoke; how wide "the same" is, per rule, is
-yours to say. Scenarios, thresholds and tripwires are tuned in one file.
-→ [docs/authorization.md](docs/authorization.md)
-
-**The clock.** Each task has a deadline, and the time left selects a mode — blitz (≤ 1 h), sprint (≤ 4 h),
-standard (≤ 24 h), deep (longer) — that tells the agent how much to parallelise, how deeply to verify and how
-long to wait for an approval before taking the undoable route. Every message you send carries the current
-time, so the agent always knows how long it has been.
-
-**Handoff.** `harness checkpoint -m "…"` writes state, decisions and next steps into the task's handoff.
-It lives in `.harness/tasks/<id>/` and is committed with the code, so work moves between sessions, models,
-agent tools and machines without a briefing.
-
-**Model tiers.** Roles map to tiers and tiers to any agent CLI and model, all in configuration.
-`harness delegate --role coder "<instruction>"` sends one bounded work order to the fast tier and keeps what
-came back as evidence — a claim to check, not a proof. `harness drive` holds a headless agent on a task until
-it is done, for tools that have no stop hook.
-
-**Front desk.** You talk in one session; the work is many tasks. Each of your messages is logged and
-triaged — new work becomes a task, a change of mind changes the task's definition, feedback becomes memory —
-and `harness board` shows everything open by priority (urgent × important). A task is put down only on your
-word: the agent cannot pause or cancel its way out of one.
-
-**Evidence and environment.** `harness verify` and `harness prove -- <command>` record command, exit code,
-full output and commit. `harness x <operation>` runs your organization's operations the same way, behind
-authorization. `harness lease add` registers what a task starts; `harness gc` stops and removes it.
-
-**Memory.** Facts, feedback and references survive sessions (`harness memory add`). A mistake is a lesson; the
-second time it happens it becomes a check every task must pass (`harness lesson promote`).
-
-**Method.** Fifteen one-page playbooks — priority, business and technical architecture, call chains, timeline
-and root cause, testing, coding, long-term thinking, and more — loaded on demand with `harness playbook`.
-→ [docs/methodology.md](docs/methodology.md)
-
-Every command, with recipes: [docs/cli.md](docs/cli.md). Files to copy from: [examples/](examples/README.md).
-
 ## Works with
 
 | Tool | Level | What is installed |
 |---|---|---|
-| Claude Code | enforced | Hooks (brief, message log, authorization gate, stop gate, compaction, transcript), skill, contract; also a plugin |
+| Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
 | ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
-| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Named on `harness integrate --list`; see [the capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
-| dsh | contract | `AGENTS.md` and the shared skills root; Claude/Codex hook bridges exist upstream and are not wired here yet; `harness drive` holds the loop |
-| LoopX | bridge | A task becomes a todo whose completion is validated by the task's Definition of Done |
-| OpenViking | bridge | Semantic recall in the brief and in search; facts and closed tasks are committed as sessions |
-| Orca · CC Switch | coexist | Nothing to install; their hooks and files are left untouched |
-| Key | channel | Approval requests and stalls reach you in your chat |
+| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
+| dsh | contract | `AGENTS.md` and shared skills root; upstream hook bridges exist and are not wired here yet; `harness drive` holds the loop |
+| LoopX | bridge | A task becomes a todo whose completion is validated by its Definition of Done |
+| OpenViking | bridge | Semantic recall in brief and search; facts and closed tasks committed as sessions |
+| Orca · CC Switch | coexist | Nothing installed; their hooks and files are left untouched |
+| Key | channel | Approval requests and stalls reach you in chat |
 
-Levels are stated, not implied: *enforced* means exercised end to end, *documented* means built to the
-tool's published contract, *contract* means instructions that nothing enforces. What was verified, and how,
-is in [docs/integrations.md](docs/integrations.md). `harness integrate --list` shows the same on your machine.
+Integration levels are stated plainly: **enforced** means exercised end to end, **documented** means
+built to the tool's published hook spec, **contract** means instructions nothing enforces. Details
+and test records: [docs/integrations.md](docs/integrations.md), or run `harness integrate --list`.
 
-## One home, one engineer
+## Design constraints
 
-An engineer is a directory (`~/.harness` by default): identity, policy, standing grants, memory, lessons,
-evidence. Install harness on two servers and you have two engineers with their own roles and memories.
+- **Files, not a service.** Readable, diffable, movable with `git` or `rsync`.
+- **Fail open, enforce late.** Hooks never break a non-harness repository; enforcement fires at the
+  two moments that matter — before an irreversible call and at stop.
+- **Human authority stays unreachable to agents.** Approvals, grants, policy edits, and contract
+  relaxations are refused inside agent process trees by construction.
+- **Proportionate verification.** Narrow checks while iterating, full gate once, receipts cached on
+  an unchanged tree.
+- **Budgeted always-on text.** What loads into every session is size-capped and tested; craft lives
+  in on-demand playbooks.
+- **Honest boundaries.** Integration levels, waivers, and skips are printed, not hidden.
 
-One engineer per OS user works out of the box. A second engineer under the same OS user needs its own
-`HARNESS_HOME`, set in the environment its agent tools are started from: the hooks name no engineer, so they
-inherit whichever `HARNESS_HOME` the agent tool has, and without one they belong to `~/.harness`.
+Implementation rationale: [docs/architecture.md](docs/architecture.md) ·
+[docs/design-brief.md](docs/design-brief.md) · [examples/](examples/README.md).
 
-```sh
-HARNESS_HOME=~/.harness-sre harness setup --name "Grace" --role "SRE" --focus "linux,observability"
-HARNESS_HOME=~/.harness-sre claude      # Grace's sessions; started without it, they are ~/.harness's
-```
+## Status and license
 
-A repository's contract lives in `.harness/project.toml` — what "verified" means there, extra Definition-of-Done
-items, operations, project tripwires. A project can make an engineer stricter; it can never grant itself
-authority, and a change that loosens the contract waits for your yes. → [docs/configuration.md](docs/configuration.md)
+**0.2** — the engineering kernel is covered by 900+ tests: unit tests, a golden corpus of recorded
+sessions replayed through the real binary, and doc tests that verify every CLI command, flag, and
+link against the binary itself. CI runs the suite and real installer tests (release download, source
+build, uninstall) on Linux on every push; tests pass on macOS and Linux. Windows is not supported.
 
-## Design principles
-
-1. **Files, not a service.** Everything is readable, diffable and movable. Nothing to keep running.
-2. **Fail open, enforce late.** A hook never breaks the agent; a repository that has not run `harness init`
-   never notices harness. Enforcement happens at the two moments that matter: the stop and the irreversible call.
-3. **The human's authority is not reachable by the agent.** Approvals, grants, the policy file and the
-   accepted project contract are refused to agent sessions by construction.
-4. **Proportionate verification.** Narrow checks while working, the full gate once; receipts are reused on
-   an unchanged tree.
-5. **Say what was verified.** Integration levels, waivers and skips are shown, not hidden.
-6. **Small always-on text.** What every session loads is budgeted and tested; the rest is loaded on demand.
-
-Why it is built this way: [docs/architecture.md](docs/architecture.md). The requirements it was built from,
-and where each one lives: [docs/design-brief.md](docs/design-brief.md).
-
-## From one task to a team
-
-Today you can inspect the evidence and handoff for an engineering task. [Org](docs/org.md) is
-the working name for our broader design for staffing, authority and continuity across tools.
-The repository, CLI and home directory still use the name `harness`.
-
-Can a correction you made yesterday help a different agent tomorrow? See the
-[research roadmap](https://github.com/Danceiny/harness/issues/14) and the
-[cost model](docs/economics.md) for how we plan to measure review effort and rework.
-
-## Status
-
-0.2 — the kernel is complete and covered by more than 900 tests: the binary's unit tests, a corpus of recorded
-sessions replayed through the real binary, and the documentation held to the command line the binary serves.
-They pass on macOS and on Linux; CI runs them on Linux on every push, together with the installer: a release
-downloaded, a build from source, and an uninstall. Integration levels are in the table above; Windows is not
-supported. Read [SECURITY.md](SECURITY.md) for the threat model: harness restrains an over-eager agent, it is
-not a sandbox against a hostile one.
-
-## Contributing and license
-
-Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). harness is developed with
-harness: `make verify` is the gate. Licensed under [MIT](LICENSE).
+Threat model: [SECURITY.md](SECURITY.md) — `harness` restrains an over-eager agent, not a hostile
+one. Contributions welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); `make verify` is the gate.
+[Changelog](CHANGELOG.md) · Licensed under [MIT](LICENSE).

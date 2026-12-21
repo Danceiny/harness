@@ -51,6 +51,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task focus` | Take a task in hand in the current checkout (one task in hand per checkout: a sibling worktree keeps its own). Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
+| `harness task detach` | Detach the current session (`HARNESS_SESSION` or `--session`) from a task without changing global task state |
 | `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
 | `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |

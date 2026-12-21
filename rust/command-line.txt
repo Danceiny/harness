@@ -129,6 +129,7 @@ sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task -t
 task cancel	--from --why
+task detach	--session
 task due	--task -t
 task edit	--goal --important --layer --not-important --not-urgent --task --title --urgent -t
 task focus	--from

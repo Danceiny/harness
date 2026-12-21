@@ -572,6 +572,12 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::amend(&mut task, &format!("layer {layer}"), &[("layer", Value::String(layer))])?;
     }
     let state = clock::status(times_of(&task), None)?;
+    if task.state == "active" {
+        let session = tasks::current_session();
+        if !session.is_empty() {
+            let _ = crate::hooks::attach_session(&project, &session, &task.id);
+        }
+    }
     say(&format!("{} — {}", task.id, task.title));
     say(&format!(
         "  {} {} · {}",
@@ -922,6 +928,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     if !task.goal.is_empty() {
         say(&format!("Goal: {}", task.goal));
     }
+    if !task.session.is_empty() {
+        say(&format!("Session: {}", task.session));
+    }
     if !task.summary.is_empty() {
         say(&format!("Conclusion: {}", task.summary));
     }
@@ -1032,6 +1041,10 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         }
     }
     tasks::focus_in(&root, &mut task, &reopen)?;
+    let session = tasks::current_session();
+    if !session.is_empty() {
+        let _ = crate::hooks::attach_session(&project, &session, &task.id);
+    }
     say(&format!(
         "In hand: {} — {} ({})",
         task.id,
@@ -1042,6 +1055,61 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         "Read the handoff first: {}",
         project.relative(&handoff::path_for(&task))
     ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_detach(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let session = {
+        let given = args.opt("session").trim().to_string();
+        if !given.is_empty() {
+            tasks::normalize_session(&given)
+        } else {
+            tasks::current_session()
+        }
+    };
+    if session.is_empty() {
+        bail!("no session id: run inside a hook session (HARNESS_SESSION) or pass --session <id>");
+    }
+    let reference = args.first("");
+    let target = if !reference.is_empty() {
+        tasks::resolve(&reference)?.id
+    } else {
+        let root = tasks::cwd_root();
+        if let Some(focused) = tasks::focused_in(&root) {
+            focused.id
+        } else {
+            let active: Vec<Task> = tasks::all_tasks()?
+                .into_iter()
+                .filter(|other| other.state == "active" && tasks::in_checkout(&other.root, &root))
+                .collect();
+            if active.len() == 1 {
+                active[0].id.clone()
+            } else {
+                "*".to_string()
+            }
+        }
+    };
+    crate::hooks::detach_session(&project, &session, &target)?;
+    journal::log(
+        "task.detach",
+        Some(&project),
+        vec![
+            ("session", Value::String(session.clone())),
+            ("task", Value::String(target.clone())),
+        ],
+    );
+    if target == "*" {
+        say(&format!(
+            "Detached session {} from checkout tasks. Global task state is unchanged.",
+            session
+        ));
+    } else {
+        say(&format!(
+            "Detached session {} from {}. Global task state is unchanged; this session will not be held by it.",
+            session, target
+        ));
+    }
     Ok(EXIT_OK)
 }
 
@@ -1975,6 +2043,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task list" => cmd_task_list,
         "task show" => cmd_task_show,
         "task focus" => cmd_task_focus,
+        "task detach" => cmd_task_detach,
         "task pause" => cmd_task_pause,
         "task block" => cmd_task_block,
         "task unblock" => cmd_task_unblock,
@@ -4165,5 +4234,70 @@ mod tests {
             "{who}"
         );
         assert!(who.contains("Memory: 0 note(s), 0 lesson(s)"), "{who}");
+    }
+
+    #[test]
+    fn test_task_detach_is_session_local_and_leaves_global_state_intact() {
+        let mut home = Home::new("work-detach-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        home.set_more("HARNESS_SESSION", "");
+        let (result, _) = run_in(&root, || {
+            cmd_task_new(&args(
+                "task new",
+                &[("dod", Value::Array(vec![word("proven")]))],
+                &["Shared task"],
+            ))
+        });
+        assert_ok(&result);
+        let task = tasks::focused_in(&root).expect("task in focus");
+
+        // Without HARNESS_SESSION or --session, detach refuses clearly.
+        let (err, _) = run_in(&root, || cmd_task_detach(&args("task detach", &[], &[])));
+        assert!(
+            err.unwrap_err().message.contains("no session id"),
+            "missing session should explain how to pass it"
+        );
+
+        // Detach S-other using --session; global task stays active and focused.
+        let (result, cell) = run_in(&root, || {
+            cmd_task_detach(&args(
+                "task detach",
+                &[("session", word("S-other"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        assert!(out_of(&cell).contains("Detached session S-other"), "{}", out_of(&cell));
+        assert_eq!(tasks::load(&task.id).unwrap().state, "active");
+        assert_eq!(tasks::focused_in(&root).unwrap().id, task.id);
+
+        // Hook stop in S-other passes, while S-owner is still held.
+        let other_stop = crate::hooks::main_outcome(
+            "stop",
+            "claude",
+            &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()}).to_string(),
+        );
+        assert_eq!(other_stop.code, 0, "{}", other_stop.stderr);
+        let owner_stop = crate::hooks::main_outcome(
+            "stop",
+            "claude",
+            &serde_json::json!({"session_id": "S-owner", "cwd": root.to_string_lossy()}).to_string(),
+        );
+        assert_eq!(owner_stop.code, 2, "{}", owner_stop.stderr);
+
+        // Focusing from S-other re-attaches S-other.
+        home.set_more("HARNESS_SESSION", "S-other");
+        let (result, _) = run_in(&root, || {
+            cmd_task_focus(&args("task focus", &[], &[&task.id]))
+        });
+        assert_ok(&result);
+        let reattached_stop = crate::hooks::main_outcome(
+            "stop",
+            "claude",
+            &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()}).to_string(),
+        );
+        assert_eq!(reattached_stop.code, 2, "{}", reattached_stop.stderr);
     }
 }

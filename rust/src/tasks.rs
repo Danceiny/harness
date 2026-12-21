@@ -136,6 +136,11 @@ pub struct Task {
     /// older records stay byte for byte as they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layer: String,
+    /// The agent session that claimed this task (`HARNESS_SESSION` / hook `session_id`), when one
+    /// did. Empty when unclaimed (for example, created in a human terminal outside any agent
+    /// session). Kept out of the record when empty so existing records stay unchanged.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session: String,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -222,6 +227,7 @@ impl Default for Task {
             related: Vec::new(),
             context_tasks: Vec::new(),
             layer: String::new(),
+            session: String::new(),
             rest: Map::new(),
         }
     }
@@ -671,6 +677,33 @@ fn legacy_focus_id() -> String {
     read_focus_text(&legacy_focus_file()).unwrap_or_default()
 }
 
+/// Normalize a session identifier the same way session filenames do, so `HARNESS_SESSION`
+/// exported into `CLAUDE_ENV_FILE` and `session_id` in hook payloads always match.
+pub fn normalize_session(session: &str) -> String {
+    let cleaned: String = session
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    cleaned.chars().take(80).collect()
+}
+
+/// The agent session this process runs inside (`HARNESS_SESSION`), normalized, or empty.
+pub fn current_session() -> String {
+    let raw = std::env::var("HARNESS_SESSION").unwrap_or_default();
+    if raw.trim().is_empty() {
+        String::new()
+    } else {
+        normalize_session(&raw)
+    }
+}
+
 /// The old single `tasks/focus`, trusted only for the checkout the task it names belongs to, or
 /// for the main checkout when the record cannot be attributed. A linked worktree never inherits it.
 fn legacy_focus_for(root: &Path) -> String {
@@ -680,14 +713,20 @@ fn legacy_focus_for(root: &Path) -> String {
     }
     let trusted_for_main = paths::is_main_checkout(root);
     match load(&id) {
-        Ok(task) if !task.root.is_empty() && Path::new(&task.root).is_dir() => {
-            if paths::checkout(Path::new(&task.root)) == paths::checkout(root) {
+        Ok(task) if !task.root.is_empty() => {
+            if Path::new(&task.root).is_dir() {
+                if paths::checkout(Path::new(&task.root)) == paths::checkout(root) {
+                    id
+                } else {
+                    String::new()
+                }
+            } else if util::realpath(Path::new(&task.root)) == util::realpath(root) {
                 id
             } else {
                 String::new()
             }
         }
-        // The record cannot say which checkout it belongs to (missing, or its root is gone):
+        // The record cannot say which checkout it belongs to (damaged, or no root recorded):
         // the main checkout may have it; a linked worktree never inherits it.
         _ => {
             if trusted_for_main {
@@ -1227,6 +1266,11 @@ fn spawn_lineage(
         related: Vec::new(),
         context_tasks: Vec::new(),
         layer: parent.layer.clone(),
+        session: if take_focus {
+            current_session()
+        } else {
+            String::new()
+        },
         rest: Map::new(),
     };
     if kind == LineageKind::Inquiry {
@@ -1511,6 +1555,11 @@ pub fn create(
         related: Vec::new(),
         context_tasks: Vec::new(),
         layer: String::new(),
+        session: if take_focus {
+            current_session()
+        } else {
+            String::new()
+        },
         rest: Map::new(),
     };
     for text in dod {
@@ -1942,6 +1991,7 @@ pub fn set_state(
         task.closed = Some(util::iso(util::now()));
     }
     if state == "done" || state == "cancelled" || state == "paused" {
+        task.session.clear();
         clear_focus_for(task)?;
     }
     note(
@@ -2012,8 +2062,15 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
         }
     }
     set_focus_in(root, &task.id)?;
+    let session = current_session();
+    let session_changed = task.session != session;
+    if session_changed {
+        task.session = session;
+    }
     if ["queued", "paused", "stalled"].contains(&task.state.as_str()) {
         set_state(task, "active", "", None)?;
+    } else if session_changed {
+        save(task)?;
     }
     Ok(())
 }
@@ -5626,6 +5683,42 @@ mod tests {
         assert!(
             !other_home.join("tasks").exists(),
             "reading the team view must not write into another engineer's home"
+        );
+    }
+
+    #[test]
+    fn task_records_claiming_session_on_create_and_focus_and_clears_on_pause() {
+        let (mut home, root) = sandbox("tasks-session-");
+        home.set_more("HARNESS_SESSION", "S-alpha");
+        let mut task = new_task(&root, "Alpha task", NewTask::default());
+        assert_eq!(task.session, "S-alpha");
+        assert_eq!(load(&task.id).unwrap().session, "S-alpha");
+
+        // Focusing from another session transfers the session claim.
+        home.set_more("HARNESS_SESSION", "S-beta");
+        focus_in(&root, &mut task, "").unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "S-beta");
+
+        // Pausing clears the session claim.
+        set_state(&mut task, "paused", "stepping away", None).unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "");
+    }
+
+    #[test]
+    fn legacy_focus_for_deleted_root_does_not_leak_to_another_repo() {
+        let (_home, root_a) = sandbox("tasks-legacy-leak-");
+        let root_b = root_a.parent().unwrap().join("other-repo");
+        crate::testutil::repository(&root_b);
+        let task = new_task(&root_a, "Only in A", NewTask::default());
+        // Simulate an older engineer home with a single `tasks/focus` and a deleted root_a.
+        let _ = std::fs::remove_file(focus_file_for(&root_a));
+        util::atomic_write(&legacy_focus_file(), &format!("{}\n", task.id), util::DEFAULT_MODE)
+            .unwrap();
+        std::fs::remove_dir_all(&root_a).unwrap();
+        assert_eq!(
+            get_focus_in(&root_b),
+            "",
+            "a deleted root's legacy focus must not leak into an unrelated repo"
         );
     }
 }

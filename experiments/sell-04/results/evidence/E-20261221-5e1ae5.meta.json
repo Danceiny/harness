@@ -1,17 +1,17 @@
 {
-  "id": "E-20261221-20dffe",
-  "label": "sell-04 opp-parallel-verify-wait: measure",
+  "id": "E-20261221-5e1ae5",
+  "label": "sell-04 opp-20261221-parallel-verify-wait: measure",
   "task": "T-sell04-20261221-measure-parallel-verify-contenti",
   "command": "sh experiments/sell-04/measure_parallel_verify.sh --seat-seconds 1",
   "cwd": ".",
   "started": "2026-12-21T10:00:00Z",
-  "duration_s": 4.77,
+  "duration_s": 4.43,
   "exit_code": 0,
   "timed_out": false,
-  "head": "8f424e9aecc28ecf5097b4af85485a0b8cf9cc40",
+  "head": "19b556b3c7cf659ad818a1661fb10d3bfa0f9383",
   "branch": "main",
   "dirty": false,
   "engineer": "seller-demo",
-  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
   "artifacts": []
 }

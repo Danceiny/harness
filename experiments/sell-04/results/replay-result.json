@@ -1,6 +1,6 @@
 {
   "schema": "harness.sell.replay/v1",
-  "opportunity_id": "opp-parallel-verify-wait",
+  "opportunity_id": "opp-20261221-parallel-verify-wait",
   "ok": true,
   "tasks": {
     "measure": {
@@ -21,15 +21,15 @@
     }
   },
   "evidence_ids": [
-    "E-20261221-735230",
-    "E-20261221-20dffe",
-    "E-20261221-4e2b37",
-    "E-20261221-c2c626"
+    "E-20261221-c8abab",
+    "E-20261221-5e1ae5",
+    "E-20261221-2c3273",
+    "E-20261221-df6872"
   ],
-  "authorization": "Q-20261221-753fc0",
+  "authorization": "Q-20261221-0282ed",
   "validation": {
     "schema": "harness.sell.validation/v1",
-    "opportunity_id": "opp-parallel-verify-wait",
+    "opportunity_id": "opp-20261221-parallel-verify-wait",
     "kind": "external",
     "ok": true,
     "stage": "ready",

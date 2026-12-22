@@ -50,7 +50,7 @@ sell05-try-ok
 | 步骤 | 断言 | 对应证据 |
 |---|---|---|
 | `build` | `cargo test --locked --test golden --no-run` exit 0 | — |
-| `seat_contention` | `measure_parallel_verify.sh` exit 0 且 summary 为 `contention_reproduced=yes serial_clean=yes results_isolated=yes`（并发时 B 等待 A，串行对照不等；两提交结果不混） | `E-20261221-20dffe`（SELL-04 缩放复现） |
+| `seat_contention` | `measure_parallel_verify.sh` exit 0 且 summary 为 `contention_reproduced=yes serial_clean=yes results_isolated=yes`（并发时 B 等待 A，串行对照不等；两提交结果不混） | `E-20261221-5e1ae5`（SELL-04 缩放复现） |
 | `concurrent_golden` | 两条 lane 同时 `cargo test --locked --test golden -- golden_setup`，都 exit 0、`test result: ok`、`passed_per_lane=1`，且共享 `$TMPDIR` 下 `harness-golden*` 残留根为 0 | `E-20261221-9649e7`、`E-20261221-ae4c2a`、`E-20261221-dc5480`（#18 全量 golden，n=1） |
 | 末行 | `sell05-try-ok` | `E-20261221-f3dbd3`（热构建 15.65 s）、`E-20261221-9ab3ac`（冷构建 29.02 s） |
 

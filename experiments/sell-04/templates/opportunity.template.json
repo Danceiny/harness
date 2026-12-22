@@ -1,6 +1,6 @@
 {
   "schema": "harness.sell.opportunity/v1",
-  "opportunity_id": "opp-parallel-verify-wait",
+  "opportunity_id": "{{OPPORTUNITY_ID}}",
   "kind": "external",
   "title": "Cut the wait and human coordination of qualified deliveries when several agents run in parallel",
   "audience": {
@@ -19,6 +19,11 @@
         "type": "issue",
         "ref": "Danceiny/harness#18",
         "note": "measure lock wait, build dirs, ports and evidence seats in a concurrent run and a serial control"
+      },
+      {
+        "type": "issue",
+        "ref": "Danceiny/harness#34",
+        "note": "customer problem card opp-20261221-parallel-verify-wait and the measurement requirements for #18"
       }
     ],
     "statement": "When two agents run the repository gate in parallel worktrees, the second waits on a shared seat (fixed replay directory or build directory) and the wait is invisible until someone reruns or coordinates by hand.",
@@ -75,6 +80,15 @@
     "technical": {"status": "passed", "evidence_ids": ["{{EV_MEASURE}}", "{{EV_DEMO}}", "{{EV_TRIAL}}"]},
     "user": {"status": "not_started", "evidence_ids": []},
     "paid": {"status": "not_started", "evidence_ids": []}
+  },
+  "measurement": {
+    "requirements": "Danceiny/harness#34 experiments/sell-03/measurement-requirements.md (M1-M4: wait_minutes, rerun_count, human_minutes, misused_result_count per qualified delivery); the partial #18 data in experiments/rsi-006/results/metrics.json is n=1 and golden-corpus-only, not the full make verify measurement, so every metric stays pending 待 #18 实测",
+    "metrics": {
+      "wait_minutes": {"status": "pending", "value": null, "note": "待 #18 实测: wait minutes per qualified delivery for the full make verify, concurrent vs serial"},
+      "rerun_count": {"status": "pending", "value": null, "note": "待 #18 实测: reruns per delivery, with reason"},
+      "human_minutes": {"status": "pending", "value": null, "note": "待 #18 实测: human minutes per delivery"},
+      "misused_result_count": {"status": "pending", "value": null, "note": "待 #18 实测: misused verification results per experiment"}
+    }
   },
   "claims": [
     {"kind": "effect", "statement": "With one shared seat lock, parallel gate runs wait visibly instead of mixing results; shown in the scaled reproduction, not yet on real users", "evidence_ids": ["{{EV_MEASURE}}", "{{EV_TRIAL}}"]}

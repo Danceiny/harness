@@ -12,7 +12,11 @@ It checks the required fields of one opportunity record and the workflow rules:
     and each needs its own kind of evidence (a simulated trial never counts as
     user validation);
   * an internal refactor may skip the market steps (user and paid validation are
-    not_applicable); an external opportunity may not.
+    not_applicable); an external opportunity may not;
+  * a measurement marked pending is a placeholder: every metric is null and a
+    note says why, so missing data (待 #18 实测) is never read as a result; a
+    metric marked recorded needs a numeric value and recorded evidence, and a
+    missing value or evidence is refused as evidence_required.
 
 Usage:
     python3 validate_opportunity.py <opportunity.json>
@@ -59,6 +63,8 @@ EFFECT_KINDS = (
 )
 MARKET_STEPS = ("user", "paid")
 STEPS = ("technical", "user", "paid")
+MEASUREMENT_METRICS = ("wait_minutes", "rerun_count", "human_minutes", "misused_result_count")
+MEASUREMENT_STATUSES = ("recorded", "pending")
 
 
 def nonempty(value):
@@ -342,6 +348,50 @@ def validate(doc):
                 % (", ".join(missing) if missing else ("none cited" if not ids else "ok")),
             )
 
+    measurement = dict_of(doc.get("measurement"))
+    c.check(
+        "measurement.requirements",
+        nonempty(measurement.get("requirements")),
+        "measurement.requirements names the measurement requirements (issue #34 / #18)",
+    )
+    metrics = dict_of(measurement.get("metrics"))
+    for metric in MEASUREMENT_METRICS:
+        entry = metrics.get(metric)
+        if not isinstance(entry, dict):
+            c.check(
+                "measurement." + metric,
+                False,
+                "measurement.metrics.%s is required: pending with value null and a note, or recorded with a value and evidence_ids" % metric,
+            )
+            continue
+        status = entry.get("status")
+        c.check(
+            "measurement.%s.status" % metric,
+            status in MEASUREMENT_STATUSES,
+            "measurement.metrics.%s.status must be recorded or pending" % metric,
+        )
+        if status == "pending":
+            note = entry.get("note") if isinstance(entry.get("note"), str) else ""
+            c.check(
+                "measurement.%s.placeholder" % metric,
+                entry.get("value") is None and "待 #18 实测" in note,
+                "a pending metric keeps value null (never 0 or a guess) and a note marking it 待 #18 实测",
+            )
+        elif status == "recorded":
+            c.check(
+                "measurement.%s.value" % metric,
+                number(entry.get("value")),
+                "a recorded metric needs a numeric value",
+            )
+            ids = entry.get("evidence_ids") if isinstance(entry.get("evidence_ids"), list) else []
+            missing = missing_ids(ids)
+            c.check(
+                "measurement.%s.evidence" % metric,
+                bool(ids) and not missing,
+                "a recorded metric needs recorded evidence; missing or planned: %s"
+                % (", ".join(missing) if missing else ("none cited" if not ids else "ok")),
+            )
+
     decision = dict_of(doc.get("decision"))
     decision_status = decision.get("status")
     c.check("decision.status", decision_status in DECISION_STATUSES, "decision.status is required")
@@ -390,7 +440,10 @@ def validate(doc):
             "trial_without_evidence",
             "simulated_trial_is_not_user_validation",
         )
-    ) or any(r.startswith("validations.") and r.endswith(".evidence") for r in c.failed()):
+    ) or any(r.startswith("validations.") and r.endswith(".evidence") for r in c.failed()) or any(
+        r.startswith("measurement.") and (r.endswith(".evidence") or r.endswith(".value"))
+        for r in c.failed()
+    ):
         stage = "evidence_required"
     elif c.failed():
         stage = "refused"

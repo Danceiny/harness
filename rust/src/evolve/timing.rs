@@ -200,10 +200,17 @@ impl Case {
                 result = Balance::Uncertain;
                 continue;
             };
-            result = match (result, save.partial_cmp(&(delay + review))) {
-                (old, Some(std::cmp::Ordering::Equal)) => old,
-                (Balance::Tie | Balance::Wait, Some(std::cmp::Ordering::Greater)) => Balance::Wait,
-                (Balance::Tie | Balance::Act, Some(std::cmp::Ordering::Less)) => Balance::Act,
+            let cost = delay + review;
+            if !cost.is_finite() {
+                bail!("{}: delay plus review overflows for {unit}", self.id);
+            }
+            // A single rounding error (e.g. 0.1 + 0.2 vs 0.3) is no advantage.
+            if (save - cost).abs() <= f64::EPSILON * save.max(cost) {
+                continue;
+            }
+            result = match (result, save > cost) {
+                (Balance::Tie | Balance::Wait, true) => Balance::Wait,
+                (Balance::Tie | Balance::Act, false) => Balance::Act,
                 _ => Balance::Uncertain,
             };
         }
@@ -296,7 +303,10 @@ impl Case {
             return (
                 "owner_review",
                 "review is overdue or after the latest start",
-                w.fallback.clone(),
+                format!(
+                    "Ask the owner to reassess. Proposed fallback: {}",
+                    w.fallback
+                ),
             );
         }
         let reason = match balance {
@@ -440,7 +450,23 @@ mod tests {
         assert!(due.next.contains("Ask the owner") && due.next.contains("current adapter"));
         let mut past = opportunity();
         past.wait.as_mut().unwrap().review_at = "2026-12-24T10:00:00Z".into();
-        assert_eq!(check(past).decision, "owner_review");
+        past.authorization = Authorization::Required;
+        let review = check(past);
+        assert_eq!(review.decision, "owner_review");
+        assert!(review.next.starts_with("Ask the owner"));
+        assert!(review
+            .next
+            .contains("Proposed fallback: Keep the current adapter."));
+    }
+
+    #[test]
+    fn rounding_cannot_turn_a_tie_into_a_reason_to_act() {
+        let mut c = opportunity();
+        let cost = c.costs.get_mut("human_minutes").unwrap();
+        cost.save = Estimate::known(0.3);
+        cost.delay = Estimate::known(0.1);
+        cost.review = Estimate::known(0.2);
+        assert_eq!(check(c).decision, "owner_review");
     }
 
     #[test]
@@ -491,6 +517,11 @@ mod tests {
         assert!(c.assess(now).is_err());
         let mut c = opportunity();
         c.costs.get_mut("human_minutes").unwrap().delay = Estimate::known(-1.);
+        assert!(c.assess(now).is_err());
+        let mut c = opportunity();
+        let cost = c.costs.get_mut("human_minutes").unwrap();
+        cost.delay = Estimate::known(f64::MAX);
+        cost.review = Estimate::known(f64::MAX);
         assert!(c.assess(now).is_err());
     }
 }

@@ -19,7 +19,7 @@ reaches for the right page at the right moment instead of reading everything up 
 
 | Playbook | Load when | The idea in one line |
 |---|---|---|
-| `priority` | Choosing what to do next; a new message or deadline arrives | Urgent × important decides order; verify in proportion to risk; step back before sinking more time into one corner |
+| `priority` | Choosing what to do next; a new message or deadline arrives | Harm already happening outranks exposure that is only possible; urgent × important then orders the board; a human re-rank is executed and said aloud |
 | `business-architecture` | A change crosses teams, roles, partners or customers | Systems mirror the organisations that build them (Conway): find the owner before the code |
 | `technical-architecture` | Placing a change; adding a table, field, endpoint, flag or file | Domains, repositories, services, clusters — and no new entity without a proven need |
 | `call-chain` | Touching a request path; adding a dependency; timeouts and retries | Trace it end to end; mark each dependency strong or weak; a weak one must be able to fail |

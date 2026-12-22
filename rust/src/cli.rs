@@ -807,6 +807,17 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "recommend",
                     "your recommended option or default action when escalating",
                 ),
+                append(
+                    "tried",
+                    "PATH",
+                    "a path already tried inside your own authority (repeatable; required above the ladder's lowest class)",
+                ),
+                opt(
+                    "why_human",
+                    "why none of the tried paths can resolve it — what only the human can give (required above the ladder's lowest class)",
+                )
+                .with_long("why-human")
+                .with_value_name("WHY"),
                 task_opt(),
             ],
             vec![],
@@ -3124,6 +3135,35 @@ mod tests {
 
         let error = parse(&argv(&["task", "block", "--reason", "r"])).unwrap_err();
         assert!(error.message.contains("--need"), "{}", error.message);
+
+        // `task block --tried` repeats and `--why-human` reads under its destination name;
+        // neither is required by the parser (hygiene tasks and no-severity tasks block without them).
+        let args = parse(&argv(&[
+            "task",
+            "block",
+            "--reason",
+            "the secret-scan gate refuses plaintext",
+            "--need",
+            "the release owner's approval",
+            "--tried",
+            "checked the encrypted secrets store",
+            "--tried",
+            "asked the platform owner for a staging key",
+            "--why-human",
+            "only the release owner can approve the prod key",
+        ]))
+        .unwrap();
+        assert_eq!(args.opt("why_human"), "only the release owner can approve the prod key");
+        assert_eq!(
+            args.list("tried"),
+            [
+                "checked the encrypted secrets store",
+                "asked the platform owner for a staging key"
+            ]
+        );
+        let args = parse(&argv(&["task", "block", "--reason", "r", "--need", "n"])).unwrap();
+        assert!(args.list("tried").is_empty());
+        assert_eq!(args.opt("why_human"), "");
 
         let args = parse(&argv(&["lease", "add", "path", "/tmp/x"])).unwrap();
         assert_eq!(args.opt("kind"), "path");

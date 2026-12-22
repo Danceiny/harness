@@ -139,8 +139,13 @@ an `incident` P1 comes before a `hygiene` P0; a task with no severity stated sit
 override a lower one, but a lower-class gate that exists to prevent the higher-class harm itself (a
 secret-scan gate blocking plaintext credentials, a money-path scenario check) is not a conflict — find the
 path that satisfies both first. Only when no such path exists: take the higher class and record an exception
-with the fact, the gate, the paths tried, the compensating control, an expiry and a follow-up task. The
-session brief prints the ladder and this rule; enforcing it on `harness task block` is not built yet.
+with the fact, the gate, the paths tried, the compensating control, an expiry and a follow-up task. A task
+above the ladder's lowest class cannot be blocked with `harness task block` without `--tried "<path already
+tried inside your authority>"` (repeatable) and `--why-human "<why none of them can resolve it — what only
+the human can give>"`: the command refuses the block naming the missing flag, and the stop gate refuses to
+let the agent stop on such a block until both are recorded and somebody has been asked. `harness task show`,
+the session brief, the handoff and `harness board` show the tried paths and the why-human (unchanged when
+they are empty). The session brief prints the ladder and this rule.
 (→ [authorization](authorization.md#priority-conflicts-when-a-gate-blocks-a-higher-class))
 
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
@@ -152,9 +157,10 @@ raised to that layer or an ask carries it to that layer's owner
 (→ [org layers](org-layers.md#layer-ladder-org-seating)).
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
-says exactly what is needed), `stalled` (the agent stopped making progress; a human was notified) and
-`cancelled`. One task is in hand per checkout, and a new task created while another is in hand in that
-checkout waits in the queue.
+says exactly what is needed, and above the ladder's lowest class also what was already tried and why only a
+human can move it: `harness task block --tried … --why-human …`), `stalled` (the agent stopped making
+progress; a human was notified) and `cancelled`. One task is in hand per checkout, and a new task created
+while another is in hand in that checkout waits in the queue.
 
 **One task in hand per checkout.** Sibling git worktrees of one repository are separate checkouts: each has
 its own focus (`tasks/focus-<checkout>` in the engineer home, a short digest of the checkout's git

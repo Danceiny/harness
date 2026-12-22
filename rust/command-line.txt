@@ -133,7 +133,7 @@ self
 setup	--bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	
-task block	--need --reason --recommend --task -t
+task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task detach	--session
 task due	--task -t

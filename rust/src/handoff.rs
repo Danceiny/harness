@@ -172,8 +172,11 @@ pub fn render_meta(task: &Task) -> String {
             format!(" · recommended: {}", blocked.recommend)
         };
         lines.push(format!(
-            "**Blocked** — {} · needs: {}{}",
-            blocked.reason, blocked.need, rec
+            "**Blocked** — {} · needs: {}{}{}",
+            blocked.reason,
+            blocked.need,
+            rec,
+            tasks::blocked_evidence_text(blocked)
         ));
         lines.push(String::new());
     }
@@ -886,6 +889,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_managed_block_shows_the_tried_paths_and_why_a_human_is_needed() {
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.state = "blocked".to_string();
+        task.blocked = Some(crate::tasks::Blocked {
+            reason: "the secret-scan gate refuses plaintext".to_string(),
+            need: "the release owner's approval of the prod key".to_string(),
+            recommend: String::new(),
+            tried: vec![
+                "checked the repo's encrypted secrets store".to_string(),
+                "asked the platform owner for a staging key".to_string(),
+            ],
+            why_human: "only the release owner can approve the prod key".to_string(),
+            since: String::new(),
+            rest: Default::default(),
+        });
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains(
+                "**Blocked** — the secret-scan gate refuses plaintext · needs: the release owner's approval of the prod key · tried: checked the repo's encrypted secrets store; asked the platform owner for a staging key · why-human: only the release owner can approve the prod key"
+            ),
+            "{block}"
+        );
+        // Without tried or why-human the Blocked line is exactly as before.
+        let mut plain = task.clone();
+        plain.blocked = Some(crate::tasks::Blocked {
+            reason: "gateway sandbox down".to_string(),
+            need: "a working sandbox".to_string(),
+            recommend: String::new(),
+            tried: Vec::new(),
+            why_human: String::new(),
+            since: String::new(),
+            rest: Default::default(),
+        });
+        let block = split_block(&render_meta(&plain)).1;
+        assert!(
+            block.contains("**Blocked** — gateway sandbox down · needs: a working sandbox\n"),
+            "{block}"
+        );
+        assert!(!block.contains("tried:") && !block.contains("why-human:"), "{block}");
+    }
+
     // --- refresh ---------------------------------------------------------------------------
 
     #[test]
@@ -911,6 +957,8 @@ mod tests {
             reason: "gateway sandbox down".to_string(),
             need: "a working sandbox".to_string(),
             recommend: String::new(),
+            tried: Vec::new(),
+            why_human: String::new(),
             since: String::new(),
             rest: Default::default(),
         });

@@ -400,6 +400,14 @@ pub struct Blocked {
     /// Recommended option or default action when escalating candidly; omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub recommend: String,
+    /// Paths already tried inside the engineer's own authority before escalating, one per entry;
+    /// omitted when empty so older records stay byte-identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tried: Vec<String>,
+    /// Why none of the tried paths can resolve it — what only the human can give; omitted when
+    /// empty so older records stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why_human: String,
     pub since: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -411,6 +419,8 @@ impl Default for Blocked {
             reason: String::new(),
             need: String::new(),
             recommend: String::new(),
+            tried: Vec::new(),
+            why_human: String::new(),
             since: String::new(),
             rest: Map::new(),
         }
@@ -1400,6 +1410,119 @@ pub fn severity_text(task: &Task) -> String {
     } else {
         format!("{} — {}", task.severity, task.severity_evidence)
     }
+}
+
+/// The ladder's lowest class (last in the list, `hygiene` by default).
+pub fn lowest_class(ladder: &[String]) -> &str {
+    ladder.last().map(String::as_str).unwrap_or("hygiene")
+}
+
+/// Whether `severity` names a class above the ladder's lowest (`incident`, `exposure`, `gate` by
+/// default). Empty severity, the lowest class itself, or a class the ladder no longer lists is not
+/// above it — those tasks block as they always did.
+pub fn severity_above_lowest(severity: &str, ladder: &[String]) -> bool {
+    let class = severity.trim().to_lowercase();
+    !class.is_empty()
+        && class != lowest_class(ladder)
+        && ladder.iter().any(|known| *known == class)
+}
+
+/// What a blocker above the ladder's lowest class must show: at least one `--tried` path and a
+/// non-empty `--why-human`. Returns the flags still missing, in the order they are asked for.
+pub fn block_evidence_missing(
+    severity: &str,
+    ladder: &[String],
+    tried: &[String],
+    why_human: &str,
+) -> Vec<&'static str> {
+    if !severity_above_lowest(severity, ladder) {
+        return Vec::new();
+    }
+    let mut missing = Vec::new();
+    if !tried.iter().any(|entry| !entry.trim().is_empty()) {
+        missing.push("--tried");
+    }
+    if why_human.trim().is_empty() {
+        missing.push("--why-human");
+    }
+    missing
+}
+
+/// Refuse a blocker above the ladder's lowest class that does not say what was already tried and
+/// why only a human can move it. Naming the missing flags and the class that requires them.
+pub fn validate_block_evidence(
+    ladder: &[String],
+    severity: &str,
+    tried: &[String],
+    why_human: &str,
+) -> Result<()> {
+    let missing = block_evidence_missing(severity, ladder, tried, why_human);
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let lowest = lowest_class(ladder);
+    let class = severity.trim().to_lowercase();
+    let example = if missing.len() == 2 {
+        "`--tried \"<path already tried inside your authority>\" --why-human \"<why none of them can resolve it — what only the human can give>\""
+    } else if missing[0] == "--tried" {
+        "`--tried \"<path already tried inside your authority>\"`"
+    } else {
+        "`--why-human \"<why none of the tried paths can resolve it — what only the human can give>\"`"
+    };
+    bail!(
+        "a blocker above {lowest} must say what was already tried inside your authority and why \
+         only a human can move it (this task is `{class}`): add {example}"
+    );
+}
+
+/// The tried paths and why-human of a blocker as one suffix for the lines that show a blocked
+/// task: empty when neither is recorded, so records written before them stay byte-identical.
+pub fn blocked_evidence_text(blocked: &Blocked) -> String {
+    let mut parts = Vec::new();
+    if !blocked.tried.is_empty() {
+        parts.push(format!("tried: {}", blocked.tried.join("; ")));
+    }
+    if !blocked.why_human.is_empty() {
+        parts.push(format!("why-human: {}", blocked.why_human));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", parts.join(" · "))
+    }
+}
+
+/// What the stop gate refuses a blocked task above the ladder's lowest class for when its blocker
+/// does not say what was already tried or why only a human can move it. `None` when the block
+/// carries both, or the task states no severity or sits at the lowest class (which keep the old
+/// rule: a block only has to have asked somebody).
+pub fn block_evidence_gate_problem(task: &Task) -> Option<String> {
+    let blocked = task.blocked.as_ref()?;
+    let ladder = ladder_of(task);
+    let missing = block_evidence_missing(&task.severity, &ladder, &blocked.tried, &blocked.why_human);
+    if missing.is_empty() {
+        return None;
+    }
+    let lowest = lowest_class(&ladder);
+    let class = task.severity.trim().to_lowercase();
+    let flags = if missing.len() == 2 {
+        "--tried \"<path already tried inside your authority>\" --why-human \"<why none of them can resolve it — what only the human can give>\""
+    } else if missing[0] == "--tried" {
+        "--tried \"<path already tried inside your authority>\""
+    } else {
+        "--why-human \"<why none of the tried paths can resolve it — what only the human can give>\""
+    };
+    let names = if missing.len() == 2 {
+        "--tried or --why-human".to_string()
+    } else {
+        missing[0].to_string()
+    };
+    let need = util::one_line(&blocked.need, 120);
+    Some(format!(
+        "blocked as `{class}` on “{need}” without {names}: a blocker above {lowest} must say what \
+         was already tried inside your authority and why only a human can move it — run `harness \
+         task block --reason \"<fact>\" --need \"{need}\" {flags}`"
+    ))
 }
 
 /// The ladder as one line for the session brief: the classes, highest first, and the rule that
@@ -2608,13 +2731,44 @@ pub fn block(task: &mut Task, reason: &str, need: &str) -> Result<()> {
 }
 
 pub fn block_with(task: &mut Task, reason: &str, need: &str, recommend: &str) -> Result<()> {
+    block_with_evidence(task, reason, need, recommend, &[], "")
+}
+
+/// [`block_with`] plus what a blocker above the ladder's lowest class must show: the paths already
+/// tried inside the engineer's own authority (`tried`, one per entry) and why none of them can
+/// resolve it — what only the human can give (`why_human`). A task with no severity, or at the
+/// ladder's lowest class, may leave both empty, exactly as before.
+pub fn block_with_evidence(
+    task: &mut Task,
+    reason: &str,
+    need: &str,
+    recommend: &str,
+    tried: &[String],
+    why_human: &str,
+) -> Result<()> {
     if reason.trim().is_empty() || need.trim().is_empty() {
         bail!("blocking needs --reason (the fact) and --need (what only the human can provide)");
     }
+    let tried: Vec<String> = tried
+        .iter()
+        .map(|entry| {
+            let line = util::one_line(entry, 300);
+            if line.is_empty() {
+                bail!(
+                    "--tried needs a path already tried inside your authority (got an empty value)"
+                );
+            }
+            Ok(line)
+        })
+        .collect::<Result<Vec<String>>>()?;
+    let why_human = util::one_line(why_human, 300);
+    validate_block_evidence(&ladder_of(task), &task.severity, &tried, &why_human)?;
     let blocked = Blocked {
         reason: util::one_line(reason, 300),
         need: util::one_line(need, 300),
         recommend: util::one_line(recommend, 300),
+        tried,
+        why_human,
         since: util::iso(util::now()),
         rest: Map::new(),
     };
@@ -2635,6 +2789,21 @@ pub fn block_with(task: &mut Task, reason: &str, need: &str, recommend: &str) ->
     ];
     if !blocked.recommend.is_empty() {
         fields.push(("recommend", Value::String(blocked.recommend.clone())));
+    }
+    if !blocked.tried.is_empty() {
+        fields.push((
+            "tried",
+            Value::Array(
+                blocked
+                    .tried
+                    .iter()
+                    .map(|entry| Value::String(entry.clone()))
+                    .collect(),
+            ),
+        ));
+    }
+    if !blocked.why_human.is_empty() {
+        fields.push(("why_human", Value::String(blocked.why_human.clone())));
     }
     journal::log("task.state", project_of(task).as_ref(), fields);
     Ok(())
@@ -4805,6 +4974,128 @@ mod tests {
         assert_eq!(record.blocked.as_ref().unwrap().need, "the vendor login");
         set_state(&mut task, "active", "login received", None).unwrap();
         assert_eq!(load(&task.id).unwrap().state, "active");
+    }
+
+    #[test]
+    fn a_blocker_above_hygiene_must_show_what_was_tried_and_why_a_human_is_needed() {
+        let (_home, root) = sandbox("tasks-");
+        let mut task = new_task(&root, "Rotate the leaked key", NewTask::default());
+        amend(
+            &mut task,
+            "severity exposure",
+            &[
+                ("severity", Value::String("exposure".to_string())),
+                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+            ],
+        )
+        .unwrap();
+        let tried = vec!["checked the repository's encrypted secrets store".to_string()];
+        // Without --tried, without --why-human: refused, naming the flag and the class.
+        let error = block_with_evidence(&mut task, "need the gate", "the release key", "", &[], "only the release owner has it")
+            .unwrap_err();
+        assert!(
+            error.message.contains("--tried")
+                && error.message.contains("hygiene")
+                && error.message.contains("exposure"),
+            "{}",
+            error.message
+        );
+        assert_eq!(task.state, "active", "a refused block changes nothing");
+        let error = block_with_evidence(&mut task, "need the gate", "the release key", "", &tried, "")
+            .unwrap_err();
+        assert!(
+            error.message.contains("--why-human") && error.message.contains("hygiene"),
+            "{}",
+            error.message
+        );
+        // A whitespace-only --tried entry is refused too.
+        let error = block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "",
+            &["   ".to_string()],
+            "only the release owner has it",
+        )
+        .unwrap_err();
+        assert!(error.message.contains("--tried"), "{}", error.message);
+        let error = block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "",
+            &[String::new()],
+            "only the release owner has it",
+        )
+        .unwrap_err();
+        assert!(error.message.contains("--tried"), "{}", error.message);
+        // With both, the block is accepted and both are stored.
+        block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "rotate through staging",
+            &tried,
+            "only the release owner can approve the prod key",
+        )
+        .unwrap();
+        let blocked = load(&task.id).unwrap().blocked.unwrap();
+        assert_eq!(blocked.tried, tried);
+        assert_eq!(blocked.why_human, "only the release owner can approve the prod key");
+        assert_eq!(blocked.recommend, "rotate through staging");
+        // At the lowest class, or with no severity, the old call needs neither.
+        for class in ["hygiene", ""] {
+            let mut plain = new_task(&root, "Tidy docs", NewTask::default());
+            amend(
+                &mut plain,
+                "severity",
+                &[("severity", Value::String(class.to_string()))],
+            )
+            .unwrap();
+            block(&mut plain, "The vendor console wants a login", "the vendor login").unwrap();
+            let record = load(&plain.id).unwrap();
+            let blocked = record.blocked.unwrap();
+            assert!(blocked.tried.is_empty() && blocked.why_human.is_empty(), "{class}");
+            assert_eq!(record.state, "blocked");
+        }
+        // Neither new key is written when empty: old records and hygiene blocks keep their shape.
+        let raw = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(raw.contains("\"tried\""), "{raw}");
+        assert!(raw.contains("\"why_human\""), "{raw}");
+        for class in ["hygiene", ""] {
+            let plain = all_tasks()
+                .unwrap()
+                .into_iter()
+                .find(|other| other.title == "Tidy docs" && other.severity == class)
+                .unwrap();
+            let raw = std::fs::read_to_string(task_dir(&plain.id).join(TASK_FILE)).unwrap();
+            assert!(!raw.contains("\"tried\""), "{raw}");
+            assert!(!raw.contains("\"why_human\""), "{raw}");
+        }
+        // A record written before the new fields existed still loads.
+        let mut old: Value = serde_json::from_str(&raw).unwrap();
+        if let Some(blocked) = old.get_mut("blocked").and_then(Value::as_object_mut) {
+            blocked.remove("tried");
+            blocked.remove("why_human");
+        }
+        let loaded: Task = serde_json::from_value(old).unwrap();
+        let loaded_blocked = loaded.blocked.unwrap();
+        assert!(loaded_blocked.tried.is_empty() && loaded_blocked.why_human.is_empty());
+
+        // A custom ladder: the class above the lowest is whatever the ladder puts there.
+        let custom = vec!["blocker".to_string(), "nitty".to_string()];
+        assert!(severity_above_lowest("blocker", &custom));
+        assert!(!severity_above_lowest("nitty", &custom));
+        assert!(!severity_above_lowest("", &custom));
+        assert!(!severity_above_lowest("unknown", &custom));
+        let error = validate_block_evidence(&custom, "blocker", &[], "").unwrap_err();
+        assert!(
+            error.message.contains("above nitty") && error.message.contains("--tried"),
+            "{}",
+            error.message
+        );
+        // A ladder no longer listing the task's class treats it as below the lowest.
+        assert!(!severity_above_lowest("incident", &custom));
     }
 
     #[test]

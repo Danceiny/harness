@@ -8,6 +8,9 @@ Issue [#11](https://github.com/Danceiny/harness/issues/11) 要求 harness 支持
 
 调查日期：2026-12-20。本机上的 CC Switch **4.0.58**。19 个工具清单的来源：[CC Switch getting started](https://ccswitch.io/en/docs?section=getting-started) 和 [farion1231/cc-switch](https://github.com/farion1231/cc-switch)。
 
+重新实测的矩阵与一次双版本 Claude Code 实时升级演练（2026-12-22，CC Switch 4.0.59，Claude Code 2.1.352 → 2.1.353）见
+[ECO-01](../experiments/eco-01/capability-matrix.zh-CN.md)：该页逐格标明实测 / 文档 / 未知，附版本与原始结果。
+
 共存工具各司其职：
 
 | 工具 | 负责 | harness 不做 |

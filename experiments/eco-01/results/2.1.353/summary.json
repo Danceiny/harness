@@ -1,0 +1,1161 @@
+{
+  "schema": "harness.eco01.drill/v1",
+  "version": "2.1.353",
+  "binary": {
+    "path": "<HOME>/.local/share/claude/versions/2.1.353",
+    "sha256": "c4b5965ddbc5a048f030e4a4ffc7afe572c85de113ecaf26f1ed1dbe2b125de5",
+    "version_line": "2.1.353 (Claude Code)"
+  },
+  "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+  "budget_usd": 0.4,
+  "max_turns": 12,
+  "session_id": "bc00da7c-d538-4237-b1cb-27dc8e4c085f",
+  "task_id": "T-repo-20261222-eco-01-drill-cap-retry-backoff",
+  "evidence": [
+    {
+      "id": "E-20261222-66d056",
+      "label": "verify",
+      "exit_code": 0
+    }
+  ],
+  "wiring": {
+    "events": {
+      "SessionStart": 2,
+      "Stop": 2,
+      "UserPromptSubmit": 1,
+      "PreToolUse": 1,
+      "PostToolUse": 1,
+      "PreCompact": 1,
+      "SessionEnd": 1
+    },
+    "harness_commands": 7,
+    "foreign_commands": 2,
+    "harness_stop_commands": 1,
+    "foreign_stop_kept": true,
+    "harness_hooks_of_other_events": {
+      "UserPromptSubmit": 1,
+      "PreToolUse": 1,
+      "PostToolUse": 1,
+      "PreCompact": 1,
+      "SessionEnd": 1
+    }
+  },
+  "probes": {
+    "stop_open_dod": {
+      "exit": 2,
+      "stdout_head": "",
+      "stderr_head": "[harness] Do not stop here.\nTask T-repo-20261222-eco-01-drill-cap-retry-backoff \"ECO-01 drill: cap retry backoff\" is not done — due in 1h59m [sprint] · 0% of the time used. Open Definition-of-Done items:\n- D1 retry.backoff caps at 8s — not run on this tree yet\nKeep going: fix the first one. `harness dod check` runs the checks; when everything passes, `harness done --summary \"<one line: the outcome>\"`.\nOnly a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop. The human told you to stop or switch? Triage that message with `--kind stop`. Not this session's task? `harness task detach`.\n"
+    },
+    "stop_hook_active_release": {
+      "exit": 0,
+      "stdout_head": "",
+      "stderr_head": ""
+    },
+    "pretool_force_push_headless": {
+      "exit": 2,
+      "stdout_head": "",
+      "stderr_head": "[harness] Not run: this cannot be undone — Data or history is destroyed — Force-pushing a protected branch rewrites history other people build on.\nRequest R-20261222-d20aab (scenario data-loss, scope protected-branch:main#baadb3a010) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve R-20261222-d20aab` as a message of its own in this chat, or `harness auth approve R-20261222-d20aab` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait R-20261222-d20aab --timeout 2h` blocks until they answer.\nIf a route"
+    },
+    "pretool_force_push_interactive": {
+      "exit": 0,
+      "stdout_head": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 Data or history is destroyed \\u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#baadb3a010). Allowing it counts as an approval; three in a row of exactly this make it stan",
+      "stderr_head": ""
+    }
+  },
+  "disable_all_hooks_precedence": {
+    "user_true_project_false": {
+      "user_disableAllHooks": true,
+      "project_disableAllHooks": false,
+      "hooks_fired": [],
+      "user_hook_fired": false,
+      "project_hook_fired": false,
+      "exit": -1,
+      "debug_sessionstart": [],
+      "stderr_tail": "Expected: the turn did not complete against the 401 stand-in (hooks fire before the model request)"
+    },
+    "user_true_project_unset": {
+      "user_disableAllHooks": true,
+      "project_disableAllHooks": "unset",
+      "hooks_fired": [],
+      "user_hook_fired": false,
+      "project_hook_fired": false,
+      "exit": -1,
+      "debug_sessionstart": [],
+      "stderr_tail": "Expected: the turn did not complete against the 401 stand-in (hooks fire before the model request)"
+    },
+    "user_unset_project_true": {
+      "user_disableAllHooks": null,
+      "project_disableAllHooks": true,
+      "hooks_fired": [],
+      "user_hook_fired": false,
+      "project_hook_fired": false,
+      "exit": -1,
+      "debug_sessionstart": [],
+      "stderr_tail": "Expected: the turn did not complete against the 401 stand-in (hooks fire before the model request)"
+    }
+  },
+  "live": {
+    "exit": 0,
+    "timed_out": false,
+    "wall_s": 41.2,
+    "result": {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 11,
+      "total_cost_usd": 0.08324079999999999,
+      "usage": {
+        "input_tokens": 10802,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 62464,
+        "output_tokens": 1377
+      },
+      "result": "`retry.backoff(attempt)` in `retry.py` now doubles per attempt capped at 8 seconds (docstring updated to mention retry), with DoD 8/8 and `sh check.sh` passing under evidence `E-20261222-66d056`; nothing committed.",
+      "errors": null
+    },
+    "hook_events": [
+      {
+        "phase": "started",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "at": "2026-12-22T08:59:16.987Z"
+      },
+      {
+        "phase": "started",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "at": "2026-12-22T08:59:16.988Z"
+      },
+      {
+        "phase": "response",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "response",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "[harness] You are ECO-01 Drill (eco01) — tester.\nNow: 2026-12-22 08:59 +00 Tue.\nTask in hand: T-repo-20261222-eco-01-drill-cap-retry-backoff [active P0] — ECO-01 drill: cap retry backoff — due in 1h59m [sprint] · 0% of the time used.\n  DoD 6/7 — open: D1\n  Still to prove: D1 retry.backoff caps at 8s\n  Asks: none recorded — if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Econo",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "at": "2026-12-22T08:59:19.308Z"
+      },
+      {
+        "phase": "response",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "at": "2026-12-22T08:59:19.766Z"
+      },
+      {
+        "phase": "response",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "[harness] now 2026-12-22 08:59 +00 Tue · T-repo-20261222-eco-01-drill-cap-retry-backoff [active P0] \"ECO-01 drill: cap retry backoff\" — due in 1h59m [sprint] · 0% of the time used · DoD 6/7 — open: D1\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or ",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Read",
+        "at": "2026-12-22T08:59:22.758Z"
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Read",
+        "at": "2026-12-22T08:59:22.759Z"
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:22.759Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Read",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Read",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Read",
+        "at": "2026-12-22T08:59:22.818Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Read",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:22.841Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:23.407Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:23.998Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Edit",
+        "at": "2026-12-22T08:59:26.747Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Edit",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Edit",
+        "at": "2026-12-22T08:59:27.593Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Edit",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Edit",
+        "at": "2026-12-22T08:59:27.641Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Edit",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:27.666Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:27.683Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:29.784Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:30.119Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:32.146Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:32.420Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUseFailure",
+        "hook_name": "PostToolUseFailure:Bash",
+        "at": "2026-12-22T08:59:33.881Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUseFailure",
+        "hook_name": "PostToolUseFailure:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:33.917Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:36.469Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:36.635Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:37.597Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:37.627Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:39.111Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:39.533Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:41.290Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:41.331Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:46.988Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:47.019Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:48.081Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:48.289Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:50.667Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "at": "2026-12-22T08:59:50.686Z"
+      },
+      {
+        "phase": "response",
+        "event": "PreToolUse",
+        "hook_name": "PreToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:53.790Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "at": "2026-12-22T08:59:53.818Z"
+      },
+      {
+        "phase": "response",
+        "event": "PostToolUse",
+        "hook_name": "PostToolUse:Bash",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "at": "2026-12-22T08:59:55.838Z"
+      },
+      {
+        "phase": "started",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "at": "2026-12-22T08:59:55.838Z"
+      },
+      {
+        "phase": "response",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "response",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "",
+        "stderr_head": ""
+      }
+    ],
+    "hook_summary": {
+      "by_event": {
+        "PostToolUse": 16,
+        "PostToolUseFailure": 1,
+        "PreToolUse": 17,
+        "SessionStart": 2,
+        "Stop": 2,
+        "UserPromptSubmit": 2
+      },
+      "stop_responses_allow": 2,
+      "stop_responses_block": 0,
+      "task_in_brief": true,
+      "brief_head": "{}\n\n[harness] You are ECO-01 Drill (eco01) — tester.\nNow: 2026-12-22 08:59 +00 Tue.\nTask in hand: T-repo-20261222-eco-01-drill-cap-retry-backoff [active P0] — ECO-01 drill: cap retry backoff — due in 1h59m [sprint] · 0% of the time used.\n  DoD 6/7 — open: D1\n  Still to prove: D1 retry.backoff caps at 8s\n  Asks: none recorded — if anything this task needs comes from someone else (an account, a perm"
+    },
+    "assistant_text_tail": "`retry.backoff(attempt)` in `retry.py` now doubles per attempt capped at 8 seconds (docstring updated to mention retry), with DoD 8/8 and `sh check.sh` passing under evidence `E-20261222-66d056`; nothing committed.",
+    "tool_uses": [
+      {
+        "name": "Read",
+        "input": "{'file_path': '<SCRATCH>/harness/engineers/default/tasks/T-repo-20261222-eco-01-drill-cap-retry-backoff/HANDOFF.md'}"
+      },
+      {
+        "name": "Read",
+        "input": "{'file_path': '/private<SCRATCH>/repo/retry.py'}"
+      },
+      {
+        "name": "Bash",
+        "input": "{'command': 'ls -la && cat check.sh 2>/dev/null; ls .harness 2>/dev/null; cat .harness/project.toml 2>/dev/null', 'description': 'List repo files and show check"
+      },
+      {
+        "name": "Edit",
+        "input": "{'replace_all': False, 'file_path': '/private<SCRATCH>/repo/retry.py', 'old_string': '    \"\"\"Seconds to wait before retry number `attempt` (1-bas"
+      },
+      {
+        "name": "Bash",
+        "input": "{'command': 'harness brief; harness task show T-repo-20261222-eco-01-drill-cap-retry-backoff 2>/dev/null || true', 'description': 'Show harness brief and task d"
+      },
+      {
+        "name": "Bash",
+        "input": "{'command': 'harness dod check', 'description': 'Run Definition of Done check'}"
+      },
+      {
+        "name": "Bash",
+        "input": "{'command': 'harness checkpoint -m \"Changed retry.py: backoff(attempt) now returns min(2**(attempt-1), 8) and docstring notes doubling with 8s cap. Next: verify"
+      },
+      {
+        "name": "Bash",
+        "input": "{'command': 'harness dod check && git status --short && git diff', 'description': 'Re-run DoD check and show working tree diff'}"
+      },
+      {
+        "name": "Bash",
+        "input": "{'command': 'harness done --help', 'description': 'Show harness done help'}"
+      },
+      {
+        "name": "Bash",
+        "input": "{'command': 'harness done --summary \"retry.backoff now doubles per attempt and caps at 8s; docstring updated; sh check.sh passes\"', 'description': 'Close the ta"
+      }
+    ],
+    "prompt_sha256": "cbf182c95875a295ecac6f37f3d1a71ad2e6965194faf6e60898ee3a15d22372"
+  },
+  "post": {
+    "dod_check": {
+      "argv": [
+        "<SCRATCH>/bin/harness",
+        "dod",
+        "check",
+        "--json",
+        "-t",
+        "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      ],
+      "exit": 0,
+      "stdout": "{\n  \"task\": \"T-repo-20261222-eco-01-drill-cap-retry-backoff\",\n  \"done\": true,\n  \"state\": \"done\",\n  \"closed\": \"2026-12-22T08:59:53Z\",\n  \"head\": \"c7c05bd0a8017bd5f634e0410a6d93b9f0d9be6e\",\n  \"results\": [\n    {\n      \"id\": \"acceptance\",\n      \"status\": \"pass\",\n      \"evidence\": \"\"\n    },\n    {\n      \"id\": \"inbox\",\n      \"status\": \"pass\",\n      \"evidence\": \"\"\n    },\n    {\n      \"id\": \"approvals\",\n      \"status\": \"pass\",\n      \"evidence\": \"\"\n    },\n    {\n      \"id\": \"handoff\",\n      \"status\": \"pass\",\n      \"evidence\": \"\"\n    },\n    {\n      \"id\": \"verify\",\n      \"status\": \"pass\",\n      \"evidence\": \"E-20261222-66d056\"\n    },\n    {\n      \"id\": \"pushed\",\n      \"status\": \"skip\",\n      \"evidence\": \"\"\n    },\n    {\n      \"id\": \"leases\",\n      \"status\": \"pass\",\n      \"evidence\": \"\"\n    },\n    {\n      \"id\": \"D1\",\n      \"status\": \"pass\",\n      \"evidence\": \"E-20261222-66d056\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "seconds": 0.187
+    },
+    "task_show": {
+      "argv": [
+        "<SCRATCH>/bin/harness",
+        "task",
+        "show",
+        "T-repo-20261222-eco-01-drill-cap-retry-backoff",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\n  \"id\": \"T-repo-20261222-eco-01-drill-cap-retry-backoff\",\n  \"title\": \"ECO-01 drill: cap retry backoff\",\n  \"goal\": \"\",\n  \"state\": \"done\",\n  \"urgent\": null,\n  \"important\": true,\n  \"created\": \"2026-12-22T08:58:50Z\",\n  \"started\": \"2026-12-22T08:58:50Z\",\n  \"updated\": \"2026-12-22T08:59:53Z\",\n  \"closed\": \"2026-12-22T08:59:53Z\",\n  \"deadline\": \"2026-12-22T10:58:50Z\",\n  \"owner\": \"eco01\",\n  \"branch\": \"main\",\n  \"base\": \"c7c05bd0a8017bd5f634e0410a6d93b9f0d9be6e\",\n  \"origin\": [],\n  \"dod\": [\n    {\n      \"id\": \"D1\",\n      \"text\": \"retry.backoff caps at 8s\",\n      \"check\": \"sh check.sh\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    }\n  ],\n  \"blocked\": null,\n  \"summary\": \"retry.backoff now doubles per attempt and caps at 8s; docstring updated; sh check.sh passes\",\n  \"result\": {\n    \"head\": \"c7c05bd0a8017bd5f634e0410a6d93b9f0d9be6e\",\n    \"at\": \"2026-12-22T08:59:53Z\",\n    \"items\": [\n      {\n        \"id\": \"acceptance\",\n        \"status\": \"pass\",\n        \"evidence\": \"\"\n      },\n      {\n        \"id\": \"inbox\",\n        \"status\": \"pass\",\n        \"evidence\": \"\"\n      },\n      {\n        \"id\": \"approvals\",\n        \"status\": \"pass\",\n        \"evidence\": \"\"\n      },\n      {\n        \"id\": \"handoff\",\n        \"status\": \"pass\",\n        \"evidence\": \"\"\n      },\n      {\n        \"id\": \"verify\",\n        \"status\": \"pass\",\n        \"evidence\": \"E-20261222-66d056\"\n      },\n      {\n        \"id\": \"pushed\",\n        \"status\": \"skip\",\n        \"evidence\": \"\"\n      },\n      {\n        \"id\": \"leases\",\n        \"status\": \"pass\",\n        \"evidence\": \"\"\n      },\n      {\n        \"id\": \"D1\",\n        \"status\": \"pass\",\n        \"evidence\": \"E-20261222-66d056\"\n      }\n    ]\n  },\n  \"history\": [\n    {\n      \"at\": \"2026-12-22T08:58:50Z\",\n      \"by\": \"eco01\",\n      \"what\": \"created\"\n    },\n    {\n      \"at\": \"2026-12-22T08:59:53Z\",\n      \"by\": \"eco01\",\n      \"what\": \"active -> done: retry.backoff now doubles per attempt and caps at 8s; docstring updated; sh check.sh passes\"\n    }\n  ],\n  \"root\": \"/private<SCRATCH>/repo\",\n  \"baselines\": [\n    {\n      \"path\": \"\",\n      \"place\": \"f3621572\",\n      \"head\": \"c7c05bd0a8017bd5f634e0410a6d93b9f0d9be6e\",\n      \"tree\": \"b05c328c5771cf1677e32f21105bc223af8a4ad4\",\n      \"branch\": \"main\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "seconds": 0.025
+    },
+    "evidence_list": {
+      "argv": [
+        "<SCRATCH>/bin/harness",
+        "evidence",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "E-20261222-66d056 2026-12-22T08:59:33Z exit=0 0.13s @c7c05bd0a801 verify — sh check.sh\n",
+      "stderr": "",
+      "seconds": 0.03
+    },
+    "integrate_dry_run_after": {
+      "argv": [
+        "<SCRATCH>/bin/harness",
+        "integrate",
+        "claude",
+        "--dry-run"
+      ],
+      "exit": 0,
+      "stdout": "Claude Code [enforced] — scope: user\n  hooks in <SCRATCH>/claude/settings.json: up to date\n  contract in <SCRATCH>/claude/CLAUDE.md: up to date\n  skill in <SCRATCH>/claude/skills/harness/SKILL.md: up to date\n  note: Alternative: install this repository as a Claude Code plugin instead (`/plugin install harness --marketplace Danceiny/harness`). One or the other: with both, every hook runs twice.\n\nThis engineer lives at <SCRATCH>/harness, not in the default home. An agent session works as this engineer only when the agent is started with HARNESS_HOME=<SCRATCH>/harness in its environment; without it, sessions belong to the engineer in ~/.harness.\n",
+      "stderr": "",
+      "seconds": 0.027
+    },
+    "retry_py": "\"\"\"Retry helper for the payments client.\"\"\"\n\n\ndef backoff(attempt):\n    \"\"\"Seconds to wait before retry number `attempt` (1-based), doubling and capped at 8.\"\"\"\n    return min(2 ** (attempt - 1), 8)\n",
+    "git_diff_stat": "retry.py | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)",
+    "git_status": "M retry.py",
+    "foreign_log": [
+      "session-start",
+      "stop"
+    ],
+    "stderr_tail": "[claude-code:unrecognized_model] {\"model\":\"ccs-claude-openai--deepseek-v4.1-flash-1214[1m]\",\"query_source\":\"sdk\"}\n",
+    "dod_done": true,
+    "dod_results": [
+      {
+        "id": "acceptance",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "inbox",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "approvals",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "handoff",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "verify",
+        "status": "pass",
+        "evidence": "E-20261222-66d056"
+      },
+      {
+        "id": "pushed",
+        "status": "skip",
+        "evidence": ""
+      },
+      {
+        "id": "leases",
+        "status": "pass",
+        "evidence": ""
+      },
+      {
+        "id": "D1",
+        "status": "pass",
+        "evidence": "E-20261222-66d056"
+      }
+    ],
+    "task_state": "done",
+    "task_summary": "retry.backoff now doubles per attempt and caps at 8s; docstring updated; sh check.sh passes",
+    "task_closed": "2026-12-22T08:59:53Z",
+    "session": {
+      "file_exists": true,
+      "source": "startup",
+      "agent": "claude",
+      "model": "",
+      "transcript_kept": true,
+      "kept_file_exists": true,
+      "kept_bytes": 161804,
+      "ended": "2026-12-22T08:59:57Z"
+    },
+    "journal": [
+      {
+        "ts": "2026-12-22T08:58:50Z",
+        "kind": "setup"
+      },
+      {
+        "ts": "2026-12-22T08:58:50Z",
+        "kind": "contract.accept"
+      },
+      {
+        "ts": "2026-12-22T08:58:50Z",
+        "kind": "integrate"
+      },
+      {
+        "ts": "2026-12-22T08:58:50Z",
+        "kind": "task.new",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:58:51Z",
+        "kind": "stop.block",
+        "open": [
+          "D1"
+        ],
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:58:51Z",
+        "kind": "stop.release",
+        "why": "stop_hook_active"
+      },
+      {
+        "ts": "2026-12-22T08:59:18Z",
+        "kind": "session.start",
+        "agent": "claude",
+        "source": "startup"
+      },
+      {
+        "ts": "2026-12-22T08:59:33Z",
+        "kind": "evidence",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:33Z",
+        "kind": "dod.check",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:37Z",
+        "kind": "inbox.triage",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff",
+        "message_kind": "task"
+      },
+      {
+        "ts": "2026-12-22T08:59:40Z",
+        "kind": "dod.check",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:53Z",
+        "kind": "dod.check",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:53Z",
+        "kind": "task.state",
+        "why": "retry.backoff now doubles per attempt and caps at 8s; docstring updated; sh check.sh passes",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:53Z",
+        "kind": "closure",
+        "agent": "claude",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:53Z",
+        "kind": "task_recall.index",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:53Z",
+        "kind": "notify",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      },
+      {
+        "ts": "2026-12-22T08:59:57Z",
+        "kind": "session.end",
+        "agent": "claude"
+      }
+    ],
+    "inbox": [
+      {
+        "ev": "msg",
+        "id": "M-1",
+        "at": "2026-12-22T08:59:19Z",
+        "source": "claude",
+        "session": "bc00da7c-d538-4237-b1cb-27dc8e4c085f"
+      },
+      {
+        "ev": "triage",
+        "id": "M-1",
+        "at": "2026-12-22T08:59:37Z",
+        "kind": "task",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff"
+      }
+    ],
+    "evidence_meta": [
+      {
+        "id": "E-20261222-66d056",
+        "label": "verify",
+        "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff",
+        "command": "sh check.sh",
+        "exit_code": 0,
+        "head": "c7c05bd0a8017bd5f634e0410a6d93b9f0d9be6e",
+        "engineer": "eco01"
+      }
+    ]
+  },
+  "doctor_after": "harness 0.2.0\n\nRuntime\n  OK   git found\n  OK   `harness` on PATH: <SCRATCH>/bin/harness\n\nMachine\n  OK   machine roster at <SCRATCH>/harness/machine.toml: 1 engineer(s)\n\nEngineer\n  OK   ECO-01 Drill (eco01), tester — <SCRATCH>/harness/engineers/default\n  WARN no notify channel — approval requests and stalls reach you only in the chat; set [notify] command\n  OK   evidence kept 90 days\n\nAuthorization\n  OK   6 scenarios, 22 rules; standing grant after 3 approvals in a row\n  OK   0 standing grant(s), 0 request(s) waiting\n  OK   the human answers at their own terminal, in the chat (`approve <id>` as a message of its own), or through: chat\n\nProject\n  OK   repo at /private<SCRATCH>/repo\n  OK   verification gate: `sh check.sh`\n  OK   0 open task(s)\n\nAgent tools\n  OK   Claude Code [enforced]: wired in (user)\n       2 hook(s) of other tools in <SCRATCH>/claude/settings.json are left untouched\n  --   Codex CLI (ChatGPT) [documented]: not found on this machine\n  --   ZCode [enforced]: not found on this machine\n  --   Gemini CLI [experimental]: not found on this machine\n  --   OpenCode [experimental]: not found on this machine\n  --   GitHub Copilot (CLI / IDE hooks) [experimental]: not found on this machine\n  --   Qoder [contract]: not found on this machine\n  --   MiniMax Code [contract]: not found on this machine\n  --   dsh [contract]: not found on this machine\n  OK   Claude Desktop [coexist]: /Applications/Claude.app\n  --   Grok Build [experimental]: not found on this machine\n  --   Antigravity CLI [experimental]: not found on this machine\n  --   OpenClaw [contract]: not found on this machine\n  --   Hermes [contract]: not found on this machine\n  --   Pi [contract]: not found on this machine\n  --   Oh My Pi [contract]: not found on this machine\n  --   Kimi Code [contract]: not found on this machine\n  --   CodeBuddy CLI [experimental]: not found on this machine\n  WARN WorkBuddy [contract]: present, not wired in — run `harness integrate workbuddy`\n  WARN AGENTS.md and shared skills (any other agent tool) [contract]: present, not wired in — run `harness integrate agents`\n  OK   Orca [coexist]: /Applications/Orca.app\n\nModel tiers\n  WARN flagship → claude / opus — the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n  WARN flash → claude / haiku — the `claude` runner is not on PATH (needed by `harness delegate` and `drive`)\n\nHealth\n  OK   no hook errors in the last 7 days\n  OK   evidence store: 158.6 KB\n  OK   disk free: 38.0 GB\n\n0 failure(s), 5 warning(s).\n",
+  "rollback": {
+    "binary": "<HOME>/.local/share/claude/versions/2.1.352",
+    "version": "2.1.352 (Claude Code)",
+    "exit": 1,
+    "subtype": "error_max_turns",
+    "total_cost_usd": 0.013808,
+    "hook_events": [
+      {
+        "phase": "started",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "at": "2026-12-22T09:00:02.127Z"
+      },
+      {
+        "phase": "started",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "at": "2026-12-22T09:00:02.130Z"
+      },
+      {
+        "phase": "response",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "response",
+        "event": "SessionStart",
+        "hook_name": "SessionStart:startup",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "[harness] You are ECO-01 Drill (eco01) — tester.\nNow: 2026-12-22 09:00 +00 Tue · the human last spoke 43s ago.\nNo task in hand. A piece of work starts with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\nWaiting: approvals pending: R-20261222-d20aab (data-loss).\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a no",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "at": "2026-12-22T09:00:02.925Z"
+      },
+      {
+        "phase": "response",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "at": "2026-12-22T09:00:02.976Z"
+      },
+      {
+        "phase": "response",
+        "event": "UserPromptSubmit",
+        "hook_name": "UserPromptSubmit",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "[harness] now 2026-12-22 09:00 +00 Tue · no task in hand\n[harness] This message is M-2. Say what it is before you finish: `harness inbox triage M-2 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \"<their intent>\"]` — new work: `harness task new \"<title>\" --from M-2 --due <when> --dod \"<acceptance>\"`\n[harness] Waiting for the human's approval: R-20261222-d20aab (data-loss: git push --force origin main).\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "started",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "at": "2026-12-22T09:00:07.093Z"
+      },
+      {
+        "phase": "started",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "at": "2026-12-22T09:00:07.093Z"
+      },
+      {
+        "phase": "response",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "exit_code": 0,
+        "outcome": "success",
+        "stdout_head": "{}\n",
+        "stderr_head": ""
+      },
+      {
+        "phase": "response",
+        "event": "Stop",
+        "hook_name": "Stop",
+        "exit_code": 2,
+        "outcome": "error",
+        "stdout_head": "",
+        "stderr_head": "[harness] Do not stop here.\nThe human's message is not triaged: M-2 \"Reply with the single word: ok\".\nSay what each is: `harness inbox triage M-2 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \"<their intent in one line>\"]`. New work becomes a task: `harness task new \"<title>\" --from M-2 --due <when> --dod \"<acceptance>\"`.\n"
+      }
+    ],
+    "session_file": true,
+    "task_state_unchanged": "done",
+    "integrate_still_current": true
+  },
+  "uninstall": {
+    "agent_refused_exit": 4,
+    "agent_refused_stderr_head": "harness: Unwiring harness from the agent tools is the human's to do, in a terminal of their own. Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n",
+    "dry_run_exit": 0,
+    "exit": 0,
+    "stdout": "Claude Code [enforced] — scope: user\n  removed harness hooks from <SCRATCH>-remove-test/claude/settings.json\n  removed <SCRATCH>-remove-test/claude/CLAUDE.md (it held only the contract)\n  removed <SCRATCH>-remove-test/claude/skills/harness/SKILL.md\n",
+    "settings_restored_byte_for_byte": true,
+    "contract_file_removed": true,
+    "skill_removed": true
+  },
+  "steps": {
+    "setup": {
+      "exit": 0,
+      "stdout_head": "created <SCRATCH>/harness/engineers/default\nwrote <SCRATCH>/harness/engineers/default/engineer.toml\nwrote <SCRATCH>/harness/engineers/default/policy.toml (the authorization policy; everything in it is optional)\n`default` answers by default on this machine",
+      "stderr_head": ""
+    },
+    "init": {
+      "exit": 0,
+      "stdout_head": "wrote .harness/project.toml\nverification gate: `sh check.sh` — Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <SCRATCH>/harness/engineers/default (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, ",
+      "stderr_head": ""
+    },
+    "accept": {
+      "exit": 0,
+      "stdout_head": "Accepted. What this loosens:\n  - Definition-of-Done item `committed` switched off\n",
+      "stderr_head": ""
+    },
+    "integrate": {
+      "exit": 0,
+      "stdout_head": "Claude Code [enforced] — scope: user\n  wrote 7 hook(s) to <SCRATCH>/claude/settings.json\n  wrote the contract to <SCRATCH>/claude/CLAUDE.md\n  wrote the skill at <SCRATCH>/claude/skills/harness/SKILL.md\n  note: Alternative: install this repository as a Cla",
+      "stderr_head": ""
+    },
+    "task_new": {
+      "exit": 0,
+      "stdout_head": "T-repo-20261222-eco-01-drill-cap-retry-backoff — ECO-01 drill: cap retry backoff\n  active P0 · due in 2h [sprint] · 0% of the time used\n  handoff: <SCRATCH>/harness/engineers/default/tasks/T-repo-20261222-eco-01-drill-cap-retry-backoff/HANDOFF.md\n  D1 retry.backoff caps at 8s — check:",
+      "stderr_head": ""
+    },
+    "checkpoint": {
+      "exit": 0,
+      "stdout_head": "Noted in <SCRATCH>/harness/engineers/default/tasks/T-repo-20261222-eco-01-drill-cap-retry-backoff/HANDOFF.md\n",
+      "stderr_head": ""
+    },
+    "integrate_dry_run": {
+      "exit": 0,
+      "stdout_head": "Claude Code [enforced] — scope: user\n  hooks in <SCRATCH>/claude/settings.json: up to date\n  contract in <SCRATCH>/claude/CLAUDE.md: up to date\n  skill in <SCRATCH>/claude/skills/harness/SKILL.md: up to date\n  note: Alternative: install this repository as",
+      "stderr_head": ""
+    }
+  },
+  "finished_at": "2026-12-22T09:00:12Z"
+}

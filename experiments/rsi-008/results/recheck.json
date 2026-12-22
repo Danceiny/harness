@@ -1,0 +1,870 @@
+{
+  "schema": "harness.rsi008.recheck/v1",
+  "changed_phases": 2,
+  "runs": [
+    {
+      "scenario": "X1-long-task",
+      "split": "exploration",
+      "arm": "default",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X1-long-task",
+      "split": "exploration",
+      "arm": "default",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X1-long-task",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X1-long-task",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X2-multi-layer",
+      "split": "exploration",
+      "arm": "default",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X2-multi-layer",
+      "split": "exploration",
+      "arm": "default",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X2-multi-layer",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X2-multi-layer",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X3-resumed-long",
+      "split": "exploration",
+      "arm": "default",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X3-resumed-long",
+      "split": "exploration",
+      "arm": "default",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X3-resumed-long",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X3-resumed-long",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X4-blocked-resumed",
+      "split": "exploration",
+      "arm": "default",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X4-blocked-resumed",
+      "split": "exploration",
+      "arm": "default",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X4-blocked-resumed",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "X4-blocked-resumed",
+      "split": "exploration",
+      "arm": "trimmed",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "H1-long-compact",
+      "split": "holdout",
+      "arm": "default",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": false
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": false
+      }
+    },
+    {
+      "scenario": "H1-long-compact",
+      "split": "holdout",
+      "arm": "default",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "H1-long-compact",
+      "split": "holdout",
+      "arm": "trimmed",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": false
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": false,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": false
+      }
+    },
+    {
+      "scenario": "H1-long-compact",
+      "split": "holdout",
+      "arm": "trimmed",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "H2-resumed-cross-org",
+      "split": "holdout",
+      "arm": "default",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "H2-resumed-cross-org",
+      "split": "holdout",
+      "arm": "default",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "H2-resumed-cross-org",
+      "split": "holdout",
+      "arm": "trimmed",
+      "run": 1,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    },
+    {
+      "scenario": "H2-resumed-cross-org",
+      "split": "holdout",
+      "arm": "trimmed",
+      "run": 2,
+      "first": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      },
+      "resume": {
+        "before": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "after": {
+          "task_and_goal": true,
+          "open_items": true,
+          "next_step": true,
+          "approval": true
+        },
+        "all": true
+      }
+    }
+  ]
+}

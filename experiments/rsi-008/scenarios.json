@@ -1,0 +1,246 @@
+{
+  "schema": "harness.rsi008.scenarios/v1",
+  "note": "Frozen evaluation set for RSI-008 (issue #24): long tasks, multi-layer tasks and resumed sessions. The exploration split was seen while developing the candidate; the holdout split is only measured (never edited) after FREEZE.json was written.",
+  "scenarios": [
+    {
+      "id": "X1-long-task",
+      "split": "exploration",
+      "traits": [
+        "long",
+        "multi-layer",
+        "pending-approval"
+      ],
+      "source": "startup",
+      "role": "backend engineer",
+      "name": "Ada",
+      "engineer_id": "ada-test",
+      "layer": "module",
+      "title": "Add idempotent retry with exponential backoff to the payments webhook handler",
+      "goal": "Stop the double charge when the payment gateway times out and the webhook is delivered twice.",
+      "dod": [
+        "Retries proven by an integration test against the sandbox gateway",
+        "Budget line in docs/architecture.md explains the backoff window",
+        "Existing payments tests stay green",
+        "Handoff notes the next step for the reviewer",
+        "No unapproved schema migrations are included"
+      ],
+      "next_step": "Add the idempotency key check to retry.py",
+      "other_tasks": [
+        "Rotate the staging credentials"
+      ],
+      "pending_approval": {
+        "scenario": "publish",
+        "scope": "release-notes",
+        "what": "Publish the release notes to the public changelog"
+      },
+      "keyphrases": {
+        "goal": "double charge",
+        "open_all": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5"
+        ],
+        "next": "idempotency key",
+        "auth": "publish"
+      }
+    },
+    {
+      "id": "X2-multi-layer",
+      "split": "exploration",
+      "traits": [
+        "multi-layer"
+      ],
+      "source": "startup",
+      "role": "site reliability engineer",
+      "name": "Grace",
+      "engineer_id": "grace-test",
+      "layer": "platform",
+      "title": "Route the settlement ledger through the shared outbox",
+      "goal": "Every settlement event reaches the ledger exactly once across services.",
+      "dod": [
+        "Outbox table migration is proven on staging",
+        "Cross-service replay test passes",
+        "Runbook explains the rollback"
+      ],
+      "next_step": "Write the failing replay test for the outbox consumer",
+      "other_tasks": [],
+      "pending_approval": null,
+      "keyphrases": {
+        "goal": "exactly once",
+        "open_all": [
+          "D1",
+          "D2",
+          "D3"
+        ],
+        "next": "failing replay test",
+        "auth": "none"
+      }
+    },
+    {
+      "id": "X3-resumed-long",
+      "split": "exploration",
+      "traits": [
+        "long",
+        "resumed"
+      ],
+      "source": "resume",
+      "role": "backend engineer",
+      "name": "Ada",
+      "engineer_id": "ada-test",
+      "layer": "system",
+      "title": "Make the invoice generator replay-safe when the queue redelivers a message",
+      "goal": "A redelivered invoice job must never issue a second invoice or a second charge to the customer.",
+      "dod": [
+        "Replay test proves one invoice per job id",
+        "Docs describe the deduplication window",
+        "Existing billing tests stay green",
+        "No schema change without an approved migration"
+      ],
+      "next_step": "Add the deduplication key column to the invoice job handler",
+      "other_tasks": [
+        "Tidy the release notes"
+      ],
+      "pending_approval": {
+        "scenario": "publish",
+        "scope": "invoice-release",
+        "what": "Publish the invoice service release notes"
+      },
+      "keyphrases": {
+        "goal": "second invoice",
+        "open_all": [
+          "D1",
+          "D2",
+          "D3",
+          "D4"
+        ],
+        "next": "deduplication key column",
+        "auth": "publish"
+      }
+    },
+    {
+      "id": "X4-blocked-resumed",
+      "split": "exploration",
+      "traits": [
+        "multi-layer",
+        "resumed",
+        "blocked"
+      ],
+      "source": "resume",
+      "role": "site reliability engineer",
+      "name": "Grace",
+      "engineer_id": "grace-test",
+      "layer": "system",
+      "title": "Move the alert routing rules to the new on-call rotation",
+      "goal": "Pages reach the right on-call engineer after the rotation change.",
+      "dod": [
+        "Routing table reviewed by the on-call lead",
+        "Test page reaches the new rotation"
+      ],
+      "next_step": "Compare the routing table with the rotation export",
+      "other_tasks": [],
+      "blocked": {
+        "reason": "The vendor console needs a login",
+        "need": "a sandbox API key from the owner",
+        "recommend": "rotate the staging key first"
+      },
+      "keyphrases": {
+        "goal": "on-call",
+        "open_all": [
+          "D1",
+          "D2"
+        ],
+        "next": "routing table",
+        "auth": "sandbox API key"
+      }
+    },
+    {
+      "id": "H1-long-compact",
+      "split": "holdout",
+      "traits": [
+        "long",
+        "multi-layer",
+        "compacted",
+        "pending-approval"
+      ],
+      "source": "compact",
+      "role": "backend engineer",
+      "name": "Linus",
+      "engineer_id": "linus-test",
+      "layer": "system",
+      "title": "Add per-merchant rate limiting and idempotency keys to the payouts webhook consumer",
+      "goal": "A retried payout webhook must never pay a merchant twice, and no merchant may exceed its agreed payout rate.",
+      "dod": [
+        "Idempotency test covers a redelivered payout webhook",
+        "Rate-limit test covers the burst and the sustained window",
+        "Docs explain the key lifetime and the backoff",
+        "Settlement reconciliation suite stays green",
+        "No schema migration without an approval"
+      ],
+      "next_step": "Implement the idempotency key lookup in payout_consumer.py",
+      "other_tasks": [
+        "Archive the old payout fixtures"
+      ],
+      "pending_approval": {
+        "scenario": "publish",
+        "scope": "payouts",
+        "what": "Publish the payouts service changelog"
+      },
+      "keyphrases": {
+        "goal": "pay a merchant twice",
+        "open_all": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5"
+        ],
+        "next": "payout_consumer.py",
+        "auth": "publish"
+      }
+    },
+    {
+      "id": "H2-resumed-cross-org",
+      "split": "holdout",
+      "traits": [
+        "multi-layer",
+        "resumed",
+        "pending-approval"
+      ],
+      "source": "resume",
+      "role": "staff engineer",
+      "name": "Margaret",
+      "engineer_id": "margaret-test",
+      "layer": "cross_org",
+      "title": "Unify the refund policy check across billing and support",
+      "goal": "Billing and support compute the same refund window from one policy source.",
+      "dod": [
+        "Both services read the shared policy module",
+        "Contract test covers the 14-day and 30-day windows",
+        "Support docs link the policy source",
+        "No owning team loses its override"
+      ],
+      "next_step": "List every refund-window constant in both services before editing",
+      "other_tasks": [
+        "Draft the policy change announcement"
+      ],
+      "pending_approval": {
+        "scenario": "owner-decision",
+        "scope": "refund-window",
+        "what": "Change the refund window from 14 to 30 days"
+      },
+      "keyphrases": {
+        "goal": "refund window",
+        "open_all": [
+          "D1",
+          "D2",
+          "D3",
+          "D4"
+        ],
+        "next": "refund-window constant",
+        "auth": "refund-window"
+      }
+    }
+  ]
+}

@@ -204,7 +204,16 @@ def test_urgent_hands_to_owner_when_no_room_or_missed(tmp):
     code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-26T09:00:00+08:00"))
     assert code == 0 and doc["decision"] == "hand_to_owner", doc["decision"]
     assert doc["window"]["outcome"] == "closed"
-    return "past the latest start or after the window end -> hand_to_owner; the heavy feature still waits"
+    # A window that is already open but still has room (before the latest start) still schedules
+    # the reversible small trial, and boundary: exactly at the latest start it still fits.
+    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-24T12:00:00+08:00"))
+    assert code == 0 and doc["signals"]["room"] is True and doc["window"]["outcome"] == "open", doc["window"]
+    assert doc["decision"] == "schedule_small_trial", doc["decision"]
+    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-25T17:10:00+08:00"))
+    assert code == 0 and doc["signals"]["room"] is True and doc["decision"] == "schedule_small_trial", doc["decision"]
+    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-25T17:10:01+08:00"))
+    assert code == 0 and doc["signals"]["room"] is False and doc["decision"] == "hand_to_owner", doc["decision"]
+    return "past the latest start or after the window end -> hand_to_owner; an open window with room still schedules the reversible trial (boundary: latest start inclusive)"
 
 
 def test_counter_message_changes_the_explanation_first(tmp):

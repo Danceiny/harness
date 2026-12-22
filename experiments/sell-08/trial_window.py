@@ -508,7 +508,9 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
         upstream_ok = bool(upstream_verified)
         upstream_detail = {"forced": upstream_ok, "commit": (need.get("upstream_change") or {}).get("commit")}
 
-    room = now <= latest_start and now < start
+    # "Room on the calendar": preparation, verification and the rollback margin still fit before
+    # the window ends. An open window with room left still has room; past the latest start it does not.
+    room = now <= latest_start
     closes_before_review = end <= next_review
     expected_wait_if_missed = minutes_between(next_start, end)
 
@@ -539,7 +541,8 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
     }
 
     small = need["minor_alternative"]
-    small_fits = room and consumes_within(small.get("minutes", 0), latest_start, now)
+    # The small trial is the reversible fallback: it only has to finish before the window ends.
+    small_fits = room and consumes_within(small.get("minutes", 0), end, now)
 
     if gap["fired"]:
         decision = CHANGE_THE_EXPLANATION_FIRST

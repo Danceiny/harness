@@ -77,9 +77,11 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 | 1 | 复述测试未过（阈值来自 SELL-07） | `change_the_explanation_first` 先改说明 | 不排期 |
 | 2 | 无需求证据（`absent`，或合格 = 0 且不合格 = 0） | `stop_expansion` 停止扩张 | 不排期 |
 | 3 | 真实交付受阻且可复现 | `hand_to_builder` 交 Builder | 完整开发等修复 |
-| 4 | 窗口在下次复查之前结束，或最晚开工点已过 | 小试验还塞得下 → `schedule_small_trial` 立即重评并安排可回退小试验；否则 → `hand_to_owner` 交负责人 | **重型功能继续等**（`wait`） |
+| 4 | 窗口在下次复查之前结束，或最晚开工点已过 | 小试验在窗口结束前塞得下（且仍有准备余量 `room`）→ `schedule_small_trial` 立即重评并安排可回退小试验；否则 → `hand_to_owner` 交负责人 | **重型功能继续等**（`wait`） |
 | 5 | 窗口晚于下次复查，且有可核对的上游改动 | `defer_full_build` 允许暂缓完整开发，窗口到期只复验 | 完整开发等（`wait`） |
 | 6 | 窗口晚于下次复查，但上游改动不可核对 | `owner_review` 请负责人确认 | 完整开发等（`wait`） |
+
+`room`（准备余量）在 `as_of <= 最晚开工点` 时为真；空间仍够、窗口尚未开始或已经打开都可以立即安排小试验。窗口已打开但已过最晚开工点则 `room=false` → `hand_to_owner`。
 
 ## 到期结果与下轮核对（`close`）
 

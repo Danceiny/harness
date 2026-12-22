@@ -65,6 +65,14 @@ All notable changes to this project are recorded here. The format follows
   count drifts from the English page. `experiments/` records are historical and stay English-only; the
   scope and its reason are stated in `docs/README.md`. No Rust product behaviour changed.
 
+- **RSI-007 Gear ACE adapter experiment (`experiments/rsi-007/`, issue #23).** An external-process
+  adapter drives the pinned Gear v0.2.5 ACE state machine (`rsi-gear` 0.2.5, tag `v0.2.5`, commit
+  `cb89ebaf8602b613682d41e501d3e549246b8e1c`; hash-checked) over the `testing` playbook and emits
+  `harness.rsi.candidate/v0` manifests that `harness rsi check` validates: an offline fixture
+  (simulated, no model or network), a failure-degradation path, and a same-batch/same-model/
+  same-budget comparison of a direct proposal against ACE (negative result: baseline 2/3, direct
+  proposal 1/3, ACE nominated the anchor at 2/3). Nothing is added to the Rust binary or its
+  dependencies.
 - **Closure record — the engineer's growth record that survives a model change (item 4).** `harness done`
   now writes a `closure` line into the engineer home journal right after the task closes, built only
   from records the binary already holds: task, project, commit and close time; the session's agent and

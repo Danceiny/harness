@@ -1,0 +1,43 @@
+{
+  "schema": "harness.rsi007.batch/v0",
+  "id": "rsi007-exploration-3",
+  "note": "The three exploration replay seeds from rsi/ (blind bundle ids). start_sha and accept are verifier-side and never shown to the playbook proposer; the proposer sees id, title, description and pass/fail only.",
+  "playbook": {
+    "name": "testing",
+    "path": "rust/data/playbooks/testing.md"
+  },
+  "model": "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]",
+  "budget": {
+    "per_task_usd": 0.6,
+    "meta_usd": 0.1,
+    "max_turns": 35,
+    "timeout_s": 300,
+    "parallel": 3
+  },
+  "tasks": [
+    {
+      "id": "rsi-149ef6c5",
+      "seed": "zcode-integrate-timeout-ms",
+      "start_sha": "2c27d8375b93e30e556d891034d4d79697599a50",
+      "accept": "rsi/hidden/zcode-integrate-timeout-ms/accept.sh",
+      "title": "ZCode still reads as out of date after integrate",
+      "description": "After `harness integrate zcode --scope user`, `harness doctor` keeps reporting ZCode as out of date, and a second `harness integrate zcode` writes the hooks file again instead of saying it is up to date. The ZCode hooks file stores each hook's timeout in milliseconds (`timeoutMs`), while the integration state compares it with the seconds field (`timeout`) the other tools use. Read the ZCode timeout in the right field so a wired ZCode counts as wired and a second integrate is a no-op."
+    },
+    {
+      "id": "rsi-23e3844a",
+      "seed": "brief-default-budget-fits-levels",
+      "start_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+      "accept": "rsi/hidden/brief-default-budget-fits-levels/accept.sh",
+      "title": "The default session brief cuts off its own tail",
+      "description": "At the built-in default budget, `harness brief` with a task in hand stops before the Method line: the reminder that names how to close the task never reaches a session running with default settings. Raise the default budget (the config default, the fallback in the brief code and the documented example) so the full brief fits. Do not change the wording of the lines."
+    },
+    {
+      "id": "rsi-41d866fd",
+      "seed": "report-pyramid-defaults",
+      "start_sha": "709453da52ecbc0a88ff1e1cafcee1bc4052c805",
+      "accept": "rsi/hidden/report-pyramid-defaults/accept.sh",
+      "title": "The report defaults are looser than the pyramid they describe",
+      "description": "The shipped report defaults (engineer settings, the fallback values in `report lint`, and the skeleton text) allow more bold key points than the method says, a longer conclusion, and put no limit on a prose paragraph below the conclusion, so a wall of text passes as a pyramid. Tighten the defaults to a conclusion of 200 characters, five bold key points, and a layer (a prose paragraph below the conclusion) of at most three conclusions; lists, tables and quotations are rows and stay unrestricted below the total budget. Update the defaults and the skeleton text."
+    }
+  ]
+}

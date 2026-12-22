@@ -1,0 +1,137 @@
+{
+ "meta": {
+  "index": 1,
+  "wall_s": 16.1,
+  "exit": 0,
+  "cost_usd": 0.051608,
+  "num_turns": 2,
+  "is_error": false,
+  "subtype": "success",
+  "usage": {
+   "input_tokens": 1642,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 0,
+   "output_tokens": 2252,
+   "output_tokens_details": {
+    "thinking_tokens": 0
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 0,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  }
+ },
+ "envelope": {
+  "duration_api_ms": 15595,
+  "stop_reason": "tool_use",
+  "session_id": "c7f0b3ca-c004-48f2-8e30-dc4a3f34a398",
+  "total_cost_usd": 0.051608,
+  "usage": {
+   "input_tokens": 1642,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 0,
+   "output_tokens": 2252,
+   "output_tokens_details": {
+    "thinking_tokens": 0
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 0,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]": {
+    "inputTokens": 1642,
+    "outputTokens": 2252,
+    "cacheReadInputTokens": 0,
+    "cacheCreationInputTokens": 0,
+    "webSearchRequests": 0,
+    "costUSD": 0.051608,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 32000,
+    "thinkingTokens": 0,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 0,
+    "canonicalModel": "ccs-claude-openai--deepseek-v4.1-flash-1214",
+    "provider": "firstParty",
+    "costBasis": "unknown"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 2,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "{\"add\":[\"Before writing tests, state the claim to prove in one sentence; choose the lowest test level that can fail for the right reason and record a one-line reason for each chosen level.\",\"Match test level to the defect: unit for logic, branches and edge values; integration for real dependencies (DB, cache, queue, queries, transactions, migrations); backend API for routing, auth, validation, serialization and persistence; front-end/back-end end-to-end for running-code user flows. E2E is slow and flake-prone, so keep it to critical paths.\",\"Add one real end-to-end path with no mocks of your own services when the change is user-facing or touches money, auth or permissions, schema or migrations, or shared code with many callers.\",\"Always test the main failure path; also cover error injection (dependency timeout, 5xx, malformed response), concurrency and duplicates (same request twice, two writers, retry after timeout), limits (0, 1, max, max+1, empty, page larger than cap), and bad input/permissions (missing fields, wrong types, unicode, another tenant's ID).\",\"Run a negative probe: revert or remove the behavior (or run a new test before implementing it), execute `harness prove --label red-before -- <command>`, confirm it fails for the expected reason, then restore. A test is evidence only if it failed without the change and passed with it.\",\"Make tests deterministic: fixed clock, seeded randomness, unique temp dirs and ports, isolated databases, no shared remote state or order dependence; fake only external boundaries, never the unit under test; run time- or concurrency-sensitive tests 10 times and treat any failure as a bug.\",\"On the final tree after the last edit, run the suite with `harness prove --label <name> -- <command>` and the project gate with `harness verify`; bind results to the DoD with `harness dod add \\\"<item>\\\" --check \\\"<command>\\\"` (preferred) or `harness dod attest <id> --evidence \\\"<evidence id>\\\"`.\",\"On red, fix the root cause: correct the code or a wrong expectation with a written reason; never loosen an assertion, add a retry, skip a test, raise a threshold or mute an alert to get green; report an honest red as TODO if unfixable.\",\"Reject weak evidence: do not assert a mock returns what you told it to, do not submit happy-path-only tests, do not use unit tests as proof of a query or serialization change, and do not cite green from an earlier run or another SHA.\"],\"replace\":[],\"remove\":[]}",
+  "structured_output": {
+   "add": [
+    "Before writing tests, state the claim to prove in one sentence; choose the lowest test level that can fail for the right reason and record a one-line reason for each chosen level.",
+    "Match test level to the defect: unit for logic, branches and edge values; integration for real dependencies (DB, cache, queue, queries, transactions, migrations); backend API for routing, auth, validation, serialization and persistence; front-end/back-end end-to-end for running-code user flows. E2E is slow and flake-prone, so keep it to critical paths.",
+    "Add one real end-to-end path with no mocks of your own services when the change is user-facing or touches money, auth or permissions, schema or migrations, or shared code with many callers.",
+    "Always test the main failure path; also cover error injection (dependency timeout, 5xx, malformed response), concurrency and duplicates (same request twice, two writers, retry after timeout), limits (0, 1, max, max+1, empty, page larger than cap), and bad input/permissions (missing fields, wrong types, unicode, another tenant's ID).",
+    "Run a negative probe: revert or remove the behavior (or run a new test before implementing it), execute `harness prove --label red-before -- <command>`, confirm it fails for the expected reason, then restore. A test is evidence only if it failed without the change and passed with it.",
+    "Make tests deterministic: fixed clock, seeded randomness, unique temp dirs and ports, isolated databases, no shared remote state or order dependence; fake only external boundaries, never the unit under test; run time- or concurrency-sensitive tests 10 times and treat any failure as a bug.",
+    "On the final tree after the last edit, run the suite with `harness prove --label <name> -- <command>` and the project gate with `harness verify`; bind results to the DoD with `harness dod add \"<item>\" --check \"<command>\"` (preferred) or `harness dod attest <id> --evidence \"<evidence id>\"`.",
+    "On red, fix the root cause: correct the code or a wrong expectation with a written reason; never loosen an assertion, add a retry, skip a test, raise a threshold or mute an alert to get green; report an honest red as TODO if unfixable.",
+    "Reject weak evidence: do not assert a mock returns what you told it to, do not submit happy-path-only tests, do not use unit tests as proof of a query or serialization change, and do not cite green from an earlier run or another SHA."
+   ],
+   "replace": [],
+   "remove": []
+  },
+  "ttft_ms": 13370,
+  "type": "result",
+  "duration_ms": 15669,
+  "uuid": "c2b42d06-0412-426c-aa4d-e1238976e77b",
+  "ttft_stream_ms": 4638,
+  "time_to_request_ms": 26,
+  "first_content_frame_ms": 4638,
+  "queued_turn_count": 0,
+  "result_index": 0
+ }
+}

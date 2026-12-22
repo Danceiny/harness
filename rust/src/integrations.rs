@@ -1036,8 +1036,47 @@ impl InstructionBlock {
         }
     }
 
+    /// The tracked file a write through this block's symlink would rewrite, if it would.
+    ///
+    /// `AGENTS.md -> docs/agent-guidance/ENTRY.md`, both in git: the contract would land in the
+    /// project's own tracked document, dirty the worktree and can break the repository's own
+    /// gates. A regular tracked file is where the contract normally lives and stays writable;
+    /// a symlink to an untracked file is nobody's committed text and stays writable too.
+    fn tracked_through_symlink(&self) -> Option<PathBuf> {
+        if !self.path.is_symlink() {
+            return None;
+        }
+        let target = self.target();
+        let directory = target.parent().filter(|dir| dir.is_dir())?;
+        let name = target.file_name()?.to_str()?;
+        let (code, _, _) = util::git(
+            directory,
+            &[
+                "--literal-pathspecs",
+                "ls-files",
+                "--error-unmatch",
+                "--",
+                name,
+            ],
+        );
+        (code == 0).then_some(target)
+    }
+
     pub fn obstacle(&self) -> String {
-        obstacle(&self.target(), true)
+        let problem = obstacle(&self.target(), true);
+        if !problem.is_empty() {
+            return problem;
+        }
+        match self.tracked_through_symlink() {
+            Some(tracked) => format!(
+                "{} is a symlink to the tracked file {}; harness will not rewrite a tracked file \
+                 through a symlink (make {} a regular file if the contract belongs there)",
+                short(&self.path),
+                short(&tracked),
+                short(&self.path)
+            ),
+            None => String::new(),
+        }
     }
 
     /// Write `block` into the file at `target`, taking over its line endings and final newline.
@@ -1073,6 +1112,11 @@ impl InstructionBlock {
     pub fn apply(&self) -> Result<String> {
         if self.state()? == "ok" {
             return Ok(String::new());
+        }
+        // An obstacle is a refusal, also when apply is called without the command's own check.
+        let problem = self.obstacle();
+        if !problem.is_empty() {
+            return Err(HarnessError::refused(problem));
         }
         let block = self.block();
         self.apply_at(&self.target(), &block)
@@ -4805,6 +4849,107 @@ mod tests {
         assert!(!text.contains("@AGENTS.md"));
         assert_eq!(text.matches(BLOCK_BEGIN).count(), 1);
         assert!(repo.join("CLAUDE.md").is_symlink());
+    }
+
+    /// `AGENTS.md -> docs/agent-guidance/ENTRY.md`, both in git: the contract would land in the
+    /// project's own tracked document (#42).
+    fn tracked_symlinked_agents_md(world: &mut World, name: &str, commit: bool) -> PathBuf {
+        let repo = adopted_repo(world, name);
+        fs::create_dir_all(repo.join("docs")).unwrap();
+        fs::write(repo.join("docs/ENTRY.md"), "# entry\n").unwrap();
+        symlink("docs/ENTRY.md", repo.join("AGENTS.md")).unwrap();
+        if commit {
+            git(&repo, &["add", "-A"]);
+            git(
+                &repo,
+                &[
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=t@x.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "tracked entry",
+                ],
+            );
+        }
+        repo
+    }
+
+    #[test]
+    fn a_symlink_to_a_tracked_file_is_left_alone_and_the_dry_run_says_so() {
+        let mut world = World::new("integ-symlink-tracked");
+        let repo = tracked_symlinked_agents_md(&mut world, "repo", true);
+        world
+            .run(IntegrateArgs {
+                tools: vec!["claude".to_string()],
+                scope: "project".to_string(),
+                dry_run: true,
+                ..IntegrateArgs::default()
+            })
+            .unwrap();
+        assert!(
+            world.out.iter().any(|line| line.contains("would be left alone")
+                && line.contains("tracked file")
+                && line.contains("docs/ENTRY.md")),
+            "the dry run names the tracked file it will not rewrite: {:?}",
+            world.out
+        );
+        let code = world.integrate_scope(&["claude"], "project");
+        assert_ne!(code, 0, "{:?} {:?}", world.out, world.err);
+        assert!(
+            world
+                .err
+                .iter()
+                .any(|line| line.contains("tracked file") && line.contains("docs/ENTRY.md")),
+            "{:?}",
+            world.err
+        );
+        assert_eq!(
+            fs::read_to_string(repo.join("docs/ENTRY.md")).unwrap(),
+            "# entry\n"
+        );
+        assert!(repo.join("AGENTS.md").is_symlink());
+        assert!(
+            git_status_clean(&repo),
+            "nothing of ours was written into the repository"
+        );
+    }
+
+    #[test]
+    fn a_symlink_to_an_untracked_file_is_still_written() {
+        let mut world = World::new("integ-symlink-untracked");
+        let repo = tracked_symlinked_agents_md(&mut world, "repo", false);
+        assert_eq!(world.integrate_scope(&["claude"], "project"), 0);
+        assert!(fs::read_to_string(repo.join("docs/ENTRY.md"))
+            .unwrap()
+            .contains(BLOCK_BEGIN));
+    }
+
+    #[test]
+    fn a_tracked_agents_md_that_is_a_regular_file_still_gets_the_contract() {
+        let mut world = World::new("integ-tracked-regular");
+        let repo = adopted_repo(&mut world, "repo");
+        fs::write(repo.join("AGENTS.md"), "# Project rules\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=t@x.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "tracked rules",
+            ],
+        );
+        assert_eq!(world.integrate_scope(&["claude"], "project"), 0);
+        let text = fs::read_to_string(repo.join("AGENTS.md")).unwrap();
+        assert!(text.contains(BLOCK_BEGIN));
+        assert!(text.starts_with("# Project rules\n"));
     }
 
     #[test]

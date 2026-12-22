@@ -117,6 +117,7 @@
 ### Fixed
 
 - **两次并发的 `make verify` 不再互相破坏。** 黄金语料曾在固定席位（`/tmp/harness-golden/<case>`）回放每个用例，并在用例之间删除重拷，导致另一个工作树的第二次回放破坏第一次：用例损坏、错误的失败和泄漏的 `/tmp` 目录。现在每次回放把每个用例放在私有临时根（`$TMPDIR/harness-golden-<pid>-<seq>/<case>`）下，World 只移除自己的根，下一次回放清扫 pid 已消失的根。证据 id、提交和退出码仍绑定各自的运行。在 `experiments/rsi-006/` 中复现并测量（Refs #18）。
+- **`integrate` 不再通过符号链接改写被跟踪的文件。** 当 `AGENTS.md -> docs/agent-guidance/ENTRY.md` 且两者都在 git 里时，contract 块会落进项目自己的被跟踪文档，弄脏工作树，并可能破坏仓库自己的闸门。`InstructionBlock` 现在用 `git ls-files --error-unmatch` 检查符号链接的目标并拒绝写入；`--dry-run` 会说明它将留下哪个被跟踪文件不动，`doctor` 会把这个障碍报出来，而不是让人重跑 `integrate`。普通的被跟踪文件，或指向未被跟踪文件的符号链接，仍照旧写入。
 - **macOS 通知示例不再丢失通知。** `examples/notify-desktop.sh` 和 `docs/configuration.zh-CN.md` 中的一行示例通过 `system attribute` 从环境读取标题，而 osascript 对某些文本会以 -1700 错误失败（以「授权访问」结尾的标题），所以通知从未显示。两者现在把标题和正文作为参数传入。
 - **ZCode 不再被误报为过期。** ZCode hook 把超时保存在 `timeoutMs` 中；接线状态曾拿它与其他工具使用的 `timeout` 比较，导致 `harness integrate zcode` 每次运行都重写文件，`harness doctor` 一直报告该工具过期。`examples/policy-reinforcement.patch` 为现有的 `policy.toml` 添加部署脚本绊线和 `tweets` 匹配。
 - **Key 的渠道点名它所答复的聊天。** Key 宿主保留工作区消息给网页，除非消息点名它针对的聊天，所以在回合之外提出的批准请求从未到达 IM 聊天。该渠道在 `HAPPYCLAW_CHAT_JID` 中传入聊天。

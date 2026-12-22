@@ -486,6 +486,7 @@ All notable changes to this project are recorded here. The format follows
   (`$TMPDIR/harness-golden-<pid>-<seq>/<case>`), a World removes only its own root, and the next
   replay sweeps roots whose pid is gone. Evidence ids, commits and exit codes stay bound to their
   own run. Reproduced and measured in `experiments/rsi-006/` (Refs #18).
+- **`integrate` no longer rewrites a tracked file through a symlink.** With `AGENTS.md -> docs/agent-guidance/ENTRY.md`, both in git, the contract block landed in the project's own tracked document, dirtied the worktree and could break the repository's own gates. `InstructionBlock` now checks the symlink's target with `git ls-files --error-unmatch` and refuses; `--dry-run` says which tracked file it leaves alone, and `doctor` reports the obstacle instead of telling you to re-run `integrate`. A regular tracked file, or a symlink to an untracked one, is written as before.
 - **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
 - **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
   compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every

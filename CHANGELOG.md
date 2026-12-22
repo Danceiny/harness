@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
+  records that a task's root cause lives above its layer. The task then gains an `escalation`
+  Definition-of-Done item and cannot close until it is raised to that layer (`harness task edit
+  --layer`) or an ask carrying the escalation is sent to that layer's owner (`harness ask send`);
+  `[dod] disable = ["escalation"]` switches the item off. Shown in `task show`, the brief and the
+  handoff.
 - **Portable task bundles: `harness task export` / `harness task import` (owner decision of
   2026-12-21, item 3: "只在 engineer home，加 task export / import").** Task records live only in the
   engineer home; there is no in-repository mirror (`handoff.in_repo` stays unimplemented, `[sync]` in a

@@ -830,6 +830,23 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task escalate",
+            "Record that the root cause lives above this task's layer: raise the layer or ask that layer's owner.",
+            false,
+            vec![
+                required(
+                    "layer",
+                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform (P5–P9)",
+                )
+                .with_value_name("LAYER"),
+                required("why", "what the root cause is, in one line"),
+                opt("ask", "the ask that hands it to that layer's owner, when there is one"),
+                task_opt(),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "task edit",
             "Change title, goal, urgency or importance.",
             false,

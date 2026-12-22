@@ -105,7 +105,9 @@ you say `--not-urgent`. `harness board` lists everything open in that order.
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
 `task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
 stored as the name; empty means not stated. It is shown in `harness task show`, the session brief and the
-handoff; the escalation gate that refuses a fix below its root cause is not built yet
+handoff; `harness task escalate --layer <above> --why "<the root cause>"` records a root cause above the
+task's layer, and the `escalation` Definition-of-Done item refuses a fix below it until the task is
+raised to that layer or an ask carries it to that layer's owner
 (→ [org layers](org-layers.md#layer-ladder-org-seating)).
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it

@@ -433,8 +433,11 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
                     format!(" · recommended: {}", blocked.recommend)
                 };
                 body.push(format!(
-                    "  Blocked: {} — needs: {}{} (if the human has answered: `harness task unblock`)",
-                    blocked.reason, blocked.need, rec
+                    "  Blocked: {} — needs: {}{}{} (if the human has answered: `harness task unblock`)",
+                    blocked.reason,
+                    blocked.need,
+                    rec,
+                    tasks::blocked_evidence_text(blocked)
                 ));
             }
         }
@@ -662,10 +665,11 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                     format!(" · recommended: {}", blocked.recommend)
                 };
                 must.push(format!(
-                    "  Blocked: {} — needs: {}{} (if the human has answered: `harness task unblock`)",
+                    "  Blocked: {} — needs: {}{}{} (if the human has answered: `harness task unblock`)",
                     util::one_line(&blocked.reason, 120),
                     util::one_line(&blocked.need, 120),
-                    util::one_line(&rec, 120)
+                    util::one_line(&rec, 120),
+                    util::one_line(&tasks::blocked_evidence_text(blocked), 160)
                 ));
             }
         }
@@ -1208,8 +1212,11 @@ pub fn board(project: &Project) -> Result<String> {
                 format!(" · recommended: {}", blocked.recommend)
             };
             lines.push(format!(
-                "    blocked: {} — needs: {}{}",
-                blocked.reason, blocked.need, rec
+                "    blocked: {} — needs: {}{}{}",
+                blocked.reason,
+                blocked.need,
+                rec,
+                tasks::blocked_evidence_text(blocked)
             ));
         }
     } else {
@@ -1233,7 +1240,11 @@ pub fn board(project: &Project) -> Result<String> {
     } else {
         for task in &open_tasks {
             let extra = match &task.blocked {
-                Some(blocked) => format!(" — needs: {}", blocked.need),
+                Some(blocked) => format!(
+                    " — needs: {}{}",
+                    blocked.need,
+                    tasks::blocked_evidence_text(blocked)
+                ),
                 None => String::new(),
             };
             let state = clock::status(Some(times_of(task)), Some(moment))?;
@@ -1918,6 +1929,35 @@ mod tests {
             "{}",
             board_rec
         );
+        // A blocker that records what was tried and why a human is needed shows both, untouched
+        // when they are empty (the checks just above matched the plain lines).
+        tasks::block_with_evidence(
+            &mut task,
+            "The secret-scan gate refuses plaintext",
+            "the release owner's approval of the prod key",
+            "",
+            &[
+                "checked the repo's encrypted secrets store".to_string(),
+                "asked the platform owner for a staging key".to_string(),
+            ],
+            "only the release owner can approve the prod key",
+        )
+        .unwrap();
+        let evidence = "tried: checked the repo's encrypted secrets store; asked the platform owner for a staging key · why-human: only the release owner can approve the prod key";
+        let brief_ev = session_brief(&project, "").unwrap();
+        assert!(
+            brief_ev.contains(&format!(
+                "Blocked: The secret-scan gate refuses plaintext — needs: the release owner's approval of the prod key · {evidence}"
+            )),
+            "{}",
+            brief_ev
+        );
+        let board_ev = super::board(&project).unwrap();
+        assert!(board_ev.contains(evidence), "{}", board_ev);
+        let trimmed_ev = session_brief_mode(&project, "", "trimmed").unwrap();
+        assert!(trimmed_ev.contains(evidence), "{}", trimmed_ev);
+        let handoff_block = handoff::render_meta(&task);
+        assert!(handoff_block.contains(evidence), "{}", handoff_block);
         world.advance("2026-12-18T10:00:01Z");
     }
 

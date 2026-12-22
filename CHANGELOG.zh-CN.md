@@ -8,6 +8,16 @@
 
 ### Added
 
+- **`hygiene` 之上的阻塞证据（Item 37 第 2 批，负责人 2026-12-22 批准）。** `harness task block` 新增
+  `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么尝试过的路径都无法解决——只有人能提供什么>"`。
+  任务的 `severity` 高于阶梯最低级（`incident`、`exposure`、`gate`；自定义阶梯则为最后一级之上的等级）时，缺少至少一条
+  非空 `--tried` 或缺少 `--why-human` 会被拒绝并点名缺少的标志；没有 severity 或处于最低级的任务仍像以前一样只需
+  `--reason`/`--need`，`--reason`/`--need` 以及 `[gates].require_block_recommendation` 的检查保持不变。`Blocked` 用
+  serde 默认值与空值省略保存 `tried` 和 `why_human`，旧的 `task.json` 记录与不带这两项的阻塞保持字节一致。停止闸门会拒绝
+  一个高于 `hygiene`、阻塞记录缺少任一项的任务停下，提示点名标志与等级（与其他原因一样计入现有停滞上限），两者都记录且
+  已发请示后放行；阻塞提示对高于 `hygiene` 的任务点名 `--tried`/`--why-human`。`harness task show`、会话简报（默认与裁剪
+  版式）、交接托管块和 `harness board` 显示尝试过的路径与 why-human，为空时输出不变。文档（中英双语）：概念、授权与
+  cli 说明现在强制什么；重新生成 `rust/command-line.txt`。第 3 批（`dod waive --until/--compensate`）随后跟进。
 - **优先级阶梯与任务 `severity`（Item 37 第 1 批，负责人 2026-12-22 批准）。** `.harness/project.toml` 新增可选的
   `[priority] ladder`：按优先级从高到低排列的等级，默认 `incident > exposure > gate > hygiene`。`harness task new`
   和 `harness task edit` 支持 `--severity <class> [--severity-evidence "<事实>"]`：高于阶梯最低级（默认 `hygiene`）

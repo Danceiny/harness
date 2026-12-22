@@ -1761,13 +1761,21 @@ fn stop(run: &mut Run) -> Result<()> {
                  everything passes, `harness done --summary \"<one line: the outcome>\"`."
                     .to_string(),
             );
-            lines.push(
+            let evidence_hint = if tasks::severity_above_lowest(
+                &task.severity,
+                &tasks::ladder_of(task),
+            ) {
+                " --tried \"<path already tried inside your authority>\" --why-human \"<why none \
+                 of them can resolve it — what only the human can give>\""
+            } else {
+                ""
+            };
+            lines.push(format!(
                 "Only a human can unblock it? `harness task block --reason \"<fact>\" --need \
-                 \"<what only they can give>\"`, then you may stop. The human told you to stop or \
-                 switch? Triage that message with `--kind stop`. Not this session's task? \
-                 `harness task detach`."
-                    .to_string(),
-            );
+                 \"<what only they can give>\"{evidence_hint}`, then you may stop. The human told \
+                 you to stop or switch? Triage that message with `--kind stop`. Not this session's \
+                 task? `harness task detach`."
+            ));
             reasons.push(lines.join("\n"));
         }
     } else {
@@ -1791,6 +1799,10 @@ fn stop(run: &mut Run) -> Result<()> {
         if !unsent.is_empty() {
             marks.push(format!("asks:{}", util::digest(&unsent.join("\n"), 8)));
             reasons.extend(unsent);
+        }
+        if let Some(gap) = tasks::block_evidence_gate_problem(task) {
+            marks.push(format!("block-evidence:{}", util::digest(&gap, 8)));
+            reasons.push(gap);
         }
         if let Ok(decision_gaps) = crate::decisions::problems(&task.id) {
             if !decision_gaps.is_empty() {
@@ -3640,6 +3652,167 @@ mod tests {
         crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_blocked_task_above_hygiene_must_show_tried_paths_and_why_a_human_is_needed() {
+        let mut world = world();
+        let task_id = world.make_task("Rotate the leaked key", "", &["Key rotated"], &[]);
+        // A task blocked as hygiene (or before severity existed), then raised to exposure: the
+        // blocker predates the evidence rule, so the stop gate is what names the gap.
+        let mut task = tasks::focused_in(&world.repo()).unwrap();
+        tasks::block(
+            &mut task,
+            "The secret-scan gate refuses plaintext",
+            "the release owner's approval of the prod key",
+        )
+        .unwrap();
+        tasks::amend(
+            &mut task,
+            "severity exposure",
+            &[
+                ("severity", Value::String("exposure".to_string())),
+                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+            ],
+        )
+        .unwrap();
+        let ask = crate::asks::add(
+            &task.id,
+            "the release owner's approval of the prod key",
+            "the release owner",
+            "Key rotated",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        // Asked, but the blocker above hygiene shows no tried path and no why-human.
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        for expected in [
+            "without --tried or --why-human",
+            "blocked as `exposure`",
+            "a blocker above hygiene",
+            "harness task block",
+            "--tried \"<path already tried inside your authority>\"",
+            "--why-human",
+        ] {
+            assert!(
+                outcome.stderr.contains(expected),
+                "{expected} missing from\n{}",
+                outcome.stderr
+            );
+        }
+        assert!(
+            !outcome.stderr.contains("nobody has been asked"),
+            "the ask was sent; only the missing evidence is named: {}",
+            outcome.stderr
+        );
+        // The nagging wall counts like any other: the same gap, no work in between, ends in a stall.
+        let codes: Vec<i32> = (0..3).map(|_| world.hook("stop", json!({})).code).collect();
+        assert_eq!(codes, [2, 2, 0], "three refusals of this wall, then the stall release");
+        let stalled = journal::tail(20, &["stop.stall"], "");
+        assert_eq!(stalled.len(), 1, "{stalled:#?}");
+        assert_eq!(tasks::load(&task_id).unwrap().state, "blocked");
+
+        // With both recorded, and the ask sent, the stop is let through.
+        world.make_task("Rotate another key", "", &["Key rotated"], &[]);
+        let mut again = tasks::focused_in(&world.repo()).unwrap();
+        tasks::amend(
+            &mut again,
+            "severity exposure",
+            &[
+                ("severity", Value::String("exposure".to_string())),
+                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+            ],
+        )
+        .unwrap();
+        tasks::block_with_evidence(
+            &mut again,
+            "The secret-scan gate refuses plaintext",
+            "the release owner's approval of the prod key",
+            "",
+            &["checked the encrypted secrets store".to_string()],
+            "only the release owner can approve the prod key",
+        )
+        .unwrap();
+        let ask = crate::asks::add(
+            &again.id,
+            "the release owner's approval of the prod key",
+            "the release owner",
+            "Key rotated",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&again.id, &ask.id, "human", "", "").unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+
+        // A hygiene task (or one with no severity) blocks with the old call and stops once asked.
+        let plain_id = world.make_task("Tidy docs", "", &["Docs tidy"], &[]);
+        let mut plain = tasks::load(&plain_id).unwrap();
+        tasks::amend(
+            &mut plain,
+            "severity hygiene",
+            &[("severity", Value::String("hygiene".to_string()))],
+        )
+        .unwrap();
+        tasks::block(&mut plain, "The vendor console needs a login", "the vendor login").unwrap();
+        let ask = crate::asks::add(
+            &plain_id,
+            "the vendor login",
+            "the vendor",
+            "Docs tidy",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&plain_id, &ask.id, "human", "", "").unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn the_stop_hint_names_tried_and_why_human_only_above_hygiene() {
+        let mut exposed = world();
+        exposed.make_task("Rotate the leaked key", "", &["Key rotated"], &[]);
+        let mut task = tasks::focused_in(&exposed.repo()).unwrap();
+        tasks::amend(
+            &mut task,
+            "severity exposure",
+            &[
+                ("severity", Value::String("exposure".to_string())),
+                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+            ],
+        )
+        .unwrap();
+        let outcome = exposed.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("--tried \"<path already tried inside your authority>\" --why-human"),
+            "{}",
+            outcome.stderr
+        );
+        // The same task at hygiene gets the short hint, unchanged from before.
+        drop(exposed);
+        let mut plain = world();
+        plain.make_task("Tidy docs", "", &["Docs tidy"], &[]);
+        let mut focused = tasks::focused_in(&plain.repo()).unwrap();
+        tasks::amend(
+            &mut focused,
+            "severity hygiene",
+            &[("severity", Value::String("hygiene".to_string()))],
+        )
+        .unwrap();
+        let outcome = plain.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("Only a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop."),
+            "{}",
+            outcome.stderr
+        );
+        assert!(!outcome.stderr.contains("--tried"), "{}", outcome.stderr);
     }
 
     #[test]

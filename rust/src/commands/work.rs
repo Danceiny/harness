@@ -1055,8 +1055,10 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     }
     if let Some(blocked) = &task.blocked {
         say(&format!(
-            "Blocked: {} — needs: {}",
-            blocked.reason, blocked.need
+            "Blocked: {} — needs: {}{}",
+            blocked.reason,
+            blocked.need,
+            tasks::blocked_evidence_text(blocked)
         ));
     }
     if !task.origin.is_empty() {
@@ -1277,6 +1279,8 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     let reason = args.opt("reason").to_string();
     let need = args.opt("need").to_string();
     let recommend = args.opt("recommend").to_string();
+    let tried = args.list("tried");
+    let why_human = args.opt("why_human").to_string();
     if recommend.trim().is_empty()
         && config::load_project(&project)
             .map(|cfg| cfg.gates.require_block_recommendation)
@@ -1287,7 +1291,7 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
              add --recommend \"<your recommended option or default>\""
         );
     }
-    tasks::block_with(&mut task, &reason, &need, &recommend)?;
+    tasks::block_with_evidence(&mut task, &reason, &need, &recommend, &tried, &why_human)?;
     let mode = clock::status(times_of(&task), None)?.mode;
     let body = if recommend.trim().is_empty() {
         format!("{}\nNeeds: {}", reason, need)
@@ -3448,6 +3452,113 @@ mod tests {
         });
         assert_ok(&result);
         assert_eq!(tasks::load(&task).unwrap().state, "active");
+    }
+
+    #[test]
+    fn test_blocking_above_hygiene_needs_tried_and_why_human_flags() {
+        let mut home = Home::new("work-task-block-evidence-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(
+            &root,
+            &[
+                ("dod", word("x")),
+                ("severity", word("exposure")),
+                ("severity_evidence", word("known default JWT secret in the prod config")),
+            ],
+            "Rotate the leaked key",
+        );
+        let block = |values: &[(&str, Value)]| {
+            run_in(&root, || {
+                cmd_task_block(&args("task block", values, &[]))
+            })
+        };
+        // Without --tried (and without --why-human): refused, naming both flags and the class.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+        ]);
+        let error = result.unwrap_err();
+        for expected in ["--tried", "--why-human", "hygiene", "exposure"] {
+            assert!(error.message.contains(expected), "{}", error.message);
+        }
+        assert_eq!(tasks::load(&task).unwrap().state, "active", "refused block changes nothing");
+        // With --tried but no --why-human: refused naming --why-human.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+            ("tried", word("checked the repo's encrypted secrets store")),
+        ]);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("--why-human"), "{}", error.message);
+        assert!(!error.message.contains("--tried"), "{}", error.message);
+        // A whitespace-only --tried entry is refused.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+            ("tried", word("   ")),
+            ("why_human", word("only the release owner can approve the prod key")),
+        ]);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("--tried"), "{}", error.message);
+        // With both flags (repeatable --tried) the block is accepted and stored.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+            (
+                "tried",
+                Value::Array(vec![
+                    word("checked the repo's encrypted secrets store"),
+                    word("asked the platform owner for a staging key"),
+                ]),
+            ),
+            ("why_human", word("only the release owner can approve the prod key")),
+        ]);
+        assert_ok(&result);
+        let record = tasks::load(&task).unwrap();
+        let blocked = record.blocked.as_ref().unwrap();
+        assert_eq!(
+            blocked.tried,
+            vec![
+                "checked the repo's encrypted secrets store",
+                "asked the platform owner for a staging key"
+            ]
+        );
+        assert_eq!(blocked.why_human, "only the release owner can approve the prod key");
+        // `task show` prints the tried paths and why-human.
+        let (result, cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &[&task]))
+        });
+        assert_ok(&result);
+        let shown = out_of(&cell);
+        assert!(
+            shown.contains("tried: checked the repo's encrypted secrets store; asked the platform owner for a staging key"),
+            "{shown}"
+        );
+        assert!(shown.contains("why-human: only the release owner can approve the prod key"), "{shown}");
+        // A hygiene task (the ladder's lowest class) blocks with the old call, no new flags needed.
+        let plain = new_task(&root, &[("dod", word("x")), ("severity", word("hygiene"))], "Tidy docs");
+        let (result, _cell) = block(&[
+            ("reason", word("The vendor console wants a login")),
+            ("need", word("the vendor login")),
+            ("task", word(&plain)),
+        ]);
+        assert_ok(&result);
+        let plain_record = tasks::load(&plain).unwrap();
+        let plain_blocked = plain_record.blocked.as_ref().unwrap();
+        assert!(plain_blocked.tried.is_empty() && plain_blocked.why_human.is_empty());
+        let raw = std::fs::read_to_string(tasks::task_dir(&plain).join("task.json")).unwrap();
+        assert!(!raw.contains("\"tried\"") && !raw.contains("\"why_human\""), "{raw}");
+        // A task with no severity at all blocks the same way.
+        let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
+        let (result, _cell) = block(&[
+            ("reason", word("The vendor console wants a login")),
+            ("need", word("the vendor login")),
+            ("task", word(&bare)),
+        ]);
+        assert_ok(&result);
+        assert_eq!(tasks::load(&bare).unwrap().state, "blocked");
     }
 
     // --- per-checkout focus through the commands: two linked worktrees of one repository --------

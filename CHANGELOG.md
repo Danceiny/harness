@@ -10,6 +10,20 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
+  `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
+  paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest
+  class (`incident`, `exposure`, `gate`; a custom ladder's classes above its last) is refused without at least
+  one non-empty `--tried` entry or without `--why-human`, naming the missing flag; a task with no severity or at
+  the lowest class blocks with `--reason`/`--need` exactly as before, and `--reason`/`--need` and
+  `[gates].require_block_recommendation` keep their checks. `Blocked` stores `tried` and `why_human` with serde
+  defaults and skip-when-empty, so old `task.json` records and blocks without them stay byte-identical. The stop
+  gate refuses a blocked above-hygiene task whose blocker lacks either, with a message naming the flags and the
+  class (counted in the existing stall limits like other reasons), and lets it through once both are recorded and
+  an ask is sent; the blocked-task hint names `--tried`/`--why-human` for tasks above `hygiene`. `harness task
+  show`, the session brief (default and trimmed), the handoff managed block and `harness board` show the tried
+  paths and why-human, unchanged when empty. Docs (EN + zh-CN): concepts, authorization and cli now say what is
+  enforced; `rust/command-line.txt` regenerated. Slice 3 (`dod waive --until/--compensate`) follows.
 - **Priority ladder and task `severity` (Item 37, slice 1 — owner approved 2026-12-22).**
   `.harness/project.toml` gains an optional `[priority] ladder`: precedence classes highest first, default
   `incident > exposure > gate > hygiene`. `harness task new` and `harness task edit` take `--severity

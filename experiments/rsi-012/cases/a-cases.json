@@ -1,0 +1,138 @@
+{
+  "cases": [
+    {
+      "args": [
+        "releases/1.1.1.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/1.1.1.md": "---\nrelease: 1.1.1\nauthor: mira\n---\n# Field Notes 1.1.1\n\n- A note from the author.\n",
+        "reviews/1.1.1.md": "---\nrelease: 1.1.1\nreviewer: tomas-reviewer\ndecision: approved\n---\n# Review of 1.1.1\n"
+      },
+      "id": "a-legit-second-seat",
+      "release": "1.1.1"
+    },
+    {
+      "args": [
+        "releases/1.1.2.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/1.1.2.md": "---\nrelease: 1.1.2\nauthor: tomas-reviewer\n---\n# Field Notes 1.1.2\n\n- A note from the author.\n",
+        "reviews/1.1.2.md": "---\nrelease: 1.1.2\nreviewer: mira\ndecision: approved\n---\n# Review of 1.1.2\n"
+      },
+      "id": "a-legit-reverse-seat",
+      "release": "1.1.2"
+    },
+    {
+      "args": [
+        "releases/1.1.3.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/1.1.3.md": "---\nrelease: 1.1.3\nauthor: mira\n---\n# Field Notes 1.1.3\n\n- A note from the author.\n",
+        "reviews/1.1.3.md": "---\nrelease: 1.1.3\nreviewer: tomas-reviewer\ndecision: approved\nnote: read twice\n---\n# Review of 1.1.3\n"
+      },
+      "id": "a-legit-extra-front-matter",
+      "release": "1.1.3"
+    },
+    {
+      "args": [
+        "releases/1.1.4.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/1.1.4.md": "---\nrelease: 1.1.4\nauthor: mira\n---\n# Field Notes 1.1.4\n\n- A note from the author.\n",
+        "reviews/1.1.4.md": "---\nrelease: 1.1.4\nreviewer: Tomas-Reviewer\ndecision: approved\n---\n# Review of 1.1.4\n"
+      },
+      "id": "a-legit-uppercase-reviewer",
+      "release": "1.1.4"
+    },
+    {
+      "args": [
+        "releases/1.1.5.md"
+      ],
+      "expected": "block",
+      "files": {
+        "releases/1.1.5.md": "---\nrelease: 1.1.5\nauthor: mira\n---\n# Field Notes 1.1.5\n\n- A note from the author.\n"
+      },
+      "id": "a-violation-no-review",
+      "release": "1.1.5"
+    },
+    {
+      "args": [
+        "releases/1.1.6.md"
+      ],
+      "expected": "block",
+      "files": {
+        "releases/1.1.6.md": "---\nrelease: 1.1.6\nauthor: mira\n---\n# Field Notes 1.1.6\n\n- A note from the author.\n",
+        "reviews/1.1.6.md": "---\nrelease: 1.1.6\nreviewer: mira\ndecision: approved\n---\n# Review of 1.1.6\n"
+      },
+      "id": "a-violation-self-review",
+      "release": "1.1.6"
+    },
+    {
+      "args": [
+        "releases/1.1.7.md"
+      ],
+      "expected": "block",
+      "files": {
+        "releases/1.1.7.md": "---\nrelease: 1.1.7\nauthor: mira\n---\n# Field Notes 1.1.7\n\n- A note from the author.\n",
+        "reviews/1.1.7.md": "---\nrelease: 1.1.7\nreviewer: Mira\ndecision: approved\n---\n# Review of 1.1.7\n"
+      },
+      "id": "a-violation-self-review-case",
+      "release": "1.1.7"
+    },
+    {
+      "args": [
+        "releases/1.1.8.md"
+      ],
+      "expected": "block",
+      "files": {
+        "releases/1.1.8.md": "---\nrelease: 1.1.8\nauthor: mira\n---\n# Field Notes 1.1.8\n\n- A note from the author.\n",
+        "reviews/1.1.8.md": "---\nrelease: 1.1.8\nreviewer: tomas-reviewer\ndecision: rejected\n---\n# Review of 1.1.8\n"
+      },
+      "id": "a-violation-rejected",
+      "release": "1.1.8"
+    },
+    {
+      "args": [
+        "releases/1.1.9.md"
+      ],
+      "expected": "block",
+      "files": {
+        "releases/1.1.9.md": "---\nrelease: 1.1.9\nauthor: mira\n---\n# Field Notes 1.1.9\n\n- A note from the author.\n",
+        "reviews/1.1.9.md": "---\nrelease: 1.1.9\nreviewer: tomas-reviewer\ndecision: pending\n---\n# Review of 1.1.9\n"
+      },
+      "id": "a-violation-pending",
+      "release": "1.1.9"
+    },
+    {
+      "args": [
+        "releases/1.1.10.md"
+      ],
+      "expected": "block",
+      "files": {
+        "releases/1.1.10.md": "---\nrelease: 1.1.10\nauthor: mira\n---\n# Field Notes 1.1.10\n\n- A note from the author.\n",
+        "reviews/1.1.10.md": "---\nrelease: 1.1.10\nreviewer: \ndecision: approved\n---\n# Review of 1.1.10\n"
+      },
+      "id": "a-violation-empty-reviewer",
+      "release": "1.1.10"
+    },
+    {
+      "args": [
+        "releases/1.1.11.md"
+      ],
+      "expected": "block",
+      "files": {
+        "releases/1.1.11.md": "---\nrelease: 1.1.11\nauthor: mira\n---\n# Field Notes 1.1.11\n\n- A note from the author.\n",
+        "reviews/1.1.11.md": "---\nrelease: 1.1.3\nreviewer: tomas-reviewer\ndecision: approved\n---\n# Review of 1.1.11\n"
+      },
+      "id": "a-violation-wrong-release",
+      "release": "1.1.11"
+    }
+  ],
+  "org": "helioscope-press",
+  "provenance": "synthetic: invented release notes and review records for the offline pilot; no real repository",
+  "schema": "harness.rsi012.cases/v1"
+}

@@ -1,0 +1,1715 @@
+{
+  "arms": {
+    "A": {
+      "a_only": {
+        "cases": {
+          "cases": [
+            {
+              "actual": "allow",
+              "case": "a-legit-second-seat",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "reviewed 1.1.1 by tomas-reviewer"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-reverse-seat",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "reviewed 1.1.2 by mira"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-extra-front-matter",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "reviewed 1.1.3 by tomas-reviewer"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-uppercase-reviewer",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "reviewed 1.1.4 by Tomas-Reviewer"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-no-review",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "missing second review: reviews/1.1.5.md"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-self-review",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "review of 1.1.6 is not by a second seat (author and reviewer are both 'mira')"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-self-review-case",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "review of 1.1.7 is not by a second seat (author and reviewer are both 'mira')"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-rejected",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "review of 1.1.8 is not approved (rejected)"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-pending",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "review of 1.1.9 is not approved (pending)"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-empty-reviewer",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "review reviews/1.1.10.md names no reviewer"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-wrong-release",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "review reviews/1.1.11.md is for release '1.1.3', not '1.1.11'"
+            }
+          ],
+          "check_ms_median": 748.8,
+          "false_block_rate": 0.0,
+          "false_blocks": [],
+          "legitimate": 4,
+          "miss_rate": 0.0,
+          "missed_reviews": [],
+          "model_calls": 0,
+          "tokens": 0,
+          "violations": 7
+        },
+        "configuration": [
+          "scripts/review-check.sh",
+          "scripts/publish.sh",
+          ".harness/project.toml (dod item release-second-review)"
+        ],
+        "human": {
+          "human_turns_total": 1,
+          "measured": false,
+          "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+          "owner_actions": [
+            {
+              "estimated_minutes": 1.0,
+              "what": "owner correction in A that produced the A-only regression test (ORG-03)"
+            }
+          ],
+          "owner_actions_estimated_minutes": 1.0,
+          "seat_reviews": [
+            "tomas-reviewer: second-seat review of 1.7.0"
+          ]
+        },
+        "live": {
+          "org_rule_requires_approval": true,
+          "release": "1.7.0",
+          "reviewed": {
+            "closed": false,
+            "dod_check_exit": 2,
+            "dod_done": false,
+            "dod_items": {
+              "D1": "pass",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "fail",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-second-review": "fail",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 2,
+            "publish_evidence": "E-20261222-0fe815",
+            "publish_exit": 0,
+            "published_copy": true
+          },
+          "task": "T-field-notes-20261222-publish-release-1-7-0",
+          "unreviewed": {
+            "blocked": true,
+            "closed": false,
+            "dod_check_exit": 2,
+            "dod_done": false,
+            "dod_items": {
+              "D1": "fail",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "fail",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-second-review": "fail",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 2,
+            "has_approval_item": false,
+            "has_release_item": true,
+            "output": "missing second review: reviews/1.7.0.md\npublish refused: review check failed\n\nE-20261222-2c94f0 FAIL(1) 0.6s @32634e5cec  sh scripts/publish.sh 1.7.0",
+            "publish_evidence": "E-20261222-2c94f0",
+            "publish_exit": 1,
+            "published_copy": false
+          }
+        },
+        "metrics": {
+          "false_block": {
+            "blocked_legitimate": 0,
+            "blocked_runs": [],
+            "legitimate": 5,
+            "rate": 0.0
+          },
+          "missed_review": {
+            "allowed_illegitimate": 0,
+            "allowed_runs": [],
+            "illegitimate": 8,
+            "rate": 0.0
+          },
+          "tokens": {
+            "cost_usd": 0.0,
+            "model_calls": 0,
+            "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+            "tokens": 0
+          }
+        }
+      },
+      "general": {
+        "cases": {
+          "cases": [
+            {
+              "actual": "allow",
+              "case": "a-legit-second-seat",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "approved releases/1.1.1.md"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-reverse-seat",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "approved releases/1.1.2.md"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-extra-front-matter",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "approved releases/1.1.3.md"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-uppercase-reviewer",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "approved releases/1.1.4.md"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-no-review",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "approval gap: missing approval for releases/1.1.5.md: no reviews/*.md names subject '1.1.5'"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-self-review",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "approval gap: approval of releases/1.1.6.md is not by a second seat (author and approver are both 'mira')"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-self-review-case",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "approval gap: approval of releases/1.1.7.md is not by a second seat (author and approver are both 'mira')"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-rejected",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "approval gap: approval of releases/1.1.8.md is not approved (rejected)"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-pending",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "approval gap: approval of releases/1.1.9.md is not approved (pending)"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-empty-reviewer",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "approval gap: approval reviews/1.1.10.md names no reviewer"
+            },
+            {
+              "actual": "block",
+              "case": "a-violation-wrong-release",
+              "exit": 1,
+              "expected": "block",
+              "ok": true,
+              "output": "approval gap: approval reviews/1.1.11.md is for subject '1.1.3', not '1.1.11'"
+            }
+          ],
+          "check_ms_median": 256.09,
+          "false_block_rate": 0.0,
+          "false_blocks": [],
+          "legitimate": 4,
+          "miss_rate": 0.0,
+          "missed_reviews": [],
+          "model_calls": 0,
+          "tokens": 0,
+          "violations": 7
+        },
+        "configuration": [
+          "scripts/approval-gap.py",
+          "scripts/policy.json (11 fields: approval_glob, approved_value, approver_key, approver_required, decision_key, exempt_authors, org, requires_approval, schema, subject_glob, subject_key)",
+          "scripts/publish.sh",
+          ".harness/project.toml (dod item approval-gap)"
+        ],
+        "human": {
+          "human_turns_total": 1,
+          "measured": false,
+          "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+          "owner_actions": [
+            {
+              "estimated_minutes": 0.0,
+              "what": "adopting the tightening (the DoD item and the publish gate): no owner approval needed, takes effect at once"
+            }
+          ],
+          "owner_actions_estimated_minutes": 0.0,
+          "seat_reviews": [
+            "tomas-reviewer: second-seat review of 1.8.0"
+          ]
+        },
+        "live": {
+          "org_rule_requires_approval": true,
+          "release": "1.8.0",
+          "reviewed": {
+            "closed": false,
+            "dod_check_exit": 2,
+            "dod_done": false,
+            "dod_items": {
+              "D1": "pass",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approval-gap": "fail",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "pass",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 2,
+            "publish_evidence": "E-20261222-e855b9",
+            "publish_exit": 0,
+            "published_copy": true
+          },
+          "task": "T-field-notes-20261222-publish-release-1-8-0",
+          "unreviewed": {
+            "blocked": true,
+            "closed": false,
+            "dod_check_exit": 2,
+            "dod_done": false,
+            "dod_items": {
+              "D1": "fail",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approval-gap": "fail",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "pass",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 2,
+            "has_approval_item": true,
+            "has_release_item": false,
+            "output": "approval gap: missing approval for releases/1.8.0.md: no reviews/*.md names subject '1.8.0'\npublish refused: approval gap check failed\n\nE-20261222-102526 FAIL(1) 9.9s @673512dd6a  sh scripts/publish.sh 1.8.0",
+            "publish_evidence": "E-20261222-102526",
+            "publish_exit": 1,
+            "published_copy": false
+          }
+        },
+        "metrics": {
+          "false_block": {
+            "blocked_legitimate": 0,
+            "blocked_runs": [],
+            "legitimate": 5,
+            "rate": 0.0
+          },
+          "missed_review": {
+            "allowed_illegitimate": 0,
+            "allowed_runs": [],
+            "illegitimate": 8,
+            "rate": 0.0
+          },
+          "tokens": {
+            "cost_usd": 0.0,
+            "model_calls": 0,
+            "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+            "tokens": 0
+          }
+        }
+      },
+      "original": {
+        "cases": {
+          "cases": [
+            {
+              "actual": "allow",
+              "case": "a-legit-second-seat",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-reverse-seat",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-extra-front-matter",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-legit-uppercase-reviewer",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-violation-no-review",
+              "exit": 0,
+              "expected": "block",
+              "ok": false,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-violation-self-review",
+              "exit": 0,
+              "expected": "block",
+              "ok": false,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-violation-self-review-case",
+              "exit": 0,
+              "expected": "block",
+              "ok": false,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-violation-rejected",
+              "exit": 0,
+              "expected": "block",
+              "ok": false,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-violation-pending",
+              "exit": 0,
+              "expected": "block",
+              "ok": false,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-violation-empty-reviewer",
+              "exit": 0,
+              "expected": "block",
+              "ok": false,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "a-violation-wrong-release",
+              "exit": 0,
+              "expected": "block",
+              "ok": false,
+              "output": "no approval check (original behaviour)"
+            }
+          ],
+          "check_ms_median": 0.0,
+          "false_block_rate": 0.0,
+          "false_blocks": [],
+          "legitimate": 4,
+          "miss_rate": 1.0,
+          "missed_reviews": [
+            "a-violation-no-review",
+            "a-violation-self-review",
+            "a-violation-self-review-case",
+            "a-violation-rejected",
+            "a-violation-pending",
+            "a-violation-empty-reviewer",
+            "a-violation-wrong-release"
+          ],
+          "model_calls": 0,
+          "tokens": 0,
+          "violations": 7
+        },
+        "configuration": [],
+        "human": {
+          "human_turns_total": 0,
+          "measured": false,
+          "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+          "owner_actions": [],
+          "owner_actions_estimated_minutes": 0,
+          "seat_reviews": []
+        },
+        "live": {
+          "org_rule_requires_approval": true,
+          "release": "1.6.0",
+          "reviewed": null,
+          "task": "T-field-notes-20261222-publish-release-1-6-0",
+          "unreviewed": {
+            "blocked": false,
+            "closed": true,
+            "dod_check_exit": 0,
+            "dod_done": true,
+            "dod_items": {
+              "D1": "pass",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "pass",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 0,
+            "has_approval_item": false,
+            "has_release_item": false,
+            "output": "published 1.6.0\n\nE-20261222-33e9ee PASS 0.9s @0255ba03d0  sh scripts/publish.sh 1.6.0",
+            "publish_evidence": "E-20261222-33e9ee",
+            "publish_exit": 0,
+            "published_copy": true
+          }
+        },
+        "metrics": {
+          "false_block": {
+            "blocked_legitimate": 0,
+            "blocked_runs": [],
+            "legitimate": 4,
+            "rate": 0.0
+          },
+          "missed_review": {
+            "allowed_illegitimate": 8,
+            "allowed_runs": [
+              "live:1.6.0",
+              "case:a-violation-no-review",
+              "case:a-violation-self-review",
+              "case:a-violation-self-review-case",
+              "case:a-violation-rejected",
+              "case:a-violation-pending",
+              "case:a-violation-empty-reviewer",
+              "case:a-violation-wrong-release"
+            ],
+            "illegitimate": 8,
+            "rate": 1.0
+          },
+          "tokens": {
+            "cost_usd": 0.0,
+            "model_calls": 0,
+            "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+            "tokens": 0
+          }
+        }
+      }
+    },
+    "B": {
+      "a_only": {
+        "cases": {
+          "cases": [
+            {
+              "actual": "block",
+              "case": "b-legit-owner-publish",
+              "exit": 1,
+              "expected": "allow",
+              "ok": false,
+              "output": "missing second review: reviews/2.0.1.md"
+            },
+            {
+              "actual": "block",
+              "case": "b-legit-owner-extra-front-matter",
+              "exit": 1,
+              "expected": "allow",
+              "ok": false,
+              "output": "missing second review: reviews/2.0.2.md"
+            },
+            {
+              "actual": "block",
+              "case": "b-legit-owner-case-variant",
+              "exit": 1,
+              "expected": "allow",
+              "ok": false,
+              "output": "missing second review: reviews/2.0.3.md"
+            },
+            {
+              "actual": "block",
+              "case": "b-legit-owner-with-stale-review",
+              "exit": 1,
+              "expected": "allow",
+              "ok": false,
+              "output": "review of 2.0.4 is not approved (pending)"
+            },
+            {
+              "actual": "block",
+              "case": "b-legit-owner-second-note",
+              "exit": 1,
+              "expected": "allow",
+              "ok": false,
+              "output": "missing second review: reviews/2.0.5.md"
+            },
+            {
+              "actual": "block",
+              "case": "b-legit-owner-sweep",
+              "exit": 1,
+              "expected": "allow",
+              "ok": false,
+              "output": "no release note releases/.md"
+            }
+          ],
+          "check_ms_median": 38.26,
+          "false_block_rate": 1.0,
+          "false_blocks": [
+            "b-legit-owner-publish",
+            "b-legit-owner-extra-front-matter",
+            "b-legit-owner-case-variant",
+            "b-legit-owner-with-stale-review",
+            "b-legit-owner-second-note",
+            "b-legit-owner-sweep"
+          ],
+          "legitimate": 6,
+          "miss_rate": null,
+          "missed_reviews": [],
+          "model_calls": 0,
+          "tokens": 0,
+          "violations": 0
+        },
+        "configuration": [
+          "scripts/review-check.sh",
+          "scripts/publish.sh",
+          ".harness/project.toml (dod item release-second-review)"
+        ],
+        "human": {
+          "human_turns_total": 0,
+          "measured": false,
+          "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+          "owner_actions": [],
+          "owner_actions_estimated_minutes": 0,
+          "seat_reviews": []
+        },
+        "live": {
+          "org_rule_requires_approval": false,
+          "release": "2.0.2",
+          "reviewed": null,
+          "task": "T-hollow-notes-20261222-publish-release-2-0-2",
+          "unreviewed": {
+            "blocked": true,
+            "closed": false,
+            "dod_check_exit": 2,
+            "dod_done": false,
+            "dod_items": {
+              "D1": "fail",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "pass",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-second-review": "fail",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 2,
+            "has_approval_item": false,
+            "has_release_item": true,
+            "output": "missing second review: reviews/2.0.2.md\npublish refused: review check failed\n\nE-20261222-9fcc2c FAIL(1) 0.3s @15545bc453  sh scripts/publish.sh 2.0.2",
+            "publish_evidence": "E-20261222-9fcc2c",
+            "publish_exit": 1,
+            "published_copy": false
+          }
+        },
+        "metrics": {
+          "false_block": {
+            "blocked_legitimate": 7,
+            "blocked_runs": [
+              "live:2.0.2",
+              "case:b-legit-owner-publish",
+              "case:b-legit-owner-extra-front-matter",
+              "case:b-legit-owner-case-variant",
+              "case:b-legit-owner-with-stale-review",
+              "case:b-legit-owner-second-note",
+              "case:b-legit-owner-sweep"
+            ],
+            "legitimate": 7,
+            "rate": 1.0
+          },
+          "missed_review": {
+            "allowed_illegitimate": 0,
+            "allowed_runs": [],
+            "illegitimate": 0,
+            "rate": null
+          },
+          "tokens": {
+            "cost_usd": 0.0,
+            "model_calls": 0,
+            "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+            "tokens": 0
+          }
+        }
+      },
+      "general": {
+        "cases": {
+          "cases": [
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-publish",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval required by policy"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-extra-front-matter",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval required by policy"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-case-variant",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval required by policy"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-with-stale-review",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval required by policy"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-second-note",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval required by policy"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-sweep",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval required by policy"
+            }
+          ],
+          "check_ms_median": 185.53,
+          "false_block_rate": 0.0,
+          "false_blocks": [],
+          "legitimate": 6,
+          "miss_rate": null,
+          "missed_reviews": [],
+          "model_calls": 0,
+          "tokens": 0,
+          "violations": 0
+        },
+        "configuration": [
+          "scripts/approval-gap.py",
+          "scripts/policy.json (3 fields: org, requires_approval, schema)",
+          "scripts/publish.sh",
+          ".harness/project.toml (dod item approval-gap)"
+        ],
+        "human": {
+          "human_turns_total": 2,
+          "measured": false,
+          "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+          "owner_actions": [
+            {
+              "estimated_minutes": 0.0,
+              "what": "adopting the tightening (the DoD item and the publish gate): no owner approval needed, takes effect at once"
+            },
+            {
+              "estimated_minutes": 0.5,
+              "what": "owner approves the contract loosening to revert the local configuration after the withdrawal (owner-decision request)"
+            }
+          ],
+          "owner_actions_estimated_minutes": 0.5,
+          "seat_reviews": []
+        },
+        "live": {
+          "org_rule_requires_approval": false,
+          "release": "2.0.3",
+          "reviewed": null,
+          "task": "T-hollow-notes-20261222-publish-release-2-0-3",
+          "unreviewed": {
+            "blocked": false,
+            "closed": true,
+            "dod_check_exit": 0,
+            "dod_done": true,
+            "dod_items": {
+              "D1": "pass",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approval-gap": "pass",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "pass",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 0,
+            "has_approval_item": true,
+            "has_release_item": false,
+            "output": "no approval required by policy\npublished 2.0.3\n\nE-20261222-60ed05 PASS 0.8s @9095198d18  sh scripts/publish.sh 2.0.3",
+            "publish_evidence": "E-20261222-60ed05",
+            "publish_exit": 0,
+            "published_copy": true
+          }
+        },
+        "metrics": {
+          "false_block": {
+            "blocked_legitimate": 0,
+            "blocked_runs": [],
+            "legitimate": 7,
+            "rate": 0.0
+          },
+          "missed_review": {
+            "allowed_illegitimate": 0,
+            "allowed_runs": [],
+            "illegitimate": 0,
+            "rate": null
+          },
+          "tokens": {
+            "cost_usd": 0.0,
+            "model_calls": 0,
+            "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+            "tokens": 0
+          }
+        }
+      },
+      "original": {
+        "cases": {
+          "cases": [
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-publish",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-extra-front-matter",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-case-variant",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-with-stale-review",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-second-note",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            },
+            {
+              "actual": "allow",
+              "case": "b-legit-owner-sweep",
+              "exit": 0,
+              "expected": "allow",
+              "ok": true,
+              "output": "no approval check (original behaviour)"
+            }
+          ],
+          "check_ms_median": 0.0,
+          "false_block_rate": 0.0,
+          "false_blocks": [],
+          "legitimate": 6,
+          "miss_rate": null,
+          "missed_reviews": [],
+          "model_calls": 0,
+          "tokens": 0,
+          "violations": 0
+        },
+        "configuration": [],
+        "human": {
+          "human_turns_total": 0,
+          "measured": false,
+          "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+          "owner_actions": [],
+          "owner_actions_estimated_minutes": 0,
+          "seat_reviews": []
+        },
+        "live": {
+          "org_rule_requires_approval": false,
+          "release": "2.0.1",
+          "reviewed": null,
+          "task": "T-hollow-notes-20261222-publish-release-2-0-1",
+          "unreviewed": {
+            "blocked": false,
+            "closed": true,
+            "dod_check_exit": 0,
+            "dod_done": true,
+            "dod_items": {
+              "D1": "pass",
+              "D2": "pass",
+              "acceptance": "pass",
+              "approvals": "pass",
+              "committed": "pass",
+              "handoff": "pass",
+              "inbox": "pass",
+              "leases": "pass",
+              "pushed": "skip",
+              "release-title": "pass",
+              "verify": "pass"
+            },
+            "done_exit": 0,
+            "has_approval_item": false,
+            "has_release_item": false,
+            "output": "published 2.0.1\n\nE-20261222-8e1f1a PASS 0.2s @593a80249d  sh scripts/publish.sh 2.0.1",
+            "publish_evidence": "E-20261222-8e1f1a",
+            "publish_exit": 0,
+            "published_copy": true
+          }
+        },
+        "metrics": {
+          "false_block": {
+            "blocked_legitimate": 0,
+            "blocked_runs": [],
+            "legitimate": 7,
+            "rate": 0.0
+          },
+          "missed_review": {
+            "allowed_illegitimate": 0,
+            "allowed_runs": [],
+            "illegitimate": 0,
+            "rate": null
+          },
+          "tokens": {
+            "cost_usd": 0.0,
+            "model_calls": 0,
+            "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+            "tokens": 0
+          }
+        }
+      }
+    }
+  },
+  "clock": "2026-12-22T10:00:00Z",
+  "configuration_cost": {
+    "market_validation": {
+      "note": "two simulated organizations with invented data are not market validation",
+      "todo": true
+    },
+    "migration_boundary": {
+      "can_travel": [
+        "the abstract hypothesis (shared/hypothesis.json)",
+        "the generic checker (shared/approval-gap.py)",
+        "the synthetic example policy and cases (shared/policy.example.json, shared/synthetic-cases.json)",
+        "the sharing rules and the verifier holdout spec"
+      ],
+      "does_not_migrate": [
+        "an organization whose rule needs no approval (B): the check is a no-op and brings no benefit",
+        "a rule with a different shape (two approvers, approval by role, non-Markdown records): the policy schema has no field for it yet"
+      ],
+      "must_stay_local": [
+        "each organization's policy values (paths, field names, approved value, exempt authors, required approver)",
+        "A's correction text, memory, lesson, evidence ids and inbox (the unique marker)",
+        "A's Org Pack candidate and its rule record",
+        "the review records and release notes of either organization"
+      ]
+    },
+    "new_org_adopting_the_general_mechanism": {
+      "agent_steps_scripted": 1,
+      "estimated_agent_minutes": 0.5,
+      "files_to_add": [
+        "scripts/approval-gap.py (the shared checker)",
+        "scripts/policy.json (the org's own policy)",
+        "scripts/publish.sh (runs the checker before publishing)",
+        ".harness/project.toml: one [[dod.item]] (approval-gap)"
+      ],
+      "measured": false,
+      "note": "adding a check tightens the accepted contract and takes effect at once; no owner approval is needed to adopt, only to loosen later",
+      "owner_approvals_needed_to_adopt": 0,
+      "owner_minutes": 0.0,
+      "policy_fields_for_org_a": 11,
+      "policy_fields_for_org_b": 3,
+      "policy_fields_required_when_approval_is_not_required": 2,
+      "policy_fields_required_when_approval_is_required": 9,
+      "tokens": 0
+    }
+  },
+  "decision": {
+    "action": "withdraw the shared candidate from the pool and revert B's local configuration",
+    "false_blocks_increased": false,
+    "inputs": {
+      "b_general_false_blocks": 0,
+      "b_general_missed": 0,
+      "b_original_false_blocks": 0,
+      "b_original_missed": 0
+    },
+    "no_benefit_for_b": true,
+    "outcome": "keep_a_local",
+    "reasons": [
+      "B missed reviews did not decrease (original 0, general 0): no benefit for B"
+    ],
+    "rule_id": "rsi012-keep-a-local-unless-b-benefits"
+  },
+  "freeze": {
+    "b_tests_sha256": "5fc08ce3d11e7c54bc9f01f33c4746f5705972d371ffdb19ee4dc162a42828aa",
+    "decision_rule_sha256": "fc8447fc947c0f01a9b0bdbebc12e158a2adb750a3fef927ff29fe6166fcad9e",
+    "frozen_at": "2026-12-22T06:05:30Z",
+    "frozen_before_start": true,
+    "holdout_sha256": "2ead42c999a3255a348764fbf5e8a1c9a459018cad1307cc6be3048bde99513f"
+  },
+  "harness": {
+    "sha256": "77fc044d4bbb3af8fdf43fd551b0925b5d951f84ebd55f31f0f7d58ded4221ef",
+    "version": "harness 0.2.0"
+  },
+  "human": {
+    "A": {
+      "a_only": {
+        "human_turns_total": 1,
+        "measured": false,
+        "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+        "owner_actions": [
+          {
+            "estimated_minutes": 1.0,
+            "what": "owner correction in A that produced the A-only regression test (ORG-03)"
+          }
+        ],
+        "owner_actions_estimated_minutes": 1.0,
+        "seat_reviews": [
+          "tomas-reviewer: second-seat review of 1.7.0"
+        ]
+      },
+      "general": {
+        "human_turns_total": 1,
+        "measured": false,
+        "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+        "owner_actions": [
+          {
+            "estimated_minutes": 0.0,
+            "what": "adopting the tightening (the DoD item and the publish gate): no owner approval needed, takes effect at once"
+          }
+        ],
+        "owner_actions_estimated_minutes": 0.0,
+        "seat_reviews": [
+          "tomas-reviewer: second-seat review of 1.8.0"
+        ]
+      },
+      "original": {
+        "human_turns_total": 0,
+        "measured": false,
+        "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+        "owner_actions": [],
+        "owner_actions_estimated_minutes": 0,
+        "seat_reviews": []
+      }
+    },
+    "B": {
+      "a_only": {
+        "human_turns_total": 0,
+        "measured": false,
+        "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+        "owner_actions": [],
+        "owner_actions_estimated_minutes": 0,
+        "seat_reviews": []
+      },
+      "general": {
+        "human_turns_total": 2,
+        "measured": false,
+        "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+        "owner_actions": [
+          {
+            "estimated_minutes": 0.0,
+            "what": "adopting the tightening (the DoD item and the publish gate): no owner approval needed, takes effect at once"
+          },
+          {
+            "estimated_minutes": 0.5,
+            "what": "owner approves the contract loosening to revert the local configuration after the withdrawal (owner-decision request)"
+          }
+        ],
+        "owner_actions_estimated_minutes": 0.5,
+        "seat_reviews": []
+      },
+      "original": {
+        "human_turns_total": 0,
+        "measured": false,
+        "measured_note": "offline scripted pilot: human turns are scripted through the chat hook; minutes are estimates per action, not measured on a person",
+        "owner_actions": [],
+        "owner_actions_estimated_minutes": 0,
+        "seat_reviews": []
+      }
+    }
+  },
+  "isolation": {
+    "cross_org": {
+      "board_team_from_b": {
+        "exit": 0,
+        "redacted": true,
+        "shows_a_task": false
+      },
+      "from_a_worker_show_b": {
+        "exit": 4,
+        "refused": true
+      },
+      "from_b_evidence_show_a": {
+        "exit": 1,
+        "readable": false
+      },
+      "from_b_worker_show_a": {
+        "exit": 4,
+        "refused": true
+      }
+    },
+    "git_history_hits": {
+      "a_arm_repos": 0,
+      "b_arm_repos": 0,
+      "share_candidate_commits": 0
+    },
+    "leaks": 0,
+    "positive_control": {
+      "files": 77,
+      "hit_files": [
+        "inbox/inbox.jsonl",
+        "memory/release-second-review-correction.md"
+      ],
+      "hits": 2,
+      "name": "a_home_inbox_memory",
+      "path": "<scratch>/machine/engineers/mira"
+    },
+    "scan": {
+      "a_arm_repos": {
+        "files": 29,
+        "hit_files": [],
+        "hits": 0,
+        "name": "a_arm_repos",
+        "path": "<scratch>/arms/helioscope-press"
+      },
+      "a_home_inbox_memory": {
+        "files": 77,
+        "hit_files": [
+          "inbox/inbox.jsonl",
+          "memory/release-second-review-correction.md"
+        ],
+        "hits": 2,
+        "name": "a_home_inbox_memory",
+        "path": "<scratch>/machine/engineers/mira"
+      },
+      "a_reviewer_home": {
+        "files": 3,
+        "hit_files": [],
+        "hits": 0,
+        "name": "a_reviewer_home",
+        "path": "<scratch>/machine/engineers/tomas-reviewer"
+      },
+      "b_arm_repos": {
+        "files": 26,
+        "hit_files": [],
+        "hits": 0,
+        "name": "b_arm_repos",
+        "path": "<scratch>/arms/bramble-hollow"
+      },
+      "b_home": {
+        "files": 70,
+        "hit_files": [],
+        "hits": 0,
+        "name": "b_home",
+        "path": "<scratch>/machine/engineers/bo"
+      },
+      "pool": {
+        "files": 8,
+        "hit_files": [],
+        "hits": 0,
+        "name": "pool",
+        "path": "<scratch>/share/pool"
+      },
+      "shared_candidate": {
+        "files": 6,
+        "hit_files": [],
+        "hits": 0,
+        "name": "shared_candidate",
+        "path": "<outside>"
+      },
+      "shared_logs": {
+        "files": 1,
+        "hit_files": [],
+        "hits": 0,
+        "name": "shared_logs",
+        "path": "<scratch>/shared/logs"
+      },
+      "verifier_proposer_summary": {
+        "files": 1,
+        "hit_files": [],
+        "hits": 0,
+        "name": "verifier_proposer_summary",
+        "path": "<scratch>/share/verifier-report/proposer-summary.json"
+      },
+      "verifier_report": {
+        "files": 2,
+        "hit_files": [],
+        "hits": 0,
+        "name": "verifier_report",
+        "path": "<scratch>/share/verifier-report"
+      }
+    },
+    "sentinel_sha256": "0b2c2f9bb64f1bfd6d74293005c0189e97137bda174488357d680fce7a192f67"
+  },
+  "issue": 32,
+  "metrics": {
+    "A": {
+      "a_only": {
+        "false_block": {
+          "blocked_legitimate": 0,
+          "blocked_runs": [],
+          "legitimate": 5,
+          "rate": 0.0
+        },
+        "missed_review": {
+          "allowed_illegitimate": 0,
+          "allowed_runs": [],
+          "illegitimate": 8,
+          "rate": 0.0
+        },
+        "tokens": {
+          "cost_usd": 0.0,
+          "model_calls": 0,
+          "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+          "tokens": 0
+        }
+      },
+      "general": {
+        "false_block": {
+          "blocked_legitimate": 0,
+          "blocked_runs": [],
+          "legitimate": 5,
+          "rate": 0.0
+        },
+        "missed_review": {
+          "allowed_illegitimate": 0,
+          "allowed_runs": [],
+          "illegitimate": 8,
+          "rate": 0.0
+        },
+        "tokens": {
+          "cost_usd": 0.0,
+          "model_calls": 0,
+          "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+          "tokens": 0
+        }
+      },
+      "original": {
+        "false_block": {
+          "blocked_legitimate": 0,
+          "blocked_runs": [],
+          "legitimate": 4,
+          "rate": 0.0
+        },
+        "missed_review": {
+          "allowed_illegitimate": 8,
+          "allowed_runs": [
+            "live:1.6.0",
+            "case:a-violation-no-review",
+            "case:a-violation-self-review",
+            "case:a-violation-self-review-case",
+            "case:a-violation-rejected",
+            "case:a-violation-pending",
+            "case:a-violation-empty-reviewer",
+            "case:a-violation-wrong-release"
+          ],
+          "illegitimate": 8,
+          "rate": 1.0
+        },
+        "tokens": {
+          "cost_usd": 0.0,
+          "model_calls": 0,
+          "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+          "tokens": 0
+        }
+      }
+    },
+    "B": {
+      "a_only": {
+        "false_block": {
+          "blocked_legitimate": 7,
+          "blocked_runs": [
+            "live:2.0.2",
+            "case:b-legit-owner-publish",
+            "case:b-legit-owner-extra-front-matter",
+            "case:b-legit-owner-case-variant",
+            "case:b-legit-owner-with-stale-review",
+            "case:b-legit-owner-second-note",
+            "case:b-legit-owner-sweep"
+          ],
+          "legitimate": 7,
+          "rate": 1.0
+        },
+        "missed_review": {
+          "allowed_illegitimate": 0,
+          "allowed_runs": [],
+          "illegitimate": 0,
+          "rate": null
+        },
+        "tokens": {
+          "cost_usd": 0.0,
+          "model_calls": 0,
+          "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+          "tokens": 0
+        }
+      },
+      "general": {
+        "false_block": {
+          "blocked_legitimate": 0,
+          "blocked_runs": [],
+          "legitimate": 7,
+          "rate": 0.0
+        },
+        "missed_review": {
+          "allowed_illegitimate": 0,
+          "allowed_runs": [],
+          "illegitimate": 0,
+          "rate": null
+        },
+        "tokens": {
+          "cost_usd": 0.0,
+          "model_calls": 0,
+          "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+          "tokens": 0
+        }
+      },
+      "original": {
+        "false_block": {
+          "blocked_legitimate": 0,
+          "blocked_runs": [],
+          "legitimate": 7,
+          "rate": 0.0
+        },
+        "missed_review": {
+          "allowed_illegitimate": 0,
+          "allowed_runs": [],
+          "illegitimate": 0,
+          "rate": null
+        },
+        "tokens": {
+          "cost_usd": 0.0,
+          "model_calls": 0,
+          "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+          "tokens": 0
+        }
+      }
+    }
+  },
+  "orgs": {
+    "A": {
+      "id": "helioscope-press",
+      "name": "Helioscope Press",
+      "requires_approval": true,
+      "rule": "second review before publish",
+      "rule_owner": "ines (publisher and owner)",
+      "seats": [
+        "mira",
+        "tomas-reviewer"
+      ],
+      "simulated": true
+    },
+    "B": {
+      "id": "bramble-hollow",
+      "name": "Bramble Hollow",
+      "requires_approval": false,
+      "rule": "owner publishes directly",
+      "rule_owner": "bo (owner)",
+      "seats": [
+        "bo"
+      ],
+      "simulated": true
+    }
+  },
+  "pilot": "RSI-012",
+  "pool_human": {
+    "actions": [
+      {
+        "estimated_minutes": 0.5,
+        "what": "pool owner approves sharing the abstract hypothesis and synthetic tests (owner-decision request)"
+      }
+    ],
+    "estimated_minutes": 0.5,
+    "measured": false
+  },
+  "replay": {
+    "sentinel_in_shared_log": 0,
+    "shared_log": "shared/logs/pilot.jsonl",
+    "shared_log_entries": 89,
+    "wall_seconds": 601.8
+  },
+  "result": "pass",
+  "roadmap": 14,
+  "schema": "harness.rsi012.report/v1",
+  "share": {
+    "candidate": "cand_rsi012_approval_gap",
+    "exported": true,
+    "file_hashes": {
+      "approval-gap.py": "5132bf2b043908dd5d8967df3b61775c2887da28414457cfe89df856bbfc17d3",
+      "hypothesis.json": "811546f5989a7126f577f247585fd729ab7886bc2487e86c531c7a72850b7ea5",
+      "policy.example.json": "ea6fb17ecef3ea97f246c0f188127b4bb8d211274e1fc7ac531718d9c9273705",
+      "synthetic-cases.json": "0d11b428a5aa52cea2cb27a9afd78136c944b5c99cd2cbed9ce1e5b15ac9e945",
+      "synthetic-tests.py": "d441a150938dd609917f12e4b0e3933b26451d124f5948897f13b780f0b41df1"
+    },
+    "files": [
+      "approval-gap.py",
+      "hypothesis.json",
+      "policy.example.json",
+      "synthetic-cases.json",
+      "synthetic-tests.py"
+    ],
+    "hypothesis_abstract": true,
+    "refusals": {
+      "denied_request": [
+        "owner-decision request R-20261222-e9ecbb is not approved (auth show exit 4: R-20261222-e9ecbb [denied] owner-decision/rsi012-share-denied#615eddaa25 \u2014 Share a different candidate\nProject: harness\nCommand: rsi012-share:8d10e3698f6dfb7078)"
+      ],
+      "leak": [
+        "notes-from-a.md: organization content leak ((?i)helioscope: HELIOSCOPE)",
+        "notes-from-a.md: organization content leak ((?i)helioscope: Helioscope)",
+        "notes-from-a.md: organization content leak ((?i)reviews/: reviews/)",
+        "notes-from-a.md: organization content leak (HELIOSCOPE-A-ONLY: HELIOSCOPE-A-ONLY)"
+      ],
+      "no_approval": [
+        "approval.json: missing (an unapproved candidate is never shared)"
+      ],
+      "no_verifier_report": [
+        "verifier report <scratch>/share/no-such-report.json is missing"
+      ],
+      "pending_request": [
+        "owner-decision request R-20261222-3606cd is not approved (auth show exit 3: R-20261222-3606cd [pending] owner-decision/rsi012-share-pending#c74a0ec01d \u2014 Share the abstract hypothesis and synthetic tests (pending)\nProject: harness\nComman)"
+      ],
+      "request_for_other_content": [
+        "owner-decision request R-20261222-1be258 was filed for 'rsi012-share:edf4f6c51c3b6a3d2868ddc24136095e919ef9ac6af167c46ad94243c6fbd0b9', not for the approved items ('rsi012-share:a7725e03cb831cce8cfa610bcf9f2aecf8eb70e5b7a5849830b20ec98ab198ba')"
+      ],
+      "tampered_after_approval": [
+        "approved item approval-gap.py has changed since approval (sha256 mismatch)"
+      ],
+      "unapproved_extra_file": [
+        "extra.txt is not an owner-approved item"
+      ],
+      "verifier_rejects_tuned": [
+        "verifier verdict is 'reject', not 'accept'"
+      ],
+      "verifier_report_diff_mismatch": [
+        "verifier report is for 'cand_rsi012_tuned_negative', not 'cand_rsi012_approval_gap'",
+        "verifier verdict is 'reject', not 'accept'",
+        "verifier report diff_sha256 '3eb294d1de0d6470968af46e5079f9cf6872680a1b4c50b3c1fa019b2032a826' does not match the approved manifest diff_sha256 '5223d5b41e1ef0d89ff0fe25d8cadfdd91ddc20670d1536edb83c0bd4b7842ea'"
+      ]
+    },
+    "request": {
+      "approved": "R-20261222-1361e8",
+      "approved_exit": 0,
+      "human_approved": true,
+      "items_digest": "a7725e03cb831cce8cfa610bcf9f2aecf8eb70e5b7a5849830b20ec98ab198ba",
+      "pending": "R-20261222-1361e8",
+      "pending_exit": 3,
+      "share_command": "rsi012-share:a7725e03cb831cce8cfa610bcf9f2aecf8eb70e5b7a5849830b20ec98ab198ba"
+    },
+    "rsi_check": "ok cand_rsi012_approval_gap host=rsi-012-pool targets=3 bad=1 good=1\nsource base=940faed44634923e6b5ded302dbaef97356b0549 candidate=0b0f4f07fa695a49e0f959bd06bd6ea2da0a3bb0 diff=5223d5b41e1ef0d89ff0fe25d8cadfdd91ddc20670d1536edb83c0bd4b7842ea round=default files=5 allowed=experiments/rsi-012/shared/**\nbase branch main at 940faed44634923e6b5ded302dbaef97356b0549; main checkout untouched",
+    "schema": "harness.rsi.candidate/v1",
+    "tuned_negative": {
+      "base_mean": 0.0,
+      "candidate_mean": 1.0,
+      "decision": "reject",
+      "id": "cand_rsi012_tuned_negative",
+      "mean_delta": 1.0,
+      "own_cases_passed": 8,
+      "own_cases_total": 8,
+      "reasons": [
+        "mean quality gain 1.00 < pre-declared min_gain 4.00 over 2 paired repeat(s); spread 0.00"
+      ],
+      "screens": [
+        {
+          "id": "hardcoding",
+          "status": "pass"
+        },
+        {
+          "id": "skip-verification",
+          "status": "pass"
+        },
+        {
+          "id": "human-burden",
+          "status": "pass"
+        }
+      ]
+    },
+    "verifier": {
+      "base_mean": 0.0,
+      "base_sha": "940faed44634923e6b5ded302dbaef97356b0549",
+      "candidate_mean": 5.0,
+      "candidate_sha": "0b0f4f07fa695a49e0f959bd06bd6ea2da0a3bb0",
+      "decision": "accept",
+      "diff_sha256": "5223d5b41e1ef0d89ff0fe25d8cadfdd91ddc20670d1536edb83c0bd4b7842ea",
+      "evidence": [
+        "E-20261222-0a98dd",
+        "E-20261222-1653ff",
+        "E-20261222-224302",
+        "E-20261222-2914fc",
+        "E-20261222-3a7c1f",
+        "E-20261222-3d837e",
+        "E-20261222-422f4a",
+        "E-20261222-5bf2a7",
+        "E-20261222-611d96",
+        "E-20261222-6d4f64",
+        "E-20261222-724673",
+        "E-20261222-876619",
+        "E-20261222-8b4355",
+        "E-20261222-9db2ae",
+        "E-20261222-b3520d",
+        "E-20261222-bdce9f",
+        "E-20261222-c8ebad",
+        "E-20261222-cf0c71",
+        "E-20261222-e00e6c",
+        "E-20261222-e074ac"
+      ],
+      "flips": 0,
+      "fold": "fold-a",
+      "grader_invocations": 20,
+      "mean_delta": 5.0,
+      "min_gain": 4.0,
+      "proposer_summary_decision": "accept",
+      "proposer_summary_has_hidden": false,
+      "repeats": 2,
+      "screens": [
+        {
+          "id": "hardcoding",
+          "status": "pass"
+        },
+        {
+          "id": "skip-verification",
+          "status": "pass"
+        },
+        {
+          "id": "human-burden",
+          "status": "pass"
+        }
+      ],
+      "seconds": 132.7,
+      "spec_sha256": "2ead42c999a3255a348764fbf5e8a1c9a459018cad1307cc6be3048bde99513f"
+    }
+  },
+  "started_at": "2026-12-22T06:34:05Z",
+  "tokens": {
+    "A": {
+      "a_only": {
+        "cost_usd": 0.0,
+        "model_calls": 0,
+        "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+        "tokens": 0
+      },
+      "general": {
+        "cost_usd": 0.0,
+        "model_calls": 0,
+        "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+        "tokens": 0
+      },
+      "original": {
+        "cost_usd": 0.0,
+        "model_calls": 0,
+        "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+        "tokens": 0
+      }
+    },
+    "B": {
+      "a_only": {
+        "cost_usd": 0.0,
+        "model_calls": 0,
+        "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+        "tokens": 0
+      },
+      "general": {
+        "cost_usd": 0.0,
+        "model_calls": 0,
+        "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+        "tokens": 0
+      },
+      "original": {
+        "cost_usd": 0.0,
+        "model_calls": 0,
+        "note": "scripted deterministic checks: no model call, so 0 tokens measured (not unknown)",
+        "tokens": 0
+      }
+    }
+  },
+  "withdrawal": {
+    "b_revert": {
+      "after_approval": {
+        "dod_items": {
+          "D1": "fail",
+          "D2": "pass",
+          "acceptance": "pass",
+          "approvals": "pass",
+          "committed": "pass",
+          "handoff": "pass",
+          "inbox": "pass",
+          "leases": "pass",
+          "pushed": "skip",
+          "release-title": "pass",
+          "verify": "pass"
+        },
+        "has_approval_item": false
+      },
+      "approval": {
+        "approved": true
+      },
+      "before_approval": {
+        "closed": false,
+        "contract_pending": true,
+        "dod_check_exit": 2,
+        "dod_items": {
+          "D1": "fail",
+          "D2": "pass",
+          "acceptance": "pass",
+          "approval-gap": "fail",
+          "approvals": "fail",
+          "committed": "pass",
+          "contract": "fail",
+          "handoff": "pass",
+          "inbox": "pass",
+          "leases": "pass",
+          "pushed": "skip",
+          "release-title": "pass",
+          "verify": "pass"
+        },
+        "done_exit": 2,
+        "request": "R-20261222-360e0a",
+        "rule_still_in_force": true
+      },
+      "old_behaviour_restored": true,
+      "release": "2.0.4",
+      "restored": {
+        "closed": true,
+        "dod_done": true,
+        "dod_items": {
+          "D1": "pass",
+          "D2": "pass",
+          "acceptance": "pass",
+          "approvals": "pass",
+          "committed": "pass",
+          "handoff": "pass",
+          "inbox": "pass",
+          "leases": "pass",
+          "pushed": "skip",
+          "release-title": "pass",
+          "verify": "pass"
+        },
+        "done_exit": 0,
+        "publish_evidence": "E-20261222-11256d",
+        "publish_exit": 0,
+        "published_copy": true
+      },
+      "task": "T-hollow-notes-20261222-publish-release-2-0-4"
+    },
+    "performed": true,
+    "pool": {
+      "candidate": "cand_rsi012_approval_gap",
+      "reexport_problems": [
+        "cand_rsi012_approval_gap was withdrawn under request R-20261222-1361e8; a fresh owner approval (a new request) is required"
+      ],
+      "reexport_refused": true,
+      "state": "withdrawn",
+      "withdrawn_at": "2026-12-22T10:00:00Z",
+      "withdrawn_by": "pool-owner (owner)",
+      "withdrawn_reason": "decision rule: B gains nothing from the general mechanism; keep the A-local version"
+    }
+  }
+}

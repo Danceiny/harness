@@ -1,0 +1,217 @@
+# RSI-012 · Cross-organization method reuse with local rules (issue #32)
+
+**Conclusion first.** Two fictional organizations from ORG-03 (`experiments/org-03`) run the same
+work (publish one release note through `harness x publish <release>`) with the real harness binary
+in a scratch machine home (never the real `~/.harness`): **A — Helioscope Press** requires a second
+seat's approval before publish; **B — Bramble Hollow** lets the owner publish directly.
+
+The shared method candidate `cand_rsi012_approval_gap` — *approval-gap check by local policy* — is
+one generic checker (`shared/approval-gap.py`) plus a **local policy file** per organization (A:
+`requires_approval: true`; B: `requires_approval: false`). Only an owner-approved abstract
+hypothesis and synthetic tests travel; nothing is exported by default.
+
+**Decision: keep the A-local version (`keep_a_local`).** B gains nothing from the general
+mechanism (B's missed reviews: 0 before, 0 after; B's false blocks: 0 before, 0 after) and copying
+A's hardcoded regression test to B instead blocks 7/7 legitimate publishes. By the pre-declared
+rule, the candidate is withdrawn from the shared pool and B's local configuration is reverted
+through the real harness contract gate (the owner approves the loosening in chat).
+
+| arm (synthetic cases + live publish) | A missed reviews | A false blocks | B missed reviews | B false blocks | tokens | human minutes (estimated) |
+|---|---|---|---|---|---|---|
+| original (no approval check) | 8/8 | 0/4 | 0/0 | 0/7 | 0 | 0 |
+| a_only (A's ORG-03 regression test, A-local) | 0/8 | 0/5 | 0/0 | **7/7** | 0 | A 1.0 · B 0 |
+| general (shared check + local policy) | 0/8 | 0/5 | 0/0 | 0/7 | 0 | A 0.0 · B 0.5 |
+
+- **A** (requires approval): the original misses every unreviewed publish; the A-only test and the
+  general mechanism + A's policy both catch all 8 violations with 0 false blocks. Live: unreviewed
+  publish exit 1, DoD fails, `done` exit 2; with `tomas-reviewer`'s review, publish exit 0, close.
+- **B** (requires none): the original publishes directly (0 false blocks); A's hardcoded test
+  blocks all 7 legitimate publishes; the general mechanism with B's own policy
+  (`requires_approval: false`) is a no-op — 0 missed, 0 false blocks, so **no benefit for B**.
+- **Sharing rules:** owner approval is a real `owner-decision` request (`harness auth request`,
+  exit 3 pending → approved in chat → exit 0; bound to the sha256 digest of the approved items).
+  Ten refusal paths are exercised and refused: no approval, organization-content leak, tampered
+  file, unapproved extra file, pending request, denied request, request for other content, no
+  verifier report, verifier rejects the sample-tuned candidate, verifier report mismatch.
+- **Independent verifier** (`harness rsi reverify`, RSI-011 approach): a frozen verifier-side
+  holdout of synthetic cases with *different* paths, field names and approved value. The shared
+  candidate is **accepted** (base 0.0 → candidate 5.0, delta +5.0 ≥ min_gain 4.0, 2 paired
+  repeats, 0 flips, 20 evidence ids, no screen hit). A sample-tuned candidate
+  (`fixtures/tuned-approval-gap.py`) that passes the shared example's own 8/8 cases is **rejected**
+  (delta +1.0 < 4.0): tuning to the sample does not pass the verifier.
+- **Freeze:** B's synthetic cases and the holdout spec were frozen at `2026-12-22T06:05:30Z`
+  (`freeze/FREEZE.json`), before the comparison started at `2026-12-22T06:34:05Z`.
+- **Withdrawal:** `cand_rsi012_approval_gap` is withdrawn from the pool; a further export under the
+  old owner request is refused (a fresh owner approval is required). B's local configuration is
+  reverted: the accepted contract keeps the `approval-gap` item in force and files `R-…` until
+  the owner approves the loosening in chat; then B publishes directly again (exit 0, closes).
+- **Isolation:** A's unique marker stays in A's inbox and memory (2 hits); 0 hits in the shared
+  candidate, the pool, the verifier report, the proposer summary, B's home and repos, shared logs
+  and git history; cross-org reads from B are refused (exit 4).
+- **Market validation is TODO.** Two simulated organizations with invented data are not market
+  validation (`configuration_cost.market_validation.todo = true`).
+
+## What is here
+
+| path | contents |
+|---|---|
+| [pilot.py](pilot.py) | The runnable pilot: freeze check, three arms × two organizations through the real binary, share gate, independent verifier, decision rule, withdrawal, isolation scan; writes `report.json` + `report.md` and fails unless every invariant holds |
+| [share_gate.py](share_gate.py) | The sharing rules: owner approval (sha256-bound items + the harness `owner-decision` request), no organization content leak, independent-verifier accept, export, withdraw |
+| [freeze_b_tests.py](freeze_b_tests.py) | Freezes B's tests, the holdout spec and the decision rule before the comparison (`freeze/FREEZE.json`); `--check` detects tampering or a start before the freeze |
+| [freeze/FREEZE.json](freeze/FREEZE.json) | The freeze record: timestamp, sha256 of `cases/b-cases.json`, `cases/a-cases.json`, `holdout/holdout.json`, the decision rule |
+| [shared/](shared/) | The shared candidate: `approval-gap.py` (generic checker), `hypothesis.json` (abstract hypothesis), `policy.example.json`, `synthetic-cases.json`, `synthetic-tests.py` (synthetic, invented names), `approval.json` (owner approval + item sha256) |
+| [policies/](policies/) | The local policies: `helioscope-press.json` (requires a second-seat approval), `bramble-hollow.json` (`requires_approval: false`) |
+| [arms/publish-generic.sh](arms/publish-generic.sh) | The publish tool for the general arm: runs the shared check with the local policy before copying the note |
+| [cases/a-cases.json](cases/a-cases.json) · [cases/b-cases.json](cases/b-cases.json) | The synthetic cases for A (11: 4 legitimate, 7 violations) and B (6 legitimate owner publishes), frozen before the comparison |
+| [holdout/](holdout/) | The verifier-side holdout: `holdout.json` (`harness.rsi.holdout/v1`, `min_gain 4.0`, 2 repeats, 2 folds, verifier-only `fixture_strings`) and `checks/*.sh` (8 synthetic checks with different paths/fields from the shared example) |
+| [fixtures/tuned-approval-gap.py](fixtures/tuned-approval-gap.py) | Negative candidate: passes the shared example's 8/8 cases, fails the verifier's holdout |
+| [test_pilot.py](test_pilot.py) | 9 tests: owner approval gate, no A content leak, reject flows, withdraw flow, request binding/ledger, freeze + decision rule, configuration cost + market TODO, full replay, recorded report |
+| [results/report.json](results/report.json) · [results/report.md](results/report.md) | The recorded run (sanitized: no machine paths, no sentinel literal) |
+| [../../rust/tests/rsi012.rs](../../rust/tests/rsi012.rs) | Rust integration test: the shared candidate is abstract/synthetic/owner-approved, the recorded report invariants, and `test_pilot.py` against the built binary |
+
+## The shared candidate and the local policies
+
+`shared/approval-gap.py` implements one abstract hypothesis: *a change that the local policy
+requires to be approved is refused before it is published when the approval is missing, given by
+the author, not approved, by someone the policy does not accept, or for another subject.* Every
+organization-specific detail comes from the policy JSON (`harness.approval-gap.policy/v1`):
+`subject_glob`, `approval_glob`, `subject_key`, `approver_key`, `decision_key`, `approved_value`,
+`exempt_authors`, `approver_required`, and `requires_approval`.
+
+- A's policy: `releases/*.md` subject, `reviews/*.md` approval, fields `release` / `reviewer` /
+  `decision`, approved value `approved` — the same rule as ORG-03's regression test, expressed as
+  configuration.
+- B's policy: `requires_approval: false` — the organization's rule is that the owner publishes
+  directly; the check is a no-op and the publish goes through.
+- `shared/hypothesis.json` is the owner-approved abstract hypothesis (with an explicit
+  `not_included` list); `shared/synthetic-cases.json` and `shared/synthetic-tests.py` are synthetic
+  cases with invented paths (`notes/`, `acks/`) and names (`alpha`, `beta`, `gamma`). The shared
+  files contain **no** organization name, seat, product, path, rule name, correction text,
+  evidence id or lesson from either pilot organization (checked by `share_gate.py` and by
+  `test_pilot.py`).
+
+## Sharing rules (owner approval gate, reject, withdraw)
+
+`share_gate.py` is the gate; the pilot runs it through the real harness:
+
+1. **Owner approval is a real owner-decision request.** The pool owner runs `harness auth request
+   owner-decision --scope rsi012-share --what … --command rsi012-share:<sha256 of the approved
+   items>`: exit 3 (pending). The human approves in chat (`harness hook prompt` with `approve
+   R-…`); the same call returns exit 0 (used). The command binds the approval to the exact item
+   digests, so a different set of files needs a new approval.
+2. **Nothing unapproved travels.** `approval.json` must say `approved: true`, name the approver
+   and the request, and list every content file with its sha256. A missing approval, an unapproved
+   extra file, or a file changed after approval is refused.
+3. **No organization content leaks.** Every content file is scanned for A's and B's names, seats,
+   products, paths, rule names, correction marker, and evidence/message/lesson ids.
+4. **Independent verifier accept.** The `harness rsi reverify` report must name this candidate,
+   say `accept`, have no screen hit and the same `diff_sha256` as the approved manifest.
+5. **Withdraw.** `share_gate.py withdraw <pool> --candidate … --by … --reason …` marks the pool
+   entry `withdrawn` (history kept). A re-export under the same owner request is refused; a fresh
+   owner approval (a new request) can share it again.
+
+Refusals recorded in the run (`results/report.json` → `share.refusals`): `no_approval`, `leak`,
+`tampered_after_approval`, `unapproved_extra_file`, `pending_request`, `denied_request`,
+`request_for_other_content`, `no_verifier_report`, `verifier_rejects_tuned`,
+`verifier_report_diff_mismatch`.
+
+## Freeze and independent verifier
+
+- **Freeze first.** `freeze_b_tests.py` wrote `freeze/FREEZE.json` at `2026-12-22T06:05:30Z` with
+  the sha256 of B's cases (`5fc08ce3d11e…`), A's cases, the holdout spec (`2ead42c999a3…`) and the
+  decision rule. `pilot.py` refuses to run if the freeze is missing, tampered with, or later than
+  the comparison's `started_at`.
+- **Verifier-side holdout.** `holdout/holdout.json` is a `harness.rsi.holdout/v1` spec: `min_gain
+  4.0`, `min_repeats 2`, `rotate_after 2`, two folds of synthetic checks that use a different
+  policy layout (`docs/notice-*.md`, `signoffs/notice-*.md`, fields `notice` / `signer` /
+  `verdict`, approved value `signed`, approver `foxtrot`) — a checker tuned to the shared
+  example's layout fails them.
+- **Result** (`results/report.json` → `share.verifier`): `harness rsi reverify` — **accept**, fold
+  `fold-a`, 2 repeats, base 0.0 → candidate 5.0, mean delta +5.0 ≥ 4.0, noise spread 0.0, flips 0,
+  screens pass, 20 evidence ids, `grader_invocations` 20. The proposer summary carries the
+  decision and no hidden ids or scripts.
+- **Sample-tuned negative** (`fixtures/tuned-approval-gap.py`): passes the shared example's own
+  cases 8/8 and is **rejected** by the verifier (base 0.0 → candidate 1.0, delta +1.0 < 4.0).
+
+## Three arms and the decision rule
+
+The same work runs in a fresh scratch site for each (organization, arm):
+
+| arm | what is installed | A live (unreviewed) | A live (reviewed) | B live |
+|---|---|---|---|---|
+| original | nothing (publish without a check) | publishes 1.6.0, closes (missed review) | — | publishes 2.0.1, closes |
+| a_only | ORG-03's `scripts/review-check.sh`, gated `scripts/publish.sh`, DoD item `release-second-review` | refused (exit 1), DoD fail, `done` 2; with review publishes 1.7.0 | exit 0, closes | **refused (exit 1)** — false block |
+| general | shared `scripts/approval-gap.py` + `scripts/policy.json` + `arms/publish-generic.sh` + DoD item `approval-gap` | refused (exit 1), DoD fail, `done` 2; with review publishes 1.8.0 | exit 0, closes | publishes 2.0.3 (`no approval required by policy`), closes |
+
+**Decision rule (frozen before the run):** keep the A-local version unless the general mechanism +
+local configuration *reduces* B's missed reviews **without increasing** B's false blocks. Applied
+to the recorded numbers: B missed reviews original 0, general 0 (no decrease) → **keep A-local**:
+withdraw the shared candidate from the pool and revert B's local configuration.
+
+**Withdrawal in B:** removing the accepted `approval-gap` DoD item and publish gate loosens B's
+contract; the harness keeps the item in force and files an `owner-decision` request (`R-…`). The
+owner approves the loosening in chat; then B publishes directly again (exit 0) and closes.
+
+## New-organization configuration cost and migration boundary
+
+- **Cost for a new organization** (`configuration_cost.new_org_adopting_the_general_mechanism`):
+  4 files to add (`scripts/approval-gap.py`, `scripts/policy.json`, a publish tool that runs it,
+  one `[[dod.item]]` in `.harness/project.toml`); a policy of **9 fields** when approval is
+  required, **2 fields** (`schema`, `requires_approval: false`) when the organization has no
+  approval rule; **0 owner approvals** to adopt (adding a check is a tightening: in force at
+  once; only loosening later needs the owner); 1 scripted agent step, 0.5 estimated agent minutes,
+  0 owner minutes, 0 tokens. **Not measured** on a person: the pilot is scripted.
+- **Migration boundary:**
+  - *can travel*: the abstract hypothesis, the generic checker, the synthetic example policy and
+    cases, the sharing rules and the verifier holdout spec;
+  - *must stay local*: each organization's policy values, A's correction text/memory/lesson/
+    evidence/inbox (the marker), A's Org Pack candidate and rule record, both organizations'
+    release notes and review records;
+  - *does not migrate*: an organization whose rule needs no approval (B: the check is a no-op and
+    brings no benefit), and a rule of a different shape (two approvers, approval by role,
+    non-Markdown records) — the policy schema has no field for it yet.
+- **Market validation: TODO.** Two simulated organizations with invented data are not market
+  validation.
+
+## Reproduce
+
+```sh
+# 1. the pilot in a fresh scratch world; writes results/report.json + report.md
+python3 experiments/rsi-012/pilot.py --bin target/debug/harness --out experiments/rsi-012/results
+
+# 2. the 9 tests: sharing rules, freeze, decision rule, replay against the real binary
+python3 experiments/rsi-012/test_pilot.py --bin target/debug/harness
+
+# 3. the committed report against its invariants and the same tests through cargo
+cargo test --manifest-path rust/Cargo.toml --test rsi012
+
+# 4. the repository gate
+make verify
+```
+
+`harness rsi reverify` builds the base and candidate arms with cargo, so the pilot needs `cargo`
+on `PATH` (or `CARGO` set) and a warm `target/` (the pilot copies `target/` into its scratch so
+dependencies build once). `--keep` prints the scratch directory. The pilot writes only under
+`--root` / `--out` / `--json` / `--md`, clears agent markers from every child process, and never
+touches the real `~/.harness`.
+
+## Limits and what remains open
+
+- **Two simulated organizations.** All release notes, review records and cases are invented
+  fixtures; the decision (`keep_a_local`) is a statement about this pilot's synthetic cases, not a
+  market result. Market validation stays TODO.
+- **The human is scripted.** The owner approvals (pool share request; B's contract loosening) are
+  scripted through the real chat hook; human minutes are estimates per action, not measured.
+- **No model calls, 0 tokens.** The checks are deterministic scripts; tokens are 0 (measured, not
+  unknown). A live trial with agents would measure tokens and human minutes for real.
+- **The policy schema is narrow.** One subject glob, one approval glob, Markdown front matter, one
+  approver, one approved value, an optional required approver, exempt authors. Two-approver rules,
+  approval by role, or non-Markdown records are outside the migration boundary.
+- **The Org Pack layer is not used for sharing here.** The shared candidate is a source candidate
+  validated by `harness rsi check` and reverified by `harness rsi reverify`; A's local Org Pack
+  candidate from ORG-03 is untouched.
+- **Next hypothesis.** If an organization has an approval rule of the same shape (a subject and a
+  named second approver in front matter), the general mechanism + its own policy should match a
+  hand-written local check at lower authoring cost; and a policy with two required approvers (a
+  field the schema lacks) should be the first extension tested against the verifier before any
+  wider rollout.

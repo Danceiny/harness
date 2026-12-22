@@ -198,6 +198,9 @@ require_block_recommendation = false  # require `--recommend` on `harness task b
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
+[priority]
+ladder = ["incident", "exposure", "gate", "hygiene"]   # highest class first; the default when absent
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -291,6 +294,13 @@ one glob or a list). When a change touches two owners or more, the task's Defini
 (`behavior | owner | consumers | decider | evidence` — see the `business-architecture` playbook). A
 project that declares no areas is asked nothing, and `[dod] disable = ["owners"]` switches the item off.
 → [Org layers](org-layers.md)
+
+`[priority] ladder` is the project's precedence ladder for task `severity`, highest class first. The default
+is `["incident", "exposure", "gate", "hygiene"]`; a project may list its own classes (lowercase words, no
+duplicates, at least one). `--severity` must name a class on the ladder, and every class above the ladder's
+last one (`hygiene` by default) requires `--severity-evidence "<the fact>"`. `harness doctor` prints the
+ladder in force, the session brief prints it with the gate-conflict rule, and `harness board` sorts by class
+first. → [Priority ladder and severity](concepts.md#task)
 
 ### The contract is accepted, not just read
 

@@ -145,6 +145,15 @@ pub struct Task {
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
+    /// The task's class on the project's priority ladder (`[priority] ladder` in
+    /// `.harness/project.toml`; the default is `incident > exposure > gate > hygiene`). Empty means
+    /// not stated, and is kept out of the record so older records stay byte for byte as they were.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub severity: String,
+    /// The fact that puts the task in `severity`: an error message, a data difference, a customer
+    /// impact, a failing check. Required for every class but the ladder's lowest (`hygiene`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub severity_evidence: String,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -320,6 +329,8 @@ impl Default for Task {
             layer: String::new(),
             session: String::new(),
             escalation: None,
+            severity: String::new(),
+            severity_evidence: String::new(),
             rest: Map::new(),
         }
     }
@@ -730,6 +741,9 @@ pub fn index_in(tasks_dir: &Path, task: &Task) {
     if !task.layer.is_empty() {
         entry["layer"] = json!(task.layer);
     }
+    if !task.severity.is_empty() {
+        entry["severity"] = json!(task.severity);
+    }
     let _ = util::update_json(&path, json!({}), util::DEFAULT_MODE, move |value| {
         if let Some(book) = value.as_object_mut() {
             book.insert(id, entry);
@@ -1111,6 +1125,138 @@ pub fn priority(task: &Task, moment: Option<DateTime<Utc>>) -> &'static str {
     }
 }
 
+/// The precedence ladder in force for a project: `[priority] ladder` from `.harness/project.toml`
+/// (highest class first), or the default `incident > exposure > gate > hygiene` when it states none.
+pub fn ladder_for(project: &Project) -> Vec<String> {
+    project
+        .config()
+        .ok()
+        .map(|cfg| cfg.priority.ladder.clone())
+        .filter(|ladder| !ladder.is_empty())
+        .unwrap_or_else(config::default_priority_ladder)
+}
+
+/// The precedence ladder in force for a task: the one of the project its workspace root belongs to;
+/// the default ladder when the task names no root or the project states none.
+pub fn ladder_of(task: &Task) -> Vec<String> {
+    if task.root.is_empty() {
+        return config::default_priority_ladder();
+    }
+    ladder_for(&Project::new(Path::new(&task.root)))
+}
+
+/// Check a severity class against the ladder and its evidence rule, returning the pair to store:
+/// (class, fact). Empty (or `none`) clears both. A class not on the ladder is refused, listing the
+/// allowed ones; a class above the ladder's lowest (`hygiene` by default) is refused without a fact.
+pub fn normalize_severity(ladder: &[String], raw: &str, evidence: &str) -> Result<(String, String)> {
+    let raw = raw.trim();
+    let class = raw.to_lowercase();
+    let fact = util::one_line(evidence, 300);
+    if class.is_empty() || class == "none" {
+        if !fact.is_empty() {
+            bail!("say which severity class the fact supports: pass --severity <class> with --severity-evidence");
+        }
+        return Ok((String::new(), String::new()));
+    }
+    if !ladder.iter().any(|known| *known == class) {
+        bail!(
+            "unknown severity `{raw}`: use one of {} (this project's [priority] ladder, highest first)",
+            ladder.join(", ")
+        );
+    }
+    let lowest = ladder.last().map(String::as_str).unwrap_or("hygiene");
+    if class != lowest && fact.is_empty() {
+        bail!(
+            "severity `{class}` needs a fact: pass --severity-evidence \"<an error message, a data difference, a customer impact, a failing check>\" — or lower it to `{lowest}`"
+        );
+    }
+    Ok((class, fact))
+}
+
+/// The severity a `task edit` leaves behind: `new_class` / `new_evidence` are the raw flag values
+/// (`None` when the flag was not given). A class changed to anything above the ladder's lowest must
+/// carry a fact — given now, or (when the class stays the same) already on the record; a class
+/// lowered to the lowest drops the old fact unless a new one is given now; clearing clears both.
+pub fn revise_severity(
+    ladder: &[String],
+    current_class: &str,
+    current_evidence: &str,
+    new_class: Option<&str>,
+    new_evidence: Option<&str>,
+) -> Result<(String, String)> {
+    let current_class = current_class.trim().to_lowercase();
+    let cleared = new_class.is_some_and(|raw| {
+        let raw = raw.trim();
+        raw.is_empty() || raw.eq_ignore_ascii_case("none")
+    });
+    if cleared {
+        if new_evidence.is_some_and(|text| !text.trim().is_empty()) {
+            bail!("--severity none clears the severity: it cannot carry --severity-evidence");
+        }
+        return Ok((String::new(), String::new()));
+    }
+    match (new_class, new_evidence) {
+        (Some(raw_class), evidence) => {
+            let evidence = match evidence {
+                Some(evidence) => evidence.to_string(),
+                None if raw_class.trim().to_lowercase() == current_class => {
+                    current_evidence.to_string()
+                }
+                None => String::new(),
+            };
+            normalize_severity(ladder, raw_class, &evidence)
+        }
+        (None, Some(evidence)) => {
+            if current_class.is_empty() {
+                bail!(
+                    "say which class the fact puts the task in: pass --severity <class> with --severity-evidence"
+                );
+            }
+            normalize_severity(ladder, &current_class, evidence)
+        }
+        (None, None) => Ok((current_class, current_evidence.to_string())),
+    }
+}
+
+/// Where a severity class sits on the ladder: 0 is the highest class, the last index the lowest.
+/// A task that states no severity — or a class its ladder no longer lists — sits with the lowest
+/// class, so a board where no task states a severity sorts exactly as it did before severities
+/// existed.
+pub fn severity_rank(severity: &str, ladder: &[String]) -> usize {
+    let lowest = ladder.len().saturating_sub(1);
+    let class = severity.trim().to_lowercase();
+    if class.is_empty() {
+        return lowest;
+    }
+    ladder
+        .iter()
+        .position(|known| *known == class)
+        .unwrap_or(lowest)
+}
+
+/// A task's severity as one line: the class, and the fact that puts it there; empty when unstated.
+pub fn severity_text(task: &Task) -> String {
+    if task.severity.is_empty() {
+        String::new()
+    } else if task.severity_evidence.is_empty() {
+        task.severity.clone()
+    } else {
+        format!("{} — {}", task.severity, task.severity_evidence)
+    }
+}
+
+/// The ladder as one line for the session brief: the classes, highest first, and the rule that
+/// governs a conflict between a higher class and a lower gate.
+pub fn ladder_line(ladder: &[String]) -> String {
+    format!(
+        "Priority ladder: {} — a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both.",
+        ladder.join(" > ")
+    )
+}
+
+/// The conflict default for a gate that blocks a higher class, one line for the brief and docs.
+pub const GATE_CONFLICT_RULE: &str = "a higher class may override a lower one; a lower-class gate that exists to prevent the higher-class harm (e.g. a secret-scan gate blocking plaintext credentials) is not a conflict — find the path that satisfies both; if none exists, take the higher class and record an exception (fact, gate, tried paths, compensating control, expiry, follow-up task)";
+
 /// Build the stem of a task id before collision suffix (`-2`, `-3`, …).
 ///
 /// Shape: `T-{project}-{YYYYMMDD}-{semantic-slug}`. Project scopes recall across repos; date sorts
@@ -1434,6 +1580,8 @@ fn spawn_lineage(
             String::new()
         },
         escalation: None,
+        severity: String::new(),
+        severity_evidence: String::new(),
         rest: Map::new(),
     };
     if kind == LineageKind::Inquiry {
@@ -1591,18 +1739,48 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
     Ok(())
 }
 
-/// Priority first, then deadline (none last), then age — and the id last, so that two tasks never
-/// tie: a board that sorted by this key keeps each task's rows together whatever was created when.
+/// Severity class first (a higher class outranks a lower one whatever the quadrant — an `incident`
+/// P1 sorts before a `hygiene` P0; a task that states no severity sits with the ladder's lowest
+/// class, so a board where no task states a severity sorts exactly as it did before severities
+/// existed), then priority, then deadline (none last), then age — and the id last, so that two
+/// tasks never tie: a board that sorted by this key keeps each task's rows together whatever was
+/// created when.
 pub fn sort_key(
     task: &Task,
     moment: Option<DateTime<Utc>>,
-) -> (String, DateTime<Utc>, String, String) {
+) -> (usize, String, DateTime<Utc>, String, String) {
+    let ladder = ladder_of(task);
+    sort_key_in(task, moment, &ladder)
+}
+
+/// [`sort_key`] with the ladder already in hand: a board or a queue of one project sorts every
+/// task by that project's ladder without reading the contract once per comparison.
+pub fn sort_key_in(
+    task: &Task,
+    moment: Option<DateTime<Utc>>,
+    ladder: &[String],
+) -> (usize, String, DateTime<Utc>, String, String) {
+    let rank = severity_rank(&task.severity, ladder);
     (
+        rank,
         priority(task, moment).to_string(),
         deadline_of(task).unwrap_or(DateTime::<Utc>::MAX_UTC),
         task.created.clone(),
         task.id.clone(),
     )
+}
+
+/// [`sort_key`] with a per-workspace-root ladder cache: sorting the engineer's whole board reads
+/// each project's contract once, and every task is ranked under its own project's ladder.
+pub fn sort_key_cached(
+    task: &Task,
+    moment: Option<DateTime<Utc>>,
+    ladders: &mut std::collections::HashMap<String, Vec<String>>,
+) -> (usize, String, DateTime<Utc>, String, String) {
+    let ladder = ladders
+        .entry(task.root.clone())
+        .or_insert_with(|| ladder_of(task));
+    sort_key_in(task, moment, ladder)
 }
 
 // --- lifecycle -------------------------------------------------------------------------------------------
@@ -1724,6 +1902,8 @@ pub fn create(
             String::new()
         },
         escalation: None,
+        severity: String::new(),
+        severity_evidence: String::new(),
         rest: Map::new(),
     };
     for text in dod {
@@ -4107,6 +4287,321 @@ mod tests {
         assert_eq!(
             titles,
             vec!["Sooner outage", "Outage", "Migration", "Someday"]
+        );
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn severity_needs_a_fact_above_the_lowest_class_and_a_class_on_the_ladder() {
+        let ladder = config::default_priority_ladder();
+        // The default ladder, highest first.
+        assert_eq!(ladder, ["incident", "exposure", "gate", "hygiene"]);
+        // A class above the lowest needs a fact naming what happened.
+        let error = normalize_severity(&ladder, "incident", "").unwrap_err();
+        assert!(
+            error.message.contains("needs a fact") && error.message.contains("--severity-evidence"),
+            "{}",
+            error.message
+        );
+        let error = normalize_severity(&ladder, "exposure", "   ").unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        let error = normalize_severity(&ladder, "gate", "").unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        // The ladder's lowest class needs none — a hygiene task is not a claim about the world.
+        assert_eq!(
+            normalize_severity(&ladder, "hygiene", "").unwrap(),
+            ("hygiene".to_string(), String::new())
+        );
+        // A class with its fact is stored lowercased and flattened to one line.
+        assert_eq!(
+            normalize_severity(&ladder, "Incident", "500s since 09:00\n  4 days behind prod").unwrap(),
+            (
+                "incident".to_string(),
+                "500s since 09:00 4 days behind prod".to_string()
+            )
+        );
+        // A class the ladder does not list is refused, naming every allowed class.
+        for unknown in ["critical", "P0", "sev1", "security"] {
+            let error = normalize_severity(&ladder, unknown, "a fact").unwrap_err();
+            assert!(error.message.contains("unknown severity"), "{}", error.message);
+            for class in &ladder {
+                assert!(error.message.contains(class.as_str()), "{}", error.message);
+            }
+        }
+        // Empty and `none` clear both; a fact without a class is refused.
+        assert_eq!(
+            normalize_severity(&ladder, "", "").unwrap(),
+            (String::new(), String::new())
+        );
+        assert_eq!(
+            normalize_severity(&ladder, "none", "").unwrap(),
+            (String::new(), String::new())
+        );
+        assert!(normalize_severity(&ladder, "none", "a fact").is_err());
+        assert!(normalize_severity(&ladder, "", "a fact").is_err());
+        // A project ladder of its own: the lowest class is whatever the ladder puts last.
+        let custom: Vec<String> = ["blocker", "bug", "nitty"]
+            .iter()
+            .map(|word| word.to_string())
+            .collect();
+        assert!(normalize_severity(&custom, "blocker", "").is_err());
+        assert_eq!(
+            normalize_severity(&custom, "nitty", "").unwrap(),
+            ("nitty".to_string(), String::new())
+        );
+        let error = normalize_severity(&custom, "incident", "a fact").unwrap_err();
+        assert!(
+            error.message.contains("blocker, bug, nitty"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn revising_severity_keeps_the_fact_only_where_it_still_holds() {
+        let ladder = config::default_priority_ladder();
+        // Moving to a higher class without a fact is refused; with one it is kept.
+        let error = revise_severity(&ladder, "", "", Some("incident"), None).unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        assert_eq!(
+            revise_severity(&ladder, "", "", Some("incident"), Some("the API returns 500")).unwrap(),
+            ("incident".to_string(), "the API returns 500".to_string())
+        );
+        // Moving from one class above the lowest to another needs a fact; the old one does not carry.
+        let error = revise_severity(
+            &ladder,
+            "incident",
+            "the API returns 500",
+            Some("exposure"),
+            None,
+        )
+        .unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        // Re-stating the same class keeps the recorded fact when no new one is given.
+        assert_eq!(
+            revise_severity(&ladder, "incident", "the API returns 500", Some("incident"), None)
+                .unwrap(),
+            ("incident".to_string(), "the API returns 500".to_string())
+        );
+        // Lowering to the lowest class drops the old fact (it described a higher class's claim).
+        assert_eq!(
+            revise_severity(&ladder, "incident", "the API returns 500", Some("hygiene"), None)
+                .unwrap(),
+            ("hygiene".to_string(), String::new())
+        );
+        // Changing only the fact on a task above the lowest is accepted, and an empty fact is refused.
+        assert_eq!(
+            revise_severity(&ladder, "exposure", "old", None, Some("one secret in git history"))
+                .unwrap(),
+            ("exposure".to_string(), "one secret in git history".to_string())
+        );
+        assert!(revise_severity(&ladder, "exposure", "old", None, Some("   ")).is_err());
+        // A fact with no class stated is refused: say which class the fact supports.
+        assert!(revise_severity(&ladder, "", "", None, Some("a fact")).is_err());
+        // Clearing removes both, and cannot carry a fact.
+        assert_eq!(
+            revise_severity(&ladder, "incident", "old", Some("none"), None).unwrap(),
+            (String::new(), String::new())
+        );
+        assert_eq!(
+            revise_severity(&ladder, "incident", "old", Some(""), None).unwrap(),
+            (String::new(), String::new())
+        );
+        assert!(revise_severity(&ladder, "incident", "old", Some("none"), Some("a fact")).is_err());
+    }
+
+    #[test]
+    fn severity_round_trips_through_the_record_and_old_records_still_load() {
+        let (mut home, root) = sandbox("tasks-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let mut task = new_task(&root, "Rotate the leaked key", NewTask::default());
+        // A record with no severity writes neither key: older records stay byte for byte as they were.
+        let raw = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(!raw.contains("severity"), "{raw}");
+        amend(
+            &mut task,
+            "severity incident",
+            &[
+                ("severity", Value::String("incident".to_string())),
+                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+            ],
+        )
+        .unwrap();
+        let record = load(&task.id).unwrap();
+        assert_eq!(record.severity, "incident");
+        assert_eq!(record.severity_evidence, "known default JWT secret");
+        let raw = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(raw.contains("\"severity\": \"incident\""), "{raw}");
+        assert!(raw.contains("\"severity_evidence\": \"known default JWT secret\""), "{raw}");
+        // An old record written before severity existed (no severity keys at all) still loads.
+        let mut old: Value = serde_json::from_str(&raw).unwrap();
+        old.as_object_mut().unwrap().remove("severity");
+        old.as_object_mut().unwrap().remove("severity_evidence");
+        let loaded: Task = serde_json::from_value(old).unwrap();
+        assert!(loaded.severity.is_empty() && loaded.severity_evidence.is_empty());
+        assert_eq!(loaded.title, "Rotate the leaked key");
+        // A hand-edited record with a class but no fact keeps the class; text is one line.
+        let mut blank = serde_json::to_value(&record).unwrap();
+        blank["severity_evidence"] = Value::String(String::new());
+        let loaded: Task = serde_json::from_value(blank).unwrap();
+        assert_eq!(severity_text(&loaded), "incident");
+        // And with a fact the line carries both.
+        assert_eq!(
+            severity_text(&record),
+            "incident — known default JWT secret"
+        );
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn a_higher_severity_class_sorts_before_a_higher_quadrant() {
+        let (mut home, root) = sandbox("tasks-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let make = |title: &str, severity: &str, evidence: &str, urgent: bool| -> Task {
+            let mut task = new_task(
+                &root,
+                title,
+                NewTask {
+                    urgent: Some(urgent),
+                    focus: Some(false),
+                    ..NewTask::default()
+                },
+            );
+            if !severity.is_empty() {
+                amend(
+                    &mut task,
+                    &format!("severity {severity}"),
+                    &[
+                        ("severity", Value::String(severity.to_string())),
+                        ("severity_evidence", Value::String(evidence.to_string())),
+                    ],
+                )
+                .unwrap();
+            }
+            load(&task.id).unwrap()
+        };
+        // An `incident` P1 sorts before a `hygiene` P0: the class outranks the quadrant.
+        let incident = make("Prod down", "incident", "500s for 4 days", false);
+        let hygiene = make("Tidy docs", "hygiene", "", true);
+        assert_eq!(priority(&incident, None), "P1");
+        assert_eq!(priority(&hygiene, None), "P0");
+        assert!(
+            sort_key(&incident, None) < sort_key(&hygiene, None),
+            "incident P1 must sort before hygiene P0"
+        );
+        // Within the same class the quadrant and deadline still decide.
+        let exposure = make("Exposed secret", "exposure", "default secret in prod", false);
+        let gate = make("Secret scan green", "gate", "", false);
+        let mut all = vec![hygiene.clone(), gate.clone(), exposure.clone(), incident.clone()];
+        all.sort_by_key(|task| sort_key(task, None));
+        let titles: Vec<&str> = all.iter().map(|task| task.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec!["Prod down", "Exposed secret", "Secret scan green", "Tidy docs"]
+        );
+        // A task with no severity sits with the lowest class (here, after the higher classes and
+        // level with `hygiene`, then ordered by quadrant, deadline, age and id).
+        let unstated = make("Later cleanup", "", "", true);
+        let mut all = vec![hygiene.clone(), unstated.clone(), incident.clone()];
+        all.sort_by_key(|task| sort_key(task, None));
+        let titles: Vec<&str> = all.iter().map(|task| task.title.as_str()).collect();
+        // Both sit at the lowest rank and P0; the id breaks the tie (same moment, no deadline).
+        assert_eq!(titles, vec!["Prod down", "Later cleanup", "Tidy docs"]);
+        // A project ladder of its own decides the order: on ["blocker", "minor"] `minor` is the
+        // lowest class and sorts after `blocker`.
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n[priority]\nladder = [\"blocker\", \"minor\"]\n",
+        )
+        .unwrap();
+        config::forget();
+        assert_eq!(ladder_of(&incident), vec!["blocker", "minor"]);
+        assert_eq!(
+            severity_rank("blocker", &ladder_of(&incident)),
+            0
+        );
+        assert_eq!(
+            severity_rank("minor", &ladder_of(&incident)),
+            1
+        );
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn the_board_orders_severity_first_and_leaves_a_board_without_severity_unchanged() {
+        let (mut home, root) = sandbox("tasks-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        // Three tasks with no severity: order is quadrant, then deadline — as it always was.
+        new_task(
+            &root,
+            "Someday",
+            NewTask {
+                important: false,
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        new_task(
+            &root,
+            "Migration",
+            NewTask {
+                due: "5d",
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        new_task(
+            &root,
+            "Outage",
+            NewTask {
+                due: "2h",
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        let mut board: Vec<Task> = all_tasks().unwrap();
+        board.sort_by_key(|task| sort_key(task, None));
+        let titles: Vec<&str> = board.iter().map(|task| task.title.as_str()).collect();
+        assert_eq!(titles, vec!["Outage", "Migration", "Someday"]);
+        // Now an incident P1 next to a hygiene P0: the incident sorts first on the board.
+        let mut incident = new_task(
+            &root,
+            "Prod down",
+            NewTask {
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        amend(
+            &mut incident,
+            "severity incident",
+            &[
+                ("severity", Value::String("incident".to_string())),
+                ("severity_evidence", Value::String("500s for 4 days".to_string())),
+            ],
+        )
+        .unwrap();
+        let mut hygiene = new_task(
+            &root,
+            "Tidy docs",
+            NewTask {
+                urgent: Some(true),
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        amend(
+            &mut hygiene,
+            "severity hygiene",
+            &[("severity", Value::String("hygiene".to_string()))],
+        )
+        .unwrap();
+        let mut board: Vec<Task> = all_tasks().unwrap();
+        board.sort_by_key(|task| sort_key(task, None));
+        let titles: Vec<&str> = board.iter().map(|task| task.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec!["Prod down", "Outage", "Tidy docs", "Migration", "Someday"]
         );
         at(&mut home, "");
     }

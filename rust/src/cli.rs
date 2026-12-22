@@ -616,6 +616,17 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "lowest layer that can own the fix: task, module, system, cross_org, platform (P5–P9)",
                 )
                 .with_value_name("LAYER"),
+                opt(
+                    "severity",
+                    "the task's class on the project priority ladder: incident, exposure, gate or hygiene (highest first)",
+                )
+                .with_value_name("CLASS"),
+                opt(
+                    "severity_evidence",
+                    "the fact that puts the task in its severity class: an error message, a data difference, a customer impact, a failing check",
+                )
+                .with_long("severity-evidence")
+                .with_value_name("FACT"),
             ],
             vec![text("title", "")],
         );
@@ -872,6 +883,23 @@ fn specs() -> &'static Vec<CmdSpec> {
                     )
                 }
                 .with_value_name("LAYER"),
+                ArgSpec {
+                    default: None,
+                    ..opt(
+                        "severity",
+                        "the task's class on the project priority ladder: incident, exposure, gate or hygiene (or none)",
+                    )
+                }
+                .with_value_name("CLASS"),
+                ArgSpec {
+                    default: None,
+                    ..opt(
+                        "severity_evidence",
+                        "the fact that puts the task in its severity class; required for every class above the lowest",
+                    )
+                }
+                .with_long("severity-evidence")
+                .with_value_name("FACT"),
                 task_opt(),
             ],
             vec![],
@@ -2970,7 +2998,23 @@ mod tests {
         assert!(!args.flag("not_urgent"));
         assert!(!args.flag("important"));
         assert!(!args.flag("no_focus"));
+        assert_eq!(args.opt("severity"), "");
+        assert_eq!(args.opt("severity_evidence"), "");
         assert_eq!(args.positionals, ["Add retry"]);
+
+        // `--severity` and `--severity-evidence` reach the command under their destination names.
+        let args = parse(&argv(&[
+            "task", "new", "Prod down", "--severity", "incident", "--severity-evidence", "500s since 09:00",
+        ]))
+        .unwrap();
+        assert_eq!(args.opt("severity"), "incident");
+        assert_eq!(args.opt("severity_evidence"), "500s since 09:00");
+        let args = parse(&argv(&["task", "edit", "--severity", "none"])).unwrap();
+        assert_eq!(args.given("severity"), Some("none"));
+        assert_eq!(args.given("severity_evidence"), None, "edit's options carry no default");
+        let args = parse(&argv(&["task", "edit"])).unwrap();
+        assert_eq!(args.given("severity"), None);
+        assert_eq!(args.given("severity_evidence"), None);
 
         let args = parse(&argv(&["task", "focus", "T-1", "--from", "M-2"])).unwrap();
         assert_eq!(args.opt("task"), "T-1", "the positional fills `task`");

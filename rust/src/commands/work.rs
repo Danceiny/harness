@@ -543,6 +543,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     for ident in &origin {
         inbox::get(&project, ident)?; // fail before creating anything if the message does not exist
     }
+    let ladder = tasks::ladder_for(&project);
+    let (severity, severity_evidence) =
+        tasks::normalize_severity(&ladder, args.opt("severity"), args.opt("severity_evidence"))?;
     let title = args.first("");
     let mut task = tasks::create(
         &project.root,
@@ -573,8 +576,19 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         inbox::triage(&project, ident, "task", &task.id, "")?;
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    if !layer.is_empty() {
-        tasks::amend(&mut task, &format!("layer {layer}"), &[("layer", Value::String(layer))])?;
+    if !layer.is_empty() || !severity.is_empty() {
+        let mut fields: Vec<(&str, Value)> = Vec::new();
+        let mut what: Vec<String> = Vec::new();
+        if !layer.is_empty() {
+            fields.push(("layer", Value::String(layer.clone())));
+            what.push(format!("layer {layer}"));
+        }
+        if !severity.is_empty() {
+            fields.push(("severity", Value::String(severity.clone())));
+            fields.push(("severity_evidence", Value::String(severity_evidence.clone())));
+            what.push(format!("severity {severity}"));
+        }
+        tasks::amend(&mut task, &what.join(", "), &fields)?;
     }
     let state = clock::status(times_of(&task), None)?;
     if task.state == "active" {
@@ -590,6 +604,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::priority(&task, None),
         clock::line(times_of(&task), None)?
     ));
+    if !task.severity.is_empty() {
+        say(&format!("  severity: {}", tasks::severity_text(&task)));
+    }
     say(&format!(
         "  handoff: {}",
         project.relative(&handoff::path_for(&task))
@@ -969,7 +986,8 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
         .into_iter()
         .filter(|task| all || tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    listed.sort_by_key(|task| tasks::sort_key(task, Some(moment)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    listed.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
     if args.flag("json") {
         let value =
             serde_json::to_value(&listed).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -993,11 +1011,16 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
             )
         };
         say(&format!(
-            "{} {} [{} {}] {} — {}",
+            "{} {} [{} {}{}] {} — {}",
             if task.id == focus { "*" } else { " " },
             task.id,
             task.state,
             tasks::priority(task, Some(moment)),
+            if task.severity.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", task.severity)
+            },
             when,
             task.title
         ));
@@ -1060,6 +1083,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
             tasks::layer_code(&task.layer),
             task.layer
         ));
+    }
+    if !task.severity.is_empty() {
+        say(&format!("Severity: {}", tasks::severity_text(&task)));
     }
     if let Some(escalation) = &task.escalation {
         say(&format!(
@@ -1416,11 +1442,29 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
             format!("layer {layer}")
         });
     }
-    if fields.is_empty() {
+    let severity_given = args.given("severity").is_some() || args.given("severity_evidence").is_some();
+    if fields.is_empty() && !severity_given {
         return Err(HarnessError::new(
             "nothing to change: pass --title, --goal, --urgent/--not-urgent, \
              --important/--not-important or --layer",
         ));
+    }
+    if severity_given {
+        let ladder = tasks::ladder_of(&task);
+        let (severity, severity_evidence) = tasks::revise_severity(
+            &ladder,
+            &task.severity,
+            &task.severity_evidence,
+            args.given("severity"),
+            args.given("severity_evidence"),
+        )?;
+        fields.push(("severity", Value::String(severity.clone())));
+        fields.push(("severity_evidence", Value::String(severity_evidence)));
+        what.push(if severity.is_empty() {
+            "severity cleared".to_string()
+        } else {
+            format!("severity {severity}")
+        });
     }
     tasks::amend(&mut task, &format!("edited: {}", what.join(", ")), &fields)?;
     say(&format!(
@@ -1885,7 +1929,8 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
                 && (other.state == "queued" || other.state == "paused")
         })
         .collect();
-    following.sort_by_key(|other| tasks::sort_key(other, Some(moment)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    following.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment), &mut ladders));
     if let Some(next) = following.first() {
         say(&format!(
             "Next by priority: {} — {} (`harness task focus {}`)",
@@ -2785,6 +2830,142 @@ mod tests {
             .expect("the sync row in docs/cli.md");
         assert!(!row.to_lowercase().contains("commit and push"), "{row}");
         assert!(row.contains("never committed") && row.contains("task export"), "{row}");
+    }
+
+    #[test]
+    fn test_task_severity_needs_a_fact_and_a_known_class_on_new_and_edit() {
+        let mut home = Home::new("work-cli-severity-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        // `task new --severity incident` without a fact is refused before anything is created.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_new(&args(
+                "task new",
+                &[("severity", word("incident"))],
+                &["Prod down"],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        assert!(error.message.contains("--severity-evidence"), "{}", error.message);
+        assert!(
+            tasks::all_tasks().unwrap().is_empty(),
+            "a refused task creates nothing"
+        );
+        // An unknown class is refused, listing the classes the ladder allows.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("severity", word("critical")),
+                    ("severity_evidence", word("500s")),
+                ],
+                &["Prod down"],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(
+            error.message.contains("unknown severity `critical`")
+                && error.message.contains("incident, exposure, gate, hygiene"),
+            "{}",
+            error.message
+        );
+        // With a class and its fact the task is created with both; the output names the severity.
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("severity", word("incident")),
+                    ("severity_evidence", word("500 errors since 09:00; prod 4 days behind")),
+                    ("dod", word("Hotfix shipped")),
+                    ("no_focus", Value::Bool(true)),
+                ],
+                &["Prod down"],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(
+            out.contains("severity: incident — 500 errors since 09:00; prod 4 days behind"),
+            "{out}"
+        );
+        let task_id = task_id_from(&out);
+        let task = tasks::load(&task_id).unwrap();
+        assert_eq!(task.severity, "incident");
+        assert_eq!(task.severity_evidence, "500 errors since 09:00; prod 4 days behind");
+        // Hygiene (the lowest class) needs no fact.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_new(
+                &args(
+                    "task new",
+                    &[("severity", word("hygiene")), ("no_focus", Value::Bool(true))],
+                    &["Tidy docs"],
+                ),
+            )
+        });
+        assert_ok(&result);
+        // `task edit`: raising the class without a fact is refused and leaves the record alone.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[("severity", word("exposure")), ("task", word(&task_id))],
+                &[],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        assert_eq!(tasks::load(&task_id).unwrap().severity, "incident");
+        // Lowering to the lowest class is accepted, and drops the old fact.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[("severity", word("hygiene")), ("task", word(&task_id))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let lowered = tasks::load(&task_id).unwrap();
+        assert_eq!(lowered.severity, "hygiene");
+        assert!(lowered.severity_evidence.is_empty());
+        // After the edit the task shows its class and history line.
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_show(&args("task show", &[], &[&task_id]))
+        });
+        assert_ok(&result);
+        let shown = out_of(&cell);
+        assert!(shown.contains("Severity: hygiene"), "{shown}");
+        assert!(shown.contains("severity hygiene") || shown.contains("edited: severity hygiene"), "{shown}");
+        // Clearing with `--severity none` removes the class altogether.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[("severity", word("none")), ("task", word(&task_id))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let cleared = tasks::load(&task_id).unwrap();
+        assert!(cleared.severity.is_empty() && cleared.severity_evidence.is_empty());
+        let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
+        assert!(!raw.contains("\"severity\""), "{raw}");
+        // `task edit --severity-evidence` alone on a task with no class is refused.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[
+                    ("severity_evidence", word("a fact")),
+                    ("task", word(&task_id)),
+                ],
+                &[],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(
+            error.message.contains("--severity <class>"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]

@@ -14,6 +14,11 @@ Survey date: 2026-12-20. CC Switch **4.0.58** on this machine. Source of the 19-
 [CC Switch getting started](https://ccswitch.io/en/docs?section=getting-started) and
 [farion1231/cc-switch](https://github.com/farion1231/cc-switch).
 
+A re-measured matrix and a live two-version Claude Code upgrade drill (2026-12-22, CC Switch
+4.0.59, Claude Code 2.1.352 → 2.1.353) are in
+[ECO-01](../experiments/eco-01/capability-matrix.md): that page marks each cell measured /
+documented / unknown with versions and raw results.
+
 Coexist tools keep their own job:
 
 | Tool | Owns | harness does not |

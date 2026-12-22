@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-66d056",
+  "label": "verify",
+  "task": "T-repo-20261222-eco-01-drill-cap-retry-backoff",
+  "command": "sh check.sh",
+  "cwd": ".",
+  "started": "2026-12-22T08:59:33Z",
+  "duration_s": 0.13,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "c7c05bd0a8017bd5f634e0410a6d93b9f0d9be6e",
+  "branch": "main",
+  "dirty": true,
+  "engineer": "eco01",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

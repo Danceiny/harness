@@ -69,6 +69,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.
 - **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
   - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.
   - Tasks record the claiming session (`Task::session`, from `HARNESS_SESSION`) when created or focused in a session; hooks only inject or hold tasks matching the current checkout/root and session (or unclaimed tasks in that checkout). `harness task detach [task] [--session <id>]` gives a session-local exit without altering global task state.

@@ -15,7 +15,7 @@
 //!
 //! The board is the engineer's: the task in hand (`focus`), the index and "tasks elsewhere" all
 //! live next to the task records, so one engineer sees every task of every repository in one place.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +76,7 @@ const WALK_VISITS: usize = 20_000;
 // --- records -------------------------------------------------------------------------------------------
 
 /// One task: the record in `task.json`, in the order it stores its keys.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Task {
     pub id: String,
@@ -157,6 +157,15 @@ pub struct Task {
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+    /// The on-disk record this copy was read from or last wrote. Not stored in `task.json`.
+    #[serde(skip)]
+    pub loaded: Option<Value>,
+}
+
+impl PartialEq for Task {
+    fn eq(&self, other: &Self) -> bool {
+        serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+    }
 }
 
 /// A root cause that lives above the task's layer: recorded so the stop gate refuses a fix that
@@ -332,6 +341,7 @@ impl Default for Task {
             severity: String::new(),
             severity_evidence: String::new(),
             rest: Map::new(),
+            loaded: None,
         }
     }
 }
@@ -653,6 +663,134 @@ fn prune_cache(book: &mut Map<String, Value>) {
     *book = pairs.into_iter().rev().take(CACHE_RECEIPTS).rev().collect();
 }
 
+/// Three-way merge of one JSON value: keep the disk side when this writer did not change it.
+fn merge_json(baseline: &Value, ours: &Value, disk: &Value) -> Value {
+    if ours == baseline {
+        return disk.clone();
+    }
+    if disk == baseline || disk == ours {
+        return ours.clone();
+    }
+    match (baseline, ours, disk) {
+        (Value::Object(base), Value::Object(ours), Value::Object(disk)) => {
+            Value::Object(merge_object(base, ours, disk))
+        }
+        (Value::Array(base), Value::Array(ours), Value::Array(disk)) => {
+            Value::Array(merge_array(base, ours, disk))
+        }
+        _ => ours.clone(),
+    }
+}
+
+fn merge_object(
+    baseline: &Map<String, Value>,
+    ours: &Map<String, Value>,
+    disk: &Map<String, Value>,
+) -> Map<String, Value> {
+    let mut merged = disk.clone();
+    let mut keys: HashSet<String> = baseline.keys().cloned().collect();
+    keys.extend(ours.keys().cloned());
+    keys.extend(disk.keys().cloned());
+    for key in keys {
+        match (baseline.get(&key), ours.get(&key), disk.get(&key)) {
+            (_, None, Some(disk_value)) => {
+                if baseline.get(&key) == Some(disk_value) {
+                    merged.remove(&key);
+                }
+            }
+            (Some(base), Some(ours_value), Some(disk_value)) => {
+                merged.insert(key, merge_json(base, ours_value, disk_value));
+            }
+            (_, Some(ours_value), Some(disk_value)) if ours_value == disk_value => {
+                merged.insert(key, disk_value.clone());
+            }
+            (_, Some(ours_value), _) => {
+                merged.insert(key, ours_value.clone());
+            }
+            _ => {}
+        }
+    }
+    merged
+}
+
+fn record_id(value: &Value) -> Option<&str> {
+    value.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())
+}
+
+fn merge_array(baseline: &[Value], ours: &[Value], disk: &[Value]) -> Vec<Value> {
+    let keyed = baseline
+        .iter()
+        .chain(ours)
+        .chain(disk)
+        .all(|item| record_id(item).is_some())
+        && !(baseline.is_empty() && ours.is_empty() && disk.is_empty());
+    if keyed {
+        return merge_keyed_array(baseline, ours, disk);
+    }
+    let mut merged = disk.to_vec();
+    for item in baseline {
+        if !ours.iter().any(|ours_item| ours_item == item) {
+            if let Some(index) = merged.iter().position(|disk_item| disk_item == item) {
+                merged.remove(index);
+            }
+        }
+    }
+    for item in ours {
+        if !baseline.iter().any(|base_item| base_item == item)
+            && !merged.iter().any(|disk_item| disk_item == item)
+        {
+            merged.push(item.clone());
+        }
+    }
+    merged
+}
+
+fn merge_keyed_array(baseline: &[Value], ours: &[Value], disk: &[Value]) -> Vec<Value> {
+    let index = |items: &[Value]| -> HashMap<String, Value> {
+        items
+            .iter()
+            .filter_map(|item| record_id(item).map(|id| (id.to_string(), item.clone())))
+            .collect()
+    };
+    let base = index(baseline);
+    let ours_map = index(ours);
+    let disk_map = index(disk);
+    let mut order: Vec<String> = Vec::new();
+    for item in disk.iter().chain(ours).chain(baseline) {
+        if let Some(id) = record_id(item) {
+            if !order.iter().any(|seen| seen == id) {
+                order.push(id.to_string());
+            }
+        }
+    }
+    let mut merged = Vec::new();
+    for id in order {
+        match (base.get(&id), ours_map.get(&id), disk_map.get(&id)) {
+            (_, None, Some(disk_item)) => {
+                if base.get(&id) != Some(disk_item) {
+                    merged.push(disk_item.clone());
+                }
+            }
+            (Some(base_item), Some(ours_item), Some(disk_item)) => {
+                merged.push(merge_json(base_item, ours_item, disk_item));
+            }
+            (_, Some(ours_item), Some(disk_item)) if ours_item == disk_item => {
+                merged.push(disk_item.clone());
+            }
+            (_, Some(ours_item), _) => merged.push(ours_item.clone()),
+            (_, None, None) => {}
+        }
+    }
+    merged
+}
+
+fn merge_task_record(baseline: Option<&Value>, ours: &Value, disk: &Value) -> Value {
+    match baseline {
+        Some(baseline) => merge_json(baseline, ours, disk),
+        None => ours.clone(),
+    }
+}
+
 pub fn load(task_id: &str) -> Result<Task> {
     let path = task_dir(task_id).join(TASK_FILE);
     let Some(value) = util::read_json(&path)? else {
@@ -662,21 +800,32 @@ pub fn load(task_id: &str) -> Result<Task> {
             home_relative(&paths::tasks_dir())
         );
     };
-    serde_json::from_value(value)
-        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))
+    let mut task: Task = serde_json::from_value(value.clone())
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    task.loaded = Some(value);
+    Ok(task)
 }
 
 fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     if touch {
         task.updated = util::iso(util::now());
     }
-    let value =
+    let ours =
         serde_json::to_value(&*task).map_err(|error| HarnessError::new(error.to_string()))?;
-    util::write_json(
-        &task_dir(&task.id).join(TASK_FILE),
-        &value,
-        util::DEFAULT_MODE,
-    )?;
+    let path = task_dir(&task.id).join(TASK_FILE);
+    let baseline = task.loaded.clone();
+    let merged = {
+        let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+        let merged = match util::read_json(&path)? {
+            Some(disk) => merge_task_record(baseline.as_ref(), &ours, &disk),
+            None => ours,
+        };
+        util::write_json(&path, &merged, util::DEFAULT_MODE)?;
+        merged
+    };
+    *task = serde_json::from_value(merged.clone())
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    task.loaded = Some(merged);
     handoff::refresh(task)?;
     index(task);
     Ok(())
@@ -705,11 +854,13 @@ pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
             if !child.is_dir() {
                 continue;
             }
-            let value = util::read_json(&child.join(TASK_FILE))?;
+            let path = child.join(TASK_FILE);
+            let value = util::read_json(&path)?;
             if let Some(value) = value {
-                let task: Task = serde_json::from_value(value).map_err(|error| {
-                    HarnessError::new(format!("{}: {}", child.join(TASK_FILE).display(), error))
+                let mut task: Task = serde_json::from_value(value.clone()).map_err(|error| {
+                    HarnessError::new(format!("{}: {}", path.display(), error))
                 })?;
+                task.loaded = Some(value);
                 if !task.id.is_empty() {
                     found.push(task);
                 }
@@ -933,6 +1084,7 @@ pub fn get_focus() -> String {
 
 pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
     let path = focus_file_for(root);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     if task_id.is_empty() {
         util::atomic_write(&path, "", util::DEFAULT_MODE)?;
     } else {
@@ -941,7 +1093,9 @@ pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
     // The checkout now has a record of its own: the old single file that named this checkout's
     // task has nothing left to say, and no other checkout ever trusted it.
     if !legacy_focus_for(root).is_empty() {
-        let _ = fs::remove_file(legacy_focus_file());
+        let legacy = legacy_focus_file();
+        let _legacy_guard = util::locked(&legacy, util::LOCK_TIMEOUT)?;
+        let _ = fs::remove_file(legacy);
     }
     Ok(())
 }
@@ -1037,17 +1191,20 @@ fn clear_focus_for(task: &Task) -> Result<()> {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
-            if !name.starts_with("focus-") {
+            if !name.starts_with("focus-") || name.ends_with(".lock") {
                 continue;
             }
+            let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
             if read_focus_text(&path).as_deref() == Some(task.id.as_str()) {
                 // An empty record, not a removal: it keeps the old single `tasks/focus` masked.
                 util::atomic_write(&path, "", util::DEFAULT_MODE)?;
             }
         }
     }
+    let legacy = legacy_focus_file();
+    let _legacy_guard = util::locked(&legacy, util::LOCK_TIMEOUT)?;
     if legacy_focus_id() == task.id {
-        let _ = fs::remove_file(legacy_focus_file());
+        let _ = fs::remove_file(&legacy);
     }
     Ok(())
 }
@@ -1583,6 +1740,7 @@ fn spawn_lineage(
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
+        loaded: None,
     };
     if kind == LineageKind::Inquiry {
         child.context_tasks = inquiry_context_ids(parent, extra_context)?;
@@ -1905,6 +2063,7 @@ pub fn create(
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
+        loaded: None,
     };
     for text in dod {
         if text.contains(" :: ") {
@@ -2254,7 +2413,12 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
     task.owner = target_id.clone();
     note(task, &format!("transferred from {previous} to {to}"));
     let value = serde_json::to_value(&*task).map_err(|error| HarnessError::new(error.to_string()))?;
-    util::write_json(&target_dir.join(TASK_FILE), &value, util::DEFAULT_MODE)?;
+    let moved = target_dir.join(TASK_FILE);
+    {
+        let _guard = util::locked(&moved, util::LOCK_TIMEOUT)?;
+        util::write_json(&moved, &value, util::DEFAULT_MODE)?;
+    }
+    task.loaded = Some(value);
     // Refresh the handoff's managed block in the target home, without rewriting what a person wrote.
     let handoff_path = target_dir.join(handoff::FILE);
     if handoff_path.is_file() {
@@ -7031,5 +7195,153 @@ mod tests {
             "",
             "a deleted root's legacy focus must not leak into an unrelated repo"
         );
+    }
+
+    fn wait_for_file(path: &Path) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !path.is_file() {
+            if std::time::Instant::now() > deadline {
+                panic!("{} did not appear", path.display());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn spawn_test_child(test: &str, vars: &[(&str, &str)]) -> std::process::Child {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", test, "--nocapture"])
+            .env("HARNESS_NOW", "")
+            .stdin(std::process::Stdio::null());
+        for (key, value) in vars {
+            command.env(key, value);
+        }
+        command.spawn().expect("spawn the test child")
+    }
+
+    #[test]
+    fn concurrent_saves_of_one_task_keep_both_writers_fields() {
+        if let Ok(role) = std::env::var("HARNESS_TASK_SAVE_CHILD") {
+            let id = std::env::var("HARNESS_TASK_SAVE_ID").expect("task id");
+            let barrier = PathBuf::from(std::env::var("HARNESS_TASK_SAVE_BARRIER").expect("barrier"));
+            let mut task = load(&id).unwrap();
+            std::fs::write(barrier.join(format!("ready-{role}")), b"1").unwrap();
+            wait_for_file(&barrier.join("go"));
+            if role == "goal" {
+                task.goal = "goal-from-a".to_string();
+                note(&mut task, "note-from-a");
+            } else {
+                task.summary = "summary-from-b".to_string();
+                note(&mut task, "note-from-b");
+            }
+            save(&mut task).unwrap();
+            return;
+        }
+
+        let (_home, root) = sandbox("tasks-save-merge-");
+        let task = new_task(&root, "Merge writes", NewTask::default());
+        let barrier = root.join("save-barrier");
+        std::fs::create_dir_all(&barrier).unwrap();
+        let test = "tasks::tests::concurrent_saves_of_one_task_keep_both_writers_fields";
+        let mut first = spawn_test_child(
+            test,
+            &[
+                ("HARNESS_TASK_SAVE_CHILD", "goal"),
+                ("HARNESS_TASK_SAVE_ID", &task.id),
+                ("HARNESS_TASK_SAVE_BARRIER", barrier.to_str().unwrap()),
+            ],
+        );
+        let mut second = spawn_test_child(
+            test,
+            &[
+                ("HARNESS_TASK_SAVE_CHILD", "summary"),
+                ("HARNESS_TASK_SAVE_ID", &task.id),
+                ("HARNESS_TASK_SAVE_BARRIER", barrier.to_str().unwrap()),
+            ],
+        );
+        wait_for_file(&barrier.join("ready-goal"));
+        wait_for_file(&barrier.join("ready-summary"));
+        std::fs::write(barrier.join("go"), b"1").unwrap();
+        assert!(first.wait().unwrap().success(), "goal writer");
+        assert!(second.wait().unwrap().success(), "summary writer");
+
+        let merged = load(&task.id).unwrap();
+        assert_eq!(merged.goal, "goal-from-a");
+        assert_eq!(merged.summary, "summary-from-b");
+        let notes: Vec<&str> = merged.history.iter().map(|entry| entry.what.as_str()).collect();
+        assert!(notes.contains(&"note-from-a"), "{notes:?}");
+        assert!(notes.contains(&"note-from-b"), "{notes:?}");
+    }
+
+    #[test]
+    fn two_loaded_copies_of_one_task_keep_both_saves() {
+        let (_home, root) = sandbox("tasks-save-copies-");
+        let task = new_task(&root, "Two copies", NewTask::default());
+        let mut first = load(&task.id).unwrap();
+        let mut second = load(&task.id).unwrap();
+        first.goal = "goal-from-first".to_string();
+        second.summary = "summary-from-second".to_string();
+        save(&mut first).unwrap();
+        save(&mut second).unwrap();
+        let merged = load(&task.id).unwrap();
+        assert_eq!(merged.goal, "goal-from-first");
+        assert_eq!(merged.summary, "summary-from-second");
+    }
+
+    #[test]
+    fn a_held_focus_lock_blocks_the_same_checkout_write() {
+        if let Ok(lock) = std::env::var("HARNESS_FOCUS_HOLD") {
+            use std::os::unix::io::AsRawFd;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .open(&lock)
+                .unwrap();
+            let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            assert_eq!(taken, 0);
+            let ready = PathBuf::from(std::env::var("HARNESS_FOCUS_READY").unwrap());
+            std::fs::write(ready, b"1").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            return;
+        }
+
+        let (_home, root) = sandbox("tasks-focus-lock-");
+        let task = new_task(&root, "Focus lock", NewTask::default());
+        let other = new_task(
+            &root,
+            "Other focus",
+            NewTask {
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        let focus = focus_file_for(&root);
+        let lock = PathBuf::from(format!("{}.lock", focus.display()));
+        let ready = root.join("focus-hold-ready");
+        let mut holder = spawn_test_child(
+            "tasks::tests::a_held_focus_lock_blocks_the_same_checkout_write",
+            &[
+                ("HARNESS_FOCUS_HOLD", lock.to_str().unwrap()),
+                ("HARNESS_FOCUS_READY", ready.to_str().unwrap()),
+            ],
+        );
+        wait_for_file(&ready);
+        let started = std::time::Instant::now();
+        let error = set_focus_in(&root, &other.id).unwrap_err();
+        let waited = started.elapsed();
+        let _ = holder.kill();
+        let _ = holder.wait();
+        assert!(
+            error.to_string().contains("another harness process holds"),
+            "{error}"
+        );
+        assert!(
+            waited >= std::time::Duration::from_secs(14),
+            "the write waited for the held lock, not skipped it: {waited:?}"
+        );
+        assert_eq!(get_focus_in(&root), task.id);
+        set_focus_in(&root, &other.id).unwrap();
+        assert_eq!(get_focus_in(&root), other.id);
     }
 }

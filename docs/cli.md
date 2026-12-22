@@ -48,9 +48,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout (→ [the session brief](concepts.md#the-session-brief)) |
-| `harness board` | Every open task, by priority; `--team` adds every engineer on this machine, read-only |
+| `harness board` | Every open task, by severity class then priority; `--team` adds every engineer on this machine, read-only |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>` |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task focus` | Take a task in hand in the current checkout (one task in hand per checkout: a sibling worktree keeps its own). Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
@@ -60,7 +60,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline |
-| `harness task edit` | Change title, goal, urgency, importance or layer |
+| `harness task edit` | Change title, goal, urgency, importance, layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
 | `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
 | `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |

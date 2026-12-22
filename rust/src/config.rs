@@ -49,8 +49,21 @@ const ENGINEER_TABLES: &[&str] = &[
 ];
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners",
+    "packs", "owners", "priority",
 ];
+
+/// The precedence ladder a project uses when `[priority] ladder` is not stated: an
+/// already-happened production failure outranks an exposure risk, a process gate, and hygiene.
+/// Highest class first.
+pub const DEFAULT_PRIORITY_LADDER: [&str; 4] = ["incident", "exposure", "gate", "hygiene"];
+
+/// The default ladder as a owner list of class names.
+pub fn default_priority_ladder() -> Vec<String> {
+    DEFAULT_PRIORITY_LADDER
+        .iter()
+        .map(|class| class.to_string())
+        .collect()
+}
 
 /// Pin to an organization-packs git repo (separate remote); harness loads read-only at `rev`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -806,6 +819,54 @@ impl Default for OrgConfig {
     }
 }
 
+/// The project's precedence classes for task severity (`[priority] ladder`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PriorityConfig {
+    /// Classes from highest precedence to lowest; the default is
+    /// `incident > exposure > gate > hygiene`. A task's `--severity` must name one of these.
+    pub ladder: Vec<String>,
+}
+
+impl Default for PriorityConfig {
+    fn default() -> Self {
+        Self {
+            ladder: default_priority_ladder(),
+        }
+    }
+}
+
+/// `[priority] ladder` made neat: trimmed, lowercase, unique class words, in order.
+fn neat_ladder(path: &Path, ladder: &[String]) -> Result<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for entry in ladder {
+        let class = entry.trim().to_lowercase();
+        if class.is_empty()
+            || !class
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            bail!(
+                "{}: [priority] ladder class {:?} must be a lowercase word (letters, digits, - or _)",
+                path.display(),
+                entry
+            );
+        }
+        if out.contains(&class) {
+            bail!("{}: [priority] ladder lists `{class}` twice", path.display());
+        }
+        out.push(class);
+    }
+    if out.is_empty() {
+        bail!(
+            "{}: [priority] ladder must name at least one class (the default is {})",
+            path.display(),
+            DEFAULT_PRIORITY_LADDER.join(" > ")
+        );
+    }
+    Ok(out)
+}
+
 /// Who owns which directory tree: `[[owners.area]]` in project.toml. A change that touches two
 /// owners or more needs an owner map in the handoff (M4, Conway's law).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -865,6 +926,8 @@ pub struct ProjectConfig {
     pub packs: PacksConfig,
     #[serde(default)]
     pub owners: OwnersConfig,
+    #[serde(default)]
+    pub priority: PriorityConfig,
 }
 
 impl Default for ProjectConfig {
@@ -883,6 +946,7 @@ impl Default for ProjectConfig {
             org: OrgConfig::default(),
             packs: PacksConfig::default(),
             owners: OwnersConfig::default(),
+            priority: PriorityConfig::default(),
         }
     }
 }
@@ -1143,6 +1207,7 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
         );
     }
     config.state.dir = dir.trim_start_matches('/').to_string();
+    config.priority.ladder = neat_ladder(&path, &config.priority.ladder)?;
     Ok(config)
 }
 
@@ -1485,6 +1550,62 @@ mod tests {
         let value: toml::Value = toml::from_str(&text).expect("project.toml template");
         assert_eq!(value["gates"]["verify"].as_str(), Some("make verify"));
         assert!(text.contains("prod-ssh"));
+    }
+
+    #[test]
+    fn the_priority_ladder_defaults_and_a_project_can_set_its_own() {
+        let scratch = util::TempDir::new("config-").unwrap();
+        let repo = scratch.path().join("repo");
+        // No [priority] section: the default ladder, highest class first.
+        write(
+            &repo.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n",
+        );
+        let config = load_project(&Project::new(&repo)).unwrap();
+        assert_eq!(
+            config.priority.ladder,
+            vec!["incident", "exposure", "gate", "hygiene"]
+        );
+        assert_eq!(ProjectConfig::default().priority.ladder.len(), 4);
+        // A project states its own ladder; classes are trimmed and lowercased, order kept.
+        write(
+            &repo.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[priority]\nladder = [\"Blocker\", \"bug\", \"nitty\"]\n",
+        );
+        let config = load_project(&Project::new(&repo)).unwrap();
+        assert_eq!(config.priority.ladder, vec!["blocker", "bug", "nitty"]);
+        // A ladder with an empty class, a repeated class or no class at all is refused, naming the file.
+        for bad in [
+            "[priority]\nladder = []\n",
+            "[priority]\nladder = [\"bug\", \"bug\"]\n",
+            "[priority]\nladder = [\"bug\", \"\"]\n",
+            "[priority]\nladder = [\"two words\"]\n",
+        ] {
+            write(
+                &repo.join(".harness/project.toml"),
+                &format!("[project]\nid = \"demo\"\n\n{}", bad),
+            );
+            let error = load_project(&Project::new(&repo)).unwrap_err();
+            assert!(
+                error.message.contains("[priority] ladder"),
+                "{bad}: {}",
+                error.message
+            );
+        }
+        // A table written as a plain value is still caught by the settings-table check.
+        write(
+            &repo.join(".harness/project.toml"),
+            "priority = \"incident\"\n",
+        );
+        assert!(load_project(&Project::new(&repo)).is_err());
+        // A project file written before [priority] existed loads with the default ladder.
+        write(
+            &repo.join(".harness/project.toml"),
+            "[project]\nid = \"old\"\n\n[gates]\nverify = \"make verify\"\n",
+        );
+        let config = load_project(&Project::new(&repo)).unwrap();
+        assert_eq!(config.priority.ladder, default_priority_ladder());
+        assert_eq!(config.gates.verify, "make verify");
     }
 
     #[test]

@@ -650,9 +650,10 @@ pub fn board() -> Result<Vec<(Task, Ask)>> {
             out.push((task.clone(), ask));
         }
     }
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     out.sort_by(|(one, a), (other, b)| {
-        tasks::sort_key(one, None)
-            .cmp(&tasks::sort_key(other, None))
+        tasks::sort_key_cached(one, None, &mut ladders)
+            .cmp(&tasks::sort_key_cached(other, None, &mut ladders))
             .then_with(|| a.created.cmp(&b.created))
     });
     Ok(out)

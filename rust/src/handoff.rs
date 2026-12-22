@@ -103,6 +103,9 @@ pub fn render_meta(task: &Task) -> String {
         task.state,
         tasks::priority(task, None)
     ));
+    if !task.severity.is_empty() {
+        lines.push(format!("| Severity | {} |", tasks::severity_text(task).replace('|', "\\|")));
+    }
     lines.push(format!(
         "| Due | {} |",
         task.deadline.as_deref().unwrap_or("none")
@@ -842,6 +845,28 @@ mod tests {
         assert!(block.contains("| State | active · P1 |"));
         assert!(block.contains("**Goal** — Payments survive a flaky gateway"));
         assert!(block.contains("**Definition of Done**"));
+        // A task with no severity carries no Severity row at all.
+        assert!(!block.contains("| Severity |"), "{block}");
+    }
+
+    #[test]
+    fn the_managed_block_shows_the_severity_and_its_fact() {
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.severity = "incident".to_string();
+        task.severity_evidence = "500s for 4 days on prod".to_string();
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains("| Severity | incident — 500s for 4 days on prod |"),
+            "{block}"
+        );
+        // A pipe in the fact is escaped so the markdown table stays a table.
+        task.severity_evidence = "prod | staging both return 500".to_string();
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains("| Severity | incident — prod \\| staging both return 500 |"),
+            "{block}"
+        );
     }
 
     // --- refresh ---------------------------------------------------------------------------

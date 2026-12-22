@@ -100,6 +100,10 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
 
+**优先级阶梯与 `severity`。** 象限回答「什么时候」，`severity` 回答「哪种伤害已经在发生」。每个项目都在 `.harness/project.toml` 里有一条优先级阶梯（`[priority] ladder`），默认是 `incident > exposure > gate > hygiene`：已经发生的生产故障排在暴露风险、流程门禁与一般卫生之前。任务用 `--severity <class>` 声明自己的等级（`harness task edit` 修改），并且除阶梯最低级（默认 `hygiene`）之外，必须用 `--severity-evidence "<错误信息、数据差异、客户影响或失败检查>"` 说出把它放进该等级的事实——没有事实的等级会被拒绝，不在阶梯上的等级也会被拒绝。等级会显示在 `harness task show`、会话简报（同时打印阶梯）和交接中，写入关闭记录（`harness record` 按 severity 统计关闭任务），`harness board` 先按等级排序——`incident` P1 排在 `hygiene` P0 之前；未声明等级的任务与最低级同列。
+
+**当较低级门禁挡住较高级任务时**，阶梯就是默认裁决：较高级可以越过较低级，但若较低级门禁本身正是为了防止较高级的伤害（例如密钥扫描门禁阻止明文凭据、资金路径场景检查），那就不算冲突——先寻找同时满足两者的路径。只有在不存在这样的路径时：按较高级处理，并记录一条例外，写明事实、门禁、尝试过的路径、补偿控制、到期时间和后续任务。会话简报会打印阶梯和这条规则；在 `harness task block` 上强制它尚未实现。（→ [授权](authorization.zh-CN.md#优先级冲突当门禁挡住更高级任务时)）
+
 **层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
 
 **状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。

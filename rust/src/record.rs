@@ -232,6 +232,9 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
     if !session.is_empty() {
         fields.push(("session", Value::String(session.to_string())));
     }
+    if !task.severity.is_empty() {
+        fields.push(("severity", Value::String(task.severity.clone())));
+    }
     journal::log("closure", Some(project), fields)
 }
 
@@ -263,6 +266,9 @@ pub struct Closure {
     pub auth_requests: usize,
     pub auth_approvals: usize,
     pub auth_denials: usize,
+    /// The task's severity class on the project ladder (`incident`, `exposure`, …); empty when the
+    /// task stated none or the line predates severity.
+    pub severity: String,
     /// True when the line is a `closure` record; false when derived from an old journal.
     pub recorded: bool,
 }
@@ -312,6 +318,7 @@ fn closure_from_line(record: &Value) -> Closure {
         auth_requests: nested_count(record, "auth", "requests"),
         auth_approvals: nested_count(record, "auth", "approvals"),
         auth_denials: nested_count(record, "auth", "denials"),
+        severity: field(record, "severity").trim().to_lowercase(),
         recorded: true,
     }
 }
@@ -393,6 +400,7 @@ fn derived_closure(
         auth_requests: own.len(),
         auth_approvals: approvals,
         auth_denials: denials,
+        severity: String::new(),
         recorded: false,
     }
 }
@@ -487,6 +495,9 @@ pub struct PeriodStats {
     /// Per model (the closure line's `model`, or `unknown` when it recorded none).
     pub models: BTreeMap<String, Counts>,
     pub auth: AuthUsage,
+    /// Closed tasks by severity class (the closure line's `severity`). Empty when no closure
+    /// line in the period carries a severity.
+    pub severities: BTreeMap<String, usize>,
 }
 
 /// Evidence rows labelled with one kept check's id: blocked (non-zero exit) vs passed (exit 0).
@@ -643,6 +654,9 @@ fn period_stats(
                 .or_default(),
             closure,
         );
+        if !closure.severity.is_empty() {
+            *stats.severities.entry(closure.severity.clone()).or_default() += 1;
+        }
     }
     stats.auth = auth_usage(records, project_id, start, end, include_end);
     stats
@@ -982,6 +996,25 @@ pub fn render_project(record: &ProjectRecord) -> Vec<String> {
         auth_line(&record.current.auth),
         auth_line(&record.previous.auth)
     ));
+    let severities = |stats: &PeriodStats| -> String {
+        if stats.severities.is_empty() {
+            "none".to_string()
+        } else {
+            stats
+                .severities
+                .iter()
+                .map(|(class, count)| format!("{class} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    };
+    if !record.current.severities.is_empty() || !record.previous.severities.is_empty() {
+        lines.push(format!(
+            "  Severities — current {} | previous {}",
+            severities(&record.current),
+            severities(&record.previous)
+        ));
+    }
     lines
 }
 
@@ -1211,6 +1244,69 @@ mod tests {
         let line = log_closure(&project, &task, &[], "S-fallback");
         assert_eq!(line["model"], "gpt-5-codex", "from the session.start journal line");
         assert_eq!(line["agent"], "codex");
+    }
+
+    #[test]
+    fn the_closure_line_carries_severity_and_the_report_counts_by_it() {
+        let (_home, dir) = with_home("record-severity-", "2026-12-20T10:00:00Z");
+        let project = project_in(&dir, "repo", "demo");
+        // A task with no severity records none on its closure line (old lines stay as they were).
+        let mut plain = tasks::Task {
+            id: "T-demo-plain".to_string(),
+            root: project.root.to_string_lossy().into_owned(),
+            state: "done".to_string(),
+            result: Some(tasks::CloseResult {
+                head: "aa".to_string(),
+                at: "2026-12-15T10:00:00Z".to_string(),
+                items: Vec::new(),
+                rest: serde_json::Map::new(),
+            }),
+            ..Task::default()
+        };
+        let line = log_closure(&project, &plain, &[], "");
+        assert!(
+            line.get("severity").is_none(),
+            "no severity stated means no severity key: {line}"
+        );
+        // A task with a severity records the class on the closure line.
+        plain.id = "T-demo-incident".to_string();
+        plain.severity = "incident".to_string();
+        plain.severity_evidence = "500s for 4 days".to_string();
+        plain.result.as_mut().unwrap().at = "2026-12-16T10:00:00Z".to_string();
+        let line = log_closure(&project, &plain, &[], "");
+        assert_eq!(line["severity"], "incident");
+        // And the report counts closures by severity class for the period.
+        let mut gate = plain.clone();
+        gate.id = "T-demo-gate".to_string();
+        gate.severity = "gate".to_string();
+        gate.result.as_mut().unwrap().at = "2026-12-17T10:00:00Z".to_string();
+        log_closure(&project, &gate, &[], "");
+        // A previous-period incident, to show the two periods counted apart.
+        let mut old = plain.clone();
+        old.id = "T-demo-old".to_string();
+        old.result.as_mut().unwrap().at = "2026-12-08T10:00:00Z".to_string();
+        log_closure(&project, &old, &[], "");
+
+        let report = report("7d", Some("demo"), at("2026-12-20T10:00:00Z")).unwrap();
+        let record = &report.projects[0];
+        assert_eq!(record.current.severities.get("incident"), Some(&1));
+        assert_eq!(record.current.severities.get("gate"), Some(&1));
+        assert!(!record.current.severities.contains_key("exposure"));
+        assert_eq!(record.previous.severities.get("incident"), Some(&1));
+        let text = render(&report).join("\n");
+        assert!(
+            text.contains("Severities — current gate 1, incident 1 | previous incident 1"),
+            "{text}"
+        );
+        // Read back: the closure keeps its severity, an old line without one reads as empty.
+        let read = closures();
+        let incident = read.iter().find(|closure| closure.task == "T-demo-incident").unwrap();
+        assert_eq!(incident.severity, "incident");
+        let plain_read = read.iter().find(|closure| closure.task == "T-demo-plain").unwrap();
+        assert!(plain_read.severity.is_empty());
+        // A report of closures that stated no severity prints no Severities line at all.
+        let lines = render(&report).join("\n");
+        assert!(lines.contains("Severities"), "{lines}");
     }
 
     #[test]

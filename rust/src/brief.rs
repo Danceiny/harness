@@ -189,11 +189,17 @@ pub fn acceptance_line(task: &Task, limit: usize) -> String {
 }
 
 fn task_tag(task: &Task, moment: Moment) -> String {
+    let severity = if task.severity.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", task.severity)
+    };
     format!(
-        "{} [{} {}]",
+        "{} [{} {}{}]",
         task.id,
         task.state,
-        tasks::priority(task, Some(moment))
+        tasks::priority(task, Some(moment)),
+        severity
     )
 }
 
@@ -350,6 +356,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         2000
     };
     let task = task.cloned();
+    let priority_ladder = tasks::ladder_for(project);
     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];
     let bio = config::load_engineer()?.engineer.bio;
     if !bio.is_empty() {
@@ -375,6 +382,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         ));
         if !task.goal.is_empty() {
             body.push(format!("  Goal: {}", util::one_line(&task.goal, 240)));
+        }
+        if !task.severity.is_empty() {
+            body.push(format!("  Severity: {}", tasks::severity_text(task)));
         }
         if !task.layer.is_empty() {
             body.push(format!(
@@ -464,7 +474,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 && task.as_ref().is_none_or(|task| other.id != task.id)
         })
         .collect();
-    others.sort_by_key(|other| tasks::sort_key(other, Some(moment_now)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    others.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment_now), &mut ladders));
     if !others.is_empty() {
         let shown = others
             .iter()
@@ -548,6 +559,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         Err(_) => (Vec::new(), Vec::new()),
     };
     tail.push(levels::brief_skill_hints(&domains, &stacks));
+    tail.push(tasks::ladder_line(&priority_ladder));
     tail.push("Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
                Levels run through P9 (platform). See docs/skills-and-levels.md. \
                Done is `harness done`, never a sentence."
@@ -712,17 +724,23 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 && task.as_ref().is_none_or(|task| other.id != task.id)
         })
         .collect();
-    others.sort_by_key(|other| tasks::sort_key(other, Some(moment_now)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    others.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment_now), &mut ladders));
     if !others.is_empty() {
         let shown = others
             .iter()
             .take(3)
             .map(|other| {
                 format!(
-                    "{} [{} {}]",
+                    "{} [{} {}{}]",
                     other.id,
                     other.state,
-                    tasks::priority(other, Some(moment))
+                    tasks::priority(other, Some(moment)),
+                    if other.severity.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · {}", other.severity)
+                    }
                 )
             })
             .collect::<Vec<_>>()
@@ -820,6 +838,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 .to_string(),
         );
     }
+    optional.push(tasks::ladder_line(&tasks::ladder_for(project)));
 
     let mut lines = head;
     lines.extend(must);
@@ -1205,7 +1224,8 @@ pub fn board(project: &Project) -> Result<String> {
         })
         .cloned()
         .collect();
-    open_tasks.sort_by_key(|task| tasks::sort_key(task, Some(moment)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    open_tasks.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
     lines.push(String::new());
     lines.push("OPEN (by priority)".to_string());
     if open_tasks.is_empty() {
@@ -1344,6 +1364,7 @@ pub fn team_board(project: &Project) -> Result<String> {
         lines.push("No engineers on this machine yet: `harness setup` makes the first one.".to_string());
         return Ok(lines.join("\n"));
     }
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     for member in &team {
         let marker = if member.name == current { "*" } else { " " };
         let org = if member.org.is_empty() {
@@ -1365,7 +1386,7 @@ pub fn team_board(project: &Project) -> Result<String> {
             .iter()
             .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
             .collect();
-        open.sort_by_key(|task| tasks::sort_key(task, Some(moment)));
+        open.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
         if open.is_empty() {
             lines.push("    no open tasks".to_string());
             continue;
@@ -1505,6 +1526,142 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    #[test]
+    fn the_session_brief_prints_the_ladder_and_the_tasks_severity_line() {
+        let world = world();
+        let project = world.project();
+        let mut task = world.make_task("Rotate the leaked key", "3h");
+        task.severity = "exposure".to_string();
+        task.severity_evidence = "known default JWT secret in the prod config".to_string();
+        tasks::save(&mut task).unwrap();
+        let brief = session_brief(&project, "").unwrap();
+        assert!(
+            brief.contains("Priority ladder: incident > exposure > gate > hygiene — a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both."),
+            "{}",
+            brief
+        );
+        assert!(
+            brief.contains(&format!("Task in hand: {} [active P0 · exposure]", task.id)),
+            "{}",
+            brief
+        );
+        assert!(
+            brief.contains("  Severity: exposure — known default JWT secret in the prod config"),
+            "{}",
+            brief
+        );
+        // The "Also open" list carries the class of each task beside its quadrant.
+        let mut other = tasks::create(
+            &world.dir.path().join("repo"),
+            None,
+            "Tidy docs",
+            "",
+            "",
+            None,
+            true,
+            &["Retries proven"],
+            &[],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        other.severity = "hygiene".to_string();
+        tasks::save(&mut other).unwrap();
+        let brief = session_brief(&project, "").unwrap();
+        assert!(
+            brief.contains(&format!("{} [queued P1 · hygiene] Tidy docs", other.id)),
+            "{}",
+            brief
+        );
+        // A project ladder of its own is the one printed.
+        let repo = world.dir.path().join("repo");
+        fs::create_dir_all(repo.join(".harness")).unwrap();
+        fs::write(
+            repo.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[priority]\nladder = [\"blocker\", \"nitty\"]\n",
+        )
+        .unwrap();
+        config::forget();
+        let custom = session_brief(&Project::new(&repo), "").unwrap();
+        assert!(
+            custom.contains("Priority ladder: blocker > nitty — a higher class outranks a lower one"),
+            "{}",
+            custom
+        );
+    }
+
+    #[test]
+    fn the_board_lists_an_incident_p1_before_a_hygiene_p0_and_keeps_each_class_visible() {
+        let world = world();
+        let project = world.project();
+        let repo = world.dir.path().join("repo");
+        // A hygiene P0 (urgent, queued) and an incident P1 (not urgent, queued): the incident sorts first.
+        let lift = tasks::create(
+            &repo,
+            None,
+            "Tidy docs",
+            "",
+            "",
+            Some(true),
+            true,
+            &["Docs tidy"],
+            &[],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let mut lift = tasks::load(&lift.id).unwrap();
+        lift.severity = "hygiene".to_string();
+        tasks::save(&mut lift).unwrap();
+        let incident = tasks::create(
+            &repo,
+            None,
+            "Prod down",
+            "",
+            "",
+            None,
+            true,
+            &["Retries proven"],
+            &[],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let mut incident = tasks::load(&incident.id).unwrap();
+        incident.severity = "incident".to_string();
+        incident.severity_evidence = "500s for 4 days".to_string();
+        tasks::save(&mut incident).unwrap();
+        let view = board(&project).unwrap();
+        let incident_at = view
+            .find(&format!("{} [queued P1 · incident] — Prod down", incident.id))
+            .unwrap_or_else(|| panic!("{}", view));
+        let hygiene_at = view
+            .find(&format!("{} [queued P0 · hygiene] — Tidy docs", lift.id))
+            .unwrap_or_else(|| panic!("{}", view));
+        assert!(incident_at < hygiene_at, "{}", view);
+        // A board where no task states a severity carries no severity marker at all.
+        lift.severity.clear();
+        tasks::save(&mut lift).unwrap();
+        incident.severity.clear();
+        incident.severity_evidence.clear();
+        tasks::save(&mut incident).unwrap();
+        let plain = board(&project).unwrap();
+        assert!(
+            !plain.contains("hygiene") && !plain.contains("incident"),
+            "{}",
+            plain
+        );
+        assert!(
+            plain.contains(&format!("{} [queued P1] — Prod down", incident.id)),
+            "{}",
+            plain
+        );
+        // With no severity stated the quadrant decides again: the P0 task is first.
+        let plain_at = plain.find(&format!("{} [queued P0]", lift.id)).unwrap();
+        let incident_plain_at = plain.find(&format!("{} [queued P1]", incident.id)).unwrap();
+        assert!(plain_at < incident_plain_at, "{}", plain);
     }
 
     #[test]

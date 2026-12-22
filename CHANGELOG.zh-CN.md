@@ -8,6 +8,8 @@
 
 ### Added
 
+- **纠偏保持实验。** 新增四组对照，检查 Rust 代码多次修改和交接后是否仍满足早期要求。详见[实验说明](experiments/rq-persistence/README.md)。
+
 - **研究排期（#86）。** `harness evolve queue --timing FILE` 解释为何现在做、先试、等或停止。原排序与预算不变。
 - **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
   记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级

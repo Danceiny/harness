@@ -117,6 +117,14 @@ An approval covers exactly that request and is spent when the same action runs a
 the same directory, in the same project. An unused approval expires after four hours, an unanswered request
 after twenty-four (`approval_ttl_hours`, `request_ttl_hours`).
 
+Each request records the **checkout** it came from — a short digest of the checkout's git directory (the
+main checkout `.git` and each linked worktree `.git/worktrees/<name>` differ). `harness auth list` and the
+brief show every waiting request of the project, across its worktrees, because the human's inbox is one
+place; but a pending request holds only the checkout that asked, so the `approvals` Definition-of-Done item
+of a sibling worktree does not wait on it. Two worktrees asking the same scenario and scope about the same
+thing file two requests, one per checkout; asking again in the same checkout reuses its own. A request
+filed before requests carried a checkout belongs to the main checkout.
+
 `harness auth list` shows what is waiting; `harness auth show <id>` exits 0 when approved, 3 while waiting, 4
 when denied or gone — so scripts can branch on it.
 
@@ -153,9 +161,12 @@ anyone else asks.
   exactly what was asked, nothing wider.
 - You are told when a grant is created, and `harness auth grants` lists them with how often each was used.
 - `harness auth revoke <grant>` ends one; the next occurrence asks again.
-- A project is a repository *where it lives*: a grant follows the checkout it was given in and its
-  worktrees. Another repository that calls itself by the same name is another project. Outside any adopted
+- A project is a repository *where it lives*: a grant covers the main checkout and its linked worktrees.
+  Another repository that calls itself by the same name is another project. Outside any adopted
   repository is a place of its own, never "everywhere".
+- Requests are per checkout, but the count and the grant it becomes belong to the project (the place):
+  approvals of the same question across sibling worktrees add up to one grant, because that grant covers
+  every checkout of the repository.
 
 The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `0` for "always ask".
 
@@ -247,6 +258,14 @@ remembers the contract it accepted for each checkout, and compares:
 - `harness init --accept`, run by you, takes the file as it stands.
 
 The first time harness sees a checkout it accepts what it finds: there is nothing earlier to compare with.
+
+The accepted contract is kept per checkout: accepting or tightening it in one worktree does not change what
+is accepted in a sibling worktree, and a weakening asked in one worktree is a question for that checkout —
+a sibling that makes the same change files its own question and keeps its own accepted terms until you
+answer it. The place's record file (`contracts/<place>.json` in the engineer home) holds one entry per
+checkout, merged under a lock, so two checkouts accepting at once both keep their record. A place-level
+record written before checkouts were kept apart seeds only its own checkout — the one its recorded `root`
+names, or the main checkout when that cannot be attributed — and never a sibling worktree.
 
 ## What an agent cannot claim
 

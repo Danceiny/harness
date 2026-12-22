@@ -364,7 +364,9 @@ pub fn inbox_file() -> PathBuf {
     home().join("inbox").join("inbox.jsonl")
 }
 
-/// The project contract this engineer last accepted for the checkout at `root`.
+/// The accepted project contracts of the repository at `root`, one place per file: each checkout's
+/// accepted contract sits under `checkouts/<checkout>` inside it (see [`crate::contract`]). A
+/// record from before checkouts were kept apart has no map and seeds only its own checkout.
 pub fn contract_file(root: &Path) -> PathBuf {
     home()
         .join("contracts")

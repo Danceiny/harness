@@ -375,7 +375,9 @@ The installer reads `HARNESS_VERSION`, `HARNESS_INSTALL`, `HARNESS_INSTALL_DIR`,
 ```text
 $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   engineer.toml  policy.toml  auth.json
-  contracts/<checkout>.json       the project contract this engineer accepted, per checkout
+  contracts/<place>.json          accepted project contracts of a place (git common dir), one entry
+                                  per checkout under checkouts/<checkout> (locked merges); an old
+                                  place-level record seeds its own checkout only
   tasks/<task>/task.json          the task record (one directory per task; the only place task records live)
   tasks/<task>/HANDOFF.md         the handoff
   tasks/<task>/asks.json          what somebody else has to do (when the task has asks)

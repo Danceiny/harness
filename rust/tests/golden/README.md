@@ -89,6 +89,7 @@ The rules are in `rust/tests/support/mod.rs` (`normalize`). In order:
 | this machine's default engineer id | the id suggested here (`<login>-<host>`), not touching another id character (`[A-Za-z0-9-]`) on either side | `<ID:MACHINE>` (`whoami` before any setup) |
 | request-shaped ids | `(^|[^A-Za-z0-9])([A-Z]{1,2})-[0-9]{8}-[0-9a-f]{6}(?![0-9a-f])` | `<ID:\2>` (`R-…`, `E-…`, `G-…`, `LS-…`, `L-…`) |
 | where a checkout lives | `@[0-9a-f]{8}(?![0-9a-f])` | `@<PLACE>` (`demo@b90d2ad5`) |
+| which checkout a request came from | `"checkout": "[0-9a-f]{8}"` | `"checkout": "<CHECKOUT>"` |
 | scope fingerprints | `#[0-9a-f]{10}(?![0-9a-f])` | `#<FP>` |
 | measured seconds | `(?<![\d.])\d+\.\d+s(?![\d])`, and `"duration_s": <n>` | `<DUR>` |
 | record-commit hashes | `\([0-9a-f]{10}\)` | `(<SHA>)` — harness's own commits cover randomly named evidence ids, so their hashes cannot reproduce; code-commit hashes stay verbatim |

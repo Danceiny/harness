@@ -197,6 +197,23 @@ All notable changes to this project are recorded here. The format follows
   of the task the old `dod-last.json` names (or for the main checkout when it cannot be attributed),
   are never trusted by a different checkout, and are left in place.
 
+- **Per-checkout contracts and approvals (Refs #9, step 4).** The accepted project contract is kept per
+  checkout in `contracts/<place>.json` under `checkouts/<checkout>`: `contract::stored`, `in_force`,
+  `review`, `dispute` and `accept` read and write the calling checkout's record, and every write is a
+  locked merge (`util::update_json`), so two checkouts accepting concurrently keep both records. Accepting
+  or tightening in one worktree no longer becomes the accepted contract in a sibling; an old place-level
+  record seeds only its own checkout (its recorded `root`, else the main checkout) and folds into the
+  `checkouts` map on that checkout's first write. Authorization requests record the `checkout` of the
+  project root they came from (omitted outside a project): `file_request` dedupes within a checkout while
+  the same scenario and scope in two checkouts are two requests, `auth::pending` stays project-wide for
+  `harness auth list`, and `auth::pending_for` / `requests_for` / `find_for` scope the DoD `approvals`
+  item, contract retirement and refused-change lookups to the calling checkout. The three-approval
+  standing-grant count and the grant stay per project (the place: the repository and its worktrees),
+  because the grant covers every checkout; approvals in sibling checkouts of the same question add up to
+  it. Requests from before this change have no `checkout` and belong to the main checkout. Golden cases
+  `hooks-v1/pre-tool-refusal` and `hooks-v1/post-tool-grant` were re-recorded (the request record now
+  carries `checkout`); the normalizer masks its digest as `<CHECKOUT>`.
+
 - **Stop gate: a completion claim with a leftover list is refused; no-task sessions are held too
   (issue #41).** A final message that says an outcome is reached and in the same breath lists what is
   still left ("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet)

@@ -27,8 +27,8 @@ belongs to *who is working* rather than *what is being worked on*:
 |---|---|
 | `engineer.toml` | Identity (name, role, focus, language), model tiers, notify channel, retention |
 | `policy.toml` | The authorization policy: scenarios, thresholds, tripwires |
-| `auth.json` | Requests, the counts towards standing grants, and the grants |
-| `contracts/` | The project contract this engineer accepted, per checkout |
+| `auth.json` | Requests (each naming the checkout it came from), the counts towards standing grants, and the grants |
+| `contracts/` | The project contract this engineer accepted: one file per place, one record per checkout |
 | `tasks/<id>/` | One directory per task: `task.json`, `HANDOFF.md`, `asks.json` — the only place task records live (never committed) |
 | `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
@@ -168,7 +168,7 @@ Every task gets the **generic items**:
 |---|---|
 | `acceptance` | The task states at least one acceptance item of its own |
 | `inbox` | Every message from the human is triaged |
-| `approvals` | No authorization request for this task is still waiting |
+| `approvals` | No authorization request for this task in this checkout is still waiting |
 | `handoff` | The handoff was updated and contains no machine-specific path |
 | `verify` | The project's verification command passes on this tree |
 | `committed` | Nothing is left uncommitted |
@@ -206,6 +206,17 @@ layout keeps working: the old project-wide `projects/<project>/dod-cache.json`, 
 `gates.json` are a one-time seed for the checkout of the task their `dod-last.json` names (or for the main
 checkout when it cannot be attributed), are never trusted by a different checkout, and are never
 deleted.
+
+**Contracts and approvals belong to a checkout too.** The accepted project contract is recorded per
+checkout in the engineer home's `contracts/<place>.json` under `checkouts/<checkout>` (a place is the
+repository's git common directory, shared by its linked worktrees), and every write is a locked merge.
+Accepting or tightening the contract in one worktree never changes what is accepted in a sibling. A home
+written before this layout keeps working: the old place-level record seeds only the checkout its recorded
+root names (or the main checkout when that cannot be attributed), never a sibling. Authorization requests
+record the checkout they were raised in: `harness auth list` still shows every waiting request of the
+project, but the `approvals` Definition-of-Done item holds only the checkout that asked, and the same
+scenario and scope in two checkouts are two requests. The count towards a standing grant and the grant
+itself stay per project (the place), because a grant covers every checkout of the repository.
 
 **It is enforced, not suggested.** Where the agent tool has a stop hook, ending a turn with open items is
 refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An

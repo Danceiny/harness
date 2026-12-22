@@ -214,7 +214,7 @@ harness 第一次看到检出时会接受它找到的内容：没有更早的东
 - **只有在不存在同时满足两者的路径时：** 按较高级处理并记录一条例外——设定等级的事实、被越过的门禁、尝试过的路径、补偿控制、到期时间和后续任务。例外是可供人审计的记录，不是静默越过。
 - `gate` 级任务本身就是流程门禁；它永远不会压过 `exposure` 或 `incident`。
 
-阶梯、任务的 `severity` 及其事实会显示在 `harness task show`、会话简报（打印阶梯和这条规则）和交接中。高于阶梯最低级的任务缺少 `--severity-evidence "<事实>"` 时不能创建或修改。在 `harness task block`（`--tried`、`--why-human`）和 `harness dod waive`（`--until`、`--compensate`）上强制例外字段属于下一批工作，尚未实现（→ [概念：优先级阶梯与 severity](concepts.zh-CN.md#任务)）。
+阶梯、任务的 `severity` 及其事实会显示在 `harness task show`、会话简报（打印阶梯和这条规则）和交接中。高于阶梯最低级的任务缺少 `--severity-evidence "<事实>"` 时不能创建或修改；调用 `harness task block` 时也必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么它们都无法解决——只有人能提供什么>"`：缺少时命令拒绝阻塞并点名缺少的标志，停止闸门也会拒绝让 Agent 基于这样的阻塞停下（与其他拒绝一样计入停滞上限），直到两者都已记录且请示已发出。没有 severity 或处于阶梯最低级的任务仍只需 `--reason` 与 `--need`。尝试过的路径和 why-human 存在阻塞记录上，为空时不写入，旧记录保持字节一致，并显示在 `harness task show`、会话简报、交接和 `harness board` 中。在 `harness dod waive`（`--until`、`--compensate`）上强制例外字段属于下一批工作，尚未实现（→ [概念：优先级阶梯与 severity](concepts.zh-CN.md#任务)）。
 
 ## Agent 不能声称什么
 

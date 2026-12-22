@@ -287,9 +287,16 @@ is `incident > exposure > gate > hygiene`, highest first): a higher class outran
 
 The ladder, the task's `severity` and its fact are shown in `harness task show`, the session brief (which
 prints the ladder and this rule) and the handoff. A task above the ladder's lowest class cannot be created or
-edited without `--severity-evidence "<the fact>"`. Enforcing the exception fields on `harness task block`
-(`--tried`, `--why-human`) and `harness dod waive` (`--until`, `--compensate`) is the next slice and is not
-built yet (→ [concepts: priority ladder and severity](concepts.md#task)).
+edited without `--severity-evidence "<the fact>"`, and cannot be blocked with `harness task block` without at
+least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of
+them can resolve it — what only the human can give>"`: the command refuses the block naming the missing flag,
+and the stop gate refuses a stop on such a blocked task (counting like any other refusal toward the stall
+limit) until both are recorded and an ask has been sent. A task with no severity or at the ladder's lowest
+class blocks with `--reason` and `--need` as before. The tried paths and the why-human are stored on the
+blocker, omitted when empty so old records stay byte-identical, and shown in `harness task show`, the session
+brief, the handoff and `harness board`. Enforcing the exception fields on `harness dod waive`
+(`--until`, `--compensate`) is the next slice and is not built yet
+(→ [concepts: priority ladder and severity](concepts.md#task)).
 
 ## What an agent cannot claim
 

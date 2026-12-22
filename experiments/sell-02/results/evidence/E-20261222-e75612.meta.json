@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-e75612",
+  "label": "sell-02 tests + validate (23 python tests)",
+  "task": "",
+  "command": "sh -c 'python3 experiments/sell-02/test_sell02.py | tail -1'",
+  "cwd": ".",
+  "started": "2026-12-22T16:00:44Z",
+  "duration_s": 2.13,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "0b467010d3360ec10d60f9308f43bcfa86957d42",
+  "branch": "rsi/33-second-deployment",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

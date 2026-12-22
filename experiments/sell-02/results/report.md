@@ -7,7 +7,7 @@
 
 ## Conclusion
 
-On the synthetic trial the second deployment was not cheaper (second company Org Pack draft $3.0385 vs first company $2.3274), but reuse matches the manual check at equal quality: 196.91 ms -> 49.35 ms per check, 1.0 -> 0.0 estimated owner minutes, 0 owner approvals to adopt. Payback happens only when the wait saved by parallel lanes covers the model cost at the customer's rate: 5 scenarios pay back (0.17 to 3.26 qualified deliveries), 3 never do (single lane with no wait saved; low rate against a capped model failure).
+On the synthetic trial there is no consistent evidence the second deployment is cheaper: on the successful model call the second company Org Pack draft cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including each company's failed attempts it cost less ($6.0721 vs $6.7172, since the first company needed two failed calls). Reuse matches the manual check at equal quality: 196.91 ms -> 49.35 ms per check, 1.0 -> 0.0 estimated owner minutes, 0 owner approvals to adopt. Payback happens only when the wait saved by parallel lanes covers the model cost at the customer's rate: 5 scenarios pay back (0.17 to 3.26 qualified deliveries), 3 never do (single lane with no wait saved; low rate against a capped model failure).
 
 ## The four cost categories (second company's view)
 

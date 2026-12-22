@@ -557,7 +557,7 @@
     {
       "id": "V10",
       "statement": "The second deployment is cheaper than the first.",
-      "why_unknown": "The synthetic second draft cost more in model USD ($3.0385 vs $2.3274), fewer turns (25 vs 50) and fewer edit rows (3 vs 5).",
+      "why_unknown": "Synthetic: the successful model call cost more for the second company ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer edit rows (3 vs 5); including failed attempts the second cost less ($6.0721 vs $6.7172, because the first needed two failed calls). No consistent direction.",
       "what_would_verify": "Record cost, turns and review minutes for a third and fourth deployment.",
       "falsifier": "Repeat deployments keep costing as much as or more than the first."
     },

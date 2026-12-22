@@ -63,9 +63,9 @@ All notable changes to this project are recorded here. The format follows
   reuse under the two opposite approval rules from RSI-012: for A Helioscope Press both are 0/8
   missed reviews and 0/5 false blocks, reuse checks in 49.35 ms vs 196.91 ms (-74.94%) and needs 0
   owner minutes to adopt (manual 1.0 est.); for B Bramble Hollow reuse is a no-op (copying A's check
-  false-blocks 7/7). The second company's Org Pack draft was not cheaper ($3.0385 vs $2.3274). The
-  payback grid over 5/20/100 qualified deliveries has 5 pay-back scenarios (0.17-3.26 deliveries)
-  and 3 that never pay back (single lane, or low rate against a capped model failure). Take-away
+  false-blocks 7/7). The second company's Org Pack draft cost more on the successful call ($3.0385 vs $2.3274) but less including failed attempts ($6.0721 vs $6.7172): no consistent evidence the second deployment is cheaper. The
+  payback grid over 5/20/100 qualified deliveries has 5 pay-back scenarios (0.17-1.75 deliveries at
+  low setup, 0.32-3.26 at high setup) and 3 that never pay back (single lane, or low rate against a capped model failure). Take-away
   asset inventory (11 assets; the 10 items a task bundle does not carry checked against
   `harness::bundle::NOT_CARRIED`), stop-service list, 12-row pilot acceptance table and 12
   assumptions that still need a real customer. Tests: `experiments/sell-02/test_sell02.py` (23) and

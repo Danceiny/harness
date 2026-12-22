@@ -359,7 +359,9 @@
         "bytes": 28952,
         "packs": 9,
         "seats": 2,
-        "open_questions": 8
+        "open_questions": 8,
+        "failed_attempt_usd": 4.3898,
+        "all_attempts_usd": 6.7172
       },
       "pinecone_desk": {
         "model_usd": 3.0385,
@@ -373,11 +375,12 @@
         "seats": 3,
         "open_questions": 9,
         "site_script_refs": 7,
-        "no_git_repo": true
+        "no_git_repo": true,
+        "all_attempts_usd": 6.0721
       }
     },
     "second_cheaper": false,
-    "second_cheaper_note": "The second company's Org Pack draft cost more in model USD ($3.0385 vs $2.3274, +30.5%) but took fewer turns (25 vs 50) and fewer review edit rows (3 vs 5). With its failed attempt the second company's Org Pack cost $6.0721. There is no evidence the second deployment is cheaper in dollars."
+    "second_cheaper_note": "On the final successful model call the second company cost more ($3.0385 vs $2.3274, +30.5%) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5). Including each company's failed attempts the second company cost less ($6.0721 vs $6.7172) because the first company needed two failed calls. There is no consistent evidence the second deployment is cheaper: the successful-call cost went up, the failed-attempt record went down, and the human review minutes were never timed."
   },
   "first_qualified_delivery": {
     "one_time_setup_usd_range": {
@@ -449,5 +452,5 @@
       "fact": "rsi012.A.a_only.seat_reviews_count"
     }
   ],
-  "conclusion": "Equal quality for A (missed 0/8, false blocks 0/5 under both manual and reuse); reuse needs 0 owner minutes and no owner approval to adopt (manual: 1.0 estimated minute of owner correction), checks 74.94% faster (196.91 -> 49.35 ms), and uses one more file and an 11-field local policy. For B (no approval rule) reuse brings no benefit (no-op); copying the manual check would false-block 7/7. The second company's Org Pack draft was not cheaper ($3.0385 vs $2.3274). New approval burden: 0 to adopt, 1 owner approval to loosen or withdraw."
+  "conclusion": "Equal quality for A (missed 0/8, false blocks 0/5 under both manual and reuse); reuse needs 0 owner minutes and no owner approval to adopt (manual: 1.0 estimated minute of owner correction), checks 74.94% faster (196.91 -> 49.35 ms), and uses one more file and an 11-field local policy. For B (no approval rule) reuse brings no benefit (no-op); copying the manual check would false-block 7/7. There is no consistent evidence the second company's Org Pack draft was cheaper: the successful call cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including failed attempts it cost less ($6.0721 vs $6.7172). New approval burden: 0 to adopt, 1 owner approval to loosen or withdraw."
 }

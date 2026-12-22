@@ -1,6 +1,6 @@
 #!/bin/sh
 # SELL-08 offline trial-window replay (issue #89): regenerate the synthetic sample in a scratch
-# directory, check it is byte-identical to the committed sample, run the 19 engine tests, run the
+# directory, check it is byte-identical to the committed sample, run the 20 engine tests, run the
 # batch decisions over every sample (five requests, three closed windows), check the idempotent
 # queue holds one entry, and — when a built harness binary is given or found — replay
 # samples/timing.json through `harness evolve queue --timing` (RSI-013, issue #86).
@@ -56,7 +56,7 @@ for name in schedule.json timing.json \
 done
 echo "step=sample_regenerated identical=yes files=10"
 
-# 2. The engine tests (19 cases: contract, unknown money, same-need pair, counterexamples,
+# 2. The engine tests (20 cases: contract, unknown money, same-need pair, counterexamples,
 #    timezone/boundaries, enqueue dedupe, close missed/on_time/unknown).
 if [ -n "$BIN" ]; then
   SELL08_BIN="$BIN" python3 "$HERE/test_sell08.py" > "$OUT/tests.log" 2>&1 || {

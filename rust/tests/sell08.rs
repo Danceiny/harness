@@ -1,4 +1,4 @@
-//! The SELL-08 trial-window sample (`experiments/sell-08/`, issue #89): the 19 engine tests, the
+//! The SELL-08 trial-window sample (`experiments/sell-08/`, issue #89): the 20 engine tests, the
 //! offline replay (five decisions, one queue entry, three closed windows), and the committed
 //! queue entry read as a `harness::evolve::queue::Entry` — with every unknown estimate kept
 //! unknown and the score null, never 0. Python 3 standard library only; skipped with a message
@@ -69,6 +69,8 @@ fn the_sell08_trial_window_tests_hold() {
         "ok - test_counter_message_changes_the_explanation_first",
         "ok - test_counter_no_demand_stops_expansion_and_interactions_are_not_revenue",
         "ok - test_counter_builder_only_when_reproducible_real_delivery_blocker",
+        "ok - test_upstream_change_must_be_verifiable",
+        "ok - test_shallow_clone_verifies_declared_commit_and_rejects_bogus",
         "ok - test_timezone_and_window_boundaries",
         "ok - test_enqueue_dedupes_the_same_opportunity_once",
         "ok - test_close_saves_missed_on_time_unknown_with_schedule_change",

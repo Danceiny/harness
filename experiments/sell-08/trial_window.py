@@ -368,13 +368,100 @@ def validate_request(doc, freeze_path=None, check_contract=True):
 
 # --- upstream verification ----------------------------------------------------------------------
 
+def _git_dir(root):
+    """The absolute git dir of the repository at root, or None (not a git repository)."""
+    for args in (["rev-parse", "--absolute-git-dir"], ["rev-parse", "--git-dir"]):
+        try:
+            proc = subprocess.run(["git", "-C", root] + args, capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if proc.returncode == 0 and proc.stdout.strip():
+            path = proc.stdout.strip()
+            return path if os.path.isabs(path) else os.path.join(root, path)
+    return None
+
+
+class _FetchLock:
+    """Serialize fetches across processes sharing one repository: the two SELL-08 readers in
+    `cargo test` run at once, and two `git fetch`es in one repo collide on git's own lock files."""
+
+    def __init__(self, root):
+        self.handle = None
+        git_dir = _git_dir(root)
+        if git_dir:
+            try:
+                import fcntl
+                self.handle = open(os.path.join(git_dir, "harness-sell08-upstream.lock"), "a+")
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX)
+            except (OSError, ImportError):
+                if self.handle is not None:
+                    self.handle.close()
+                self.handle = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        if self.handle is not None:
+            try:
+                import fcntl
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_UN)
+            except (OSError, ImportError):
+                pass
+            finally:
+                self.handle.close()
+                self.handle = None
+        return False
+
+
+def _run_git(root, args, timeout=120):
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def _fetch_declared_commit(root, commit, detail):
+    """In a shallow clone the declared commit is not present: ask the repository's own origin for
+    it. A commit the remote cannot serve (it does not exist there) is not verifiable."""
+    for args in (["fetch", "--no-tags", "--depth=1", "origin", commit],
+                 ["fetch", "--no-tags", "origin", commit]):
+        try:
+            proc = _run_git(root, args, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            detail["checks"].append("git %s -> error: %s" % (" ".join(args), error))
+            continue
+        detail["checks"].append("git %s -> %d" % (" ".join(args), proc.returncode))
+        if proc.returncode == 0:
+            return True
+        detail["fetch_error"] = (proc.stderr or proc.stdout).strip()[:200]
+    return False
+
+
+def _deepen_history(root, detail):
+    """A shallow clone's history stops at its boundary, so `merge-base --is-ancestor` cannot tell
+    an ancestor below the boundary from a non-ancestor; one unshallow fetch restores the history."""
+    args = ["fetch", "--no-tags", "--unshallow", "origin"]
+    try:
+        proc = _run_git(root, args, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        detail["checks"].append("git %s -> error: %s" % (" ".join(args), error))
+        return False
+    detail["checks"].append("git %s -> %d" % (" ".join(args), proc.returncode))
+    if proc.returncode != 0:
+        detail["deepen_error"] = (proc.stderr or proc.stdout).strip()[:200]
+        return False
+    return True
+
+
 def verify_upstream(request, repo_root=None):
-    """Check that the declared upstream change is verifiable offline, from local git only:
-      * the symbol exists at HEAD's copy of the declared path (or the working file when there is
-        no git history, e.g. an exported tree);
-      * when the declared commit object exists locally, it must be an ancestor of HEAD;
-      * in a complete (non-shallow) repository a commit that is not found is not verifiable;
-        in a shallow clone the commit is simply not fetched, so the symbol at HEAD decides."""
+    """Check that the declared upstream change is verifiable:
+      * the declared commit must exist: locally in a complete repository, or fetched by SHA from
+        the repository's own `origin` when the checkout is shallow (CI's depth-1 clone). A commit
+        the repository does not have and the remote cannot serve is not verifiable;
+      * the commit must be an ancestor of HEAD: in a shallow clone the history is deepened once so
+        the ancestry can be judged, and when it still cannot be judged the change is not verifiable;
+      * the symbol must be present in the declared path at the commit and at HEAD (or in the
+        working file when HEAD has no such path, e.g. an exported tree)."""
     upstream = request["need"].get("upstream_change") or {}
     commit, path, symbol = upstream.get("commit", ""), upstream.get("path", ""), upstream.get("symbol", "")
     root = repo_root or REPO_ROOT
@@ -385,7 +472,7 @@ def verify_upstream(request, repo_root=None):
         return False, detail
 
     def git(*args):
-        proc = subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True)
+        proc = _run_git(root, args, timeout=60)
         detail["checks"].append("git %s -> %d" % (" ".join(args), proc.returncode))
         return proc
 
@@ -396,22 +483,49 @@ def verify_upstream(request, repo_root=None):
             detail["reason"] = "git unavailable: %s" % error
             return False, detail
         has_commit = git("cat-file", "-e", "%s^{commit}" % commit).returncode == 0
-        if has_commit:
-            ancestor = git("merge-base", "--is-ancestor", commit, "HEAD")
+        if not has_commit and shallow:
+            # A depth-1 clone carries the tip only: the declared commit is absent until fetched.
+            with _FetchLock(root):
+                shallow = git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+                has_commit = git("cat-file", "-e", "%s^{commit}" % commit).returncode == 0
+                if not has_commit and shallow and _fetch_declared_commit(root, commit, detail):
+                    has_commit = git("cat-file", "-e", "%s^{commit}" % commit).returncode == 0
+        if not has_commit:
+            if shallow:
+                detail["ancestry"] = "commit_not_fetched"
+                detail["reason"] = ("the declared commit %s is not present in this shallow clone and the remote could not serve it"
+                                    % commit)
+            else:
+                detail["ancestry"] = "commit_not_found"
+                detail["reason"] = "the declared commit %s is not in this repository" % commit
+            return False, detail
+
+        ancestor = git("merge-base", "--is-ancestor", commit, "HEAD")
+        if ancestor.returncode == 0:
+            detail["ancestry"] = "ancestor"
+        elif ancestor.returncode == 1 and shallow:
+            # The shallow boundary cuts the path between the commit and HEAD: deepen once, then ask again.
+            with _FetchLock(root):
+                shallow = git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+                deepened = not shallow or _deepen_history(root, detail)
+                ancestor = git("merge-base", "--is-ancestor", commit, "HEAD")
             if ancestor.returncode == 0:
                 detail["ancestry"] = "ancestor"
-            elif ancestor.returncode == 1:
+            elif ancestor.returncode == 1 and deepened:
                 detail["ancestry"] = "not_ancestor"
                 detail["reason"] = "the upstream commit is known but is not an ancestor of HEAD"
                 return False, detail
             else:
-                detail["ancestry"] = "unavailable_shallow" if shallow else "unavailable"
-        elif shallow:
-            detail["ancestry"] = "unavailable_shallow"
-            detail["ancestry_note"] = "shallow clone: the commit object is not fetched; the symbol at HEAD decides"
+                detail["ancestry"] = "unavailable_shallow"
+                detail["reason"] = "cannot verify in this shallow clone that the declared commit is an ancestor of HEAD"
+                return False, detail
+        elif ancestor.returncode == 1:
+            detail["ancestry"] = "not_ancestor"
+            detail["reason"] = "the upstream commit is known but is not an ancestor of HEAD"
+            return False, detail
         else:
-            detail["ancestry"] = "commit_not_found"
-            detail["reason"] = "the declared commit %s is not in this repository" % commit
+            detail["ancestry"] = "unavailable"
+            detail["reason"] = "cannot verify that the declared commit is an ancestor of HEAD"
             return False, detail
 
         at_head = git("show", "HEAD:%s" % path)

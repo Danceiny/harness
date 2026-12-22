@@ -298,6 +298,102 @@ def test_upstream_change_must_be_verifiable(tmp):
     return "unverifiable upstream change -> owner_review (never defer); malformed commit refused"
 
 
+def _load_engine():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sell08_trial_window", ENGINE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_shallow_clone_verifies_declared_commit_and_rejects_bogus(tmp):
+    """A depth-1 clone (what CI's actions/checkout makes) carries only the tip. The declared commit
+    must be fetched by SHA from origin and be an ancestor of HEAD; a commit the remote cannot
+    serve (all-zero sha) and a commit that is not an ancestor are not verifiable. Local file://
+    remote; no network."""
+    if shutil.which("git") is None:
+        return "skipped: git not on PATH"
+    engine = _load_engine()
+    origin = os.path.join(tmp, "origin")
+    os.makedirs(origin)
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+
+    def git(cwd, *args):
+        proc = subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, env=env)
+        assert proc.returncode == 0, (args, proc.stderr)
+        return proc.stdout.strip()
+
+    git(origin, "init", "-q")
+    git(origin, "config", "user.email", "t@example.com")
+    git(origin, "config", "user.name", "t")
+    path = os.path.join(origin, "src", "mod.rs")
+    os.makedirs(os.path.dirname(path))
+
+    def write(text):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    write("fn declared_symbol() {}\n")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-qm", "first")
+    first = git(origin, "rev-parse", "HEAD")
+    write("fn declared_symbol() {}\n// second\n")
+    git(origin, "commit", "-qam", "second")
+    tip = git(origin, "rev-parse", "HEAD")
+    branch = git(origin, "symbolic-ref", "--short", "HEAD")
+    git(origin, "checkout", "-q", "-b", "side", first)
+    write("fn declared_symbol() {}\n// side\n")
+    git(origin, "commit", "-qam", "side")
+    side = git(origin, "rev-parse", "HEAD")
+    git(origin, "checkout", "-q", branch)
+
+    def clone(name):
+        target = os.path.join(tmp, name)
+        proc = subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + origin, target],
+                              capture_output=True, text=True, env=env)
+        assert proc.returncode == 0, proc.stderr
+        shallow_flag = subprocess.run(["git", "-C", target, "rev-parse", "--is-shallow-repository"],
+                                      capture_output=True, text=True, env=env).stdout.strip()
+        assert shallow_flag == "true", "clone must be shallow: %r" % shallow_flag
+        return target
+
+    def request_for(commit):
+        request = load_request("same-need-slack")
+        request["need"]["upstream_change"] = {
+            "commit": commit, "path": "src/mod.rs", "symbol": "fn declared_symbol",
+            "evidence": [], "checked_at": "2026-12-22", "source": "local file:// fixture",
+        }
+        return request
+
+    # 1. A depth-1 clone fetches the declared commit by SHA; deepening judges the ancestry.
+    shallow = clone("shallow-main")
+    assert subprocess.run(["git", "-C", shallow, "cat-file", "-e", first + "^{commit}"],
+                          capture_output=True, env=env).returncode != 0, "the declared commit starts absent"
+    doc = engine.decide(request_for(first), repo_root=shallow)
+    assert doc["signals"]["upstream_verified"] is True, doc["signals"]["upstream_check"]
+    assert doc["signals"]["upstream_check"]["ancestry"] == "ancestor", doc["signals"]["upstream_check"]
+    assert doc["decision"] == "defer_full_build", doc["decision"]
+    # The tip itself is an ancestor of HEAD without any fetch.
+    assert engine.decide(request_for(tip), repo_root=shallow)["signals"]["upstream_verified"] is True
+
+    # 2. A commit the remote cannot serve is never verified — not even when the symbol is at HEAD.
+    shallow_bogus = clone("shallow-bogus")
+    bogus = engine.decide(request_for("0" * 40), repo_root=shallow_bogus)
+    assert bogus["signals"]["upstream_verified"] is False, bogus["signals"]["upstream_check"]
+    assert bogus["signals"]["upstream_check"]["ancestry"] == "commit_not_fetched", bogus["signals"]["upstream_check"]
+    assert bogus["decision"] == "owner_review", bogus["decision"]
+
+    # 3. A commit that exists but is not an ancestor of HEAD is not verified either.
+    shallow_side = clone("shallow-side")
+    not_ancestor = engine.decide(request_for(side), repo_root=shallow_side)
+    assert not_ancestor["signals"]["upstream_verified"] is False, not_ancestor["signals"]["upstream_check"]
+    assert not_ancestor["signals"]["upstream_check"]["ancestry"] == "not_ancestor", not_ancestor["signals"]["upstream_check"]
+    assert not_ancestor["decision"] == "owner_review", not_ancestor["decision"]
+    return "depth-1 clone: declared commit fetched by SHA then ancestry-deepened (verified), all-zero sha rejected, non-ancestor rejected"
+
+
 def test_timezone_and_window_boundaries(tmp):
     request = load_request("same-need-slack")
     # Missing offset is refused, not guessed.
@@ -621,6 +717,7 @@ TESTS = [
     test_counter_no_demand_stops_expansion_and_interactions_are_not_revenue,
     test_counter_builder_only_when_reproducible_real_delivery_blocker,
     test_upstream_change_must_be_verifiable,
+    test_shallow_clone_verifies_declared_commit_and_rejects_bogus,
     test_timezone_and_window_boundaries,
     test_enqueue_dedupes_the_same_opportunity_once,
     test_queue_entry_is_shaped_like_an_evolve_entry,

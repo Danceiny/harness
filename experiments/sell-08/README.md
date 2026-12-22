@@ -44,8 +44,8 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 | [samples/outcomes/](samples/outcomes/) | 三份窗口到期结果样本：`same-need-urgent-missed`、`same-need-slack-on-time`、`same-need-slack-unknown` |
 | [samples/timing.json](samples/timing.json) | RSI-013（#86）格式的 6 个外部案例：复用同一窗口事实，`harness evolve queue --timing` 可直接回放 |
 | [samples/schedule.json](samples/schedule.json) | 回放期望：五个决策、队列条目 id、两份窗口、三份到期结果、六条 timing 决策 |
-| [test_sell08.py](test_sell08.py) | 19 条测试：契约与分开计数、未知金额不为 0、同一需求只差窗口、允许暂缓 / 提前立即重评、交负责人、反例、上游可核对、时区与边界（含 DST）、入队去重、条目形状、到期结果与排期改变、#88 暂缓时钟（缺口 / 到期交负责人） |
-| [replay_sell08.sh](replay_sell08.sh) | 一键重放：重新生成并逐字节比对 10 个样例 → 19 条测试 → 批量决策 / 入队 / 到期结果 → 断言；末行 `sell08-replay-ok …` |
+| [test_sell08.py](test_sell08.py) | 20 条测试：契约与分开计数、未知金额不为 0、同一需求只差窗口、允许暂缓 / 提前立即重评、交负责人、反例、上游可核对、时区与边界（含 DST）、入队去重、条目形状、到期结果与排期改变、#88 暂缓时钟（缺口 / 到期交负责人）、浅克隆下上游提交可核对（本地 file:// 浅克隆回归） |
+| [replay_sell08.sh](replay_sell08.sh) | 一键重放：重新生成并逐字节比对 10 个样例 → 20 条测试 → 批量决策 / 入队 / 到期结果 → 断言；末行 `sell08-replay-ok …` |
 | [results/](results/) | 一次真实回放的产物：五份 `decision-*.json`、三份 `outcome-*.json`、`queue.jsonl` / `queue.json`、`timing.json`、`overview.json` |
 
 ## 请求格式（`harness.sell.trial-window.request/v1`）
@@ -63,7 +63,7 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 | `need.owner` | 负责人：Seller（窗口排期决策）、Builder（并行验证路径的工程改动）、RSI（队列条目与下轮排期核对） |
 | `need.counts.first_qualified_delivery` / `.reuse` / `.payment` | **分开记**：状态 `not_yet` 时 `count` 必须是 `null`（不是 0）；`payment.amount` 是 `{"unknown": "…"}` 或 `null`，数字（含 0）一律拒绝 |
 | `need.interaction_counts` | 互动量单列，含 `revenue`/`income`/`amount`/`usd`/`price`/`paid` 任一子串的键直接拒绝 |
-| `need.upstream_change` | 上游可核对改动：40 位 commit、`path`、`symbol`；离线用本地 git 核对（`HEAD` 与 commit 对象里都有该符号，且 commit 是 `HEAD` 祖先；浅克隆缺少提交对象时以 `HEAD` 为准） |
+| `need.upstream_change` | 上游可核对改动：40 位 commit、`path`、`symbol`；核对规则：声明的 commit 必须存在（浅克隆里按 SHA 向仓库自己的 `origin` 拉取该提交，拉不到即不可核对，绝不因 HEAD 有符号就通过），且必须是 `HEAD` 的祖先（浅克隆里 `merge-base --is-ancestor` 受截断影响时先 `git fetch --unshallow origin` 补全历史再判，仍无法判定即不可核对），该符号须同时出现在 commit 的 `path` 与 `HEAD`（或工作区文件）里 |
 | `need.demand_evidence` | 需求证据：`present` 且合格交付 > 0，或 `absent`；`absent` 或合格 = 0 且不合格 = 0 → 停止扩张 |
 | `need.restatement` | 复述测试（可空）：`readers`、`restated_core_concept`、`recalled_trial_action`、`claim_leaks`，阈值读 SELL-07 冻结值 |
 | `need.delivery_blocker` | 真实交付阻碍（可空）：`real_delivery_blocked`、`reproducible`、`command`、`observed`、`reproduce` |
@@ -143,7 +143,7 @@ SELL-08 在 `need.deferral` 里按这套语义预留兼容字段（不依赖 #88
 在仓库根目录，只需 Python 3 标准库；输出写到临时目录，不触碰真实 `~/.harness`，不联网：
 
 ```sh
-# 0. 19 条引擎测试
+# 0. 20 条引擎测试
 python3 experiments/sell-08/test_sell08.py
 
 # 1. 一键重放（重新生成并逐字节比对 10 个样例、跑测试、批量决策 / 入队 / 到期结果、断言；含 #86 timing 回放）
@@ -173,9 +173,12 @@ Rust 侧测试 `rust/tests/sell08.rs` 在 `make verify` 里运行：跑 `test_se
   [`experiments/sell-04/opportunity.json`](../sell-04/opportunity.json) 与 [`experiments/sell-07/FREEZE.json`](../sell-07/FREEZE.json)；
   问题证据引用 `#9`、`experiments/sell-03/results/observation.json`、`experiments/rsi-006/results/full-gate-metrics.json`；
   上游可核对改动是 `experiments/rsi-006/` 记录的私人席位根修复（commit `4c53daedb073a19c55481a4e77f5448e9fa80f0`，
-  `rust/tests/support/mod.rs` 的 `fn private_seat_root`，离线用 `git merge-base --is-ancestor` 与 `git show` 核对）；
+  `rust/tests/support/mod.rs` 的 `fn private_seat_root`，用本地 `git cat-file`、`git merge-base --is-ancestor`
+  与 `git show` 核对；浅克隆里先按 SHA 向仓库自己的 `origin` 拉取该提交、必要时 `git fetch --unshallow origin`
+  补全历史，拉不到或仍无法判定祖先关系即不可核对，绝不因 `HEAD` 有符号而通过）；
   决策格式来自 [`experiments/rsi-013/timing.json`](../rsi-013/timing.json) 与 `harness evolve queue --timing`。
-- **未导入真实数据、未做外部动作**：没有网络调用，没有真实客户窗口、付款或遥测；真实发布、联系客户、收集遥测仍需
+- **未导入真实数据、未做外部动作**：不发布、不联系客户、无遥测；核对我们自己的上游提交时，仅在浅克隆里会向仓库自己的
+  `origin` 做只读 `git fetch`（不拉取也不改动任何外部数据），没有真实客户窗口或付款数据；真实发布、联系客户、收集遥测仍需
   另行授权。合成结果中的「合格交付 21/42」「需求证据」等是 SELL-07 演练样例的引用，不是真实市场验证。
 - **市场验证待办**：结论只证明规则、去重、边界和记录路径在合成数据上成立；真实客户是否会为试用窗口给出可核对的
   起止时间、以及错过窗口的真实损失，需要经授权的真实试点来验证。
@@ -185,7 +188,8 @@ Rust 侧测试 `rust/tests/sell08.rs` 在 `make verify` 里运行：跑 `test_se
 - 合成样例的日期（2026-12-22 起）、窗口时长和「错过会失去什么」是为覆盖分支构造的示例，不是对真实客户排期的预测；
   预计等待损失只是两个时间戳相减，不含机会成本金额（金额始终 `unknown`）。
 - `understanding_gap` 的复述测试、`delivery_blocker` 的复现命令都没有对真实用户或真实环境执行，只在测试夹具上验证；
-  上游改动的核对只保证「符号在 `HEAD` 与声明的 commit 里存在且 commit 是 `HEAD` 祖先」，不证明该改动真的解决了客户问题。
+  上游改动的核对只保证「声明的 commit 存在且是 `HEAD` 祖先，符号在 `HEAD` 与声明的 commit 里都存在」（浅克隆里经
+  `git fetch <sha>` / `--unshallow` 取回历史），不证明该改动真的解决了客户问题。
 - `enqueue` 写的是本地 JSONL 队列（与 #25 `Entry` 同形），尚未直接调用 `harness evolve queue` 的落盘逻辑；RSI 可把它
   并入 `evolve queue --json` 视图或用 `--manual` 打分。
 - `timing.json` 的 6 个案例是 `external:` 离线案例（#86 的既有约定），不进入真实队列排序；真实队列条目上的 timing 决策

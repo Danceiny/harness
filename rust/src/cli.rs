@@ -956,9 +956,27 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record.",
+            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class.",
             false,
-            vec![required("why", ""), task_opt()],
+            vec![
+                required("why", ""),
+                opt(
+                    "until",
+                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...)",
+                )
+                .with_value_name("WHEN"),
+                opt(
+                    "compensate",
+                    "the compensating control that holds while the item is waived",
+                )
+                .with_value_name("CONTROL"),
+                opt(
+                    "because",
+                    "the ladder class the waiver is recorded under: incident, exposure, gate or hygiene",
+                )
+                .with_value_name("CLASS"),
+                task_opt(),
+            ],
             vec![text("item", "")],
         );
         entry(
@@ -3139,6 +3157,31 @@ mod tests {
         let args = parse(&argv(&["task", "block", "--reason", "r", "--need", "n"])).unwrap();
         assert!(args.list("tried").is_empty());
         assert_eq!(args.opt("why_human"), "");
+
+        // `dod waive` takes the optional `--until`, `--compensate` and `--because`; `--why` is
+        // still required and the three are empty when not given.
+        let args = parse(&argv(&[
+            "dod",
+            "waive",
+            "D2",
+            "--why",
+            "secret-scan gate blocks plaintext",
+            "--until",
+            "2h",
+            "--compensate",
+            "key rotated within 24h",
+            "--because",
+            "exposure",
+        ]))
+        .unwrap();
+        assert_eq!(args.opt("until"), "2h");
+        assert_eq!(args.opt("compensate"), "key rotated within 24h");
+        assert_eq!(args.opt("because"), "exposure");
+        let args = parse(&argv(&["dod", "waive", "D2", "--why", "x"])).unwrap();
+        assert_eq!(args.opt("until"), "");
+        assert_eq!(args.opt("compensate"), "");
+        assert_eq!(args.opt("because"), "");
+        assert!(parse(&argv(&["dod", "waive", "D2"])).is_err());
 
         let args = parse(&argv(&["lease", "add", "path", "/tmp/x"])).unwrap();
         assert_eq!(args.opt("kind"), "path");

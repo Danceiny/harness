@@ -222,10 +222,12 @@ pub fn render_meta(task: &Task) -> String {
             "- _no task-specific item yet: add acceptance with `harness dod add`_".to_string(),
         );
     } else {
+        let moment = util::now();
         for item in &task.dod {
             let verdict = final_of.get(item.id.as_str());
             let passed = verdict.is_some_and(|verdict| verdict.status == "pass");
-            let mark = if item.status == "attested" || item.status == "waived" || passed {
+            let expired = crate::tasks::waiver_expired(item, moment);
+            let mark = if item.status == "attested" || (item.status == "waived" && !expired) || passed {
                 "x"
             } else {
                 " "
@@ -245,7 +247,16 @@ pub fn render_meta(task: &Task) -> String {
                 }
             }
             if item.status == "waived" {
-                suffix = format!("{} — waived: {}", suffix, item.why);
+                if expired {
+                    suffix = format!("{} — {}", suffix, crate::tasks::waiver_expired_text(item));
+                } else {
+                    let waiver = crate::tasks::waiver_text(item);
+                    suffix = if waiver.is_empty() {
+                        format!("{} — waived: {}", suffix, item.why)
+                    } else {
+                        format!("{} — {} — {}", suffix, waiver, item.why)
+                    };
+                }
             } else if item.status == "attested" {
                 suffix = format!(
                     "{} — attested: {}",
@@ -913,6 +924,51 @@ mod tests {
             "{block}"
         );
         assert!(!block.contains("tried:") && !block.contains("why-human:"), "{block}");
+    }
+
+    #[test]
+    fn the_managed_block_shows_a_time_bounded_waiver_and_its_expiry() {
+        let mut world = World::new();
+        let mut task = world.task.clone();
+        task.dod.push(crate::tasks::Item {
+            id: "D1".to_string(),
+            text: "Key rotated".to_string(),
+            status: "waived".to_string(),
+            why: "secret-scan gate blocks plaintext".to_string(),
+            waived_until: "2026-03-01T11:00:00Z".to_string(),
+            waive_compensate: "key rotated within 24h".to_string(),
+            waive_because: "exposure".to_string(),
+            ..Default::default()
+        });
+        // Before the expiry (the World's clock is 09:00): waived, with the expiry, class and control.
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains(
+                "- [x] `D1` Key rotated — waived until 2026-03-01T11:00:00Z (because exposure; compensate: key rotated within 24h) — secret-scan gate blocks plaintext"
+            ),
+            "{block}"
+        );
+        // A plain waiver reads exactly as before.
+        let mut plain = task.clone();
+        plain.dod[0].waived_until = String::new();
+        plain.dod[0].waive_compensate = String::new();
+        plain.dod[0].waive_because = String::new();
+        let block = split_block(&render_meta(&plain)).1;
+        assert!(
+            block.contains("- [x] `D1` Key rotated — waived: secret-scan gate blocks plaintext"),
+            "{block}"
+        );
+        assert!(!block.contains("waived until"), "{block}");
+        // After the expiry: unchecked, and the line says the waiver expired.
+        world.home.set_more("HARNESS_NOW", "2026-03-01T11:00:01Z");
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains(
+                "- [ ] `D1` Key rotated — waiver expired 2026-03-01T11:00:00Z (compensate: key rotated within 24h; original why: secret-scan gate blocks plaintext)"
+            ),
+            "{block}"
+        );
+        world.home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
     }
 
     // --- refresh ---------------------------------------------------------------------------

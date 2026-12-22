@@ -10,6 +10,21 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
+  gains optional `--until <when>` (the same durations, clock times and ISO dates `--due` takes; a past moment
+  is refused), `--compensate "<control>"` and `--because <class>` (validated against the project's `[priority]
+  ladder`; an unknown class is refused listing the allowed ones). `Item` stores `waived_until`,
+  `waive_compensate` and `waive_because` with serde defaults and skip-when-empty, so old `task.json` records
+  and plain `dod waive --why` stay byte-identical. An expired waiver re-opens itself: `evaluate` returns the
+  item as a failing verdict whose detail says `waiver expired <when>` with the compensating control and the
+  original why, so `harness dod check` exits non-zero, `harness done` cannot close and the stop gate refuses.
+  The first time an expiry is seen (in `dod check`, `done` or the stop gate) one queued follow-up task
+  `Re-check waiver <item> on <task>` (acceptance: the waived item is fixed or the waiver renewed) is created
+  without taking focus, its id is kept on the item (`waive_followup`) and `dod.waive_expired` is journalled;
+  calling again creates nothing. `harness task show`, `harness dod list`, the session brief, the handoff and
+  the closure line show `waived until <when> (because <class>; compensate: <control>)` or `waiver expired
+  <when>`; `harness record` counts waived items by class. Docs (EN + zh-CN): concepts, authorization and cli;
+  `rust/command-line.txt` regenerated.
 - **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
   `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
   paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest

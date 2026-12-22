@@ -143,9 +143,21 @@ with the fact, the gate, the paths tried, the compensating control, an expiry an
 above the ladder's lowest class cannot be blocked with `harness task block` without `--tried "<path already
 tried inside your authority>"` (repeatable) and `--why-human "<why none of them can resolve it — what only
 the human can give>"`: the command refuses the block naming the missing flag, and the stop gate refuses to
-let the agent stop on such a block until both are recorded and somebody has been asked. `harness task show`,
-the session brief, the handoff and `harness board` show the tried paths and the why-human (unchanged when
-they are empty). The session brief prints the ladder and this rule.
+let the agent stop on such a block until both are recorded and somebody has been asked. The exception itself
+is a time-bounded waiver: `harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]`
+records the expiry (the same durations, clock times and ISO dates `--due` takes; a past one is refused), the
+compensating control and the ladder class (`--because` must be a class on the ladder). A waiver with
+`--until` re-opens itself once the moment passes: the item becomes a failing verdict whose detail says
+`waiver expired <when>` with the compensating control and the original why, so `harness dod check` exits
+non-zero, `harness done` cannot close and the stop gate refuses; the first time the expiry is seen (in
+`harness dod check`, `harness done` or the stop gate) one queued follow-up task `Re-check waiver <item> on <task>`
+is created, never twice. A plain waiver without `--until` is permanent, as before, and records none of the
+new fields. `harness task show`, the session brief, the handoff and `harness board` show
+the tried paths and the why-human (unchanged when they are empty); `harness task show`, `harness dod list`,
+the session brief, the handoff and the closure line (`harness record` counts waived items by `--because`
+class) show a time-bounded waiver as `waived until <when> (because <class>; compensate: <control>)`, or
+`waiver expired <when>` after expiry (unchanged for a plain waiver). The session brief prints the ladder and
+this rule.
 (→ [authorization](authorization.md#priority-conflicts-when-a-gate-blocks-a-higher-class))
 
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
@@ -239,6 +251,8 @@ An item is decided in one of three ways:
 - **an attestation** — `harness dod attest D1 --evidence "reviewed with the payments owner, see PR thread"`;
   for things no command can decide, and never without saying what the evidence is;
 - **a waiver** — `harness dod waive D2 --why "<reason>"`; visible in the handoff and in the closing record.
+  With `--until <when>` it is time-bounded and re-opens the item once the moment passes; `--compensate
+  "<control>"` and `--because <class>` record the compensating control and the ladder class it is under.
 
 `harness dod check` evaluates everything and exits 0 only when all of it passes. `harness done --summary
 "<one line: the outcome>"` closes the task and records the commit it was verified at and the evidence ids

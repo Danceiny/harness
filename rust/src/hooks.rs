@@ -1599,8 +1599,11 @@ fn next_in_queue(
         })
         .collect();
     let moment = util::now();
-    runnable
-        .sort_by(|a, b| tasks::sort_key(a, Some(moment)).cmp(&tasks::sort_key(b, Some(moment))));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    runnable.sort_by(|a, b| {
+        tasks::sort_key_cached(a, Some(moment), &mut ladders)
+            .cmp(&tasks::sort_key_cached(b, Some(moment), &mut ladders))
+    });
     let first = runnable.first().cloned();
     Ok((runnable, first))
 }

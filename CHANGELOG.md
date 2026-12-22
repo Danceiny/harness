@@ -10,6 +10,19 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Priority ladder and task `severity` (Item 37, slice 1 — owner approved 2026-12-22).**
+  `.harness/project.toml` gains an optional `[priority] ladder`: precedence classes highest first, default
+  `incident > exposure > gate > hygiene`. `harness task new` and `harness task edit` take `--severity
+  <class> [--severity-evidence "<fact>"]`: a class above the ladder's lowest (`hygiene` by default) is refused
+  without a non-empty fact, a class not on the ladder is refused listing the allowed ones, `--severity none`
+  clears both. `severity` / `severity_evidence` are stored on the task record (omitted when empty, so old
+  records stay byte-identical), shown in `task show`, the session brief (which also prints the ladder and the
+  gate-conflict rule), the handoff and the closure line (`harness record` counts closed tasks by severity),
+  and `harness board` sorts by class first: an `incident` P1 before a `hygiene` P0; a board where no task has
+  a severity is unchanged. `harness doctor` prints the ladder in force. Docs (EN + zh-CN): the ladder and the
+  gate-conflict default (a lower gate that exists to prevent the higher-class harm is not a conflict — find a
+  path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
+  --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
 - **Research timing (#86).** `harness evolve queue --timing FILE` explains when to start, try a small experiment, wait or stop. The original ranking and budget stay intact.
 - **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
   records that a task's root cause lives above its layer. The task then gains an `escalation`

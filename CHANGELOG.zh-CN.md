@@ -8,6 +8,16 @@
 
 ### Added
 
+- **优先级阶梯与任务 `severity`（Item 37 第 1 批，负责人 2026-12-22 批准）。** `.harness/project.toml` 新增可选的
+  `[priority] ladder`：按优先级从高到低排列的等级，默认 `incident > exposure > gate > hygiene`。`harness task new`
+  和 `harness task edit` 支持 `--severity <class> [--severity-evidence "<事实>"]`：高于阶梯最低级（默认 `hygiene`）
+  的等级缺少非空事实时被拒绝，不在阶梯上的等级被拒绝并列出允许的等级，`--severity none` 同时清除两者。
+  `severity` / `severity_evidence` 存于任务记录（为空时不写入，旧记录保持字节一致），显示在 `task show`、会话简报
+  （同时打印阶梯与门禁冲突规则）、交接和关闭记录中（`harness record` 按 severity 统计关闭任务），`harness board`
+  先按等级排序：`incident` P1 排在 `hygiene` P0 之前；没有任何任务带 severity 时看板输出不变。`harness doctor`
+  打印当前生效的阶梯。文档（中英双语）：阶梯与门禁冲突默认规则（较低级门禁若为防较高级伤害而设则不算冲突——先找同时满足
+  两者的路径；否则按较高级处理并记录例外）。第 2 批（`task block --tried/--why-human`、`dod waive --until/--compensate`
+  的强制）随后跟进。
 - **研究排期（#86）。** `harness evolve queue --timing FILE` 解释为何现在做、先试、等或停止。原排序与预算不变。
 - **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
   记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级

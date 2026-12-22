@@ -269,6 +269,28 @@ checkout, merged under a lock, so two checkouts accepting at once both keep thei
 record written before checkouts were kept apart seeds only its own checkout — the one its recorded `root`
 names, or the main checkout when that cannot be attributed — and never a sibling worktree.
 
+## Priority conflicts: when a gate blocks a higher class
+
+A gate (a process check, a scenario gate, a Definition-of-Done item) and a task's `severity` can disagree.
+The default is the project's **priority ladder** (`[priority] ladder` in `.harness/project.toml`; the default
+is `incident > exposure > gate > hygiene`, highest first): a higher class outranks a lower one.
+
+- **A lower gate that exists to prevent the higher-class harm is not a conflict.** A secret-scan gate that
+  blocks plaintext credentials, a money-path scenario check that blocks an unaudited pay path — these guard
+  the very harm the higher class names. Find the path that satisfies both first (for example, put the
+  credential in the repository's existing encrypted store instead of the plaintext file the gate refuses).
+  Reporting the gate as a blocker while such a path exists is a failure to look for it.
+- **Only when no path satisfies both:** take the higher class and record an exception — the fact that sets
+  the class, the gate it overrides, the paths that were tried, the compensating control, an expiry and a
+  follow-up task. The exception is a record a person can audit, not a silent override.
+- A `gate`-class task is a process gate of its own; it never outranks an `exposure` or an `incident`.
+
+The ladder, the task's `severity` and its fact are shown in `harness task show`, the session brief (which
+prints the ladder and this rule) and the handoff. A task above the ladder's lowest class cannot be created or
+edited without `--severity-evidence "<the fact>"`. Enforcing the exception fields on `harness task block`
+(`--tried`, `--why-human`) and `harness dod waive` (`--until`, `--compensate`) is the next slice and is not
+built yet (→ [concepts: priority ladder and severity](concepts.md#task)).
+
 ## What an agent cannot claim
 
 A sentence is not a record. At the stop the last message is read for claims: sentences that say an

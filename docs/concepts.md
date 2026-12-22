@@ -124,6 +124,25 @@ harness task new "Add retry to the payment client" --due 3h \
 important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
 you say `--not-urgent`. `harness board` lists everything open in that order.
 
+**Priority ladder and `severity`.** The quadrant says when; a `severity` says what kind of harm is already
+happening. Every project has a precedence ladder in `.harness/project.toml` (`[priority] ladder`); the default
+is `incident > exposure > gate > hygiene`: an already-happened production failure outranks an exposure risk, a
+process gate and plain hygiene. A task states its class with `--severity <class>` (`harness task edit` changes
+it) and, for every class above the ladder's lowest (`hygiene` by default), must name the fact that puts it
+there with `--severity-evidence "<an error message, a data difference, a customer impact, a failing check>"` —
+a class without a fact is refused, and so is a class the ladder does not list. The class is shown in
+`harness task show`, the session brief (which also prints the ladder) and the handoff, recorded on the
+closure line (`harness record` counts closed tasks by severity), and `harness board` sorts by class first —
+an `incident` P1 comes before a `hygiene` P0; a task with no severity stated sits with the lowest class.
+
+**When a lower gate blocks a higher class**, the ladder is the default that decides: a higher class may
+override a lower one, but a lower-class gate that exists to prevent the higher-class harm itself (a
+secret-scan gate blocking plaintext credentials, a money-path scenario check) is not a conflict — find the
+path that satisfies both first. Only when no such path exists: take the higher class and record an exception
+with the fact, the gate, the paths tried, the compensating control, an expiry and a follow-up task. The
+session brief prints the ladder and this rule; enforcing it on `harness task block` is not built yet.
+(→ [authorization](authorization.md#priority-conflicts-when-a-gate-blocks-a-higher-class))
+
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
 `task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
 stored as the name; empty means not stated. It is shown in `harness task show`, the session brief and the

@@ -8,7 +8,7 @@ what is kept**.
 
 This page is the contract. Rust surface: `harness::rsi` (candidates), `harness::rsi_seeds` (replay
 seeds) and `harness::rsi_reverify` (independent reverification). CLI:
-`harness rsi sample|check|adopt|pr|rollback|seeds|reverify`.
+`harness rsi sample|check|adopt|pr|rollback|seeds|compare|reverify`.
 
 ## What an RSI host may change
 
@@ -196,6 +196,30 @@ the check scripts, the candidate patches (the accepted fix plus hardcoding, skip
 human-burden counterexamples) and a runner that builds the candidates in a scratch repository,
 runs `rsi reverify` on each, records rotation, and demonstrates `rsi rollback` on the accepted
 candidate; see [`experiments/rsi-011/README.md`](../experiments/rsi-011/README.md).
+
+## Three-round research loop (RSI-005)
+
+The pieces above are joined into a script-driven round loop under
+[`experiments/rsi-005/`](../experiments/rsi-005/README.md): one invocation of `loop.py` runs one
+round against the real local binary — `plan` (task + capped economics round), `select` (research
+queue plus the parent round's next hypothesis), `candidate` (`harness rsi check` and one reservation),
+`compare` (`harness rsi compare` on a fixture), `reverify` (`harness rsi reverify` on the frozen holdout fold),
+`decide` (`harness rsi pr` + `harness rsi adopt` for an accept, a recorded rejection otherwise) and `next` (next
+hypothesis, effective delivery, task closed). Every step has an idempotency key in
+`<state-dir>/<round>.json`; completed steps are skipped, economics call/event ids are deterministic
+(so `harness economics reserve` / `harness economics settle` dedupe a replay), candidate submissions are recorded once
+in `<state-dir>/submissions.jsonl`, and a round lock turns a concurrent trigger away. A round stops
+on an `over_budget` reserve, on a candidate refused by `harness rsi check` or `harness rsi reverify`, or on a human
+pause (a `PAUSE` stop file in the state dir, or an answered ask saying pause); the stopped round
+blocks its task and resumes from the first unfinished step on the next trigger.
+
+The loop never merges and never writes the base branch: an accepted candidate is handed over as a
+reviewable report (`harness rsi pr`) and an owner-decision ask (`harness rsi adopt`), with `harness rsi rollback` as the
+demonstrated way back. The experiment's README and `results/` carry the three rounds, the
+interrupted-and-resumed run, the duplicate triggers, the rejection path, the budget stop, the human
+pause and the candidate reports, with what is real (the ledger, tasks, journal, holds, screen and
+grader) and what is simulated (no model call: fixture-declared proposal usage and a deterministic
+fake engineer for `harness rsi compare`) stated plainly.
 
 ## Adoption path
 

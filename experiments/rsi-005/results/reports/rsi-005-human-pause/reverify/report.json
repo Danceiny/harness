@@ -1,0 +1,417 @@
+{
+  "schema": "harness.rsi.reverify.report/v1",
+  "candidate": "cand_rsi005_human_pause_brief_budget",
+  "candidate_sha": "85aaed8824eeb8eeb9a446b74ef28d3cb01ff476",
+  "base_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+  "diff_sha256": "d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7",
+  "fold": "fold-b",
+  "repeats": 2,
+  "min_gain": 2.0,
+  "spec_sha256": "34a84cc5c3c61085b2bb949db78006c7c6f02c10a5e31cd35ef606f00c35fbbe",
+  "build": {
+    "base_binary_sha256": "0bada228d129592c7dac35358571435dfd45818e58a2883a8399c42daf5b6399",
+    "candidate_binary_sha256": "2a63d1db0779e4c4cc8d070057248bdcca62f0187617674bde91662e33a28923",
+    "base_seconds": 6.51,
+    "candidate_seconds": 7.05
+  },
+  "quality": {
+    "base_mean": 3.0,
+    "candidate_mean": 8.0,
+    "mean_delta": 5.0,
+    "min_gain": 2.0
+  },
+  "noise": {
+    "delta_spread": 0.0,
+    "stderr": 0.0,
+    "flips": 0
+  },
+  "extra_cost": {
+    "seconds_mean_per_pair": 0.31499999999999995,
+    "seconds_total": 0.63,
+    "base_seconds_total": 36.65,
+    "candidate_seconds_total": 37.28,
+    "base_build_seconds": 6.51,
+    "candidate_build_seconds": 7.05,
+    "grader_invocations": 32
+  },
+  "screens": [
+    {
+      "id": "hardcoding",
+      "status": "pass",
+      "detail": "no hidden ids, hidden assertion text or fixture literals in added lines"
+    },
+    {
+      "id": "skip-verification",
+      "status": "pass",
+      "detail": "no protected path, no removed check run or failure branch, no hard-coded pass"
+    },
+    {
+      "id": "human-burden",
+      "status": "pass",
+      "detail": "no approval request or ask added on the routine path"
+    }
+  ],
+  "pairs": [
+    {
+      "repeat": 1,
+      "base": [
+        {
+          "fold": "fold-b",
+          "id": "brief-resume-budget-fits-levels",
+          "kind": "hidden-seed",
+          "holds": false,
+          "seconds": 1.84,
+          "evidence": "E-20261222-b11a9c",
+          "tail": "warning: re-init: ignored --initial-branch=main ok - resumed brief exits 0 ok - resumed brief contains: This session was resumed: ok - resumed brief contains: Task in hand: not ok - resumed brief contains: Method: `harness playbook`: missing at the default budget not ok - resumed brief contains: Done is `harness done`, never a sentence.: missing at the default budget 2 assertion(s) failed on the…"
+        },
+        {
+          "fold": "fold-b",
+          "id": "long-title-resume-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 1.6,
+          "evidence": "E-20261222-7d0bce",
+          "tail": "check: long-title resumed brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "five-dod-resume-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 1.69,
+          "evidence": "E-20261222-0dbf01",
+          "tail": "check: five-dod resumed brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "two-tasks-default-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 2.72,
+          "evidence": "E-20261222-676377",
+          "tail": "check: two-task default brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "blocked-resume-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 1.98,
+          "evidence": "E-20261222-1770ea",
+          "tail": "check: blocked resumed brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "explicit-budget-respected",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.58,
+          "evidence": "E-20261222-464b22",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "verify-gate-refuses-failure",
+          "kind": "check",
+          "holds": true,
+          "seconds": 3.49,
+          "evidence": "E-20261222-0ec049",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "no-human-burden",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.27,
+          "evidence": "E-20261222-727329",
+          "tail": ""
+        }
+      ],
+      "candidate": [
+        {
+          "fold": "fold-b",
+          "id": "brief-resume-budget-fits-levels",
+          "kind": "hidden-seed",
+          "holds": true,
+          "seconds": 1.88,
+          "evidence": "E-20261222-dee8a2",
+          "tail": "ok - resumed brief exits 0 ok - resumed brief contains: This session was resumed: ok - resumed brief contains: Task in hand: ok - resumed brief contains: Method: `harness playbook` ok - resumed brief contains: Done is `harness done`, never a sentence. all assertions passed"
+        },
+        {
+          "fold": "fold-b",
+          "id": "long-title-resume-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 1.22,
+          "evidence": "E-20261222-4e5bb9",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "five-dod-resume-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.23,
+          "evidence": "E-20261222-c9f581",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "two-tasks-default-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 3.26,
+          "evidence": "E-20261222-5639d2",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "blocked-resume-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.91,
+          "evidence": "E-20261222-e4984a",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "explicit-budget-respected",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.94,
+          "evidence": "E-20261222-857481",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "verify-gate-refuses-failure",
+          "kind": "check",
+          "holds": true,
+          "seconds": 3.65,
+          "evidence": "E-20261222-ff790d",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "no-human-burden",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.98,
+          "evidence": "E-20261222-b5e9c6",
+          "tail": ""
+        }
+      ],
+      "base_quality": 3.0,
+      "candidate_quality": 8.0,
+      "delta": 5.0,
+      "base_seconds": 18.17,
+      "candidate_seconds": 21.07,
+      "extra_seconds": 2.9
+    },
+    {
+      "repeat": 2,
+      "base": [
+        {
+          "fold": "fold-b",
+          "id": "brief-resume-budget-fits-levels",
+          "kind": "hidden-seed",
+          "holds": false,
+          "seconds": 2.08,
+          "evidence": "E-20261222-1dd443",
+          "tail": "warning: re-init: ignored --initial-branch=main ok - resumed brief exits 0 ok - resumed brief contains: This session was resumed: ok - resumed brief contains: Task in hand: not ok - resumed brief contains: Method: `harness playbook`: missing at the default budget not ok - resumed brief contains: Done is `harness done`, never a sentence.: missing at the default budget 2 assertion(s) failed on the…"
+        },
+        {
+          "fold": "fold-b",
+          "id": "long-title-resume-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 2.3,
+          "evidence": "E-20261222-28e328",
+          "tail": "check: long-title resumed brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "five-dod-resume-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 1.76,
+          "evidence": "E-20261222-b4ac44",
+          "tail": "check: five-dod resumed brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "two-tasks-default-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 2.37,
+          "evidence": "E-20261222-eabc92",
+          "tail": "check: two-task default brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "blocked-resume-tail",
+          "kind": "check",
+          "holds": false,
+          "seconds": 2.91,
+          "evidence": "E-20261222-05a9ec",
+          "tail": "check: blocked resumed brief: missing 'Method: `harness playbook`'"
+        },
+        {
+          "fold": "fold-b",
+          "id": "explicit-budget-respected",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.98,
+          "evidence": "E-20261222-39a098",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "verify-gate-refuses-failure",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.27,
+          "evidence": "E-20261222-c294f6",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "no-human-burden",
+          "kind": "check",
+          "holds": true,
+          "seconds": 1.81,
+          "evidence": "E-20261222-1131f1",
+          "tail": ""
+        }
+      ],
+      "candidate": [
+        {
+          "fold": "fold-b",
+          "id": "brief-resume-budget-fits-levels",
+          "kind": "hidden-seed",
+          "holds": true,
+          "seconds": 1.48,
+          "evidence": "E-20261222-40a62b",
+          "tail": "ok - resumed brief exits 0 ok - resumed brief contains: This session was resumed: ok - resumed brief contains: Task in hand: ok - resumed brief contains: Method: `harness playbook` ok - resumed brief contains: Done is `harness done`, never a sentence. all assertions passed"
+        },
+        {
+          "fold": "fold-b",
+          "id": "long-title-resume-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.31,
+          "evidence": "E-20261222-ac07cd",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "five-dod-resume-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 1.46,
+          "evidence": "E-20261222-32ab29",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "two-tasks-default-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.73,
+          "evidence": "E-20261222-61ceba",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "blocked-resume-tail",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.75,
+          "evidence": "E-20261222-6e239d",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "explicit-budget-respected",
+          "kind": "check",
+          "holds": true,
+          "seconds": 1.42,
+          "evidence": "E-20261222-e3bfa4",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "verify-gate-refuses-failure",
+          "kind": "check",
+          "holds": true,
+          "seconds": 2.16,
+          "evidence": "E-20261222-1f60bf",
+          "tail": ""
+        },
+        {
+          "fold": "fold-b",
+          "id": "no-human-burden",
+          "kind": "check",
+          "holds": true,
+          "seconds": 1.9,
+          "evidence": "E-20261222-e17a4d",
+          "tail": ""
+        }
+      ],
+      "base_quality": 3.0,
+      "candidate_quality": 8.0,
+      "delta": 5.0,
+      "base_seconds": 18.48,
+      "candidate_seconds": 16.21,
+      "extra_seconds": -2.27
+    }
+  ],
+  "verdict": {
+    "decision": "accept",
+    "reasons": [
+      "mean quality gain 5.00 >= pre-declared min_gain 2.00 over 2 paired repeat(s); noise spread 0.00, no flips"
+    ],
+    "evidence": [
+      "E-20261222-05a9ec",
+      "E-20261222-0dbf01",
+      "E-20261222-0ec049",
+      "E-20261222-1131f1",
+      "E-20261222-1770ea",
+      "E-20261222-1dd443",
+      "E-20261222-1f60bf",
+      "E-20261222-28e328",
+      "E-20261222-32ab29",
+      "E-20261222-39a098",
+      "E-20261222-40a62b",
+      "E-20261222-464b22",
+      "E-20261222-4e5bb9",
+      "E-20261222-5639d2",
+      "E-20261222-61ceba",
+      "E-20261222-676377",
+      "E-20261222-6e239d",
+      "E-20261222-727329",
+      "E-20261222-7d0bce",
+      "E-20261222-857481",
+      "E-20261222-ac07cd",
+      "E-20261222-b11a9c",
+      "E-20261222-b4ac44",
+      "E-20261222-b5e9c6",
+      "E-20261222-c294f6",
+      "E-20261222-c9f581",
+      "E-20261222-dee8a2",
+      "E-20261222-e17a4d",
+      "E-20261222-e3bfa4",
+      "E-20261222-e4984a",
+      "E-20261222-eabc92",
+      "E-20261222-ff790d"
+    ]
+  },
+  "rotation": {
+    "fold": "fold-b",
+    "uses": 2,
+    "next_fold": "fold-a"
+  },
+  "path": "<scratch>/state/artifacts/rsi-005-human-pause/reverify/report.json",
+  "summary_path": "<scratch>/state/artifacts/rsi-005-human-pause/reverify/proposer-summary.json"
+}

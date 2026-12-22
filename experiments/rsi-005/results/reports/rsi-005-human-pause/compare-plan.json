@@ -1,0 +1,67 @@
+{
+  "schema": "harness.rsi.compare.plan/v1",
+  "id": "rsi005-rsi-005-human-pause",
+  "hypothesis": "When a human answers a round ask with pause (or places a PAUSE stop file), the loop stops at the next step boundary without charging for or submitting the remaining steps.",
+  "fixture": "<repo>/experiments/rsi-005/fixture/brief-fixture",
+  "engineer": {
+    "name": "Simulated Engineer",
+    "role": "engineer",
+    "id": "simulated-engineer"
+  },
+  "agent": "claude",
+  "task": {
+    "title": "Keep the brief tail when resuming",
+    "goal": "The resumed session brief keeps its closing tail lines",
+    "due": "2h",
+    "checks": [
+      "brief tail fits :: harness brief --source resume | grep -q 'never a sentence'"
+    ],
+    "prompt": "You are a simulated engineer. Close the fixture task if the session brief keeps its tail.",
+    "truth": [
+      "brief-tail-present :: harness brief --source resume | grep -q 'never a sentence'"
+    ]
+  },
+  "runner": {
+    "kind": "custom",
+    "cli": "<repo>/experiments/rsi-005/scripts/fake_agent.sh",
+    "model": "simulated-offline",
+    "budget_usd": 0.05,
+    "timeout_s": 60,
+    "args": [
+      "--prompt",
+      "{prompt}"
+    ]
+  },
+  "runs": 2,
+  "evaluate_with": "self",
+  "arms": [
+    {
+      "label": "baseline",
+      "binary": "<scratch>/work/arms/base/harness",
+      "variant": "harness built at base cb505175c0f8 (default brief budget 1500)"
+    },
+    {
+      "label": "candidate",
+      "binary": "<scratch>/work/arms/rsi-005-human-pause/harness",
+      "variant": "harness built from candidate cand_rsi005_human_pause_brief_budget"
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "aa",
+      "kind": "aa",
+      "baseline": "baseline",
+      "candidate": "baseline"
+    },
+    {
+      "id": "candidate",
+      "kind": "known-fix",
+      "baseline": "baseline",
+      "candidate": "candidate",
+      "expect": {
+        "item": "task_done",
+        "direction": "up"
+      }
+    }
+  ]
+}

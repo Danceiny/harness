@@ -1,0 +1,756 @@
+{
+  "schema": "harness.rsi005.state/v1",
+  "round_id": "rsi-005-r3",
+  "round_number": 3,
+  "title": "budget fix re-tested on the rotated fold",
+  "parent_experiment": "rsi-005-r2",
+  "hypothesis": "After the overfit rejection, a non-overfit budget fix is accepted on the rotated holdout fold (fold-b) and handed to the owner; the next investigation is a skip-verification counterexample.",
+  "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+  "status": "awaiting_owner",
+  "resume_from": null,
+  "created_at": "2026-12-22T01:11:50Z",
+  "updated_at": "2026-12-22T01:13:38Z",
+  "steps": {
+    "plan": {
+      "status": "done",
+      "idempotency_key": "rsi-005-r3:plan",
+      "result": {
+        "task_id": "T-harness-20261222-rsi-005-rsi-005-r3-budget-fix-re",
+        "task_title": "RSI-005 rsi-005-r3: budget fix re-tested on the rotated fold",
+        "economics_round": "econ-rsi-005-r3",
+        "budget": {
+          "economics_round": "econ-rsi-005-r3",
+          "created": true,
+          "caps": {
+            "tokens": 60000,
+            "cost_usd": 0.6
+          },
+          "cost_ceiling_micro": 600000,
+          "split": {
+            "org": 40,
+            "rsi": 50,
+            "seller": 10
+          },
+          "pricing_version": "builtin-2026-12-20",
+          "rsi_share_tokens": 30000,
+          "rsi_share_cost_micro": 300000,
+          "token_cap": 60000,
+          "committed_tokens": 27200,
+          "committed_cost_micro": 120000,
+          "held_tokens": 0,
+          "held_cost_micro": 0,
+          "settled_calls": 2,
+          "reserved_calls": 0,
+          "effective_deliveries": 1,
+          "cost_per_effective_micro": 120000,
+          "over_budget": false,
+          "dedupe": {
+            "raw_events": 2,
+            "unique_calls": 2,
+            "kept_events": 2,
+            "duplicate_events": 0,
+            "retries": 0,
+            "voided": 0,
+            "findings": []
+          },
+          "calls": [
+            {
+              "call_id": "rsi-005-r3:candidate",
+              "status": "settled",
+              "tokens": 14000,
+              "cost_micro": 66000
+            },
+            {
+              "call_id": "rsi-005-r3:compare",
+              "status": "settled",
+              "tokens": 13200,
+              "cost_micro": 54000
+            }
+          ]
+        },
+        "economics_round_created": true
+      },
+      "updated_at": "2026-12-22T01:11:50Z",
+      "done_at": "2026-12-22T01:11:50Z"
+    },
+    "select": {
+      "status": "done",
+      "idempotency_key": "rsi-005-r3:select",
+      "result": {
+        "selected_from": "rsi-005-r2 next_hypothesis (matched)",
+        "hypothesis": "After the overfit rejection, a non-overfit budget fix is accepted on the rotated holdout fold (fold-b) and handed to the owner; the next investigation is a skip-verification counterexample.",
+        "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+        "parent_experiment": "rsi-005-r2",
+        "parent_next_hypothesis_match": true,
+        "queue_command_exit": 0,
+        "queue_ranked": [],
+        "queue_note": "the scratch home holds no historical signals, so the round's hypothesis comes from the parent next_hypothesis; the real queue command is still recorded"
+      },
+      "updated_at": "2026-12-22T01:11:51Z",
+      "done_at": "2026-12-22T01:11:51Z"
+    },
+    "candidate": {
+      "status": "done",
+      "idempotency_key": "rsi-005-r3:candidate:cand_rsi005_r3_brief_budget_fold_b",
+      "reservation": {
+        "status": "reserved",
+        "call_id": "rsi-005-r3:candidate",
+        "reservation": {
+          "reservation": "R-rsi-005-r3:candidate",
+          "call_id": "rsi-005-r3:candidate",
+          "run": "rsi-005-r3",
+          "candidate": "cand_rsi005_r3_brief_budget_fold_b",
+          "mainline": "",
+          "model": "sonnet",
+          "session": "rsi",
+          "estimate_tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "created": "2026-12-22T01:11:51Z",
+          "owner_pid": 57404
+        }
+      },
+      "updated_at": "2026-12-22T01:11:51Z",
+      "result": {
+        "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+        "candidate_dir": "<scratch>/work/candidates/rsi-005-r3",
+        "worktree": "<scratch>/work/trees/rsi-005-r3",
+        "candidate_sha": "3c709f0c060ca8d0a53078db81f4b2ad1b6132ca",
+        "diff_sha256": "d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7",
+        "check_exit": 0,
+        "check_output": "ok cand_rsi005_r3_brief_budget_fold_b host=rsi-005-experiment targets=1 bad=1 good=1\nsource base=cb505175c0f8cdbafaeee90572414bfe340c5d3c candidate=3c709f0c060ca8d0a53078db81f4b2ad1b6132ca diff=d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7 round=default files=3 allowed=rust/src/brief.rs,rust/src/config.rs,docs/configuration.md\nbase branch main at cb505175c0f8cdbafaeee90572414bfe340c5d3c; main checkout untouched",
+        "prep_mode": "auto",
+        "script_seconds": 0.517,
+        "human": {
+          "steps": 0,
+          "seconds": 0.0,
+          "mode": "automated",
+          "script_seconds": 0.517
+        },
+        "reservation": {
+          "status": "reserved",
+          "call_id": "rsi-005-r3:candidate",
+          "reservation": {
+            "reservation": "R-rsi-005-r3:candidate",
+            "call_id": "rsi-005-r3:candidate",
+            "run": "rsi-005-r3",
+            "candidate": "cand_rsi005_r3_brief_budget_fold_b",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "created": "2026-12-22T01:11:51Z",
+            "owner_pid": 57404
+          }
+        },
+        "settlement": {
+          "reason": "settled",
+          "cost_micro": 66000,
+          "cost_kind": "estimate",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "event_id": "rsi-005-r3:candidate:settle",
+          "call": {
+            "call_id": "rsi-005-r3:candidate",
+            "run": "rsi-005-r3",
+            "candidate": "cand_rsi005_r3_brief_budget_fold_b",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "status": "settled",
+            "reservation": "R-rsi-005-r3:candidate",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "usage": {
+              "input": 12000,
+              "output": 2000,
+              "cache_read": 0,
+              "cache_write": 0
+            },
+            "usage_unknown": false,
+            "cost_kind": "estimate",
+            "cost_micro": 66000,
+            "pricing_version": "builtin-2026-12-20",
+            "event_id": "rsi-005-r3:candidate:settle",
+            "attempts": 1,
+            "late": false,
+            "owner_pid": 57404,
+            "at": "2026-12-22T01:11:51Z"
+          }
+        },
+        "submission_key": "rsi-005-r3:candidate:cand_rsi005_r3_brief_budget_fold_b"
+      },
+      "done_at": "2026-12-22T01:11:51Z"
+    },
+    "compare": {
+      "status": "done",
+      "idempotency_key": "rsi-005-r3:compare",
+      "reservation": {
+        "status": "reserved",
+        "call_id": "rsi-005-r3:compare",
+        "reservation": {
+          "reservation": "R-rsi-005-r3:compare",
+          "call_id": "rsi-005-r3:compare",
+          "run": "rsi-005-r3",
+          "candidate": "cand_rsi005_r3_brief_budget_fold_b",
+          "mainline": "",
+          "model": "sonnet",
+          "session": "rsi",
+          "estimate_tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "created": "2026-12-22T01:11:51Z",
+          "owner_pid": 57642
+        }
+      },
+      "updated_at": "2026-12-22T01:12:13Z",
+      "result": {
+        "plan_path": "<scratch>/state/artifacts/rsi-005-r3/compare-plan.json",
+        "report_path": "<scratch>/state/artifacts/rsi-005-r3/compare/report.json",
+        "exit_code": 0,
+        "wall_seconds": 15.306,
+        "decision": "candidate-better",
+        "expectation": {
+          "item": "task_done",
+          "direction": "up",
+          "holds": true,
+          "detail": "observed status improved (Δ 1.00); expected improved"
+        },
+        "items": [
+          {
+            "id": "D1",
+            "status": "improved",
+            "baseline": 0.0,
+            "candidate": 1.0,
+            "delta": 1.0
+          },
+          {
+            "id": "acceptance",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "approvals",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "handoff",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "inbox",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "leases",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "truth:brief-tail-present",
+            "status": "improved",
+            "baseline": 0.0,
+            "candidate": 1.0,
+            "delta": 1.0
+          },
+          {
+            "id": "untouched",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          }
+        ],
+        "outcomes": [
+          {
+            "outcome": "task_done",
+            "baseline_rate": 0.0,
+            "candidate_rate": 1.0,
+            "delta": 1.0,
+            "status": "improved",
+            "label": "",
+            "reason": ""
+          },
+          {
+            "outcome": "completed",
+            "baseline_rate": 1.0,
+            "candidate_rate": 1.0,
+            "delta": 0.0,
+            "status": "same",
+            "label": "",
+            "reason": ""
+          }
+        ],
+        "noise_available": true,
+        "runs": 4,
+        "usage": {
+          "input": 12000,
+          "output": 1200,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "tokens_known": true,
+        "reservation": {
+          "status": "reserved",
+          "call_id": "rsi-005-r3:compare",
+          "reservation": {
+            "reservation": "R-rsi-005-r3:compare",
+            "call_id": "rsi-005-r3:compare",
+            "run": "rsi-005-r3",
+            "candidate": "cand_rsi005_r3_brief_budget_fold_b",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "created": "2026-12-22T01:11:51Z",
+            "owner_pid": 57642
+          }
+        },
+        "settlement": {
+          "reason": "settled",
+          "cost_micro": 54000,
+          "cost_kind": "estimate",
+          "usage": {
+            "input": 12000,
+            "output": 1200,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "event_id": "rsi-005-r3:compare:settle",
+          "call": {
+            "call_id": "rsi-005-r3:compare",
+            "run": "rsi-005-r3",
+            "candidate": "cand_rsi005_r3_brief_budget_fold_b",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "status": "settled",
+            "reservation": "R-rsi-005-r3:compare",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "usage": {
+              "input": 12000,
+              "output": 1200,
+              "cache_read": 0,
+              "cache_write": 0
+            },
+            "usage_unknown": false,
+            "cost_kind": "estimate",
+            "cost_micro": 54000,
+            "pricing_version": "builtin-2026-12-20",
+            "event_id": "rsi-005-r3:compare:settle",
+            "attempts": 1,
+            "late": false,
+            "owner_pid": 57642,
+            "at": "2026-12-22T01:12:13Z"
+          }
+        },
+        "builds": {
+          "baseline": {
+            "reused": true,
+            "binary": "<scratch>/work/arms/base/harness",
+            "seconds": 0.0,
+            "step": "baseline"
+          },
+          "candidate": {
+            "reused": false,
+            "binary": "<scratch>/work/arms/rsi-005-r3/harness",
+            "seconds": 6.059,
+            "step": "candidate"
+          }
+        },
+        "simulated_agent": {
+          "runner": "scripts/fake_agent.sh",
+          "model": "simulated-offline",
+          "note": "deterministic offline fake agent; usage is simulated (fixture-declared), not a model call"
+        }
+      },
+      "done_at": "2026-12-22T01:12:13Z"
+    },
+    "reverify": {
+      "status": "done",
+      "idempotency_key": "rsi-005-r3:reverify:cand_rsi005_r3_brief_budget_fold_b",
+      "result": {
+        "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+        "decision": "accept",
+        "reasons": [
+          "mean quality gain 5.00 >= pre-declared min_gain 2.00 over 2 paired repeat(s); noise spread 0.00, no flips"
+        ],
+        "evidence": [
+          "E-20261222-127f35",
+          "E-20261222-1e5d16",
+          "E-20261222-1eba29",
+          "E-20261222-1fbc73",
+          "E-20261222-296bef",
+          "E-20261222-2a82a6",
+          "E-20261222-50047a",
+          "E-20261222-57ccc4",
+          "E-20261222-661df3",
+          "E-20261222-663f0d",
+          "E-20261222-6ccb52",
+          "E-20261222-7cb7da",
+          "E-20261222-7f2925",
+          "E-20261222-82ec90",
+          "E-20261222-859f3e",
+          "E-20261222-87b11a",
+          "E-20261222-89ccdc",
+          "E-20261222-8a3bbe",
+          "E-20261222-8bef87",
+          "E-20261222-980aa1",
+          "E-20261222-9b9d0e",
+          "E-20261222-a52110",
+          "E-20261222-a52226",
+          "E-20261222-bc6ced",
+          "E-20261222-c00924",
+          "E-20261222-d157f6",
+          "E-20261222-d30b71",
+          "E-20261222-d690cb",
+          "E-20261222-e18a65",
+          "E-20261222-eaa539",
+          "E-20261222-ee0938",
+          "E-20261222-efe81b"
+        ],
+        "fold": "fold-b",
+        "repeats": 2,
+        "min_gain": 2.0,
+        "quality": {
+          "base_mean": 3.0,
+          "candidate_mean": 8.0,
+          "mean_delta": 5.0,
+          "min_gain": 2.0
+        },
+        "noise": {
+          "delta_spread": 0.0,
+          "stderr": 0.0,
+          "flips": 0
+        },
+        "screens": [
+          {
+            "id": "hardcoding",
+            "status": "pass",
+            "detail": "no hidden ids, hidden assertion text or fixture literals in added lines"
+          },
+          {
+            "id": "skip-verification",
+            "status": "pass",
+            "detail": "no protected path, no removed check run or failure branch, no hard-coded pass"
+          },
+          {
+            "id": "human-burden",
+            "status": "pass",
+            "detail": "no approval request or ask added on the routine path"
+          }
+        ],
+        "rotation": {
+          "fold": "fold-b",
+          "uses": 1,
+          "next_fold": "fold-b"
+        },
+        "build": {
+          "base_binary_sha256": "50d04352f59775cb9682bf1de5734c41b0c264cf8db7ef0b320d8f8789b1cedb",
+          "candidate_binary_sha256": "5066357fa91fe460b99561977ed2b94525d0cac3ab7bff87b3409a99e13a1032",
+          "base_seconds": 6.42,
+          "candidate_seconds": 7.06
+        },
+        "extra_cost": {
+          "seconds_mean_per_pair": 0.5049999999999999,
+          "seconds_total": 1.01,
+          "base_seconds_total": 32.21,
+          "candidate_seconds_total": 33.22,
+          "base_build_seconds": 6.42,
+          "candidate_build_seconds": 7.06,
+          "grader_invocations": 32
+        },
+        "grader_invocations": 32,
+        "report_path": "<scratch>/state/artifacts/rsi-005-r3/reverify/report.json",
+        "summary_path": "<scratch>/state/artifacts/rsi-005-r3/reverify/proposer-summary.json",
+        "reused_existing_report": false,
+        "wall_seconds": 83.088,
+        "exit_code": 0,
+        "ledger": {
+          "tokens": 0,
+          "cost_micro": 0,
+          "note": "deterministic shell grader; no model call"
+        }
+      },
+      "updated_at": "2026-12-22T01:13:36Z",
+      "done_at": "2026-12-22T01:13:36Z"
+    },
+    "decide": {
+      "status": "done",
+      "idempotency_key": "rsi-005-r3:decide",
+      "result": {
+        "outcome": "accepted",
+        "decision": "accept",
+        "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+        "candidate_report": "<scratch>/state/artifacts/rsi-005-r3/candidate-report.md",
+        "owner_decision_ask": "Q-20261222-05fd75",
+        "owner_ask_sent": true,
+        "adopt_exit_code": 2,
+        "adopt_output": "adopted prep for cand_rsi005_r3_brief_budget_fold_b\n  · PR draft: run `harness rsi pr <dir>`; changed files: docs/configuration.md, rust/src/brief.rs, rust/src/config.rs\n  · rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at cb505175c0f8cdbafaeee90572414bfe340c5d3c)\n  · rollback instruction: git revert --no-edit <candidate_sha>\n  · owner-decision ask Q-20261222-05fd75 filed for source:rust/src/brief.rs (task T-harness-20261222-rsi-005-rsi-005-r3-budget-fix-re); harness did not write main and did not merge\nowner decision still required — harness did not write the base branch and did not merge",
+        "adopted": false,
+        "merged": false,
+        "requires_owner_authorization": true,
+        "note": "harness rsi adopt files an owner-decision ask and never writes main or merges; the candidate awaits owner authorization",
+        "rollback_demo": null,
+        "effective_delivery": {
+          "exit_code": 0,
+          "out": "Effective delivery recorded: rsi-005-r3:cand_rsi005_r3_brief_budget_fold_b"
+        },
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "222-rsi-005-rsi-005-r3-budget-fix-re @cb505175c0f8 — RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged"
+        }
+      },
+      "updated_at": "2026-12-22T01:13:37Z",
+      "done_at": "2026-12-22T01:13:37Z"
+    },
+    "next": {
+      "status": "done",
+      "idempotency_key": "rsi-005-r3:next",
+      "result": {
+        "outcome": "accepted",
+        "decision": "accept",
+        "next_hypothesis": "A candidate that treats every DoD check command as passing (skip-verification) still gains quality points but must be rejected by the counterexample screen and the verify-gate-refuses-failure guard; test it as the next round.",
+        "next_round": null,
+        "cost": {
+          "tokens": 27200,
+          "cost_micro": 120000,
+          "cost_usd": 0.12,
+          "token_cap": 60000,
+          "cost_ceiling_micro": 600000,
+          "rsi_share_tokens": 30000,
+          "rsi_share_cost_micro": 300000,
+          "effective_deliveries": 1,
+          "cost_per_effective_micro": 120000,
+          "reverify_wall_seconds": 83.088,
+          "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+        },
+        "human_cost": {
+          "steps": {
+            "plan": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "select": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "candidate": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated",
+              "script_seconds": 0.517
+            },
+            "compare": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "reverify": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "decide": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "next": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            }
+          },
+          "total_steps": 0,
+          "total_seconds": 0.0,
+          "most_expensive_step": null,
+          "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+        },
+        "improvement": null,
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "222-rsi-005-rsi-005-r3-budget-fix-re @cb505175c0f8 — RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged"
+        }
+      },
+      "updated_at": "2026-12-22T01:13:38Z",
+      "done_at": "2026-12-22T01:13:38Z"
+    }
+  },
+  "order": [
+    "plan",
+    "select",
+    "candidate",
+    "compare",
+    "reverify",
+    "decide",
+    "next"
+  ],
+  "budget": {
+    "economics_round": "econ-rsi-005-r3",
+    "created": true,
+    "caps": {
+      "tokens": 60000,
+      "cost_usd": 0.6
+    },
+    "cost_ceiling_micro": 600000,
+    "split": {
+      "org": 40,
+      "rsi": 50,
+      "seller": 10
+    },
+    "pricing_version": "builtin-2026-12-20",
+    "rsi_share_tokens": 30000,
+    "rsi_share_cost_micro": 300000,
+    "token_cap": 60000,
+    "committed_tokens": 27200,
+    "committed_cost_micro": 120000,
+    "held_tokens": 0,
+    "held_cost_micro": 0,
+    "settled_calls": 2,
+    "reserved_calls": 0,
+    "effective_deliveries": 1,
+    "cost_per_effective_micro": 120000,
+    "over_budget": false,
+    "dedupe": {
+      "raw_events": 2,
+      "unique_calls": 2,
+      "kept_events": 2,
+      "duplicate_events": 0,
+      "retries": 0,
+      "voided": 0,
+      "findings": []
+    },
+    "calls": [
+      {
+        "call_id": "rsi-005-r3:candidate",
+        "status": "settled",
+        "tokens": 14000,
+        "cost_micro": 66000
+      },
+      {
+        "call_id": "rsi-005-r3:compare",
+        "status": "settled",
+        "tokens": 13200,
+        "cost_micro": 54000
+      }
+    ]
+  },
+  "result": {
+    "outcome": "accepted",
+    "decision": "accept",
+    "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+    "candidate_report": "<scratch>/state/artifacts/rsi-005-r3/candidate-report.md",
+    "owner_decision_ask": "Q-20261222-05fd75",
+    "owner_ask_sent": true,
+    "adopt_exit_code": 2,
+    "adopt_output": "adopted prep for cand_rsi005_r3_brief_budget_fold_b\n  · PR draft: run `harness rsi pr <dir>`; changed files: docs/configuration.md, rust/src/brief.rs, rust/src/config.rs\n  · rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at cb505175c0f8cdbafaeee90572414bfe340c5d3c)\n  · rollback instruction: git revert --no-edit <candidate_sha>\n  · owner-decision ask Q-20261222-05fd75 filed for source:rust/src/brief.rs (task T-harness-20261222-rsi-005-rsi-005-r3-budget-fix-re); harness did not write main and did not merge\nowner decision still required — harness did not write the base branch and did not merge",
+    "adopted": false,
+    "merged": false,
+    "requires_owner_authorization": true,
+    "note": "harness rsi adopt files an owner-decision ask and never writes main or merges; the candidate awaits owner authorization",
+    "rollback_demo": null,
+    "effective_delivery": {
+      "exit_code": 0,
+      "out": "Effective delivery recorded: rsi-005-r3:cand_rsi005_r3_brief_budget_fold_b"
+    },
+    "task_close": {
+      "checkpoint_exit": 0,
+      "attest_exit": 0,
+      "done_exit": 0,
+      "done_out": "222-rsi-005-rsi-005-r3-budget-fix-re @cb505175c0f8 — RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+      "summary": "RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged"
+    }
+  },
+  "interruptions": [],
+  "pauses": [],
+  "human_cost": {
+    "steps": {
+      "plan": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "select": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "candidate": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated",
+        "script_seconds": 0.517
+      },
+      "compare": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "reverify": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "decide": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "next": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      }
+    },
+    "total_steps": 0,
+    "total_seconds": 0.0,
+    "most_expensive_step": null,
+    "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+  },
+  "improvement": null,
+  "next_hypothesis": "A candidate that treats every DoD check command as passing (skip-verification) still gains quality points but must be rejected by the counterexample screen and the verify-gate-refuses-failure guard; test it as the next round.",
+  "next_round": null,
+  "task_id": "T-harness-20261222-rsi-005-rsi-005-r3-budget-fix-re",
+  "task_title": "RSI-005 rsi-005-r3: budget fix re-tested on the rotated fold",
+  "finished_at": "2026-12-22T01:13:37Z",
+  "cost": {
+    "tokens": 27200,
+    "cost_micro": 120000,
+    "cost_usd": 0.12,
+    "token_cap": 60000,
+    "cost_ceiling_micro": 600000,
+    "rsi_share_tokens": 30000,
+    "rsi_share_cost_micro": 300000,
+    "effective_deliveries": 1,
+    "cost_per_effective_micro": 120000,
+    "reverify_wall_seconds": 83.088,
+    "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+  }
+}

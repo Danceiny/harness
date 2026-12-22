@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-ff790d",
+  "label": "rsi reverify: check verify-gate-refuses-failure",
+  "task": "",
+  "command": "env -i PATH=/usr/bin:/bin:/usr/local/bin LANG=en_US.UTF-8 TZ=UTC HARNESS_NOW=2026-12-18T10:00:00Z HOME='<world>/home' HARNESS_HOME='<world>/harness' TMPDIR='<world>/scratch' HARNESS_APPLICATIONS='<world>/home/nowhere' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='<world>/home/gitconfig' BIN='<scratch>/state/artifacts/rsi-005-human-pause/reverify/bin/harness-candidate' ROOT='<scratch>/state/artifacts/rsi-005-human-pause/reverify/candidate-tree' SCRATCH='<world>/scratch' HOLDOUT_DIR='<repo>/experiments/rsi-011/holdout' sh '<world>/scratch/check.sh' '<scratch>/state/artifacts/rsi-005-human-pause/reverify/bin/harness-candidate'",
+  "cwd": "<scratch>/state/artifacts/rsi-005-human-pause/reverify/candidate-tree",
+  "started": "2026-12-22T01:14:54Z",
+  "duration_s": 3.65,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "rsi-005",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

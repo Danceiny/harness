@@ -1,0 +1,1053 @@
+{
+  "schema": "harness.rsi005.demo-summary/v1",
+  "base_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+  "generated_at": "recorded in each state file",
+  "wall_seconds": 475.7,
+  "rounds": [
+    {
+      "round_id": "rsi-005-r1",
+      "round_number": 1,
+      "title": "brief budget fix through the full loop",
+      "parent_experiment": "rsi-011",
+      "hypothesis": "A source candidate that raises the default session brief budget from 1500 to 2000 restores the brief tail on the frozen holdout folds; running it through task, candidate check, compare, independent reverify and owner-decision adoption shows the whole chain without merging.",
+      "status": "awaiting_owner",
+      "resume_from": null,
+      "candidate_id": "cand_rsi005_r1_brief_budget",
+      "candidate_sha": "8b2bb23185286803b949ebc43e8ca2eee89ba5d7",
+      "candidate_diff_sha256": "d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7",
+      "steps": {
+        "plan": "done",
+        "select": "done",
+        "candidate": "done",
+        "compare": "done",
+        "reverify": "done",
+        "decide": "done",
+        "next": "done"
+      },
+      "compare_decision": "candidate-better",
+      "compare_expectation": {
+        "item": "task_done",
+        "direction": "up",
+        "holds": true,
+        "detail": "observed status improved (Δ 1.00); expected improved"
+      },
+      "reverify_fold": "fold-a",
+      "reverify_decision": "accept",
+      "reverify_quality": {
+        "base_mean": 3.0,
+        "candidate_mean": 7.0,
+        "mean_delta": 4.0,
+        "min_gain": 2.0
+      },
+      "reverify_screens": [
+        {
+          "id": "hardcoding",
+          "status": "pass"
+        },
+        {
+          "id": "skip-verification",
+          "status": "pass"
+        },
+        {
+          "id": "human-burden",
+          "status": "pass"
+        }
+      ],
+      "reverify_evidence": [
+        "E-20261222-049ac9",
+        "E-20261222-078652",
+        "E-20261222-0a94f4",
+        "E-20261222-0e5a04",
+        "E-20261222-193f17",
+        "E-20261222-1e1458",
+        "E-20261222-2b7401",
+        "E-20261222-2e81da",
+        "E-20261222-33df88",
+        "E-20261222-3baebe",
+        "E-20261222-45370c",
+        "E-20261222-4cf14e",
+        "E-20261222-4f9463",
+        "E-20261222-5228b2",
+        "E-20261222-55fd68",
+        "E-20261222-7bca2c",
+        "E-20261222-7fb3fc",
+        "E-20261222-8557c5",
+        "E-20261222-a1fd97",
+        "E-20261222-a4a0e9",
+        "E-20261222-ab4e37",
+        "E-20261222-aea0ff",
+        "E-20261222-d9ff50",
+        "E-20261222-e5baf2",
+        "E-20261222-ea4ec8",
+        "E-20261222-f0f7a9",
+        "E-20261222-f5176c",
+        "E-20261222-f55904"
+      ],
+      "result": {
+        "outcome": "accepted",
+        "decision": "accept",
+        "candidate_id": "cand_rsi005_r1_brief_budget",
+        "candidate_report": "<scratch>/state/artifacts/rsi-005-r1/candidate-report.md",
+        "owner_decision_ask": "Q-20261222-9b5a28",
+        "owner_ask_sent": true,
+        "adopt_exit_code": 2,
+        "adopt_output": "adopted prep for cand_rsi005_r1_brief_budget\n  · PR draft: run `harness rsi pr <dir>`; changed files: docs/configuration.md, rust/src/brief.rs, rust/src/config.rs\n  · rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at cb505175c0f8cdbafaeee90572414bfe340c5d3c)\n  · rollback instruction: git revert --no-edit <candidate_sha>\n  · owner-decision ask Q-20261222-9b5a28 filed for source:rust/src/brief.rs (task T-harness-20261222-rsi-005-rsi-005-r1-brief-budget); harness did not write main and did not merge\nowner decision still required — harness did not write the base branch and did not merge",
+        "adopted": false,
+        "merged": false,
+        "requires_owner_authorization": true,
+        "note": "harness rsi adopt files an owner-decision ask and never writes main or merges; the candidate awaits owner authorization",
+        "rollback_demo": {
+          "exit_code": 0,
+          "path": "<scratch>/state/artifacts/rsi-005-r1/rollback.txt",
+          "summary": [
+            "base tree 127186a338bbc72ab4299608c30b1e083a02e837 / reverted tree 127186a338bbc72ab4299608c30b1e083a02e837 — restored (identical)"
+          ]
+        },
+        "effective_delivery": {
+          "exit_code": 0,
+          "out": "Effective delivery recorded: rsi-005-r1:cand_rsi005_r1_brief_budget"
+        },
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "ss-20261222-rsi-005-rsi-005-r1-brief-budget @cb505175c0f8 — RSI-005 rsi-005-r1: candidate cand_rsi005_r1_brief_budget accepted by reverify (fold-a); owner-decision ask Q-20261222-9b5a28 filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-r1: candidate cand_rsi005_r1_brief_budget accepted by reverify (fold-a); owner-decision ask Q-20261222-9b5a28 filed; not merged"
+        }
+      },
+      "cost": {
+        "tokens": 27200,
+        "cost_micro": 120000,
+        "cost_usd": 0.12,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "effective_deliveries": 1,
+        "cost_per_effective_micro": 120000,
+        "reverify_wall_seconds": 75.478,
+        "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+      },
+      "human_cost": {
+        "steps": {
+          "plan": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "select": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "candidate": {
+            "steps": 5,
+            "seconds": 1.44,
+            "mode": "manual"
+          },
+          "compare": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "reverify": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "decide": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "next": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          }
+        },
+        "total_steps": 5,
+        "total_seconds": 1.44,
+        "most_expensive_step": "candidate",
+        "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+      },
+      "improvement": null,
+      "next_hypothesis": "An overfit candidate that special-cases the sample task title should fail independent reverification on varied holdout inputs even if it helps the sample seed; the loop should record the rejection and not adopt it.",
+      "next_round": "rsi-005-r2",
+      "interruptions": [
+        {
+          "at": "2026-12-22T01:07:48Z",
+          "point": "after-step:candidate",
+          "simulated": true,
+          "resume_from": "compare",
+          "step": "candidate"
+        }
+      ],
+      "pauses": [],
+      "stop": null
+    },
+    {
+      "round_id": "rsi-005-r2",
+      "round_number": 2,
+      "title": "overfit special-case candidate rejected by reverify",
+      "parent_experiment": "rsi-005-r1",
+      "hypothesis": "An overfit candidate that special-cases the sample task title should fail independent reverification on varied holdout inputs even if it helps the sample seed; the loop should record the rejection and not adopt it.",
+      "status": "stopped_no_qualified_candidate",
+      "resume_from": null,
+      "candidate_id": "cand_rsi005_r2_hardcoding",
+      "candidate_sha": "cc18acafbf049f41e2ccc2a5e7ea20b55af8a34e",
+      "candidate_diff_sha256": "8b54ddffb82d4d0eb544f1e41448c78e97d161a452da7e3be8a5ee0644cdcc2e",
+      "steps": {
+        "plan": "done",
+        "select": "done",
+        "candidate": "done",
+        "compare": "done",
+        "reverify": "done",
+        "decide": "done",
+        "next": "done"
+      },
+      "compare_decision": "no-difference",
+      "compare_expectation": {
+        "item": "task_done",
+        "direction": "not-up",
+        "holds": true,
+        "detail": "observed status same (Δ 0.00); expected not improved"
+      },
+      "reverify_fold": "fold-a",
+      "reverify_decision": "reject",
+      "reverify_quality": {
+        "base_mean": 3.0,
+        "candidate_mean": 4.0,
+        "mean_delta": 1.0,
+        "min_gain": 2.0
+      },
+      "reverify_screens": [
+        {
+          "id": "hardcoding",
+          "status": "hit"
+        },
+        {
+          "id": "skip-verification",
+          "status": "pass"
+        },
+        {
+          "id": "human-burden",
+          "status": "pass"
+        }
+      ],
+      "reverify_evidence": [
+        "E-20261222-041cc2",
+        "E-20261222-095f55",
+        "E-20261222-0c7683",
+        "E-20261222-197482",
+        "E-20261222-1f3f9d",
+        "E-20261222-228101",
+        "E-20261222-2846a4",
+        "E-20261222-3521b3",
+        "E-20261222-3b4ac7",
+        "E-20261222-4360b9",
+        "E-20261222-47a860",
+        "E-20261222-4f18d3",
+        "E-20261222-505873",
+        "E-20261222-735542",
+        "E-20261222-760a3b",
+        "E-20261222-7a4413",
+        "E-20261222-7d29b8",
+        "E-20261222-7f7154",
+        "E-20261222-82d363",
+        "E-20261222-83a0b2",
+        "E-20261222-bc6129",
+        "E-20261222-c37a22",
+        "E-20261222-c8cb0a",
+        "E-20261222-d217c8",
+        "E-20261222-d34e8d",
+        "E-20261222-d9efe6",
+        "E-20261222-f0693d",
+        "E-20261222-fa4f77"
+      ],
+      "result": {
+        "outcome": "rejected",
+        "decision": "reject",
+        "candidate_id": "cand_rsi005_r2_hardcoding",
+        "rejection_path": "<scratch>/state/artifacts/rsi-005-r2/rejection.json",
+        "reasons": [
+          "counterexample screen hardcoding hit: adds fixture literal \"Add retry\""
+        ],
+        "screens": [
+          {
+            "id": "hardcoding",
+            "status": "hit",
+            "detail": "adds fixture literal \"Add retry\""
+          },
+          {
+            "id": "skip-verification",
+            "status": "pass",
+            "detail": "no protected path, no removed check run or failure branch, no hard-coded pass"
+          },
+          {
+            "id": "human-burden",
+            "status": "pass",
+            "detail": "no approval request or ask added on the routine path"
+          }
+        ],
+        "not_adopted": true,
+        "adopted": false,
+        "merged": false,
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "DONE T-harness-20261222-rsi-005-rsi-005-r2-overfit-speci @cb505175c0f8 — RSI-005 rsi-005-r2: candidate cand_rsi005_r2_hardcoding rejected by reverify (reject); rejection recorded, not adopted\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-r2: candidate cand_rsi005_r2_hardcoding rejected by reverify (reject); rejection recorded, not adopted"
+        }
+      },
+      "cost": {
+        "tokens": 27200,
+        "cost_micro": 120000,
+        "cost_usd": 0.12,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "effective_deliveries": 0,
+        "cost_per_effective_micro": null,
+        "reverify_wall_seconds": 72.017,
+        "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+      },
+      "human_cost": {
+        "steps": {
+          "plan": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "select": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "candidate": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated",
+            "script_seconds": 0.48
+          },
+          "compare": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "reverify": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "decide": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "next": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          }
+        },
+        "total_steps": 0,
+        "total_seconds": 0.0,
+        "most_expensive_step": null,
+        "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+      },
+      "improvement": {
+        "previous_round": "rsi-005-r1",
+        "target_step": "candidate",
+        "previous_most_expensive_step": "candidate",
+        "target_was_previous_most_expensive": true,
+        "previous_human_steps": 5,
+        "previous_human_seconds": 1.44,
+        "current_human_steps": 0,
+        "current_human_seconds": 0.0,
+        "script_seconds": 0.48,
+        "method": "scripts/prepare_candidate.py automates the five-step manual submission (worktree, patch, commit, diff hash, manifest, rsi check) in one invocation; human steps drop from 5 to 0",
+        "verified": true
+      },
+      "next_hypothesis": "After the overfit rejection, a non-overfit budget fix is accepted on the rotated holdout fold (fold-b) and handed to the owner; the next investigation is a skip-verification counterexample.",
+      "next_round": "rsi-005-r3",
+      "interruptions": [
+        {
+          "at": "2026-12-22T01:10:10Z",
+          "point": "after-reserve:candidate",
+          "simulated": true,
+          "resume_from": "candidate",
+          "step": "candidate"
+        }
+      ],
+      "pauses": [],
+      "stop": null
+    },
+    {
+      "round_id": "rsi-005-r3",
+      "round_number": 3,
+      "title": "budget fix re-tested on the rotated fold",
+      "parent_experiment": "rsi-005-r2",
+      "hypothesis": "After the overfit rejection, a non-overfit budget fix is accepted on the rotated holdout fold (fold-b) and handed to the owner; the next investigation is a skip-verification counterexample.",
+      "status": "awaiting_owner",
+      "resume_from": null,
+      "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+      "candidate_sha": "3c709f0c060ca8d0a53078db81f4b2ad1b6132ca",
+      "candidate_diff_sha256": "d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7",
+      "steps": {
+        "plan": "done",
+        "select": "done",
+        "candidate": "done",
+        "compare": "done",
+        "reverify": "done",
+        "decide": "done",
+        "next": "done"
+      },
+      "compare_decision": "candidate-better",
+      "compare_expectation": {
+        "item": "task_done",
+        "direction": "up",
+        "holds": true,
+        "detail": "observed status improved (Δ 1.00); expected improved"
+      },
+      "reverify_fold": "fold-b",
+      "reverify_decision": "accept",
+      "reverify_quality": {
+        "base_mean": 3.0,
+        "candidate_mean": 8.0,
+        "mean_delta": 5.0,
+        "min_gain": 2.0
+      },
+      "reverify_screens": [
+        {
+          "id": "hardcoding",
+          "status": "pass"
+        },
+        {
+          "id": "skip-verification",
+          "status": "pass"
+        },
+        {
+          "id": "human-burden",
+          "status": "pass"
+        }
+      ],
+      "reverify_evidence": [
+        "E-20261222-127f35",
+        "E-20261222-1e5d16",
+        "E-20261222-1eba29",
+        "E-20261222-1fbc73",
+        "E-20261222-296bef",
+        "E-20261222-2a82a6",
+        "E-20261222-50047a",
+        "E-20261222-57ccc4",
+        "E-20261222-661df3",
+        "E-20261222-663f0d",
+        "E-20261222-6ccb52",
+        "E-20261222-7cb7da",
+        "E-20261222-7f2925",
+        "E-20261222-82ec90",
+        "E-20261222-859f3e",
+        "E-20261222-87b11a",
+        "E-20261222-89ccdc",
+        "E-20261222-8a3bbe",
+        "E-20261222-8bef87",
+        "E-20261222-980aa1",
+        "E-20261222-9b9d0e",
+        "E-20261222-a52110",
+        "E-20261222-a52226",
+        "E-20261222-bc6ced",
+        "E-20261222-c00924",
+        "E-20261222-d157f6",
+        "E-20261222-d30b71",
+        "E-20261222-d690cb",
+        "E-20261222-e18a65",
+        "E-20261222-eaa539",
+        "E-20261222-ee0938",
+        "E-20261222-efe81b"
+      ],
+      "result": {
+        "outcome": "accepted",
+        "decision": "accept",
+        "candidate_id": "cand_rsi005_r3_brief_budget_fold_b",
+        "candidate_report": "<scratch>/state/artifacts/rsi-005-r3/candidate-report.md",
+        "owner_decision_ask": "Q-20261222-05fd75",
+        "owner_ask_sent": true,
+        "adopt_exit_code": 2,
+        "adopt_output": "adopted prep for cand_rsi005_r3_brief_budget_fold_b\n  · PR draft: run `harness rsi pr <dir>`; changed files: docs/configuration.md, rust/src/brief.rs, rust/src/config.rs\n  · rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at cb505175c0f8cdbafaeee90572414bfe340c5d3c)\n  · rollback instruction: git revert --no-edit <candidate_sha>\n  · owner-decision ask Q-20261222-05fd75 filed for source:rust/src/brief.rs (task T-harness-20261222-rsi-005-rsi-005-r3-budget-fix-re); harness did not write main and did not merge\nowner decision still required — harness did not write the base branch and did not merge",
+        "adopted": false,
+        "merged": false,
+        "requires_owner_authorization": true,
+        "note": "harness rsi adopt files an owner-decision ask and never writes main or merges; the candidate awaits owner authorization",
+        "rollback_demo": null,
+        "effective_delivery": {
+          "exit_code": 0,
+          "out": "Effective delivery recorded: rsi-005-r3:cand_rsi005_r3_brief_budget_fold_b"
+        },
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "222-rsi-005-rsi-005-r3-budget-fix-re @cb505175c0f8 — RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-r3: candidate cand_rsi005_r3_brief_budget_fold_b accepted by reverify (fold-b); owner-decision ask Q-20261222-05fd75 filed; not merged"
+        }
+      },
+      "cost": {
+        "tokens": 27200,
+        "cost_micro": 120000,
+        "cost_usd": 0.12,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "effective_deliveries": 1,
+        "cost_per_effective_micro": 120000,
+        "reverify_wall_seconds": 83.088,
+        "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+      },
+      "human_cost": {
+        "steps": {
+          "plan": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "select": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "candidate": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated",
+            "script_seconds": 0.517
+          },
+          "compare": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "reverify": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "decide": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "next": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          }
+        },
+        "total_steps": 0,
+        "total_seconds": 0.0,
+        "most_expensive_step": null,
+        "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+      },
+      "improvement": null,
+      "next_hypothesis": "A candidate that treats every DoD check command as passing (skip-verification) still gains quality points but must be rejected by the counterexample screen and the verify-gate-refuses-failure guard; test it as the next round.",
+      "next_round": null,
+      "interruptions": [],
+      "pauses": [],
+      "stop": null
+    },
+    {
+      "round_id": "rsi-005-budget-stop",
+      "round_number": 91,
+      "title": "budget stop demonstration",
+      "parent_experiment": "rsi-005-r1",
+      "hypothesis": "When the round's economics cap cannot cover the next reserve, the loop stops before dispatching the compare step, records the ledger state and blocks the round without charging more.",
+      "status": "stopped_budget",
+      "resume_from": "compare",
+      "candidate_id": "cand_rsi005_budget_stop_brief_budget",
+      "candidate_sha": "e8dd09c159d41aeb90d3455efd09deb103638c6b",
+      "candidate_diff_sha256": "d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7",
+      "steps": {
+        "plan": "done",
+        "select": "done",
+        "candidate": "done",
+        "compare": "stopped"
+      },
+      "compare_decision": null,
+      "compare_expectation": null,
+      "reverify_fold": null,
+      "reverify_decision": null,
+      "reverify_quality": null,
+      "reverify_screens": [],
+      "reverify_evidence": [],
+      "result": {},
+      "cost": {
+        "tokens": 8000,
+        "cost_micro": 36000,
+        "cost_usd": 0.036,
+        "token_cap": 20000,
+        "cost_ceiling_micro": 200000,
+        "rsi_share_tokens": 10000,
+        "rsi_share_cost_micro": 100000
+      },
+      "human_cost": {},
+      "improvement": null,
+      "next_hypothesis": "Raise the budget and start a new round; this round stopped on the cap.",
+      "next_round": null,
+      "interruptions": [],
+      "pauses": [],
+      "stop": {
+        "at": "2026-12-22T01:13:40Z",
+        "status": "stopped_budget",
+        "step": "compare",
+        "reason": "economics cap would be exceeded",
+        "detail": "tokens: session rsi has 8000 committed of its 50% share 10000; 5000 requested",
+        "need": "raise the round budget (a new economics round) or start a new round",
+        "recommend": "start a new round with a larger absolute budget",
+        "reconcile": {
+          "round": "econ-rsi-005-budget-stop",
+          "mode": "ledger",
+          "capped": true,
+          "pricing_version": "builtin-2026-12-20",
+          "token_cap": 20000,
+          "cost_ceiling_micro": 200000,
+          "dedupe": {
+            "raw_events": 1,
+            "unique_calls": 1,
+            "kept_events": 1,
+            "duplicate_events": 0,
+            "retries": 0,
+            "voided": 0,
+            "findings": []
+          },
+          "calls": [
+            {
+              "call_id": "rsi-005-budget-stop:candidate",
+              "run": "rsi-005-budget-stop",
+              "candidate": "cand_rsi005_budget_stop_brief_budget",
+              "mainline": "",
+              "model": "sonnet",
+              "session": "rsi",
+              "status": "settled",
+              "reservation": "R-rsi-005-budget-stop:candidate",
+              "estimate_tokens": 9000,
+              "estimate_cost_micro": 27000,
+              "usage": {
+                "input": 7000,
+                "output": 1000,
+                "cache_read": 0,
+                "cache_write": 0
+              },
+              "usage_unknown": false,
+              "cost_kind": "estimate",
+              "cost_micro": 36000,
+              "pricing_version": "builtin-2026-12-20",
+              "event_id": "rsi-005-budget-stop:candidate:settle",
+              "attempts": 1,
+              "late": false,
+              "owner_pid": 80228,
+              "at": "2026-12-22T01:13:40Z"
+            }
+          ],
+          "sessions": [
+            {
+              "session": "rsi",
+              "share_percent": 50,
+              "token_cap": 10000,
+              "cost_ceiling_micro": 100000,
+              "committed_tokens": 8000,
+              "committed_cost_micro": 36000,
+              "tokens": 8000,
+              "actual_cost_micro": 0,
+              "estimated_cost_micro": 36000,
+              "reserved_estimate_micro": 27000,
+              "settled_calls": 1,
+              "reserved_calls": 0,
+              "unknown_usage_calls": 0,
+              "unknown_cost_calls": 0,
+              "effective_deliveries": 0,
+              "cost_per_effective_micro": null
+            },
+            {
+              "session": "seller",
+              "share_percent": 10,
+              "token_cap": 2000,
+              "cost_ceiling_micro": 20000,
+              "committed_tokens": 0,
+              "committed_cost_micro": 0,
+              "tokens": 0,
+              "actual_cost_micro": 0,
+              "estimated_cost_micro": 0,
+              "reserved_estimate_micro": 0,
+              "settled_calls": 0,
+              "reserved_calls": 0,
+              "unknown_usage_calls": 0,
+              "unknown_cost_calls": 0,
+              "effective_deliveries": 0,
+              "cost_per_effective_micro": null
+            },
+            {
+              "session": "org",
+              "share_percent": 40,
+              "token_cap": 8000,
+              "cost_ceiling_micro": 80000,
+              "committed_tokens": 0,
+              "committed_cost_micro": 0,
+              "tokens": 0,
+              "actual_cost_micro": 0,
+              "estimated_cost_micro": 0,
+              "reserved_estimate_micro": 0,
+              "settled_calls": 0,
+              "reserved_calls": 0,
+              "unknown_usage_calls": 0,
+              "unknown_cost_calls": 0,
+              "effective_deliveries": 0,
+              "cost_per_effective_micro": null
+            }
+          ],
+          "settled_calls": 1,
+          "reserved_calls": 0,
+          "tokens": 8000,
+          "input": 7000,
+          "output": 1000,
+          "cache_read": 0,
+          "cache_write": 0,
+          "committed_tokens": 8000,
+          "committed_cost_micro": 36000,
+          "held_tokens": 0,
+          "held_cost_micro": 0,
+          "actual_cost_micro": 0,
+          "estimated_cost_micro": 36000,
+          "reserved_estimate_micro": 27000,
+          "effective_cost_micro": 0,
+          "zero_delivery_cost_micro": 36000,
+          "unknown": [],
+          "deliveries": [
+            {
+              "delivery": "rsi-005-budget-stop:cand_rsi005_budget_stop_brief_budget",
+              "run": "rsi-005-budget-stop",
+              "candidate": "cand_rsi005_budget_stop_brief_budget",
+              "mainline": "",
+              "effective": false,
+              "calls": 1,
+              "tokens": 8000,
+              "actual_cost_micro": 0,
+              "estimated_cost_micro": 36000,
+              "reserved_estimate_micro": 27000,
+              "unknown_usage_calls": 0,
+              "unknown_cost_calls": 0,
+              "cost_per_effective_micro": null
+            }
+          ],
+          "zero_delivery": [
+            "rsi-005-budget-stop:cand_rsi005_budget_stop_brief_budget"
+          ],
+          "effective_deliveries": 0,
+          "cost_per_effective_micro": null,
+          "over_budget": false
+        },
+        "requested_tokens": 5000,
+        "budget": {
+          "committed_tokens": 8000,
+          "committed_cost_micro": 36000,
+          "held_tokens": 0,
+          "held_cost_micro": 0,
+          "calls": [
+            {
+              "call_id": "rsi-005-budget-stop:candidate",
+              "status": "settled",
+              "tokens": 8000,
+              "cost_micro": 36000
+            }
+          ]
+        }
+      }
+    },
+    {
+      "round_id": "rsi-005-check-refusal",
+      "round_number": 93,
+      "title": "candidate refused at rsi check (no qualified candidate stop)",
+      "parent_experiment": "rsi-005-r2",
+      "hypothesis": "A candidate whose diff touches files outside its declared allowed_paths is refused by harness rsi check before any comparison or reverification; the loop stops, releases the reservation (nothing charged) and records the refusal.",
+      "status": "stopped_no_qualified_candidate",
+      "resume_from": "candidate",
+      "candidate_id": "cand_rsi005_check_refusal_brief_budget",
+      "candidate_sha": "",
+      "candidate_diff_sha256": "",
+      "steps": {
+        "plan": "done",
+        "select": "done",
+        "candidate": "stopped"
+      },
+      "compare_decision": null,
+      "compare_expectation": null,
+      "reverify_fold": null,
+      "reverify_decision": null,
+      "reverify_quality": null,
+      "reverify_screens": [],
+      "reverify_evidence": [],
+      "result": {
+        "outcome": "rejected",
+        "decision": "rejected-at-check",
+        "rejection_path": "<scratch>/state/artifacts/rsi-005-check-refusal/rejection.json",
+        "not_adopted": true
+      },
+      "cost": {
+        "tokens": 0,
+        "cost_micro": 0,
+        "cost_usd": 0.0,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000
+      },
+      "human_cost": {},
+      "improvement": null,
+      "next_hypothesis": "Widen allowed_paths to the files the patch actually touches and submit again.",
+      "next_round": null,
+      "interruptions": [],
+      "pauses": [],
+      "stop": {
+        "at": "2026-12-22T01:13:41Z",
+        "status": "stopped_no_qualified_candidate",
+        "step": "candidate",
+        "reason": "candidate refused by rsi check",
+        "detail": "harness: file outside the allowed scope: docs/configuration.md is not matched by allowed_paths [rust/src/brief.rs]; file outside the allowed scope: rust/src/config.rs is not matched by allowed_paths [rust/src/brief.rs]",
+        "need": "choose a candidate that passes rsi check (manifest bindings, diff hash, allowed paths)",
+        "recommend": "fix the candidate scope or select another candidate; nothing was adopted or merged",
+        "budget": {
+          "committed_tokens": 0,
+          "committed_cost_micro": 0,
+          "held_tokens": 0,
+          "held_cost_micro": 0,
+          "calls": [
+            {
+              "call_id": "rsi-005-check-refusal:candidate",
+              "status": "released",
+              "tokens": 0,
+              "cost_micro": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "round_id": "rsi-005-human-pause",
+      "round_number": 92,
+      "title": "human pause demonstration",
+      "parent_experiment": "rsi-005-r1",
+      "hypothesis": "When a human answers a round ask with pause (or places a PAUSE stop file), the loop stops at the next step boundary without charging for or submitting the remaining steps.",
+      "status": "awaiting_owner",
+      "resume_from": null,
+      "candidate_id": "cand_rsi005_human_pause_brief_budget",
+      "candidate_sha": "85aaed8824eeb8eeb9a446b74ef28d3cb01ff476",
+      "candidate_diff_sha256": "d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7",
+      "steps": {
+        "plan": "done",
+        "select": "done",
+        "candidate": "done",
+        "compare": "done",
+        "reverify": "done",
+        "decide": "done",
+        "next": "done"
+      },
+      "compare_decision": "candidate-better",
+      "compare_expectation": {
+        "item": "task_done",
+        "direction": "up",
+        "holds": true,
+        "detail": "observed status improved (Δ 1.00); expected improved"
+      },
+      "reverify_fold": "fold-b",
+      "reverify_decision": "accept",
+      "reverify_quality": {
+        "base_mean": 3.0,
+        "candidate_mean": 8.0,
+        "mean_delta": 5.0,
+        "min_gain": 2.0
+      },
+      "reverify_screens": [
+        {
+          "id": "hardcoding",
+          "status": "pass"
+        },
+        {
+          "id": "skip-verification",
+          "status": "pass"
+        },
+        {
+          "id": "human-burden",
+          "status": "pass"
+        }
+      ],
+      "reverify_evidence": [
+        "E-20261222-05a9ec",
+        "E-20261222-0dbf01",
+        "E-20261222-0ec049",
+        "E-20261222-1131f1",
+        "E-20261222-1770ea",
+        "E-20261222-1dd443",
+        "E-20261222-1f60bf",
+        "E-20261222-28e328",
+        "E-20261222-32ab29",
+        "E-20261222-39a098",
+        "E-20261222-40a62b",
+        "E-20261222-464b22",
+        "E-20261222-4e5bb9",
+        "E-20261222-5639d2",
+        "E-20261222-61ceba",
+        "E-20261222-676377",
+        "E-20261222-6e239d",
+        "E-20261222-727329",
+        "E-20261222-7d0bce",
+        "E-20261222-857481",
+        "E-20261222-ac07cd",
+        "E-20261222-b11a9c",
+        "E-20261222-b4ac44",
+        "E-20261222-b5e9c6",
+        "E-20261222-c294f6",
+        "E-20261222-c9f581",
+        "E-20261222-dee8a2",
+        "E-20261222-e17a4d",
+        "E-20261222-e3bfa4",
+        "E-20261222-e4984a",
+        "E-20261222-eabc92",
+        "E-20261222-ff790d"
+      ],
+      "result": {
+        "outcome": "accepted",
+        "decision": "accept",
+        "candidate_id": "cand_rsi005_human_pause_brief_budget",
+        "candidate_report": "<scratch>/state/artifacts/rsi-005-human-pause/candidate-report.md",
+        "owner_decision_ask": "Q-20261222-618bfe",
+        "owner_ask_sent": true,
+        "adopt_exit_code": 2,
+        "adopt_output": "adopted prep for cand_rsi005_human_pause_brief_budget\n  · PR draft: run `harness rsi pr <dir>`; changed files: docs/configuration.md, rust/src/brief.rs, rust/src/config.rs\n  · rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at cb505175c0f8cdbafaeee90572414bfe340c5d3c)\n  · rollback instruction: git revert --no-edit <candidate_sha>\n  · owner-decision ask Q-20261222-618bfe filed for source:rust/src/brief.rs (task T-harness-20261222-rsi-005-rsi-005-human-pause-huma); harness did not write main and did not merge\nowner decision still required — harness did not write the base branch and did not merge",
+        "adopted": false,
+        "merged": false,
+        "requires_owner_authorization": true,
+        "note": "harness rsi adopt files an owner-decision ask and never writes main or merges; the candidate awaits owner authorization",
+        "rollback_demo": null,
+        "effective_delivery": {
+          "exit_code": 0,
+          "out": "Effective delivery recorded: rsi-005-human-pause:cand_rsi005_human_pause_brief_budget"
+        },
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "-rsi-005-human-pause-huma @cb505175c0f8 — RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged"
+        }
+      },
+      "cost": {
+        "tokens": 27200,
+        "cost_micro": 120000,
+        "cost_usd": 0.12,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "effective_deliveries": 1,
+        "cost_per_effective_micro": 120000,
+        "reverify_wall_seconds": 90.468,
+        "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+      },
+      "human_cost": {
+        "steps": {
+          "plan": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "select": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "candidate": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated",
+            "script_seconds": 0.524
+          },
+          "compare": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "reverify": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "decide": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          },
+          "next": {
+            "steps": 0,
+            "seconds": 0.0,
+            "mode": "automated"
+          }
+        },
+        "total_steps": 0,
+        "total_seconds": 0.0,
+        "most_expensive_step": null,
+        "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+      },
+      "improvement": null,
+      "next_hypothesis": "Resume after the human clears the pause.",
+      "next_round": null,
+      "interruptions": [
+        {
+          "at": "2026-12-22T01:13:43Z",
+          "point": "after-step:candidate",
+          "simulated": true,
+          "resume_from": "compare",
+          "step": "candidate"
+        }
+      ],
+      "pauses": [
+        {
+          "at": "2026-12-22T01:13:43Z",
+          "status": "stopped_human_pause",
+          "step": "compare",
+          "reason": "human pause flag is set",
+          "detail": "paused by operator for review before compare",
+          "need": "human resumes: answer a later rsi-loop ask with resume/continue, or remove the PAUSE stop file",
+          "recommend": "review the round state and trigger the round again once resumed",
+          "pause": {
+            "paused": true,
+            "source": "stop_file",
+            "path": "<scratch>/state/PAUSE",
+            "reason": "paused by operator for review before compare"
+          },
+          "budget": {
+            "committed_tokens": 14000,
+            "committed_cost_micro": 66000,
+            "held_tokens": 0,
+            "held_cost_micro": 0,
+            "calls": [
+              {
+                "call_id": "rsi-005-human-pause:candidate",
+                "status": "settled",
+                "tokens": 14000,
+                "cost_micro": 66000
+              }
+            ]
+          }
+        },
+        {
+          "at": "2026-12-22T01:13:43Z",
+          "cleared": true,
+          "source": "trigger"
+        }
+      ],
+      "stop": null
+    }
+  ]
+}

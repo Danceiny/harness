@@ -1,0 +1,7 @@
+[project]
+id = "brief-fixture"
+name = "Brief fixture"
+
+[gates]
+verify = "test -f README.md"
+timeout_minutes = 2

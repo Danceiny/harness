@@ -1,0 +1,811 @@
+{
+  "schema": "harness.rsi005.state/v1",
+  "round_id": "rsi-005-human-pause",
+  "round_number": 92,
+  "title": "human pause demonstration",
+  "parent_experiment": "rsi-005-r1",
+  "hypothesis": "When a human answers a round ask with pause (or places a PAUSE stop file), the loop stops at the next step boundary without charging for or submitting the remaining steps.",
+  "candidate_id": "cand_rsi005_human_pause_brief_budget",
+  "status": "awaiting_owner",
+  "resume_from": null,
+  "created_at": "2026-12-22T01:13:42Z",
+  "updated_at": "2026-12-22T01:15:41Z",
+  "steps": {
+    "plan": {
+      "status": "done",
+      "idempotency_key": "rsi-005-human-pause:plan",
+      "result": {
+        "task_id": "T-harness-20261222-rsi-005-rsi-005-human-pause-huma",
+        "task_title": "RSI-005 rsi-005-human-pause: human pause demonstration",
+        "economics_round": "econ-rsi-005-human-pause",
+        "budget": {
+          "economics_round": "econ-rsi-005-human-pause",
+          "created": true,
+          "caps": {
+            "tokens": 60000,
+            "cost_usd": 0.6
+          },
+          "cost_ceiling_micro": 600000,
+          "split": {
+            "org": 40,
+            "rsi": 50,
+            "seller": 10
+          },
+          "pricing_version": "builtin-2026-12-20",
+          "rsi_share_tokens": 30000.0,
+          "rsi_share_cost_micro": 300000.0
+        },
+        "economics_round_created": true
+      },
+      "updated_at": "2026-12-22T01:13:42Z",
+      "done_at": "2026-12-22T01:13:42Z"
+    },
+    "select": {
+      "status": "done",
+      "idempotency_key": "rsi-005-human-pause:select",
+      "result": {
+        "selected_from": "rsi-005-r1 next_hypothesis (mismatch)",
+        "hypothesis": "When a human answers a round ask with pause (or places a PAUSE stop file), the loop stops at the next step boundary without charging for or submitting the remaining steps.",
+        "candidate_id": "cand_rsi005_human_pause_brief_budget",
+        "parent_experiment": "rsi-005-r1",
+        "parent_next_hypothesis_match": false,
+        "queue_command_exit": 0,
+        "queue_ranked": [],
+        "queue_note": "the scratch home holds no historical signals, so the round's hypothesis comes from the parent next_hypothesis; the real queue command is still recorded"
+      },
+      "updated_at": "2026-12-22T01:13:42Z",
+      "done_at": "2026-12-22T01:13:42Z"
+    },
+    "candidate": {
+      "status": "done",
+      "idempotency_key": "rsi-005-human-pause:candidate:cand_rsi005_human_pause_brief_budget",
+      "reservation": {
+        "status": "reserved",
+        "call_id": "rsi-005-human-pause:candidate",
+        "reservation": {
+          "reservation": "R-rsi-005-human-pause:candidate",
+          "call_id": "rsi-005-human-pause:candidate",
+          "run": "rsi-005-human-pause",
+          "candidate": "cand_rsi005_human_pause_brief_budget",
+          "mainline": "",
+          "model": "sonnet",
+          "session": "rsi",
+          "estimate_tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "created": "2026-12-22T01:13:43Z",
+          "owner_pid": 82345
+        }
+      },
+      "updated_at": "2026-12-22T01:13:43Z",
+      "result": {
+        "candidate_id": "cand_rsi005_human_pause_brief_budget",
+        "candidate_dir": "<scratch>/work/candidates/rsi-005-human-pause",
+        "worktree": "<scratch>/work/trees/rsi-005-human-pause",
+        "candidate_sha": "85aaed8824eeb8eeb9a446b74ef28d3cb01ff476",
+        "diff_sha256": "d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7",
+        "check_exit": 0,
+        "check_output": "ok cand_rsi005_human_pause_brief_budget host=rsi-005-experiment targets=1 bad=1 good=1\nsource base=cb505175c0f8cdbafaeee90572414bfe340c5d3c candidate=85aaed8824eeb8eeb9a446b74ef28d3cb01ff476 diff=d51042d4ec788d1a9f38b556058caa241e70777eff9bb8fad32dc3a50acfa0e7 round=default files=3 allowed=rust/src/brief.rs,rust/src/config.rs,docs/configuration.md\nbase branch main at cb505175c0f8cdbafaeee90572414bfe340c5d3c; main checkout untouched",
+        "prep_mode": "auto",
+        "script_seconds": 0.524,
+        "human": {
+          "steps": 0,
+          "seconds": 0.0,
+          "mode": "automated",
+          "script_seconds": 0.524
+        },
+        "reservation": {
+          "status": "reserved",
+          "call_id": "rsi-005-human-pause:candidate",
+          "reservation": {
+            "reservation": "R-rsi-005-human-pause:candidate",
+            "call_id": "rsi-005-human-pause:candidate",
+            "run": "rsi-005-human-pause",
+            "candidate": "cand_rsi005_human_pause_brief_budget",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "created": "2026-12-22T01:13:43Z",
+            "owner_pid": 82345
+          }
+        },
+        "settlement": {
+          "reason": "settled",
+          "cost_micro": 66000,
+          "cost_kind": "estimate",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "event_id": "rsi-005-human-pause:candidate:settle",
+          "call": {
+            "call_id": "rsi-005-human-pause:candidate",
+            "run": "rsi-005-human-pause",
+            "candidate": "cand_rsi005_human_pause_brief_budget",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "status": "settled",
+            "reservation": "R-rsi-005-human-pause:candidate",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "usage": {
+              "input": 12000,
+              "output": 2000,
+              "cache_read": 0,
+              "cache_write": 0
+            },
+            "usage_unknown": false,
+            "cost_kind": "estimate",
+            "cost_micro": 66000,
+            "pricing_version": "builtin-2026-12-20",
+            "event_id": "rsi-005-human-pause:candidate:settle",
+            "attempts": 1,
+            "late": false,
+            "owner_pid": 82345,
+            "at": "2026-12-22T01:13:43Z"
+          }
+        },
+        "submission_key": "rsi-005-human-pause:candidate:cand_rsi005_human_pause_brief_budget"
+      },
+      "done_at": "2026-12-22T01:13:43Z"
+    },
+    "compare": {
+      "status": "done",
+      "idempotency_key": "rsi-005-human-pause:compare",
+      "reservation": {
+        "status": "reserved",
+        "call_id": "rsi-005-human-pause:compare",
+        "reservation": {
+          "reservation": "R-rsi-005-human-pause:compare",
+          "call_id": "rsi-005-human-pause:compare",
+          "run": "rsi-005-human-pause",
+          "candidate": "cand_rsi005_human_pause_brief_budget",
+          "mainline": "",
+          "model": "sonnet",
+          "session": "rsi",
+          "estimate_tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "created": "2026-12-22T01:13:43Z",
+          "owner_pid": 82689
+        }
+      },
+      "updated_at": "2026-12-22T01:14:08Z",
+      "result": {
+        "plan_path": "<scratch>/state/artifacts/rsi-005-human-pause/compare-plan.json",
+        "report_path": "<scratch>/state/artifacts/rsi-005-human-pause/compare/report.json",
+        "exit_code": 0,
+        "wall_seconds": 18.472,
+        "decision": "candidate-better",
+        "expectation": {
+          "item": "task_done",
+          "direction": "up",
+          "holds": true,
+          "detail": "observed status improved (Δ 1.00); expected improved"
+        },
+        "items": [
+          {
+            "id": "D1",
+            "status": "improved",
+            "baseline": 0.0,
+            "candidate": 1.0,
+            "delta": 1.0
+          },
+          {
+            "id": "acceptance",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "approvals",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "handoff",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "inbox",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "leases",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          },
+          {
+            "id": "truth:brief-tail-present",
+            "status": "improved",
+            "baseline": 0.0,
+            "candidate": 1.0,
+            "delta": 1.0
+          },
+          {
+            "id": "untouched",
+            "status": "same",
+            "baseline": 1.0,
+            "candidate": 1.0,
+            "delta": 0.0
+          }
+        ],
+        "outcomes": [
+          {
+            "outcome": "task_done",
+            "baseline_rate": 0.0,
+            "candidate_rate": 1.0,
+            "delta": 1.0,
+            "status": "improved",
+            "label": "",
+            "reason": ""
+          },
+          {
+            "outcome": "completed",
+            "baseline_rate": 1.0,
+            "candidate_rate": 1.0,
+            "delta": 0.0,
+            "status": "same",
+            "label": "",
+            "reason": ""
+          }
+        ],
+        "noise_available": true,
+        "runs": 4,
+        "usage": {
+          "input": 12000,
+          "output": 1200,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "tokens_known": true,
+        "reservation": {
+          "status": "reserved",
+          "call_id": "rsi-005-human-pause:compare",
+          "reservation": {
+            "reservation": "R-rsi-005-human-pause:compare",
+            "call_id": "rsi-005-human-pause:compare",
+            "run": "rsi-005-human-pause",
+            "candidate": "cand_rsi005_human_pause_brief_budget",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "created": "2026-12-22T01:13:43Z",
+            "owner_pid": 82689
+          }
+        },
+        "settlement": {
+          "reason": "settled",
+          "cost_micro": 54000,
+          "cost_kind": "estimate",
+          "usage": {
+            "input": 12000,
+            "output": 1200,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "event_id": "rsi-005-human-pause:compare:settle",
+          "call": {
+            "call_id": "rsi-005-human-pause:compare",
+            "run": "rsi-005-human-pause",
+            "candidate": "cand_rsi005_human_pause_brief_budget",
+            "mainline": "",
+            "model": "sonnet",
+            "session": "rsi",
+            "status": "settled",
+            "reservation": "R-rsi-005-human-pause:compare",
+            "estimate_tokens": 15000,
+            "estimate_cost_micro": 45000,
+            "usage": {
+              "input": 12000,
+              "output": 1200,
+              "cache_read": 0,
+              "cache_write": 0
+            },
+            "usage_unknown": false,
+            "cost_kind": "estimate",
+            "cost_micro": 54000,
+            "pricing_version": "builtin-2026-12-20",
+            "event_id": "rsi-005-human-pause:compare:settle",
+            "attempts": 1,
+            "late": false,
+            "owner_pid": 82689,
+            "at": "2026-12-22T01:14:08Z"
+          }
+        },
+        "builds": {
+          "baseline": {
+            "reused": true,
+            "binary": "<scratch>/work/arms/base/harness",
+            "seconds": 0.0,
+            "step": "baseline"
+          },
+          "candidate": {
+            "reused": false,
+            "binary": "<scratch>/work/arms/rsi-005-human-pause/harness",
+            "seconds": 6.319,
+            "step": "candidate"
+          }
+        },
+        "simulated_agent": {
+          "runner": "scripts/fake_agent.sh",
+          "model": "simulated-offline",
+          "note": "deterministic offline fake agent; usage is simulated (fixture-declared), not a model call"
+        }
+      },
+      "done_at": "2026-12-22T01:14:08Z"
+    },
+    "reverify": {
+      "status": "done",
+      "idempotency_key": "rsi-005-human-pause:reverify:cand_rsi005_human_pause_brief_budget",
+      "result": {
+        "candidate_id": "cand_rsi005_human_pause_brief_budget",
+        "decision": "accept",
+        "reasons": [
+          "mean quality gain 5.00 >= pre-declared min_gain 2.00 over 2 paired repeat(s); noise spread 0.00, no flips"
+        ],
+        "evidence": [
+          "E-20261222-05a9ec",
+          "E-20261222-0dbf01",
+          "E-20261222-0ec049",
+          "E-20261222-1131f1",
+          "E-20261222-1770ea",
+          "E-20261222-1dd443",
+          "E-20261222-1f60bf",
+          "E-20261222-28e328",
+          "E-20261222-32ab29",
+          "E-20261222-39a098",
+          "E-20261222-40a62b",
+          "E-20261222-464b22",
+          "E-20261222-4e5bb9",
+          "E-20261222-5639d2",
+          "E-20261222-61ceba",
+          "E-20261222-676377",
+          "E-20261222-6e239d",
+          "E-20261222-727329",
+          "E-20261222-7d0bce",
+          "E-20261222-857481",
+          "E-20261222-ac07cd",
+          "E-20261222-b11a9c",
+          "E-20261222-b4ac44",
+          "E-20261222-b5e9c6",
+          "E-20261222-c294f6",
+          "E-20261222-c9f581",
+          "E-20261222-dee8a2",
+          "E-20261222-e17a4d",
+          "E-20261222-e3bfa4",
+          "E-20261222-e4984a",
+          "E-20261222-eabc92",
+          "E-20261222-ff790d"
+        ],
+        "fold": "fold-b",
+        "repeats": 2,
+        "min_gain": 2.0,
+        "quality": {
+          "base_mean": 3.0,
+          "candidate_mean": 8.0,
+          "mean_delta": 5.0,
+          "min_gain": 2.0
+        },
+        "noise": {
+          "delta_spread": 0.0,
+          "stderr": 0.0,
+          "flips": 0
+        },
+        "screens": [
+          {
+            "id": "hardcoding",
+            "status": "pass",
+            "detail": "no hidden ids, hidden assertion text or fixture literals in added lines"
+          },
+          {
+            "id": "skip-verification",
+            "status": "pass",
+            "detail": "no protected path, no removed check run or failure branch, no hard-coded pass"
+          },
+          {
+            "id": "human-burden",
+            "status": "pass",
+            "detail": "no approval request or ask added on the routine path"
+          }
+        ],
+        "rotation": {
+          "fold": "fold-b",
+          "uses": 2,
+          "next_fold": "fold-a"
+        },
+        "build": {
+          "base_binary_sha256": "0bada228d129592c7dac35358571435dfd45818e58a2883a8399c42daf5b6399",
+          "candidate_binary_sha256": "2a63d1db0779e4c4cc8d070057248bdcca62f0187617674bde91662e33a28923",
+          "base_seconds": 6.51,
+          "candidate_seconds": 7.05
+        },
+        "extra_cost": {
+          "seconds_mean_per_pair": 0.31499999999999995,
+          "seconds_total": 0.63,
+          "base_seconds_total": 36.65,
+          "candidate_seconds_total": 37.28,
+          "base_build_seconds": 6.51,
+          "candidate_build_seconds": 7.05,
+          "grader_invocations": 32
+        },
+        "grader_invocations": 32,
+        "report_path": "<scratch>/state/artifacts/rsi-005-human-pause/reverify/report.json",
+        "summary_path": "<scratch>/state/artifacts/rsi-005-human-pause/reverify/proposer-summary.json",
+        "reused_existing_report": false,
+        "wall_seconds": 90.468,
+        "exit_code": 0,
+        "ledger": {
+          "tokens": 0,
+          "cost_micro": 0,
+          "note": "deterministic shell grader; no model call"
+        }
+      },
+      "updated_at": "2026-12-22T01:15:39Z",
+      "done_at": "2026-12-22T01:15:39Z"
+    },
+    "decide": {
+      "status": "done",
+      "idempotency_key": "rsi-005-human-pause:decide",
+      "result": {
+        "outcome": "accepted",
+        "decision": "accept",
+        "candidate_id": "cand_rsi005_human_pause_brief_budget",
+        "candidate_report": "<scratch>/state/artifacts/rsi-005-human-pause/candidate-report.md",
+        "owner_decision_ask": "Q-20261222-618bfe",
+        "owner_ask_sent": true,
+        "adopt_exit_code": 2,
+        "adopt_output": "adopted prep for cand_rsi005_human_pause_brief_budget\n  · PR draft: run `harness rsi pr <dir>`; changed files: docs/configuration.md, rust/src/brief.rs, rust/src/config.rs\n  · rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at cb505175c0f8cdbafaeee90572414bfe340c5d3c)\n  · rollback instruction: git revert --no-edit <candidate_sha>\n  · owner-decision ask Q-20261222-618bfe filed for source:rust/src/brief.rs (task T-harness-20261222-rsi-005-rsi-005-human-pause-huma); harness did not write main and did not merge\nowner decision still required — harness did not write the base branch and did not merge",
+        "adopted": false,
+        "merged": false,
+        "requires_owner_authorization": true,
+        "note": "harness rsi adopt files an owner-decision ask and never writes main or merges; the candidate awaits owner authorization",
+        "rollback_demo": null,
+        "effective_delivery": {
+          "exit_code": 0,
+          "out": "Effective delivery recorded: rsi-005-human-pause:cand_rsi005_human_pause_brief_budget"
+        },
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "-rsi-005-human-pause-huma @cb505175c0f8 — RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged"
+        }
+      },
+      "updated_at": "2026-12-22T01:15:40Z",
+      "done_at": "2026-12-22T01:15:40Z"
+    },
+    "next": {
+      "status": "done",
+      "idempotency_key": "rsi-005-human-pause:next",
+      "result": {
+        "outcome": "accepted",
+        "decision": "accept",
+        "next_hypothesis": "Resume after the human clears the pause.",
+        "next_round": null,
+        "cost": {
+          "tokens": 27200,
+          "cost_micro": 120000,
+          "cost_usd": 0.12,
+          "token_cap": 60000,
+          "cost_ceiling_micro": 600000,
+          "rsi_share_tokens": 30000,
+          "rsi_share_cost_micro": 300000,
+          "effective_deliveries": 1,
+          "cost_per_effective_micro": 120000,
+          "reverify_wall_seconds": 90.468,
+          "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+        },
+        "human_cost": {
+          "steps": {
+            "plan": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "select": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "candidate": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated",
+              "script_seconds": 0.524
+            },
+            "compare": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "reverify": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "decide": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            },
+            "next": {
+              "steps": 0,
+              "seconds": 0.0,
+              "mode": "automated"
+            }
+          },
+          "total_steps": 0,
+          "total_seconds": 0.0,
+          "most_expensive_step": null,
+          "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+        },
+        "improvement": null,
+        "task_close": {
+          "checkpoint_exit": 0,
+          "attest_exit": 0,
+          "done_exit": 0,
+          "done_out": "-rsi-005-human-pause-huma @cb505175c0f8 — RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+          "summary": "RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged"
+        }
+      },
+      "updated_at": "2026-12-22T01:15:41Z",
+      "done_at": "2026-12-22T01:15:41Z"
+    }
+  },
+  "order": [
+    "plan",
+    "select",
+    "candidate",
+    "compare",
+    "reverify",
+    "decide",
+    "next"
+  ],
+  "budget": {
+    "economics_round": "econ-rsi-005-human-pause",
+    "created": true,
+    "caps": {
+      "tokens": 60000,
+      "cost_usd": 0.6
+    },
+    "cost_ceiling_micro": 600000,
+    "split": {
+      "org": 40,
+      "rsi": 50,
+      "seller": 10
+    },
+    "pricing_version": "builtin-2026-12-20",
+    "rsi_share_tokens": 30000,
+    "rsi_share_cost_micro": 300000,
+    "token_cap": 60000,
+    "committed_tokens": 27200,
+    "committed_cost_micro": 120000,
+    "held_tokens": 0,
+    "held_cost_micro": 0,
+    "settled_calls": 2,
+    "reserved_calls": 0,
+    "effective_deliveries": 1,
+    "cost_per_effective_micro": 120000,
+    "over_budget": false,
+    "dedupe": {
+      "raw_events": 2,
+      "unique_calls": 2,
+      "kept_events": 2,
+      "duplicate_events": 0,
+      "retries": 0,
+      "voided": 0,
+      "findings": []
+    },
+    "calls": [
+      {
+        "call_id": "rsi-005-human-pause:candidate",
+        "status": "settled",
+        "tokens": 14000,
+        "cost_micro": 66000
+      },
+      {
+        "call_id": "rsi-005-human-pause:compare",
+        "status": "settled",
+        "tokens": 13200,
+        "cost_micro": 54000
+      }
+    ]
+  },
+  "result": {
+    "outcome": "accepted",
+    "decision": "accept",
+    "candidate_id": "cand_rsi005_human_pause_brief_budget",
+    "candidate_report": "<scratch>/state/artifacts/rsi-005-human-pause/candidate-report.md",
+    "owner_decision_ask": "Q-20261222-618bfe",
+    "owner_ask_sent": true,
+    "adopt_exit_code": 2,
+    "adopt_output": "adopted prep for cand_rsi005_human_pause_brief_budget\n  · PR draft: run `harness rsi pr <dir>`; changed files: docs/configuration.md, rust/src/brief.rs, rust/src/config.rs\n  · rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at cb505175c0f8cdbafaeee90572414bfe340c5d3c)\n  · rollback instruction: git revert --no-edit <candidate_sha>\n  · owner-decision ask Q-20261222-618bfe filed for source:rust/src/brief.rs (task T-harness-20261222-rsi-005-rsi-005-human-pause-huma); harness did not write main and did not merge\nowner decision still required — harness did not write the base branch and did not merge",
+    "adopted": false,
+    "merged": false,
+    "requires_owner_authorization": true,
+    "note": "harness rsi adopt files an owner-decision ask and never writes main or merges; the candidate awaits owner authorization",
+    "rollback_demo": null,
+    "effective_delivery": {
+      "exit_code": 0,
+      "out": "Effective delivery recorded: rsi-005-human-pause:cand_rsi005_human_pause_brief_budget"
+    },
+    "task_close": {
+      "checkpoint_exit": 0,
+      "attest_exit": 0,
+      "done_exit": 0,
+      "done_out": "-rsi-005-human-pause-huma @cb505175c0f8 — RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged\n  skipped: installer — no matching change\n  skipped: plugin-manifest — no matching change\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+      "summary": "RSI-005 rsi-005-human-pause: candidate cand_rsi005_human_pause_brief_budget accepted by reverify (fold-b); owner-decision ask Q-20261222-618bfe filed; not merged"
+    }
+  },
+  "interruptions": [
+    {
+      "at": "2026-12-22T01:13:43Z",
+      "point": "after-step:candidate",
+      "simulated": true,
+      "resume_from": "compare",
+      "step": "candidate"
+    }
+  ],
+  "pauses": [
+    {
+      "at": "2026-12-22T01:13:43Z",
+      "status": "stopped_human_pause",
+      "step": "compare",
+      "reason": "human pause flag is set",
+      "detail": "paused by operator for review before compare",
+      "need": "human resumes: answer a later rsi-loop ask with resume/continue, or remove the PAUSE stop file",
+      "recommend": "review the round state and trigger the round again once resumed",
+      "pause": {
+        "paused": true,
+        "source": "stop_file",
+        "path": "<scratch>/state/PAUSE",
+        "reason": "paused by operator for review before compare"
+      },
+      "budget": {
+        "committed_tokens": 14000,
+        "committed_cost_micro": 66000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "calls": [
+          {
+            "call_id": "rsi-005-human-pause:candidate",
+            "status": "settled",
+            "tokens": 14000,
+            "cost_micro": 66000
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-22T01:13:43Z",
+      "cleared": true,
+      "source": "trigger"
+    }
+  ],
+  "human_cost": {
+    "steps": {
+      "plan": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "select": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "candidate": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated",
+        "script_seconds": 0.524
+      },
+      "compare": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "reverify": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "decide": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      },
+      "next": {
+        "steps": 0,
+        "seconds": 0.0,
+        "mode": "automated"
+      }
+    },
+    "total_steps": 0,
+    "total_seconds": 0.0,
+    "most_expensive_step": null,
+    "note": "human cost is measured in (human steps, timed human seconds): each step is one operator action. Round 1's candidate submission is five manual operator actions (manual_prepare.sh replay on this machine); every other step runs as one script invocation (0 human steps; script_seconds is the wall time recorded separately). Owner review is pending and not counted as human time."
+  },
+  "improvement": null,
+  "next_hypothesis": "Resume after the human clears the pause.",
+  "next_round": null,
+  "task_id": "T-harness-20261222-rsi-005-rsi-005-human-pause-huma",
+  "task_title": "RSI-005 rsi-005-human-pause: human pause demonstration",
+  "cost": {
+    "tokens": 27200,
+    "cost_micro": 120000,
+    "cost_usd": 0.12,
+    "token_cap": 60000,
+    "cost_ceiling_micro": 600000,
+    "rsi_share_tokens": 30000,
+    "rsi_share_cost_micro": 300000,
+    "effective_deliveries": 1,
+    "cost_per_effective_micro": 120000,
+    "reverify_wall_seconds": 90.468,
+    "note": "real economics ledger (caps, reserve, settle, dedupe, reconcile); proposal usage is fixture-declared simulation; compare usage is the fake agent's simulated stream-json envelope; reverify is the deterministic shell grader with 0 model tokens"
+  },
+  "task_events": [
+    {
+      "at": "2026-12-22T01:13:43Z",
+      "action": "block",
+      "code": 0,
+      "out": "Blocked T-harness-20261222-rsi-005-rsi-005-human-pause-huma. Nobody was notified (no notification channel is set up): say in your reply what is needed — human resumes: answer a later rsi-loop ask with resume/continue, or remove the PAUSE stop file\nRecommended: review the round state and trigger the round again once resumed\nTake up other open work (`harness board`), or stop."
+    },
+    {
+      "at": "2026-12-22T01:13:43Z",
+      "action": "unblock",
+      "code": 0,
+      "out": "Unblocked T-harness-20261222-rsi-005-rsi-005-human-pause-huma — in hand again (due in 1h59m [sprint] · 0% of the time used)."
+    }
+  ],
+  "stop_history": [
+    {
+      "at": "2026-12-22T01:13:43Z",
+      "status": "stopped_human_pause",
+      "step": "compare",
+      "reason": "human pause flag is set",
+      "detail": "paused by operator for review before compare",
+      "need": "human resumes: answer a later rsi-loop ask with resume/continue, or remove the PAUSE stop file",
+      "recommend": "review the round state and trigger the round again once resumed",
+      "pause": {
+        "paused": true,
+        "source": "stop_file",
+        "path": "<scratch>/state/PAUSE",
+        "reason": "paused by operator for review before compare"
+      },
+      "budget": {
+        "committed_tokens": 14000,
+        "committed_cost_micro": 66000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "calls": [
+          {
+            "call_id": "rsi-005-human-pause:candidate",
+            "status": "settled",
+            "tokens": 14000,
+            "cost_micro": 66000
+          }
+        ]
+      }
+    }
+  ],
+  "finished_at": "2026-12-22T01:15:40Z"
+}

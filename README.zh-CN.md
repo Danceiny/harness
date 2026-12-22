@@ -222,7 +222,7 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
 | dsh | contract | `AGENTS.md` 与共享 skills 根；上游已有 hook 桥但本仓尚未接线；由 `harness drive` 维持循环 |
 | LoopX | bridge | 任务映射为 todo，完成校验绑定该任务的完成标准 |
 | OpenViking | bridge | 简报和搜索中的语义召回；事实与已关闭任务写回会话 |
-| Orca · CC Switch | coexist | 无需安装；原有 hook 与文件原样不动 |
+| Orca · CC Switch | coexist | 自动接入保留原有 hook 和文件。可单独安装 [Orca 侧栏插件](orca/README.md)。 |
 | Key | channel | 授权请求和卡住的任务直达聊天窗口 |
 
 集成级别如实标明：**enforced** 表示端到端实测通过，**documented** 表示按工具公开的 hook 规范实现，**contract** 表示只有文本约定、没有机械强制。详细验证记录见 [docs/integrations.zh-CN.md](docs/integrations.zh-CN.md)，或运行 `harness integrate --list`。

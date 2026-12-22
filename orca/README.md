@@ -1,6 +1,19 @@
 # Harness for Orca
 
-Install the full engineering CLI on your workspace host. Start a task in one agent and recover the goal, evidence and remaining work from another in the same checkout.
+**How many fixes can you confidently accept in half an hour?**
+
+Keep dispatching work and reviewing diffs in Orca. Give your agents a shared definition of done with Harness. The sidebar installs the full CLI on the workspace host and opens it in the current workspace.
+
+Imagine a checkout bug. A customer taps Pay twice. The agent reports a green build. Did the ledger actually record just one charge?
+
+- **Agree on the outcome.** Require one charge for a retry and two for distinct orders. Include concurrent retries if they matter.
+- **Check the evidence.** Have the agent record the test command and result with `harness prove`. A passing build alone leaves the payment question open.
+- **Keep the decision.** Configure approval rules for sensitive actions such as production deployment. Check the integration level with `harness doctor` before relying on enforcement.
+- **Change agents without repeating the brief.** Save a checkpoint. In the same checkout, switch agents and choose **Resume work**. Ask the next agent which cases still need a test. Keep the regression test in the repository for future changes.
+
+Try this on two similar fixes, one with your usual workflow and one with Harness. Count the minutes you spend explaining, checking and chasing corrections, including setup. Did you accept more work in the same time without missing a regression? This is a trial you can run. The plugin does not measure your time or decide whether to merge.
+
+## Install and start
 
 1. In Orca 1.4.247+ install **Harness** by Danceiny from Community Plugins once listed. For a local checkout run `orca plugin install .` at the repository root. Review the trusted worker, workspace read and terminal access request.
 2. Open **Harness** in a trusted macOS or Linux workspace with a POSIX shell. Choose **Install full release** (curl, tar and SHA-256 tools) or **Build from source** (Git and Rust 1.85+). Both use the plugin's release tag. Check the host before confirming, including on SSH. If already installed, use **Check installation**.

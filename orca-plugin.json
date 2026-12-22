@@ -4,7 +4,7 @@
   "name": "Harness",
   "version": "0.2.1",
   "license": "MIT",
-  "description": "Install the full Harness engineering CLI, connect local coding agents and bring task continuity, approvals and verification to each workspace.",
+  "description": "Give coding agents shared acceptance criteria, evidence and handoffs. Install the full Harness CLI and resume work across agents in Orca.",
   "engines": {
     "orca": ">=1.4.247"
   },

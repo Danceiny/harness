@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-3c099b",
+  "label": "rsi-006-lk-r1-B",
+  "task": "",
+  "command": "/opt/homebrew/opt/python@3.14/bin/python3.14 /tmp/rsi-006-full/gate_probe.py --stamp /tmp/rsi-006-full/logs/lk-r1-B.stamp.json --lock /tmp/harness-verify.lock -- make verify",
+  "cwd": ".",
+  "started": "2026-12-21T15:28:17Z",
+  "duration_s": 1550.46,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "f79991c2a831e051db924cf34572eca913c2a3b3",
+  "branch": "rsi-006/lk-b-44686",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

@@ -1,5 +1,10 @@
 # RSI-006 · 复现 #9 的并行验证卡点并隔离实验资源（issue #18）
 
+> 本文件记录 2026-12-21 首轮（golden 子集，n=1）的实验与修复；全量 `make verify` 的
+> 受控串行/并发测量（M1–M4，n=3）见 [measurement.md](measurement.md)，
+> 脚本为 `verify_matrix.py`，结果在 `results/full-gate-metrics.json` 与
+> `results/full-gate-results.jsonl`。
+
 ## 结论
 
 **复现并修复。** 旧代码在两个 worktree 同时跑 golden 回放时，每个用例都在机器级固定席位

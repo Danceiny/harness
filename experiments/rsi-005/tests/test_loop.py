@@ -24,14 +24,23 @@ EXPERIMENT = HERE.parent
 REPO = EXPERIMENT.parent.parent
 LOOP = EXPERIMENT / "loop.py"
 STUB = HERE / "stub_harness.py"
-BASE_SHA = "cb505175c0f8cdbafaeee90572414bfe340c5d3c"
+# No historical SHA is fetched: every test builds its own tiny fixture repository and patch in a
+# temp dir, so the suite works in a shallow clone with no network and no origin refs.
+BASE_SHA = ""  # set per test by LoopTest.setUp (self.base_sha)
+
+
+def git(cwd, *args):
+    return subprocess.run(
+        ["git", "-C", str(cwd), "-c", "user.name=rsi-005-test", "-c", "user.email=rsi-005-test@example.invalid", *args],
+        text=True, capture_output=True, check=True,
+    ).stdout.strip()
 
 
 def usage(input_tokens=12000, output_tokens=2000):
     return {"input": input_tokens, "output": output_tokens, "cache_read": 0, "cache_write": 0}
 
 
-def round_def(round_id, number, parent, hypothesis, candidate_id, next_hypothesis, improves=None, budget=None, compare=None):
+def round_def(round_id, number, parent, hypothesis, candidate_id, next_hypothesis, improves=None, budget=None, compare=None, patch=None):
     entry = {
         "id": round_id,
         "number": number,
@@ -42,7 +51,7 @@ def round_def(round_id, number, parent, hypothesis, candidate_id, next_hypothesi
         "candidate": {
             "key": candidate_id,
             "id": candidate_id,
-            "patch": "experiments/rsi-005/patches/brief-budget.patch",
+            "patch": patch or str(Path(__file__).resolve().parent / "fixture.patch"),
             "allowed_paths": ["rust/src/brief.rs", "rust/src/config.rs", "docs/configuration.md"],
             "hypothesis": hypothesis,
             "prep": "auto",
@@ -73,6 +82,38 @@ class LoopTest(unittest.TestCase):
         self.stub_config_path = self.harness_home / "rsi-005-stub.json"
         self.stub_log = self.dir / "stub-calls.jsonl"
 
+        # Hermetic fixture repository: a tiny two-file commit that the patch below changes. No
+        # historical harness commit is needed, so the suite runs in a shallow clone / offline.
+        self.fixture_repo = self.dir / "fixture-repo"
+        (self.fixture_repo / "rust/src").mkdir(parents=True)
+        (self.fixture_repo / "rust/src/brief.rs").write_text("pub fn budget() -> usize {\n    1500\n}\n")
+        (self.fixture_repo / "docs").mkdir(parents=True)
+        (self.fixture_repo / "docs/configuration.md").write_text("# brief\nmax_chars = 1500\n")
+        (self.fixture_repo / ".gitignore").write_text("target/\n")
+        subprocess.run(["git", "init", "-q", str(self.fixture_repo)], check=True)
+        git(self.fixture_repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        git(self.fixture_repo, "add", "-A")
+        git(self.fixture_repo, "commit", "-q", "-m", "fixture base")
+        self.base_sha = git(self.fixture_repo, "rev-parse", "HEAD")
+        self.patch_path = self.dir / "fixture.patch"
+        self.patch_path.write_text(
+            "diff --git a/rust/src/brief.rs b/rust/src/brief.rs\n"
+            "--- a/rust/src/brief.rs\n"
+            "+++ b/rust/src/brief.rs\n"
+            "@@ -1,3 +1,3 @@\n"
+            " pub fn budget() -> usize {\n"
+            "-    1500\n"
+            "+    2000\n"
+            " }\n"
+            "diff --git a/docs/configuration.md b/docs/configuration.md\n"
+            "--- a/docs/configuration.md\n"
+            "+++ b/docs/configuration.md\n"
+            "@@ -1,2 +1,2 @@\n"
+            " # brief\n"
+            "-max_chars = 1500\n"
+            "+max_chars = 2000\n"
+        )
+
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
 
@@ -85,11 +126,14 @@ class LoopTest(unittest.TestCase):
         path = self.dir / "rounds.json"
         path.write_text(json.dumps({
             "schema": "harness.rsi005.rounds/v1",
-            "base_sha": BASE_SHA,
+            "base_sha": self.base_sha,
             "holdout_spec": "experiments/rsi-011/holdout/holdout.json",
             "rsi_dir": "rsi",
             "ledger_model": "sonnet",
-            "rounds": rounds,
+            "rounds": [
+                {**entry, "candidate": {**entry["candidate"], "patch": str(self.patch_path)}}
+                for entry in rounds
+            ],
         }, indent=2))
         return path
 
@@ -107,6 +151,7 @@ class LoopTest(unittest.TestCase):
                 "--state-dir", str(state_dir or self.state_dir),
                 "--scratch", str(self.scratch),
                 "--home", str(self.home),
+                "--repo", str(self.fixture_repo),
                 "--harness", str(STUB),
                 "--target-dir", str(self.target),
                 *extra,
@@ -567,7 +612,7 @@ class LoopTest(unittest.TestCase):
             "bad_evidence": ["external:test/bad"],
             "good_evidence": ["external:test/good"],
             "source": {
-                "base_sha": BASE_SHA,
+                "base_sha": self.base_sha,
                 "candidate_sha": "1" * 40,
                 "diff_sha256": "2" * 64,
                 "allowed_paths": ["rust/src/brief.rs"],

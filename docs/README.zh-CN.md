@@ -30,6 +30,7 @@
 | [架构](architecture.zh-CN.md) · [English](architecture.md) | 想修改 harness，或理解某个设计决策 |
 | [设计纲要](design-brief.zh-CN.md) · [English](design-brief.md) | 想看 harness 的需求来源，以及每条需求落在哪里 |
 | [Worker 记录](worker-record.zh-CN.md) · [English](worker-record.md) | 切换 Agent 工具，工作不丢——worker 记录、执行历史、交付物、迁移 |
+| [MoonBit 双栈](moonbit-dual-stack.zh-CN.md) · [English](moonbit-dual-stack.md) | 在权衡是否把 harness 的一部分用 MoonBit 重写：基线、范围、可观察契约、指标与第一个切片 |
 
 另见：[安全](../SECURITY.zh-CN.md) · [参与贡献](../CONTRIBUTING.zh-CN.md) · [更新记录](../CHANGELOG.zh-CN.md) ·
 [示例](../examples/README.md) · [English](../README.md)

@@ -31,6 +31,7 @@ Start with the [README](../README.md): why human attention is the bottleneck, ho
 | [Architecture](architecture.md) · [中文](architecture.zh-CN.md) | You want to change harness, or to understand a design decision |
 | [Design brief](design-brief.md) · [中文](design-brief.zh-CN.md) | You want to see the requirements harness was built from, and where each one lives |
 | [Worker record](worker-record.md) · [中文](worker-record.zh-CN.md) | Switch the agent tool, keep the work — worker record, executions, deliverables, migration |
+| [MoonBit dual stack](moonbit-dual-stack.md) · [中文](moonbit-dual-stack.zh-CN.md) | You are weighing whether to rewrite part of harness in MoonBit: the baseline, scope, observable contract, metrics and the first slice |
 Also: [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) ·
 [Examples](../examples/README.md) · [简体中文](../README.zh-CN.md)
 

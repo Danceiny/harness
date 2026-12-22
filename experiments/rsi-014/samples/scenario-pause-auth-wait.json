@@ -1,0 +1,143 @@
+{
+  "schema": "harness.rsi014.world/v1",
+  "name": "pause-auth-wait: manual_pause, awaiting_authorization and strategic_wait are distinct; replan keeps original start, cost and decision maker",
+  "as_of": "2026-12-24T00:00:00Z",
+  "org": "harness",
+  "deferrals": [
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi014-separate",
+      "org": "harness",
+      "candidate_id": "Q-rsi014-compression",
+      "hypothesis_version": "v3",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "upstream brief layout change that might make the work cheaper",
+      "trigger": "the upstream release notes show a relevant brief layout capability change",
+      "next_review_at": "2026-12-23T00:00:00Z",
+      "wait_cap_at": "2026-12-23T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 3,
+        "max_cost_micro": 100000,
+        "per_review_micro": 500,
+        "wait_per_hour_micro": 1000
+      },
+      "fallback": "start implementation now with the current layout",
+      "fallback_executor": "tech-lead",
+      "commitment": {
+        "delivery_at": "2026-12-24T00:00:00Z",
+        "implementation_hours": 16,
+        "reverify_hours": 4,
+        "rollback_hours": 4
+      }
+    },
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi014-quota",
+      "org": "harness",
+      "candidate_id": "external:recheck-quota",
+      "hypothesis_version": "v1",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "upstream release",
+      "trigger": "upstream ships the change",
+      "next_review_at": "2026-12-23T00:00:00Z",
+      "wait_cap_at": "2026-12-30T00:00:00Z",
+      "cadence_days": 1,
+      "review_budget": {
+        "max_reviews": 2,
+        "max_cost_micro": 100000,
+        "per_review_micro": 100,
+        "wait_per_hour_micro": 100
+      },
+      "fallback": "stop the proposal and keep the evidence",
+      "fallback_executor": "owner"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-22T02:00:00Z",
+      "event_id": "ev-pause",
+      "kind": "pause",
+      "deferral_id": "D-rsi014-separate",
+      "decided_by": "rsi-owner",
+      "reason": "the owner is on leave; pause the clock"
+    },
+    {
+      "at": "2026-12-22T04:00:00Z",
+      "event_id": "ev-auth-needed",
+      "kind": "authorization_needed",
+      "deferral_id": "D-rsi014-separate",
+      "who": "security-reviewer"
+    },
+    {
+      "at": "2026-12-22T06:00:00Z",
+      "event_id": "ev-resume",
+      "kind": "resume",
+      "deferral_id": "D-rsi014-separate",
+      "decided_by": "rsi-owner"
+    },
+    {
+      "at": "2026-12-22T07:00:00Z",
+      "event_id": "ev-auth-granted",
+      "kind": "authorization_granted",
+      "deferral_id": "D-rsi014-separate",
+      "decided_by": "security-reviewer"
+    },
+    {
+      "at": "2026-12-22T01:00:00Z",
+      "event_id": "ev-quota-review-1",
+      "kind": "review",
+      "deferral_id": "D-rsi014-quota",
+      "trigger_met": false,
+      "observed": "no upstream change",
+      "changes": [],
+      "rerun_experiment": false
+    },
+    {
+      "at": "2026-12-23T01:00:00Z",
+      "event_id": "ev-quota-review-2",
+      "kind": "review",
+      "deferral_id": "D-rsi014-quota",
+      "trigger_met": false,
+      "observed": "no upstream change",
+      "changes": [],
+      "rerun_experiment": false
+    },
+    {
+      "at": "2026-12-24T00:00:00Z",
+      "event_id": "ev-quota-review-3",
+      "kind": "review",
+      "deferral_id": "D-rsi014-quota",
+      "trigger_met": false,
+      "observed": "no upstream change",
+      "changes": [],
+      "rerun_experiment": false
+    },
+    {
+      "at": "2026-12-23T00:15:00Z",
+      "event_id": "ev-separate-tick",
+      "kind": "tick",
+      "deferral_id": "D-rsi014-separate"
+    },
+    {
+      "at": "2026-12-23T01:00:00Z",
+      "event_id": "ev-separate-replan",
+      "kind": "decide",
+      "deferral_id": "D-rsi014-separate",
+      "decision": "replan",
+      "decided_by": "owner",
+      "reason": "the upstream team commits a release on Dec 26; move delivery to Dec 27 and the cap to Dec 26",
+      "new_delivery_at": "2026-12-27T00:00:00Z",
+      "new_wait_cap_at": "2026-12-26T00:00:00Z",
+      "new_next_review_at": "2026-12-24T00:00:00Z"
+    },
+    {
+      "at": "2026-12-24T00:05:00Z",
+      "event_id": "ev-separate-tick-2",
+      "kind": "tick",
+      "deferral_id": "D-rsi014-separate"
+    }
+  ]
+}

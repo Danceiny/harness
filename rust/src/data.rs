@@ -1,7 +1,7 @@
 //! Universal harness data compiled into the binary: policy, contract, skill, playbooks, templates.
 //!
 //! They are compiled in, so one file is the whole install and nothing can go missing on a machine. They
-//! live in `rust/data` (the skill is also linked at `skills/harness` for the agent plugin); the paths
+//! live in `rust/data` (the skill is also mirrored at `skills/harness` for the agent plugin); the paths
 //! change in this file and nowhere else.
 //! **Non-universal** org skill bodies live in org pack git (managed by harness, not this repo).
 //! See `docs/data-organization.md`.

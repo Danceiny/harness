@@ -280,9 +280,9 @@ Rust 侧测试 `rust/tests/sell02.rs` 在 `make verify` 里运行：跑 23 条 P
 |---|---|
 | 预算 | 1 个 worker 会话（分支 `rsi/33-second-deployment`，Orca dispatch `ctx_52f785672f04`）；Token/费用按本轮账本记账 |
 | `sell02.py validate` | 约 0.1 s，exit 0（344 条事实重新回读） |
-| `test_sell02.py`（23 条） | 约 1.5 s，exit 0 |
-| `replay_sell02.sh` | 约 2 s，exit 0，末行 `sell02-replay-ok …` |
-| 证据 | `experiments/sell-02/results/evidence/`：`E-20261222-15be3a`（23 条测试，2.1 s，exit 0，head `233f155`）与 `E-20261222-56f521`（`replay_sell02.sh` 重放，2.4 s，exit 0，head `233f155`），`harness prove` 记录在临时 `HARNESS_HOME`，未触碰真实 `~/.harness` |
+| `test_sell02.py`（23 条） | 约 5 s，exit 0（`E-20261222-729893`：5.0 s） |
+| `replay_sell02.sh` | 约 5 s，exit 0，末行 `sell02-replay-ok …`（`E-20261222-06842f`：4.7 s） |
+| 证据（均绑定 head `2398df7`，`dirty=false`，记录在临时 `HARNESS_HOME`，未触碰真实 `~/.harness`；元数据副本在 `experiments/sell-02/results/evidence/`） | `E-20261222-729893`：`test_sell02.py` 23/23，5.0 s，exit 0；`E-20261222-06842f`：`replay_sell02.sh`，4.7 s，exit 0；`E-20261222-a7f94e`：机器锁串行 `make verify`（合并 origin/main 后的最终提交），952.57 s，exit 0 —— 24 个套件 1260 passed / 0 failed / 1 ignored（lib 1153、docs 20、golden 17、sell02 3 等） |
 | 外部服务 / 发布 / 联系客户 / 遥测 | 0（全程离线） |
 
 ## 9. 已知局限

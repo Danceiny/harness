@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-a7f94e",
+  "label": "sell-02 make verify on PR branch after merging origin/main (locked, serial)",
+  "task": "",
+  "command": "sh /tmp/harness-verify-locked.sh make verify",
+  "cwd": ".",
+  "started": "2026-12-22T16:21:34Z",
+  "duration_s": 952.57,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "2398df72bfd0736fcb24709ef68236721fd74fe9",
+  "branch": "rsi/33-second-deployment",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

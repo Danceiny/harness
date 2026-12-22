@@ -39,8 +39,14 @@ existing tasks read as before. The layer is shown in `harness task show`, the se
 handoff's managed block. Projects can enforce a high quality bar on senior layers by setting
 `[gates] interrogate_layers = ["system", "cross_org", "platform"]` (or `["2-2", "3-1", "3-2"]`) in
 `.harness/project.toml`, which requires an evidence-backed `harness interrogate` report before
-stopping ([Operating Principles & Leadership](principles.md)). The automatic root-cause escalation
-gate itself (a stop-gate refusal when the root cause is above `task.layer`) is not built yet.
+stopping ([Operating Principles & Leadership](principles.md)).
+
+**Landed (escalation gate):** `harness task escalate --layer <above> --why "<the root cause>"` records
+that the root cause lives above the task's layer. The task then gains an `escalation` Definition-of-Done
+item: it fails — and the stop gate refuses to close the task — until the task is raised to that layer
+(`harness task edit --layer <that layer>`) or an ask carrying the escalation is sent to that layer's
+owner (`harness ask send`). A task with no escalation record is asked nothing; `[dod] disable =
+["escalation"]` switches the item off.
 
 **Landed (owner map, M4):** a project declares its teams' directories under `[[owners.area]]`
 (`owner`, `path` globs) in `.harness/project.toml`. A change that touches two owners or more adds an

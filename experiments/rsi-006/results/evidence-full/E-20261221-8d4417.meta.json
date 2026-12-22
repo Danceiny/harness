@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-8d4417",
+  "label": "rsi-006-int-B",
+  "task": "",
+  "command": "make verify",
+  "cwd": ".",
+  "started": "2026-12-21T15:54:09Z",
+  "duration_s": 745.83,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "d3b21bdc2296708ab875b93f29abdca1d4196cb1",
+  "branch": "rsi-006/int-b-25739",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

@@ -17,6 +17,7 @@
 | `authorization` | yes | `status` not_requested/pending/granted/denied; `granted` needs `ref` |
 | `trial` | yes | `mode` none/simulated/real, `status` not_started/completed/failed, `evidence_ids`; completed needs recorded `trial_simulated` or `trial_real` matching the mode |
 | `validations` | yes | `technical`, `user`, `paid`, each `{status, evidence_ids}`: not_started/passed/failed/not_applicable |
+| `measurement` | yes | `requirements` names the #34 / #18 measurement requirements; `metrics` holds the four #18 metrics `wait_minutes`, `rerun_count`, `human_minutes`, `misused_result_count`, each `{status, value, note, evidence_ids}`: `pending` is a placeholder (`value: null`, note contains `待 #18 实测`), `recorded` needs a numeric `value` and recorded `evidence_ids` |
 | `claims` | yes | list (may be empty) of `{kind: effect\|internal, statement, evidence_ids}` |
 | `decision` | yes | `status` pending/continue/change/stop, `note`; `continue` needs `next_task.title` |
 | `next_task` | when continue | `title`, `why`, optional `layer`, `task_id` |
@@ -32,3 +33,5 @@ Refusal rules checked by the validator:
 - `validations.user.passed` with only `trial_simulated` evidence → `simulated_trial_is_not_user_validation`.
 - `kind = external` with a market step `not_applicable` → `external_cannot_skip_market`.
 - `kind = internal_refactor` may leave user and paid at `not_applicable` (market steps skipped).
+- A `pending` metric carrying a value or a note without `待 #18 实测` → `measurement.<metric>.placeholder`, stage `refused`: a placeholder is never a result.
+- A `recorded` metric without a numeric value or with only planned/missing evidence → `measurement.<metric>.value` / `measurement.<metric>.evidence`, stage `evidence_required`, outcome `blocked_effect_claim`.

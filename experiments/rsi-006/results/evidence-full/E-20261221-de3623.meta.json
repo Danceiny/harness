@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-de3623",
+  "label": "rsi-006-ser-r1-A",
+  "task": "",
+  "command": "/opt/homebrew/opt/python@3.14/bin/python3.14 /tmp/rsi-006-full/gate_probe.py --stamp /tmp/rsi-006-full/logs/ser-r1-A.stamp.json -- make verify",
+  "cwd": ".",
+  "started": "2026-12-21T13:34:45Z",
+  "duration_s": 616.24,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "8eee4dc238421834e76f0a4fea3ad1964c5751e7",
+  "branch": "rsi-006/ser-a-76658",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

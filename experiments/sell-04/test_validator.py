@@ -209,6 +209,97 @@ def test_trial_completed_without_evidence(tmp):
     return "completed trial without evidence: refused"
 
 
+def test_measurement_pending_placeholders_are_not_results(tmp):
+    doc = example()
+    metrics = doc["measurement"]["metrics"]
+    assert set(metrics) == {"wait_minutes", "rerun_count", "human_minutes", "misused_result_count"}, metrics
+    for name, entry in metrics.items():
+        assert entry["status"] == "pending" and entry["value"] is None, (name, entry)
+        assert "待 #18 实测" in entry["note"], (name, entry)
+    code, report = run_validator(doc, tmp)
+    assert code == 0 and report["ok"] is True, report
+    return "worked example keeps the four #18 metrics as pending placeholders (value null, note 待 #18 实测)"
+
+
+def test_measurement_pending_note_must_mark_it_pending(tmp):
+    doc = example()
+    doc["measurement"]["metrics"]["wait_minutes"]["note"] = "no measurement yet"
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.wait_minutes.placeholder" in failed(report), report
+    assert report["stage"] == "refused", report
+    return "pending metric whose note does not say 待 #18 实测: refused"
+
+
+def test_measurement_pending_must_not_carry_a_value(tmp):
+    doc = example()
+    doc["measurement"]["metrics"]["wait_minutes"]["value"] = 0
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.wait_minutes.placeholder" in failed(report), report
+    doc = example()
+    doc["measurement"]["metrics"]["human_minutes"]["value"] = 12.5
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.human_minutes.placeholder" in failed(report), report
+    return "pending metric carrying a value (0 or 12.5): refused, a placeholder is never a result"
+
+
+def test_measurement_recorded_needs_a_numeric_value(tmp):
+    doc = example()
+    doc["measurement"]["metrics"]["wait_minutes"] = {
+        "status": "recorded",
+        "value": None,
+        "note": "wait measured",
+        "evidence_ids": [doc["evidence"][1]["id"]],
+    }
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.wait_minutes.value" in failed(report), report
+    assert report["stage"] == "evidence_required", report
+    assert report["outcome"] == "blocked_effect_claim", report
+    return "recorded metric without a numeric value: refused, evidence_required / blocked_effect_claim"
+
+
+def test_measurement_recorded_needs_recorded_evidence(tmp):
+    doc = example()
+    doc["measurement"]["metrics"]["rerun_count"] = {
+        "status": "recorded",
+        "value": 0,
+        "note": "no reruns",
+        "evidence_ids": [],
+    }
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.rerun_count.evidence" in failed(report), report
+    assert report["stage"] == "evidence_required" and report["outcome"] == "blocked_effect_claim", report
+
+    doc["evidence"].append({"id": "E-20261221-ff0001", "kind": "measurement", "status": "planned", "claim": "planned only"})
+    doc["measurement"]["metrics"]["rerun_count"]["evidence_ids"] = ["E-20261221-ff0001"]
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.rerun_count.evidence" in failed(report), report
+    assert report["stage"] == "evidence_required", report
+
+    doc["evidence"].append({"id": "E-20261221-ff0002", "kind": "measurement", "status": "recorded", "claim": "rerun count recorded"})
+    doc["measurement"]["metrics"]["rerun_count"]["evidence_ids"] = ["E-20261221-ff0002"]
+    code, report = run_validator(doc, tmp)
+    assert code == 0 and report["ok"] is True, report
+    return "recorded metric: refused with no or planned evidence, ok with a recorded evidence id"
+
+
+def test_measurement_section_is_required(tmp):
+    doc = example()
+    del doc["measurement"]
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.requirements" in failed(report), report
+    assert "measurement.wait_minutes" in failed(report), report
+    assert report["stage"] == "refused", report
+    return "record without the measurement section: refused (requirements and four #18 metrics are required)"
+
+
+def test_measurement_status_is_limited(tmp):
+    doc = example()
+    doc["measurement"]["metrics"]["human_minutes"] = {"status": "measured", "value": 3, "note": "measured"}
+    code, report = run_validator(doc, tmp)
+    assert code == 1 and "measurement.human_minutes.status" in failed(report), report
+    return "metric status outside recorded/pending: refused"
+
+
 def test_duplicate_task_refused(tmp):
     doc = example()
     doc["tasks"].append(dict(doc["tasks"][0]))
@@ -256,6 +347,8 @@ def test_replay_idempotent_and_resume(binary, tmp):
     assert created == 2, "second run created %d tasks (want 2: trial + next)\nstdout:\n%s" % (created, out)
     assert "task_exists" in out and "step_measure=done (resumed" in out, "second run did not reuse the closed tasks; stdout:\n%s" % out
     assert "step_trial=done" in out, "second run did not finish the trial step; stdout:\n%s" % out
+    checked = out.count("handoff_check task=")
+    assert checked >= 4, "second run checked only %d handoffs (want >= 4: resumed tasks + checkpoints)\nstdout:\n%s" % (checked, out)
 
     code, out, err = run()
     assert code == 0, "third run exit=%d\nstdout:\n%s\nstderr:\n%s" % (code, out, err)
@@ -298,6 +391,13 @@ TESTS = [
     test_external_cannot_skip_market_steps,
     test_internal_refactor_can_skip_market_steps,
     test_trial_completed_without_evidence,
+    test_measurement_pending_placeholders_are_not_results,
+    test_measurement_pending_note_must_mark_it_pending,
+    test_measurement_pending_must_not_carry_a_value,
+    test_measurement_recorded_needs_a_numeric_value,
+    test_measurement_recorded_needs_recorded_evidence,
+    test_measurement_section_is_required,
+    test_measurement_status_is_limited,
     test_duplicate_task_refused,
     test_bad_schema_and_unreadable,
 ]

@@ -254,6 +254,15 @@ fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> 
                 " (+{} more, check `harness auth list`)",
                 pending.len() - i
             ));
+            // A pointer can cost more space than the remaining IDs themselves.
+            let compact = pending
+                .iter()
+                .map(|request| request["id"].as_str().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if prefix.len() + compact.chars().count() <= line.chars().count() {
+                return Ok(Some(format!("{prefix}{compact}")));
+            }
             break;
         }
         line.push_str(separator);
@@ -1977,7 +1986,7 @@ mod tests {
 
     #[test]
     fn long_handoffs_keep_all_pending_ids_in_this_project_only() {
-        let world = long_world("[brief]\nmax_chars = 140\n");
+        let world = long_world("[brief]\nmax_chars = 96\n");
         let project = world.project();
         let task = task_in_hand_in(&project.root).unwrap();
         // A different repository can use the very same project name.
@@ -2024,19 +2033,21 @@ mod tests {
     fn an_oversized_pending_list_identifies_the_gap_and_the_ledger() {
         let world = long_world("[brief]\nmax_chars = 32\n");
         let project = world.project();
-        request_approval(&project, "docs");
+        for scope in ["docs", "staging", "release"] {
+            request_approval(&project, scope);
+        }
         for mode in ["default", "trimmed"] {
             let brief = session_brief_mode(&project, "resume", mode).unwrap();
             assert!(brief.contains("approvals pending: R-"), "{brief}");
             assert!(
-                brief.contains("1 more") && brief.contains("harness auth list"),
+                brief.contains("3 more") && brief.contains("harness auth list"),
                 "{brief}"
             );
             assert!(!brief.contains("no approvals pending"), "{brief}");
             let task = task_in_hand_in(&project.root);
             let missing = must_have_problems(&project, task.as_ref(), &brief).unwrap();
-            assert_eq!(missing.len(), 1);
-            assert!(missing[0].contains("pending approval"));
+            assert_eq!(missing.len(), 3);
+            assert!(missing.iter().all(|field| field.contains("pending approval")));
         }
     }
 

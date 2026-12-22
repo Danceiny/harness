@@ -84,8 +84,9 @@ Two layouts exist, chosen by `[brief] mode` in `engineer.toml` or one run with `
 | `trimmed` | Keeps authorization (`Auth:`), goal, open items and next step. Shortens optional lines and skips reminders on resume and compaction. |
 
 Both layouts read pending requests for the current project. The character budget is soft for required
-fields. If the approval list alone exceeds the budget, the brief drops scenario names first. If even
-the IDs do not fit, it keeps at least the first ID, reports how many more are pending and directs the
+fields. If the approval list alone exceeds the budget, the brief drops scenario names first. It keeps all IDs
+when a compact list takes less space than a warning. Otherwise, on overflow, it keeps at least
+the first ID, reports how many more are pending and directs the
 reader to `harness auth list`. Check those requests before acting. Reading a brief grants no permission.
 
 The frozen RSI-008 check still vetoes a brief missing any pending ID, contract weakening, blocked task's

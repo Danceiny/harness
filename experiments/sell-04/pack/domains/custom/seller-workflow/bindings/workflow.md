@@ -14,6 +14,9 @@ Rust core, and needs separate authorization.
 | 6. Decide | continue / change / stop, naming the next task | `harness task new ... --no-focus` |
 | 7. Validate | record the record with the validator | `python3 experiments/sell-04/validate_opportunity.py experiments/sell-04/opportunity.json` |
 
-Handoff and resume: every step ends with `harness checkpoint -m "..."`; a second run of
-`replay_sell04.sh` reads the handoff and the existing tasks and continues from the first step that
-is not done, without creating a second task for a step that already has one.
+Handoff and resume: every step ends with `harness checkpoint -m "..."` followed by
+`harness handoff --check -t <task>`, which fails the step when the handoff is missing, has nothing
+recorded since creation, or holds an absolute path or a broken relative link; a second run of
+`replay_sell04.sh` checks the handoff of every closed step again, reads the handoff and the
+existing tasks, and continues from the first step that is not done, without creating a second task
+for a step that already has one.

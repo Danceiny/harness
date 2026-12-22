@@ -61,6 +61,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline |
 | `harness task edit` | Change title, goal, urgency, importance or layer |
+| `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
 | `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
 | `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content |

@@ -1061,6 +1061,20 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
             task.layer
         ));
     }
+    if let Some(escalation) = &task.escalation {
+        say(&format!(
+            "Escalated: {} {} — {} (by {}{})",
+            tasks::layer_code(&escalation.layer),
+            escalation.layer,
+            escalation.why,
+            escalation.by,
+            if escalation.ask.is_empty() {
+                String::new()
+            } else {
+                format!(", ask {}", escalation.ask)
+            }
+        ));
+    }
     say(&format!(
         "Handoff: {}",
         project.relative(&handoff::path_for(&task))
@@ -1346,6 +1360,29 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
         task.id,
         clock::line(times_of(&task), None)?
     ));
+    Ok(EXIT_OK)
+}
+
+/// Record that the root cause lives above this task's layer: the stop gate then refuses to close
+/// the task at the lower layer until it is raised to that layer or an ask carries it to that
+/// layer's owner.
+pub fn cmd_task_escalate(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let escalation = tasks::escalate(&mut task, args.opt("layer"), args.opt("why"), args.opt("ask"))?;
+    say(&format!(
+        "Escalated {} to {} {} — {}",
+        task.id,
+        tasks::layer_code(&escalation.layer),
+        escalation.layer,
+        escalation.why
+    ));
+    say(&format!(
+        "  raise it: `harness task edit --layer {}`; or ask that layer's owner: `harness ask add \"<what they must do>\" --who \"{}\"` then `harness ask send`",
+        escalation.layer, escalation.layer
+    ));
+    if !escalation.ask.is_empty() {
+        say(&format!("  ask: {}", escalation.ask));
+    }
     Ok(EXIT_OK)
 }
 
@@ -2148,6 +2185,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task unblock" => cmd_task_unblock,
         "task cancel" => cmd_task_cancel,
         "task due" => cmd_task_due,
+        "task escalate" => cmd_task_escalate,
         "task edit" => cmd_task_edit,
         "dod list" => cmd_dod_list,
         "dod add" => cmd_dod_add,

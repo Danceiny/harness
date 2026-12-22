@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
+  records that a task's root cause lives above its layer. The task then gains an `escalation`
+  Definition-of-Done item and cannot close until it is raised to that layer (`harness task edit
+  --layer`) or an ask carrying the escalation is sent to that layer's owner (`harness ask send`);
+  `[dod] disable = ["escalation"]` switches the item off. Shown in `task show`, the brief and the
+  handoff.
 - **Session brief layout: `[brief] mode = "trimmed"` and `harness brief --mode trimmed` (RSI-008, Refs #24).** A second brief layout puts the four frozen must-have fields in a mandatory block that the budget never drops — authorization (`Auth:`: every pending approval request by id and the project contract state), the goal, the open Definition-of-Done items, and the next step from the handoff (plus a blocked task's reason and need) — while its optional lines are compressed and added only while they fit; a resumed or compacted session drops the reminder lines (`Tool:`, `Skills:`, `Method:`). The default stays the recorded layout (`mode = "default"`), byte for byte; an explicit `--mode` wins over the config file, an unknown configured value falls back to `default`, and an unknown `--mode` is a usage error. `brief::must_have_problems` returns which frozen fields a brief text lacks (the experiment's veto checker). The trimmed layout measured 25% fewer characters on a long multi-layer task and 33% on its resumed session; the hypothesis, frozen set, holdout and conclusion are in `experiments/rsi-008/`.
 - **Portable task bundles: `harness task export` / `harness task import` (owner decision of
   2026-12-21, item 3: "只在 engineer home，加 task export / import").** Task records live only in the
@@ -58,6 +64,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **SELL-04 follow-up: the #18 measurement stays a placeholder and the replay checks the handoff it resumes from (Refs #35).**
+  The worked opportunity record and its template use `opp-20261221-parallel-verify-wait` (the id of the #34
+  problem card) and cite #34 as a problem source; a new `measurement` block carries the four #34/#18 metrics
+  (`wait_minutes`, `rerun_count`, `human_minutes`, `misused_result_count`) as `pending` placeholders —
+  `value: null` and a note `待 #18 实测` — never as measured data. The validator refuses a placeholder that
+  carries a value or lacks that note, and a `recorded` metric without a numeric value or recorded evidence
+  (`measurement.<metric>.value` / `.evidence` → `evidence_required` / `blocked_effect_claim`). The replay
+  now writes the scratch project contract with `harness init` and runs `harness handoff --check -t <task>`
+  after every checkpoint and whenever a closed task is resumed, so a resume reads a handoff checked to be
+  current and portable and still naming `opportunity_id=…`; the next task's checkpoint is written once
+  across reruns. Tests: `experiments/sell-04/test_validator.py` (26 tests); docs:
+  `experiments/sell-04/README.md` and the seller-workflow pack bindings.
 - **Bilingual documentation (Refs #53).** Every document in the repository root (`README.md`,
   `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md`, `CHANGELOG.md`) and under
   `docs/` now has a Simplified Chinese edition (`<name>.zh-CN.md`) with a language switch link at the
@@ -469,6 +487,7 @@ All notable changes to this project are recorded here. The format follows
   (`$TMPDIR/harness-golden-<pid>-<seq>/<case>`), a World removes only its own root, and the next
   replay sweeps roots whose pid is gone. Evidence ids, commits and exit codes stay bound to their
   own run. Reproduced and measured in `experiments/rsi-006/` (Refs #18).
+- **`integrate` no longer rewrites a tracked file through a symlink.** With `AGENTS.md -> docs/agent-guidance/ENTRY.md`, both in git, the contract block landed in the project's own tracked document, dirtied the worktree and could break the repository's own gates. `InstructionBlock` now checks the symlink's target with `git ls-files --error-unmatch` and refuses; `--dry-run` says which tracked file it leaves alone, and `doctor` reports the obstacle instead of telling you to re-run `integrate`. A regular tracked file, or a symlink to an untracked one, is written as before.
 - **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
 - **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
   compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every

@@ -141,9 +141,29 @@ pub struct Task {
     /// session). Kept out of the record when empty so existing records stay unchanged.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
+    /// A root cause the engineer found above `layer` (P5–P9), with why and, when handed on, the
+    /// ask that carries it to that layer. Absent unless someone escalated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalation: Option<Escalation>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+}
+
+/// A root cause that lives above the task's layer: recorded so the stop gate refuses a fix that
+/// closes at the lower layer while leaving the debt above it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Escalation {
+    /// The layer that can own the root cause (a name from `LAYERS`), strictly above `task.layer`.
+    pub layer: String,
+    /// Why the root cause is at that layer, in one line.
+    pub why: String,
+    /// The ask that hands the root cause to that layer's owner, when there is one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ask: String,
+    pub at: String,
+    pub by: String,
 }
 
 /// The ownership layers a task can name, lowest first — the P5–P9 ladder of `docs/org-layers.md`.
@@ -193,6 +213,77 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
     );
 }
 
+/// Where a layer sits on the ladder: 0 for `task` (P5) … 4 for `platform` (P9); None for an
+/// unknown name. An empty layer is `task`.
+pub fn layer_rank(layer: &str) -> Option<usize> {
+    if layer.is_empty() {
+        return Some(0);
+    }
+    LAYERS.iter().position(|known| *known == layer)
+}
+
+/// Whether `higher` is strictly above `lower` on the ladder (an unknown name is never above).
+pub fn layer_above(higher: &str, lower: &str) -> bool {
+    match (layer_rank(higher), layer_rank(lower)) {
+        (Some(up), Some(low)) => up > low,
+        _ => false,
+    }
+}
+
+/// Record that the root cause of this task lives above its layer: `layer` must be strictly above
+/// `task.layer`, and `why` says what the root cause is. The task cannot close until it is raised
+/// to that layer or the escalation carries an ask to that layer's owner.
+pub fn escalate(task: &mut Task, layer: &str, why: &str, ask: &str) -> Result<Escalation> {
+    let layer = normalize_layer(layer)?;
+    if layer.is_empty() {
+        bail!("say which layer owns the root cause: `harness task escalate --layer <name|P5–P9> --why \"<the root cause>\"`");
+    }
+    let why = util::one_line(why, 300);
+    if why.chars().count() < 8 {
+        bail!("say why the root cause lives above this task's layer: `harness task escalate --layer {layer} --why \"<the root cause>\"`");
+    }
+    let current = if task.layer.is_empty() { "task" } else { task.layer.as_str() };
+    if !layer_above(&layer, current) {
+        bail!(
+            "{} is at layer {}: the root cause must be above it to escalate, not {}",
+            task.id,
+            layer_code(current),
+            layer_code(&layer)
+        );
+    }
+    let escalation = Escalation {
+        layer: layer.clone(),
+        why: why.clone(),
+        ask: ask.to_string(),
+        at: util::iso(util::now()),
+        by: config::load_engineer()
+            .map(|engineer| engineer.engineer.id)
+            .unwrap_or_default(),
+    };
+    task.escalation = Some(escalation.clone());
+    note(
+        task,
+        &format!(
+            "escalated to {} ({}) — {}",
+            layer_code(&layer),
+            layer,
+            util::one_line(&why, 120)
+        ),
+    );
+    save(task)?;
+    journal::log(
+        "task.escalate",
+        project_of(task).as_ref(),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            ("layer", Value::String(layer.clone())),
+            ("why", Value::String(why)),
+            ("ask", Value::String(escalation.ask.clone())),
+        ],
+    );
+    Ok(escalation)
+}
+
 impl Default for Task {
     fn default() -> Self {
         Self {
@@ -228,6 +319,7 @@ impl Default for Task {
             context_tasks: Vec::new(),
             layer: String::new(),
             session: String::new(),
+            escalation: None,
             rest: Map::new(),
         }
     }
@@ -1341,6 +1433,7 @@ fn spawn_lineage(
         } else {
             String::new()
         },
+        escalation: None,
         rest: Map::new(),
     };
     if kind == LineageKind::Inquiry {
@@ -1630,6 +1723,7 @@ pub fn create(
         } else {
             String::new()
         },
+        escalation: None,
         rest: Map::new(),
     };
     for text in dod {
@@ -3071,11 +3165,21 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // A root cause recorded above this task's layer: the task cannot close at the lower layer
+    // while leaving the debt above it, unless it was raised to that layer or the escalation
+    // carries a sent ask to that layer's owner (A10, asks first).
+    if !disabled.contains(&"escalation".to_string()) {
+        if let Some(escalation) = &task.escalation {
+            results.push(escalation_result(task, escalation));
+        }
+    }
+
     // A generic item the human switched off for the project is not among the verdicts at all.
     let generic: Vec<String> = BUILTIN_ITEMS
         .iter()
         .map(|(id, _)| id.to_string())
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
+        .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .collect();
     results.retain(|item| {
         // A per-repository verdict carries its repository as a suffix: `pushed@api`.
@@ -3173,6 +3277,78 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "",
         )
     }
+}
+
+/// The Definition-of-Done item id of an escalation: `escalation`.
+pub const ESCALATION_ITEM: &str = "escalation";
+
+/// The verdict on a root cause recorded above the task's layer: passes when the task was raised
+/// to that layer (or above), or when a sent ask carries the escalation to that layer's owner;
+/// fails otherwise.
+fn escalation_result(task: &Task, escalation: &Escalation) -> ItemResult {
+    let text = format!(
+        "The root cause above {} is escalated ({} {})",
+        layer_code(if task.layer.is_empty() { "task" } else { &task.layer }),
+        layer_code(&escalation.layer),
+        escalation.layer
+    );
+    let current = if task.layer.is_empty() { "task" } else { task.layer.as_str() };
+    if !layer_above(&escalation.layer, current) {
+        return result(
+            ESCALATION_ITEM,
+            &text,
+            "generic",
+            "pass",
+            &format!("the task was raised to {} — the root cause is within it now", layer_code(current)),
+            "",
+        );
+    }
+    // A sent ask whose who or what names the layer, or an explicit ask id recorded on the escalation.
+    let sent = crate::asks::load(&task.id)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|ask| {
+            ask.status == crate::asks::ASKED
+                && (ask.id == escalation.ask
+                    || ask.who.contains(&escalation.layer)
+                    || ask.who.contains(layer_code(&escalation.layer))
+                    || ask.what.contains(&escalation.layer))
+        });
+    if let Some(ask) = sent {
+        return result(
+            ESCALATION_ITEM,
+            &text,
+            "generic",
+            "pass",
+            &format!(
+                "root cause {} {} is with its owner (ask {} to {})",
+                layer_code(&escalation.layer),
+                escalation.layer,
+                ask.id,
+                ask.who
+            ),
+            "",
+        );
+    }
+    result(
+        ESCALATION_ITEM,
+        &text,
+        "generic",
+        "fail",
+        &format!(
+            "this task is at {} but its root cause is at {} ({}): raise the task's layer \
+             (`harness task edit --layer {}`) or send an ask to that layer's owner \
+             (`harness ask add \"<what they must do>\" --who \"{}\"` then `harness ask send`) — \
+             why: {}",
+            layer_code(current),
+            layer_code(&escalation.layer),
+            escalation.layer,
+            escalation.layer,
+            escalation.layer,
+            escalation.why
+        ),
+        "",
+    )
 }
 
 /// `None` when the session name is empty: no session answers for anything.
@@ -6121,6 +6297,124 @@ mod tests {
         .unwrap();
         let text = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
         assert!(text.contains("\"layer\": \"system\""), "{text}");
+    }
+
+    #[test]
+    fn the_ladder_orders_layers_from_task_to_platform() {
+        assert_eq!(layer_rank("task"), Some(0));
+        assert_eq!(layer_rank("platform"), Some(4));
+        assert_eq!(layer_rank(""), Some(0));
+        assert_eq!(layer_rank("nonsense"), None);
+        assert!(layer_above("system", "task"));
+        assert!(layer_above("platform", "cross_org"));
+        assert!(!layer_above("task", "system"));
+        assert!(!layer_above("system", "system"));
+        assert!(!layer_above("nonsense", "task"));
+    }
+
+    #[test]
+    fn an_escalation_must_be_above_the_task_layer_and_say_why() {
+        let (_home, root) = sandbox("tasks-escalate-");
+        let mut task = new_task(
+            &root,
+            "Fix the retry",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
+        amend(
+            &mut task,
+            "layer module",
+            &[("layer", Value::String("module".to_string()))],
+        )
+        .unwrap();
+        // Not above the task's own layer: refused.
+        let error = escalate(&mut task, "module", "the module is the cause", "").unwrap_err();
+        assert!(error.message.contains("must be above it"), "{}", error.message);
+        // No reason: refused.
+        let error = escalate(&mut task, "system", "short", "").unwrap_err();
+        assert!(error.message.contains("say why"), "{}", error.message);
+        // Above and with a reason: recorded, on the history, and in the record.
+        let escalation = escalate(&mut task, "P7", "the service owns the retry policy", "").unwrap();
+        assert_eq!(escalation.layer, "system");
+        assert_eq!(task.escalation.as_ref().map(|e| e.layer.as_str()), Some("system"));
+        assert!(task.history.iter().any(|entry| entry.what.contains("escalated to P7")));
+        let stored = load(&task.id).unwrap();
+        assert_eq!(stored.escalation.map(|e| e.layer), Some("system".to_string()));
+    }
+
+    #[test]
+    fn a_task_with_an_escalation_cannot_close_until_raised_or_asked() {
+        let (_home, root) = sandbox("tasks-escalate-dod-");
+        let mut task = new_task(
+            &root,
+            "Fix the retry",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
+        amend(
+            &mut task,
+            "layer module",
+            &[("layer", Value::String("module".to_string()))],
+        )
+        .unwrap();
+        escalate(&mut task, "system", "the service owns the retry policy", "").unwrap();
+        // Still at module, no ask: refused, naming both layers and the two ways out.
+        let results = evaluate(&root, &task, true).unwrap();
+        let blocked = verdicts(&results, ESCALATION_ITEM);
+        assert_eq!(blocked.status, "fail", "{}", blocked.detail);
+        assert!(blocked.detail.contains("P6") && blocked.detail.contains("P7"), "{}", blocked.detail);
+        assert!(blocked.detail.contains("--layer system"), "{}", blocked.detail);
+        // Raised to the root cause's layer: within the task now.
+        let mut raised = task.clone();
+        amend(
+            &mut raised,
+            "layer system",
+            &[("layer", Value::String("system".to_string()))],
+        )
+        .unwrap();
+        let results = evaluate(&root, &raised, true).unwrap();
+        let passed = verdicts(&results, ESCALATION_ITEM);
+        assert_eq!(passed.status, "pass", "{}", passed.detail);
+        assert!(passed.detail.contains("raised to P7"), "{}", passed.detail);
+        // Or an ask to that layer's owner, sent: the escalation is with its owner.
+        let ask = crate::asks::add(
+            &task.id,
+            "Move the retry policy into the service",
+            "the system owner",
+            "",
+            "the service owns the retry policy",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        let mut asked = task.clone();
+        asked.escalation.as_mut().unwrap().ask = ask.id.clone();
+        let results = evaluate(&root, &asked, true).unwrap();
+        let with_ask = verdicts(&results, ESCALATION_ITEM);
+        assert_eq!(with_ask.status, "pass", "{}", with_ask.detail);
+        assert!(with_ask.detail.contains("with its owner"), "{}", with_ask.detail);
+        assert!(with_ask.detail.contains(&ask.id), "{}", with_ask.detail);
+    }
+
+    #[test]
+    fn a_project_can_switch_the_escalation_item_off() {
+        let (home, _root) = sandbox("tasks-escalate-off-");
+        let root = repo(&home, "root", "\n[dod]\ndisable = [\"escalation\"]\n");
+        let mut task = new_task(
+            &root,
+            "Fix the retry",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
+        escalate(&mut task, "system", "the service owns the retry policy", "").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        assert!(!results.iter().any(|result| result.id == ESCALATION_ITEM));
     }
 
     /// A second engineer on the same machine, with a roster that keeps `default` answering.

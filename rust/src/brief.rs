@@ -355,6 +355,14 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 task.layer
             ));
         }
+        if let Some(escalation) = &task.escalation {
+            body.push(format!(
+                "  Escalated: root cause at {} {} — {} (raise the task's layer or send the ask)",
+                tasks::layer_code(&escalation.layer),
+                escalation.layer,
+                util::one_line(&escalation.why, 120)
+            ));
+        }
         body.push(format!("  {}", dod_line(task)));
         let accept = acceptance_line(task, 5);
         if !accept.is_empty() {
@@ -586,6 +594,14 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         ));
         if !task.goal.is_empty() {
             must.push(format!("  Goal: {}", util::one_line(&task.goal, 160)));
+        }
+        if let Some(escalation) = &task.escalation {
+            must.push(format!(
+                "  Escalated: root cause at {} {} — {} (raise the task's layer or send the ask)",
+                tasks::layer_code(&escalation.layer),
+                escalation.layer,
+                util::one_line(&escalation.why, 120)
+            ));
         }
         must.push(format!("  {}", dod_line(task)));
         let accept = acceptance_line(task, 5);
@@ -1980,6 +1996,28 @@ mod tests {
         assert!(!tight_trimmed.contains("Method:"), "{tight_trimmed}");
         assert!(!tight_trimmed.contains("Auth: no approvals"), "{tight_trimmed}");
         assert!(tight_trimmed.contains("Auth: approvals pending: R-"), "{tight_trimmed}");
+    }
+
+    #[test]
+    fn both_layouts_show_an_escalated_root_cause() {
+        let world = world();
+        let project = world.project();
+        let mut task = world.make_task("Route the gift endpoint", "3h");
+        task.layer = "module".to_string();
+        tasks::save(&mut task).unwrap();
+        tasks::escalate(&mut task, "system", "the retry loop lives in the shared gateway client", "")
+            .unwrap();
+        let default = session_brief_mode(&project, "", "default").unwrap();
+        let trimmed = session_brief_mode(&project, "", "trimmed").unwrap();
+        for brief in [&default, &trimmed] {
+            assert!(
+                brief.contains(
+                    "Escalated: root cause at P7 system — the retry loop lives in the shared gateway client (raise the task's layer or send the ask)"
+                ),
+                "{}",
+                brief
+            );
+        }
     }
 
     #[test]

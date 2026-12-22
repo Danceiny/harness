@@ -26,6 +26,9 @@ keeps channel logic out of the Rust core.
   separately. A simulated trial is listed separately and never counts as user validation.
 - **Internal refactors may skip the market steps.** `kind = "internal_refactor"` may set user and paid
   validation to `not_applicable`; an external opportunity may not.
+- **A pending measurement is a placeholder, not a result.** The four #18 metrics stay `pending` with
+  `value: null` and a note `待 #18 实测` until measured; only a numeric value backed by recorded evidence
+  makes a metric `recorded`.
 - **Re-running creates no duplicate record.** A task whose title already exists for the same
   opportunity is reused; the run reports it instead of calling `harness task new` again.
 
@@ -43,7 +46,8 @@ while an unauthorized opportunity has a completed trial or a non-pending decisio
 ## Harness commands that enforce this
 
 - `harness task new` / `harness task relate` — the tasks of the opportunity and their links.
-- `harness checkpoint` / `harness handoff` — the handoff and its resume state.
+- `harness checkpoint` / `harness handoff` / `harness handoff --check` — the handoff, its resume state, and
+  the check that it is current and portable before a successor resumes from it.
 - `harness prove` — the recorded evidence ids cited by the record.
 - `harness ask add` / `harness ask send` / `harness ask answer` — the owner's authorization.
 - `python3 experiments/sell-04/validate_opportunity.py <record>` — the rules above (outside the binary).

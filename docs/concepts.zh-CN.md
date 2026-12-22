@@ -98,7 +98,7 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
 
-**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。它会显示在 `harness task show`、会话简报和交接中；在根因之下修复时拒绝的升级闸门尚未实现（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
+**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
 
 **状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。
 

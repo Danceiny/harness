@@ -124,6 +124,28 @@ fn fix_for(name: &str, scopes: &[String]) -> String {
         .join(" and ")
 }
 
+/// What stands between a tool and being wired at these scopes: the first obstacle an action that
+/// still has to write would hit. Doctor says it instead of telling them to run a command that refuses.
+fn wiring_obstacle(states: &[integrations::ActionState], scopes: &[String]) -> String {
+    states
+        .iter()
+        .filter(|state| {
+            scopes.contains(&state.scope) && matches!(state.state.as_str(), "missing" | "outdated")
+        })
+        .map(|state| state.action.obstacle())
+        .find(|problem| !problem.is_empty())
+        .unwrap_or_default()
+}
+
+/// The obstacle when there is one, the command to run when there is not.
+fn advice(obstacle: &str, command: impl FnOnce() -> String) -> String {
+    if obstacle.is_empty() {
+        command()
+    } else {
+        obstacle.to_string()
+    }
+}
+
 fn disk_free(path: &Path) -> Option<u64> {
     let target = CString::new(path.to_string_lossy().into_owned()).ok()?;
     #[cfg(target_os = "macos")]
@@ -510,7 +532,9 @@ pub fn run(project: Option<&Project>) -> Report {
             report.add(
                 WARN,
                 format!("{label}: out of date ({})", stale.join(", ")),
-                format!("run {}", fix_for(item.name, &stale)),
+                advice(&wiring_obstacle(&row.states, &stale), || {
+                    format!("run {}", fix_for(item.name, &stale))
+                }),
             );
         } else if !partial.is_empty() {
             let mut missing: Vec<String> = row
@@ -531,7 +555,9 @@ pub fn run(project: Option<&Project>) -> Report {
                     partial.join(", "),
                     missing.join("; no ")
                 ),
-                format!("run {}", fix_for(item.name, &partial)),
+                advice(&wiring_obstacle(&row.states, &partial), || {
+                    format!("run {}", fix_for(item.name, &partial))
+                }),
             );
         } else if !wired.is_empty() {
             report.add(
@@ -549,15 +575,23 @@ pub fn run(project: Option<&Project>) -> Report {
             report.add(
                 WARN,
                 format!("{label}: present, not wired in"),
-                format!("run `harness integrate {}`", item.name),
+                advice(
+                    &wiring_obstacle(&row.states, &["user".to_string()]),
+                    || format!("run `harness integrate {}`", item.name),
+                ),
             );
         } else if !row.states.is_empty() {
             report.add(
                 WARN,
                 format!("{label}: present, not wired into this repository"),
-                format!(
-                    "run `harness integrate {} --scope {}` here",
-                    item.name, item.scopes[0]
+                advice(
+                    &wiring_obstacle(&row.states, &[item.scopes[0].to_string()]),
+                    || {
+                        format!(
+                            "run `harness integrate {} --scope {}` here",
+                            item.name, item.scopes[0]
+                        )
+                    },
                 ),
             );
         } else {
@@ -743,6 +777,48 @@ mod tests {
 
     fn lines(report: &Report) -> Vec<String> {
         report.lines.clone()
+    }
+
+    #[test]
+    fn a_symlinked_tracked_agents_md_is_reported_as_the_obstacle_not_as_a_command() {
+        // Holds the environment lock and the scratch machine home for the whole test.
+        let mut home = Home::new("doctor-");
+        let user = home.dir.path().join("user");
+        fs::create_dir_all(user.join(".dsh")).unwrap(); // dsh is present on this machine
+        home.set_more("HOME", user.to_str().unwrap());
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        let root = home.dir.path().join("repo");
+        crate::testutil::repository(&root);
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/ENTRY.md"), "# entry\n").unwrap();
+        std::os::unix::fs::symlink("docs/ENTRY.md", root.join("AGENTS.md")).unwrap();
+        crate::testutil::git(&root, &["git", "add", "-A"]);
+        crate::testutil::git(
+            &root,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=t@x.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "tracked entry",
+            ],
+        );
+        crate::bootstrap::init(&root, "", "", "", false, false).unwrap();
+        let project = Project::new(&root);
+        let report = run(Some(&project));
+        let text = lines(&report).join("\n");
+        assert!(
+            text.contains("tracked file") && text.contains("docs/ENTRY.md"),
+            "doctor names the tracked file behind the symlink: {text}"
+        );
+        assert!(
+            !text.contains("run `harness integrate dsh --scope project` here"),
+            "a command that refuses is not the remedy: {text}"
+        );
     }
 
     fn failing(report: &Report) -> Vec<String> {

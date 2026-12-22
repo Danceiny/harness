@@ -8,6 +8,10 @@
 
 ### Added
 
+- **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
+  记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级
+  （`harness task edit --layer`）或携带升级信息的请示发送给该层 owner（`harness ask send`）之前
+  不能关闭；`[dod] disable = ["escalation"]` 可关闭该项。会显示在 `task show`、会话简报和交接中。
 - **会话简报版式：`[brief] mode = "trimmed"` 与 `harness brief --mode trimmed`（RSI-008，Refs #24）。** 第二种简报版式把四个冻结的必须项放进预算永不丢弃的必须项块——授权（`Auth:`：按 id 列出所有待批准请求与项目契约状态）、目标、未完成完成标准项、交接中的下一步（以及阻塞任务的原因与所需）——可选项压缩后仅在放得下时追加；恢复或压缩的会话省略提醒行（`Tool:`、`Skills:`、`Method:`）。默认仍是已录制版式（`mode = "default"`），逐字节不变；显式 `--mode` 优先于配置文件，配置里的未知值回退到 `default`，未知 `--mode` 是用法错误。`brief::must_have_problems` 返回简报文本缺失的冻结字段（实验的否决检查器）。裁剪版式在长多层级任务上实测少 25% 字符、其恢复会话少 33%；假设、冻结集、留出与结论见 `experiments/rsi-008/`。
 - **可移植任务包：`harness task export` / `harness task import`（2026-12-21 负责人决定，第 3 项：「只在 engineer home，加 task export / import」）。** 任务记录只保存在工程师主目录；没有仓库内镜像（`handoff.in_repo` 仍未实现，项目里的 `[sync]` 被忽略），任务记录永不提交。把任务迁移到另一台机器或另一位工程师，是显式的任务包——一个普通 JSON 文件，schema 为 `harness.task.bundle/v1`：
   - `harness task export <id> [--out FILE]` 写出任务记录（`task.json`）、交接（`HANDOFF.md`）、请示（`asks.json`，如有）以及任务引用的每条证据记录（`meta.json` 和 `output.log` 以 base64 内联，每个文件绑定 SHA-256 摘要与字节数，另含证据 id、项目、日期、退出码与 head）。不带 `--out` 时任务包以 JSON 写到 stdout，便于重定向。任务包在文件和命令输出中都会说明它**不**携带什么：租约、授权请求与授权、焦点指针、其他任务、记忆与教训、收件箱消息、日志、证据产物与会话记录、微变更账本、EKB 发布记录，以及工程师的身份与策略。
@@ -26,6 +30,7 @@
 
 ### Added
 
+- **SELL-04 补漏：#18 的测量保持占位，回放检查它恢复时读到的交接（Refs #35）。** 工作示例机会记录及其模板使用 `opp-20261221-parallel-verify-wait`（#34 问题卡的 id），并把 #34 列为问题来源；新增的 `measurement` 段承载 #34/#18 的四个指标（`wait_minutes`、`rerun_count`、`human_minutes`、`misused_result_count`），一律为 `pending` 占位——`value: null` 且 note 写「待 #18 实测」——绝不当作实测数据。校验器拒绝带值的占位或缺该 note 的占位，也拒绝缺数值或缺已记录证据的 `recorded` 指标（`measurement.<metric>.value` / `.evidence` → `evidence_required` / `blocked_effect_claim`）。回放现在用 `harness init` 写出临时项目契约，并在每次 checkpoint 以及恢复已关闭任务时运行 `harness handoff --check -t <task>`，因此恢复读到的是检查过「当前且可移植」、且仍点名 `opportunity_id=…` 的交接；下一条任务的 checkpoint 跨多次运行只写一次。测试：`experiments/sell-04/test_validator.py`（26 个测试）；文档：`experiments/sell-04/README.md` 与 seller-workflow pack 绑定说明。
 - **双语文档（Refs #53）。** 仓库根目录（`README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`AGENTS.md`、`CHANGELOG.md`）与 `docs/` 下的全部文档均提供简体中文版（`<name>.zh-CN.md`），两版顶部都有语言切换链接；`rust/tests/docs.rs` 中的 `every_english_document_has_a_synced_chinese_edition` 在译本缺失、为空、缺少切换链接，或标题结构与代码块数量与英文版不一致时报错。`experiments/` 下的实验记录属历史产物，保持纯英文；范围与理由写在 `docs/README.zh-CN.md`。未改变 Rust 产品行为。
 
 - **RSI-007 Gear ACE 适配器实验（`experiments/rsi-007/`，issue #23）。** 一个外部进程适配器通过 `testing` 手册驱动固定版本的 Gear v0.2.5 ACE 状态机（`rsi-gear` 0.2.5，tag `v0.2.5`，提交 `cb89ebaf8602b613682d41e501d3e549246b8e1c`；带哈希校验），并产出能被 `harness rsi check` 验证的 `harness.rsi.candidate/v0` manifest：一个离线 fixture（模拟，无模型、无网络）、一条失败降级路径，以及在同一批次/同一模型/同一预算下直接提案与 ACE 的对比（负面结果：baseline 2/3，直接提案 1/3，ACE 提名 anchor 2/3）。没有向 Rust 二进制或其依赖加入任何东西。
@@ -113,6 +118,7 @@
 ### Fixed
 
 - **两次并发的 `make verify` 不再互相破坏。** 黄金语料曾在固定席位（`/tmp/harness-golden/<case>`）回放每个用例，并在用例之间删除重拷，导致另一个工作树的第二次回放破坏第一次：用例损坏、错误的失败和泄漏的 `/tmp` 目录。现在每次回放把每个用例放在私有临时根（`$TMPDIR/harness-golden-<pid>-<seq>/<case>`）下，World 只移除自己的根，下一次回放清扫 pid 已消失的根。证据 id、提交和退出码仍绑定各自的运行。在 `experiments/rsi-006/` 中复现并测量（Refs #18）。
+- **`integrate` 不再通过符号链接改写被跟踪的文件。** 当 `AGENTS.md -> docs/agent-guidance/ENTRY.md` 且两者都在 git 里时，contract 块会落进项目自己的被跟踪文档，弄脏工作树，并可能破坏仓库自己的闸门。`InstructionBlock` 现在用 `git ls-files --error-unmatch` 检查符号链接的目标并拒绝写入；`--dry-run` 会说明它将留下哪个被跟踪文件不动，`doctor` 会把这个障碍报出来，而不是让人重跑 `integrate`。普通的被跟踪文件，或指向未被跟踪文件的符号链接，仍照旧写入。
 - **macOS 通知示例不再丢失通知。** `examples/notify-desktop.sh` 和 `docs/configuration.zh-CN.md` 中的一行示例通过 `system attribute` 从环境读取标题，而 osascript 对某些文本会以 -1700 错误失败（以「授权访问」结尾的标题），所以通知从未显示。两者现在把标题和正文作为参数传入。
 - **ZCode 不再被误报为过期。** ZCode hook 把超时保存在 `timeoutMs` 中；接线状态曾拿它与其他工具使用的 `timeout` 比较，导致 `harness integrate zcode` 每次运行都重写文件，`harness doctor` 一直报告该工具过期。`examples/policy-reinforcement.patch` 为现有的 `policy.toml` 添加部署脚本绊线和 `tweets` 匹配。
 - **Key 的渠道点名它所答复的聊天。** Key 宿主保留工作区消息给网页，除非消息点名它针对的聊天，所以在回合之外提出的批准请求从未到达 IM 聊天。该渠道在 `HAPPYCLAW_CHAT_JID` 中传入聊天。

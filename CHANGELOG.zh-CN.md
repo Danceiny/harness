@@ -8,6 +8,8 @@
 
 ### Added
 
+- **[Orca 插件](orca/README.md)。** 可从侧栏安装完整 CLI、接入已检测到的 Agent，并初始化工作区或恢复任务。插件和 CLI 共用同一发布标签。
+
 - **优先级阶梯与任务 `severity`（Item 37 第 1 批，负责人 2026-12-22 批准）。** `.harness/project.toml` 新增可选的
   `[priority] ladder`：按优先级从高到低排列的等级，默认 `incident > exposure > gate > hygiene`。`harness task new`
   和 `harness task edit` 支持 `--severity <class> [--severity-evidence "<事实>"]`：高于阶梯最低级（默认 `hygiene`）

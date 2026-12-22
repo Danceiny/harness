@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
+
 - **Priority ladder and task `severity` (Item 37, slice 1 — owner approved 2026-12-22).**
   `.harness/project.toml` gains an optional `[priority] ladder`: precedence classes highest first, default
   `incident > exposure > gate > hygiene`. `harness task new` and `harness task edit` take `--severity

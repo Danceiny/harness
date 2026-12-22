@@ -126,6 +126,7 @@ class Rehearsal:
             "TZ": "UTC",
             "HARNESS_NOW": CLOCK,
             "HARNESS_ENGINEER": worker,
+            "PYTHONDONTWRITEBYTECODE": "1",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
         }
@@ -211,6 +212,7 @@ class Rehearsal:
         shutil.copy(HERE / "fixture" / "slugify.py", self.repo / "slugify.py")
         shutil.copy(HERE / "fixture" / "check.sh", self.repo / "check.sh")
         (self.repo / "check.sh").chmod(0o755)
+        shutil.copy(HERE / "fixture" / ".gitignore", self.repo / ".gitignore")
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "eco02@example.invalid")
         self.git("config", "user.name", "eco02")
@@ -479,6 +481,9 @@ class Rehearsal:
                          extra={"HARNESS_SESSION": w2_session}, kind="recheck")
         assert w2_done["exit"] == 0, w2_done
         w2_task_after = self.task_show("w2", task_id)
+        w2_repo_status = self.git("status", "--porcelain", "--untracked-files=all")
+        w2_pycache_ignored = self.git("check-ignore", "-q", "__pycache__/slugify.cpython.pyc")["exit"] == 0
+        w2_gitignore_tracked = self.git("ls-files", "--error-unmatch", ".gitignore")["exit"] == 0
         w2_session_end = self.opencode("session.end", "w2", w2_session, {"reason": "exit"})
 
         # ---------------- rollback (on a copy of the scratch machine) ---------------
@@ -573,6 +578,11 @@ class Rehearsal:
                     ],
                 },
                 "session_end_exit": w2_session_end["exit"],
+                "repo_after_done": {
+                    "git_status": [line for line in w2_repo_status["stdout"].splitlines() if line.strip()],
+                    "pycache_ignored": w2_pycache_ignored,
+                    "gitignore_tracked": w2_gitignore_tracked,
+                },
             },
             rollback=rollback,
             failures=failures,
@@ -885,6 +895,10 @@ class Rehearsal:
            and any(i["id"] == "D2" and i["evidence"] for i in w2["task_after"]["result_items"])
            and any(i["id"] == "verify" and i["evidence"] for i in w2["task_after"]["result_items"]),
            str(w2["task_after"])[:300])
+        ok("after done the fixture repo is clean: no stray bytecode, .gitignore tracked",
+           w2["repo_after_done"]["git_status"] == [] and w2["repo_after_done"]["pycache_ignored"]
+           and w2["repo_after_done"]["gitignore_tracked"],
+           str(w2["repo_after_done"])[:300])
 
         # rollback / uninstall
         after = rollback["after_remove"]

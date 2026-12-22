@@ -172,6 +172,16 @@ def test_replay_script_exists_and_is_posix(case: str):
     return "replay_eco02.sh is valid POSIX shell and ends with an assertable line"
 
 
+def test_fixture_ignores_bytecode(case: str):
+    ignore = HERE / "fixture" / ".gitignore"
+    assert ignore.is_file(), "fixture/.gitignore must ship with the fixture"
+    lines = ignore.read_text(encoding="utf-8").splitlines()
+    assert "__pycache__/" in lines and "*.pyc" in lines, lines
+    run_py = (HERE / "run.py").read_text(encoding="utf-8")
+    assert "PYTHONDONTWRITEBYTECODE" in run_py, "the drill env must stop python writing bytecode"
+    return "fixture/.gitignore covers __pycache__/ and *.pyc; the drill env sets PYTHONDONTWRITEBYTECODE"
+
+
 def test_drill_reruns_offline_and_matches_checks(case: str):
     if os.environ.get("ECO02_SKIP_RERUN") == "1":
         return "skipped: the replay script already ran the drill in this invocation"
@@ -205,6 +215,7 @@ TESTS = [
     test_committed_drill_has_every_scenario,
     test_check_results_passes,
     test_replay_script_exists_and_is_posix,
+    test_fixture_ignores_bytecode,
     test_drill_reruns_offline_and_matches_checks,
 ]
 

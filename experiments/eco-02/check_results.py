@@ -137,6 +137,9 @@ def main(argv=None) -> int:
        and result_items.get("D2", {}).get("status") == "pass" and result_items.get("D2", {}).get("evidence")
        and result_items.get("verify", {}).get("status") == "pass" and result_items.get("verify", {}).get("evidence"))
     ok("w2 session end exit 0", w2["session_end_exit"] == 0)
+    ok("fixture repo clean after done: no stray bytecode, .gitignore tracked",
+       w2["repo_after_done"]["git_status"] == [] and w2["repo_after_done"]["pycache_ignored"]
+       and w2["repo_after_done"]["gitignore_tracked"], str(w2["repo_after_done"])[:200])
 
     # rollback
     rb = drill["rollback"]

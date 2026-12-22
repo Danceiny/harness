@@ -14,7 +14,7 @@
 | OpenCode | **2.6.5**（`~/.opencode/bin/opencode`，sha256 `fda2c78c…`）；插件 API `@opencode-ai/plugin` **1.2.27**（sha256 `7c97113f…`） | 实测 `opencode --version`；事件名来自 `@opencode-ai/sdk` 1.2.27 的 `types.gen.d.ts` |
 | 借用适配器 | **不在本机 PATH 上**（`which agent-hooks` / `which agentseam` 为空，`~/.agent-hooks` 不存在）→ 用**替身** `stub/bin/agent-hooks` + `stub/opencode_plugin_bridge.py` 模拟其三个调用（`install` / `uninstall` / `hook`）与生命周期信封；替身 sha256 记在 `results/drill.json` 的 `pinned.adapter` | 实测 `which`；替身源码 |
 | 版本注记 | eco-01 的盘点（2026-12-22）记 OpenCode 1.19.5；同一路径今天报 `opencode v2.6.5`。本实验钉住今天实测值 2.6.5，差异**记录但未解决** | `results/drill.json` `pinned.versions_note` |
-| 原始事实 | `results/drill.json`（脱敏；53 条内部断言 + 完整步骤与 hook 事件） | `run.py` 生成 |
+| 原始事实 | `results/drill.json`（脱敏；54 条内部断言 + 完整步骤与 hook 事件） | `run.py` 生成 |
 
 支持级别沿用 `docs/integrations.md`：Gemini CLI、OpenCode 都仍是 **`experimental`**——没有对着真实 CLI 的端到端实时回合，本轮只在临时机器里对着替身做了确定性探针。
 
@@ -33,7 +33,7 @@
 
 ### 固定验收条件与回退方式
 
-- **同一任务**：`fixture/slugify.py` + `fixture/check.sh`（D1 折叠重复连字符、D2 去首尾连字符、`verify` 跑 `sh check.sh`）。任务 id `T-eco02-20261222-eco-02-handoff-slugify-collapses`。
+- **同一任务**：`fixture/slugify.py` + `fixture/check.sh` + `fixture/.gitignore`（D1 折叠重复连字符、D2 去首尾连字符、`verify` 跑 `sh check.sh`；`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`，演练环境同时设 `PYTHONDONTWRITEBYTECODE=1`）。任务 id `T-eco02-20261222-eco-02-handoff-slugify-collapses`。
 - **交接**：第一名做到 D1 → `task export` 出任务包 → 第二名 `task import`、`task focus` → 做到 D2 → `dod check` → `done`。
 - **验收**：D1、D2、`verify` 都有证据 id；`done` 关闭任务且所有项 pass/skip。
 - **回退**：在临时机器的副本上 `harness integrate gemini opencode --remove`（清 harness 事件与 skill、保留外部 hook）→ vendor `uninstall`（清每工具件）→ 重新 `harness integrate gemini` 恢复 1 条 harness `Stop`；整机 `rm -rf` 临时目录。
@@ -161,20 +161,20 @@ python3 experiments/eco-02/test_eco02.py
 `replay_eco02.sh` 只在一个 `mktemp` 临时目录里操作（`--keep` 可保留；失败自动保留），成功打印：
 
 ```text
-eco02-replay-ok eco02-drill-ok checks=53/53 task=T-eco02-20261222-eco-02-handoff-slugify-collapses w1_dod_D1=pass w2_state=done stop_entries=2 harness_stops=1 rollback=0 decision=keep out=…
+eco02-replay-ok eco02-drill-ok checks=54/54 task=T-eco02-20261222-eco-02-handoff-slugify-collapses w1_dod_D1=pass w2_state=done stop_entries=2 harness_stops=1 rollback=0 decision=keep out=…
 ```
 
-`python3 experiments/eco-02/check_results.py` 末行 `eco02 checks: 106/106 passed`；`python3 experiments/eco-02/test_eco02.py` 末行 `eco02 tests: 10/10 passed`。重跑 `run.py` 会生成新的 `E-…` 证据 id 并覆盖 `results/drill.json`，所以正文不引用这些 id；只有 `harness prove` 记录的入库证据在 [results/evidence/](results/evidence/) 里固定可查。
+`python3 experiments/eco-02/check_results.py` 末行 `eco02 checks: 107/107 passed`；`python3 experiments/eco-02/test_eco02.py` 末行 `eco02 tests: 11/11 passed`。重跑 `run.py` 会生成新的 `E-…` 证据 id 并覆盖 `results/drill.json`，所以正文不引用这些 id；只有 `harness prove` 记录的入库证据在 [results/evidence/](results/evidence/) 里固定可查。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
-| [run.py](run.py) | 离线演练：临时机器（`user-home` + `harness` 两个临时 home）、w1 Gemini、w2 OpenCode、回滚、失败例、升级回放、暂缓回放、成本表、决定、53 条内部断言；写 `results/drill.json` |
-| [check_results.py](check_results.py) | 离线校验已提交的 `results/drill.json` 与版本化文件（106 条） |
-| [test_eco02.py](test_eco02.py) | 10 条测试：版本化文件、替身映射、未知不当 0、版本钉住、每类场景、`check_results.py`、回放脚本、离线重跑 |
+| [run.py](run.py) | 离线演练：临时机器（`user-home` + `harness` 两个临时 home）、w1 Gemini、w2 OpenCode、回滚、失败例、升级回放、暂缓回放、成本表、决定、54 条内部断言；写 `results/drill.json` |
+| [check_results.py](check_results.py) | 离线校验已提交的 `results/drill.json` 与版本化文件（107 条） |
+| [test_eco02.py](test_eco02.py) | 11 条测试：版本化文件、替身映射、未知不当 0、版本钉住、每类场景、`check_results.py`、回放脚本、fixture `.gitignore`、离线重跑 |
 | [replay_eco02.sh](replay_eco02.sh) | 一键回放：演练 → 校验 → 测试；末行 `eco02-replay-ok …` |
-| [fixture/slugify.py](fixture/slugify.py) · [fixture/check.sh](fixture/check.sh) | 固定交接任务（修复前）与门禁：D1 折叠重复连字符、D2 去首尾连字符 |
+| [fixture/slugify.py](fixture/slugify.py) · [fixture/check.sh](fixture/check.sh) · [fixture/.gitignore](fixture/.gitignore) | 固定交接任务（修复前）与门禁：D1 折叠重复连字符、D2 去首尾连字符；`.gitignore` 忽略 `__pycache__/` 与 `*.pyc`（`check.sh` 的 `import slugify` 在 Python 3.14 会写字节码，否则 `committed` 检查失败） |
 | [stub/bin/agent-hooks](stub/bin/agent-hooks) | **替身**适配器（非真 `agent-hooks`）：`install` / `uninstall` / `hook`，把 Gemini 原生事件与 OpenCode 插件事件包成 harness 读的生命周期信封 |
 | [stub/opencode_plugin_bridge.py](stub/opencode_plugin_bridge.py) | **替身** OpenCode 插件桥：`tool.execute.before` 拒绝 → `throw`，`session.idle` 拒绝 → `continue` |
 | [samples/gemini/events.json](samples/gemini/events.json) · [samples/opencode/events.json](samples/opencode/events.json) | 脱敏原生事件样例与失败例（`source: synthetic`） |

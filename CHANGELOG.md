@@ -1,5 +1,7 @@
 # Changelog
 
+[简体中文](CHANGELOG.zh-CN.md)
+
 All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -54,6 +56,14 @@ All notable changes to this project are recorded here. The format follows
   - `stop` respects Claude Code's `stop_hook_active: true` flag and releases instead of looping infinitely.
 
 ### Added
+
+- **Bilingual documentation (Refs #53).** Every document in the repository root (`README.md`,
+  `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md`, `CHANGELOG.md`) and under
+  `docs/` now has a Simplified Chinese edition (`<name>.zh-CN.md`) with a language switch link at the
+  top of both editions; `rust/tests/docs.rs` (`every_english_document_has_a_synced_chinese_edition`)
+  fails when an edition is missing, empty, has no switch link, or its heading structure or code block
+  count drifts from the English page. `experiments/` records are historical and stay English-only; the
+  scope and its reason are stated in `docs/README.md`. No Rust product behaviour changed.
 
 - **RSI-007 Gear ACE adapter experiment (`experiments/rsi-007/`, issue #23).** An external-process
   adapter drives the pinned Gear v0.2.5 ACE state machine (`rsi-gear` 0.2.5, tag `v0.2.5`, commit

@@ -1,5 +1,7 @@
 # Integrations
 
+[简体中文](integrations.zh-CN.md)
+
 harness is not an agent. It is the layer around whichever agent you run. How tightly it can hold an agent
 depends on what that agent tool exposes, so every integration carries a **level**, and the level says
 exactly what you get.

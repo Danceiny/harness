@@ -1,5 +1,7 @@
 # Security
 
+[简体中文](SECURITY.zh-CN.md)
+
 ## What harness protects against
 
 harness is built for one threat: **a capable agent, acting in good faith, that does something irreversible

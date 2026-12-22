@@ -1,5 +1,7 @@
 # RSI adapter
 
+[简体中文](rsi-adapter.zh-CN.md)
+
 Recursive self-improvement hosts ([Gear](https://github.com/rsi-gear/gear),
 [Sage](https://github.com/ZHangZHengEric/Sage), [RRSI](https://github.com/google-research/rrsi),
 [RSIComposer](https://github.com/FreedomIntelligence/RSIComposer), …) may **propose** changes to how an

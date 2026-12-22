@@ -1,5 +1,7 @@
 # Task lineage — dynamic granularity, fork, writeback
 
+[简体中文](task-lineage.zh-CN.md)
+
 A **task** is the board's unit of commitment (title, goal, DoD, deadline). Real work does not stay at
 one granularity: one chat spawns spikes, sub-agents, parallel hypotheses, and side threads. Harness
 models that without forcing either "one giant task" or "unrelated new tasks".

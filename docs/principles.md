@@ -1,5 +1,7 @@
 # Operating Principles and Leadership
 
+[简体中文](principles.zh-CN.md)
+
 Culture posters do not change agent or team behavior; mechanisms do. `harness` distills six
 operating principles and five leadership principles — strongly influenced by **Context, not Control**
 and high-agency engineering cultures such as ByteDance's ByteStyle and Leadership Principles — into

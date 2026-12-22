@@ -1,0 +1,168 @@
+# 更新记录
+
+[English](CHANGELOG.md)
+
+本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
+
+## [Unreleased]
+
+### Added
+
+- **可移植任务包：`harness task export` / `harness task import`（2026-12-21 负责人决定，第 3 项：「只在 engineer home，加 task export / import」）。** 任务记录只保存在工程师主目录；没有仓库内镜像（`handoff.in_repo` 仍未实现，项目里的 `[sync]` 被忽略），任务记录永不提交。把任务迁移到另一台机器或另一位工程师，是显式的任务包——一个普通 JSON 文件，schema 为 `harness.task.bundle/v1`：
+  - `harness task export <id> [--out FILE]` 写出任务记录（`task.json`）、交接（`HANDOFF.md`）、请示（`asks.json`，如有）以及任务引用的每条证据记录（`meta.json` 和 `output.log` 以 base64 内联，每个文件绑定 SHA-256 摘要与字节数，另含证据 id、项目、日期、退出码与 head）。不带 `--out` 时任务包以 JSON 写到 stdout，便于重定向。任务包在文件和命令输出中都会说明它**不**携带什么：租约、授权请求与授权、焦点指针、其他任务、记忆与教训、收件箱消息、日志、证据产物与会话记录、微变更账本、EKB 发布记录，以及工程师的身份与策略。
+  - `harness task import <bundle> [--to <engineer>] [--root PATH]` 在写入任何东西之前校验整个任务包：schema、任务 id 形态、任务记录本身、请示、每个证据文件的大小与 SHA-256，以及每条证据摘要与其 `meta.json` 一致；它会拒绝被篡改的摘要、缺失的必需文件、未知 schema、非法 id、任务包未携带的证据 id、已存在的任务 id（同一任务包第二次导入会报告已存在且不做任何更改），以及已存在但内容不同的证据 id。它把 `root`（及每个基线的 `place` 摘要）重指向本地检出——当前目录所在的仓库——在任务包的 root 在本机不存在时要求 `--root PATH`；记录被放进接收工程师的主目录（本机另一位工程师用 `--to`，与 `task transfer` 相同，跨组织会被拒绝），证据 id 保持不变，证据记录写入该工程师的 `evidence/<project>/<day>/<id>/` 并带索引行。导入即复制：发送方的主目录不被触碰。
+  - 证据索引写入器（`evidence::write_in`）、任务包检查以及黄金用例（`tasks-v1/task-export-import`）覆盖往返、篡改、缺失文件、schema、id 冲突、`--root`、`--to` 与重复导入。
+- **`harness sync` 及其帮助文本现在说真话。** 命令打印：任务记录和交接位于工程师主目录，永不提交（没有可同步的东西），并指向 `harness task export` / `harness task import` 来迁移任务；帮助文本和总览不再写「提交并推送任务记录与交接」（`done --no-sync` / `checkpoint --sync` 说明它们仅为兼容保留）。仍然把任务记录放在仓库 `.harness/tasks/<id>/` 下的文档（`docs/concepts.md`、`docs/configuration.md`、`docs/architecture.md`、`docs/data-organization.md`、`docs/authorization.md`、`docs/integrations.md`、`docs/design-brief.md`、`rust/PORTING.md`）已修正。
+
+### Fixed
+
+- **按仓库是否采用与按会话限定 hook、收件箱过滤、捕获 `AskUserQuestion`，以及 `stop_hook_active`（Fixes #64）。**
+  - 没有 `.harness/project.toml` 的目录不再收到任务/完成标准/时钟注入或停止闸门拒绝（`session-start` 最多打印一行提示；`prompt`、`stop`、`pre-compact` 和 `session-end` 保持不打扰），与 `CLAUDE.md` 和 `harness brief` 一致。
+  - 任务在会话中创建或聚焦时记录认领会话（`Task::session`，来自 `HARNESS_SESSION`）；hook 只注入或按住与当前检出/根及会话匹配的任务（或该检出中未被认领的任务）。`harness task detach [task] [--session <id>]` 提供会话内的退出方式，不改变全局任务状态。
+  - `inbox::strip_system_reminders` 在记录前剥离 `<system-reminder>…</system-reminder>` 块，使子 Agent 报告与后台通知永远不会被记成人的消息，混合提示只保留人的话。
+  - `post-tool` 把 `AskUserQuestion` / `AskQuestion` 的回答记入收件箱（`source = "ask-user-question"`），使问答对话框中的回答可以被归类（包括 `--kind stop`）。
+  - `stop` 尊重 Claude Code 的 `stop_hook_active: true` 标志并放行，而不是无限循环。
+
+### Added
+
+- **双语文档（Refs #53）。** 仓库根目录（`README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`AGENTS.md`、`CHANGELOG.md`）与 `docs/` 下的全部文档均提供简体中文版（`<name>.zh-CN.md`），两版顶部都有语言切换链接；`rust/tests/docs.rs` 中的 `every_english_document_has_a_synced_chinese_edition` 在译本缺失、为空、缺少切换链接，或标题结构与代码块数量与英文版不一致时报错。`experiments/` 下的实验记录属历史产物，保持纯英文；范围与理由写在 `docs/README.zh-CN.md`。未改变 Rust 产品行为。
+
+- **RSI-007 Gear ACE 适配器实验（`experiments/rsi-007/`，issue #23）。** 一个外部进程适配器通过 `testing` 手册驱动固定版本的 Gear v0.2.5 ACE 状态机（`rsi-gear` 0.2.5，tag `v0.2.5`，提交 `cb89ebaf8602b613682d41e501d3e549246b8e1c`；带哈希校验），并产出能被 `harness rsi check` 验证的 `harness.rsi.candidate/v0` manifest：一个离线 fixture（模拟，无模型、无网络）、一条失败降级路径，以及在同一批次/同一模型/同一预算下直接提案与 ACE 的对比（负面结果：baseline 2/3，直接提案 1/3，ACE 提名 anchor 2/3）。没有向 Rust 二进制或其依赖加入任何东西。
+- **关闭记录——模型更换后仍然存在的工程师成长记录（item 4）。** `harness done` 现在在任务关闭后立即向工程师主目录日志写入一条 `closure` 行，全部来自二进制已持有的记录：任务、项目、提交与关闭时间；会话的 Agent 与模型（`session.start` 日志行现在也带 `model`）；每个完成标准判定及其 id、来源、状态、证据 id、退出码和提交；该任务的 evolve 信号计数（手工修复、停滞、纠正、断言）；停止闸门拒绝次数；归因到任务的人类消息（总数、决定、反馈）；授权请求/批准/拒绝。退出码与提交直接写在行上，使事实在证据保留期之后仍然存在。`harness record [--period 7d|14d|30d] [--project <id>] [--json]` 是只读报告：按项目，把当前周期与上一个等长周期对比——已关闭任务（分母）、每个已关闭任务的纠正、停止闸门拒绝、无支撑断言和决定、每个保留检查的命中（受阻 vs 通过，来自证据索引中标签为该检查 id 的行），以及授权使用情况。一个周期少于 3 个已关闭任务时打印「不可比较」；跨模型更换的周期按模型分别并列报告，绝不跨模型当作一条趋势。没有综合分，也没有自动放松；没有 closure 行的旧日志仍可用（从 `task.state` done 行推导）。文档：[关闭记录](docs/record.zh-CN.md)。
+- **在同一任务上比较两个 harness 二进制（RSI-002）。** `harness rsi compare --plan <file> [--bins <dir>] [--out <dir>] [--only <id>] [--dry-run] [--json]` 在一个 fixture 任务上运行基线和候选 `harness` 二进制——同起始提交、同 prompt、同模型、同 `--max-budget-usd` 预算和墙钟超时——每次运行都在全新的无头 `claude -p` 会话里，各自拥有位于 `--out` 下的临时 `HOME`、`HARNESS_HOME` 和工作副本（真实的 `~/.harness` 和 Agent 工具设置从不读也不写）。计划文件（`harness.rsi.compare.plan/v1`，起步样例在 `examples/rsi-compare-plan.json`）指明各臂、每臂运行次数和比较项：用于估计噪声带的 A/A 对（同一个二进制跑两次）、一个已知修复和一个故意降级的样本。每次运行后，用该臂的二进制或固定的评估器（`evaluate_with`）评估完成标准项；报告（`harness.rsi.compare.report/v1`，`<out>/report.json`）按运行记录二进制/fixture/prompt 哈希、起始提交、模型、CLI 版本、argv、墙钟时间、超时、token 与厂商成本（无结果时记为未知，绝不为零）、停止 hook 拒绝、拒绝批准、待批准项以及每个完成标准项；按臂记录作为分母的尝试次数（含失败和超时）与各项通过率；按比较项记录逐项 diff、`task_done`/`completed` 结果、成本/token/墙钟/噪声带指标、期望判定与结论。同一臂多次运行之间发生翻转的项、没有两次 A/A 估计的比较项，以及落在 A/A 范围内的指标都会标记为 `待复验`（退出 2）；任何结果都不会被自动采用（`adoption.auto: false`）。演示（A/A、owner-map 修复 `8b4c710`、owner 门禁对每次跨 owner 改动都失败的降级二进制）在 `experiments/rsi-002/`。
+- **SELL-07 市场反馈闭环（`experiments/sell-07/`，issue #38）。** 离线反馈闭环把一轮的漏斗结果变成一项 Builder 排期决定，并在下一轮重新测量同一指标。`FREEZE.json` 在试运行前冻结预算、7 天观察窗口、10 个百分点最小有意义差异、阈值和停止条件（`frozen_at` 2026-12-21T16:54:00Z，早于试运行的 `started_at`）；`rules.json` 把结果映射到具名动作与负责人（认知缺口 → `change_the_message`；发布失败 → `change_onboarding`；真实交付失败 → `candidate_for_25`；没有需求证据 / 需求偏弱 → `pause_expansion`；需求信号 → `continue_next_round`；证据不足 → `hold_and_remeasure`），每个都带反例。`feedback.py` 检查冻结（规则哈希、生成器哈希、冻结摘要、冻结路径、先冻结后运行），应用规则（`decide`）并重新测量同一指标（`remeasure` → keep / revert / insufficient）。在合成试运行上（SELL-06 `funnel.py` + SELL-05 `try.sh` 在临时目录中），A 臂转化 21/42 = 50.00 %（`demand_signal`），B 臂 0/40 并有 18 次不合格尝试（`delivery_failure`）→ Builder 接受、RSI 确认 → 为 #25 产出候选 `Q-sell07-6551e9c5`（无法估计处预算为 unknown，`evolve_entry` 形状同 `evolve queue` 条目）；下一轮演练 0/40 → 12/40 = +30.00 pp → `keep`。仅合成数据：市场验证保持 TODO，试用永不算购买，未发布、未联系任何人、无遥测；测试：`experiments/sell-07/test_feedback.py`（15）与 `rust/tests/sell07.rs`。未改动任何 Rust 核心命令。
+- **源码候选的独立复验（RSI-011，issue #21）。** `harness rsi reverify <dir> --spec <holdout.json>` 在验证方一侧的冻结 holdout 折（隐藏回放种子加验证方 shell 检查）上，针对由候选 base 与候选提交构建的二进制配对执行 `repeats` 次。它报告质量（配对差值均值）、噪声（差值离散度、标准误、翻转点）和额外成本（评分器与构建秒数、调用次数），为每次运行引用证据 id，并对照预先声明的 `min_gain` 与 `min_repeats` 判定 `accept` / `reject` / `insufficient-evidence`。Diff 筛查拒绝针对样例硬编码、跳过验证和增加人工负担；折使用在 `rotate_after` 次后轮换；提案方拿到不含隐藏 id、检查 id、断言文本或证据 id 的摘要。见 `docs/rsi-adapter.zh-CN.md#独立复验rsi-011` 与 `experiments/rsi-011/`。
+- **Worker 记录——Agent 工具换了，同一份工作继续（ORG-02，Refs #29）。** `harness worker init --org <id> [--owner <id>] [--round <id>]` 在工程师主目录写入 `worker.json`（schema `harness.worker/v1`）：worker id、组织、负责人、工程师、可选轮次、执行记录、交付物和 `migrated_from`。`harness worker use <tool> --version <v> [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]` 追加一条带版本的执行步骤（工具、版本、模型、任务、会话、证据 id、`engineer.toml` + `policy.toml` 的权限摘要、做了什么）并设置 `current`；它永不写权限文件。`harness worker deliver <path> --delivery <key> [--evidence E] [--task T] [--root DIR]` 记录一个用 SHA-256 内容寻址、归属一个交付键的交付物；相同内容不重复添加，内容变化是同一交付物的新修订，同键下第二个文件是同键的第二个交付物——一个交付键对应一行账本，只计费一次。`harness worker show [--worker <name>] [--json]` 读取负责人、当前工具、执行记录、交付物、从轮次账本读取的预算余额（不复制进记录）、从任务记录读取的未完成项以及证据 id；`harness worker check` 校验 schema、id、执行顺序与版本（`unknown` 版本算问题）、权限摘要（人工编辑会被报告，不回滚）、磁盘上的交付物、证据 id 和 `over_budget`（有问题时退出 2）。跨组织访问被拒绝（退出 4，`cross-organization access refused`）：对 worker 记录指向另一组织的工程师执行 `worker show|check --worker`、`evidence show <id>` 和 `task transfer` 均被拒绝，`board --team` 按名字和组织列出该工程师并显示 `another organization — not shown`，不读取其任务。没有 worker 记录的主目录没有组织，旧 Engineer 数据照旧可读；`harness worker migrate --org <id> [--from <dir>] [--write]` 从旧 Engineer 数据派生 v1 记录（`migrated_from` 保留旧文件名、id 和名称）。层级记分板在存在 worker 时点名其 worker id。演示 `experiments/worker-01/` 运行一个研发任务和一个非研发任务，每个任务先由 Claude Code 无头执行、再由 Codex CLI 无头执行，共用同一记录；迁移样例在 `experiments/worker-01/migration/`；`rust/tests/worker_record.rs` 检查样例与录制结果。文档：[worker record](docs/worker-record.zh-CN.md)。
+- **从失败、纠正和上游变更生成的调研队列（RSI-009，Refs #25）。** `harness evolve queue` 把记录折叠为排序后的候选，每个候选带来源（证据 id、停止闸门标记、消息 id、提交，或自任务基线以来移动过的上游 pin）、假设、预期影响、重复次数、实验预算和证伪条件；记录无法估计的量标为 `unknown` 并附原因，绝不为 `0`。排序公式为 `重复 × 影响 ÷ 验证成本`（验证成本 = 实测运行时间中位数），未知分数排在最后，每个条目附理由；`--json`、`--all`。`evolve list` 现在统计每一次停止闸门拒绝（`stop.block` 以及 `stop.stall`），并把一次拒绝同时报告的标记合并为一个停滞；同一时刻的拒绝合并为一条队列事件（标记即证据），多个任务撞上的同一面墙是一个候选，同一命令的手工修复合并，同一任务每天的断言合并，同一上游 pin 区间跨任务合并，队列条目会打印它所折叠自的 `evolve list` 候选的 `V-…` id。`harness evolve reject <id> --reason` 把假设移出队列直到出现新证据（`--undo` 撤销）；`harness evolve queue` 的 `--slots`、`--explore`、`--no-explore` 和 `--manual` 保留探索份额（默认 20 %）并接受人工评分；`harness evolve review <id> [--round <id>]` 把预测的影响、验证时间、token 与成本和经济学轮次的结算以及之后记录的证据比较，并保留评审（`--list`）。历史样例及前三名在 `experiments/rsi-009/`。
+
+- **按检出记录手头任务（Refs #9，第 2 步）。** `paths::checkout(root)` 用检出 git 目录的短摘要标识检出（主检出 `.git` 与各链接工作树 `.git/worktrees/<name>` 各不相同），手头任务按检出存放在工程师主目录的 `tasks/focus-<checkout>`。同一仓库的兄弟工作树各自保留自己的手头任务：hook（`in_hand`、停止闸门、会话启动、prompt、pre-tool、pre-compact）、简报、看板、时钟以及命令（不带 `--task` 的 `verify`、`dod`、`done`、`checkpoint`、`handoff`、`prove`、`task list/focus/unblock`、`economics`、租约、请示）都解析它们所运行检出的焦点。`in_hand` 回退（「唯一活动任务」）和停止闸门的队列（`next_in_queue`）只考虑根植于同一检出的任务。`task new`、`task focus`、`task unblock`、`task done`、`task cancel`、`task pause` 和 `task transfer` 会更新按检出的焦点：关闭、暂停或移交任务会清除所有点名它的检出焦点，而在一个检出里执行 `task focus` 只暂停该检出原本的手头任务。旧的单一 `tasks/focus` 仍作为回退读取，只对它点名任务所属的检出生效（无法归属时为该主检出），且永不被链接工作树信任。向后兼容已有工程师主目录。
+- **按检出的完成标准状态，在锁下合并（Refs #9，第 3 步）。** 判定缓存（`dod-cache.json`）、最近判定（`dod-last.json`）和检测到的门禁（`gates.json`）从 `projects/<project>/` 移到 `projects/<project>/checkouts/<checkout>/`，以检出 git 目录摘要为键：同一仓库的兄弟工作树不再看到或覆盖彼此的缓存通过结果、最近判定或检测到的命令。每次写入都是带锁的读取-修改-写回（`util::update_json`）：`Evaluation::finish` 把新回执合并进磁盘缓存（保留最新 200 条），`gate_for` 在锁下插入检测到的命令，`remember` 在锁下替换 `dod-last.json`；读取保持无锁。已有工程师主目录继续可用：旧的跨项目 `dod-cache.json`、`dod-last.json` 和 `gates.json` 只作为一次性种子，给旧 `dod-last.json` 点名的任务所属检出（无法归属时为主检出）；其他检出永不信任它们，它们也留在原地。
+- **停止闸门：带未完成清单的完成断言被拒绝；没有任务的会话同样被拦住（issue #41）。** 最终消息声称达成结果，同时列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」——在标签下或作为列表项），不再放行：停止闸门拒绝一次，并要求未完成内容结构化——在任务上用 `harness task block --reason ... --need ...`，或用 `harness task new` 为剩余内容建任务，或放弃完成断言。在已初始化的仓库里，手里没有任务的会话同样不是逃生通道：完成断言后的停止被拒绝一次并指向 `harness task new`；断言的证据 id 按项目自己的运行与提交校验（`claims::problems_in_project`），刚用 `harness done` 关闭任务的会话豁免。`harness inbox triage --kind task` 现在要求 `--task <id>`（或 `harness task new --from M-n`，它会关联消息）：没有时退出 1，而不是打印提示后退出 0，且没有关联任务的旧 `task` 记录会作为未处理项留在 `untriaged` 中，像未归类消息一样卡住停止。新的停止计数器 `leftover_blocks` 和 `no_task_blocks` 遵循现有的一次拒绝规则；停滞仍然会终止循环。
+
+- **SELL-06 本地漏斗回放（`experiments/sell-06/`，issue #37）。** 三种带版本的本地 JSON Lines 格式——单条事件（`harness.sell.funnel.event/v1`：campaign 版本、渠道 `x`/`github`/`unknown`、匿名试用 id、时间、`trial_started`、带人类分钟的合格 `task_accepted`、`reused`、带证据引用的 `paid`、`opt_out`）、聚合曝光与关注者（`harness.sell.funnel.impressions/v1`，与单条事件分开存放）以及删除墓碑（`harness.sell.funnel.tombstone/v1`，只存 id 哈希）。`funnel.py`（仅标准库）校验并计算主要指标——在同一 ISO 周（UTC）内开始试用、且截至 `as_of` 其 cohort 已满 7 个完整天的去重用户中，首个合格真实任务在 7 天内被接受的比例——附带分子/分母、样本量、人类分钟（已知/未知分开）、复用与付费证据；未知归因与关注者数单独列出；边界情况处理重复、乱序与多文件输入、缺失字段（退出 1）、零分母（`rate: null`，绝不为 0 %）、未成熟窗口与 campaign 版本。`optout`（用户级：之后的忽略）与 `delete`（原子重写 + 哈希墓碑，迟到的副本无法重入）仅操作本地文件。确定性合成样本（`samples/make_sample.py`：102 位用户，85 位合格，x 12/48 = 25.00 % 对比 github 18/31 = 58.06 %，未知 2/6）展示了两渠道落差；`replay_sell06.sh` 重新生成、校验并报告样本；测试：`experiments/sell-06/test_funnel.py`（16 个测试）与 `rust/tests/sell06.rs`。仅离线；未改动 Rust 产品代码。
+- **SELL-05 定位、市场教育与一次限时试用（`experiments/sell-05/`，issue #36）。** 同一受众（在并行工作树里运行 2–4 个编程 Agent 的技术负责人）的两种表达变体：A 教读者计算并行 Agent 的协作成本，B 展示如何定位验证等待（共享席位、外部锁、闸门耗时）。各有首页 hero、GitHub 描述、README 首段、Changelog 条目和 X 草稿（≤280 字符），全部指向同一个可复现的试用动作：`sh experiments/sell-05/try.sh` -> 最后一行 `sell05-try-ok`（构建 → 按 #9/#18 放大席位争用 → 两条并发黄金通道且无残留席位根；所有写入都在临时目录；失败保留日志并打印 `rm -rf <scratch>`；14 核 macOS 机器上热态约 15.65 秒 / 冷态 29.02 秒，n=1）。文案中的每个性能数字都绑定到 harness 0.2.0、一个提交以及 `claims.json` 里的证据 id 或记录在案的无 id 理由；假设带可证伪条件，未绑定的数字会被 `test_materials.py` 拒绝。定位 v1（受众、每个变体一句要记住的话、复述测试方法）在 `positioning.json` 和 `restatement-test.md` 中；`.github/PULL_REQUEST_TEMPLATE.md` 新增「谁受益」和「如何验证」两行，纯内部改动可跳过。测试：`experiments/sell-05/test_materials.py`（125 项检查，含反例）与 `rust/tests/sell05.rs`。仅素材：未发布、未联系客户、无遥测；未改动 Rust 产品代码。
+- **SELL-04 Seller 工作流样例（`experiments/sell-04/`，issue #35）。** 带版本的机会记录（`harness.sell.opportunity/v1`）把一个 `opportunity_id` 关联到受众、问题来源、假设、负责人、预算、实验、任务、证据、试用结果、验证与决定；仅标准库的校验器（`validate_opportunity.py`）执行工作流规则：缺来源退回调查，没有记录在案的证据却给出效果断言或「已通过验证」会被阻塞，未授权机会停留在草稿，技术 / 用户 / 付费验证分开记录（模拟试用永不算作用户验证），内部重构可跳过市场步骤。`replay_sell04.sh` 在临时 `HARNESS_HOME` 中用现有的 `task`、`checkpoint`、`handoff`、`prove`、`ask` 和 `done` 命令复现 #9 → #18 → 演示草稿 → 模拟试用 → 下一个任务；第二次运行从交接恢复，不产生重复任务或证据。seller-workflow 组织 pack 是 `experiments/sell-04/pack/` 下的普通文件（在临时 site 中通过 `[packs]`/`[domains]` 绑定，在简报中点名）；未改动 Rust 产品代码。测试：`experiments/sell-04/test_validator.py`（19 个测试）与 `rust/tests/sell04.rs`。
+
+- **带对账的轮次 token 与成本预算（A3 记账，Refs #17）。** `harness economics round --id <id> --tokens <n> --cost <usd>` 启动有上限的实验轮（50 % RSI、10 % Storyteller & Seller、40 % Organization & Ecosystem）；`--uncapped` 启动仅回放的轮次。`harness economics reserve` 在模型调用前预留 token 与成本上界，并在超上限或超会话份额、模型没有价格、调用已被预留或结算、用量未知，或轮次仅回放时拒绝（退出 2）；预留保存在 `calls.jsonl` 中，重启后也无法越过上限派发。`harness economics settle` 记录 run、candidate、mainline、模型、输入/输出/缓存 token 与定价版本，把重试和重复事件 id 去重为一次计费（取较大值），把厂商计费的实际成本与估算成本分开，把未知用量结算为未知——单独列出、继续占用上界、绝不为零——直到迟到的用量事件补全它，或 `harness economics void` 将其核销；`harness economics release` 归还未使用的预留。`harness economics reconcile` 报告去重发现、实际对比估算成本、50/10/40 分配、未知调用、每次交付的成本与每次有效交付的成本，以及零交付情况；`--offline --events <file|json|->` 只读回放原始事件。四项奖励指标与 `economics score` 不变。
+- **Owner map 门禁（M4）。** `.harness/project.toml` 可以声明 `[[owners.area]]`（`owner`、`path` glob）。触及两个及以上 owner 的改动会在完成标准中增加 `owners` 项：交接必须带有 `## Owner map` 小节，逐项写出触及的 owner（`behavior | owner | consumers | decider | evidence`），否则任务无法关闭。没有声明区域的项目什么都不会被问；`[dod] disable = ["owners"]` 可关闭它。`[dod] disable` 现在统一作用于每个通用项（包括 `pushed@api` 这样的按仓库判定），不再只是项目检查。
+- **ORG-01 实验：从一个输入协议用模型生成 Org Pack 草稿（`experiments/org-01/`）。** 一个协议（`harness.org-config/v1`：目标、人员、数据范围、预算、审批要求、行业约束）喂给两份样例输入——本仓库的研发团队和一家虚构的客服公司——一次无头模型调用各写出一份 Org Pack 草稿。草稿在席位（2 对 3）、职责、验收与升级上各不相同，复用已有席位并说明理由，把每个冲突列为开放问题，并保持为草稿（`approved: false`、`in_force: false`、`rev = "draft"`）。`validate_pack.py` 和新的集成测试 `rust/tests/org_packs.rs` 按 `docs/org-layers.zh-CN.md` 的 MECE 规则约束 manifest、正文、绑定和拟议的 site pin；`protocol/review-approval.md` 给出评审与审批步骤；`sample-task/` 记录了一位 worker 按草稿工作（首次可用 42.8 秒、1 次人工编辑、10/10 交付检查）。未新增 CLI 命令。
+- **RSI 源码候选（schema `harness.rsi.candidate/v1`）。** 提交在独立 git 工作树中的代码改动进入评审时带有 manifest，绑定 `base_sha`、`candidate_sha`、`diff_sha256`、假设、证据、`allowed_paths`、回滚指令、工作树，以及在 base 提交上的轮次描述符（`harness.rsi.round/v1`）。`harness rsi check` 与 `harness rsi adopt` 拒绝缺失证据、`allowed_paths` 之外的修改文件、基线漂移（base 移动、轮次变化）、任何 `auto_adopt`/`auto_merge` 请求，以及对轮次评分器、权限或预算的修改；它们从不写 base 分支，也从不合并。`harness rsi sample <dir>` 生成自包含的样例候选，`harness rsi pr <dir> [--out PATH]` 写出可评审的 PR 草稿，`harness rsi rollback <dir>` 在分离的临时工作树中演示回滚，并证明 base 树被恢复且 base 分支没有移动。v0 manifest 继续可用。
+- **来自历史的回放种子（RSI-001）。** `harness rsi seeds` 验证 `rsi/` 下的种子目录（面向生成器的卡片在 `rsi/seeds/`，隐藏验收脚本和参考元数据在 `rsi/hidden/`，拆分与分组在 `rsi/manifest.json`，筛除候选与缺口在 `rsi/gaps.json`），打印拆分、分组与缺口，用 `--blind <dir>` 写出盲生成器包（不透明 id、起始 SHA、任务、环境——拒绝任何参考修复、哈希、隐藏断言或私有日志），并可用 `--verify` 在临时工作树中检出每个种子的起始与修复提交，分别构建二进制，要求隐藏验收在起始树上失败、在修复树上通过。首批：来自 #7、#10 和 #12 的 3 个问题组共 4 个种子（3 个探索、1 个 holdout 变体）；流水线已验证，不作泛化声明。见 [`rsi/README.md`](rsi/README.md) 与 [`docs/rsi-adapter.zh-CN.md`](docs/rsi-adapter.zh-CN.md)。
+- **单机上的多工程师协作（P7 基础）。** `harness board --team` 只读显示本机所有工程师及其未关闭任务。`harness task transfer <id> --to <engineer>` 把未关闭任务的记录（任务、交接、请示）移到接收方工程师的主目录；owner 改变，迁移记入历史。`harness ask send --channel engineer --to <engineer>` 把草稿请示投递到另一位工程师的邮箱；接收方在 `harness brief` 中看到它，并用 `harness ask reply <id> "<what was done>"` 回复，回复会写回提问方的邮箱。`harness evidence show` 在本机某工程师没有某条证据时按 id 读取同伴的记录，说明属于谁，且不写任何东西。另一位工程师的权限与记忆仍永不被触碰。
+- **任务层级（P5–P9）。** `harness task new --layer <name|P5–P9>` 与 `harness task edit --layer` 记录能够负责修复的最低责任层（`task`、`module`、`system`、`cross_org`、`platform`）；空层级不会写入记录。显示在 `harness task show`、会话简报和交接的托管区块中。
+- **层级记分板（P8 评估）。** `harness economics score --layer <name|P5–P9>` 只读地为本机所有工程师在该责任层上的每个任务打分，以整层为单位持有四项奖励指标——即经济学页所称的 `R_layer` 单位。
+- **组织技术形态**（`docs/org.zh-CN.md`）：创始人论点、负责人与 token 席位、对象、状态、控制循环，以及诚实的缺口。工作品牌 **org**。在安装名迁移之前，命令行保持 `harness`。
+- **CC Switch 生态清单。** `harness integrate --list` 现在点名 CC Switch 管理的全部 19 个工具。缺失的工具是 `contract` 或 `experimental`；Claude Desktop 是 `coexist`。没有现场闸门，不升到 `enforced`。能力矩阵：`docs/ecosystem-capability-matrix.zh-CN.md`。
+- **创始人愿景。** 两份 README 都把今天随附的工程席位与更长远的任务连接起来：做出来、找到客户、卖出去、持续改进。
+- **dsh 集成说明**现在点名 skills 根、无头 JSON 和官方 hook 桥。在 2026-12-20 的探测之后级别保持 `contract`。
+- **Orca 共存说明**记录了一次面板探测：harness 会话状态保存了 Orca 面板键；Claude 设置已同时持有两套 hook。
+- **临时测试主目录会清除 Agent 标记。** `CURSOR_AGENT` 等标记不再从启动 `cargo test` 的 shell 泄漏到 `integrate --remove` 检查中。
+- **`install.sh` 安装二进制。** 为机器下载对应发行版（macOS 的 Apple Silicon 和 Intel，Linux 的 x86_64 和 arm64）并校验和；有 Rust 工具链（1.85 或更高）时改为从源码构建——从检出，或经由同一条一行命令加 `--source`。它不询问任何问题，所以 Agent 可以运行它。`--agents` 指定要接入的 Agent 工具；`--version`、`--release` 和 `--in-place` 指定二进制来源。`tests/installer.sh` 真实运行它。
+- **发布**：`.github/workflows/release.yml` 为每个 `v*` 标签构建四个二进制和 `SHA256SUMS`。
+- `harness --help` 列出每个顶层命令：`ask`、`bootstrap`、`tool`、`economics` 和 `evolve` 此前在总览中缺失。
+- `HARNESS_APPLICATIONS`：查找应用包的位置（默认 `/Applications`）。
+- `HARNESS_BIN`：当二进制既不在安装脚本放置的位置也不在 `PATH` 上时，Agent 插件启动器去哪里找它。
+- 集成全景与 RSI 适配器草案（`docs/integrations-landscape.zh-CN.md`、`docs/rsi-adapter.zh-CN.md`）：MECE 平面、借用清单、同类 harness 共存规则、仅证据的 RSI 提交（`rust/src/rsi.rs`）。
+- Gemini CLI、OpenCode 和 GitHub Copilot 的试验性 integrate 条目（在借用 hook 适配器接入前仅安装 skill）。
+- LoopX 版本矩阵（`loopx::SUPPORTED`）和可选的只读 `status_pull`。
+- OpenViking 通过 PATH 上的 `curl` 使用 `https://`（普通 `http://` 不变）。
+- Mem0 保留为试验性 `[memory] backend`（未实现前明确拒绝）。
+- Poteto CLI：`rsi check|adopt`、`loopx status` / `version-ok`。
+- `adapter_wire`：通过 agent-hooks 或 agentseam 接入 Gemini/OpenCode/Copilot → `harness hook auto`。
+- 用于 agent-hooks 生命周期事件的 `hooks::normalize_borrowed_payload`。
+- `rsi::adopt` 把 `check:*` 路由到 `correct`，其他目标路由到 owner 决策请示。
+- LoopX / OpenViking 位于 `bridge/` 下（保留 crate 根重导出）。
+- workspace crate `harness-bridge`：抽离 LoopX 版本矩阵 + OpenViking HTTP/HTTPS 传输。
+- `harness-bridge::loopx_protocol`：todo add/show 的 argv 构造器、响应解析器、验证命令引号处理、仓库身份解析（绑定/推送状态留在 `src/bridge/loopx.rs`）。
+- `harness-bridge::decode_response`：与桥共享的 OpenViking 信封解包。
+
+### Changed
+
+- **README。** 两份 README 都铺陈了三层叙事（愿景、承诺、机制）、注意力对比 token 的论点（Verified Value per Human Attention Hour）、独立验证、上游/下游 Seller 闭环、按约束塑造的组织设计，以及 0.2 已交付内容（带安装与首页的六十秒上手）与仍在路线图上的内容之间的清晰边界。接入细节移到工程接入指南中。
+
+- **最终消息的形态在每次停止时检查，而不是只检查一次。** 不是金字塔的消息无论重复多少次都会被退回；出路是停滞规则，而不是第二次免费放行。结论之下的段落最多可容纳三个结论的篇幅，所以每一层自成一个段落；列表、表格和引用留给总预算。新工程师无需配置就得到严格限制：结论 200、每层 600、五个加粗要点（原为 240 和七个）。每个会话加载的约定和 skill 用平实的话陈述规则：一句话说结果，一层一层来，没有解释不出现内部名称。
+- **Python 退出产品。** `make verify` 变成 `cargo test --workspace --all-targets --no-fail-fast`（每一部分都会运行，不受其他部分结果影响），安装脚本安装二进制，插件的 `bin/harness` 启动它。二进制取代的 Python 实现原样保留在 `legacy/` 下作为对照参考；没有东西构建、测试或安装它。二进制随附的文本从 `rust/data/` 编译进来。
+- **文档在 Rust 中受测**（`rust/tests/docs.rs`）：它点名的每条 `harness …` 都存在于二进制命令行（`rust/command-line.txt`，由语法生成）且选项匹配，链接能解析，没有机器路径和个人邮箱随附，每个会话加载的内容在预算之内，示例能加载。
+- **黄金语料无需先录制就能回放。** 因产品有意改动而不同的用例，以二进制打印的内容作为新录制（`HARNESS_GOLDEN_ACCEPT=<case id>`），席位固定查找应用包的位置（`HARNESS_APPLICATIONS`），使回放在每台机器上说同样的话。
+- **skill 是二进制写出的文件。** `<tool>/skills/harness/SKILL.md` 保存编译进二进制的 skill，并以 harness 的标记结尾，所以下一个 harness 会替换它，别人写的文件永不被触碰。它曾经是指向构建二进制的检出的链接：一个在别的机器上不存在的路径，导致安装后的 `harness integrate` 没有接入 skill，`harness doctor` 一直说「未接入」。
+- **Claude Code 插件的 `bin/harness` 是启动器。** 它找到已安装的二进制——`HARNESS_BIN`，然后是安装脚本的位置，然后是 `PATH`——没有时默认放行，在 stderr 上打一行。
+- **Rust 是产品。** 黄金 fixture 是回归捕获，不是要对齐的真理。见 `rust/PORTING.md`。
+- **绊线按 shell 执行命令行的方式读取** ——拆分简单命令，看进 `bash -c`、`$(…)`、`ssh host '…'`、`xargs` 和 `find -exec`——而不是匹配文本。`cd`、`sudo` 或某个选项背后的 `npm publish` 会询问；提交消息里的词不会。七条规则是检测器（`detect = "…"`）：推送重写哪些分支、`DROP` 发向哪里、递归删除触及哪里。
+- **一行触发的每条绊线都计入。** 针对其中一条的长期授权不再让该行其余部分通过；只问一个问题，并点名全部。
+- **靠计数产生的长期授权是窄的**：同一目录下的同一条命令，或对于消息，同一个收件人。规则用 `standing = "target"` 或 `"rule"` 放宽；人写的授权（`harness auth grant <scenario> --scope <label>`）覆盖该标签。更早版本靠计数产生的授权不再匹配任何东西：撤销它们，下次出现时重新询问。
+- **项目是它所在位置的仓库。** 授权与批准跟随检出及其工作树，而不是 `project.toml` 里的名字；任何已采用仓库之外是一个独立的地方，绝不是「到处」。
+- **人的命令拒绝 Agent 的 shell，无论是否终端**（退出码 4）：`auth approve|deny|grant|revoke`、`auth policy --edit`、`setup --force`、`integrate --remove`、`init --accept`。当命令被交给 `script`、`expect`、`tmux`、`at`、解析器等时闸门也会拒绝。转发决定的聊天桥必须列在 `[auth] channels` 下。
+- **聊天中的批准是单独的一条消息**，在提出请求的项目里，在有人正在输入的会话里。「approve R-… 然后部署」会被报告为不算数。
+- **放下任务必须有人发话**：`task pause`、`task cancel` 以及用 `task focus` 切换走，需要人的终端或 `--from <message id>`；系统向人展示被当作其授权的内容（通知事件 `parked`），人也可以重新拿起已取消的任务。
+- **放松 `.harness/project.toml` 需要人同意**：修改 `verify`、移除检查或绊线、关闭通用项都是 `owner-decision` 请求，在获批准之前已接受的条款继续生效。`harness init --accept` 按文件现状接受。
+- `harness auth check` 把单个参数当作整条命令行。
+
+### Added
+
+- 每次推送和拉取请求都跑 CI：Linux 上的 `make verify`，以及带源码构建的安装脚本测试；仓库公开后 macOS 也跑。
+- `harness auth approve --always` 以及聊天里的 `approve R-… always`；`harness auth grant --like R-…`。
+- 绊线 `publish.release`（非草稿的 `gh release create`）；`git push --mirror` 和 `+branch` refspec。
+- `[auth] protected_branches`、`chat_approval`、`channels`；`[stop] advance_queue`；规则键 `detect`、`standing`、`target`、`target_input`。
+- `harness doctor` 报告无法读取的批准记录、在所有项目都生效的授权、损坏的任务记录，以及有争议的项目契约。
+
+### Removed
+
+- `HARNESS_PYTHON` 和 `HARNESS_FORCE_MINITOML`：不再有任何解释器。
+
+### Fixed
+
+- **两次并发的 `make verify` 不再互相破坏。** 黄金语料曾在固定席位（`/tmp/harness-golden/<case>`）回放每个用例，并在用例之间删除重拷，导致另一个工作树的第二次回放破坏第一次：用例损坏、错误的失败和泄漏的 `/tmp` 目录。现在每次回放把每个用例放在私有临时根（`$TMPDIR/harness-golden-<pid>-<seq>/<case>`）下，World 只移除自己的根，下一次回放清扫 pid 已消失的根。证据 id、提交和退出码仍绑定各自的运行。在 `experiments/rsi-006/` 中复现并测量（Refs #18）。
+- **macOS 通知示例不再丢失通知。** `examples/notify-desktop.sh` 和 `docs/configuration.zh-CN.md` 中的一行示例通过 `system attribute` 从环境读取标题，而 osascript 对某些文本会以 -1700 错误失败（以「授权访问」结尾的标题），所以通知从未显示。两者现在把标题和正文作为参数传入。
+- **ZCode 不再被误报为过期。** ZCode hook 把超时保存在 `timeoutMs` 中；接线状态曾拿它与其他工具使用的 `timeout` 比较，导致 `harness integrate zcode` 每次运行都重写文件，`harness doctor` 一直报告该工具过期。`examples/policy-reinforcement.patch` 为现有的 `policy.toml` 添加部署脚本绊线和 `tweets` 匹配。
+- **Key 的渠道点名它所答复的聊天。** Key 宿主保留工作区消息给网页，除非消息点名它针对的聊天，所以在回合之外提出的批准请求从未到达 IM 聊天。该渠道在 `HAPPYCLAW_CHAT_JID` 中传入聊天。
+- **不属于任何项目的请求可以从任何聊天答复。** 从一个不带项目文件的仓库声明时，它在项目中的对话里被拒绝——「不属于任何项目，也不属于这个项目」——尽管那里的人只有那个聊天。
+- 在 Python 3.15 下（其 `tomllib` 读取 TOML 1.1），harness 仍然拒绝 TOML 1.1 新增的内容（内联表末尾逗号或换行、`\x` 和 `\e` 转义、不带秒的时间）：一个工程师机器上能读的项目文件在其他机器上也能读。
+- 授权闸门崩溃不再放行内置绊线；停止闸门崩溃不再放 Agent 走。无法读取的批准记录拒绝需要批准的操作，而不是允许它。
+- 无法读取的项目文件或任务记录是拒绝停止的理由，而不是放行的理由。
+- 只有本会话的消息才能形成停止；未阻塞的任务排在手头任务之后。
+- `harness dod rm` 把被移除的项及其理由保留在记录中，关闭报告会列出它；`--dod "text :: command"` 是错误并指向 `--check`；通用项不能为单个任务移除。
+- 失败的 `pushed` 项说明哪条 `git push` 能修复它；`harness verify` 不再重复第一行。
+- `harness` 拒绝解除接线时，`install.sh --uninstall` 不删除任何东西。
+- 从解压归档运行的 `install.sh` 通过复制文件完成安装，而不是在 `git clone` 中失败；更新的归档、检出或一行安装会取代该副本。
+- 代码在安装目录旁边获取并整体移入：失败的克隆或复制会让已安装的东西保持原样，背后不留半截。
+- Linux 上进程租约读取 `/proc`：不再需要能打印启动时间的 `ps`（精简容器没有；BusyBox 的不能）。
+- Linux 截断到十五个字符的终端名（`gnome-terminal-server`）不再被当作 Agent 工具。
+- `integrate --remove` 逐字节还原每个文件（含权限），并移除 harness 创建的东西。
+- harness 无法读写的文件会被点名并原样保留；其工具要么整体接入，要么完全不接入。
+- 一个这样的文件不再阻止其他工具；`integrate` 以 1 退出并说明留下了多少文件。
+- 不是 harness 创建的 `skills/harness` 原样不动。
+- harness 加入 `CLAUDE.md` 的 `@AGENTS.md` import 位于其标记之间；项目自己的永不被触碰。
+- `--scope local` 在 git 中排除 `.claude/settings.local.json`，使完成标准项 `committed` 可以通过。
+- hook 用绝对路径点名本检出的启动器；`doctor` 的「过期」不再依赖 PATH。
+- 在 Python 3.9 以下，启动器移到已记录或更新的一个；死掉的 hook 写入日志。
+- `doctor` 检查启动器在空 PATH 下能否启动、把插件算作接线，并点名缺失的部件。
+- `integrate --remove --dry-run` 说明将被移除什么。
+- `harness init` 拒绝工程师主目录，工程师主目录也绝不被当作项目。
+- `install.sh --uninstall` 通过其 `.install` 凭据找到安装；不需要 `--dir`/`--bin`。
+- `install.sh` 可作为 `sh install.sh` 运行，被管道输入时打印 `--help`，并在报告接线失败前完成。
+- 文档：同一操作系统用户下的第二位工程师在其 Agent 工具启动处设置 `HARNESS_HOME`。
+
+## [0.1.0]
+
+首个发布：工程师内核。
+
+### Added
+
+- **工程师与项目。** `harness setup` 在独立主目录中创建工程师（身份、策略、记忆）；`harness init` 采用仓库并找到其验证命令。
+- **带完成标准的任务。** 按紧急 × 重要的优先级、截止时间、一次只做一件手头任务的队列；通用项、项目项和任务项由命令、证明或豁免判定；结果按工作树缓存；`harness done` 只在全部通过时关闭，并记录提交与证据。
+- **停止闸门。** 安装了 hook 时，带着未完成项结束回合会被拒绝；无进展的重复停止以 `stalled` 和通知结束。
+- **授权。** 不可撤销操作的六个场景，二十一条内置绊线，人在聊天或终端答复的请求，连续三次批准后的长期授权，用于调整一切的策略文件，以及用于不再需要的问题的 `harness auth withdraw`。
+- **证据。** `harness verify` 和 `harness prove` 记录命令、输出、退出码和提交；至少保留 90 天。
+- **时钟。** 时间模式（blitz、sprint、standard、deep）改变并行度、验证深度和等待批准的时长；每条消息上都带时间。
+- **交接。** 随代码提交的每任务文档，带可移植性检查。
+- **前台。** 人的每条消息都被记录并归类。
+- **模型分层。** 角色映射到层级，层级映射到任意 Agent CLI 和模型；用 `harness delegate` 派发工单；用 `harness drive` 把无头 Agent 按在任务上。
+- **记忆与教训。** 每位工程师的长期记忆；重复出现的教训变成检查。
+- **租约与回收。** `harness lease` 与 `harness gc`。
+- **报告。** 面向八种受众的结论先行骨架，以及一个 lint。
+- **方法。** 十五本手册和六个模板。
+- **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
+- **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
+
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Danceiny/harness/releases/tag/v0.1.0

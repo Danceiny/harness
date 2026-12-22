@@ -1,5 +1,7 @@
 # Working on harness
 
+[简体中文](AGENTS.zh-CN.md)
+
 This repository is the harness itself. If you are an agent changing it:
 
 - `make verify` is the gate: `cargo test --workspace --all-targets --no-fail-fast`: the unit tests,

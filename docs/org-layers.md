@@ -1,5 +1,7 @@
 # Organization harness — layering
 
+[简体中文](org-layers.zh-CN.md)
+
 **非通用 harness** is not a flat bag of skills. Meta harness **manages and creates** it through
 **MECE layers** — same discipline as [skill kinds](skills-and-levels.md), plus **where in the org
 pack tree** and **who may change which layer**.

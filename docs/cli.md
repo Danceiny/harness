@@ -1,5 +1,7 @@
 # Command reference
 
+[简体中文](cli.zh-CN.md)
+
 ```text
 harness [-C <dir>] <command> [<args>]
 ```

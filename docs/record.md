@@ -1,5 +1,7 @@
 # Closure record
 
+[简体中文](record.zh-CN.md)
+
 Growth belongs to the engineer, and the record survives a change of model. Harness writes down
 what happened at the close of each task from facts it already holds — never from the model's own
 description of what it did — and `harness record` reads the record back as a read-only report.

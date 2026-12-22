@@ -1,5 +1,7 @@
 # Configuration
 
+[简体中文](configuration.zh-CN.md)
+
 Three files, all TOML, all optional beyond what `harness setup` and `harness init` write:
 
 | File | Scope | Written by | Committed |

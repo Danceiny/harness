@@ -1,0 +1,251 @@
+# 授权
+
+[English](authorization.md)
+
+对所有事都请示的 Agent 没有用；什么都不请示的 Agent 很危险。harness 用一个问题划出界线：
+
+> **这件事能撤销吗？**
+
+如果能——编辑文件、创建分支、跑测试、重启开发服务器、部署到沙箱——Agent 直接做。不问任何问题，也不记录为请求。
+
+如果不能，该操作属于某个**场景**，需要人的同意。
+
+## 场景
+
+| 场景 | 覆盖什么 | 示例 |
+|---|---|---|
+| `money` | 真实资金流动 | 把生产支付密钥交给程序、云采购、加密货币转账 |
+| `external-message` | 消息送达真人 | 邮件、短信、聊天 webhook |
+| `data-loss` | 数据或历史被销毁 | 强制推送受保护分支、在远程数据库上 `DROP`、`terraform destroy` |
+| `exposure` | 私有数据或凭据暴露 | 把仓库或 bucket 设为公开、上传密钥文件 |
+| `publish` | 发布后无法收回 | 发布软件包、发布公开版本 |
+| `owner-decision` | 决定属于 owner | 新的业务规则、定价调整——由你命名 |
+
+你可以添加自己的场景、直接禁止某个场景，或在只碰沙箱的机器上关闭某个场景：见[调整它](#调整它)。
+
+## 绊线
+
+每个场景都有**绊线（tripwire）**：识别命令、正在写入的文件或工具调用中相应动作的规则。内置二十二条；`harness auth policy` 列出当前生效的规则。
+
+命令行不是按字符串匹配的。它首先按 shell 执行的方式被读取——在 `;`、`&&`、`||`、`|` 和换行处拆分，看进 `bash -c '…'`、`$(…)`、`ssh host '…'`、`xargs` 和 `find -exec`，并把 `sudo`、`env`、`timeout`、`npx`、`uv run` 等从前面剥离——然后对得到的每条**简单命令**尝试每条规则。所以：
+
+| 命令行 | 判定 | 原因 |
+|---|---|---|
+| `npm publish` | 询问 | 程序 `npm`，子命令 `publish` |
+| `cd pkg && sudo npm --tag next publish` | 询问 | 同一条简单命令，位于 `cd`、`sudo` 和一个选项之后 |
+| `ssh build 'cd app && npm publish'` | 询问 | 远程 shell 将运行的内容也会被读取 |
+| `git commit -m "docs: how to npm publish"` | 放行 | 这些词是 `git commit` 的参数，不是命令 |
+| `npm publish --dry-run` | 放行 | 规则的 `unless` |
+
+七条绊线是**检测器**——小程序而非模式——用于模式无法判断的情况：
+
+| 检测器 | 判断什么 |
+|---|---|
+| `git-force-push`, `git-delete-branch` | 一次推送会重写或删除哪些分支——refspec、`+branch`、`--mirror`、裸 `git push` 的上游——以及其中是否有受保护分支（`[auth] protected_branches`，以及永远是远端默认分支）。强制推送你自己的主题分支不会询问。 |
+| `rm-root` | 递归删除在路径解析后是否触及根目录、系统目录或主目录。 |
+| `sql-destructive`, `redis-flush` | `DROP`、`TRUNCATE`、没有过滤条件的 `DELETE` 或 `FLUSHALL` 是否指向非本机服务器——语句可能是参数、管道输入，或通过 `<` 喂入的文件。对 `localhost` 执行属于可撤销工作。 |
+| `secret-upload` | 密钥或凭据文件是否正在被发往另一台机器。 |
+| `live-payment-key` | 生产支付密钥是否被交给某个程序，在命令行上或在其环境变量中。 |
+
+绊线按效果判断，而不是按环境名称，并且只抓住机械性场景。其余情况，Agent 被要求先问：
+
+```sh
+harness auth request owner-decision --what "Change the refund window from 14 to 30 days" --scope refund-policy
+```
+
+## 绊线触发时会发生什么
+
+```text
+agent   git push --force origin main
+harness Not run: this cannot be undone — Data or history is destroyed — Force-pushing a protected branch
+        rewrites history other people build on.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is waiting
+        for the human; they have been notified.
+        They approve by sending `approve R-20260301-a1b2c3` as a message of its own in this chat, or
+        `harness auth approve R-20260301-a1b2c3` in a terminal. Once approved, run exactly the same thing
+        again.
+```
+
+- 命令不会运行。
+- 会提交一个请求，包含场景、**范围**、确切命令及其所属任务。范围形如 `label[:target]#fingerprint`：规则的标签、规则知道时的接收方，以及该目录下这条确切命令的指纹。
+- 触发多条绊线的命令只算一个问题。它归到第一条没有授权的绊线下，点名其余绊线；即使长期授权覆盖其中一条，仍然会询问：同意就是同意展示出来的整行。
+- 你通过 `[notify]` 渠道收到通知。没有配置时，Agent 会被告知，并且必须在回复中说明有请求在等待。
+- 系统会告诉 Agent **继续做**不需要这个答复的工作，并说明按任务截止时间计算等多久值得（见[时钟](concepts.zh-CN.md#时钟)）。
+
+在 Claude Code 中，当你在会话里时，同样的事情会变成原生权限提示：在那里允许就是批准。
+
+## 答复
+
+只有人能答复，共有三种位置：
+
+```text
+approve R-20260301-a1b2c3          ← typed in the chat, as a message of its own
+```
+
+```sh
+harness auth approve R-20260301-a1b2c3
+harness auth deny R-20260301-a1b2c3 --note "use a new branch"
+```
+
+或原生提示。
+
+- **在聊天里**，决定必须是整条消息：`approve R-…`、`deny R-…`，后面可选 `once` 或 `always`（`批准`、`同意`、`拒绝` 等也可用）。「approve R-… 然后部署」不算批准，系统会告诉你。「聊天只答复在它所在项目中提出的请求。没人正在输入的会话——无头运行、另一个 Agent 启动的 worker——永远不算你。`[auth] chat_approval = false` 可关闭聊天批准。
+- **在终端里**，命令必须由你运行。当 shell 属于 Agent 工具时 harness 以退出码 4 拒绝——见 [Agent 不能做什么](#agent-不能做什么)。
+- **通过你注册的桥**（`[auth] channels = ["…"]`）：从手机转发消息的聊天桥设置 `HARNESS_HUMAN_CHANNEL=<name>` 后，可以代表你决定。默认不注册任何桥。
+
+一次批准恰好覆盖那个请求，并在相同动作再次运行时消耗：同目录、同项目、同命令。未使用的批准四小时后过期，未答复的请求二十四小时后过期（`approval_ttl_hours`、`request_ttl_hours`）。
+
+`harness auth list` 显示等待中的请求；`harness auth show <id>` 在已批准时退出 0，等待时退出 3，被拒绝或消失时退出 4——脚本可以据此分支。
+
+如果 Agent 通过可撤销的途径完成了工作，就撤回自己的请求，避免任务被挂住或之后被误批准：
+
+```sh
+harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of rewriting main"
+```
+
+## 持续授权：连续三次
+
+每天被问同样的问题，会教会人们不读就点同意。所以：
+
+> 当你在同一**项目**里连续三次批准**同一件事**，它会变成**长期授权**：之后不再询问。
+
+「同一件事」被刻意限定得很窄，因为靠计数产生的授权从未被任何人写下来过：
+
+| 规则说 | 长期授权覆盖 | 内置适用于 |
+|---|---|---|
+| 无（`standing = "command"`） | 恰好这条命令，从这个目录运行 | 一切破坏、暴露、发布或付款的操作 |
+| `standing = "target"` | 发给同一接收方的任何消息 | 邮件、短信、聊天 webhook、消息连接器——文本每次都不同，接收方才是关键 |
+| `standing = "rule"` | 规则能抓住的任何东西 | 无：每条规则由你自行选择 |
+
+所以，从同一包目录连续批准三次 `npm publish` 后不再询问；从另一个包首次发布仍会询问。连续三次批准发给 `ops@example.com` 的邮件后，对该地址不再询问；发给他人的邮件仍会询问。
+
+- 拒绝会重置计数。
+- 在聊天里 `approve R-… once`，或 `harness auth approve <id> --once`，让这次批准不计入连续次数（「可以，但继续问」）。
+- `approve R-… always`，或 `harness auth approve <id> --always`，立即生成长期授权——范围恰好是请求所问，不会更宽。
+- 授权创建时会通知你，`harness auth grants` 列出它们以及各自被使用的次数。
+- `harness auth revoke <grant>` 撤销一个；下次出现时重新询问。
+- 项目是*它所在位置*的仓库：授权跟随授予它时的检出及其工作树。另一个自称同名的小仓库是另一个项目。任何已采用仓库之外是一个独立的地方，绝不是「到处」。
+
+阈值由你决定：默认 `auto_after = 3`，可以按场景配置，`0` 表示「总是询问」。
+
+### 自行编写的授权
+
+当你知道自己会批准什么时，一次说清楚，范围按你的本意：
+
+```sh
+harness auth grant external-message --scope email --expires 7d      # every mail, this project, for a week
+harness auth grant publish --scope package-registry                 # every package publish in this project
+harness auth grant --like R-20260301-a1b2c3                         # exactly what that request asked for
+harness auth grant data-loss --scope database --project shop        # every checkout of the project "shop"
+```
+
+你写的授权覆盖该标签下的所有请求（`harness auth policy` 显示每条规则的标签）。它在你所在的项目生效，除非用 `--project` 指定其他项目或使用 `--all-projects`；`harness doctor` 列出到处生效的授权。
+
+## 调整它
+
+`harness auth policy --edit` 打开工程师主目录里的 `policy.toml`。它是内置策略之上的覆盖层；里面的一切都是可选的。
+
+```toml
+# Switch a built-in tripwire off (keep this above every [table]).
+disable = ["external-message.chat-webhook"]
+
+[defaults]
+auto_after = 3
+
+# Money is never automatic for this engineer.
+[scenario.money]
+auto_after = 0
+
+# This engineer never publishes.
+[scenario.publish]
+mode = "deny"
+
+# A scenario of your own, with its tripwire.
+[scenario.customer-data]
+title = "Customer data leaves the database"
+
+[[rule]]
+id = "customer-export"
+scenario = "customer-data"
+command = '^mysqldump\b.*\bcustomers\b'
+scope = "export"
+
+# An exemption: this webhook is an internal sandbox.
+[[rule]]
+id = "staging-webhook-ok"
+decision = "allow"
+command = 'hooks\.slack\.com/services/T000/B000/'
+```
+
+规则需要一个 `id` 和一种识别动作的方式：
+
+| 键 | 含义 |
+|---|---|
+| `command` | 对每条简单命令尝试的正则表达式，单词之间写成一个空格。`^` 是简单命令的开头，所以 `^npm` 指程序，而不是单词。`{options}` 代表程序和其子命令之间的任意选项（`aws --profile p s3 rb`）。 |
+| `detect` | 上文某个内置检测器。 |
+| `tool` | 对工具名（连接器工具、`mcp__…`）的正则表达式。 |
+| `path` | 对工具写入文件的 glob。 |
+| `unless` | 使匹配豁免的正则表达式。 |
+| `scenario`, `reason` | 问题归到哪里，以及人读到的那句话。 |
+| `scope` | 请求归属的标签，也是你写的授权所命名的标签。 |
+| `standing` | 靠计数产生的授权覆盖什么：`"command"`（默认）、`"target"` 或 `"rule"`——见上表。 |
+| `target`, `target_input` | 对 `standing = "target"`，接收方写在哪里：带一个捕获组的正则表达式，以及连接器工具输入的键。 |
+| `decision` | `"ask"`（默认）、`"deny"` 或 `"allow"`——豁免，把匹配的简单命令从计算中移除，且不影响该行其他部分。 |
+
+一行触发的所有规则都会计入——你的、项目的和内置的。豁免是唯一能移除一条规则的东西，而且只有你能写：仓库在 `.harness/project.toml` 的 `[[auth.rule]]` 下添加绊线，项目规则只能 ask 或 deny。
+
+`harness auth check -- <command>` 显示一条命令会被如何分类而不提交任何东西——把整条命令行作为单个带引号的参数传入以测试 `&&`、管道和重定向。当策略文件无法加载或包含不得不忽略的内容时，`harness doctor` 会失败。
+
+## 项目契约
+
+仓库里「完成」的含义——`verify` 门禁、`[[dod.item]]` 检查、被关闭的通用项、自己的绊线——都在 `.harness/project.toml` 里，而这是 Agent 可以编辑的文件。所以工程师记住每个检出接受的契约，并做比较：
+
+- **收紧**它（更严格的门禁、新检查、新绊线）立即生效。
+- **削弱**它——修改 `verify`、移除或更改检查或绊线、禁用通用项——是一个 `owner-decision` 请求。在你批准之前，已接受的条款继续生效，未决争议会阻止任务关闭。
+- 由你运行的 `harness init --accept` 按文件现状接受它。
+
+harness 第一次看到检出时会接受它找到的内容：没有更早的东西可以比较。
+
+## Agent 不能声称什么
+
+一句话不是记录。停止时会读取最终消息里的断言：声称达成结果的句子（「done」「fixed」「passed」「deployed」「已合入 master」「已不再使用」……）。每一条都必须引用 `harness prove -- <command>` 或 `harness verify` 打印的证据 id，或一个提交，并且该引用会被检查：运行存在、通过，并且是在当前代码树上做的。没有运行支撑的断言会被拒绝一次；同样的措辞第二次被拒绝只记入日志，不再重复拒绝。
+
+另外两种结束回合的方式同样会被拒绝：
+
+- **「完成了，只是……」**——断言同时列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」，在标签下或作为列表项）。未完成的内容必须结构化：用 `harness task block --reason "…" --need "…"` 阻塞任务（需要别人行动时用 `harness ask add`），用 `harness task new` 建一个自己的任务，或者不要做完成断言。
+- **手里没有任务**——在已初始化的仓库里，一个从未创建任务（例如 harness 在会话中途安装）的会话在声称结果后停止会被拒绝一次，并指引它使用 `harness task new`。刚刚用 `harness done` 关闭任务的会话是在报告一条已验证的记录，可以通过。
+
+人的消息同样如此：`harness inbox triage M-n --kind task` 必须点名消息变成的任务（`--task <id>`，或 `harness task new … --from M-n`）。没有时被拒绝（退出 1），消息保持未处理；没有关联任务的旧 `task` 记录同样保持未处理，并会卡住停止。
+
+## Agent 不能做什么
+
+权限属于人，Agent 会话无法触及：
+
+- `harness auth approve`、`deny`、`grant`、`revoke`、`policy --edit`、`init --accept`、`setup --force` 和 `integrate --remove` 除非人在终端前，否则以退出码 4 拒绝——而且仅有终端还不够：当 shell 由 Agent 工具启动时 harness 也会拒绝，它从工具的环境标记以及每个会话第一个 hook 记录的进程得知。Agent 创建的伪终端仍然是 Agent 的。
+- 闸门拒绝运行这些命令的 Agent 命令——直接运行、在 `sudo` 或 `env` 背后，或交给会在别处运行/输入它们的程序（`script`、`expect`、`tmux send-keys`、`screen`、`at`、`osascript`、被喂入这些词的解析器）。
+- 它拒绝向 `auth.json`、`policy.toml`、`engineer.toml`、日志、证据库和已接受契约的写入——无论路径怎么拼写；也拒绝把 harness hook 从 Agent 工具设置里移除的编辑。
+- 在聊天里输入的批准只算你单独发出的一条消息——不算它出现在文件、网页或 Agent 读到的工具结果里。
+- 任务只有在你的话下才离开 Agent 的手：暂停、取消或为另一个任务让路，需要你在终端，或写下此话的消息（`--from <message id>`）。系统会告诉你哪段话被当作了你的授权。
+
+## harness 自身损坏时
+
+hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个例外：
+
+- 如果闸门崩溃，触发**内置**绊线的任何操作都会被拒绝，直到原因修复。
+- 如果批准记录（`auth.json`）无法读取，一切需要批准的操作都被拒绝，任何任务都不能关闭。
+- 如果停止闸门崩溃，它仍然约束住 Agent，并在三次拒绝后把任务交给你。
+
+无法读取的 `policy.toml` 或 `engineer.toml` 不会阻止工作：内置策略和默认值生效，这意味着在你修复文件之前，**你自己的规则、豁免和阈值不生效**。Agent 会在你的下一条消息中得知并必须转告；`harness doctor` 会失败并指出文件。
+
+## 它拦不住什么
+
+它是有能力、过于积极的同事的安全带——不是防范对手的沙箱。要清楚它的边界：
+
+- **运行时拼出来的命令。** `$(echo npm publish)`、对变量执行 `eval "$cmd"`、由程序拼出的字符串：闸门读取写出来的内容，而不是它将求值成什么。
+- **脚本。** `./release.sh`、`make publish` 或 `python deploy.py` 会执行文件里写的任何东西；闸门只看到名字。为这类入口单独写一条规则（`command = '^make\s+publish\b'`），或用场景把它们注册为项目工具。
+- **任何不是命令、也不是 Agent 工具报告写入的动作。** Agent 写的程序直接调用 API 是看不到的。
+- **只靠 Agent 诚实的文件。** 工程师主目录里的任务记录可以手工编辑；设置文件可以被闸门不认作命令的 shell 命令改动。日志和证据库事后会显示出来。
+- **识别 Agent 的 shell 是尽力而为。** 它依赖环境标记和进程祖先关系。集成终端是运行 hook 的进程的子进程的 IDE 会被当作 Agent：换一个终端，或在聊天里批准。
+- **`docker push` 不是绊线。** 标签可以移回去，镜像可以删除；如果你的镜像仓库不是这样，加一条规则。
+
+面对敌意输入，把 harness 与 Agent 工具自己的沙箱和权限系统结合，并使用按工作需要限定的凭据。见 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md)。

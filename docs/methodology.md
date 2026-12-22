@@ -1,5 +1,7 @@
 # Engineering method
 
+[简体中文](methodology.zh-CN.md)
+
 Process holds an agent to the job; method is how the job is done well. harness ships the method as
 **playbooks**: one page each, written as instructions, loaded when the work calls for them rather than
 carried in every session.

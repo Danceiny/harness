@@ -1,0 +1,54 @@
+# 参与贡献
+
+[English](CONTRIBUTING.md)
+
+感谢你的帮助。harness 刻意保持小巧；一项改动的门槛是：它让工程师更可靠，同时不让 harness 更难被信任。
+
+## 开始准备
+
+```sh
+git clone https://github.com/Danceiny/harness.git && cd harness
+make verify                       # 二进制自身的测试：单元测试、黄金语料、文档
+./install.sh --in-place           # 把本检出的构建链接为 `harness`（或：在 rust/ 里 cargo build --release）
+```
+
+需要 Rust 工具链（1.85 或更高）、`git` 和 `ps`，别无其他。想在不碰真实配置的情况下，用你自己的 Agent 工具试一项改动，给它一个一次性主目录：
+
+```sh
+export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
+```
+
+## 代码库规则
+
+1. **一个二进制，少量依赖。** 没有运行时依赖，二进制旁边不需要装任何东西。只有自己写会更糟时才新增 crate，并在拉取请求里说明理由。它必须能在多年后仍然可用。
+2. **Rust 1.85 或更高。** `rust/Cargo.toml` 里的 `rust-version` 是下限；任何东西都不能要求比它更新的编译器。
+3. **每个行为都有测试。** Rust 测试会自建临时主目录（`testutil::Home`）；安装脚本的测试会为它准备独立的主目录、`HARNESS_HOME` 和 bin 目录（`tests/installer.sh`）。任何测试都不许碰真实的 `~/.harness`、真实 Agent 工具配置或网络。
+4. **失败的测试是在告诉你产品的问题。** 修产品，不要削弱测试。如果产品是有意改动，而录制会话不同，就把二进制打印的内容作为新录制（`HARNESS_GOLDEN_ACCEPT=<case id>`），并在提交前读完差异。
+5. **hook 默认放行，并且保持快速。** 每个工具调用都会触发 hook，而且它运行在别人的工具里。
+6. **绝不要替换 harness 没有写过的文件。** 合并、标记、备份，并在卸载时精确还原。
+7. **说清楚验证了什么。** 集成要标明级别；文档要写明怎么检验的。没人跑过的事情不要写「支持 X」。
+8. **常驻加载的文本有预算。** 约定和 skill 都受大小测试约束；方法论放进手册。
+9. **没有经过证明的需求，不新增实体。** 新文件、新键、新命令或新状态都必须回答：它解决哪个真实问题，现有机制为什么做不到？
+
+## 文档受测试约束
+
+`cargo test --test docs` 会检查文档里写的每条 `harness …` 命令是否存在于二进制命令行（`rust/command-line.txt`，由语法通过 `cargo test --lib write_the_file -- --ignored` 生成）且选项匹配，文档之间的链接能否解析，以及随附文本里有没有机器相关的路径。如果你重命名了命令，测试会告诉你它出现在哪里。
+
+## 做一项改动
+
+- 任何会改变用户所依赖行为的改动，先开 issue。
+- 每个拉取请求只做一项改动，并在描述里说明原因：原来哪里不对、现在是什么、你怎么知道。
+- `make verify` 必须通过；CI 会在 Linux 上运行它，并运行安装脚本的测试。
+- 在 `CHANGELOG.md` 的「Unreleased」（中文版为「未发布」）下加一行。
+
+## 添加集成
+
+见 [docs/integrations.zh-CN.md](docs/integrations.zh-CN.md#添加工具)。从你能证明的级别开始。
+
+## 添加手册
+
+一页纸，写成操作指引，front matter 里带 `name`、`title` 和 `load_when`，并至少点名一条能把它落地的 harness 命令。见 [docs/methodology.zh-CN.md](docs/methodology.zh-CN.md#编写自己的手册)。
+
+## 行为准则
+
+保持友善、具体，以善意理解他人。见 [CODE_OF_CONDUCT.zh-CN.md](CODE_OF_CONDUCT.zh-CN.md)。

@@ -1,0 +1,37 @@
+# 文档
+
+[English](README.md)
+
+先从 [README](../README.zh-CN.md) 开始：为什么人类注意力是瓶颈、Builder、Seller、独立验证和 RSI 如何衔接、以及如何安装并在六十秒内跑通一个任务。接入细节见[工程师接入指南](engineering-start.zh-CN.md) · [Engineering setup](engineering-start.md)。组织模型见 [Org](org.zh-CN.md)。
+
+| 页面 | 什么时候读 |
+|---|---|
+| [概念](concepts.zh-CN.md) · [English](concepts.md) | 想了解工程师、任务、完成标准、证据、时钟、交接、收件箱、模型分层、记忆和租约分别是什么，以及为什么存在 |
+| [任务 ID](task-ids.zh-CN.md) · [English](task-ids.md) | `task new` 如何生成可读 ID（项目 + 日期 + slug），以及如何解析引用 |
+| [任务脉络](task-lineage.zh-CN.md) · [English](task-lineage.md) | 分叉子任务、无限线程、回写父任务交接 |
+| [任务召回桥](task-recall-bridge.zh-CN.md) · [English](task-recall-bridge.md) | 面向多任务语义上下文的运行时 hook（JSON 子进程） |
+| [授权](authorization.zh-CN.md) · [English](authorization.md) | 想了解什么会问、什么不问、长期授权如何呈现，以及如何调整策略 |
+| [集成](integrations.zh-CN.md) · [English](integrations.md) | 使用某个 Agent 工具，想确切知道 harness 在那里的行为以及验证了什么 |
+| [生态能力矩阵](ecosystem-capability-matrix.zh-CN.md) · [English](ecosystem-capability-matrix.md) | CC Switch 的 19 个工具：发现、调用、停止、证据、卸载，以及实际跑了什么 |
+| [配置](configuration.zh-CN.md) · [English](configuration.md) | 正在编辑 `engineer.toml`、`project.toml` 或通知渠道 |
+| [命令参考](cli.zh-CN.md) · [English](cli.md) | 需要一条命令、一个退出码或一个配方 |
+| [工程方法](methodology.zh-CN.md) · [English](methodology.md) | 想了解手册，以及方法如何变成检查 |
+| [经济学](economics.zh-CN.md) · [English](economics.md) | 想了解为什么有时钟、模型分层、交接和小约定——按谁付钱划分的四本成本账，用 hotel-benefits 案例定价；外层 RSI 适应度见 [rsi-adapter](rsi-adapter.zh-CN.md) · [English](rsi-adapter.md) |
+| [关闭记录](record.zh-CN.md) · [English](record.md) | 想了解 `harness done` 为工程师自身成长写下了什么，以及 `harness record` 如何对比当前周期与上一周期——按模型分别报告，绝不给单一综合分 |
+| [数据组织](data-organization.zh-CN.md) · [English](data-organization.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
+| [组织](org.zh-CN.md) · [English](org.md) | 创始人如何分配责任、给工作做预算，并跨工具保存决策 |
+| [运营原则与领导力](principles.zh-CN.md) · [English](principles.md) | 六条运营原则、五条领导力原则、Context not Control，以及反官僚主义不变式 |
+| [元 harness](meta-harness.zh-CN.md) · [English](meta-harness.md) | 通用内核**管理 & 创造**非通用 harness（组织 pack、sync、creator、evolve） |
+| [组织分层](org-layers.zh-CN.md) · [English](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
+| [企业研发栈](enterprise-stack.zh-CN.md) · [English](enterprise-stack.md) | 打通完整内部栈：H1 运维、Agent、CI、IM、EKB、数据——轻量桥接 |
+| [技能与分层](skills-and-levels.zh-CN.md) · [English](skills-and-levels.md) | skill kind 与分区；domain shared/custom；阶梯指针 |
+| [EKB + lark-cli](ekb-lark-cli.zh-CN.md) · [English](ekb-lark-cli.md) | 关闭任务时发布到飞书/Lark 或自定义 `[archive] command` |
+| [HotelByte 组织 pack](case-hotel-be-org-pack.zh-CN.md) · [English](case-hotel-be-org-pack.md) | 面向酒店单体仓库家族的第一个 domain/stack 桥 |
+| [架构](architecture.zh-CN.md) · [English](architecture.md) | 想修改 harness，或理解某个设计决策 |
+| [设计纲要](design-brief.zh-CN.md) · [English](design-brief.md) | 想看 harness 的需求来源，以及每条需求落在哪里 |
+| [Worker 记录](worker-record.zh-CN.md) · [English](worker-record.md) | 切换 Agent 工具，工作不丢——worker 记录、执行历史、交付物、迁移 |
+
+另见：[安全](../SECURITY.zh-CN.md) · [参与贡献](../CONTRIBUTING.zh-CN.md) · [更新记录](../CHANGELOG.zh-CN.md) ·
+[示例](../examples/README.md) · [English](../README.md)
+
+**双语文档范围。** 根目录的 `README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`AGENTS.md`、`CHANGELOG.md` 以及 `docs/` 下的全部页面均提供英文版与简体中文版（`<name>.zh-CN.md`），由 `rust/tests/docs.rs` 的同步测试保证成对存在、互相有语言切换链接、标题结构与代码块数量一致。`experiments/` 下的实验记录与草稿是历史产物，不提供双语，翻译它们不会提升产品可信度，反而会与已冻结的记录产生漂移。`rust/` 下随二进制编译的文本（`rust/data/`）与 `examples/`、`rsi/` 等目录同样不在本范围内。

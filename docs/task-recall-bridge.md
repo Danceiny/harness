@@ -1,5 +1,7 @@
 # Task recall bridge (runtime)
 
+[简体中文](task-recall-bridge.zh-CN.md)
+
 Semantic “which tasks belong in this follow-up?” is **not** in the harness kernel. The kernel keeps a
 small, stable **product底座**:
 

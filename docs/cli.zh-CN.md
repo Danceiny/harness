@@ -1,0 +1,286 @@
+# 命令参考
+
+[English](cli.md)
+
+```text
+harness [-C <dir>] <command> [<args>]
+```
+
+不带参数运行 `harness` 会打印总览；`harness <command> --help` 解释一个命令及其全部选项。`-C <dir>` 相当于在该目录启动。本页列出所有命令及其用途；选项以帮助文本为准。
+
+## 退出码
+
+脚本、hook 和其他工具据此分支。
+
+| 码 | 含义 |
+|---|---|
+| `0` | 完成、同意、允许 |
+| `1` | 错误：请求或设置有问题 |
+| `2` | 未完成：完成标准有未通过项（`dod check`、`done`）——或来自 hook 的拒绝 |
+| `3` | 等待人的批准 |
+| `4` | 否：被拒绝、撤回或过期——或该命令属于人而 Agent 运行了它 |
+| `64` | 用法错误 |
+
+`harness prove -- <command>` 返回它所运行命令的退出码。`harness x <operation>` 也一样——或者当操作需要尚未获得的批准时返回 `3` / `4`。
+
+有些命令是**人的**：它们改变谁能做什么，所以当运行的 shell 属于 Agent 工具时会被拒绝（退出码 `4`）。下文中标记为*人的*。→ [授权](authorization.zh-CN.md#agent-不能做什么)
+
+## 启动
+
+| 命令 | 做什么 |
+|---|---|
+| `harness setup` | 创建本机工程师：身份、策略、记忆。再次运行保留已有内容；`--force`（*人的*）重写身份 |
+| `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`。`--accept`（*人的*）按现状接受被放松的项目契约 |
+| `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
+| `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。失败时退出 1 |
+| `harness whoami` | 这位工程师是谁 |
+| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行；`deliver` 在一个交付键下记录内容寻址的交付物；`check` 校验它；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
+| `harness version` | 版本 |
+| `harness self path` | harness 安装在哪里 |
+| `harness self update` | 更新安装 |
+
+## 工作
+
+| 命令 | 做什么 |
+|---|---|
+| `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项 |
+| `harness board` | 所有打开的任务，按优先级；`--team` 加上本机所有工程师，只读 |
+| `harness clock` | 还剩多少时间，以及这改变什么 |
+| `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--layer <task\|module\|system\|cross_org\|platform>` |
+| `harness task list` | 按优先级列出任务 |
+| `harness task show` | 显示一个任务 |
+| `harness task focus` | 在当前检出拿起一个任务（每个检出一个手头任务：兄弟工作树各有各的）。让另一个活动任务让位由人决定：`--from M-n` 指名他们如此说的消息 |
+| `harness task detach` | 把当前会话（`HARNESS_SESSION` 或 `--session`）从任务上解绑，不改变全局任务状态 |
+| `harness task pause` | 放下任务；它留在看板上。人的决定：在终端，或用 `--from M-n` |
+| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值 |
+| `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
+| `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外 |
+| `harness task due` | 设置或清除截止时间 |
+| `harness task edit` | 修改标题、目标、紧急度、重要度或层级 |
+| `harness task transfer` | 把未关闭任务移交给本机另一位工程师：记录移到对方主目录，owner 改变 |
+| `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
+| `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据 |
+| `harness dod list` | 该任务的完成含义 |
+| `harness dod add` | 添加验收项，可选带 `--check <command>` |
+| `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
+| `harness dod attest` | 为命令无法证明的项做书面证明，带 `--evidence` |
+| `harness dod waive` | 豁免一项，记入档案，带 `--why` |
+| `harness dod check` | 评估所有项。只有全部通过才退出 0；`--json` 供工具使用 |
+| `harness done` | 关闭任务：运行整套完成标准，仅在通过时关闭 |
+| `harness checkpoint` | 在任务交接中记录进展（`--sync` 仅为兼容保留；不会提交任何东西） |
+| `harness handoff` | 打印交接；`--check` 检查它是否可移植 |
+| `harness sync` | 空操作：任务记录和交接只保存在工程师主目录，永不提交。用 `harness task export` / `harness task import` 迁移任务 |
+| `harness inbox list` | 尚未归类的人的消息 |
+| `harness inbox show` | 完整查看一条消息 |
+| `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理 |
+| `harness ask add` | 把别人要做的事记为草稿 |
+| `harness ask list` | 任务的请示，最早的在前 |
+| `harness ask send` | 发送草稿请示——`--channel notify\|human\|other`，或用 `--channel engineer --to <engineer>` 发给本机另一位工程师 |
+| `harness ask answer` | 记录对方的答复或所做的事 |
+| `harness ask reply` | 回复本工程师邮箱里的同伴请示；回复会送回提问方 |
+| `harness ask board` | 所有已发送但未答复的请示，按任务 |
+| `harness ask withdraw` | 请示不再需要：说明原因 |
+| `harness intake` | 从目标、完成条件和证据起草任务；`--commit` 创建它 |
+| `harness decision show` | 展示任务的微变更账本（dawn show-work） |
+| `harness decision record` | 记录一条微变更（动作 / 判定 / 证据） |
+| `harness decision resolve` | 处理最近一条待决事项（`keep` / `discard`） |
+
+## 证明
+
+| 命令 | 做什么 |
+|---|---|
+| `harness verify` | 运行项目验证门禁，记录为证据 |
+| `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
+| `harness evidence list` | 最近运行 |
+| `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
+| `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
+| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，以及输出末尾（`--log` 查看全部） |
+| `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
+| `harness x` | 运行已登记的操作：经过授权、有记录 |
+
+## 授权
+
+| 命令 | 谁 | 做什么 |
+|---|---|---|
+| `harness auth check` | 任何人 | 这个操作需要批准吗？不改变任何东西。单个参数会被当作整条命令行（`'cd pkg && npm publish'`）；多个参数是同一命令的多个词 |
+| `harness auth request` | Agent | 在绊线抓不到的不可撤销操作前请示 |
+| `harness auth wait` | Agent | 阻塞直到请求被答复 |
+| `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
+| `harness auth list` | 任何人 | 等待人处理的请求 |
+| `harness auth show` | 任何人 | 一个请求。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
+| `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
+| `harness auth approve` | 人 | 批准请求；`--once` 不计入连续次数，`--always` 立即生成长期授权 |
+| `harness auth deny` | 人 | 拒绝请求 |
+| `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
+| `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |
+| `harness auth revoke` | 人 | 撤销长期授权 |
+
+## 思考与委派
+
+| 命令 | 做什么 |
+|---|---|
+| `harness playbook` | 工程方法，每本一页 |
+| `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
+| `harness route` | 哪个模型层级做什么 |
+| `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
+| `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
+| `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿 |
+
+## 记忆
+
+| 命令 | 做什么 |
+|---|---|
+| `harness memory add` | 记住一条事实、偏好、反馈或线索 |
+| `harness memory list` | 列出记忆 |
+| `harness memory show` | 显示一条 |
+| `harness memory rm` | 忘掉一条后来发现错误的记忆 |
+| `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
+| `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
+| `harness lesson list` | 列出教训 |
+| `harness lesson promote` | 把教训变成项目的完成标准检查 |
+| `harness lesson rm` | 移除教训 |
+| `harness retro` | 日志对工作过程的回顾；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
+| `harness record` | 工程师的关闭记录，只读：按项目，把当前周期与上一个等长周期对比（`--period`，默认 `7d`）——已关闭任务（分母）、每个已关闭任务的纠正、停止闸门拒绝、无支撑断言和决定、保留检查的命中、授权使用情况；少于 3 个已关闭任务时不可比较；跨模型更换时按模型分别报告；`--project`、`--json` → [关闭记录](record.zh-CN.md) |
+| `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
+| `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep） |
+| `harness economics round` | 启动有上限的实验轮（`--id` 配 `--tokens`、`--cost`，可选 `--pricing`），或 `--uncapped` 仅用于回放；显示某一轮；`--effective <run:candidate\|mainline:run>` 标记计入的交付；`--list`；`--json` |
+| `harness economics reserve` | 在派发模型调用前，针对轮次上限和会话的 50/10/40 份额预留 token 与成本上界。超预算、无价格、已预留、用量未知或仅回放时退出 2 并打印 `REFUSED (reason)`；`--no-write` 只检查不写入 |
+| `harness economics settle` | 用实际用量结算已预留的调用（`--event` JSON/文件/stdin，或 `--input`/`--output`/`--cache-read`/`--cache-write`/`--actual-cost`）。重试和重复的 `--event-id` 合并为一次计费，取较大值；`--usage-unknown` 记录未知用量，绝不当成零 |
+| `harness economics release` | 把预留未使用地归还：不计费 |
+| `harness economics void` | 作废被持有的预留或用量未知的结算，使其不再阻塞或占用上限 |
+| `harness economics reconcile` | 对账一轮：去重计数与发现、实际对比估算成本、50/10/40 分配、单独列出未知调用、每次有效交付成本以及零交付情况；`--offline --events <file\|json\|->` 只读回放原始事件且不写入任何东西；`--json` |
+| `harness rsi check` | 验证外部 RSI 候选目录（manifest + 证据 id）；不保留任何东西 |
+| `harness rsi adopt` | 验证后准备采用；`--baseline` 应用经济学适应度；playbook/tool/config 变成 owner 请示 |
+| `harness rsi sample` | 在 `<dir>` 下生成自包含的样例源码候选（仓库 + 链接工作树 + 轮次 + v1 manifest） |
+| `harness rsi check` | 验证外部 RSI 候选：v0 manifest + 证据 id，或 v1 源码绑定（base/candidate SHA、diff 哈希、范围、轮次、工作树、回滚）；不保留任何东西 |
+| `harness rsi adopt` | 验证后准备采用；`--baseline` 应用经济学适应度；playbook/tool/config/source 变成 owner 请示；从不写 base 分支或合并 |
+| `harness rsi pr` | 为已验证的源码候选写可评审 PR 草稿（`--out PATH`）；纯文本，从不推送或合并 |
+| `harness rsi rollback` | 在分离的临时工作树中演示源码候选的回滚，并证明 base 分支没有移动 |
+| `harness rsi seeds` | 从历史回放种子：验证拆分，`--blind <dir>` 写出给生成器的包，`--verify` 检查 base 失败而修复通过，`--report` 打印分组与缺口 |
+| `harness rsi compare` | 在隔离的临时主目录里用同一任务（同 fixture、模型、预算、超时）运行基线与候选 harness；JSON 逐项 diff，含 A/A 噪声、把失败和超时计入分母、不稳定结果标为待复验且永不采用（`--plan`、`--out`、`--bins`、`--only`、`--dry-run`、`--json`） |
+| `harness rsi reverify` | 独立复验：冻结的 holdout 折、验证方一侧的评分器、预声明的最小增益、重复配对测量、针对硬编码 / 跳过验证 / 增加人工负担的筛查、带证据 id 的 accept/reject/insufficient-evidence、给提案方的摘要与轮换 |
+
+## Evolve
+
+| 命令 | 做什么 |
+|---|---|
+| `harness evolve list` | 记录中的每个信号：手工修复、遇到两次的停滞、听到两次的纠正、被退回的断言 |
+| `harness evolve queue` | 调研队列：每个候选带来源、假设、预期影响、预算和证伪条件，附理由排序；未知估计标为 unknown。`--slots`、`--explore`、`--no-explore`、`--manual ID=SCORE`、`--all`、`--json` |
+| `harness evolve reject` | 拒绝一个假设：它离开队列，只有出现新证据才回来；`--reason`、`--undo` |
+| `harness evolve review` | 对账一个候选的预测与实际（`--round <id>` 计入经济学轮次的结算；`--note`）；`--list`、`--json` |
+| `harness evolve order` | 让 Agent 为候选措辞其检查的工单 |
+| `harness evolve replay` | 在两次录制运行的树上测量一个检查；不保留任何东西 |
+| `harness evolve settle` | 在本机测量手工修复的步骤；不保留任何东西 |
+| `harness evolve keep` | 再次测量、询问人，并把验证过的内容写到它所在的位置 |
+| `harness evolve revert` | 永久放下一个检查：记入日志，且不会为该证据再次提出 |
+
+## 保持机器干净
+
+| 命令 | 做什么 |
+|---|---|
+| `harness lease add` | 登记任务启动的进程、路径、容器或工作树 |
+| `harness lease list` | 当前持有什么 |
+| `harness lease release` | 立即归还一个 |
+| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据；`--dry-run` |
+
+## 桥
+
+| 命令 | 做什么 |
+|---|---|
+| `harness loopx bind` | 为项目绑定一个 LoopX 目标 |
+| `harness loopx unbind` | 解除绑定 |
+| `harness loopx push` | 把任务作为 todo 加入已绑定的目标，完成校验绑定其完成标准 |
+| `harness loopx show` | 绑定关系以及已推送的任务 |
+| `harness loopx status` | 只读 todo 状态拉取（从不认领） |
+| `harness loopx version-ok` | 已安装的 LoopX CLI 是否匹配 `loopx::SUPPORTED` |
+| `harness rsi check` | 验证 RSI 候选目录（`manifest.json` + 坏/好证据，或 v1 源码绑定） |
+| `harness rsi adopt` | 通过 `correct` 或 owner 决策采用已验证候选 |
+| `harness rsi pr` | 为已验证源码候选生成 PR 草稿（不推送、不合并） |
+| `harness rsi rollback` | 为已验证源码候选做回滚演示 |
+| `harness rsi seeds` | 验证回放种子目录与拆分；`--blind`、`--verify`、`--report`、`--json` |
+| `harness rsi compare` | 在隔离环境中用同一任务运行两个 harness 二进制；逐项 JSON diff、A/A 噪声、不稳定结果标为待复验、永不采用 |
+| `harness rsi reverify` | 在验证方一侧的冻结 holdout 折上独立复验源码候选 |
+| `harness comments scan` | 列出文件中的复述性注释（Comment Sicko） |
+| `harness comments apply` | 删除文件中整行的复述性注释 |
+| `harness formal init` | 在 `.harness/formal/<name>/` 下写 TLA+ 骨架 |
+| `harness formal check` | 存在时对形式化骨架运行 `tlc` |
+| `harness channel` | 把一个通知事件（stdin JSON）投递到聊天；供 `[notify] command` 使用 |
+| `harness hook` | Agent 工具 hook 的入口（从 stdin 读取工具的 JSON 事件） |
+
+## 配方
+
+**从头到尾完成一个任务**
+
+```sh
+harness task new "Rate-limit the export endpoint" --due 4h \
+    --dod "Limit agreed with the API owner" \
+    --check "Limiter tests pass :: make test-limiter"
+# ... work ...
+harness checkpoint -m "Token bucket per account; 429 with Retry-After; next: wire the config flag"
+harness dod attest D1 --evidence "API owner agreed 60/min in the design thread"
+harness dod check
+git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too
+harness done --summary "Export endpoint is limited to 60 requests a minute per account"
+```
+
+**把任务迁移到另一台机器或另一位工程师**
+
+```sh
+harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task import retry.task.json                 # into this engineer's home, root re-pointed here
+harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
+```
+
+任务包（schema `harness.task.bundle/v1`）包含 `task.json`、`HANDOFF.md`、`asks.json` 以及任务引用的证据记录，每个文件带大小与 SHA-256。它**不**包含租约、授权请求或授权、焦点指针、其他任务、记忆与教训、收件箱消息、日志、证据产物或会话记录、微变更账本、EKB 发布记录，或工程师的身份与策略。导入会在写入任何东西前校验整个任务包，拒绝被篡改的摘要、缺失的必需文件、未知 schema、已存在的任务 id，或已存在但内容不同的证据 id；同一任务包第二次导入会报告任务已存在且不做任何更改。
+
+**不可撤销的操作**
+
+```sh
+harness auth check -- npm publish                 # would this ask?
+harness auth check -- 'cd sdk && npm publish'     # a whole command line: quote it
+harness auth request publish --what "Publish payments-sdk 2.4.0 to the public registry" --scope npm
+harness auth wait R-20260301-a1b2c3 --timeout 15m # exit 0: go · 3: still waiting · 4: no
+```
+
+**把有边界的工作交给快层级**
+
+```sh
+harness route coder
+harness delegate --role coder "Add table-driven tests for limiter.Allow in limiter_test.go; run make test-limiter"
+```
+
+**无人值守运行**
+
+```sh
+harness drive --max-iterations 8 --time-limit 3h
+```
+
+**清理**
+
+```sh
+harness lease list
+harness gc --dry-run
+harness gc
+```
+
+**从记录生成调研队列**
+
+```sh
+harness evolve queue                               # top slots with the reasons for each position
+harness evolve queue --slots 5 --explore 20       # persist how many slots, and the exploration share
+harness evolve queue --manual Q-1063a97f=50 --note "blocks the release"
+harness evolve reject Q-efa92ec1 --reason "a one-off, not a wall"
+harness evolve review Q-1063a97f --round round-1 --note "after the round"
+harness evolve review --list
+```
+
+**带 token 与成本上限的轮次**
+
+```sh
+harness economics round --id round-1 --tokens 200000 --cost 2.00
+harness economics reserve --round round-1 --call c1 --run rsi-run-1 --candidate cand-1 --model sonnet --session rsi --tokens 40000
+# ... dispatch the model call ...
+harness economics settle --round round-1 --call c1 --input 40000 --output 4000 --cache-read 5000 --attempt 1 --event-id e1
+harness economics round --id round-1 --effective rsi-run-1:cand-1
+harness economics reconcile --round round-1 --offline --events events.json
+```

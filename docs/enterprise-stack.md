@@ -1,5 +1,7 @@
 # Enterprise R&D stack
 
+[简体中文](enterprise-stack.zh-CN.md)
+
 Meta harness must **plug into the whole internal R&D stack**, not only git and agents. The kernel
 stays **thin**: decision, record, or **bridge** to a tool that does the work ([design brief](design-brief.md)
 principle). Vendor-specific CLIs live in **declared operations** and **org packs**, not in Rust core.

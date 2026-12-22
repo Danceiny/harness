@@ -1,5 +1,7 @@
 # Harness economics
 
+[简体中文](economics.zh-CN.md)
+
 harness is not a token-saving slogan. It keeps four cost ledgers, partitioned by **who pays**, so that
 mechanisable cost moves into checks, clocks and handoffs, and people keep attention for irreversible
 decisions.

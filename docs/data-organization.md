@@ -1,5 +1,7 @@
 # Data organization
 
+[简体中文](data-organization.zh-CN.md)
+
 How **general harness** partitions data. Skill **kind** (craft / stack / domain / site) is a
 second axis — [skills and levels](skills-and-levels.md).
 

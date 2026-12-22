@@ -65,12 +65,12 @@ harness brief
 
 | 协作边界 | 谁负责什么 | 进一步了解 |
 | --- | --- | --- |
-| Agent 与 CLI | hook 提供上下文，并能在支持的工具中执行检查。工具没有停止钩子时，可用 `harness drive` 驱动循环。 | [集成级别](integrations.md) |
-| 项目与工程师 | 仓库定义验证方式，工程师的策略决定权限。项目无法给自己增加权限。 | [授权](authorization.md) |
-| 任务与证据 | 命令留下退出码、输出和提交。人工判断要有依据，豁免要说明原因。 | [完成标准](concepts.md) |
-| 当前会话与下一次会话 | `harness checkpoint` 记录决定和下一步，`harness brief` 列出未完成项和待答复的请求。 | [配置](configuration.md) |
+| Agent 与 CLI | hook 提供上下文，并能在支持的工具中执行检查。工具没有停止钩子时，可用 `harness drive` 驱动循环。 | [集成级别](integrations.zh-CN.md) |
+| 项目与工程师 | 仓库定义验证方式，工程师的策略决定权限。项目无法给自己增加权限。 | [授权](authorization.zh-CN.md) |
+| 任务与证据 | 命令留下退出码、输出和提交。人工判断要有依据，豁免要说明原因。 | [完成标准](concepts.zh-CN.md) |
+| 当前会话与下一次会话 | `harness checkpoint` 记录决定和下一步，`harness brief` 列出未完成项和待答复的请求。 | [配置](configuration.zh-CN.md) |
 
-仓库中可以保存 `.harness/project.toml`。默认情况下，任务、交接记录、证据和授权保存在 `~/.harness/engineers/<name>/` 下。可用 `HARNESS_HOME` 指定机器主目录。只克隆代码不会带走这些记录。详见[实现架构](architecture.md)和[存储路径源码](../rust/src/paths.rs)。
+仓库中可以保存 `.harness/project.toml`。默认情况下，任务、交接记录、证据和授权保存在 `~/.harness/engineers/<name>/` 下。可用 `HARNESS_HOME` 指定机器主目录。只克隆代码不会带走这些记录。详见[实现架构](architecture.zh-CN.md)和[存储路径源码](../rust/src/paths.rs)。
 
 <details>
 <summary>更多日常操作</summary>
@@ -78,7 +78,7 @@ harness brief
 - `harness board` 按优先级列出任务。用 `harness checkpoint -m "等待客户端负责人确认兼容范围"` 交接。
 - `harness prove -- <command>` 为额外的检查保留证据。用 `harness lease add` 登记临时资源，用 `harness gc` 回收。
 - `harness delegate --role coder "<instruction>"` 将范围明确的子任务交给指定角色。接手者仍要核实返回的结果。
-- 查看[授权策略](authorization.md)，了解重复批准如何变为可撤销的长期授权。发布、付款等有后果的操作需要格外留意。
+- 查看[授权策略](authorization.zh-CN.md)，了解重复批准如何变为可撤销的长期授权。发布、付款等有后果的操作需要格外留意。
 
 </details>
 
@@ -89,7 +89,7 @@ harness brief
 | Claude Code | enforced | hook（简报、消息入档、授权闸门、停止闸门、压缩、会话记录）、skill、约定；也可作为插件安装 |
 | Codex CLI | documented | 通过 `hooks.json` 装同一套 hook、skill、约定 |
 | ZCode · Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 驱动循环 |
-| CC Switch 其余工具（Grok Build、Kimi Code、Hermes 等） | contract 或 experimental | 出现在 `harness integrate --list`；详见 [能力矩阵](ecosystem-capability-matrix.md)。没有现场闸门记录的，不升到 enforced |
+| CC Switch 其余工具（Grok Build、Kimi Code、Hermes 等） | contract 或 experimental | 出现在 `harness integrate --list`；详见 [能力矩阵](ecosystem-capability-matrix.zh-CN.md)。没有现场闸门记录的，不升到 enforced |
 | dsh | contract | `AGENTS.md` 与共享 skills 根；上游已有 Claude/Codex hook 桥，本仓库尚未接线；由 `harness drive` 驱动循环 |
 | LoopX | bridge | 任务变成一条 todo，其完成校验就是该任务的完成标准 |
 | OpenViking | bridge | 简报和搜索里的语义召回；事实和已关闭任务作为会话写入 |
@@ -97,5 +97,5 @@ harness brief
 | Key | channel | 授权请求和卡住的任务送到你的聊天里 |
 
 级别是明说的，不靠暗示：*enforced* 表示端到端实际跑过；*documented* 表示按该工具公开的约定实现；
-*contract* 表示只有说明，没有任何强制。验证了什么、怎么验证的，写在 [docs/integrations.md](integrations.md)。
+*contract* 表示只有说明，没有任何强制。验证了什么、怎么验证的，写在 [docs/integrations.md](integrations.zh-CN.md)。
 `harness integrate --list` 显示你机器上的情况。

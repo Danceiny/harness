@@ -1,5 +1,7 @@
 # Integration landscape
 
+[简体中文](integrations-landscape.zh-CN.md)
+
 What harness **borrows**, what it **bridges**, what it **coexists with**, and what it **refuses to
 duplicate**. Levels in [Integrations](integrations.md) still decide what was verified; this page decides
 **who owns which plane** so two systems never both think they are the completion authority.

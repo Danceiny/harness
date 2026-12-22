@@ -384,6 +384,209 @@ fn anchors_of(text: &str) -> BTreeSet<String> {
     found
 }
 
+// --- bilingual documents ------------------------------------------------------------------------
+
+/// The English documents that must have a Simplified Chinese edition beside them: every Markdown
+/// file at the repository root and under `docs/`.
+fn english_documents() -> Vec<PathBuf> {
+    let mut documents = Vec::new();
+    for directory in [root(), root().join("docs")] {
+        let entries = std::fs::read_dir(&directory)
+            .unwrap_or_else(|e| panic!("{}: {e}", directory.display()));
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_file() && name.ends_with(".md") && !name.ends_with(".zh-CN.md") {
+                documents.push(path);
+            }
+        }
+    }
+    documents.sort();
+    documents
+}
+
+fn chinese_edition(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .expect("a document file name")
+        .to_string_lossy();
+    let stem = name.strip_suffix(".md").unwrap_or(&name);
+    path.with_file_name(format!("{stem}.zh-CN.md"))
+}
+
+/// Whether `text` carries a Markdown link whose target is the file `target` in the same directory.
+fn links_to_file(text: &str, target: &str) -> bool {
+    let link = pattern(r"\[[^\]\n]+\]\(([^)\s]+)\)");
+    link.captures_iter(text).flatten().any(|found| {
+        let file = found[1].split('#').next().unwrap_or("");
+        file.trim_start_matches("./") == target
+    })
+}
+
+/// The heading levels of a document, in order, ignoring fenced code blocks.
+fn heading_outline(text: &str) -> Vec<usize> {
+    let heading = pattern(r"^(#{1,6})\s+\S");
+    let prose = pattern(r"(?s)```.*?```").replace_all(text, "").into_owned();
+    prose
+        .lines()
+        .filter_map(|line| heading.captures(line).ok().flatten())
+        .map(|found| found[1].len())
+        .collect()
+}
+
+fn fenced_blocks(text: &str) -> usize {
+    pattern(FENCE).captures_iter(text).count()
+}
+
+fn has_chinese(text: &str) -> bool {
+    text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+}
+
+/// What differs between the structure of an English document and its Chinese edition, if anything.
+fn outline_difference(english: &str, chinese: &str) -> Option<String> {
+    let english_outline = heading_outline(english);
+    let chinese_outline = heading_outline(chinese);
+    if english_outline != chinese_outline {
+        let at = english_outline
+            .iter()
+            .zip(&chinese_outline)
+            .position(|(a, b)| a != b)
+            .unwrap_or(english_outline.len().min(chinese_outline.len()));
+        let level = |outline: &[usize]| {
+            outline
+                .get(at)
+                .map_or_else(|| "none".to_string(), |depth| format!("H{depth}"))
+        };
+        return Some(format!(
+            "heading structure differs at heading #{} (English {}, Chinese {}); English has {} headings, Chinese {}",
+            at + 1,
+            level(&english_outline),
+            level(&chinese_outline),
+            english_outline.len(),
+            chinese_outline.len()
+        ));
+    }
+    let english_blocks = fenced_blocks(english);
+    let chinese_blocks = fenced_blocks(chinese);
+    if english_blocks != chinese_blocks {
+        return Some(format!(
+            "code block count differs (English {english_blocks}, Chinese {chinese_blocks})"
+        ));
+    }
+    None
+}
+
+#[test]
+fn every_english_document_has_a_synced_chinese_edition() {
+    let shipped: BTreeSet<PathBuf> = shipped_files().into_iter().collect();
+    let english = english_documents();
+    assert!(
+        english.len() >= 30,
+        "the bilingual scope found only {} English documents; did the scan break?",
+        english.len()
+    );
+    let mut problems = Vec::new();
+    let mut paired = BTreeSet::new();
+    for en_path in &english {
+        let en_rel = relative(en_path);
+        let zh_path = chinese_edition(en_path);
+        let zh_rel = relative(&zh_path);
+        if !zh_path.is_file() {
+            problems.push(format!("{en_rel}: missing Chinese edition {zh_rel}"));
+            continue;
+        }
+        paired.insert(zh_path.clone());
+        if !shipped.contains(&zh_path) {
+            problems.push(format!(
+                "{zh_rel}: not scanned as a shipped file (command, link and path checks would skip it)"
+            ));
+        }
+        let en_text = read(en_path);
+        let zh_text = read(&zh_path);
+        if zh_text.trim().is_empty() {
+            problems.push(format!("{zh_rel}: exists but is empty"));
+        } else if !has_chinese(&zh_text) {
+            problems.push(format!("{zh_rel}: has no Simplified Chinese text"));
+        }
+        let zh_name = zh_path.file_name().unwrap().to_string_lossy().into_owned();
+        let en_name = en_path.file_name().unwrap().to_string_lossy().into_owned();
+        if !links_to_file(&en_text, &zh_name) {
+            problems.push(format!("{en_rel}: no language switch link to {zh_name}"));
+        }
+        if !links_to_file(&zh_text, &en_name) {
+            problems.push(format!(
+                "{zh_rel}: no language switch link back to {en_name}"
+            ));
+        }
+        if let Some(difference) = outline_difference(&en_text, &zh_text) {
+            problems.push(format!("{en_rel} ≠ {zh_rel}: {difference}"));
+        }
+    }
+    for directory in [root(), root().join("docs")] {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !path.is_file() || !name.ends_with(".zh-CN.md") || paired.contains(&path) {
+                continue;
+            }
+            let original = path.with_file_name(format!("{}.md", name.trim_end_matches(".zh-CN.md")));
+            if !original.is_file() {
+                problems.push(format!(
+                    "{}: Chinese edition has no English original",
+                    relative(&path)
+                ));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "the Chinese editions are out of sync ({} problem(s)):\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn the_bilingual_checker_catches_missing_links_and_a_changed_outline() {
+    assert!(links_to_file(
+        "[简体中文](a.zh-CN.md) · [Docs](docs/README.md)",
+        "a.zh-CN.md"
+    ));
+    assert!(!links_to_file("[English](a.md)", "a.zh-CN.md"));
+    assert_eq!(
+        chinese_edition(Path::new("docs/a.md")),
+        Path::new("docs/a.zh-CN.md")
+    );
+    assert!(has_chinese("标题"));
+    assert!(!has_chinese("Title"));
+    assert!(outline_difference(
+        "# Title\n## A\n### A1\n## B\n",
+        "# 标题\n## 甲\n### 甲一\n## 乙\n"
+    )
+    .is_none());
+    let difference = outline_difference(
+        "# Title\n## A\n### A1\n## B\n",
+        "# 标题\n## 甲\n## 乙\n",
+    )
+    .expect("a different heading structure");
+    assert!(
+        difference.contains("heading structure differs at heading #3"),
+        "{difference}"
+    );
+    let difference = outline_difference("# Title\n## A\n", "# 标题\n## 甲\n```sh\nharness ok\n```\n")
+        .expect("a different code block count");
+    assert!(difference.contains("code block count differs"), "{difference}");
+    // A heading inside a code fence is not part of the outline.
+    assert!(outline_difference(
+        "# T\n## A\n```sh\n## not a heading\n```\n",
+        "# 标题\n## 甲\n```sh\n## 也不是标题\n```\n"
+    )
+    .is_none());
+}
+
 // --- the binary, in a home of this test's own ---------------------------------------------------
 
 struct Scratch {

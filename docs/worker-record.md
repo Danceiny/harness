@@ -1,5 +1,7 @@
 # Worker record — switch the agent tool, keep the work
 
+[简体中文](worker-record.zh-CN.md)
+
 A **worker** is a seat that keeps its work when the agent tool executing it changes. Claude Code,
 Codex, another CLI or a cloud runner are interchangeable **executions**; the worker is the seat
 that owns the task, the budget, the deliverables and the history. Switching the tool changes the

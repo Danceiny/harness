@@ -1,5 +1,7 @@
 # Meta harness — manage & create org harness
 
+[简体中文](meta-harness.zh-CN.md)
+
 ## Thesis
 
 **通用 harness** (Danceiny/harness: kernel + `rust/data`, 与内核同仓) is the **meta

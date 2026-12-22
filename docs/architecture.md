@@ -1,5 +1,7 @@
 # Architecture
 
+[简体中文](architecture.zh-CN.md)
+
 harness is a command-line program and a set of plain files. There is no daemon, no database and no network
 service of its own. This page explains how the parts fit and why they are built this way.
 

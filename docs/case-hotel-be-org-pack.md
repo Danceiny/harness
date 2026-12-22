@@ -1,5 +1,7 @@
 # Case: HotelByte as an org pack
 
+[简体中文](case-hotel-be-org-pack.zh-CN.md)
+
 How [skills and levels](skills-and-levels.md) attach to the HotelByte monorepo family
 without stuffing hotel invariants into the harness kernel.
 

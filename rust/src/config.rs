@@ -444,11 +444,17 @@ impl Default for ReportConfig {
 #[serde(default)]
 pub struct BriefConfig {
     pub max_chars: i64,
+    /// Which layout the session brief uses: `default` (the recorded order, tail added while it fits)
+    /// or `trimmed` (must-have fields first, compact optional lines, a smaller optional budget).
+    pub mode: String,
 }
 
 impl Default for BriefConfig {
     fn default() -> Self {
-        Self { max_chars: 2000 }
+        Self {
+            max_chars: 2000,
+            mode: "default".to_string(),
+        }
     }
 }
 

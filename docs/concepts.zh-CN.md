@@ -57,6 +57,22 @@ harness evidence show E-…                               # reads a peer's recor
 
 **Worker 记录。** 工程师主目录在 `engineer.toml` 旁边可以放 `worker.json`（`harness.worker/v1`）：worker id、所属组织与负责人、预算所在账本的轮次，以及执行历史——每一步由哪个 Agent 工具和版本运行、带证据 id 和权限摘要——和交付物历史（在一个交付键下做内容寻址）。它就是同一份工作在执行的工具变化时继续的方式（→ [worker 记录](worker-record.zh-CN.md)）。
 
+## 会话简报
+
+会话开始（或恢复、或压缩）时给出简报：你是谁、时间、手上的任务，以及简报里会改变你下一步动作的内容。
+`harness brief` 打印它；session-start hook 注入同一段文本。预算由 `[brief] max_chars` 字符控制（默认 2000）。
+
+有两种版式，由 `engineer.toml` 的 `[brief] mode` 或单次运行的 `harness brief --mode` 选择：
+
+| 模式 | 打印什么 |
+|---|---|
+| `default` | 已录制的版式：头和任务始终保留，尾部（also open、waiting、tool、lessons、skills、method）在预算内尽量追加 |
+| `trimmed` | 必须项块——授权（`Auth:`：待批准请求与契约状态）、目标、未完成完成标准项、下一步——永不丢弃；可选项压缩后仅在放得下时追加；恢复或压缩的会话省略提醒行 |
+
+必须项字段是冻结的（RSI-008）：缺少任一授权事实（待批准请求、削弱已接受条款的契约、阻塞任务的原因与所需）、
+目标、未完成项或下一步的简报直接否决。`default` 版式在长任务上可能丢掉尾部（包括 `Waiting:`）；`trimmed`
+把这些字段放在必须项块里。设 `mode = "default"`（默认值）即恢复已录制版式。
+
 ## 项目
 
 仓库通过 `harness init` 加入，它会写入 `.harness/project.toml`——项目契约：

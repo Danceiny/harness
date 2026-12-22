@@ -488,7 +488,11 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
             say("This directory has not adopted harness: `harness init` in the repository.");
         }
         Some(project) => {
-            say(&brief::session_brief(&project, args.opt("source"))?);
+            say(&brief::session_brief_mode(
+                &project,
+                args.opt("source"),
+                args.opt("mode"),
+            )?);
         }
     }
     Ok(EXIT_OK)
@@ -2862,6 +2866,35 @@ mod tests {
         let out = out_of(&cell);
         assert!(out.contains("no engineer at"), "{out}");
         assert!(out.contains("harness"), "{out}");
+    }
+
+    #[test]
+    fn test_brief_mode_trimmed_prints_the_trimmed_layout_and_rejects_an_unknown_mode() {
+        let mut home = Home::new("work-cli-brief-mode-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(
+            &root,
+            &[("dod", word("x")), ("goal", word("Stop the double charge"))],
+            "Add retry",
+        );
+        let (result, cell) = run_in(&root, || {
+            cmd_brief(&args("brief", &[("mode", word("trimmed"))], &[]))
+        });
+        assert_ok(&result);
+        let trimmed = out_of(&cell);
+        assert!(trimmed.contains("Auth: no approvals pending; contract in force."), "{trimmed}");
+        assert!(trimmed.contains("Goal: Stop the double charge"), "{trimmed}");
+        assert!(trimmed.contains("Still to prove: D1 x"), "{trimmed}");
+        let (_, plain) = run_in(&root, || cmd_brief(&args("brief", &[], &[])));
+        let plain = out_of(&plain);
+        assert!(!plain.contains("Auth: "), "{plain}");
+        assert!(plain.contains("Method: `harness playbook`"), "{plain}");
+        let refused = run_in(&root, || {
+            cmd_brief(&args("brief", &[("mode", word("wat"))], &[]))
+        });
+        assert!(refused.0.is_err(), "an unknown mode is refused");
     }
 
     #[test]

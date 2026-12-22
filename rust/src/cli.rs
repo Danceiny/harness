@@ -558,7 +558,11 @@ fn specs() -> &'static Vec<CmdSpec> {
             "brief",
             "Where things stand: task, clock, open items, what waits for the human.",
             false,
-            vec![hidden("source")],
+            vec![
+                hidden("source"),
+                opt("mode", "brief layout: default (recorded) or trimmed (must-have fields first)")
+                    .with_choices(&["default", "trimmed"]),
+            ],
             vec![],
         );
         entry(

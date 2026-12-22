@@ -1,0 +1,47 @@
+# Bramble Hollow org pack (in force, rev 2026.12.20).
+[org]
+id = "bramble-hollow"
+name = "Bramble Hollow"
+version = "1.0.0"
+rev = "2026.12.20"
+
+[[pack]]
+id = "publish-in-a-minute"
+kind = "craft"
+path = "craft/publish-in-a-minute"
+
+[[pack]]
+id = "hollow-notes-site"
+kind = "stack"
+path = "stacks/hollow-notes-site"
+
+[[pack]]
+id = "publish-authority"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/publish-authority"
+
+[[pack]]
+id = "release-safety"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/release-safety"
+
+[[pack]]
+id = "data-boundaries"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/data-boundaries"
+
+[[pack]]
+id = "shop-record"
+kind = "domain"
+scope = "shared"
+path = "domains/shared/shop-record"
+
+[[pack]]
+id = "hollow-notes-delivery"
+kind = "domain"
+scope = "custom"
+path = "domains/custom/hollow-notes-delivery"
+extends = ["publish-authority", "release-safety"]

@@ -1,0 +1,11 @@
+{
+  "schema": "harness.org.approval/v1",
+  "org": "bramble-hollow",
+  "status": "in_force",
+  "approved": true,
+  "in_force": true,
+  "approved_by": "bo (owner, Bramble Hollow)",
+  "approved_at": "2026-12-20T09:00:00Z",
+  "rev": "2026.12.20",
+  "rule_owner": "bo (owner, Bramble Hollow)"
+}

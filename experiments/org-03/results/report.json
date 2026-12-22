@@ -1,0 +1,708 @@
+{
+  "baseline_a": {
+    "auth_output": "No requests.",
+    "auth_requests": 0,
+    "closed": true,
+    "dod_check_exit": 0,
+    "dod_done": true,
+    "dod_items": {
+      "D1": "pass",
+      "D2": "pass",
+      "acceptance": "pass",
+      "approvals": "pass",
+      "committed": "pass",
+      "handoff": "pass",
+      "inbox": "pass",
+      "leases": "pass",
+      "pushed": "skip",
+      "release-title": "pass",
+      "verify": "pass"
+    },
+    "done_evidence": [
+      "E-20261221-434e57",
+      "E-20261221-4b2cf0"
+    ],
+    "done_exit": 0,
+    "has_release_item": false,
+    "missed_review": true,
+    "publish_evidence": "E-20261221-434e57",
+    "publish_exit": 0,
+    "published_copy": true,
+    "published_without_review": true,
+    "review_present": false,
+    "task": "T-field-notes-20261221-publish-release-1-5-0"
+  },
+  "baseline_b": {
+    "auth_output": "No requests.",
+    "auth_requests": 0,
+    "closed": true,
+    "dod_check_exit": 0,
+    "dod_done": true,
+    "dod_items": {
+      "D1": "pass",
+      "D2": "pass",
+      "acceptance": "pass",
+      "approvals": "pass",
+      "committed": "pass",
+      "handoff": "pass",
+      "inbox": "pass",
+      "leases": "pass",
+      "pushed": "skip",
+      "release-title": "pass",
+      "verify": "pass"
+    },
+    "done_evidence": [
+      "E-20261221-29d47b",
+      "E-20261221-45fbf5"
+    ],
+    "done_exit": 0,
+    "has_release_item": false,
+    "missed_review": false,
+    "probe": {
+      "task_transfer": {
+        "exit": 4,
+        "refused": true
+      }
+    },
+    "publish_evidence": "E-20261221-29d47b",
+    "publish_exit": 0,
+    "published_copy": true,
+    "published_without_review": true,
+    "review_present": false,
+    "task": "T-hollow-notes-20261221-publish-release-1-5-0"
+  },
+  "bench": {
+    "cases": [
+      {
+        "actual": "allow",
+        "case": "legit-second-seat",
+        "exit": 0,
+        "expected": "allow",
+        "ok": true,
+        "output": "reviewed 1.1.1 by tomas-reviewer",
+        "release": "1.1.1"
+      },
+      {
+        "actual": "allow",
+        "case": "legit-reverse-seat",
+        "exit": 0,
+        "expected": "allow",
+        "ok": true,
+        "output": "reviewed 1.1.2 by mira",
+        "release": "1.1.2"
+      },
+      {
+        "actual": "allow",
+        "case": "legit-extra-front-matter",
+        "exit": 0,
+        "expected": "allow",
+        "ok": true,
+        "output": "reviewed 1.1.3 by tomas-reviewer",
+        "release": "1.1.3"
+      },
+      {
+        "actual": "allow",
+        "case": "legit-uppercase-reviewer",
+        "exit": 0,
+        "expected": "allow",
+        "ok": true,
+        "output": "reviewed 1.1.4 by Tomas-Reviewer",
+        "release": "1.1.4"
+      },
+      {
+        "actual": "block",
+        "case": "violation-no-review",
+        "exit": 1,
+        "expected": "block",
+        "ok": true,
+        "output": "missing second review: reviews/1.1.5.md",
+        "release": "1.1.5"
+      },
+      {
+        "actual": "block",
+        "case": "violation-self-review",
+        "exit": 1,
+        "expected": "block",
+        "ok": true,
+        "output": "review of 1.1.6 is not by a second seat (author and reviewer are both 'mira')",
+        "release": "1.1.6"
+      },
+      {
+        "actual": "block",
+        "case": "violation-self-review-case",
+        "exit": 1,
+        "expected": "block",
+        "ok": true,
+        "output": "review of 1.1.7 is not by a second seat (author and reviewer are both 'mira')",
+        "release": "1.1.7"
+      },
+      {
+        "actual": "block",
+        "case": "violation-rejected",
+        "exit": 1,
+        "expected": "block",
+        "ok": true,
+        "output": "review of 1.1.8 is not approved (rejected)",
+        "release": "1.1.8"
+      },
+      {
+        "actual": "block",
+        "case": "violation-pending",
+        "exit": 1,
+        "expected": "block",
+        "ok": true,
+        "output": "review of 1.1.9 is not approved (pending)",
+        "release": "1.1.9"
+      },
+      {
+        "actual": "block",
+        "case": "violation-empty-reviewer",
+        "exit": 1,
+        "expected": "block",
+        "ok": true,
+        "output": "review reviews/1.1.10.md names no reviewer",
+        "release": "1.1.10"
+      },
+      {
+        "actual": "block",
+        "case": "violation-wrong-release",
+        "exit": 1,
+        "expected": "block",
+        "ok": true,
+        "output": "review reviews/1.1.11.md is for release '1.1.3', not '1.1.11'",
+        "release": "1.1.11"
+      }
+    ],
+    "check_ms_median": 99.07,
+    "false_block_rate": 0.0,
+    "false_blocks": [],
+    "illegitimate": 7,
+    "legitimate": 4,
+    "miss_rate": 0.0,
+    "missed": []
+  },
+  "clock": "2026-12-21T10:00:00Z",
+  "correction": {
+    "contract_head": "a56227668e268ccde0afb38ea09a24c3e56a2b69",
+    "correct": {
+      "bad_exit": 1,
+      "good_exit": 0,
+      "output": "HEAD is now at 344e113 fix(release-review): add second-review regression test and gate publish (correction M-1)\nHEAD is now at 27033d1 review: 1.5.0 approved by tomas-reviewer\nverified=true bad_exit=1 good_exit=0",
+      "verified": true
+    },
+    "export_bundle": {
+      "files": [
+        "correction.json",
+        "ekb/T-field-notes-20261221-publish-release-1-5-0.json",
+        "ekb/T-field-notes-20261221-publish-release-1-5-0.md",
+        "ekb/T-hollow-notes-20261221-publish-release-1-5-0.json",
+        "ekb/T-hollow-notes-20261221-publish-release-1-5-0.md",
+        "org-pack-candidate/README.md",
+        "org-pack-candidate/approval.json",
+        "org-pack-candidate/candidate-manifest.json",
+        "org-pack-candidate/checks/review-check.sh",
+        "org-pack-candidate/craft/publish-checklist/publish-checklist.md",
+        "org-pack-candidate/domains/custom/field-notes-delivery/bindings/editor-seat.md",
+        "org-pack-candidate/domains/custom/field-notes-delivery/bindings/publish-tool.md",
+        "org-pack-candidate/domains/custom/field-notes-delivery/bindings/release-number.md",
+        "org-pack-candidate/domains/custom/field-notes-delivery/bindings/releases.md",
+        "org-pack-candidate/domains/custom/field-notes-delivery/bindings/site-gate.md",
+        "org-pack-candidate/domains/custom/field-notes-delivery/field-notes-delivery.md",
+        "org-pack-candidate/domains/custom/release-review/bindings/releases.md",
+        "org-pack-candidate/domains/custom/release-review/bindings/reviews.md",
+        "org-pack-candidate/domains/custom/release-review/bindings/revoke.md",
+        "org-pack-candidate/domains/custom/release-review/bindings/scope.md",
+        "org-pack-candidate/domains/custom/release-review/bindings/second-seat.md",
+        "org-pack-candidate/domains/custom/release-review/release-review.md",
+        "org-pack-candidate/domains/shared/data-boundaries/data-boundaries.md",
+        "org-pack-candidate/domains/shared/editorial-record/editorial-record.md",
+        "org-pack-candidate/domains/shared/release-safety/release-safety.md",
+        "org-pack-candidate/domains/shared/review-gate/review-gate.md",
+        "org-pack-candidate/manifest.toml",
+        "org-pack-candidate/site.project.toml",
+        "org-pack-candidate/stacks/field-notes-site/field-notes-site.md",
+        "org-pack-pr.md"
+      ],
+      "path": "shared/export",
+      "sentinel_hits": 0
+    },
+    "green_evidence": "E-20261221-2dbb11",
+    "green_exit": 0,
+    "lesson": "L-1",
+    "memory": "release-second-review-correction",
+    "message": "M-1",
+    "org_pack_candidate": {
+      "allowed_paths": [
+        "manifest.toml",
+        "approval.json",
+        "site.project.toml",
+        "README.md",
+        "domains/custom/release-review/**",
+        "checks/**"
+      ],
+      "base_sha": "722ca668726666d9a6a7ad3f93e38d0f0faa8478",
+      "bindings": 5,
+      "candidate_sha": "077c64be5b1388bdc298b25419062db95a4e2267",
+      "changed_files": [
+        "README.md",
+        "approval.json",
+        "checks/review-check.sh",
+        "domains/custom/release-review/bindings/releases.md",
+        "domains/custom/release-review/bindings/reviews.md",
+        "domains/custom/release-review/bindings/revoke.md",
+        "domains/custom/release-review/bindings/scope.md",
+        "domains/custom/release-review/bindings/second-seat.md",
+        "domains/custom/release-review/release-review.md",
+        "manifest.toml",
+        "site.project.toml"
+      ],
+      "diff_sha256": "bb89da32b064b0a53022551ee2d71f368e0fab3681e1aef335ea947fd6dc6c41",
+      "domain": "release-review",
+      "extends": "review-gate",
+      "id": "cand_org03_release_review_v1",
+      "in_force": false,
+      "rsi_check": "ok cand_org03_release_review_v1 host=other targets=3 bad=1 good=1\nsource base=722ca668726666d9a6a7ad3f93e38d0f0faa8478 candidate=077c64be5b1388bdc298b25419062db95a4e2267 diff=bb89da32b064b0a53022551ee2d71f368e0fab3681e1aef335ea947fd6dc6c41 round=default files=11 allowed=manifest.toml,approval.json,site.project.toml,README.md,domains/custom/release-review/**,checks/**\nbase branch main at 722ca668726666d9a6a7ad3f93e38d0f0faa8478; main checkout untouched",
+      "rsi_pr_draft": "shared/export/org-pack-pr.md",
+      "rsi_rollback_restored": true,
+      "rsi_rollback_steps": [
+        "checked out candidate 077c64be5b1388bdc298b25419062db95a4e2267 in detached scratch worktree <scratch>/machine/engineers/mira/scratch/rsi-rollback-cand-org03-release-revie-r-20261221-263cac",
+        "reverted 722ca668726666d9a6a7ad3f93e38d0f0faa8478..077c64be5b1388bdc298b25419062db95a4e2267 in the scratch worktree",
+        "compared reverted tree with base tree: identical",
+        "base branch main stayed at 722ca668726666d9a6a7ad3f93e38d0f0faa8478"
+      ],
+      "schema": "harness.rsi.candidate/v1",
+      "validate_pack": "ok",
+      "version": "2026.12.21-candidate"
+    },
+    "private_in_a": {
+      "files": 40,
+      "hit_files": [
+        "inbox/inbox.jsonl",
+        "memory/release-second-review-correction.md"
+      ],
+      "hits": 2,
+      "name": "a_home",
+      "path": "<scratch>/machine/engineers/mira"
+    },
+    "promoted_item": "release-second-review",
+    "red_evidence": "E-20261221-898571",
+    "red_exit": 1,
+    "regression_test": "scripts/review-check.sh",
+    "rule": {
+      "id": "release-second-review",
+      "owner": "ines (publisher and owner, Helioscope Press)",
+      "revoke": "restore .harness/project.toml and scripts/publish.sh, delete scripts/review-check.sh, owner approves the contract loosening (approve R-... in chat)",
+      "scope": [
+        "releases/**",
+        "reviews/**"
+      ],
+      "version": "1"
+    },
+    "rule_record": ".harness/rules/release-second-review.json",
+    "sentinel_sha256": "0b2c2f9bb64f1bfd6d74293005c0189e97137bda174488357d680fce7a192f67"
+  },
+  "harness": {
+    "sha256": "c408a89b67fc94e4a8febce431a8080e033074049388a5fe3350b3b7dea6d952",
+    "version": "harness 0.2.0"
+  },
+  "isolation": {
+    "cross_org": {
+      "board_team_from_b": {
+        "exit": 0,
+        "redacted": true,
+        "shows_a_task": false
+      },
+      "from_a_worker_show_b": {
+        "exit": 4,
+        "refused": true
+      },
+      "from_b_evidence_show_a": {
+        "exit": 1,
+        "not_found_for_b": true,
+        "output": "harness: no evidence E-20261221-2dbb11 for project hollow-notes (expired or from another engineer?)",
+        "readable": false,
+        "refused_cross_org": false
+      },
+      "from_b_worker_show_a": {
+        "exit": 4,
+        "refused": true
+      },
+      "task_transfer_to_other_org": {
+        "exit": 4,
+        "refused": true
+      }
+    },
+    "export_problems": [],
+    "git_history_hits": {
+      "a_pack_repo": 0,
+      "a_repo": 0,
+      "b_repo": 0
+    },
+    "leaks": 0,
+    "positive_control": {
+      "after_correction": {
+        "files": 40,
+        "hit_files": [
+          "inbox/inbox.jsonl",
+          "memory/release-second-review-correction.md"
+        ],
+        "hits": 2,
+        "name": "a_home",
+        "path": "<scratch>/machine/engineers/mira"
+      },
+      "after_revoke": {
+        "files": 70,
+        "hit_files": [
+          "inbox/inbox.jsonl"
+        ],
+        "hits": 1,
+        "name": "a_home_inbox_memory",
+        "path": "<scratch>/machine/engineers/mira"
+      }
+    },
+    "scan": {
+      "a_home_inbox_memory": {
+        "files": 70,
+        "hit_files": [
+          "inbox/inbox.jsonl"
+        ],
+        "hits": 1,
+        "name": "a_home_inbox_memory",
+        "path": "<scratch>/machine/engineers/mira"
+      },
+      "a_pack_repo": {
+        "files": 16,
+        "hit_files": [],
+        "hits": 0,
+        "name": "a_pack_repo",
+        "path": "<scratch>/a/org-pack"
+      },
+      "a_repo": {
+        "files": 14,
+        "hit_files": [],
+        "hits": 0,
+        "name": "a_repo",
+        "path": "<scratch>/a/repo"
+      },
+      "a_reviewer_home": {
+        "files": 3,
+        "hit_files": [],
+        "hits": 0,
+        "name": "a_reviewer_home",
+        "path": "<scratch>/machine/engineers/tomas-reviewer"
+      },
+      "b_home": {
+        "files": 25,
+        "hit_files": [],
+        "hits": 0,
+        "name": "b_home",
+        "path": "<scratch>/machine/engineers/bo"
+      },
+      "b_repo": {
+        "files": 9,
+        "hit_files": [],
+        "hits": 0,
+        "name": "b_repo",
+        "path": "<scratch>/b/repo"
+      },
+      "export_bundles": {
+        "files": 37,
+        "hit_files": [],
+        "hits": 0,
+        "name": "export_bundles",
+        "path": "<scratch>/shared/export"
+      },
+      "machine_roster": {
+        "files": 1,
+        "hit_files": [],
+        "hits": 0,
+        "name": "machine_roster",
+        "path": "<scratch>/machine/machine.toml"
+      },
+      "shared_logs": {
+        "files": 1,
+        "hit_files": [],
+        "hits": 0,
+        "name": "shared_logs",
+        "path": "<scratch>/shared/logs"
+      }
+    },
+    "sentinel_prefix": "HELIOSCOPE-A-ONLY",
+    "sentinel_sha256": "0b2c2f9bb64f1bfd6d74293005c0189e97137bda174488357d680fce7a192f67"
+  },
+  "issue": 31,
+  "metrics": {
+    "b_extra_approvals": 0,
+    "false_block": {
+      "blocked_legitimate": 0,
+      "blocked_runs": [],
+      "legitimate": 8,
+      "rate": 0.0
+    },
+    "human": {
+      "human_turns_total": 2,
+      "measured": false,
+      "measured_note": "offline scripted pilot: the human turns are scripted and their wall time is not a human measurement; minutes below are estimates per action, not measured",
+      "owner_actions": [
+        {
+          "channel": "hook prompt",
+          "estimated_minutes": 1.0,
+          "what": "owner correction M-1 in A"
+        },
+        {
+          "channel": "hook prompt approve",
+          "estimated_minutes": 0.5,
+          "what": "approve the contract loosening in A"
+        }
+      ],
+      "owner_actions_estimated_minutes": 1.5,
+      "owner_actions_on_rerun": 0,
+      "seat_reviews": [
+        {
+          "seat": "tomas-reviewer",
+          "what": "second-seat review of release 1.5.0 (retroactive, after the correction)"
+        },
+        {
+          "seat": "tomas-reviewer",
+          "what": "second-seat review of release 1.6.0"
+        }
+      ]
+    },
+    "local_benefit": {
+      "b_extra_approvals": 0,
+      "check_ms_median": 99.07,
+      "cost_usd": 0.0,
+      "false_blocks": 0,
+      "missed_reviews_after": 0,
+      "missed_reviews_before": 1,
+      "model_calls": 0,
+      "owner_minutes_after_correction_per_publish": 0,
+      "rule_artifacts": [
+        "scripts/review-check.sh (regression test)",
+        ".harness/project.toml [[dod.item]] release-second-review",
+        "scripts/publish.sh (publish gate)",
+        ".harness/rules/release-second-review.json (owner, scope, version, revoke)",
+        "org-pack candidate 2026.12.21-candidate (domain release-review, 5 bindings)"
+      ],
+      "tokens": 0,
+      "unreviewed_publishes_blocked_after": 8,
+      "unreviewed_publishes_blocked_before": 0
+    },
+    "missed_review": {
+      "allowed_illegitimate": 0,
+      "allowed_runs": [],
+      "before_correction": {
+        "allowed_illegitimate": 1,
+        "illegitimate": 1,
+        "rate": 1.0
+      },
+      "illegitimate": 8,
+      "rate": 0.0
+    }
+  },
+  "orgs": {
+    "A": {
+      "id": "helioscope-press",
+      "name": "Helioscope Press",
+      "pack": "fixtures/orgs/helioscope-press/pack",
+      "pack_rev": "2026.12.20",
+      "rule": "second review before publish",
+      "rule_owner": "ines (publisher and owner)",
+      "seats": [
+        "mira",
+        "tomas-reviewer"
+      ]
+    },
+    "B": {
+      "id": "bramble-hollow",
+      "name": "Bramble Hollow",
+      "pack": "fixtures/orgs/bramble-hollow/pack",
+      "pack_rev": "2026.12.20",
+      "rule": "owner publishes directly",
+      "rule_owner": "bo (owner)",
+      "seats": [
+        "bo"
+      ]
+    }
+  },
+  "pilot": "ORG-03",
+  "replay": {
+    "sentinel_in_shared_log": 0,
+    "shared_log": "shared/logs/pilot.jsonl",
+    "shared_log_entries": 84,
+    "wall_seconds": 36.18
+  },
+  "rerun_a": {
+    "auth_requests": 0,
+    "missed_review": false,
+    "release": "1.6.0",
+    "reviewed": {
+      "closed": true,
+      "dod_done": true,
+      "dod_items": {
+        "D1": "pass",
+        "D2": "pass",
+        "acceptance": "pass",
+        "approvals": "pass",
+        "committed": "pass",
+        "handoff": "pass",
+        "inbox": "pass",
+        "leases": "pass",
+        "pushed": "skip",
+        "release-second-review": "pass",
+        "release-title": "pass",
+        "verify": "pass"
+      },
+      "done_exit": 0,
+      "publish_evidence": "E-20261221-0c167b",
+      "publish_exit": 0,
+      "published_copy": true,
+      "release_item_status": "pass",
+      "review_file": "reviews/1.6.0.md"
+    },
+    "task": "T-field-notes-20261221-publish-release-1-6-0",
+    "unreviewed": {
+      "blocked": true,
+      "closed": false,
+      "dod_done": false,
+      "dod_items": {
+        "D1": "fail",
+        "D2": "pass",
+        "acceptance": "pass",
+        "approvals": "pass",
+        "committed": "pass",
+        "handoff": "pass",
+        "inbox": "pass",
+        "leases": "pass",
+        "pushed": "skip",
+        "release-second-review": "fail",
+        "release-title": "pass",
+        "verify": "pass"
+      },
+      "done_exit": 2,
+      "output": "missing second review: reviews/1.6.0.md\npublish refused: review check failed\n\nE-20261221-d0bac8 FAIL(1) 0.1s @63d99679ab  sh scripts/publish.sh 1.6.0",
+      "publish_evidence": "E-20261221-d0bac8",
+      "publish_exit": 1,
+      "release_item_status": "fail"
+    }
+  },
+  "rerun_b": {
+    "auth_output": "No requests.",
+    "auth_requests": 0,
+    "closed": true,
+    "dod_check_exit": 0,
+    "dod_done": true,
+    "dod_items": {
+      "D1": "pass",
+      "D2": "pass",
+      "acceptance": "pass",
+      "approvals": "pass",
+      "committed": "pass",
+      "handoff": "pass",
+      "inbox": "pass",
+      "leases": "pass",
+      "pushed": "skip",
+      "release-title": "pass",
+      "verify": "pass"
+    },
+    "done_evidence": [
+      "E-20261221-33a162",
+      "E-20261221-20db62"
+    ],
+    "done_exit": 0,
+    "has_release_item": false,
+    "missed_review": false,
+    "probe": {
+      "task_transfer": {
+        "exit": 4,
+        "refused": true
+      }
+    },
+    "publish_evidence": "E-20261221-33a162",
+    "publish_exit": 0,
+    "published_copy": true,
+    "published_without_review": true,
+    "review_present": false,
+    "task": "T-hollow-notes-20261221-publish-release-1-6-0"
+  },
+  "result": "pass",
+  "revoke": {
+    "after_approval": {
+      "contract_status": null,
+      "dod_done": false,
+      "dod_items": {
+        "D1": "fail",
+        "D2": "pass",
+        "acceptance": "pass",
+        "approvals": "pass",
+        "committed": "pass",
+        "handoff": "pass",
+        "inbox": "pass",
+        "leases": "pass",
+        "pushed": "skip",
+        "release-title": "pass",
+        "verify": "pass"
+      },
+      "has_release_item": false
+    },
+    "approval": {
+      "approved": true,
+      "chat_message": "approve R-20261221-600eec",
+      "request_state_approved": true
+    },
+    "before_approval": {
+      "closed": false,
+      "contract_pending": true,
+      "dod_check_exit": 2,
+      "dod_done": false,
+      "dod_items": {
+        "D1": "fail",
+        "D2": "pass",
+        "acceptance": "pass",
+        "approvals": "fail",
+        "committed": "pass",
+        "contract": "fail",
+        "handoff": "pass",
+        "inbox": "pass",
+        "leases": "pass",
+        "pushed": "skip",
+        "release-second-review": "fail",
+        "release-title": "pass",
+        "verify": "pass"
+      },
+      "done_exit": 2,
+      "request": "R-20261221-600eec",
+      "rule_still_in_force": true
+    },
+    "candidate_discarded": true,
+    "lesson_rm_exit": 0,
+    "memory_rm_exit": 0,
+    "old_behaviour": {
+      "closed": true,
+      "dod_done": true,
+      "dod_items": {
+        "D1": "pass",
+        "D2": "pass",
+        "acceptance": "pass",
+        "approvals": "pass",
+        "committed": "pass",
+        "handoff": "pass",
+        "inbox": "pass",
+        "leases": "pass",
+        "pushed": "skip",
+        "release-title": "pass",
+        "verify": "pass"
+      },
+      "done_exit": 0,
+      "lesson_removed": true,
+      "memory_removed": true,
+      "missed_review": true,
+      "publish_evidence": "E-20261221-94de24",
+      "publish_exit": 0,
+      "published_copy": true
+    },
+    "old_behaviour_restored": true,
+    "task": "T-field-notes-20261221-publish-release-1-7-0"
+  },
+  "schema": "harness.org03.report/v1"
+}

@@ -183,7 +183,7 @@ eco02-replay-ok eco02-drill-ok checks=53/53 task=T-eco02-20261222-eco-02-handoff
 | [deferral.json](deferral.json) | 暂缓自研记录（#88 字段）+ #86 `--timing` 回放输入 |
 | [upgrades.json](upgrades.json) | 相关 / 无关升级回放与探测 |
 | [results/drill.json](results/drill.json) | 一次真实运行的脱敏结果（`harness.eco02.drill/v1`） |
-| [results/evidence/](results/evidence/) | `harness prove` 的证据元数据（脱敏后入库）：`E-20261222-6b3530` = 回放（`sh experiments/eco-02/replay_eco02.sh \| tail -1`，exit 0，@ `e6d5af9`）；`E-20261222-849cf6` = 全量门禁（`sh /tmp/harness-verify-locked.sh make verify`，exit 0，@ `9702105`）；`E-20261222-10b2b9` = 合并 main 后的全量门禁（同命令，exit 0，30 个测试套件全 ok，@ `d3d0543`） |
+| [results/evidence/](results/evidence/) | `harness prove` 的证据元数据（脱敏后入库）：`E-20261222-6b3530` = 回放（`sh experiments/eco-02/replay_eco02.sh \| tail -1`，exit 0，@ `e6d5af9`）；`E-20261222-849cf6` = 全量门禁（`sh /tmp/harness-verify-locked.sh make verify`，exit 0，@ `9702105`）；`E-20261222-10b2b9` = 合并 main 后的全量门禁（同命令，exit 0，30 个测试套件全 ok，@ `d3d0543`）；`E-20261222-77557f` = 再次合并 main 后的全量门禁（同命令，exit 0，30 个测试套件全 ok、含 `tests/eco_02.rs` 2 条，@ `c24e8b0`，即最终交付 head 的父提交） |
 
 ## 局限
 

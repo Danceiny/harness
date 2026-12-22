@@ -170,6 +170,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness evolve list` | Every signal in the records: a hand fix, a stall met twice, a correction heard twice, a claim sent back |
+| `harness evolve queue --timing FILE` | Read-only timing advice from a dated file. See [RSI-013](rsi-adapter.md#when-to-start-rsi-013). |
 | `harness evolve queue` | The research queue: each candidate with its source, hypothesis, expected impact, budget and falsification condition, ranked with reasons; unknown estimates are marked unknown. `--slots`, `--explore`, `--no-explore`, `--manual ID=SCORE`, `--all`, `--json` |
 | `harness evolve reject` | Reject a hypothesis: it leaves the queue and returns only when new evidence appears; `--reason`, `--undo` |
 | `harness evolve review` | Review predicted vs actual for one candidate (`--round <id>` charges the economics round's settlement; `--note`); `--list`, `--json` |

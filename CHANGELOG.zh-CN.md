@@ -8,6 +8,7 @@
 
 ### Added
 
+- **研究排期（#86）。** `harness evolve queue --timing FILE` 解释为何现在做、先试、等或停止。原排序与预算不变。
 - **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
   记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级
   （`harness task edit --layer`）或携带升级信息的请示发送给该层 owner（`harness ask send`）之前

@@ -166,6 +166,7 @@ harness [-C <dir>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness evolve list` | 记录中的每个信号：手工修复、遇到两次的停滞、听到两次的纠正、被退回的断言 |
+| `harness evolve queue --timing FILE` | 从指定时点的文件生成只读排期建议。见 [RSI-013](rsi-adapter.zh-CN.md#何时开工rsi-013)。 |
 | `harness evolve queue` | 调研队列：每个候选带来源、假设、预期影响、预算和证伪条件，附理由排序；未知估计标为 unknown。`--slots`、`--explore`、`--no-explore`、`--manual ID=SCORE`、`--all`、`--json` |
 | `harness evolve reject` | 拒绝一个假设：它离开队列，只有出现新证据才回来；`--reason`、`--undo` |
 | `harness evolve review` | 对账一个候选的预测与实际（`--round <id>` 计入经济学轮次的结算；`--note`）；`--list`、`--json` |

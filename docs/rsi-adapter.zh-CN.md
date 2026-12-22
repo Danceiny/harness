@@ -189,6 +189,38 @@ harness 不实现 GEPA、OPRO、ACE 或 RRSI 搜索。当那些**输出**携带�
 
 市场反馈轮次也可以喂给队列：SELL-07 反馈闭环（[`experiments/sell-07/`](../experiments/sell-07/README.md)）把一轮的漏斗结果映射到一个动作（认知缺口 → 改文案；发布失败 → 改上手引导；真实交付失败 → 作为 #25 的候选；没有需求证据 → 暂停扩张），当走的是真实交付失败分支且 Builder 接受工程建议时，会产出一个候选（`harness.sell.feedback.candidate/v1`），它的 `evolve_entry` 具有 `evolve queue` 条目的形状（`source_kind = repeated-failure`，记录无法估计时为未知预算），以便 RSI 折叠进 `harness evolve queue --json` 或用 `--manual` 打分。该闭环仅离线运行：试运行使用合成数据，保留市场验证 TODO，绝不把试用当作购买；没有改动任何 Rust 核心命令。
 
+## 何时开工（RSI-013）
+
+排在第一的提案，今天值得动手吗？在仓库根目录运行
+`harness evolve queue --timing experiments/rsi-013/timing.json --json`，去掉 `--json` 可读文字版。
+报告保留原队列、人工评分和探索名额，追加 `timing.as_of` 与 `timing.decisions`。
+查询只读本地记录，不预留预算、不调用模型、不授权、不否决候选，也不会启动定时器。
+调整名额、探索占比或人工评分请另行执行。
+
+[样例](../experiments/rsi-013/timing.json)从同一份简报实验得出三个判断。停止宣传节省 30% 的说法，
+马上处理待批编号丢失，等工作负担改变再评估是否继续压缩。样例中的工时是假设。
+仅仅是 Token 降价，压缩能省下的钱反而可能变少。
+
+使用自己的队列时，提供一份 JSON。判断时间 `as_of` 用带时区的 RFC 3339 格式。
+`cases` 数组中的每项提供当前视图中的唯一 `id` 和非空的假设版本 `version`。可用 `--all` 扩大视图。
+队列提供假设、来源和默认的改判条件 `reconsider_if`。假设文字不符或编号不在当前候选中会报错。
+没补充事实的候选从假设生成版本号，交给负责人判断。离线样例以 `external:` 开头，
+须另给 `hypothesis`、证据引用列表 `evidence` 和 `reconsider_if`。离线样例排在实际候选后面，不参与排序。
+
+| 输入字段 | 对判断的影响 |
+|---|---|
+| `signal` | `approval_gap` 或 `delivery_harm` 立即止损。假设被证伪 `falsified` 或需求消失 `no_demand` 就停止。能解开多人阻塞 `unblocks_others` 则优先做一次共用探索。默认 `none`。 |
+| `authorization` | 由输入方报告已授权 `granted`、需授权 `required` 或未知 `unknown`（默认）。执行前仍须核对实际权限。 |
+| `latest_start` | 最晚开工时间（RFC 3339）。到点或已逾期，仍须交付的工作走预案。 |
+| `costs` | 按人工分钟 `human_minutes`、日历分钟 `elapsed_minutes`、`tokens`、微美元 `cost_micro` 分列。每项填依据 `basis`、预计节省 `save`、延误 `delay` 和含重测的复查成本 `review`。数量非负。未知填 `{"unknown":"缺少测量"}`，仅省略不受影响的单位。 |
+| `pilot` | 小实验能改变决策时，给出一个问题 `question`、两项上限 `max_tokens` 与 `max_cost_micro`，以及停止条件 `stop_if`。 |
+| `wait` | 给出负责人 `owner`、可观察信号 `trigger`、未来的复查时间 `review_at`（RFC 3339，不晚于最晚开工点）及退路 `fallback`。 |
+
+先处理紧急事项和已有否决依据的假设。其余在各单位内比较节省和延误加复查的代价。
+现在做在至少一项占优且其余都不吃亏，就选 `now`。否则有能改变判断的小实验就先 `pilot`。
+只有等待占优且复查方案有效才选 `wait`。平手、估计缺失或单位间互有得失又没法小试时，交负责人裁决
+（`owner_review`）。每条建议都有理由、下一步和改判条件。
+
 ## 回放种子（RSI-001）
 
 回放种子是从历史中切出的任务，**在起始树上失败、在修复上通过**：生成器只看到任务和起始 SHA，验证器持有隐藏验收。目录位于 [`rsi/`](../rsi/README.md)：给生成器的卡片在 `rsi/seeds/`，隐藏验收脚本和参考元数据在 `rsi/hidden/`，拆分和分组在 `rsi/manifest.json`，筛除候选和缺口在 `rsi/gaps.json`。

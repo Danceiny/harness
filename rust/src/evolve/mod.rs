@@ -16,6 +16,7 @@
 //! It stays small: reading records, two worktrees, a runner, a journal. What is external stays
 //! external — no model call, no simulator of harness's own.
 pub mod queue;
+pub mod timing;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};

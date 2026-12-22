@@ -296,10 +296,6 @@ pub fn cmd_evolve_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
-fn queue_json(queue: &evolve::queue::Queue) -> Result<String> {
-    serde_json::to_string_pretty(queue).map_err(|error| crate::util::HarnessError::new(error.to_string()))
-}
-
 /// A seconds estimate with its unit only when it is a number: `0.02s`, or `unknown (why)`.
 fn seconds(estimate: &evolve::queue::Estimate) -> String {
     match estimate {
@@ -361,6 +357,17 @@ fn report_entry(entry: &evolve::queue::Entry, position: Option<usize>) {
 }
 
 pub fn cmd_evolve_queue(args: &Args) -> Result<i32> {
+    // Reject mixed reads/writes before any of the existing setters can persist a change.
+    let timing = args.given("timing");
+    if timing.is_some()
+        && (!args.opt("slots").is_empty()
+            || !args.opt("explore").is_empty()
+            || args.flag("no_explore")
+            || !args.list("manual").is_empty()
+            || !args.opt("note").is_empty())
+    {
+        bail!("--timing is read-only. Apply queue adjustments in a separate invocation.");
+    }
     // Persist adjustments first, so what is printed is what is in force.
     let slots = match args.opt("slots").trim() {
         "" => None,
@@ -423,11 +430,24 @@ pub fn cmd_evolve_queue(args: &Args) -> Result<i32> {
     } else {
         evolve::queue::queue()?
     };
-    if args.flag("json") {
-        say(&queue_json(&queue)?);
+    let report = timing.map(|file| evolve::timing::assess(&queue, file)).transpose()?;
+    if quiet {
+        #[derive(serde::Serialize)]
+        struct Output<'a> {
+            #[serde(flatten)]
+            queue: &'a evolve::queue::Queue,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            timing: Option<evolve::timing::Report>,
+        }
+        let output = Output { queue: &queue, timing: report };
+        say(&serde_json::to_string_pretty(&output)
+            .map_err(|error| util::HarnessError::new(error.to_string()))?);
         return Ok(EXIT_OK);
     }
     say(&evolve::queue::summary(&queue));
+    if let Some(report) = report {
+        say(&report.text());
+    }
     if queue.ranked.is_empty() && queue.exploration.is_empty() && queue.reopened.is_empty() {
         say("No candidate in the queue: no hand fix, repeated stall, correction, claim or upstream change in the records.");
         return Ok(EXIT_OK);
@@ -1304,6 +1324,57 @@ mod tests {
         let id = json["ranked"][0]["id"].as_str().unwrap().to_string();
         assert!(id.starts_with("Q-"));
         assert_eq!(json["ranked"][0]["plan"]["budget_tokens"]["unknown"], "evidence runs are not token-metered");
+    }
+
+    #[test]
+    fn timing_joins_live_ids_without_changing_settings_scores_or_rejections() {
+        let world = World::new("cmd-evolve-timing-");
+        for at in ["2026-12-21T01:00:00Z", "2026-12-21T01:01:00Z"] {
+            journal::log(
+                "stop.block",
+                Some(&world.project),
+                vec![
+                    ("ts", text(at)),
+                    ("task", text(&world.task.id)),
+                    ("session", text(at)),
+                    ("open", Value::Array(vec![text("D1")])),
+                ],
+            );
+        }
+        let id = evolve::queue::queue().unwrap().ranked[0].id.clone();
+        evolve::queue::set_manual(&id, Some(100.), "customer deadline").unwrap();
+        let original = evolve::queue::queue().unwrap();
+        let entry = &original.ranked[0];
+        let file = world.repo.join("timing.json");
+        let input = serde_json::json!({
+            "as_of":"2026-12-22T12:00:00Z",
+            "cases":[{"id":id,"version":"v2","signal":"delivery_harm"}]
+        });
+        std::fs::write(&file, input.to_string()).unwrap();
+        let mut query = args("evolve queue", &[
+            ("json", Value::Bool(true)),
+            ("timing", text(file.to_str().unwrap())),
+        ], &[]);
+        let (result, cell) = world.run_in(|| cmd_evolve_queue(&query));
+        result.unwrap();
+        let mut output: Value = serde_json::from_str(&out_of(&cell)).unwrap();
+        let report = output.as_object_mut().unwrap().remove("timing").unwrap();
+        assert_eq!(output, serde_json::to_value(&original).unwrap());
+        let advice = &report["decisions"][0];
+        assert_eq!(advice["id"], id);
+        assert_eq!(advice["hypothesis"], entry.plan.hypothesis);
+        assert_eq!(advice["evidence"], serde_json::json!(entry.plan.source));
+        assert_eq!(advice["decision"], "now");
+        assert_eq!(advice["authorization"], "unknown");
+        assert_eq!(advice["version"], "v2");
+        query.set("slots", text("1"));
+        query.set("manual", serde_json::json!([format!("{id}=clear")]));
+        assert!(world.run_in(|| cmd_evolve_queue(&query)).0.is_err());
+        assert_eq!(evolve::queue::queue().unwrap(), original);
+        evolve::queue::reject(&id, "superseded").unwrap();
+        let rejected = evolve::queue::queue().unwrap();
+        assert!(evolve::timing::assess(&rejected, file.to_str().unwrap()).is_err());
+        assert_eq!(evolve::queue::queue().unwrap(), rejected);
     }
 
     #[test]

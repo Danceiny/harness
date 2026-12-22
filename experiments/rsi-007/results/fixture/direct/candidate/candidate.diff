@@ -1,0 +1,10 @@
+--- a/rust/data/playbooks/testing.md
++++ b/rust/data/playbooks/testing.md
+@@ -42,3 +42,7 @@
+ - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.
+ - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.
+ - Tests sharing a fixed temp path, port or database → isolate per test.
++
++## Learned playbook
++- Run one narrow test.
++- Make the minimal edit before reading further.

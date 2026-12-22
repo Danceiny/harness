@@ -1814,6 +1814,47 @@ pub fn cmd_rsi_compare(args: &Args) -> Result<i32> {
         }
     }
     Ok(if report.ok() { EXIT_OK } else { EXIT_NOT_DONE })
+
+}
+
+/// `harness rsi reverify <dir> --spec <holdout.json>`: independent reverification of a source
+/// candidate against the verifier's frozen holdout fold. Exit 0 = accept, 2 = reject or
+/// insufficient evidence, 1 = usage/input error.
+pub fn cmd_rsi_reverify(args: &Args) -> Result<i32> {
+    let dir = args.first("");
+    if dir.is_empty() {
+        bail!("usage: harness rsi reverify <dir> --spec <holdout.json> [--repeats N] [--out DIR] [--json]");
+    }
+    let spec = args.opt("spec").trim();
+    if spec.is_empty() {
+        bail!("rsi reverify needs the verifier's holdout spec: --spec <holdout.json>");
+    }
+    let repeats = args.number("repeats").map(|n| n.max(0.0) as usize).unwrap_or(0);
+    let options = crate::rsi_reverify::ReverifyOptions {
+        repeats,
+        out_dir: args.opt("out").to_string(),
+        force_fold: args.opt("fold").to_string(),
+        rsi_dir: args.opt("rsi").to_string(),
+        target_dir: args.opt("target_dir").to_string(),
+    };
+    let report = crate::rsi_reverify::reverify(
+        Path::new(&dir),
+        args.opt("manifest"),
+        Path::new(&paths::expand_user(spec)),
+        &options,
+    )?;
+    if args.flag("json") {
+        let json = report.to_json();
+        say(&auth::python_json(&json, false, false, Some(2)));
+    } else {
+        for line in crate::rsi_reverify::render_report(&report) {
+            say(&line);
+        }
+    }
+    Ok(match report.decision.as_str() {
+        "accept" => EXIT_OK,
+        _ => EXIT_NOT_DONE,
+    })
 }
 
 // --- economics (evaluation) ----------------------------------------------------------------------
@@ -2749,6 +2790,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "rsi rollback" => cmd_rsi_rollback,
         "rsi seeds" => cmd_rsi_seeds,
         "rsi compare" => cmd_rsi_compare,
+        "rsi reverify" => cmd_rsi_reverify,
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,

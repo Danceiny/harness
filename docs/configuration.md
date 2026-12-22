@@ -221,10 +221,12 @@ command = '^ssh\s+(?:\S+@)?prod-'    # `^`: the program ssh, not the word in a c
 scope = "prod"
 
 [state]
-dir = ".harness/tasks"       # task records and handoffs; must stay inside the workspace
+dir = ".harness/tasks"       # ignored since 0.2: task records live in the engineer home only;
+                              # old checkouts with this path are still excluded from `committed`
 
-[sync]
-auto_commit = true           # commit the task record when it changes state
+[sync]                        # ignored since 0.2: records are never committed or pushed; use
+                              # `harness task export` / `harness task import` to move one
+auto_commit = true
 auto_push = true
 message = "chore(harness): {action} {task} — {summary}"
 
@@ -376,8 +378,9 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   contracts/<place>.json          accepted project contracts of a place (git common dir), one entry
                                   per checkout under checkouts/<checkout> (locked merges); an old
                                   place-level record seeds its own checkout only
-  tasks/<task>/task.json          the task record (one directory per task)
+  tasks/<task>/task.json          the task record (one directory per task; the only place task records live)
   tasks/<task>/HANDOFF.md         the handoff
+  tasks/<task>/asks.json          what somebody else has to do (when the task has asks)
   tasks/focus-<checkout>          the task in hand in one checkout (git-dir digest, empty when none)
   tasks/focus                     legacy single focus; read only when no focus-<checkout> exists
   memory/<name>.md
@@ -400,10 +403,9 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
 
 <repo>/.harness/
   project.toml                    the project contract                          committed
-  tasks/<task>/task.json          the task record                               committed
-  tasks/<task>/HANDOFF.md         the handoff                                   committed
   local/                          session state, caches, backups                ignored
 ```
 
-Code and documents — including task records and handoffs — are committed and pushed, so any machine can
-continue. Everything that can be regenerated stays local.
+Code and documents are committed and pushed, so any machine can continue. Task records and handoffs are
+never committed: they live only in the engineer home, and `harness task export` / `harness task import`
+move one to another machine or engineer as a portable bundle. Everything that can be regenerated stays local.

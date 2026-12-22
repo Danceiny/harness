@@ -621,7 +621,7 @@ fn index(task: &Task) {
     index_in(&paths::tasks_dir(), task);
 }
 
-fn index_in(tasks_dir: &Path, task: &Task) {
+pub fn index_in(tasks_dir: &Path, task: &Task) {
     let path = tasks_dir.join("index.json");
     let id = task.id.clone();
     let mut entry = json!({

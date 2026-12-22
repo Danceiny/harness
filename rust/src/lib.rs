@@ -10,6 +10,7 @@ pub mod auth;
 pub mod bootstrap;
 pub mod bridge;
 pub mod brief;
+pub mod bundle;
 
 pub use bridge::loopx;
 pub use bridge::openviking;
@@ -50,6 +51,7 @@ pub mod retro;
 pub mod route;
 pub mod rsi;
 pub mod rsi_compare;
+pub mod rsi_reverify;
 pub mod rsi_seeds;
 pub mod rules;
 pub mod shell;

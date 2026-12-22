@@ -1,0 +1,17 @@
+{
+  "id": "E-20261221-cef834",
+  "label": "rsi007-real-anchor-3-rsi-41d866fd",
+  "task": "",
+  "command": "<home>/.local/bin/python3 <repo>/experiments/rsi-007/adapter/task_runner.py grade --run-dir /private<scratch>/baseline/evals/anchor/attempts/rsi-41d866fd --accept <repo>/rsi/hidden/report-pyramid-defaults/accept.sh",
+  "cwd": ".",
+  "started": "2026-12-21T20:34:29Z",
+  "duration_s": 1.71,
+  "exit_code": 1,
+  "timed_out": false,
+  "head": "8ba2801381e8cee565b5d7b6fa6db1cb57b3e27d",
+  "branch": "main",
+  "dirty": false,
+  "engineer": "<scratch-engineer>",
+  "platform": "Darwin 27.4.0 / rust 1.96.0",
+  "artifacts": []
+}

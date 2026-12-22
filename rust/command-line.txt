@@ -122,6 +122,7 @@ rsi adopt	--baseline --manifest
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
+rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
@@ -134,8 +135,10 @@ task cancel	--from --why
 task detach	--session
 task due	--task -t
 task edit	--goal --important --layer --not-important --not-urgent --task --title --urgent -t
+task export	--out
 task focus	--from
 task fork	--check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
+task import	--root --to
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
 task new	--check --dod --due --from --goal --important --layer --no-focus --not-important --not-urgent --urgent

@@ -1,0 +1,11 @@
+{
+  "schema": "harness.org.approval/v1",
+  "org": "helioscope-press",
+  "status": "in_force",
+  "approved": true,
+  "in_force": true,
+  "approved_by": "ines (publisher and owner, Helioscope Press)",
+  "approved_at": "2026-12-20T09:00:00Z",
+  "rev": "2026.12.20",
+  "rule_owner": "ines (publisher and owner, Helioscope Press)"
+}

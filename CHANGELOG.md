@@ -6,6 +6,44 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Portable task bundles: `harness task export` / `harness task import` (owner decision of
+  2026-12-21, item 3: "只在 engineer home，加 task export / import").** Task records live only in the
+  engineer home; there is no in-repository mirror (`handoff.in_repo` stays unimplemented, `[sync]` in a
+  project is ignored) and task records are never committed. Moving one task to another machine or
+  engineer is an explicit bundle — one plain JSON file, schema `harness.task.bundle/v1`:
+  - `harness task export <id> [--out FILE]` writes the task record (`task.json`), the handoff
+    (`HANDOFF.md`), the asks (`asks.json`, when present) and every evidence record the task references
+    (`meta.json` and `output.log` inlined as base64, each file bound by a SHA-256 digest and byte count,
+    plus the evidence id, project, day, exit code and head). Without `--out` the bundle goes to stdout as
+    JSON, so it can be redirected. The bundle says — in the file and in the command's output — what it
+    does **not** carry: leases, auth requests and grants, the focus pointer, other tasks, memory and
+    lessons, inbox messages, the journal, evidence artifacts and session transcripts, the micro-change
+    ledger and the EKB publish record, and the engineer's identity and policy.
+  - `harness task import <bundle> [--to <engineer>] [--root PATH]` validates the whole bundle before
+    writing anything: schema, task id shape, the task record itself, asks, every evidence file's size and
+    SHA-256, and that each evidence summary agrees with its `meta.json`; it refuses a tampered digest, a
+    missing required file, an unknown schema, an invalid id, an evidence id the bundle does not carry, a
+    task id that already exists (a second import of the same bundle reports it exists and changes
+    nothing), and an evidence id that already exists with different content. It re-points `root` (and
+    each baseline's `place` digest) at the local checkout — the repository of the current directory —
+    and requires `--root PATH` when the bundle's root does not exist on this machine; places the record
+    in the receiving engineer's home (another engineer on this machine with `--to`, as `task transfer`
+    does, refused cross-organization), keeps evidence ids intact and writes the evidence records into
+    that engineer's `evidence/<project>/<day>/<id>/`, with the index line. Import copies: the sender's
+    home is not touched.
+  - The evidence index writer (`evidence::write_in`), the bundle checks and a golden case
+    (`tasks-v1/task-export-import`) cover round trip, tampering, missing files, schema, id collisions,
+    `--root`, `--to` and re-import.
+- **`harness sync` and its help now say the truth.** The command prints that task records and handoffs
+  live in the engineer home and are never committed (nothing to sync), and points at `harness task
+  export` / `harness task import` to move a task; its help text and overview no longer say "Commit and
+  push the task record and handoff" (and `done --no-sync` / `checkpoint --sync` say they are kept for
+  compatibility only). Docs that still placed task records in `.harness/tasks/<id>/` of the repository
+  (`docs/concepts.md`, `docs/configuration.md`, `docs/architecture.md`, `docs/data-organization.md`,
+  `docs/authorization.md`, `docs/integrations.md`, `docs/design-brief.md`, `rust/PORTING.md`) are fixed.
+
 ### Fixed
 
 - **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
@@ -17,6 +55,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **RSI-007 Gear ACE adapter experiment (`experiments/rsi-007/`, issue #23).** An external-process
+  adapter drives the pinned Gear v0.2.5 ACE state machine (`rsi-gear` 0.2.5, tag `v0.2.5`, commit
+  `cb89ebaf8602b613682d41e501d3e549246b8e1c`; hash-checked) over the `testing` playbook and emits
+  `harness.rsi.candidate/v0` manifests that `harness rsi check` validates: an offline fixture
+  (simulated, no model or network), a failure-degradation path, and a same-batch/same-model/
+  same-budget comparison of a direct proposal against ACE (negative result: baseline 2/3, direct
+  proposal 1/3, ACE nominated the anchor at 2/3). Nothing is added to the Rust binary or its
+  dependencies.
 - **Closure record — the engineer's growth record that survives a model change (item 4).** `harness done`
   now writes a `closure` line into the engineer home journal right after the task closes, built only
   from records the binary already holds: task, project, commit and close time; the session's agent and
@@ -70,6 +116,16 @@ All notable changes to this project are recorded here. The format follows
   only: market validation stays a TODO, a trial is never a purchase, nothing published or contacted, no
   telemetry; tests `experiments/sell-07/test_feedback.py` (15) and `rust/tests/sell07.rs`. No Rust core
   command changed.
+- **Independent reverification of source candidates (RSI-011, issue #21).** `harness rsi reverify
+  <dir> --spec <holdout.json>` runs a verifier-controlled frozen holdout fold (hidden replay seeds
+  plus verifier-side shell checks) against binaries built from the candidate's base and candidate
+  commits, `repeats` times paired. It reports quality (mean paired delta), noise (delta spread,
+  standard error, flipped points) and extra cost (grader and build seconds, invocations), cites
+  evidence ids for every run, and decides `accept` / `reject` / `insufficient-evidence` against a
+  pre-declared `min_gain` and `min_repeats`. Diff screens reject hardcoding to the sample, skipping
+  verification and added human burden; fold usage rotates after `rotate_after` uses; the proposer
+  gets a summary without hidden ids, check ids, assertion text or evidence ids. See
+  `docs/rsi-adapter.md#independent-reverification-rsi-011` and `experiments/rsi-011/`.
 - **Worker record — the same work continues when the agent tool changes (ORG-02, Refs #29).**
   `harness worker init --org <id> [--owner <id>] [--round <id>]` writes `worker.json` (schema
   `harness.worker/v1`) in the engineer home: worker id, organization, owner, engineer, optional

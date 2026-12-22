@@ -1,0 +1,131 @@
+{
+ "meta": {
+  "index": 1,
+  "wall_s": 16.0,
+  "exit": 0,
+  "cost_usd": 0.057216,
+  "num_turns": 2,
+  "is_error": false,
+  "subtype": "success",
+  "usage": {
+   "input_tokens": 2454,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 0,
+   "output_tokens": 2370,
+   "output_tokens_details": {
+    "thinking_tokens": 0
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 0,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  }
+ },
+ "envelope": {
+  "duration_api_ms": 15244,
+  "stop_reason": "tool_use",
+  "session_id": "2e61ac6f-de21-44c8-996e-3ca5baf46c8e",
+  "total_cost_usd": 0.057216,
+  "usage": {
+   "input_tokens": 2454,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 0,
+   "output_tokens": 2370,
+   "output_tokens_details": {
+    "thinking_tokens": 0
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 0,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "ccs-claude-openai--deepseek-v4.1-flash-1214[1m]": {
+    "inputTokens": 2454,
+    "outputTokens": 2370,
+    "cacheReadInputTokens": 0,
+    "cacheCreationInputTokens": 0,
+    "webSearchRequests": 0,
+    "costUSD": 0.057216,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 32000,
+    "thinkingTokens": 0,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 0,
+    "canonicalModel": "ccs-claude-openai--deepseek-v4.1-flash-1214",
+    "provider": "firstParty",
+    "costBasis": "unknown"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 2,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "{\"add\":[\"Before changing a default, limit, threshold, or schema field, inventory every place it is defined or described (config default, fallback literal, validator, template/skeleton, docs) and update them together; add a test that exercises the default path rather than an explicit override.\",\"For paired write/read or install/check flows, test round-trip and idempotency: the checker must read the same field and unit the writer writes, and a second run on an already-configured target must be a no-op.\",\"When a task names several settings, files, or behaviors, turn them into an explicit checklist before editing and verify each item against the final diff; do not stop after fixing the first duplicate or default.\"],\"replace\":[],\"remove\":[]}",
+  "structured_output": {
+   "add": [
+    "Before changing a default, limit, threshold, or schema field, inventory every place it is defined or described (config default, fallback literal, validator, template/skeleton, docs) and update them together; add a test that exercises the default path rather than an explicit override.",
+    "For paired write/read or install/check flows, test round-trip and idempotency: the checker must read the same field and unit the writer writes, and a second run on an already-configured target must be a no-op.",
+    "When a task names several settings, files, or behaviors, turn them into an explicit checklist before editing and verify each item against the final diff; do not stop after fixing the first duplicate or default."
+   ],
+   "replace": [],
+   "remove": []
+  },
+  "ttft_ms": 14639,
+  "type": "result",
+  "duration_ms": 15488,
+  "uuid": "a189bbb8-28ed-4cda-a594-8784658bcb50",
+  "ttft_stream_ms": 2684,
+  "time_to_request_ms": 28,
+  "first_content_frame_ms": 2685,
+  "queued_turn_count": 0,
+  "result_index": 0
+ }
+}

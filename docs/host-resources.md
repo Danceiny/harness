@@ -102,8 +102,30 @@ and loaded machines. Do not generalize this synthetic test to dependency install
 python3 scripts/resource-bench.py target/debug/harness
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 24 --slots 6
-python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 6 --workers 1 --incremental
+python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 8 --workers 1 --incremental
+python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 8 --workers 1 --incremental --baseline-workers 1
 ```
 
 The Rust integration tests exercise real foreground commands in a temporary home. The repository
 Linux CI runs them through make verify. Benchmark speed is an observation, never a flaky CI gate.
+
+## First local measurements
+
+On a 14-core, 48 GiB arm64 Mac with Node 26.9.0, eight scripted agents ran four alternating
+pairs per configuration. Each cell shows direct → managed medians. CPU sums Node user and
+system seconds per batch, excluding the supervisor. RSS is the median of the per-batch medians
+of each Node process's peak. All pairs matched byte for byte.
+
+| Packages per agent, slots × workers | Batch seconds | Node CPU seconds | RSS MiB |
+| --- | --- | --- | --- |
+| 12, overwrite outputs, 8 × 1 | 1.379 → 0.729 | 12.145 → 4.609 | 135.5 → 117.2 |
+| Same input, one worker on both sides | 0.827 → 0.778 | 4.330 → 4.404 | 118.2 → 117.1 |
+| 24, clear outputs, 6 × 2 | 2.264 → 3.569 | 22.864 → 16.874 | 143.2 → 90.5 |
+
+One worker compresses on the main thread and skips pool startup. Overwriting still rebuilds
+every output. At eight slots all eight builds can run. Reducing inner concurrency was the
+main opportunity here. The 47.1% elapsed reduction in the first row cannot be credited to
+slot admission. The single-worker control differs by just 6% and CPU increased 1.7%.
+A tighter budget reduced peak RSS but delayed completion. Initial two-slot trials also
+regressed on tiny commands. Other jobs were active and host time jumped during the test
+session. These small samples cannot establish a universal speedup or predict VPS performance.

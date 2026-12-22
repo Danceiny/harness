@@ -70,9 +70,10 @@ def setup(root, count, env):
     return agents
 
 
-def run(binary, agents, env, limited, slots, workers):
+def run(binary, agents, env, limited, slots, workers, baseline_workers):
     prefix = [binary, 'resource', 'run', '--'] if limited else []
     child_env = env.copy()
+    child_env["HARNESS_RESOURCE_JOBS"] = str(baseline_workers)
     if limited:
         child_env.update(HARNESS_RESOURCE_SLOTS=str(slots), HARNESS_RESOURCE_JOBS=str(workers))
     for path in agents:
@@ -94,7 +95,7 @@ def run(binary, agents, env, limited, slots, workers):
         begin, end, jobs, peak_rss, cpu = json.loads((path / 'timing.json').read_text())
         cpu_us += cpu["user"] + cpu["system"]
         rss.append(peak_rss)
-        if jobs != (workers if limited else 8):
+        if jobs != (workers if limited else baseline_workers):
             raise RuntimeError('unexpected worker budget')
         events.extend([(begin, 1), (end, -1)])
         digest = hashlib.sha256()
@@ -123,9 +124,12 @@ def main():
     parser.add_argument('--packages', type=int, default=1)
     parser.add_argument('--slots', type=int, default=2)
     parser.add_argument('--workers', type=int, default=2)
+    parser.add_argument('--baseline-workers', type=int, default=8)
     parser.add_argument('--incremental', action='store_true',
                         help='overwrite previous outputs without removing them before each build')
     args = parser.parse_args()
+    if not all(1 <= n <= 64 for n in (args.slots, args.workers, args.baseline_workers)):
+        parser.error("slot and worker counts must be 1..64")
     if args.packages < 1 or args.agents < 1 or args.rounds < 1:
         parser.error('positive counts required')
     binary = args.binary.resolve(strict=True)
@@ -138,13 +142,13 @@ def main():
         times, hashes = [[], []], set()
         for i in range(args.rounds):
             for limited in ([True, False] if i % 2 else [False, True]):
-                elapsed, digest = run(binary, agents, env, limited, args.slots, args.workers)
+                elapsed, digest = run(binary, agents, env, limited, args.slots, args.workers, args.baseline_workers)
                 times[limited].append(elapsed)
                 hashes.add(digest)
                 if len(hashes) > 1:
                     raise RuntimeError('build output changed across runs')
         baseline, managed = map(statistics.median, times)
-        print(json.dumps(dict(incremental=args.incremental, slots=args.slots, workers=args.workers, packages=args.packages, agents=args.agents, rounds=args.rounds, baseline_median_s=baseline,
+        print(json.dumps(dict(baseline_workers=args.baseline_workers, incremental=args.incremental, slots=args.slots, workers=args.workers, packages=args.packages, agents=args.agents, rounds=args.rounds, baseline_median_s=baseline,
                               managed_median_s=managed, throughput_ratio=baseline/managed)))
 
 

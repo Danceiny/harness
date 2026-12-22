@@ -50,7 +50,20 @@ harness resource disk --apply
 python3 scripts/resource-bench.py target/debug/harness
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 24 --slots 6
-python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 6 --workers 1 --incremental
+python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 8 --workers 1 --incremental
+python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 8 --workers 1 --incremental --baseline-workers 1
 ```
 
 Rust 集成测试在临时主目录中执行真实命令。Linux CI 通过 make verify 运行，耗时只记录，不作为易波动的通过标准。
+
+## 首次本地测量
+
+在 14 核、48 GiB、arm64 Mac 上使用 Node 26.9.0，每个配置运行 8 个脚本代理、四轮交替对照。下表为直接运行 → 受控运行的中位数。CPU 汇总各 Node 进程的用户态和内核态时间，不含监督进程。RSS 先按批取各 Node 进程峰值的中位数，再跨轮取中位数。每一对输出均逐字节一致。
+
+| 每代理包数、槽位 × 线程数 | 整批耗时（秒） | Node CPU（秒） | RSS（MiB） |
+| --- | --- | --- | --- |
+| 12 包，覆盖写，8 × 1 | 1.379 → 0.729 | 12.145 → 4.609 | 135.5 → 117.2 |
+| 同一输入，两组均用单线程 | 0.827 → 0.778 | 4.330 → 4.404 | 118.2 → 117.1 |
+| 24 包，清空输出，6 × 2 | 2.264 → 3.569 | 22.864 → 16.874 | 143.2 → 90.5 |
+
+单线程时由主线程压缩，省去启动线程池的开销。覆盖写仍然重新生成每个文件。8 个槽位允许 8 个工作区同时运行。这次主要收益来自减少内部并行，不能将首行 47.1% 的降幅归功于槽位准入。单线程对照耗时只差 6%，CPU 增加了 1.7%。更紧的限额降低了峰值内存，但推迟了整批完成。初期的双槽位试验也拖慢了短命令。测量期间有其他任务竞争，系统时钟出现跳变。样本有限，无法推断通用加速比或 VPS 表现。

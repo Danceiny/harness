@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+"""Tests for the SELL-08 trial-window engine (experiments/sell-08, issue #89).
+
+Covers every acceptance point of issue #89:
+  * the replayable #9 request (problem evidence, window start/end + timezone, prep/verify minutes,
+    what is lost if missed, smallest alternative, owner; first qualified delivery / reuse / payment
+    kept apart; unknown money is never 0);
+  * the same need in two samples that differ only in the window: slack + verifiable upstream change
+    defers the full build; a window closing before the next review re-evaluates now and schedules
+    the reversible small trial or hands to the owner; the heavy feature keeps waiting;
+  * the counterexamples: understanding gap -> change the explanation first; no demand evidence ->
+    stop expanding; only a reproducible real-delivery blocker goes to Builder; interactions are
+    never revenue;
+  * timezone and boundary checks (window start/end, DST, missing offset, mismatched offset, label);
+  * idempotent queue: one entry per opportunity, shaped like a #25 queue Entry;
+  * closing a window: missed / on_time / unknown, the next-round same-action check of the expected
+    waiting loss, and whether the outcome changed the next schedule (before/after records).
+
+Python 3 standard library only.
+
+    python3 experiments/sell-08/test_sell08.py
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ENGINE = os.path.join(HERE, "trial_window.py")
+SAMPLES = os.path.join(HERE, "samples")
+REQUESTS = os.path.join(SAMPLES, "requests")
+OUTCOMES = os.path.join(SAMPLES, "outcomes")
+SCHEDULE = os.path.join(SAMPLES, "schedule.json")
+MAKE_SAMPLE = os.path.join(SAMPLES, "make_sample.py")
+REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+
+
+def run_engine(*args, cwd=None):
+    proc = subprocess.run([sys.executable, ENGINE] + list(args), capture_output=True, text=True, cwd=cwd or REPO_ROOT)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def read_json(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def write_json(path, doc):
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(doc, handle, indent=2, ensure_ascii=False)
+
+
+def load_request(name):
+    return read_json(os.path.join(REQUESTS, name + ".json"))
+
+
+def load_outcome(name):
+    return read_json(os.path.join(OUTCOMES, name + ".json"))
+
+
+def decide_doc(request, tmp, extra_args=()):
+    path = os.path.join(tmp, "request-%s.json" % request.get("sample_id", "x"))
+    write_json(path, request)
+    code, stdout, stderr = run_engine("decide", "--request", path, *extra_args)
+    return code, (json.loads(stdout) if code == 0 else None), stderr
+
+
+def validate_cli(request, tmp):
+    path = os.path.join(tmp, "validate-%s.json" % request.get("sample_id", "x"))
+    write_json(path, request)
+    return run_engine("validate", "--request", path)
+
+
+def test_samples_regenerate_identically(tmp):
+    out = os.path.join(tmp, "regenerated")
+    proc = subprocess.run([sys.executable, MAKE_SAMPLE, "--out", out], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    committed = []
+    for root, _, files in os.walk(SAMPLES):
+        for name in files:
+            if name == "make_sample.py":
+                continue
+            committed.append(os.path.relpath(os.path.join(root, name), SAMPLES))
+    committed.sort()
+    assert committed, "no committed samples found"
+    for rel in committed:
+        a = open(os.path.join(SAMPLES, rel), "rb").read()
+        b = open(os.path.join(out, rel), "rb").read()
+        assert a == b, "regenerated %s differs from the committed sample" % rel
+    return "regenerated %d sample files are byte-identical" % len(committed)
+
+
+def test_request_contract_and_separate_count_blocks(tmp):
+    counts = None
+    for name in ("same-need-slack", "same-need-urgent", "counter-message", "counter-no-demand", "counter-builder"):
+        request = load_request(name)
+        code, stdout, stderr = validate_cli(request, tmp)
+        assert code == 0, "validate %s: %s" % (name, stderr)
+        need = request["need"]
+        for key in ("problem_evidence", "prep_minutes", "verify_minutes", "loses_if_missed",
+                    "minor_alternative", "owner", "counts", "interaction_counts"):
+            assert key in need, "%s: need.%s missing" % (name, key)
+        for key in ("start", "end", "timezone"):
+            assert key in request["observation_window"], "%s: window.%s missing" % (name, key)
+        assert need["opportunity_id"] == "opp-parallel-verify-wait"
+        assert need["channel"] == "github" and need["trial_action"] == "sh experiments/sell-05/try.sh"
+        assert need["expected_output"] == "sell05-try-ok"
+        counts = need["counts"]
+        assert set(counts) == {"first_qualified_delivery", "reuse", "payment"}, set(counts)
+        for block_name in ("first_qualified_delivery", "reuse", "payment"):
+            block = counts[block_name]
+            assert block["status"] == "not_yet" and block["count"] is None, (name, block_name, block)
+            assert block["note"].strip(), block_name
+        # unknown money: {"unknown": ...} with a reason, never 0 or a guessed number
+        payment = counts["payment"]
+        assert payment["status"] == "not_yet"
+        assert isinstance(payment["amount"], dict) and set(payment["amount"]) == {"unknown"}
+        assert payment["amount"]["unknown"].strip()
+        assert "never" in payment["note"].lower() or "not a purchase" in payment["note"].lower()
+    return "five requests validate; first qualified delivery / reuse / payment are separate blocks; payment amount is unknown (never 0)"
+
+
+def test_unknown_money_is_never_zero(tmp):
+    request = load_request("same-need-slack")
+    # A number while no payment happened is refused.
+    for bad in (0, 0.0, 29.0, -1):
+        mutated = json.loads(json.dumps(request))
+        mutated["need"]["counts"]["payment"]["amount"] = bad
+        code, _, stderr = validate_cli(mutated, tmp)
+        assert code == 1 and "amount" in stderr, (bad, code, stderr)
+    # An unknown with no reason is refused.
+    mutated = json.loads(json.dumps(request))
+    mutated["need"]["counts"]["payment"]["amount"] = {"unknown": "   "}
+    code, _, stderr = validate_cli(mutated, tmp)
+    assert code == 1 and "unknown" in stderr.lower(), (code, stderr)
+    # null (explicitly unknown) and a reasoned unknown are accepted.
+    for good in (None, {"unknown": "no signed quote or invoice exists in the synthetic record"}):
+        mutated = json.loads(json.dumps(request))
+        mutated["need"]["counts"]["payment"]["amount"] = good
+        code, _, stderr = validate_cli(mutated, tmp)
+        assert code == 0, (good, code, stderr)
+    # A not_yet delivery/reuse count cannot be 0 either: it stays null.
+    mutated = json.loads(json.dumps(request))
+    mutated["need"]["counts"]["first_qualified_delivery"]["count"] = 0
+    code, _, stderr = validate_cli(mutated, tmp)
+    assert code == 1 and "never 0" in stderr, (code, stderr)
+    return "payment amount 0/29.0/-1 refused, blank unknown refused, null and reasoned unknown accepted; not_yet count must stay null"
+
+
+def test_same_need_samples_differ_only_in_window(tmp):
+    slack = load_request("same-need-slack")
+    urgent = load_request("same-need-urgent")
+    assert slack["need"] == urgent["need"], "the two same-need samples must share `need` byte for byte"
+    differing = sorted(key for key in set(slack) | set(urgent) if slack.get(key) != urgent.get(key))
+    assert differing == ["observation_window", "sample_id", "sample_note"], differing
+    assert slack["observation_window"]["timezone"] == urgent["observation_window"]["timezone"] == "Asia/Shanghai"
+    assert slack["observation_window"]["start"] != urgent["observation_window"]["start"]
+    return "same-need-slack and same-need-urgent share `need`; only observation_window, sample_id and sample_note differ"
+
+
+def test_slack_defers_full_build(tmp):
+    request = load_request("same-need-slack")
+    code, doc, stderr = decide_doc(request, tmp)
+    assert code == 0, stderr
+    assert doc["decision"] == "defer_full_build", doc["decision"]
+    assert doc["full_build"] == "wait" and doc["heavy_feature"] == "wait"
+    assert doc["signals"]["room"] is True
+    assert doc["signals"]["window_closes_before_next_review"] is False
+    assert doc["signals"]["upstream_verified"] is True, doc["signals"]["upstream_check"]
+    assert doc["window"]["expected_wait_loss_minutes_if_missed"] == 34020, doc["window"]
+    assert doc["window"]["outcome"] == "upcoming"
+    assert doc["guards"]["synthetic"] is True and doc["guards"]["trial_is_not_purchase"] is True
+    assert doc["guards"]["interaction_is_not_revenue"] is True
+    return "slack window ends after the next review with a verifiable upstream change -> defer_full_build; heavy feature waits"
+
+
+def test_urgent_schedules_small_trial(tmp):
+    request = load_request("same-need-urgent")
+    code, doc, stderr = decide_doc(request, tmp)
+    assert code == 0, stderr
+    assert doc["decision"] == "schedule_small_trial", doc["decision"]
+    assert doc["full_build"] == "wait" and doc["heavy_feature"] == "wait"
+    assert doc["signals"]["room"] is True and doc["signals"]["window_closes_before_next_review"] is True
+    assert doc["window"]["expected_wait_loss_minutes_if_missed"] == 13860
+    alternative = doc["minor_alternative"]
+    assert "try.sh" in alternative["action"] and alternative["rollback"].strip() and alternative["minutes"] > 0
+    return "urgent window closes before the next review -> schedule_small_trial with a reversible action; heavy feature still waits"
+
+
+def test_urgent_hands_to_owner_when_no_room_or_missed(tmp):
+    request = load_request("same-need-urgent")
+    # One minute past the latest start: the prep + verify no longer fit -> owner, not a doomed trial.
+    code, doc, stderr = decide_doc(request, tmp, ("--as-of", "2026-12-25T17:11:00+08:00"))
+    assert code == 0, stderr
+    assert doc["decision"] == "hand_to_owner", doc["decision"]
+    assert doc["signals"]["room"] is False
+    assert doc["full_build"] == "wait" and doc["heavy_feature"] == "wait"
+    assert "owner" in doc["next_step"].lower() or "Seller" in doc["next_step"]
+    # Evaluated after the window end (missed): also hands to the owner, still waits on the full build.
+    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-26T09:00:00+08:00"))
+    assert code == 0 and doc["decision"] == "hand_to_owner", doc["decision"]
+    assert doc["window"]["outcome"] == "closed"
+    return "past the latest start or after the window end -> hand_to_owner; the heavy feature still waits"
+
+
+def test_counter_message_changes_the_explanation_first(tmp):
+    request = load_request("counter-message")
+    code, doc, stderr = decide_doc(request, tmp)
+    assert code == 0, stderr
+    assert doc["decision"] == "change_the_explanation_first", doc["decision"]
+    assert doc["signals"]["understanding_gap"]["fired"] is True
+    assert doc["full_build"] == "not_scheduled"
+    # A passing restatement test no longer fires the understanding gap (same window -> defer).
+    fixed = json.loads(json.dumps(request))
+    fixed["need"]["restatement"] = {"readers": 6, "restated_core_concept": 5, "recalled_trial_action": 4, "claim_leaks": 0}
+    code, doc, _ = decide_doc(fixed, tmp)
+    assert code == 0 and doc["decision"] == "defer_full_build", doc["decision"]
+    return "failed restatement -> change_the_explanation_first (no build); passing restatement falls through to the window decision"
+
+
+def test_counter_no_demand_stops_expansion_and_interactions_are_not_revenue(tmp):
+    request = load_request("counter-no-demand")
+    code, doc, stderr = decide_doc(request, tmp)
+    assert code == 0, stderr
+    assert doc["decision"] == "stop_expansion", doc["decision"]
+    assert doc["signals"]["no_demand"]["fired"] is True
+    assert doc["full_build"] == "not_scheduled"
+    # Interaction counts cannot smuggle in revenue/amount keys.
+    for key in ("revenue", "revenue_usd", "amount", "amount_usd", "price", "paid"):
+        mutated = json.loads(json.dumps(request))
+        mutated["need"]["interaction_counts"][key] = 100
+        code, _, stderr = validate_cli(mutated, tmp)
+        assert code == 1 and "never converted into revenue" in stderr, (key, code, stderr)
+    return "no demand evidence -> stop_expansion; interaction_counts refuses revenue/amount/price keys"
+
+
+def test_counter_builder_only_when_reproducible_real_delivery_blocker(tmp):
+    request = load_request("counter-builder")
+    code, doc, stderr = decide_doc(request, tmp)
+    assert code == 0, stderr
+    assert doc["decision"] == "hand_to_builder", doc["decision"]
+    assert doc["signals"]["delivery_blocker"]["fired"] is True
+    assert doc["full_build"] == "wait"
+    # Not reproducible -> not Builder: falls through to the window decision (defer).
+    not_reproducible = json.loads(json.dumps(request))
+    not_reproducible["need"]["delivery_blocker"]["reproducible"] = False
+    code, doc, _ = decide_doc(not_reproducible, tmp)
+    assert code == 0 and doc["decision"] == "defer_full_build", doc["decision"]
+    # Not a real-delivery blocker -> not Builder either.
+    not_real = json.loads(json.dumps(request))
+    not_real["need"]["delivery_blocker"]["real_delivery_blocked"] = False
+    code, doc, _ = decide_doc(not_real, tmp)
+    assert code == 0 and doc["decision"] == "defer_full_build", doc["decision"]
+    # A blocker without a reproduction command is refused.
+    incomplete = json.loads(json.dumps(request))
+    del incomplete["need"]["delivery_blocker"]["reproduce"]
+    code, _, stderr = validate_cli(incomplete, tmp)
+    assert code == 1 and "reproduce" in stderr, (code, stderr)
+    return "reproducible real-delivery blocker -> hand_to_builder; not reproducible / not real -> falls through; missing reproduce refused"
+
+
+def test_upstream_change_must_be_verifiable(tmp):
+    request = load_request("same-need-slack")
+    # A bogus commit is not verifiable -> ask the owner instead of deferring.
+    bogus = json.loads(json.dumps(request))
+    bogus["need"]["upstream_change"]["commit"] = "0" * 40
+    code, doc, stderr = decide_doc(bogus, tmp)
+    assert code == 0, stderr
+    assert doc["signals"]["upstream_verified"] is False
+    assert doc["decision"] == "owner_review", doc["decision"]
+    assert doc["full_build"] == "wait"
+    # A missing symbol in the real file at the real commit is not verifiable either.
+    missing_symbol = json.loads(json.dumps(request))
+    missing_symbol["need"]["upstream_change"]["symbol"] = "fn not_a_real_symbol_xyz"
+    code, doc, _ = decide_doc(missing_symbol, tmp)
+    assert code == 0 and doc["signals"]["upstream_verified"] is False and doc["decision"] == "owner_review", doc["decision"]
+    # A forced unverified check behaves the same.
+    code, doc, _ = decide_doc(request, tmp, ("--upstream-verified", "no"))
+    assert code == 0 and doc["decision"] == "owner_review", doc["decision"]
+    # A commit that is not 40 hex is refused by validation.
+    bad = json.loads(json.dumps(request))
+    bad["need"]["upstream_change"]["commit"] = "abc123"
+    code, _, stderr = validate_cli(bad, tmp)
+    assert code == 1 and "40-hex" in stderr, (code, stderr)
+    return "unverifiable upstream change -> owner_review (never defer); malformed commit refused"
+
+
+def test_timezone_and_window_boundaries(tmp):
+    request = load_request("same-need-slack")
+    # Missing offset is refused, not guessed.
+    naive = json.loads(json.dumps(request))
+    naive["observation_window"]["start"] = "2027-01-04T09:00:00"
+    code, _, stderr = validate_cli(naive, tmp)
+    assert code == 1 and "no offset" in stderr, (code, stderr)
+    # Offset must agree with the declared timezone at that instant.
+    mismatch = json.loads(json.dumps(request))
+    mismatch["observation_window"]["timezone"] = "America/New_York"
+    code, _, stderr = validate_cli(mismatch, tmp)
+    assert code == 1 and "does not match timezone" in stderr, (code, stderr)
+    # Unknown timezone refused.
+    unknown = json.loads(json.dumps(request))
+    unknown["observation_window"]["timezone"] = "Mars/Olympus"
+    code, _, stderr = validate_cli(unknown, tmp)
+    assert code == 1 and "unknown timezone" in stderr, (code, stderr)
+    # Window bounds: start == end and next_window_start == end are refused.
+    for field, value in (("start", request["observation_window"]["end"]),
+                         ("next_window_start", request["observation_window"]["end"])):
+        mutated = json.loads(json.dumps(request))
+        mutated["observation_window"][field] = value
+        code, _, stderr = validate_cli(mutated, tmp)
+        assert code == 1, (field, code, stderr)
+    # Boundary: window end exactly at the next review counts as closing before the review.
+    at_review = json.loads(json.dumps(request))
+    at_review["need"]["next_review_at"] = at_review["observation_window"]["end"]
+    code, doc, _ = decide_doc(at_review, tmp)
+    assert code == 0 and doc["signals"]["window_closes_before_next_review"] is True, doc["decision"]
+    assert doc["decision"] == "schedule_small_trial", doc["decision"]
+    # One minute after the review: room and the window ends after it -> defer.
+    after_review = json.loads(json.dumps(request))
+    end = datetime.fromisoformat(at_review["observation_window"]["end"])
+    after_review["need"]["next_review_at"] = (end - timedelta(minutes=1)).isoformat()
+    code, doc, _ = decide_doc(after_review, tmp)
+    assert code == 0 and doc["signals"]["window_closes_before_next_review"] is False
+    assert doc["decision"] == "defer_full_build", doc["decision"]
+    # DST: a window across the US spring-forward keeps absolute minutes (167 h, not 168).
+    dst = json.loads(json.dumps(request))
+    dst["observation_window"].update({
+        "timezone": "America/New_York",
+        "start": "2027-03-13T09:00:00-05:00",
+        "end": "2027-03-13T18:00:00-05:00",
+        "next_window_start": "2027-03-15T09:00:00-04:00",
+    })
+    code, stdout, stderr = validate_cli(dst, tmp)
+    assert code == 0, stderr
+    code, doc, _ = decide_doc(dst, tmp)
+    assert code == 0, "decide DST: %s" % doc
+    end_moment = datetime.fromisoformat(dst["observation_window"]["end"]).astimezone(timezone.utc)
+    next_moment = datetime.fromisoformat(dst["observation_window"]["next_window_start"]).astimezone(timezone.utc)
+    expected = int((next_moment - end_moment).total_seconds() // 60)
+    assert doc["window"]["expected_wait_loss_minutes_if_missed"] == expected, (doc["window"], expected)
+    assert expected == 2280, expected
+    return "naive/mismatched/unknown timezone refused; start<end<next_start enforced; end==review is 'before review'; DST wait stays 2280 absolute minutes"
+
+
+def test_enqueue_dedupes_the_same_opportunity_once(tmp):
+    queue_path = os.path.join(tmp, "queue.jsonl")
+    first_path = os.path.join(tmp, "req1.json")
+    write_json(first_path, load_request("same-need-slack"))
+    code, stdout, stderr = run_engine("enqueue", "--request", first_path, "--queue", queue_path)
+    assert code == 0, stderr
+    first = json.loads(stdout)
+    assert first["duplicate"] is False and first["queued_once"] is True and first["queue_size"] == 1
+    assert first["id"] == "Q-aefc97d3", first["id"]
+    assert first["dedupe_key"] == "trial-window|opp-parallel-verify-wait"
+    # The same opportunity again (a different sample) merges into the same entry.
+    second_path = os.path.join(tmp, "req2.json")
+    write_json(second_path, load_request("same-need-urgent"))
+    code, stdout, stderr = run_engine("enqueue", "--request", second_path, "--queue", queue_path)
+    assert code == 0, stderr
+    second = json.loads(stdout)
+    assert second["duplicate"] is True and second["queued_once"] is True
+    assert second["queue_size"] == 1 and second["id"] == first["id"]
+    assert second["entry"]["observations"] == 2
+    lines = [line for line in open(queue_path, encoding="utf-8").read().splitlines() if line.strip()]
+    assert len(lines) == 1, len(lines)
+    # Third sighting: still one entry, observations grow, evidence tokens union.
+    code, stdout, _ = run_engine("enqueue", "--request", second_path, "--queue", queue_path)
+    third = json.loads(stdout)
+    assert third["queue_size"] == 1 and third["entry"]["observations"] == 3
+    sources = third["entry"]["plan"]["source"]
+    assert any("2026-12-23T09:00:00+08:00" in s for s in sources), sources
+    assert any("2027-01-04T09:00:00+08:00" in s for s in sources), sources
+    assert all(len(s) > 0 for s in sources)
+    return "three enqueues of the same opportunity stay one entry (Q-aefc97d3); observations merge and evidence tokens union"
+
+
+def test_queue_entry_is_shaped_like_an_evolve_entry(tmp):
+    queue_path = os.path.join(tmp, "queue.jsonl")
+    request_path = os.path.join(tmp, "req.json")
+    write_json(request_path, load_request("same-need-slack"))
+    code, stdout, stderr = run_engine("enqueue", "--request", request_path, "--queue", queue_path)
+    assert code == 0, stderr
+    entry = json.loads(stdout)["entry"]
+    for field in ("id", "kind", "plan", "observations", "score", "effective_score", "manual", "reasons", "reopened", "evolve_id"):
+        assert field in entry, field
+    assert entry["id"].startswith("Q-") and len(entry["id"]) == 10
+    assert entry["kind"] == "candidate" and entry["manual"] is False and entry["score"] is None
+    plan = entry["plan"]
+    for field in ("impact", "repeat", "budget_seconds", "budget_tokens", "budget_cost_micro",
+                  "falsification", "hypothesis", "source", "source_kind", "task", "marks"):
+        assert field in plan, field
+    for field in ("impact", "repeat", "budget_seconds", "budget_tokens", "budget_cost_micro"):
+        assert isinstance(plan[field], dict) and "unknown" in plan[field], (field, plan[field])
+    assert plan["source_kind"] == "trial-window"
+    assert "sell08:trial-window" in plan["marks"]
+    assert any(r.startswith("score unknown") for r in entry["reasons"])
+    return "queue entry has the evolve queue Entry shape with unknown estimates (never 0) and a null score"
+
+
+def test_close_saves_missed_on_time_unknown_with_schedule_change(tmp):
+    slack = load_request("same-need-slack")
+    urgent = load_request("same-need-urgent")
+    missed_outcome = load_outcome("same-need-urgent-missed")
+    missed_path = os.path.join(tmp, "out-missed.json")
+    urgent_path = os.path.join(tmp, "req-urgent.json")
+    write_json(missed_path, missed_outcome)
+    write_json(urgent_path, urgent)
+    code, stdout, stderr = run_engine("close", "--request", urgent_path, "--outcome", missed_path)
+    assert code == 0, stderr
+    missed = json.loads(stdout)
+    assert missed["result"] == "missed"
+    assert missed["expected_wait_loss"]["value"] == 13860
+    assert missed["observed_wait_loss"] == {"unit": "minutes", "value": 13860}
+    check = missed["next_round_check"]
+    assert check["same_action"] is True
+    assert check["action"] == "sh experiments/sell-05/try.sh" and check["expected_output"] == "sell05-try-ok"
+    assert check["verdict"] == "confirmed" and check["matches_prediction"] is True
+    assert missed["schedule_before"]["decision"] == "schedule_small_trial"
+    assert missed["schedule_after"]["decision"] == "hand_to_owner"
+    assert missed["changed_next_schedule"] is True
+    assert missed["schedule_after"]["full_build"] == "wait"
+
+    on_time_outcome = load_outcome("same-need-slack-on-time")
+    on_time_path = os.path.join(tmp, "out-ontime.json")
+    slack_path = os.path.join(tmp, "req-slack.json")
+    write_json(on_time_path, on_time_outcome)
+    write_json(slack_path, slack)
+    code, stdout, stderr = run_engine("close", "--request", slack_path, "--outcome", on_time_path)
+    assert code == 0, stderr
+    on_time = json.loads(stdout)
+    assert on_time["result"] == "on_time"
+    assert on_time["observed_wait_loss"] == {"unit": "minutes", "value": 0}
+    assert on_time["next_round_check"]["verdict"] == "not_incurred"
+    assert on_time["next_round_check"]["matches_prediction"] is None
+    assert on_time["schedule_before"]["decision"] == "defer_full_build"
+    assert on_time["schedule_after"]["decision"] == "defer_full_build"
+    assert on_time["changed_next_schedule"] is False
+
+    unknown_outcome = load_outcome("same-need-slack-unknown")
+    unknown_path = os.path.join(tmp, "out-unknown.json")
+    write_json(unknown_path, unknown_outcome)
+    code, stdout, stderr = run_engine("close", "--request", slack_path, "--outcome", unknown_path)
+    assert code == 0, stderr
+    unknown = json.loads(stdout)
+    assert unknown["result"] == "unknown"
+    assert isinstance(unknown["observed_wait_loss"]["value"], dict) and "unknown" in unknown["observed_wait_loss"]["value"]
+    assert unknown["next_round_check"]["verdict"] == "unknown"
+    assert unknown["changed_next_schedule"] is False
+    assert unknown["schedule_after"]["decision"] == unknown["schedule_before"]["decision"]
+    return "missed/on_time/unknown saved; missed loss matches prediction and changes the schedule to hand_to_owner; on_time/unknown do not change it"
+
+
+def test_close_refuses_bad_outcomes_and_reports_mismatch(tmp):
+    urgent = load_request("same-need-urgent")
+    urgent_path = os.path.join(tmp, "req-urgent.json")
+    write_json(urgent_path, urgent)
+    base = load_outcome("same-need-urgent-missed")
+    # A different next-round action is refused: the check needs the same trial action.
+    other_action = json.loads(json.dumps(base))
+    other_action["next_action"]["action"] = "sh experiments/sell-05/other.sh"
+    path = os.path.join(tmp, "out-other.json")
+    write_json(path, other_action)
+    code, _, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    assert code == 1 and "same trial action" in stderr, (code, stderr)
+    # An outcome observed before the window ended is refused.
+    early = json.loads(json.dumps(base))
+    early["observed_at"] = "2026-12-25T17:59:00+08:00"
+    path = os.path.join(tmp, "out-early.json")
+    write_json(path, early)
+    code, _, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    assert code == 1 and "before the window end" in stderr, (code, stderr)
+    # An unknown result string is refused.
+    bad = json.loads(json.dumps(base))
+    bad["result"] = "maybe"
+    path = os.path.join(tmp, "out-bad.json")
+    write_json(path, bad)
+    code, _, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    assert code == 1 and "missed, on_time or unknown" in stderr, (code, stderr)
+    # A window that reopens later than predicted is a recorded mismatch, not silently accepted.
+    later = json.loads(json.dumps(base))
+    later["next_window_start"] = "2027-01-05T09:00:00+08:00"
+    path = os.path.join(tmp, "out-later.json")
+    write_json(path, later)
+    code, stdout, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    assert code == 0, stderr
+    record = json.loads(stdout)
+    assert record["observed_wait_loss"]["value"] == 13860 + 1440
+    assert record["next_round_check"]["verdict"] == "mismatch"
+    assert record["next_round_check"]["matches_prediction"] is False
+    return "close refuses a different next action, an early observation and a bad result; a later next window records a mismatch"
+
+
+def test_batch_replay_overview(tmp):
+    results = os.path.join(tmp, "results")
+    code, stdout, stderr = run_engine("batch", "--samples", SAMPLES, "--results", results)
+    assert code == 0, stderr
+    overview = read_json(os.path.join(results, "overview.json"))
+    schedule = read_json(SCHEDULE)
+    assert overview["ok"] is True and overview["problems"] == []
+    assert overview["decisions"] == schedule["expected_decisions"]
+    assert overview["queue"]["entry_count"] == 1 and overview["queue"]["queued_once"] is True
+    assert overview["queue"]["id"] == schedule["expected_queue"]["id"]
+    for name, expected in schedule["expected_outcomes"].items():
+        got = overview["outcomes"][name]
+        assert got["result"] == expected["result"]
+        assert got["changed_next_schedule"] == expected["changed_next_schedule"]
+        assert got["decision_after"] == expected["decision_after"]
+    assert overview["outcomes"]["same-need-urgent-missed"]["observed_wait_loss"] == 13860
+    for name in ("decision-same-need-slack.json", "outcome-same-need-urgent-missed.json", "queue.json", "overview.json"):
+        assert os.path.exists(os.path.join(results, name)), name
+    return "batch replay passes its expectations: 5 decisions, 1 queue entry, missed/on_time/unknown outcomes"
+
+
+def test_batch_replay_with_the_timing_cli_when_a_binary_is_given(tmp):
+    binary = os.environ.get("SELL08_BIN", "")
+    if not binary:
+        for candidate in (os.path.join(REPO_ROOT, "target", "debug", "harness"), shutil.which("harness") or ""):
+            if candidate and os.path.isfile(candidate):
+                probe = subprocess.run([candidate, "evolve", "queue", "--help"], capture_output=True, text=True)
+                if probe.returncode == 0 and "--timing" in probe.stdout:
+                    binary = candidate
+                    break
+    if not binary:
+        return "skipped: no harness binary with `evolve queue --timing` available"
+    results = os.path.join(tmp, "results")
+    code, stdout, stderr = run_engine("batch", "--samples", SAMPLES, "--results", results, "--bin", binary)
+    assert code == 0, stderr
+    timing = read_json(os.path.join(results, "timing.json"))
+    schedule = read_json(SCHEDULE)
+    got = {row["id"]: row["decision"] for row in timing["decisions"]}
+    for case_id, expected in schedule["expected_timing_decisions"].items():
+        assert got.get(case_id) == expected, (case_id, got.get(case_id), expected)
+    return "harness evolve queue --timing agrees with all 6 expected timing decisions on samples/timing.json"
+
+
+TESTS = [
+    test_samples_regenerate_identically,
+    test_request_contract_and_separate_count_blocks,
+    test_unknown_money_is_never_zero,
+    test_same_need_samples_differ_only_in_window,
+    test_slack_defers_full_build,
+    test_urgent_schedules_small_trial,
+    test_urgent_hands_to_owner_when_no_room_or_missed,
+    test_counter_message_changes_the_explanation_first,
+    test_counter_no_demand_stops_expansion_and_interactions_are_not_revenue,
+    test_counter_builder_only_when_reproducible_real_delivery_blocker,
+    test_upstream_change_must_be_verifiable,
+    test_timezone_and_window_boundaries,
+    test_enqueue_dedupes_the_same_opportunity_once,
+    test_queue_entry_is_shaped_like_an_evolve_entry,
+    test_close_saves_missed_on_time_unknown_with_schedule_change,
+    test_close_refuses_bad_outcomes_and_reports_mismatch,
+    test_batch_replay_overview,
+    test_batch_replay_with_the_timing_cli_when_a_binary_is_given,
+]
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="sell08-test-")
+    passed = 0
+    failed_cases = []
+    try:
+        for test in TESTS:
+            case_tmp = os.path.join(tmp, test.__name__)
+            os.makedirs(case_tmp, exist_ok=True)
+            try:
+                message = test(case_tmp)
+                passed += 1
+                print("ok - %s: %s" % (test.__name__, message))
+            except AssertionError as error:
+                failed_cases.append(test.__name__)
+                print("not ok - %s: %s" % (test.__name__, error))
+            except Exception as error:  # noqa: BLE001 - report and keep going
+                failed_cases.append(test.__name__)
+                print("not ok - %s: %s: %s" % (test.__name__, type(error).__name__, error))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    total = passed + len(failed_cases)
+    print("trial-window tests: %d/%d passed" % (passed, total))
+    return 0 if not failed_cases else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

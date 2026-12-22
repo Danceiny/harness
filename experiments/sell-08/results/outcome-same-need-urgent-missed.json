@@ -1,0 +1,52 @@
+{
+  "schema": "harness.sell.trial-window.outcome-record/v1",
+  "experiment": "SELL-08",
+  "issue": "Danceiny/harness#89",
+  "provenance": "synthetic: sell-08 sample generator (make_sample.py)",
+  "sample_id": "same-need-urgent-missed",
+  "request_sample_id": "same-need-urgent",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "result": "missed",
+  "observed_at": "2026-12-26T09:00:00+08:00",
+  "window": {
+    "start": "2026-12-23T09:00:00+08:00",
+    "end": "2026-12-25T18:00:00+08:00",
+    "timezone": "Asia/Shanghai",
+    "next_window_start": "2027-01-04T09:00:00+08:00"
+  },
+  "evidence": "no qualified delivery was recorded by the window end; no trial run happened in the window",
+  "expected_wait_loss": {
+    "unit": "minutes",
+    "value": 13860,
+    "basis": "window end 2026-12-25T18:00:00+08:00 to the next window start 2027-01-04T09:00:00+08:00 (from the request)"
+  },
+  "observed_wait_loss": {
+    "unit": "minutes",
+    "value": 13860
+  },
+  "next_round_check": {
+    "same_action": true,
+    "action": "sh experiments/sell-05/try.sh",
+    "expected_output": "sell05-try-ok",
+    "expected_wait_loss_minutes_if_missed": 13860,
+    "observed_wait_loss": {
+      "unit": "minutes",
+      "value": 13860
+    },
+    "verdict": "confirmed",
+    "matches_prediction": true,
+    "note": "missed: the expected loss is checked against the loss implied by the next window start; on_time: the predicted loss was not incurred; unknown: it stays unknown and is never 0"
+  },
+  "schedule_before": {
+    "decision": "schedule_small_trial",
+    "full_build": "wait",
+    "at": "2026-12-22T12:00:00+08:00"
+  },
+  "schedule_after": {
+    "decision": "hand_to_owner",
+    "full_build": "wait",
+    "at": "2026-12-26T09:00:00+08:00"
+  },
+  "changed_next_schedule": true,
+  "change_note": "the missed window changed the next schedule: hand the decision to the owner instead of extending the wait"
+}

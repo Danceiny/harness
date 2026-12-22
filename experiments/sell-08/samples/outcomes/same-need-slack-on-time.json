@@ -1,0 +1,17 @@
+{
+  "schema": "harness.sell.trial-window.outcome/v1",
+  "experiment": "SELL-08",
+  "issue": "Danceiny/harness#89",
+  "provenance": "synthetic: sell-08 sample generator (make_sample.py)",
+  "sample_id": "same-need-slack-on-time",
+  "request_sample_id": "same-need-slack",
+  "result": "on_time",
+  "observed_at": "2027-01-09T09:00:00+08:00",
+  "next_window_start": "2027-02-01T09:00:00+08:00",
+  "evidence": "the reversible trial ran in the window and printed sell05-try-ok; the full build stayed deferred",
+  "next_action": {
+    "action": "sh experiments/sell-05/try.sh",
+    "expected_output": "sell05-try-ok",
+    "note": "the next round repeats the same trial action and confirms the deferral cost nothing"
+  }
+}

@@ -129,6 +129,12 @@ harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a d
 
 **反例 fixture 与实验。** `experiments/rsi-011/` 携带 holdout spec、检查脚本、候选补丁（被接受的修复，以及硬编码、跳过验证和增加人工负担三类反例）和一个 runner：它在临时仓库中构建候选，对每个候选运行 `rsi reverify`，记录轮换，并在被接受的候选上演示 `rsi rollback`；见 [`experiments/rsi-011/README.md`](../experiments/rsi-011/README.md)。
 
+## 三轮研究循环（RSI-005）
+
+上述部件被串成一个由脚本驱动的轮次循环，位于 [`experiments/rsi-005/`](../experiments/rsi-005/README.md)：每次调用 `loop.py` 针对真实的本地二进制运行一轮 —— `plan`（建任务 + 带绝对额度的 economics 轮次）、`select`（研究队列加父轮的 next hypothesis）、`candidate`（`harness rsi check` 加一次预留）、`compare`（在 fixture 上跑 `harness rsi compare`）、`reverify`（在冻结 holdout 折上跑 `harness rsi reverify`）、`decide`（接受则 `harness rsi pr` + `harness rsi adopt`，否则写否决记录）以及 `next`（下一条假设、有效交付、关闭任务）。每一步在 `<state-dir>/<round>.json` 里都有幂等键；已完成的步骤会被跳过，economics 的 call/event id 是确定性的（因此 `harness economics reserve` / `harness economics settle` 会对重放去重），候选提交只在 `<state-dir>/submissions.jsonl` 记录一次，轮次锁会拒绝并发的重复触发。一轮会在 `over_budget` 预留被拒、候选被 `harness rsi check` 或 `harness rsi reverify` 拒绝，或人工暂停（状态目录里的 `PAUSE` 停机文件，或被回答为 pause 的 ask）时停止；停下的轮次会阻断其任务，并在下一次触发时从第一个未完成的步骤继续。
+
+循环从不合并、也不写基线分支：被接受的候选以可审查报告（`harness rsi pr`）和 owner 决策 ask（`harness rsi adopt`）移交，并以 `harness rsi rollback` 作为已演示的回退方式。实验的 README 和 `results/` 记录了三轮、中断后恢复的运行、重复触发、否决路径、预算停机、人工暂停和候选报告，并清楚写明哪些是真实的（账本、任务、journal、预留、筛查与 grader），哪些是模拟的（没有模型调用：fixture 声明的提案用量，以及 `harness rsi compare` 的确定性假工程师）。
+
 ## 采用路径
 
 ```text

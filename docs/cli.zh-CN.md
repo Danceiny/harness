@@ -90,7 +90,9 @@ harness [-C <dir>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness verify` | 运行项目验证门禁，记录为证据 |
+| `harness verify` | 运行项目验证门禁，记录为证据。门禁占用一个位置槽位 |
+| `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
+| `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 最近运行 |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |

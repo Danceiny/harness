@@ -196,8 +196,7 @@ task. Sharing one engineer home is what makes identity, memory and the board one
 the one thing that must not be shared.
 
 **Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
-focus` in one checkout pauses only what was in hand in that checkout. Steps 5–6 of issue #9 (the per-place
-gate slot, shared write safety) are still follow-ups.
+focus` in one checkout pauses only what was in hand in that checkout.
 
 ### DoD state belongs to a checkout and is merged under a lock
 
@@ -218,6 +217,37 @@ served to another.
 
 **Cost.** State from an old home is seeded into one checkout only; the other checkouts start empty and run
 their gate once. The old files stay on disk, ignored once their checkout writes its own state.
+
+### Heavy gates take a place slot
+
+**Decision.** A place — the repository and its worktrees — admits a limited number of heavy gates at once.
+The default is two, so `harness verify` stays parallel across checkouts. The project's verification gate
+takes a slot when it actually runs; a cached pass does not. `make verify` in this repository enters the same
+queue through `harness queue run`, and a nested call that already holds the slot runs the tests directly.
+`harness queue status` shows the limit, each holder (pid, process group, checkout) and each waiter. A waiter
+prints that it is waiting. The queue is per place, not machine-wide. `HARNESS_PLACE_SLOTS` sets the count.
+
+**Why.** After checkout isolation, concurrent verify was correct, and an external lock was the remaining
+scheduler. That lock waited even when the machine could run two gates. A place slot is capacity admission:
+it keeps a third heavy gate from piling on, and it does not serialize verify for correctness.
+
+**Cost.** A gate past the limit waits. A holder records its pid and the gate's process group. If the holder
+dies and the group is gone, the next status or admission reclaims the slot. A waiter that stops heartbeating
+past the TTL is dropped.
+
+### Shared records are merged under a lock
+
+**Decision.** Tasks, evidence, memory and the engineer identity stay one copy in the engineer home. Focus and
+Definition-of-Done state stay per checkout. Saving `task.json` locks the record and merges this writer's
+fields onto what is on disk. Same-checkout focus writes, handoff refreshes and checkpoints take the same
+advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact.
+
+**Why.** Two sessions of one engineer used to replace a shared file and lose the other writer's fields.
+The lock makes the shared copy keep both edits. Per-checkout files stay separate so one worktree does not
+overwrite another's focus or verdicts.
+
+**Cost.** A writer waits up to the lock timeout when another process holds the same file. Readers stay
+lock-free because files are replaced atomically.
 
 ### A task is put down on the human's word
 

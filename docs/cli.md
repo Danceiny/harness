@@ -94,7 +94,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness verify` | Run the project's verification gate, recorded as evidence |
+| `harness verify` | Run the project's verification gate, recorded as evidence. The gate takes a place slot |
+| `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
+| `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs |
 | `harness interrogate` | Read-only review: every claim cites a failing run |

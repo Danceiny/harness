@@ -279,15 +279,25 @@ pub fn render_new(task: &Task) -> String {
     parts.join("\n")
 }
 
+/// Hold the handoff for a read-modify-write. Two sessions saving one task, or one session
+/// checkpointing while the other refreshes the managed block, must not drop a log line.
+fn locked_handoff(path: &Path) -> Result<util::LockGuard> {
+    util::locked(path, util::LOCK_TIMEOUT)
+}
+
 /// Create the handoff if missing, else rewrite only the managed block.
 pub fn refresh(task: &Task) -> Result<PathBuf> {
-    refresh_at(&path_for(task), task)
+    let path = path_for(task);
+    let _guard = locked_handoff(&path)?;
+    refresh_at(&path, task)
 }
 
 /// [`refresh`] for a handoff at a known directory — a task that has moved to another engineer's
 /// home, where [`path_for`] would name the old place.
 pub fn refresh_in(dir: &Path, task: &Task) -> Result<PathBuf> {
-    refresh_at(&dir.join(FILE), task)
+    let path = dir.join(FILE);
+    let _guard = locked_handoff(&path)?;
+    refresh_at(&path, task)
 }
 
 fn refresh_at(path: &Path, task: &Task) -> Result<PathBuf> {
@@ -335,7 +345,9 @@ fn read(path: &Path) -> Result<(String, String)> {
 
 /// Append one dated line to the log: the cheapest way to keep a handoff current.
 pub fn checkpoint(task: &Task, message: &str) -> Result<PathBuf> {
-    let path = refresh(task)?;
+    let path = path_for(task);
+    let _guard = locked_handoff(&path)?;
+    refresh_at(&path, task)?;
     let (text, eol) = read(&path)?;
     let mut text = text.trim_end_matches(['\r', '\n']).to_string();
     if !text.contains(LOG_HEADING) {
@@ -387,7 +399,9 @@ pub fn multi_inquiry_context(task_ids: &[String]) -> Result<String> {
 
 /// Seed a new inquiry thread with accumulated context from the parent archive.
 pub fn seed_inquiry_context(child: &Task, parent: &Task, prior: &str) -> Result<PathBuf> {
-    let path = refresh(child)?;
+    let path = path_for(child);
+    let _guard = locked_handoff(&path)?;
+    refresh_at(&path, child)?;
     let (text, eol) = read(&path)?;
     let mut context = format!(
         "Follow-up on closed task `{}` (parent conclusion: {}).",
@@ -410,6 +424,7 @@ pub fn seed_inquiry_context(child: &Task, parent: &Task, prior: &str) -> Result<
     }
     let updated = replace_section_placeholder(&text, "## Current state", &context, &eol);
     util::atomic_write(&path, &updated, util::DEFAULT_MODE)?;
+    drop(_guard);
     checkpoint(
         child,
         &format!(
@@ -421,7 +436,9 @@ pub fn seed_inquiry_context(child: &Task, parent: &Task, prior: &str) -> Result<
 
 /// Append one Q&A pair to the parent's inquiry archive (grows the prefix for the next inquire).
 pub fn append_inquiry_entry(parent: &Task, child: &Task, answer: &str) -> Result<PathBuf> {
-    let path = refresh(parent)?;
+    let path = path_for(parent);
+    let _guard = locked_handoff(&path)?;
+    refresh_at(&path, parent)?;
     let (text, eol) = read(&path)?;
     let question = if child.goal.is_empty() {
         child.title.clone()
@@ -1158,5 +1175,59 @@ mod tests {
         let problems = world.problems();
         assert_eq!(problems.len(), 1, "{:?}", problems);
         assert!(problems[0].contains("HANDOFF.md is missing"));
+    }
+
+    #[test]
+    fn concurrent_checkpoints_keep_both_log_lines() {
+        if let Ok(role) = std::env::var("HARNESS_HANDOFF_CHILD") {
+            let id = std::env::var("HARNESS_HANDOFF_ID").expect("task id");
+            let barrier = PathBuf::from(std::env::var("HARNESS_HANDOFF_BARRIER").expect("barrier"));
+            let task = tasks::load(&id).unwrap();
+            fs::write(barrier.join(format!("ready-{role}")), b"1").unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !barrier.join("go").is_file() {
+                if std::time::Instant::now() > deadline {
+                    panic!("go did not appear");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            checkpoint(&task, &format!("line-from-{role}")).unwrap();
+            return;
+        }
+
+        let world = World::new();
+        let barrier = world.home.dir.path().join("handoff-barrier");
+        fs::create_dir_all(&barrier).unwrap();
+        let spawn = |role: &str| {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "handoff::tests::concurrent_checkpoints_keep_both_log_lines",
+                    "--nocapture",
+                ])
+                .env("HARNESS_HOME", world.home.machine())
+                .env("HARNESS_HANDOFF_CHILD", role)
+                .env("HARNESS_HANDOFF_ID", &world.task.id)
+                .env("HARNESS_HANDOFF_BARRIER", &barrier)
+                .env("HARNESS_NOW", "2026-03-01T09:00:00Z")
+                .stdin(std::process::Stdio::null());
+            command.spawn().expect("spawn the handoff child")
+        };
+        let mut first = spawn("a");
+        let mut second = spawn("b");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !(barrier.join("ready-a").is_file() && barrier.join("ready-b").is_file()) {
+            if std::time::Instant::now() > deadline {
+                panic!("handoff children did not become ready");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        fs::write(barrier.join("go"), b"1").unwrap();
+        assert!(first.wait().unwrap().success(), "first checkpoint");
+        assert!(second.wait().unwrap().success(), "second checkpoint");
+        let text = world.text();
+        assert!(text.contains("line-from-a"), "{text}");
+        assert!(text.contains("line-from-b"), "{text}");
     }
 }

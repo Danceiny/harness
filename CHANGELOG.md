@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Per-place gate slots (Closes #9).** A place admits two heavy gates at once by default, so `harness verify` stays parallel across checkouts. The project's verification gate takes a slot when it runs; `make verify` enters the same queue through `harness queue run -- make verify`. `harness queue status` shows holders and waiters, with pid and process group. A dead holder whose gate group is gone is reclaimed; a waiter that stops heartbeating past the TTL is dropped. `HARNESS_PLACE_SLOTS` sets the count. Handoff refreshes and checkpoints take the same advisory lock as the other shared writes. Journal appends stay unlocked after a concurrent append test kept every line intact.
 - **Priority ladder and task `severity` (Item 37, slice 1 — owner approved 2026-12-22).**
   `.harness/project.toml` gains an optional `[priority] ladder`: precedence classes highest first, default
   `incident > exposure > gate > hygiene`. `harness task new` and `harness task edit` take `--severity

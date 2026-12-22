@@ -1756,6 +1756,30 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
 
         // --- environment ---
+        entry(
+            &mut all,
+            "queue",
+            "The place's gate slots: who holds one, and who is waiting.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "queue status",
+            "Show the place gate slots, the holders, and the waiters.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "queue run",
+            "Run a heavy command in a place gate slot: harness queue run -- <command>.",
+            false,
+            vec![opt("label", "what the queue shows while this command runs")],
+            vec![tail("command", "-- <command> [args]")],
+        );
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -2686,6 +2710,7 @@ Work
 
 Prove
   verify       run the project's verification gate, recorded
+  queue        place gate slots: status · run
   prove        run any command, recorded as evidence
   evidence     list · show
   tools        the organization's operations

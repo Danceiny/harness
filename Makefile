@@ -6,9 +6,13 @@ help: ## list the targets
 # The gate: the Rust binary's own tests — the unit tests, the golden corpus replayed through the
 # real binary, and the documentation held to the binary's command line. `--no-fail-fast`: a red
 # part hides no other (with the documentation red, the corpus did not run at all).
-verify: rust-test ## everything a change must pass (what CI runs)
+# The run takes a place gate slot through this checkout's own binary, the same queue
+# `harness verify` uses. A nested call (the slot already held) runs the tests directly.
+verify: ## everything a change must pass (what CI runs)
+	cd rust && cargo build --quiet
+	target/debug/harness queue run --label "make verify" -- $(MAKE) rust-test
 
-test: rust-test ## the same as verify
+test: verify ## the same as verify
 
 rust-test: ## the Rust binary: unit tests, the golden corpus, the documentation
 	cd rust && cargo test --workspace --all-targets --no-fail-fast

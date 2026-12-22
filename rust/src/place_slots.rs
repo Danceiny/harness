@@ -1,0 +1,673 @@
+//! Per-place capacity for a heavy gate.
+//!
+//! Isolation made concurrent `harness verify` correct. The remaining limit is how many
+//! heavy gates one place should run at once. A place is the repository and its worktrees
+//! (`paths::place`), not the whole machine: two repositories do not share a queue.
+//! The default is two slots, so verify stays parallel. A third gate waits, and the wait
+//! is visible in `harness queue status` and on stderr.
+//!
+//! The state is one JSON file in the engineer home, updated under the same advisory lock
+//! as the other shared records. A holder records its pid and the gate's process group.
+//! A holder whose pid is gone and whose group is gone is an orphan and is reclaimed.
+//! A waiter that stops heartbeating past the TTL is dropped.
+
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::bail;
+use crate::lineage;
+use crate::paths;
+use crate::util::{self, Result};
+
+/// How many heavy gates one place runs at once when nothing overrides it.
+pub const DEFAULT_SLOTS: usize = 2;
+/// A waiter that has not refreshed its heartbeat for this long is dropped.
+pub const WAITER_TTL: Duration = Duration::from_secs(90);
+const POLL: Duration = Duration::from_millis(200);
+/// Environment a held slot exports so a nested `make verify` does not take a second slot.
+pub const SLOT_PLACE: &str = "HARNESS_PLACE_SLOT";
+pub const SLOT_PID: &str = "HARNESS_PLACE_SLOT_PID";
+
+thread_local! {
+    static HELD: Cell<u32> = const { Cell::new(0) };
+    static HELD_PLACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The file that holds one place's queue.
+pub fn state_path(root: &Path) -> PathBuf {
+    paths::home()
+        .join("places")
+        .join(paths::place(root))
+        .join("gate-slots.json")
+}
+
+/// Slots in force: `HARNESS_PLACE_SLOTS` when it is an integer from 1 to 32, else [`DEFAULT_SLOTS`].
+pub fn slot_limit() -> usize {
+    std::env::var("HARNESS_PLACE_SLOTS")
+        .ok()
+        .and_then(|text| text.parse::<usize>().ok())
+        .filter(|count| (1..=32).contains(count))
+        .unwrap_or(DEFAULT_SLOTS)
+}
+
+fn now_iso() -> String {
+    util::iso(util::now())
+}
+
+fn pid() -> u32 {
+    std::process::id()
+}
+
+fn pgid() -> u32 {
+    // SAFETY: getpgrp has no failure mode that matters here.
+    unsafe { libc::getpgrp() as u32 }
+}
+
+fn group_alive(group: u32) -> bool {
+    if group == 0 {
+        return false;
+    }
+    // SAFETY: signal 0 asks whether any process in the group can be signalled.
+    let asked = unsafe { libc::kill(-(group as libc::pid_t), 0) };
+    asked == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+fn holders_of(value: &Value) -> Vec<Value> {
+    value
+        .get("holders")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn waiters_of(value: &Value) -> Vec<Value> {
+    value
+        .get("waiters")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn field_u32(entry: &Value, key: &str) -> u32 {
+    entry.get(key).and_then(Value::as_u64).unwrap_or(0) as u32
+}
+
+fn field_str<'a>(entry: &'a Value, key: &str) -> &'a str {
+    entry.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Drop holders whose process and gate group are both gone, and waiters that died or went stale.
+fn reclaim(value: &mut Value) {
+    let holders: Vec<Value> = holders_of(value)
+        .into_iter()
+        .filter(|entry| {
+            let holder = field_u32(entry, "pid");
+            let group = field_u32(entry, "group");
+            (holder != 0 && lineage::alive(holder)) || group_alive(group)
+        })
+        .collect();
+    let cutoff = util::now() - chrono::Duration::seconds(WAITER_TTL.as_secs() as i64);
+    let waiters: Vec<Value> = waiters_of(value)
+        .into_iter()
+        .filter(|entry| {
+            let waiter = field_u32(entry, "pid");
+            if waiter == 0 || !lineage::alive(waiter) {
+                return false;
+            }
+            let beat = field_str(entry, "heartbeat");
+            util::parse_iso(beat).is_ok_and(|moment| moment >= cutoff)
+        })
+        .collect();
+    value["holders"] = Value::Array(holders);
+    value["waiters"] = Value::Array(waiters);
+    value["limit"] = json!(slot_limit());
+}
+
+fn blank() -> Value {
+    json!({"limit": slot_limit(), "holders": [], "waiters": []})
+}
+
+/// True when this process, or an ancestor named in the environment, already holds the place.
+pub fn already_held(root: &Path) -> bool {
+    let place = paths::place(root);
+    if HELD.with(|held| held.get() > 0) && HELD_PLACE.with(|held| held.borrow().as_str() == place) {
+        return true;
+    }
+    let marked = std::env::var(SLOT_PLACE).unwrap_or_default();
+    let holder = std::env::var(SLOT_PID)
+        .ok()
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(0);
+    if marked != place || holder == 0 || !lineage::alive(holder) {
+        return false;
+    }
+    let path = state_path(root);
+    let Ok(Some(value)) = util::read_json(&path) else {
+        return false;
+    };
+    holders_of(&value)
+        .iter()
+        .any(|entry| field_u32(entry, "pid") == holder)
+}
+
+/// A held place slot. Dropping it releases the slot, unless this guard only nested inside one
+/// the same process or an ancestor already held.
+pub struct Guard {
+    root: PathBuf,
+    release: bool,
+}
+
+impl Guard {
+    /// The environment a child must inherit so it does not take a second slot for the same place.
+    pub fn child_env(&self) -> Vec<(String, String)> {
+        vec![
+            (SLOT_PLACE.to_string(), paths::place(&self.root)),
+            (SLOT_PID.to_string(), holder_pid(&self.root).to_string()),
+        ]
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if !self.release {
+            return;
+        }
+        HELD.with(|held| held.set(held.get().saturating_sub(1)));
+        if HELD.with(|held| held.get()) > 0 {
+            return;
+        }
+        HELD_PLACE.with(|held| held.borrow_mut().clear());
+        let path = state_path(&self.root);
+        let me = pid();
+        let _ = util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
+            reclaim(value);
+            let holders: Vec<Value> = holders_of(value)
+                .into_iter()
+                .filter(|entry| field_u32(entry, "pid") != me)
+                .collect();
+            let waiters: Vec<Value> = waiters_of(value)
+                .into_iter()
+                .filter(|entry| field_u32(entry, "pid") != me)
+                .collect();
+            value["holders"] = Value::Array(holders);
+            value["waiters"] = Value::Array(waiters);
+            Ok(())
+        });
+    }
+}
+
+fn holder_pid(root: &Path) -> u32 {
+    if let Ok(text) = std::env::var(SLOT_PID) {
+        if let Ok(holder) = text.parse::<u32>() {
+            if holder != 0 && lineage::alive(holder) && std::env::var(SLOT_PLACE).ok().as_deref() == Some(paths::place(root).as_str())
+            {
+                return holder;
+            }
+        }
+    }
+    pid()
+}
+
+/// Record the gate's process group on the slot this process holds, so a killed holder
+/// does not free the slot while the gate is still running.
+pub fn note_group(group: u32) {
+    if group == 0 || HELD.with(|held| held.get()) == 0 {
+        return;
+    }
+    let place = HELD_PLACE.with(|held| held.borrow().clone());
+    if place.is_empty() {
+        return;
+    }
+    let path = paths::home()
+        .join("places")
+        .join(&place)
+        .join("gate-slots.json");
+    let me = pid();
+    let _ = util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
+        let mut holders = holders_of(value);
+        for entry in &mut holders {
+            if field_u32(entry, "pid") == me {
+                entry["group"] = json!(group);
+            }
+        }
+        value["holders"] = Value::Array(holders);
+        Ok(())
+    });
+}
+
+fn waiter_record(root: &Path, label: &str, task: &str) -> Value {
+    json!({
+        "pid": pid(),
+        "pgid": pgid(),
+        "checkout": paths::checkout(root),
+        "task": task,
+        "label": label,
+        "since": now_iso(),
+        "heartbeat": now_iso(),
+    })
+}
+
+/// Take a slot for `root`'s place, waiting in line when the place is at its limit.
+///
+/// A nested call — the same process, or a child that inherited a live holder's mark — returns
+/// a guard that does not release the outer slot.
+pub fn admit(root: &Path, label: &str, task: &str) -> Result<Guard> {
+    if already_held(root) {
+        return Ok(Guard {
+            root: root.to_path_buf(),
+            release: false,
+        });
+    }
+    let path = state_path(root);
+    let me = pid();
+    let mut announced = String::new();
+    let started = Instant::now();
+    loop {
+        let mut taken = false;
+        let mut ahead = 0usize;
+        let mut held = 0usize;
+        let limit = slot_limit();
+        util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
+            reclaim(value);
+            let holders = holders_of(value);
+            let mut waiters = waiters_of(value);
+            held = holders.len();
+            if holders.iter().any(|entry| field_u32(entry, "pid") == me) {
+                taken = true;
+                return Ok(());
+            }
+            let mine = waiters.iter().position(|entry| field_u32(entry, "pid") == me);
+            if mine.is_none() {
+                waiters.push(waiter_record(root, label, task));
+            } else if let Some(index) = mine {
+                waiters[index]["heartbeat"] = json!(now_iso());
+            }
+            let first = waiters
+                .first()
+                .map(|entry| field_u32(entry, "pid"))
+                .unwrap_or(0);
+            if holders.len() < limit && first == me {
+                waiters.retain(|entry| field_u32(entry, "pid") != me);
+                let mut holders = holders;
+                holders.push(json!({
+                    "pid": me,
+                    "pgid": pgid(),
+                    "group": 0,
+                    "checkout": paths::checkout(root),
+                    "task": task,
+                    "label": label,
+                    "since": now_iso(),
+                    "heartbeat": now_iso(),
+                }));
+                value["holders"] = Value::Array(holders);
+                value["waiters"] = Value::Array(waiters);
+                taken = true;
+                return Ok(());
+            }
+            ahead = waiters
+                .iter()
+                .position(|entry| field_u32(entry, "pid") == me)
+                .unwrap_or(0);
+            value["waiters"] = Value::Array(waiters);
+            Ok(())
+        })?;
+        if taken {
+            HELD.with(|held| held.set(held.get() + 1));
+            HELD_PLACE.with(|held| *held.borrow_mut() = paths::place(root));
+            if !announced.is_empty() {
+                eprintln!(
+                    "place gate slot acquired after {:.1}s",
+                    started.elapsed().as_secs_f64()
+                );
+            }
+            return Ok(Guard {
+                root: root.to_path_buf(),
+                release: true,
+            });
+        }
+        let line = format!(
+            "waiting for a place gate slot ({held}/{limit} held, {ahead} ahead)"
+        );
+        if line != announced {
+            eprintln!("{line}");
+            announced = line;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// The queue as text: limit, holders, waiters. Reclaims orphans first.
+pub fn status_text(root: &Path) -> Result<String> {
+    let path = state_path(root);
+    util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
+        reclaim(value);
+        Ok(())
+    })?;
+    let value = util::read_json_or(&path, blank())?;
+    let limit = value
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(slot_limit() as u64);
+    let holders = holders_of(&value);
+    let waiters = waiters_of(&value);
+    let mut lines = vec![format!(
+        "place {} slots {}/{} held, {} waiting",
+        paths::place(root),
+        holders.len(),
+        limit,
+        waiters.len()
+    )];
+    for entry in &holders {
+        lines.push(format!(
+            "held  pid {} pgid {} group {} checkout {} {}",
+            field_u32(entry, "pid"),
+            field_u32(entry, "pgid"),
+            field_u32(entry, "group"),
+            field_str(entry, "checkout"),
+            field_str(entry, "label")
+        ));
+    }
+    for (index, entry) in waiters.iter().enumerate() {
+        lines.push(format!(
+            "wait  {} pid {} pgid {} checkout {} {}",
+            index + 1,
+            field_u32(entry, "pid"),
+            field_u32(entry, "pgid"),
+            field_str(entry, "checkout"),
+            field_str(entry, "label")
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Run `command` while holding a place slot, unless an ancestor already holds one.
+pub fn run_command(root: &Path, label: &str, command: &[String]) -> Result<i32> {
+    if command.is_empty() {
+        bail!("give the command after `--`: harness queue run -- <command> [args]");
+    }
+    let nested = already_held(root);
+    let guard = if nested {
+        None
+    } else {
+        Some(admit(root, label, "")?)
+    };
+    let mut child = Command::new(&command[0]);
+    child
+        .args(&command[1..])
+        .current_dir(root)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+    if let Some(guard) = guard.as_ref() {
+        for (key, value) in guard.child_env() {
+            child.env(key, value);
+        }
+    }
+    // Own group: orphan recovery can see the gate after this process is killed.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        child.process_group(0);
+    }
+    let mut spawned = child.spawn().map_err(|error| {
+        util::HarnessError::new(format!("{}: {error}", command[0]))
+    })?;
+    if guard.is_some() {
+        note_group(spawned.id());
+    }
+    let status = spawned.wait()?;
+    Ok(status.code().unwrap_or(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Home;
+    use std::fs;
+    use std::process::Stdio as Std;
+
+    fn world(prefix: &str) -> (Home, PathBuf) {
+        let mut home = Home::new(prefix);
+        home.set_more("HARNESS_PROJECT", "");
+        home.set_more("HARNESS_PLACE_SLOTS", "1");
+        fs::create_dir_all(paths::home()).unwrap();
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        util::git(&root, &["init", "-q"]);
+        (home, root)
+    }
+
+    fn spawn_child(test: &str, vars: &[(&str, &str)]) -> std::process::Child {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", test, "--nocapture"])
+            .env("HARNESS_NOW", "")
+            .stdin(Std::null())
+            .stdout(Std::null())
+            .stderr(Std::piped());
+        for (key, value) in vars {
+            command.env(key, value);
+        }
+        command.spawn().expect("spawn the test child")
+    }
+
+    fn wait_for(path: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if path.is_file() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("{} did not appear", path.display());
+    }
+
+    #[test]
+    fn a_second_gate_waits_until_the_first_releases_the_place_slot() {
+        if let Ok(role) = std::env::var("HARNESS_SLOT_CHILD") {
+            let root = PathBuf::from(std::env::var("HARNESS_SLOT_ROOT").unwrap());
+            let dir = PathBuf::from(std::env::var("HARNESS_SLOT_DIR").unwrap());
+            if role == "hold" {
+                let _guard = admit(&root, "hold", "").unwrap();
+                fs::write(dir.join("held"), b"1").unwrap();
+                wait_for(&dir.join("release"));
+                return;
+            }
+            fs::write(dir.join("waiting"), b"1").unwrap();
+            let _guard = admit(&root, "wait", "").unwrap();
+            fs::write(dir.join("got"), b"1").unwrap();
+            return;
+        }
+
+        let (home, root) = world("place-slot-wait-");
+        let dir = home.dir.path().join("slot");
+        fs::create_dir_all(&dir).unwrap();
+        let machine = home.machine();
+        let machine = machine.to_str().unwrap();
+        let mut holder = spawn_child(
+            "place_slots::tests::a_second_gate_waits_until_the_first_releases_the_place_slot",
+            &[
+                ("HARNESS_HOME", machine),
+                ("HARNESS_PLACE_SLOTS", "1"),
+                ("HARNESS_SLOT_CHILD", "hold"),
+                ("HARNESS_SLOT_ROOT", root.to_str().unwrap()),
+                ("HARNESS_SLOT_DIR", dir.to_str().unwrap()),
+            ],
+        );
+        wait_for(&dir.join("held"));
+        let mut waiter = spawn_child(
+            "place_slots::tests::a_second_gate_waits_until_the_first_releases_the_place_slot",
+            &[
+                ("HARNESS_HOME", machine),
+                ("HARNESS_PLACE_SLOTS", "1"),
+                ("HARNESS_SLOT_CHILD", "wait"),
+                ("HARNESS_SLOT_ROOT", root.to_str().unwrap()),
+                ("HARNESS_SLOT_DIR", dir.to_str().unwrap()),
+            ],
+        );
+        wait_for(&dir.join("waiting"));
+        std::thread::sleep(Duration::from_millis(400));
+        let status = status_text(&root).unwrap();
+        assert!(status.contains("1 waiting"), "{status}");
+        assert!(status.contains("wait  1"), "{status}");
+        assert!(!dir.join("got").is_file(), "the waiter ran before the slot was free");
+        fs::write(dir.join("release"), b"1").unwrap();
+        assert!(holder.wait().unwrap().success());
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < deadline && !dir.join("got").is_file() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(dir.join("got").is_file(), "the waiter never took the free slot");
+        assert!(waiter.wait().unwrap().success());
+    }
+
+    #[test]
+    fn two_slots_let_two_gates_of_one_place_run_together() {
+        if std::env::var("HARNESS_SLOT_CHILD").ok().as_deref() == Some("pair") {
+            let root = PathBuf::from(std::env::var("HARNESS_SLOT_ROOT").unwrap());
+            let dir = PathBuf::from(std::env::var("HARNESS_SLOT_DIR").unwrap());
+            let mine = std::env::var("HARNESS_SLOT_NAME").unwrap();
+            let _guard = admit(&root, &mine, "").unwrap();
+            fs::write(dir.join(format!("held-{mine}")), b"1").unwrap();
+            wait_for(&dir.join("release"));
+            return;
+        }
+
+        let mut home = Home::new("place-slot-pair-");
+        home.set_more("HARNESS_PLACE_SLOTS", "2");
+        fs::create_dir_all(paths::home()).unwrap();
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        util::git(&root, &["init", "-q"]);
+        let dir = home.dir.path().join("slot");
+        fs::create_dir_all(&dir).unwrap();
+        let machine = home.machine();
+        let machine = machine.to_str().unwrap();
+        let spawn = |name: &str| {
+            spawn_child(
+                "place_slots::tests::two_slots_let_two_gates_of_one_place_run_together",
+                &[
+                    ("HARNESS_HOME", machine),
+                    ("HARNESS_PLACE_SLOTS", "2"),
+                    ("HARNESS_SLOT_CHILD", "pair"),
+                    ("HARNESS_SLOT_NAME", name),
+                    ("HARNESS_SLOT_ROOT", root.to_str().unwrap()),
+                    ("HARNESS_SLOT_DIR", dir.to_str().unwrap()),
+                ],
+            )
+        };
+        let mut first = spawn("a");
+        let mut second = spawn("b");
+        wait_for(&dir.join("held-a"));
+        wait_for(&dir.join("held-b"));
+        let status = status_text(&root).unwrap();
+        assert!(status.contains("2/2 held"), "{status}");
+        fs::write(dir.join("release"), b"1").unwrap();
+        assert!(first.wait().unwrap().success());
+        assert!(second.wait().unwrap().success());
+    }
+
+    #[test]
+    fn a_dead_holder_is_reclaimed_and_a_live_group_keeps_the_slot() {
+        let (_home, root) = world("place-slot-orphan-");
+        let path = state_path(&root);
+        // A pid that cannot be alive, and no group: the next admit reclaims it.
+        util::write_json(
+            &path,
+            &json!({
+                "limit": 1,
+                "holders": [{
+                    "pid": 999_999_999,
+                    "pgid": 999_999_999,
+                    "group": 0,
+                    "checkout": "dead",
+                    "task": "",
+                    "label": "orphan",
+                    "since": now_iso(),
+                    "heartbeat": now_iso(),
+                }],
+                "waiters": [],
+            }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let guard = admit(&root, "reclaimed", "").unwrap();
+        let status = status_text(&root).unwrap();
+        assert!(status.contains("reclaimed"), "{status}");
+        assert!(
+            !status.lines().any(|line| line.ends_with(" orphan")),
+            "{status}"
+        );
+        drop(guard);
+
+        // A dead holder whose gate group is still alive keeps the slot.
+        let mut group = Command::new("sleep");
+        group.arg("30").stdin(Std::null()).stdout(Std::null()).stderr(Std::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            group.process_group(0);
+        }
+        let mut sleeper = group.spawn().unwrap();
+        let group_id = sleeper.id();
+        util::write_json(
+            &path,
+            &json!({
+                "limit": 1,
+                "holders": [{
+                    "pid": 999_999_999,
+                    "pgid": 999_999_999,
+                    "group": group_id,
+                    "checkout": "dead",
+                    "task": "",
+                    "label": "still-running",
+                    "since": now_iso(),
+                    "heartbeat": now_iso(),
+                }],
+                "waiters": [],
+            }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let status = status_text(&root).unwrap();
+        assert!(status.contains("still-running"), "{status}");
+        let _ = sleeper.kill();
+        let _ = sleeper.wait();
+        // The group leader is gone; give the kernel a moment to drop the group.
+        std::thread::sleep(Duration::from_millis(50));
+        let status = status_text(&root).unwrap();
+        assert!(!status.contains("still-running"), "{status}");
+    }
+
+    #[test]
+    fn a_stale_waiter_past_the_ttl_is_dropped() {
+        let (_home, root) = world("place-slot-ttl-");
+        let path = state_path(&root);
+        let stale = util::iso(util::now() - chrono::Duration::seconds(WAITER_TTL.as_secs() as i64 + 5));
+        util::write_json(
+            &path,
+            &json!({
+                "limit": 1,
+                "holders": [],
+                "waiters": [{
+                    "pid": pid(),
+                    "pgid": pgid(),
+                    "checkout": "here",
+                    "task": "",
+                    "label": "stale-waiter",
+                    "since": stale,
+                    "heartbeat": stale,
+                }],
+            }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let status = status_text(&root).unwrap();
+        assert!(!status.contains("stale-waiter"), "{status}");
+        assert!(status.contains("0 waiting"), "{status}");
+    }
+}

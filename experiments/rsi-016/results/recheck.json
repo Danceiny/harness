@@ -1,0 +1,21 @@
+{
+  "schema": "harness.rsi016.recheck/v1",
+  "protocol_sha256": "4337b3efcd17817b7310a743b921c08635dddb74699823911d919905ae6a2aeb",
+  "status": "not_run_keep_original",
+  "target": "original-policy",
+  "adopted": false,
+  "rolled_back": false,
+  "reasons": [
+    "the frozen rule gave keep_original_policy; the original policy stays in force, so there is no deferral policy to recheck"
+  ],
+  "rollback_conditions": [
+    "A deferral policy is adopted only after it is rechecked on the next unseen batch of real measured candidates and holds the same veto, delivery, improvement and sample rules there.",
+    "Roll back to original-policy immediately if any candidate misses its hard deadline or customer window under the deferral policy.",
+    "Roll back if authorization information (a pending approval id) is lost under the deferral policy.",
+    "Roll back if quality drops below the shared floor or below the original policy on any candidate.",
+    "Roll back if on-time qualified deliveries decrease, or human minutes or total cost worsens while the other improves.",
+    "Roll back if the selection record's protocol sha256 differs from this frozen protocol (the rule was changed after the fact).",
+    "Roll back if the arm spends more than its budget or its cost or token count is unknown.",
+    "No winner on this batch: the original policy stays in force until a deferral policy clears the veto, delivery, improvement, sample and real-data rules."
+  ]
+}

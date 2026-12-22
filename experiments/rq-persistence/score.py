@@ -26,7 +26,7 @@ def evaluate(folder):
     task, rep, arm = folder.name.split("-")
     commits = [read(folder / f"{t}.json") for t in range(1, 7)]
     first = [set(row["fail"]) for row in commits]
-    c = collections.Counter()
+    c = collections.Counter(retry_tokens=0)
     for i, r in enumerate(commits):
         t = i + 1
         prev = first[i - 1] if i else set(range(1, 7))

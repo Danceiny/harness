@@ -86,6 +86,7 @@ class Replay(unittest.TestCase):
                 r = evaluate(folder)
                 self.assertEqual(r["calls"], 7 if arm == "D" else 6)
                 self.assertEqual(r["tokens"], 14 * r["calls"])
+                self.assertEqual(r["retry_tokens"], 14 if arm == "D" else 0)
                 self.assertEqual(r["gate_hits"], int(arm == "D"))
                 self.assertEqual(r["retained"], 4)
                 self.assertEqual(r["initial"], 4 if arm == "D" else 5)

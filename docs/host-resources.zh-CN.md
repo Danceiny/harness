@@ -50,6 +50,7 @@ harness resource disk --apply
 python3 scripts/resource-bench.py target/debug/harness
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 24 --slots 6
+python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 6 --workers 1 --incremental
 ```
 
 Rust 集成测试在临时主目录中执行真实命令。Linux CI 通过 make verify 运行，耗时只记录，不作为易波动的通过标准。

@@ -124,3 +124,50 @@ fn invalid_budget_and_missing_program_do_not_poison_admission() {
         .unwrap()
         .success());
 }
+
+#[test]
+fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
+    let tmp = TempDir::new("resource-owner-").unwrap();
+    let home = tmp.path();
+    let mut supervisor = cli(home)
+        .args([
+            "run",
+            "--",
+            "sh",
+            "-c",
+            r#"
+            touch ready
+            for n in $(seq 1 300); do test -f release && exit 0; sleep 0.1; done
+        "#,
+        ])
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while !home.join("ready").exists() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    supervisor.kill().unwrap();
+    supervisor.wait().unwrap();
+    let live = report(home, &["disk", "--apply"]);
+    fs::write(home.join("release"), "").unwrap();
+    assert_eq!(live["entries"][0]["busy"], true);
+    assert_eq!(live["entries"][0]["removed"], false);
+    let start = Instant::now();
+    while !report(home, &["status"])["entries"]
+        .as_array()
+        .unwrap()
+        .is_empty()
+    {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert_eq!(
+        report(home, &["disk", "--apply"])["entries"][0]["removed"],
+        true
+    );
+    assert_eq!(
+        report(home, &["disk", "--apply"])["entries"],
+        serde_json::json!([])
+    );
+}

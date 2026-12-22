@@ -102,6 +102,7 @@ and loaded machines. Do not generalize this synthetic test to dependency install
 python3 scripts/resource-bench.py target/debug/harness
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12
 python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 24 --slots 6
+python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 --slots 6 --workers 1 --incremental
 ```
 
 The Rust integration tests exercise real foreground commands in a temporary home. The repository

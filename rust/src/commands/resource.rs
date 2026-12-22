@@ -58,7 +58,7 @@ fn root() -> Result<PathBuf> {
     Ok(root)
 }
 
-fn lock(slot: &Path) -> Result<Option<File>> {
+fn open_lock(slot: &Path) -> Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -67,13 +67,17 @@ fn lock(slot: &Path) -> Result<Option<File>> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(slot.join("lock"))?;
+    Ok(file)
+}
+
+fn try_lock(file: &File) -> Result<bool> {
     // SAFETY: file owns a valid descriptor for the duration of this call.
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(Some(file));
+        return Ok(true);
     }
     let err = io::Error::last_os_error();
     if err.kind() == io::ErrorKind::WouldBlock {
-        return Ok(None);
+        return Ok(false);
     }
     Err(err.into())
 }
@@ -92,16 +96,25 @@ fn run(args: &Args) -> Result<i32> {
     let slots = budget("HARNESS_RESOURCE_SLOTS", 2)?;
     let jobs = budget("HARNESS_RESOURCE_JOBS", 2)?;
     let start = Instant::now();
+    // Spread a burst of consecutive PIDs over the slots. Keep the opened
+    // descriptors while waiting so retries do not create filesystem traffic.
+    let first = std::process::id() as usize % slots;
+    let mut candidates = Vec::new();
     let (slot, guard) = 'wait: loop {
-        for id in 0..slots {
-            let slot = root.join(id.to_string());
-            directory(&slot)?;
-            if let Some(file) = lock(&slot)? {
-                break 'wait (slot, file);
+        for offset in 0..slots {
+            if candidates.len() == offset {
+                let slot = root.join(((first + offset) % slots).to_string());
+                directory(&slot)?;
+                let file = open_lock(&slot)?;
+                candidates.push((slot, file));
+            }
+            if try_lock(&candidates[offset].1)? {
+                break 'wait candidates.swap_remove(offset);
             }
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    drop(candidates);
     let mut task = task_arg(args);
     if task.is_empty() && crate::paths::tasks_dir().is_dir() {
         task = tasks::get_focus();
@@ -210,8 +223,8 @@ fn report(disk: Option<&Args>) -> Result<i32> {
             continue;
         }
         directory(&slot)?;
-        let held = lock(&slot)?;
-        let busy = held.is_none();
+        let held = open_lock(&slot)?;
+        let busy = !try_lock(&held)?;
         if let Some(args) = disk {
             for item in fs::read_dir(&slot)? {
                 let item = item?;

@@ -724,17 +724,23 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 && task.as_ref().is_none_or(|task| other.id != task.id)
         })
         .collect();
-    others.sort_by_key(|other| tasks::sort_key(other, Some(moment_now)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    others.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment_now), &mut ladders));
     if !others.is_empty() {
         let shown = others
             .iter()
             .take(3)
             .map(|other| {
                 format!(
-                    "{} [{} {}]",
+                    "{} [{} {}{}]",
                     other.id,
                     other.state,
-                    tasks::priority(other, Some(moment))
+                    tasks::priority(other, Some(moment)),
+                    if other.severity.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · {}", other.severity)
+                    }
                 )
             })
             .collect::<Vec<_>>()
@@ -832,6 +838,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 .to_string(),
         );
     }
+    optional.push(tasks::ladder_line(&tasks::ladder_for(project)));
 
     let mut lines = head;
     lines.extend(must);

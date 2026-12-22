@@ -211,6 +211,8 @@ line between what 0.2 enforces today and what is still under research or constru
 
 ## Install
 
+**Orca** · [Install the full CLI from the Harness sidebar](orca/README.md). Use the same engineer, task history and checks across agents.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```

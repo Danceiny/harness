@@ -133,6 +133,8 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 
 ## 安装
 
+**Orca 用户** · [从 Harness 侧栏安装完整 CLI](orca/README.md)。切换 Agent 后继续使用同一工程师身份、任务记录和验证证据。
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```

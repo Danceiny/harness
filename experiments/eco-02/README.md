@@ -164,7 +164,7 @@ python3 experiments/eco-02/test_eco02.py
 eco02-replay-ok eco02-drill-ok checks=53/53 task=T-eco02-20261222-eco-02-handoff-slugify-collapses w1_dod_D1=pass w2_state=done stop_entries=2 harness_stops=1 rollback=0 decision=keep out=…
 ```
 
-`python3 experiments/eco-02/check_results.py` 末行 `eco02 checks: 106/106 passed`；`python3 experiments/eco-02/test_eco02.py` 末行 `eco02 tests: 10/10 passed`。重跑 `run.py` 会生成新的 `E-…` 证据 id 并覆盖 `results/drill.json`，所以正文不引用这些 id；只有 `harness prove` 记录的两条入库证据在 [results/evidence/](results/evidence/) 里固定可查。
+`python3 experiments/eco-02/check_results.py` 末行 `eco02 checks: 106/106 passed`；`python3 experiments/eco-02/test_eco02.py` 末行 `eco02 tests: 10/10 passed`。重跑 `run.py` 会生成新的 `E-…` 证据 id 并覆盖 `results/drill.json`，所以正文不引用这些 id；只有 `harness prove` 记录的入库证据在 [results/evidence/](results/evidence/) 里固定可查。
 
 ## 目录
 
@@ -183,7 +183,7 @@ eco02-replay-ok eco02-drill-ok checks=53/53 task=T-eco02-20261222-eco-02-handoff
 | [deferral.json](deferral.json) | 暂缓自研记录（#88 字段）+ #86 `--timing` 回放输入 |
 | [upgrades.json](upgrades.json) | 相关 / 无关升级回放与探测 |
 | [results/drill.json](results/drill.json) | 一次真实运行的脱敏结果（`harness.eco02.drill/v1`） |
-| [results/evidence/](results/evidence/) | `harness prove` 的证据元数据（脱敏后入库）：`E-20261222-6b3530` = 回放（`sh experiments/eco-02/replay_eco02.sh \| tail -1`，exit 0，@ `e6d5af9`）；`E-20261222-849cf6` = 全量门禁（`sh /tmp/harness-verify-locked.sh make verify`，exit 0，@ `9702105`） |
+| [results/evidence/](results/evidence/) | `harness prove` 的证据元数据（脱敏后入库）：`E-20261222-6b3530` = 回放（`sh experiments/eco-02/replay_eco02.sh \| tail -1`，exit 0，@ `e6d5af9`）；`E-20261222-849cf6` = 全量门禁（`sh /tmp/harness-verify-locked.sh make verify`，exit 0，@ `9702105`）；`E-20261222-10b2b9` = 合并 main 后的全量门禁（同命令，exit 0，30 个测试套件全 ok，@ `d3d0543`） |
 
 ## 局限
 

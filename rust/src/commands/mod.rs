@@ -12,6 +12,7 @@ pub mod loopx;
 pub mod memory;
 pub mod poteto;
 pub mod route;
+mod resource;
 pub mod work;
 pub mod worker;
 
@@ -25,7 +26,8 @@ use crate::util::{self, HarnessError, Result};
 /// The command in whichever file serves it; `None` when no file does. The order is the order the
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
-    work::dispatch(name, args)
+    resource::dispatch(name, args)
+        .or_else(|| work::dispatch(name, args))
         .or_else(|| worker::dispatch(name, args))
         .or_else(|| gates::dispatch(name, args))
         .or_else(|| evolve::dispatch(name, args))

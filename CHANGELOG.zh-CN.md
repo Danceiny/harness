@@ -8,6 +8,8 @@
 
 ### Added
 
+- [主机资源管理](docs/host-resources.zh-CN.md)。支持在 macOS 和 Linux 上查看前台任务、跨工作区限制重命令并发并回收闲置临时目录。
+
 - **研究排期（#86）。** `harness evolve queue --timing FILE` 解释为何现在做、先试、等或停止。原排序与预算不变。
 - **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
   记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级

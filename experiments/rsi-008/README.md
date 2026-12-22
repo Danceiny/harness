@@ -191,8 +191,12 @@ harness prove --label "rsi-008 must-have checker tests" --timeout 5 -- python3 e
 harness prove --label "rsi-008 analyze frozen rule on recorded results" --timeout 5 -- python3 experiments/rsi-008/analyze.py
 ```
 
-本次记录的证据：`E-20261222-fe1dc6`（检查器单测 11/11 通过）、`E-20261222-4c8497`（冻结规则分析 `outcome: not_met`）。
+本次记录的证据：`E-20261222-fe1dc6`（检查器单测 11/11 通过）、`E-20261222-4c8497`（冻结规则分析 `outcome: not_met`）、
+`E-20261222-8d6da3`（结果测试 8/8：冻结哈希、结果覆盖、`analysis.json` 等于重算、结论 `not_met`）。
 `rust/tests/rsi_008.rs` 会重跑检查器测试、校验冻结文件哈希与已记录结果/结论一致。
+
+**门禁：** `make verify` 在本分支上 exit 0（lib 1125 passed / 0 failed / 1 ignored，docs 20 passed，golden 17 passed，
+`rsi_008` 2 passed；摘要见 [`results/verify-summary.txt`](results/verify-summary.txt)）。
 
 ## 实耗
 
@@ -202,6 +206,7 @@ harness prove --label "rsi-008 analyze frozen rule on recorded results" --timeou
 | 确定性 brief 测量（12 个世界） | 约 2–3 分钟（含每次 `task new` 的 git 操作） |
 | 真实探测墙钟 | 约 5 分钟（并行 2） |
 | 构建（基线二进制 + 候选） | 约 30 秒（暖缓存） |
+| `make verify`（全量门禁） | exit 0；lib 1125 项 1952.75 s + 各集成/golden 约 7 分钟 |
 | 人工干预 | 0（headless） |
 
 ## 下一条假设

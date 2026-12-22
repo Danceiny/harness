@@ -1927,6 +1927,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("no_explore", "turn the exploration allowance off (persisted)").with_long("no-explore"),
                 append("manual", "ID=SCORE", "set a manual score for a candidate (ID=clear removes it); persisted"),
                 opt("note", "why the manual score was set").with_value_name("TEXT"),
+                ArgSpec {
+                    default: None,
+                    ..opt("timing", "read-only timing advice from a dated JSON file (no queue adjustments)")
+                }
+                .with_value_name("FILE"),
                 flag("all", "show every candidate, not only the slots"),
                 flag("json", ""),
             ],

@@ -324,6 +324,43 @@ fold it into `harness evolve queue --json` or score it with `--manual`. The loop
 its dry run uses synthetic data, keeps the market-validation TODO open and never treats a trial as a
 purchase; no Rust core command changed.
 
+## When to start (RSI-013)
+
+A high score tells you which proposal to examine first. To ask whether it pays to start now, run
+`harness evolve queue --timing experiments/rsi-013/timing.json --json` from this checkout.
+Omit `--json` for the reasoning in text. The report preserves the original queue, manual scores and
+exploration slots, and adds `timing.as_of` and `timing.decisions`. The query reads local records.
+It never books a budget, calls a model, grants permission, rejects a candidate or sets a timer.
+Run changes to slots, exploration or manual scores separately.
+
+The [sample](../experiments/rsi-013/timing.json) replays three decisions from the same brief
+experiment. Stop promoting the claim of a 30% reduction, address the missing approval ID now and
+revisit further compression when the workload changes. The effort estimates in the example are
+illustrative. A lower token price alone can reduce the value of compression.
+
+For your own queue, supply a JSON object with an RFC 3339 `as_of` including the offset and a
+`cases` array. Each case has a unique `id` from the current view (use `--all` for a wider view) and a
+nonempty hypothesis `version`. The queue supplies the hypothesis, source references and default
+`reconsider_if`. A different hypothesis text or inactive ID fails the query. Unspecified live
+entries get a version derived from the hypothesis and go to `owner_review` for missing facts.
+For an offline example, use an `external:` ID and supply `hypothesis`, `evidence` (a list of references)
+and `reconsider_if` explicitly. External cases follow the live entries and never enter the ranking.
+
+| Case field | How it affects the advice |
+|---|---|
+| `signal` | `approval_gap` or `delivery_harm` calls for containment now. `falsified` or `no_demand` stops the proposal. `unblocks_others` prioritizes a shared first attempt. Defaults to `none`. |
+| `authorization` | Caller-reported `granted`, `required` or `unknown` (default). Any action still needs the applicable grant. |
+| `latest_start` | At or past this RFC 3339 instant, use the fallback for a live commitment. |
+| `costs` | For each affected unit (`human_minutes`, `elapsed_minutes`, `tokens`, `cost_micro` in micro-USD), give a `basis` and nonnegative `save`, `delay`, `review` including retest. Use `{"unknown":"missing measurement"}` for an unknown amount. Omit only unaffected units. |
+| `pilot` | One question (`question`), limits (`max_tokens`, `max_cost_micro`) and stopping criterion (`stop_if`). Provide this only when the small test can change the decision. |
+| `wait` | Name an `owner`, observable `trigger`, future RFC 3339 `review_at` no later than the latest start, and `fallback`. |
+
+After urgent and terminal cases, compare savings against delay plus review within each unit.
+If acting wins in at least one unit and loses in none, the advice is `now`. Otherwise a bounded
+`pilot` takes precedence over waiting. Only a clear advantage for waiting plus a valid review plan
+can produce `wait`. Ties, missing measurements or conflicting units without a pilot go to
+`owner_review`. The report states why, what to do next, and what evidence would change the decision.
+
 ## Replay seeds (RSI-001)
 
 A replay seed is a task cut from history that **fails on its starting tree and passes on the fix**:

@@ -80,14 +80,17 @@ Two layouts exist, chosen by `[brief] mode` in `engineer.toml` or one run with `
 
 | Mode | What it prints |
 |---|---|
-| `default` | The recorded layout: the head and the task always stay, the tail (also open, waiting, tool, lessons, skills, method) is added while it fits the budget |
-| `trimmed` | The must-have block — authorization (`Auth:`: pending approvals and the contract state), the goal, the open Definition-of-Done items, the next step — is never dropped; optional lines are compressed and added only while they fit, and a resumed or compacted session drops the reminder lines |
+| `default` | Keeps the header, task and pending approval IDs (`Waiting:`). Other open work, untriaged messages and reminders use the remaining space. |
+| `trimmed` | Keeps authorization (`Auth:`), goal, open items and next step. Shortens optional lines and skips reminders on resume and compaction. |
 
-The must-have fields are frozen (RSI-008): a brief missing an authorization fact (a pending approval,
-a contract that weakens the accepted terms, a blocked task's reason and need), the goal, the open
-items, or the next step is vetoed. The `default` layout can lose the tail — including `Waiting:` — on a
-long task; `trimmed` keeps those fields inside its mandatory block. Set `mode = "default"` (the
-default) to restore the recorded layout.
+Both layouts read pending requests for the current project. The character budget is soft for required
+fields. If the approval list alone exceeds the budget, the brief drops scenario names first. It keeps all IDs
+when a compact list takes less space than a warning. Otherwise, on overflow, it keeps at least
+the first ID, reports how many more are pending and directs the
+reader to `harness auth list`. Check those requests before acting. Reading a brief grants no permission.
+
+The frozen RSI-008 check still vetoes a brief missing any pending ID, contract weakening, blocked task's
+reason or need, goal, open item or next step. A pointer to omitted IDs still fails that check.
 
 ## Project
 

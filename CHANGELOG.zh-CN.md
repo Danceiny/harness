@@ -148,6 +148,7 @@
 - `install.sh --uninstall` 通过其 `.install` 凭据找到安装；不需要 `--dir`/`--bin`。
 - `install.sh` 可作为 `sh install.sh` 运行，被管道输入时打印 `--help`，并在报告接线失败前完成。
 - 文档：同一操作系统用户下的第二位工程师在其 Agent 工具启动处设置 `HARNESS_HOME`。
+- 默认会话简报优先保留待审批编号。两种版式都会明确提示遗漏的编号数量，并指向 `harness auth list`（#87）。
 
 ## [0.1.0]
 

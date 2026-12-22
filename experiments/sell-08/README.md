@@ -47,7 +47,6 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 | [test_sell08.py](test_sell08.py) | 19 条测试：契约与分开计数、未知金额不为 0、同一需求只差窗口、允许暂缓 / 提前立即重评、交负责人、反例、上游可核对、时区与边界（含 DST）、入队去重、条目形状、到期结果与排期改变、#88 暂缓时钟（缺口 / 到期交负责人） |
 | [replay_sell08.sh](replay_sell08.sh) | 一键重放：重新生成并逐字节比对 10 个样例 → 19 条测试 → 批量决策 / 入队 / 到期结果 → 断言；末行 `sell08-replay-ok …` |
 | [results/](results/) | 一次真实回放的产物：五份 `decision-*.json`、三份 `outcome-*.json`、`queue.jsonl` / `queue.json`、`timing.json`、`overview.json` |
-| [results/evidence/](results/evidence/) | `harness prove` 证据元数据副本（临时 `HARNESS_HOME`，head `d468d13`，dirty=false，exit 0）：`E-20261222-2be40e`（18 条测试，3.82 s）、`E-20261222-c21ebd`（重放，4.31 s） |
 
 ## 请求格式（`harness.sell.trial-window.request/v1`）
 

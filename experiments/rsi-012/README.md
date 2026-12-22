@@ -40,7 +40,7 @@ through the real harness contract gate (the owner approves the loosening in chat
   (`fixtures/tuned-approval-gap.py`) that passes the shared example's own 8/8 cases is **rejected**
   (delta +1.0 < 4.0): tuning to the sample does not pass the verifier.
 - **Freeze:** B's synthetic cases and the holdout spec were frozen at `2026-12-22T06:05:30Z`
-  (`freeze/FREEZE.json`), before the comparison started at `2026-12-22T06:34:05Z`.
+  (`freeze/FREEZE.json`), before the comparison started at `2026-12-22T08:46:59Z`.
 - **Withdrawal:** `cand_rsi012_approval_gap` is withdrawn from the pool; a further export under the
   old owner request is refused (a fresh owner approval is required). B's local configuration is
   reverted: the accepted contract keeps the `approval-gap` item in force and files `R-…` until

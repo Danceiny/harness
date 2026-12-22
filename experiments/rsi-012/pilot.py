@@ -86,6 +86,31 @@ def cargo_binary():
     return os.environ.get("CARGO") or shutil.which("cargo") or ""
 
 
+def seed_repo(w, repo, engineer="pool-owner"):
+    """Create a self-contained scratch git repository whose main branch is this worktree's tree.
+
+    The tree is materialized with `git archive HEAD` (the checkout's HEAD may be moving while
+    other sessions work in the same repository), so the candidate base, the diff and the
+    verifier's arm builds never depend on the checkout's git history or a transient commit.
+    """
+    repo = pathlib.Path(repo)
+    if repo.exists():
+        shutil.rmtree(repo)
+    repo.mkdir(parents=True, exist_ok=True)
+    archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", "HEAD"],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if archive.returncode != 0:
+        raise PilotError("git archive HEAD failed: %s" % archive.stderr.decode("utf-8", "replace")[:300])
+    unpack = subprocess.run(["tar", "-x", "-C", str(repo)], input=archive.stdout,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if unpack.returncode != 0:
+        raise PilotError("tar -x failed: %s" % unpack.stderr.decode("utf-8", "replace")[:300])
+    w.git(repo, ["init", "-q", "-b", "main"])
+    w.git(repo, ["add", "-A"])
+    w.git(repo, ["commit", "-q", "-m", "base: this checkout's tree (git archive HEAD)"], engineer=engineer)
+    return repo
+
+
 # ------------------------------------------------------------------------------------------
 # the three arms: configure one scratch site repository
 # ------------------------------------------------------------------------------------------
@@ -420,16 +445,11 @@ def share_flow(w, started_at):
     approval["items"] = {name: sha256_file(candidate_dir / name) for name in shared_items}
     (candidate_dir / "approval.json").write_text(json.dumps(approval, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    # A scratch repository whose main is this checkout's HEAD commit; the candidate is a linked
-    # worktree on top of it adding only experiments/rsi-012/shared/<the 5 approved items>.
-    srepo = share_root / "repo"
-    srepo.mkdir(parents=True, exist_ok=True)
-    w.git(srepo, ["init", "-q", "-b", "main"])
-    head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          universal_newlines=True, check=True).stdout.strip()
-    w.git(srepo, ["fetch", "-q", str(REPO), head])
-    w.git(srepo, ["checkout", "-q", "-B", "main", "FETCH_HEAD"])
-    # The candidate's base is the repository WITHOUT the RSI-012 experiment: the candidate adds
+    # A self-contained scratch repository whose main is this checkout's tree (git archive HEAD);
+    # the candidate is a linked worktree on top of it adding only experiments/rsi-012/shared/<the
+    # 5 approved items>.
+    srepo = seed_repo(w, share_root / "repo")
+    # The candidate's base is the tree WITHOUT the RSI-012 experiment: the candidate adds
     # experiments/rsi-012/shared/** (the five approved items) to a tree that does not carry them
     # yet, so the diff is exactly those files whatever the repository history is.
     if (srepo / "experiments" / "rsi-012").exists():
@@ -572,11 +592,7 @@ def share_flow(w, started_at):
     # --- the independent verifier: harness rsi reverify against the frozen holdout spec --------
     vhome = share_root / "verifier-home"
     vhome.mkdir(parents=True, exist_ok=True)
-    vroot = share_root / "verifier-repo"
-    vroot.mkdir(parents=True, exist_ok=True)
-    w.git(vroot, ["init", "-q", "-b", "main"])
-    w.git(vroot, ["fetch", "-q", str(REPO), base_sha])
-    w.git(vroot, ["checkout", "-q", "-B", "main", "FETCH_HEAD"])
+    vroot = seed_repo(w, share_root / "verifier-repo", engineer="holdout-verifier")
     v_env = w.env("holdout-verifier", {"HARNESS_HOME": str(vhome)})
     subprocess.run(
         [w.bin, "engineer", "add", "holdout-verifier", "--id", "holdout-verifier", "--name", "Holdout Verifier",

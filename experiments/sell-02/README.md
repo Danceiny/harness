@@ -282,7 +282,7 @@ Rust 侧测试 `rust/tests/sell02.rs` 在 `make verify` 里运行：跑 23 条 P
 | `sell02.py validate` | 约 0.1 s，exit 0（344 条事实重新回读） |
 | `test_sell02.py`（23 条） | 约 1.5 s，exit 0 |
 | `replay_sell02.sh` | 约 2 s，exit 0，末行 `sell02-replay-ok …` |
-| 证据 | `experiments/sell-02/results/evidence/`：`E-20261222-e75612`（23 条测试，2.13 s，exit 0，head `0b46701`）与 `E-20261222-06cdf6`（`replay_sell02.sh` 重放，3.6 s，exit 0，head `0b46701`），`harness prove` 记录在临时 `HARNESS_HOME`，未触碰真实 `~/.harness` |
+| 证据 | `experiments/sell-02/results/evidence/`：`E-20261222-15be3a`（23 条测试，2.1 s，exit 0，head `233f155`）与 `E-20261222-56f521`（`replay_sell02.sh` 重放，2.4 s，exit 0，head `233f155`），`harness prove` 记录在临时 `HARNESS_HOME`，未触碰真实 `~/.harness` |
 | 外部服务 / 发布 / 联系客户 / 遥测 | 0（全程离线） |
 
 ## 9. 已知局限

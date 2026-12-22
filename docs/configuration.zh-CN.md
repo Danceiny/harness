@@ -107,6 +107,7 @@ check_hedging = true         # flag vague hedging ("probably", "mostly done", "�
 
 [brief]
 max_chars = 2000             # budget of the session brief
+mode = "default"             # "default"（已录制版式）| "trimmed"（必须项优先；RSI-008）
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]

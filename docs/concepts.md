@@ -70,6 +70,25 @@ budget, and the history of executions — which agent tool and version ran each 
 evidence id and an authority digest — and of deliverables, content-addressed under one delivery
 key. It is how the same work continues when the executing tool changes (→ [worker record](worker-record.md)).
 
+## The session brief
+
+A session starts (or resumes, or is compacted) with the brief: who you are, the time, the task in hand,
+and what in the brief changes what you do next. `harness brief` prints it; the session-start hook injects
+the same text. The budget is `[brief] max_chars` characters (2000 by default).
+
+Two layouts exist, chosen by `[brief] mode` in `engineer.toml` or one run with `harness brief --mode`:
+
+| Mode | What it prints |
+|---|---|
+| `default` | The recorded layout: the head and the task always stay, the tail (also open, waiting, tool, lessons, skills, method) is added while it fits the budget |
+| `trimmed` | The must-have block — authorization (`Auth:`: pending approvals and the contract state), the goal, the open Definition-of-Done items, the next step — is never dropped; optional lines are compressed and added only while they fit, and a resumed or compacted session drops the reminder lines |
+
+The must-have fields are frozen (RSI-008): a brief missing an authorization fact (a pending approval,
+a contract that weakens the accepted terms, a blocked task's reason and need), the goal, the open
+items, or the next step is vetoed. The `default` layout can lose the tail — including `Waiting:` — on a
+long task; `trimmed` keeps those fields inside its mandatory block. Set `mode = "default"` (the
+default) to restore the recorded layout.
+
 ## Project
 
 A repository joins with `harness init`, which writes `.harness/project.toml` — the project's contract:

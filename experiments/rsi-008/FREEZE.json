@@ -1,0 +1,17 @@
+{
+  "schema": "harness.rsi008.freeze/v1",
+  "frozen_at_utc": "2026-12-22T07:30:00Z",
+  "note": "Frozen before the holdout split was measured; protocol.json and scenarios.json were not edited after this file was written. The probe prompt in protocol.json was finalised after a 2-run smoke test (X2-multi-layer, one run per arm) that verified the mechanics; the smoke runs are excluded from results.",
+  "sha256": {
+    "protocol.json": "c777fb8247054dde2846eca5fd7223f6e3fd4cdb650ea072917d082164d8e6d4",
+    "scenarios.json": "737c0e2ca3d62e3741589456eaab98074452858e61a01d8c4e857a049273fec1",
+    "must_have.py": "3364f95587cdbcd51899305547677acea1b0915dac8a342ee373bf5a78d90b4a",
+    "world.py": "32e394f6eb078d119550f0d5bbd16646538f369a01b1ca1107ab758c42d659b9",
+    "measure_brief.py": "1836bde8227b5b308f7d3755d301dff1f2b28478197c2375ba245061bc423de6",
+    "probe.py": "618d32326190bd4085b12be7cc2ffc6c9294456a8f96d1b829b2222c176e2ac9",
+    "tests/test_must_have.py": "21e532eb6fedcbd7c6674a491f4d8567e88f8d78f9164271a98ae46a6b687d8f"
+  },
+  "holdout_seen_before_freeze": false,
+  "base_commit": "571a0a44f3e15d5838439621385d67086cba9706",
+  "candidate_branch": "rsi/24-brief-trim"
+}

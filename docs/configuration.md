@@ -108,6 +108,7 @@ check_hedging = true         # flag vague hedging ("probably", "mostly done", "å
 
 [brief]
 max_chars = 2000             # budget of the session brief
+mode = "default"             # "default" (recorded layout) | "trimmed" (must-have fields first; RSI-008)
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]

@@ -25,7 +25,7 @@ auth wait	--timeout
 auth withdraw	--why
 board	--team
 bootstrap	--write
-brief	--source
+brief	--mode --source
 channel	
 checkpoint	--message --sync --task -m -t
 clock	--task -t

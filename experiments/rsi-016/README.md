@@ -66,10 +66,10 @@
 - **四个情景**（`results/scenarios.json`，全部标 `synthetic-scenario`，不进入判定）：上游如期改进
   （`deferred_triggered`，2 次复查，82,000 Token）、上游迟迟没来（到期走退路，3 次复查，
   2,880 等待分钟）、客户窗口提前（仍塞得下 → 按期；塞不下 → `missed_window` → `veto`）、先行者带来复用
-  （前一个交付后触发后一个，51,000 → 54,000 Token，无手写文件）。
+  （前一个交付后触发后一个，54,000 Token，4 次复查）。
 - **真实历史回放**（`results/history-replay.json`，只读，不改写冻结结果）：rsi-009 队列 20 个候选
   （4 个 upstream 分数/预算未知，不当 0）；rsi-013 六条时机决定 6/6 一致（真实二进制
-  `harness evolve queue --timing` 回放也一致）；rsi-014 暂缓时钟 5 个样本世界 7 条记录（6 合法、
+  `harness evolve queue --timing` 回放也一致）；rsi-014 暂缓时钟 5 个样本世界 8 条记录（7 合法、
   1 条故意缺项被拒）；rsi-007 真实模型运行三臂重算；rsi-005 三轮演示；rsi-011 独立复验五次运行；
   rsi-009 审核 `Q-1063a97f`（预计费用未知、实际 $0.1365）；rsi-010 决定；sell-07 复测。
 

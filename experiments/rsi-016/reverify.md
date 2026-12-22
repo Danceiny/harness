@@ -24,7 +24,7 @@
 |---|---|---|---|
 | rsi-009 研究队列（20 个候选、4 个 upstream 分数/预算未知） | **真历史回放** | `experiments/rsi-009/results/queue-all.json` | 未知分数与预算保留 `{"unknown": …}`，不当 0；只读，不改写 |
 | rsi-013 六条时机决定 | **真历史回放** | `experiments/rsi-013/timing.json` + 真实二进制 `harness evolve queue --timing` | 本实验的 `timing_decide` 与冻结的 6 条决定一致（6/6），二进制回放也一致 |
-| rsi-014 暂缓时钟 5 个样本世界（7 条记录） | **真历史回放** | `experiments/rsi-014/samples/` | 6 条合法、1 条故意缺项被拒；`clock.validate/schedule` 复用 |
+| rsi-014 暂缓时钟 5 个样本世界（8 条记录） | **真历史回放** | `experiments/rsi-014/samples/` | 7 条合法、1 条故意缺项被拒；`clock.validate/schedule` 复用 |
 | rsi-007 真实模型运行（baseline / direct / fixed-gear） | **真历史回放** | `experiments/rsi-007/results/real/` | 重算 Token 与每百万 Token 收益；不重跑模型 |
 | rsi-005 三轮演示 | **真历史回放** | `experiments/rsi-005/results/summary.json` | 第 1 轮 5 个手工步骤，第 2–3 轮自动化到 0 |
 | rsi-011 独立复验五次运行 | **真历史回放** | `experiments/rsi-011/results/` | accept / reject / reject / reject / insufficient-evidence |

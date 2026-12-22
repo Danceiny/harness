@@ -348,6 +348,18 @@ def validate_request(doc, freeze_path=None, check_contract=True):
         _require(isinstance(upstream.get(key), str) and upstream[key].strip(),
                  "need.upstream_change.%s required" % key)
 
+    deferral = need.get("deferral")
+    if deferral is not None:
+        _require(isinstance(deferral, dict), "need.deferral must be an object")
+        if "reviews_used" in deferral:
+            _require(isinstance(deferral["reviews_used"], int) and not isinstance(deferral["reviews_used"], bool)
+                     and deferral["reviews_used"] >= 0, "need.deferral.reviews_used must be a non-negative integer")
+        if "cost_used_minutes" in deferral:
+            _require(isinstance(deferral["cost_used_minutes"], (int, float)) and not isinstance(deferral["cost_used_minutes"], bool)
+                     and deferral["cost_used_minutes"] >= 0, "need.deferral.cost_used_minutes must be a non-negative number")
+        _require(deferral.get("wait_kind", "strategic_wait") in WAIT_KINDS,
+                 "need.deferral.wait_kind must be one of %s" % list(WAIT_KINDS))
+
     window = doc.get("observation_window")
     start, end, next_start, _ = _validate_timezone_window(window, need)
     return {"fixed": fixed, "thresholds": thresholds, "opportunity_id": sell07_opportunity,
@@ -489,6 +501,117 @@ def _timedelta(**kwargs):
     return timedelta(**kwargs)
 
 
+# --- #88 deferral clock (compatible fields; issue #88 is not merged yet) ------------------------
+
+DEFERRAL_REQUIRED = (
+    "org", "candidate_id", "hypothesis_version", "owner",
+    "started_at", "waiting_for", "trigger", "next_review_at",
+    "wait_deadline", "review_limit", "cost_limit_minutes", "fallback",
+)
+WAIT_KINDS = ("strategic_wait", "human_pause", "awaiting_authorization")
+
+
+def _queue_id(opportunity_id):
+    return "Q-" + hashlib.sha256(("trial-window|%s" % opportunity_id).encode("utf-8")).hexdigest()[:8]
+
+
+def deferral_gaps(deferral, opportunity_id):
+    """Missing or blank required fields of a #88 deferral record; an empty list means complete."""
+    gaps = []
+    for key in DEFERRAL_REQUIRED:
+        value = deferral.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            gaps.append("deferral.%s is missing" % key)
+    expected_id = _queue_id(opportunity_id)
+    if deferral.get("candidate_id") and deferral["candidate_id"] != expected_id:
+        gaps.append("deferral.candidate_id %r is not the queue entry %r for %s"
+                    % (deferral.get("candidate_id"), expected_id, opportunity_id))
+    wait_kind = deferral.get("wait_kind", "strategic_wait")
+    if wait_kind not in WAIT_KINDS:
+        gaps.append("deferral.wait_kind %r must be one of %s" % (wait_kind, list(WAIT_KINDS)))
+    review_limit = deferral.get("review_limit")
+    if review_limit is not None and (not isinstance(review_limit, int) or isinstance(review_limit, bool) or review_limit < 1):
+        gaps.append("deferral.review_limit must be a positive integer")
+    for key in ("started_at", "next_review_at", "wait_deadline"):
+        value = deferral.get(key)
+        if isinstance(value, str) and value.strip():
+            try:
+                parse_ts(value, "deferral.%s" % key)
+            except Refused as error:
+                gaps.append(str(error))
+    return gaps
+
+
+def assess_deferral(deferral, now, latest_start, opportunity_id, window_end):
+    """The #88 deferral clock for one request: planned review = earliest of the team review, the
+    latest start and the wait deadline; first review at most 7 days after the start; reviews and
+    cost are capped; expiry hands the fallback to the owner instead of renewing the wait."""
+    gaps = deferral_gaps(deferral, opportunity_id)
+    wait_kind = deferral.get("wait_kind", "strategic_wait")
+
+    def moment(key, fallback):
+        value = deferral.get(key)
+        try:
+            return parse_ts(value, "deferral.%s" % key) if value else fallback
+        except Refused:
+            return fallback
+
+    started = moment("started_at", now)
+    review_at = moment("next_review_at", None)
+    deadline = moment("wait_deadline", None)
+    candidates = []
+    if review_at is not None:
+        candidates.append(("team_review", review_at))
+    candidates.append(("latest_start", latest_start))
+    if deadline is not None:
+        candidates.append(("wait_deadline", deadline))
+    pick, planned = min(candidates, key=lambda item: item[1])
+
+    review_limit = deferral.get("review_limit")
+    reviews_used = deferral.get("reviews_used", 0)
+    cost_limit = deferral.get("cost_limit_minutes")
+    cost_used = deferral.get("cost_used_minutes", 0)
+    if isinstance(cost_limit, dict):
+        cost_limit_known = False
+    else:
+        cost_limit_known = isinstance(cost_limit, (int, float)) and not isinstance(cost_limit, bool)
+    expired = {
+        "wait_deadline": deadline is not None and now >= deadline,
+        "latest_start": now >= latest_start,
+        "review_limit": isinstance(review_limit, int) and isinstance(reviews_used, int) and reviews_used >= review_limit,
+        "cost_limit": cost_limit_known and isinstance(cost_used, (int, float)) and cost_used >= cost_limit,
+    }
+    first_review_within_7_days = review_at is not None and (review_at - started) <= _timedelta(days=7)
+    return {
+        "org": deferral.get("org"),
+        "candidate_id": deferral.get("candidate_id"),
+        "hypothesis_version": deferral.get("hypothesis_version"),
+        "owner": deferral.get("owner"),
+        "wait_kind": wait_kind,
+        "started_at": started.isoformat(),
+        "waiting_for": deferral.get("waiting_for"),
+        "trigger": deferral.get("trigger"),
+        "next_review_at": review_at.isoformat() if review_at is not None else None,
+        "wait_deadline": deadline.isoformat() if deadline is not None else None,
+        "latest_start": latest_start.isoformat(),
+        "hard_delivery_date": deferral.get("hard_delivery_date", window_end),
+        "planned_review": planned.isoformat() if planned is not None else None,
+        "planned_review_pick": pick,
+        "first_review_within_7_days": first_review_within_7_days,
+        "review_limit": review_limit,
+        "reviews_used": reviews_used,
+        "reviews_left": (review_limit - reviews_used) if isinstance(review_limit, int) and isinstance(reviews_used, int) else None,
+        "cost_limit_minutes": cost_limit,
+        "cost_used_minutes": cost_used,
+        "fallback": deferral.get("fallback"),
+        "gaps": gaps,
+        "expired": expired,
+        "expired_any": any(expired.values()),
+        "review_due": planned is not None and now >= planned,
+        "rule": "review only what changed; no full re-run when the trigger is not met; no automatic renewal past a deadline",
+    }
+
+
 def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_root=None):
     """Evaluate one request. `upstream_verified`: True/False forces the check; None runs verify_upstream."""
     checked = validate_request(request, freeze_path=freeze_path)
@@ -509,8 +632,9 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
         upstream_detail = {"forced": upstream_ok, "commit": (need.get("upstream_change") or {}).get("commit")}
 
     # "Room on the calendar": preparation, verification and the rollback margin still fit before
-    # the window ends. An open window with room left still has room; past the latest start it does not.
-    room = now <= latest_start
+    # the window ends and the latest start has not been reached. An open window with room left
+    # still has room; at or past the latest start the owner takes over (no silent deferral).
+    room = now < latest_start
     closes_before_review = end <= next_review
     expected_wait_if_missed = minutes_between(next_start, end)
 
@@ -543,6 +667,14 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
     small = need["minor_alternative"]
     # The small trial is the reversible fallback: it only has to finish before the window ends.
     small_fits = room and consumes_within(small.get("minutes", 0), end, now)
+
+    # #88 deferral clock: a deferral (full build waits) needs a complete clock; missing fields are
+    # named, never silently deferred; an expired clock hands the fallback to the owner.
+    deferral = need.get("deferral")
+    deferral_facts = None
+    if isinstance(deferral, dict):
+        deferral_facts = assess_deferral(deferral, now, latest_start, need["opportunity_id"], window["end"])
+        deferral_facts["blocked"] = bool(deferral_facts["gaps"]) or deferral_facts["expired_any"]
 
     if gap["fired"]:
         decision = CHANGE_THE_EXPLANATION_FIRST
@@ -588,6 +720,23 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
         next_step = "ask %s to confirm the upstream change or the window" % need["owner"]["accountable"]
         full_build = "wait"
 
+    # #88 deferral clock: anything that leaves the full build waiting must have a complete clock
+    # and must not have expired. A gap is named (owner review, never a silent defer); an expired
+    # clock hands the planned fallback to the owner (no automatic renewal).
+    if deferral_facts is not None and full_build == "wait":
+        if deferral_facts["gaps"]:
+            decision = OWNER_REVIEW
+            reason = "cannot defer silently: the #88 deferral clock has gaps: %s" % "; ".join(deferral_facts["gaps"])
+            next_step = "fill the deferral clock for %s or decide without deferring" % need["owner"]["accountable"]
+        elif deferral_facts["expired_any"]:
+            expired_keys = [key for key, value in deferral_facts["expired"].items() if value]
+            decision = HAND_TO_OWNER
+            reason = ("the #88 deferral clock expired (%s): hand the planned fallback to the owner; "
+                      "the wait is not renewed automatically" % ", ".join(expired_keys))
+            next_step = "owner executes the planned fallback: %s" % deferral_facts.get("fallback")
+        elif deferral_facts["review_due"]:
+            reason = reason + "; deferral review is due now — check only what changed (%s)" % deferral_facts.get("trigger")
+
     return {
         "schema": SCHEMA_DECISION,
         "experiment": EXPERIMENT,
@@ -603,6 +752,7 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
         "heavy_feature": "wait" if full_build == "wait" else "not_scheduled",
         "signals": signals,
         "window": window_facts,
+        "deferral": deferral_facts,
         "owner": need["owner"],
         "minor_alternative": small,
         "counts": need["counts"],
@@ -805,7 +955,8 @@ def close(request, outcome, upstream_verified=None, freeze_path=None, repo_root=
             "note": ("missed: the expected loss is checked against the loss implied by the next window start; "
                      "on_time: the predicted loss was not incurred; unknown: it stays unknown and is never 0"),
         },
-        "schedule_before": {"decision": before_doc["decision"], "full_build": before_doc["full_build"], "at": before_doc["as_of"]},
+        "schedule_before": {"decision": before_doc["decision"], "full_build": before_doc["full_build"], "at": before_doc["as_of"],
+                            "deferral": before_doc.get("deferral")},
         "schedule_after": {"decision": after_decision,
                            "full_build": "wait" if before_doc["full_build"] == "wait" else before_doc["full_build"],
                            "at": outcome["observed_at"]},

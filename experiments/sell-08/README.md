@@ -44,8 +44,8 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 | [samples/outcomes/](samples/outcomes/) | 三份窗口到期结果样本：`same-need-urgent-missed`、`same-need-slack-on-time`、`same-need-slack-unknown` |
 | [samples/timing.json](samples/timing.json) | RSI-013（#86）格式的 6 个外部案例：复用同一窗口事实，`harness evolve queue --timing` 可直接回放 |
 | [samples/schedule.json](samples/schedule.json) | 回放期望：五个决策、队列条目 id、两份窗口、三份到期结果、六条 timing 决策 |
-| [test_sell08.py](test_sell08.py) | 18 条测试：契约与分开计数、未知金额不为 0、同一需求只差窗口、允许暂缓 / 提前立即重评、交负责人、反例、上游可核对、时区与边界（含 DST）、入队去重、条目形状、到期结果与排期改变 |
-| [replay_sell08.sh](replay_sell08.sh) | 一键重放：重新生成并逐字节比对 10 个样例 → 18 条测试 → 批量决策 / 入队 / 到期结果 → 断言；末行 `sell08-replay-ok …` |
+| [test_sell08.py](test_sell08.py) | 19 条测试：契约与分开计数、未知金额不为 0、同一需求只差窗口、允许暂缓 / 提前立即重评、交负责人、反例、上游可核对、时区与边界（含 DST）、入队去重、条目形状、到期结果与排期改变、#88 暂缓时钟（缺口 / 到期交负责人） |
+| [replay_sell08.sh](replay_sell08.sh) | 一键重放：重新生成并逐字节比对 10 个样例 → 19 条测试 → 批量决策 / 入队 / 到期结果 → 断言；末行 `sell08-replay-ok …` |
 | [results/](results/) | 一次真实回放的产物：五份 `decision-*.json`、三份 `outcome-*.json`、`queue.jsonl` / `queue.json`、`timing.json`、`overview.json` |
 | [results/evidence/](results/evidence/) | `harness prove` 证据元数据副本（临时 `HARNESS_HOME`，head `d468d13`，dirty=false，exit 0）：`E-20261222-2be40e`（18 条测试，3.82 s）、`E-20261222-c21ebd`（重放，4.31 s） |
 
@@ -68,6 +68,7 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 | `need.demand_evidence` | 需求证据：`present` 且合格交付 > 0，或 `absent`；`absent` 或合格 = 0 且不合格 = 0 → 停止扩张 |
 | `need.restatement` | 复述测试（可空）：`readers`、`restated_core_concept`、`recalled_trial_action`、`claim_leaks`，阈值读 SELL-07 冻结值 |
 | `need.delivery_blocker` | 真实交付阻碍（可空）：`real_delivery_blocked`、`reproducible`、`command`、`observed`、`reproduce` |
+| `need.deferral` | 与 #88 暂缓时钟兼容的字段（见下节）：`org`、`candidate_id`、`hypothesis_version`、`owner`、`wait_kind`、`started_at`、`waiting_for`、`trigger`、`next_review_at`、`wait_deadline`、`review_limit`/`reviews_used`、`cost_limit_minutes`/`cost_used_minutes`、`fallback` |
 | `observation_window` | `start`、`end`、`timezone`、`next_window_start`；必须 `start < end < next_window_start`，时间戳必须带偏移且与声明的时区在该时刻一致（缺偏移、偏移与时区不符、未知时区都拒绝） |
 
 ## 决策顺序（第一条命中即结论）
@@ -81,7 +82,23 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 | 5 | 窗口晚于下次复查，且有可核对的上游改动 | `defer_full_build` 允许暂缓完整开发，窗口到期只复验 | 完整开发等（`wait`） |
 | 6 | 窗口晚于下次复查，但上游改动不可核对 | `owner_review` 请负责人确认 | 完整开发等（`wait`） |
 
-`room`（准备余量）在 `as_of <= 最晚开工点` 时为真；空间仍够、窗口尚未开始或已经打开都可以立即安排小试验。窗口已打开但已过最晚开工点则 `room=false` → `hand_to_owner`。
+`room`（准备余量）在 `as_of < 最晚开工点` 时为真；空间仍够、窗口尚未开始或已经打开都可以立即安排小试验。窗口已打开但在最晚开工点及之后则 `room=false` → `hand_to_owner`。
+
+### 与 #88 暂缓时钟的兼容字段（`need.deferral`）
+
+#88（RSI-014，尚未合入）要求暂缓记录绑定组织、候选 ID 和假设版本，写下负责人、开始时间、等什么、可核对的触发条件、
+下次复查、最晚等待期限、复查次数与成本上限、到期替代方案；缺必要项须指出缺口，不能静默搁置；到期交负责人、不自动续等。
+SELL-08 在 `need.deferral` 里按这套语义预留兼容字段（不依赖 #88 的代码）：
+
+- 计划复查 = 团队复查、最晚开工点（最晚开工点 = 硬交付日 − 实施耗时 − 独立复验 − 回退余量，本样例即窗口结束 − 50 分钟）、
+  等待期限三者中最早者；首轮复查最迟 7 天。
+- `wait_kind` 区分 `strategic_wait`（策略性等待）、`human_pause`（人工暂停）、`awaiting_authorization`（等授权）。
+- `reviews_used >= review_limit`、`cost_used_minutes >= cost_limit_minutes`、`now >= wait_deadline`、`now >= 最晚开工点`
+  任一成立即到期：`hand_to_owner`，由负责人执行 `fallback`，**不自动续等**。
+- 缺任一必填项（或 `candidate_id` 不是该机会的队列条目 `Q-aefc97d3`）→ `owner_review` 并在 `gaps` 逐项列出，绝不静默暂缓。
+- `now >= planned_review` 时仍 `defer_full_build` 但 `review_due=true`，只核对触发条件（`trigger`），未达触发不重跑整轮。
+
+无 `need.deferral` 的请求按原决策顺序工作（字段可空）；有该字段时以上规则叠加在「完整开发等待」的决策上。
 
 ## 到期结果与下轮核对（`close`）
 
@@ -127,7 +144,7 @@ Issue [#89](https://github.com/Danceiny/harness/issues/89)（路线图 #14，接
 在仓库根目录，只需 Python 3 标准库；输出写到临时目录，不触碰真实 `~/.harness`，不联网：
 
 ```sh
-# 0. 18 条引擎测试
+# 0. 19 条引擎测试
 python3 experiments/sell-08/test_sell08.py
 
 # 1. 一键重放（重新生成并逐字节比对 10 个样例、跑测试、批量决策 / 入队 / 到期结果、断言；含 #86 timing 回放）

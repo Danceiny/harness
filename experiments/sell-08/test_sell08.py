@@ -205,15 +205,15 @@ def test_urgent_hands_to_owner_when_no_room_or_missed(tmp):
     assert code == 0 and doc["decision"] == "hand_to_owner", doc["decision"]
     assert doc["window"]["outcome"] == "closed"
     # A window that is already open but still has room (before the latest start) still schedules
-    # the reversible small trial, and boundary: exactly at the latest start it still fits.
+    # the reversible small trial; boundary: at the latest start the owner takes over.
     code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-24T12:00:00+08:00"))
     assert code == 0 and doc["signals"]["room"] is True and doc["window"]["outcome"] == "open", doc["window"]
     assert doc["decision"] == "schedule_small_trial", doc["decision"]
-    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-25T17:10:00+08:00"))
+    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-25T17:09:59+08:00"))
     assert code == 0 and doc["signals"]["room"] is True and doc["decision"] == "schedule_small_trial", doc["decision"]
-    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-25T17:10:01+08:00"))
+    code, doc, _ = decide_doc(request, tmp, ("--as-of", "2026-12-25T17:10:00+08:00"))
     assert code == 0 and doc["signals"]["room"] is False and doc["decision"] == "hand_to_owner", doc["decision"]
-    return "past the latest start or after the window end -> hand_to_owner; an open window with room still schedules the reversible trial (boundary: latest start inclusive)"
+    return "past the latest start or after the window end -> hand_to_owner; an open window with room still schedules the reversible trial (boundary: latest start exclusive)"
 
 
 def test_counter_message_changes_the_explanation_first(tmp):
@@ -546,6 +546,69 @@ def test_batch_replay_with_the_timing_cli_when_a_binary_is_given(tmp):
     return "harness evolve queue --timing agrees with all 6 expected timing decisions on samples/timing.json"
 
 
+def test_deferral_clock_names_gaps_and_expires_to_the_owner(tmp):
+    # #88-compatible fields: a deferral (full build waits) needs a complete clock.
+    slack = load_request("same-need-slack")
+    code, doc, stderr = decide_doc(slack, tmp)
+    assert code == 0, stderr
+    clock = doc["deferral"]
+    assert clock["gaps"] == [], clock["gaps"]
+    assert clock["candidate_id"] == "Q-aefc97d3"
+    assert clock["org"] == "harness" and clock["owner"] == "Seller (trial window)"
+    assert clock["wait_kind"] == "strategic_wait"
+    assert clock["first_review_within_7_days"] is True
+    assert clock["planned_review_pick"] == "team_review"
+    assert clock["planned_review"] == "2026-12-28T09:00:00+08:00", clock["planned_review"]
+    assert clock["expired_any"] is False and clock["blocked"] is False
+    assert clock["review_limit"] == 4 and clock["reviews_used"] == 0 and clock["reviews_left"] == 4
+    assert doc["decision"] == "defer_full_build"
+    # A missing required field is named, never silently deferred: owner review with the gap.
+    gapped = json.loads(json.dumps(slack))
+    del gapped["need"]["deferral"]["trigger"]
+    gapped["need"]["deferral"]["fallback"] = ""
+    code, doc, _ = decide_doc(gapped, tmp)
+    assert code == 0
+    assert doc["decision"] == "owner_review", doc["decision"]
+    assert any("deferral.trigger" in gap for gap in doc["deferral"]["gaps"]), doc["deferral"]["gaps"]
+    assert any("deferral.fallback" in gap for gap in doc["deferral"]["gaps"]), doc["deferral"]["gaps"]
+    assert doc["deferral"]["blocked"] is True
+    assert "gaps" in doc["reason"]
+    # A candidate id that is not the queue entry is a gap.
+    wrong = json.loads(json.dumps(slack))
+    wrong["need"]["deferral"]["candidate_id"] = "Q-00000000"
+    code, doc, _ = decide_doc(wrong, tmp)
+    assert code == 0 and doc["decision"] == "owner_review"
+    assert any("is not the queue entry" in gap for gap in doc["deferral"]["gaps"])
+    # At the wait deadline the clock expires: hand the planned fallback to the owner, no auto-renewal.
+    code, doc, _ = decide_doc(slack, tmp, ("--as-of", "2027-01-08T17:10:00+08:00"))
+    assert code == 0 and doc["decision"] == "hand_to_owner", doc["decision"]
+    assert doc["deferral"]["expired"]["wait_deadline"] is True
+    assert "not renewed automatically" in doc["reason"]
+    assert doc["deferral"]["fallback"].startswith("Run the reversible trial")
+    # Review count and cost caps also expire the deferral.
+    used = json.loads(json.dumps(slack))
+    used["need"]["deferral"]["reviews_used"] = 4
+    code, doc, _ = decide_doc(used, tmp)
+    assert code == 0 and doc["decision"] == "hand_to_owner", doc["decision"]
+    assert doc["deferral"]["expired"]["review_limit"] is True
+    cost = json.loads(json.dumps(slack))
+    cost["need"]["deferral"]["cost_used_minutes"] = 120
+    code, doc, _ = decide_doc(cost, tmp)
+    assert code == 0 and doc["decision"] == "hand_to_owner", doc["decision"]
+    assert doc["deferral"]["expired"]["cost_limit"] is True
+    # At the next review the deferral is due (review only what changed, no full re-run).
+    code, doc, _ = decide_doc(slack, tmp, ("--as-of", "2026-12-28T09:00:00+08:00"))
+    assert code == 0 and doc["decision"] == "defer_full_build", doc["decision"]
+    assert doc["deferral"]["review_due"] is True
+    assert "check only what changed" in doc["reason"]
+    # A broken status is refused by validation.
+    bad = json.loads(json.dumps(slack))
+    bad["need"]["deferral"]["wait_kind"] = "someday"
+    code, _, stderr = validate_cli(bad, tmp)
+    assert code == 1 and "wait_kind" in stderr, (code, stderr)
+    return "deferral clock: complete on slack (planned review 2026-12-28), gaps named -> owner_review, deadline/review-limit/cost-limit expiry -> hand_to_owner with no auto-renewal"
+
+
 TESTS = [
     test_samples_regenerate_identically,
     test_request_contract_and_separate_count_blocks,
@@ -563,6 +626,7 @@ TESTS = [
     test_queue_entry_is_shaped_like_an_evolve_entry,
     test_close_saves_missed_on_time_unknown_with_schedule_change,
     test_close_refuses_bad_outcomes_and_reports_mismatch,
+    test_deferral_clock_names_gaps_and_expires_to_the_owner,
     test_batch_replay_overview,
     test_batch_replay_with_the_timing_cli_when_a_binary_is_given,
 ]

@@ -150,6 +150,26 @@ def base_need():
             "decides": "owner decides invest, stop or change direction at the weekly review of this opportunity",
         },
         "next_review_at": NEXT_REVIEW_AT,
+        # Deferral clock compatible with issue #88 (RSI-014, not merged yet): the fields #88 asks
+        # for — org, candidate id, hypothesis version, owner, start, what we wait for, an observable
+        # trigger, next review, wait deadline, review and cost caps, fallback. Times carry offsets.
+        "deferral": {
+            "org": "harness",
+            "candidate_id": "Q-aefc97d3",
+            "hypothesis_version": "1",
+            "owner": "Seller (trial window)",
+            "wait_kind": "strategic_wait",
+            "started_at": AS_OF,
+            "waiting_for": "the trial team's window to open and the upstream private-seat change to stay on main",
+            "trigger": "The upstream private-seat change leaves main, a new AGENTS.md or verification change lands, or the trial window moves earlier than 2026-12-28T09:00:00+08:00.",
+            "next_review_at": NEXT_REVIEW_AT,
+            "wait_deadline": "2027-01-08T17:10:00+08:00",
+            "review_limit": 4,
+            "reviews_used": 0,
+            "cost_limit_minutes": 120,
+            "cost_used_minutes": 0,
+            "fallback": "Run the reversible trial inside the window and hand the window decision to the owner; stop waiting on the full build.",
+        },
         "demand_evidence": {
             "status": "present",
             "eligible_users": 42,

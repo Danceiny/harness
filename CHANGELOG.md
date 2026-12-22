@@ -71,7 +71,7 @@ All notable changes to this project are recorded here. The format follows
   closing a window saves missed / on_time / unknown, checks the expected waiting loss with the same
   trial action next round and records the schedule before and after (missed changes the next
   schedule to `hand_to_owner`). `samples/timing.json` replays through `harness evolve queue
-  --timing`. Tests: `experiments/sell-08/test_sell08.py` (18), `rust/tests/sell08.rs` (3); no Rust
+  --timing`. Tests: `experiments/sell-08/test_sell08.py` (19), `rust/tests/sell08.rs` (3); no Rust
   product command changed.
 - **Research timing (#86).** `harness evolve queue --timing FILE` explains when to start, try a small experiment, wait or stop. The original ranking and budget stay intact.
 - **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`

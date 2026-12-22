@@ -11,6 +11,9 @@ Issue [#11](https://github.com/Danceiny/harness/issues/11) 要求 harness 支持
 重新实测的矩阵与一次双版本 Claude Code 实时升级演练（2026-12-22，CC Switch 4.0.59，Claude Code 2.1.352 → 2.1.353）见
 [ECO-01](../experiments/eco-01/capability-matrix.zh-CN.md)：该页逐格标明实测 / 文档 / 未知，附版本与原始结果。
 
+一次针对两种自带 hook 的工具的共用适配演练——Gemini CLI 0.74.1 与 OpenCode 2.6.5，均为 `experimental`，走借用适配器路径——见
+[ECO-02](../experiments/eco-02/README.md)：同一个交接任务、替身适配器、独立基线未知的成本对照表，以及保留或退出自研的决定。级别保持 `experimental`。
+
 共存工具各司其职：
 
 | 工具 | 负责 | harness 不做 |

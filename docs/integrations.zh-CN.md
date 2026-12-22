@@ -189,6 +189,9 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 
 列出来是为了让 `harness integrate --list` 说真话：每个都有公开的 hook 或插件面，但 harness **不**为它们自带新的内核方言。`harness integrate gemini|opencode|copilot` 仍会安装共享 skill，且当 **agent-hooks** 或 **agentseam** 在 PATH 上时还会运行 `adapter_wire::wire`（本地 hook → `harness hook auto`，然后运行该适配器的安装器）。来自 agent-hooks 的 hook 载荷在 `hooks::normalize_borrowed_payload` 中归一化。级别保持 `experimental`，直到此处记录到针对真实 CLI 的端到端运行。OpenCode 的进程内插件由 agent-hooks 的分阶段插件桥覆盖——不是设置合并。
 
+一次针对 Gemini CLI 0.74.1 与 OpenCode 2.6.5 的共用适配演练（同一个交接任务；借用适配器不在本机 PATH 上，用标注的替身代替）见
+[ECO-02](../experiments/eco-02/README.md)。级别保持 `experimental`：没有跑真实 CLI 回合。
+
 ## CC Switch 的其他 Agent 工具
 
 CC Switch 目前管理 19 个工具。`harness integrate --list` 点名每一个。此前列表中缺失的工具在记录到真实闸门之前是 `contract` 或 `experimental`；没有一个仅凭文档就升到 `enforced`。Claude Desktop 是 `coexist`。包括发现、调用、停止、证据和卸载的 measured / documented / unknown 在内的能力矩阵见[生态能力矩阵](ecosystem-capability-matrix.zh-CN.md)。

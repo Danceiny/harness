@@ -531,6 +531,7 @@ All notable changes to this project are recorded here. The format follows
 - `install.sh --uninstall` finds the installation through its `.install` receipt; no `--dir`/`--bin` needed.
 - `install.sh` works as `sh install.sh`, prints `--help` when piped, and finishes before reporting a wiring failure.
 - Docs: a second engineer under one OS user sets `HARNESS_HOME` where its agent tools start.
+- The default session brief keeps pending approval IDs ahead of optional reminders. Both layouts flag any omitted IDs and point to `harness auth list` (#87).
 
 ## [0.1.0]
 

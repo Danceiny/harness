@@ -206,40 +206,60 @@ pub fn times_of(task: &Task) -> clock::Times<'_> {
     }
 }
 
-fn waiting(project: &Project) -> Result<Vec<String>> {
-    let mut lines = Vec::new();
+fn untriaged_line(project: &Project) -> Option<String> {
     let untriaged = inbox::untriaged(project, None);
-    if !untriaged.is_empty() {
-        lines.push(format!(
-            "untriaged: {}",
+    (!untriaged.is_empty()).then(|| {
+        format!(
+            "Waiting: untriaged: {}.",
             untriaged
                 .iter()
                 .take(6)
-                .map(|message| message.id.clone())
+                .map(|message| message.id.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
-        ));
+        )
+    })
+}
+
+/// Approval IDs belong with the task even when it already exceeds the soft budget.
+/// If the list alone outgrows the budget, keep the first ID and flag every omission.
+fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> {
+    let pending = auth::pending(Some(project))?;
+    if pending.is_empty() {
+        return Ok(None);
     }
-    let asked = auth::pending(Some(project))?;
-    if !asked.is_empty() {
-        lines.push(format!(
-            "approvals pending: {}",
-            asked
-                .iter()
-                .take(4)
-                .map(|request| format!(
-                    "{} ({})",
-                    request.get("id").and_then(Value::as_str).unwrap_or(""),
-                    request
-                        .get("scenario")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                ))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
+    let prefix = "approvals pending: ";
+    let details = pending
+        .iter()
+        .map(|r| {
+            let id = r["id"].as_str().unwrap_or_default();
+            let scenario = r["scenario"].as_str().unwrap_or_default();
+            format!("{id} ({scenario})")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    if prefix.len() + details.chars().count() <= limit {
+        return Ok(Some(format!("{prefix}{details}")));
     }
-    Ok(lines)
+
+    // Drop scenario descriptions before dropping any IDs.
+    let mut line = prefix.to_string();
+    let mut used = prefix.len();
+    for (i, request) in pending.iter().enumerate() {
+        let id = request["id"].as_str().unwrap_or_default();
+        let separator = if i == 0 { "" } else { ", " };
+        used += separator.len() + id.chars().count();
+        if i > 0 && used > limit {
+            line.push_str(&format!(
+                " (+{} more, check `harness auth list`)",
+                pending.len() - i
+            ));
+            break;
+        }
+        line.push_str(separator);
+        line.push_str(id);
+    }
+    Ok(Some(line))
 }
 
 /// The brief layouts the binary knows.
@@ -248,7 +268,7 @@ pub const BRIEF_MODES: [&str; 2] = ["default", "trimmed"];
 /// Which layout the session brief uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BriefMode {
-    /// The recorded layout: the head and the task always fit, the tail is added while it has room.
+    /// The default layout keeps the head, task and pending approvals ahead of the optional tail.
     Default,
     /// The RSI-008 candidate: the must-have fields (authorization, goal, open items, next step) are
     /// a mandatory block; optional lines are compressed and added only while they fit.
@@ -311,8 +331,7 @@ pub fn session_brief_for_mode(
     }
 }
 
-/// The recorded layout: the head and the task always stay, the tail is added while it fits the
-/// budget. Byte-for-byte what [`session_brief`] printed before the `trimmed` layout existed.
+/// The head, task and pending approvals always stay. The tail is added while it fits.
 fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) -> Result<String> {
     let moment = util::now();
     let max_chars = config::load_engineer()?.brief.max_chars;
@@ -424,6 +443,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         );
     }
 
+    if let Some(approvals) = pending_approvals(project, limit)? {
+        body.push(format!("Waiting: {approvals}."));
+    }
     let mut tail = Vec::new();
     let moment_now = moment;
     let mut others: Vec<Task> = tasks::all_tasks()?
@@ -454,9 +476,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         };
         tail.push(format!("Also open: {}{} — `harness board`.", shown, more));
     }
-    let waiting_lines = waiting(project)?;
-    if !waiting_lines.is_empty() {
-        tail.push(format!("Waiting: {}.", waiting_lines.join("; ")));
+    if let Some(line) = untriaged_line(project) {
+        tail.push(line);
     }
     // Peer asks another engineer on this machine sent to this engineer's mailbox, and replies to
     // this engineer's own asks that have come back. Shown only when there are any, so the brief of
@@ -491,7 +512,6 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             }
         }
     }
-    // Python joins the waiting lines of the two kinds with `"; "` inside one "Waiting:" entry.
     let held = leases::all_leases(Some(project), "")?;
     let expired = held
         .iter()
@@ -527,7 +547,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
     let mut lines = head;
     lines.extend(body);
     for extra in tail {
-        // The head and the task always fit; the rest is added while there is room.
+        // The mandatory lines stay even if they exceed the soft budget.
         let joined = lines.join("\n");
         if joined.chars().count() + 1 + extra.chars().count() > limit {
             continue;
@@ -612,7 +632,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         if !step.is_empty() {
             must.push(format!("  Next: {}", step));
         }
-        must.push(format!("  {}", authorization_line(project)?));
+        must.push(format!("  {}", authorization_line(project, limit)?));
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
                 let rec = if blocked.recommend.is_empty() {
@@ -671,7 +691,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                    `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`."
                 .to_string(),
         );
-        must.push(format!("  {}", authorization_line(project)?));
+        must.push(format!("  {}", authorization_line(project, limit)?));
     }
 
     // Optional lines, in priority order: what changed since the task began, then reminders.
@@ -717,18 +737,8 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         };
         optional.push(compact);
     }
-    // Pending approvals are already in the mandatory `Auth:` line; only untriaged messages here.
-    let untriaged = inbox::untriaged(project, None);
-    if !untriaged.is_empty() {
-        optional.push(format!(
-            "Waiting: untriaged: {}.",
-            untriaged
-                .iter()
-                .take(6)
-                .map(|message| message.id.clone())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
+    if let Some(line) = untriaged_line(project) {
+        optional.push(line);
     }
     let peer = crate::asks::peer_pending();
     if !peer.is_empty() {
@@ -851,30 +861,10 @@ fn trim_items(line: &str, item: usize) -> String {
     format!("{}: {}{}", head, trimmed, more)
 }
 
-/// The authorization line of the trimmed layout: pending approvals and the state of the project
-/// contract, which the default layout only shows when something is waiting.
-fn authorization_line(project: &Project) -> Result<String> {
-    let pending = auth::pending(Some(project))?;
-    let approvals = if pending.is_empty() {
-        "no approvals pending".to_string()
-    } else {
-        format!(
-            "approvals pending: {}",
-            pending
-                .iter()
-                .take(4)
-                .map(|request| format!(
-                    "{} ({})",
-                    request.get("id").and_then(Value::as_str).unwrap_or(""),
-                    request
-                        .get("scenario")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                ))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    };
+/// The trimmed layout also describes the state of the project contract.
+fn authorization_line(project: &Project, limit: usize) -> Result<String> {
+    let approvals =
+        pending_approvals(project, limit)?.unwrap_or_else(|| "no approvals pending".to_string());
     let dispute = crate::contract::dispute(project);
     let contract = if dispute.is_empty() {
         "contract in force".to_string()
@@ -1932,10 +1922,15 @@ mod tests {
             "# Handoff\n\n## Next steps\n\n- Add the idempotency key check to retry.py\n\n## Log\n",
         )
         .unwrap();
-        crate::auth::file_request(
-            Some(&project),
+        request_approval(&project, "release-notes");
+        world
+    }
+
+    fn request_approval(project: &Project, scope: &str) -> String {
+        let (request, _) = auth::file_request(
+            Some(project),
             "publish",
-            "release-notes",
+            scope,
             "Publish the release notes",
             "",
             "publish",
@@ -1947,7 +1942,7 @@ mod tests {
             "",
         )
         .unwrap();
-        world
+        request["id"].as_str().unwrap().to_owned()
     }
 
     #[test]
@@ -1966,19 +1961,83 @@ mod tests {
         );
         let problems = must_have_problems(&project, task, &trimmed).unwrap();
         assert!(problems.is_empty(), "trimmed misses must-haves {problems:?}:\n{trimmed}");
-        // The pending approval is a must-have: the trimmed brief names it in its Auth line, the
-        // default brief of this long task drops it (the recorded tail loop has no room).
         assert!(trimmed.contains("Auth: approvals pending: R-"), "{trimmed}");
         assert!(trimmed.contains("Goal: Stop the double charge"), "{trimmed}");
         assert!(trimmed.contains("Still to prove: D1 Retries proven"), "{trimmed}");
         assert!(trimmed.contains("Next: Add the idempotency key check to retry.py"), "{trimmed}");
         assert!(
-            must_have_problems(&project, task, &default)
-                .unwrap()
-                .iter()
-                .any(|problem| problem.contains("authorization")),
-            "the default brief of a long task with a pending approval is vetoed:\n{default}"
+            default.contains("Waiting: approvals pending: R-"),
+            "{default}"
         );
+        assert!(default.contains("(publish)"), "{default}");
+        assert!(must_have_problems(&project, task, &default)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn long_handoffs_keep_all_pending_ids_in_this_project_only() {
+        let world = long_world("[brief]\nmax_chars = 140\n");
+        let project = world.project();
+        let task = task_in_hand_in(&project.root).unwrap();
+        // A different repository can use the very same project name.
+        let other = Project::new(world.dir.path().join("other"));
+        testutil::repository(&other.root);
+        fs::create_dir_all(other.root.join(".harness")).unwrap();
+        fs::copy(
+            project.root.join(".harness/project.toml"),
+            other.root.join(".harness/project.toml"),
+        )
+        .unwrap();
+        let foreign = request_approval(&other, "unrelated-release");
+        for i in 1..=5 {
+            request_approval(&project, &format!("release-{i}"));
+        }
+        let pending = auth::pending(Some(&project)).unwrap();
+        assert_eq!(pending.len(), 6);
+        inbox::add(&project, "Please check the release", "S1", "prompt").unwrap();
+        for source in ["startup", "resume", "compact"] {
+            for mode in ["default", "trimmed"] {
+                let brief = session_brief_mode(&project, source, mode).unwrap();
+                let missing = must_have_problems(&project, Some(&task), &brief).unwrap();
+                assert!(missing.is_empty(), "{mode} {source} {missing:?}\n{brief}");
+                assert!(!brief.contains(&foreign), "{brief}");
+                assert!(!brief.contains("untriaged:"), "{brief}");
+                for request in &pending {
+                    assert_eq!(brief.matches(request["id"].as_str().unwrap()).count(), 1);
+                }
+            }
+        }
+        for request in &pending {
+            auth::withdraw(request["id"].as_str().unwrap(), "Publish postponed").unwrap();
+        }
+        let clear = session_brief(&project, "resume").unwrap();
+        assert!(!clear.contains("approvals pending"), "{clear}");
+        assert!(!clear.contains(&foreign), "{clear}");
+        for request in &pending {
+            assert!(!clear.contains(request["id"].as_str().unwrap()), "{clear}");
+        }
+        assert_eq!(auth::pending(Some(&other)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_oversized_pending_list_identifies_the_gap_and_the_ledger() {
+        let world = long_world("[brief]\nmax_chars = 32\n");
+        let project = world.project();
+        request_approval(&project, "docs");
+        for mode in ["default", "trimmed"] {
+            let brief = session_brief_mode(&project, "resume", mode).unwrap();
+            assert!(brief.contains("approvals pending: R-"), "{brief}");
+            assert!(
+                brief.contains("1 more") && brief.contains("harness auth list"),
+                "{brief}"
+            );
+            assert!(!brief.contains("no approvals pending"), "{brief}");
+            let task = task_in_hand_in(&project.root);
+            let missing = must_have_problems(&project, task.as_ref(), &brief).unwrap();
+            assert_eq!(missing.len(), 1);
+            assert!(missing[0].contains("pending approval"));
+        }
     }
 
     #[test]

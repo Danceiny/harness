@@ -14,6 +14,7 @@
 //! nothing earlier to weaken. A project file that cannot be read changes nothing —
 //! the accepted contract stays in force until the file is repaired.
 use std::fs;
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
@@ -181,14 +182,49 @@ fn current(project: &Project) -> Option<Terms> {
 }
 
 /// The contract this engineer last accepted for the project's checkout, when the record is a sound one.
+///
+/// The place's file holds one record per checkout under `checkouts`; a record written before
+/// checkouts were kept apart has no map and seeds only its own checkout ([`checkout_record`]).
 pub fn stored(project: &Project) -> Option<Value> {
     let data = util::read_json(&paths::contract_file(&project.root)).ok()??;
-    let sound = data.get("contract").map(Value::is_object).unwrap_or(false);
-    if sound {
-        Some(data)
-    } else {
-        None
+    checkout_record(&data, &project.root)
+}
+
+/// One checkout's accepted contract in the place's file: its own entry under `checkouts`; or,
+/// when the file predates checkouts, the place-level record and only for the checkout it names.
+fn checkout_record(data: &Value, root: &Path) -> Option<Value> {
+    let checkout = paths::checkout(root);
+    if let Some(entries) = data.get("checkouts").and_then(Value::as_object) {
+        if let Some(record) = entries.get(&checkout) {
+            return sound(record).then(|| record.clone());
+        }
     }
+    if sound(data) && legacy_owns(data, root) {
+        return Some(data.clone());
+    }
+    None
+}
+
+/// Whether a value is a contract record: its `contract` terms are an object.
+fn sound(record: &Value) -> bool {
+    record.get("contract").map(Value::is_object).unwrap_or(false)
+}
+
+/// Whether a place-level record written before checkouts were kept apart belongs to the checkout
+/// at `root`: the checkout its recorded `root` names when that directory still exists, else the
+/// main checkout. A linked worktree never inherits a record another checkout owns.
+fn legacy_owns(data: &Value, root: &Path) -> bool {
+    if let Some(recorded) = data
+        .get("root")
+        .and_then(Value::as_str)
+        .filter(|recorded| !recorded.is_empty())
+    {
+        let path = Path::new(recorded);
+        if path.is_dir() {
+            return paths::checkout(path) == paths::checkout(root);
+        }
+    }
+    paths::is_main_checkout(root)
 }
 
 fn store(project: &Project, terms: &Terms, by: &str) -> Result<()> {
@@ -202,20 +238,50 @@ fn store(project: &Project, terms: &Terms, by: &str) -> Result<()> {
     } else {
         ident
     };
+    let checkout = paths::checkout(&project.root);
     let record = util::object(vec![
         ("id", Value::String(ident)),
         (
             "root",
             Value::String(project.root.to_string_lossy().into_owned()),
         ),
+        ("checkout", Value::String(checkout.clone())),
         ("accepted", Value::String(util::iso(util::now()))),
         ("by", Value::String(by.to_string())),
         ("contract", terms.clone()),
     ]);
-    util::write_json(
-        &paths::contract_file(&project.root),
-        &record,
+    let root = project.root.clone();
+    let path = paths::contract_file(&project.root);
+    util::update_json(
+        &path,
+        Value::Object(Map::new()),
         util::DEFAULT_MODE,
+        |data| {
+            if !data.is_object() {
+                bail!("{} is not a record of accepted contracts", path.display());
+            }
+            // An old place-level record belongs to one checkout; when that checkout writes its
+            // own record the old top-level fields fold into `checkouts`. A record another checkout
+            // still owns stays where it is until its own checkout writes.
+            let owns_legacy = sound(data) && legacy_owns(data, &root);
+            let map = data.as_object_mut().expect("checked an object");
+            {
+                let entries = map
+                    .entry("checkouts".to_string())
+                    .or_insert_with(|| Value::Object(Map::new()))
+                    .as_object_mut()
+                    .ok_or_else(|| {
+                        HarnessError::new(format!("{}: checkouts is not an object", path.display()))
+                    })?;
+                entries.insert(checkout.clone(), record.clone());
+            }
+            if owns_legacy {
+                for key in ["id", "root", "accepted", "by", "contract"] {
+                    map.remove(key);
+                }
+            }
+            Ok(())
+        },
     )
 }
 
@@ -465,7 +531,7 @@ pub fn dispute(project: &Project) -> Vec<String> {
 /// Take back questions about a change the file no longer makes, so nobody approves a stale one.
 fn retire(project: &Project, keep: &str) {
     let outcome = (|| -> Result<()> {
-        for request in crate::auth::requests(Some(project), &["pending", "approved"])? {
+        for request in crate::auth::requests_for(Some(project), &["pending", "approved"])? {
             let origin = request.get("origin").and_then(Value::as_str).unwrap_or("");
             let scope = request.get("scope").and_then(Value::as_str).unwrap_or("");
             if origin != "contract" || scope == keep {
@@ -524,7 +590,7 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
     let mark = util::digest(&crate::auth::python_json(&now, true, true, None), 12);
     let scope = format!("contract#{}", mark);
     retire(project, &scope);
-    let refused = crate::auth::find(Some(project), SCENARIO, &scope, &["denied"])?;
+    let refused = crate::auth::find_for(Some(project), SCENARIO, &scope, &["denied"])?;
     if let Some(refused) = refused {
         put(&mut verdict, "state", Value::String("refused".into()));
         put(
@@ -681,6 +747,27 @@ mod tests {
         (dir, repo)
     }
 
+    /// A linked git worktree of `root`, at a sibling directory, on its own branch.
+    fn linked_worktree(root: &Path, name: &str) -> PathBuf {
+        let wt = root.parent().unwrap().join(name);
+        testutil::git(
+            root,
+            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+        );
+        util::realpath(&wt)
+    }
+
+    /// This checkout's accepted contract as the place file holds it.
+    fn record_on_disk(root: &Path) -> Value {
+        let all = util::read_json(&paths::contract_file(root))
+            .unwrap()
+            .expect("the place file exists");
+        all.get("checkouts")
+            .and_then(|checkouts| checkouts.get(&paths::checkout(root)))
+            .cloned()
+            .expect("this checkout has an accepted contract on disk")
+    }
+
     fn project_with(repo: &Path, verify: &str) -> Project {
         fs::create_dir_all(repo.join(".harness")).expect(".harness directory");
         fs::write(
@@ -731,10 +818,12 @@ mod tests {
         assert_eq!(remembered_id(&project), "");
         let verdict = review(&project, "", "").unwrap();
         assert_eq!(state_of(&verdict), "ok");
-        let record = util::read_json(&paths::contract_file(&repo))
-            .unwrap()
-            .unwrap();
+        let record = record_on_disk(&repo);
         assert_eq!(record.get("id").and_then(Value::as_str), Some("demo"));
+        assert_eq!(
+            record.get("checkout").and_then(Value::as_str),
+            Some(paths::checkout(&repo).as_str())
+        );
         assert_eq!(
             record
                 .get("contract")
@@ -858,9 +947,7 @@ mod tests {
             in_force(&project).get("verify").and_then(Value::as_str),
             Some("true")
         );
-        let record = util::read_json(&paths::contract_file(&repo))
-            .unwrap()
-            .unwrap();
+        let record = record_on_disk(&repo);
         assert_eq!(
             record.get("by").and_then(Value::as_str),
             Some(ident.as_str())
@@ -1168,9 +1255,7 @@ mod tests {
             .get("rules")
             .and_then(|rules| rules.get("prod-ssh"))
             .is_some());
-        let record = util::read_json(&paths::contract_file(&repo))
-            .unwrap()
-            .unwrap();
+        let record = record_on_disk(&repo);
         assert_eq!(record.get("by").and_then(Value::as_str), Some("tightened"));
     }
 
@@ -1428,4 +1513,346 @@ mod tests {
         let bare = serde_json::json!({"verify": "true", "disable": [], "items": {}, "rules": {}});
         assert!(!crate::core::Rule::in_force(&bare).asks());
     }
+
+    // --- one accepted contract per checkout -------------------------------------------------------
+
+    #[test]
+    fn sibling_worktrees_keep_their_own_accepted_contracts() {
+        let _home = Home::new("contract-checkout-");
+        let (_dir, repo) = repo_dir("contract-checkout-");
+        let main = project_with(&repo, "test -f app.txt");
+        assert_eq!(state_of(&review(&main, "", "").unwrap()), "ok");
+
+        let wt_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&wt_path, "true");
+        assert_eq!(paths::place(&repo), paths::place(&wt_path));
+        assert_eq!(
+            paths::contract_file(&repo),
+            paths::contract_file(&wt_path),
+            "sibling checkouts share one place file"
+        );
+        assert!(
+            stored(&sibling).is_none(),
+            "accepting in one checkout does not become the accepted contract in a sibling"
+        );
+        assert!(dispute(&sibling).is_empty(), "no accepted baseline to weaken");
+        assert_eq!(
+            in_force(&sibling).get("verify").and_then(Value::as_str),
+            Some("true"),
+            "without its own record the sibling's file stands until reviewed"
+        );
+        assert_eq!(
+            in_force(&main).get("verify").and_then(Value::as_str),
+            Some("test -f app.txt")
+        );
+
+        // The sibling's first sight is its own baseline, kept beside the first checkout's record.
+        assert_eq!(state_of(&review(&sibling, "", "").unwrap()), "ok");
+        let all = util::read_json(&paths::contract_file(&repo))
+            .unwrap()
+            .unwrap();
+        let entries = all
+            .get("checkouts")
+            .and_then(Value::as_object)
+            .expect("a checkouts map");
+        assert_eq!(entries.len(), 2, "both checkouts recorded in the place file");
+        assert_eq!(
+            entries
+                .get(&paths::checkout(&repo))
+                .and_then(|record| record.get("contract"))
+                .and_then(|contract| contract.get("verify"))
+                .and_then(Value::as_str),
+            Some("test -f app.txt")
+        );
+        assert_eq!(
+            entries
+                .get(&paths::checkout(&wt_path))
+                .and_then(|record| record.get("contract"))
+                .and_then(|contract| contract.get("verify"))
+                .and_then(Value::as_str),
+            Some("true")
+        );
+        assert_eq!(
+            entries
+                .get(&paths::checkout(&wt_path))
+                .and_then(|record| record.get("checkout"))
+                .and_then(Value::as_str),
+            Some(paths::checkout(&wt_path).as_str())
+        );
+
+        // A tightening accepted in A applies in A only.
+        let path = repo.join(".harness/project.toml");
+        fs::write(
+            &path,
+            fs::read_to_string(&path).unwrap()
+                + "\n[[dod.item]]\nid = \"lint\"\ntext = \"Lint is clean\"\nrun = \"test -f lint.ok\"\n",
+        )
+        .unwrap();
+        let main = Project::new(&repo);
+        assert_eq!(state_of(&review(&main, "", "").unwrap()), "ok");
+        assert!(in_force(&main)
+            .get("items")
+            .and_then(|items| items.get("lint"))
+            .is_some());
+        let sibling = Project::new(&wt_path);
+        assert!(
+            in_force(&sibling)
+                .get("items")
+                .and_then(|items| items.get("lint"))
+                .is_none(),
+            "the sibling's accepted terms are its own"
+        );
+        assert_eq!(
+            state_of(&review(&sibling, "", "").unwrap()),
+            "ok",
+            "the sibling's file did not change"
+        );
+    }
+
+    #[test]
+    fn accepting_in_two_worktrees_at_once_keeps_both_records() {
+        let _home = Home::new("contract-accept-checkout-");
+        let (_dir, repo) = repo_dir("contract-accept-checkout-");
+        let main = project_with(&repo, "one");
+        review(&main, "", "").unwrap();
+        let wt = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&wt, "two");
+        review(&sibling, "", "").unwrap();
+        set_verify(&repo, "main-two");
+        set_verify(&wt, "sibling-two");
+
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for (root, by) in [(repo.as_path(), "tty-main"), (wt.as_path(), "tty-sibling")] {
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    let project = Project::new(root);
+                    barrier.wait();
+                    accept(&project, by).unwrap();
+                });
+            }
+        });
+
+        let all = util::read_json(&paths::contract_file(&repo))
+            .unwrap()
+            .unwrap();
+        let entries = all
+            .get("checkouts")
+            .and_then(Value::as_object)
+            .expect("a checkouts map");
+        assert_eq!(entries.len(), 2, "neither acceptance was lost");
+        for (root, by, verify) in [
+            (&repo, "tty-main", "main-two"),
+            (&wt, "tty-sibling", "sibling-two"),
+        ] {
+            let record = entries
+                .get(&paths::checkout(root))
+                .expect("this checkout's record survived");
+            assert_eq!(record.get("by").and_then(Value::as_str), Some(by));
+            assert_eq!(
+                record
+                    .get("contract")
+                    .and_then(|contract| contract.get("verify"))
+                    .and_then(Value::as_str),
+                Some(verify)
+            );
+            assert_eq!(
+                record.get("root").and_then(Value::as_str),
+                Some(root.to_string_lossy().as_ref())
+            );
+        }
+    }
+
+    #[test]
+    fn an_old_place_level_contract_seeds_only_its_own_checkout() {
+        let _home = Home::new("contract-legacy-");
+        let (_dir, repo) = repo_dir("contract-legacy-");
+        project_with(&repo, "test -f app.txt");
+        let wt = linked_worktree(&repo, "sibling");
+        project_with(&wt, "test -f app.txt");
+        let file = paths::contract_file(&repo);
+        let legacy = |root: &Path| {
+            serde_json::json!({
+                "id": "demo",
+                "root": root.to_string_lossy(),
+                "accepted": "2026-12-18T10:00:00Z",
+                "by": "tty",
+                "contract": {
+                    "verify": "test -f app.txt",
+                    "disable": [],
+                    "items": {},
+                    "rules": {},
+                    "core": {"paths": [], "patterns": []},
+                },
+            })
+        };
+
+        // The old place-level record, accepted in the main checkout.
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, util::json_text(&legacy(&repo)).unwrap()).unwrap();
+        let main = Project::new(&repo);
+        let sibling = Project::new(&wt);
+        assert_eq!(
+            stored(&main).unwrap().get("by").and_then(Value::as_str),
+            Some("tty")
+        );
+        assert_eq!(
+            in_force(&main).get("verify").and_then(Value::as_str),
+            Some("test -f app.txt")
+        );
+        assert!(
+            stored(&sibling).is_none(),
+            "an old record naming the main checkout never seeds a linked worktree"
+        );
+        set_verify(&wt, "true");
+        assert!(dispute(&sibling).is_empty());
+        assert_eq!(
+            state_of(&review(&sibling, "", "").unwrap()),
+            "ok",
+            "the sibling takes its own first sight baseline"
+        );
+        assert_eq!(
+            in_force(&sibling).get("verify").and_then(Value::as_str),
+            Some("true")
+        );
+        // The sibling's write leaves the old record for its owner.
+        assert_eq!(
+            stored(&main).unwrap().get("by").and_then(Value::as_str),
+            Some("tty")
+        );
+
+        // When the owner writes, the old record folds into the checkouts map.
+        set_verify(&repo, "test -f app.txt && test -f proof.txt");
+        let main = Project::new(&repo);
+        accept(&main, "tty").unwrap();
+        let all = util::read_json(&file).unwrap().unwrap();
+        assert!(
+            all.get("contract").is_none() && all.get("root").is_none() && all.get("by").is_none(),
+            "the place-level fields were migrated: {all}"
+        );
+        let entries = all
+            .get("checkouts")
+            .and_then(Value::as_object)
+            .expect("a checkouts map");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            entries
+                .get(&paths::checkout(&repo))
+                .and_then(|record| record.get("contract"))
+                .and_then(|contract| contract.get("verify"))
+                .and_then(Value::as_str),
+            Some("test -f app.txt && test -f proof.txt")
+        );
+        assert_eq!(
+            entries
+                .get(&paths::checkout(&wt))
+                .and_then(|record| record.get("contract"))
+                .and_then(|contract| contract.get("verify"))
+                .and_then(Value::as_str),
+            Some("true")
+        );
+
+        // An old record whose recorded root is the linked worktree seeds that worktree only.
+        fs::write(&file, util::json_text(&legacy(&wt)).unwrap()).unwrap();
+        assert!(
+            stored(&Project::new(&repo)).is_none(),
+            "the main checkout does not inherit a sibling's old record"
+        );
+        assert_eq!(
+            stored(&Project::new(&wt))
+                .unwrap()
+                .get("by")
+                .and_then(Value::as_str),
+            Some("tty")
+        );
+        // A recorded root that is gone leaves the record to the main checkout.
+        fs::write(&file, util::json_text(&legacy(&wt.join("gone"))).unwrap()).unwrap();
+        assert_eq!(
+            stored(&Project::new(&repo))
+                .unwrap()
+                .get("by")
+                .and_then(Value::as_str),
+            Some("tty")
+        );
+        assert!(stored(&Project::new(&wt)).is_none());
+    }
+
+    #[test]
+    fn a_contract_request_in_one_worktree_does_not_answer_for_a_sibling() {
+        let _home = Home::new("contract-checkout-ask-");
+        let (_dir, repo) = repo_dir("contract-checkout-ask-");
+        let main = project_with(&repo, "test -f app.txt");
+        review(&main, "", "").unwrap();
+        let wt = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&wt, "test -f app.txt");
+        review(&sibling, "", "").unwrap();
+        set_verify(&repo, "true");
+        set_verify(&wt, "true");
+        let main = Project::new(&repo);
+        let sibling = Project::new(&wt);
+
+        let first = review(&main, "", "").unwrap();
+        assert_eq!(state_of(&first), "pending");
+        let second = review(&sibling, "", "").unwrap();
+        assert_eq!(state_of(&second), "pending");
+        assert_ne!(
+            request_of(&first),
+            request_of(&second),
+            "two checkouts asking the same weakening are two questions"
+        );
+        let id_a = request_of(&first);
+        let id_b = request_of(&second);
+        let waiting_a = auth::pending_for(Some(&main)).unwrap();
+        let waiting_b = auth::pending_for(Some(&sibling)).unwrap();
+        assert_eq!(waiting_a.len(), 1);
+        assert_eq!(waiting_b.len(), 1);
+        assert_eq!(
+            waiting_a[0].get("id").and_then(Value::as_str),
+            Some(id_a.as_str())
+        );
+        assert_eq!(
+            waiting_b[0].get("id").and_then(Value::as_str),
+            Some(id_b.as_str())
+        );
+        assert_eq!(
+            waiting_a[0].get("checkout").and_then(Value::as_str),
+            Some(paths::checkout(&repo).as_str())
+        );
+        assert_eq!(
+            auth::pending(Some(&main)).unwrap().len(),
+            2,
+            "the human's list shows both checkouts' questions"
+        );
+
+        // Yes to A loosens A only: B keeps its accepted terms and its own question.
+        auth::decide(&id_a, true, "tty", false, "", false, "").unwrap();
+        let main = Project::new(&repo);
+        let sibling = Project::new(&wt);
+        assert_eq!(state_of(&review(&main, "", "").unwrap()), "ok");
+        assert_eq!(
+            in_force(&main).get("verify").and_then(Value::as_str),
+            Some("true")
+        );
+        assert_eq!(state_of(&review(&sibling, "", "").unwrap()), "pending");
+        assert_eq!(
+            in_force(&sibling).get("verify").and_then(Value::as_str),
+            Some("test -f app.txt")
+        );
+        assert_eq!(
+            auth::get_request(&id_b)
+                .unwrap()
+                .get("state")
+                .and_then(Value::as_str),
+            Some("pending"),
+            "A's approval does not answer or withdraw B's question"
+        );
+        auth::decide(&id_b, true, "tty", false, "", false, "").unwrap();
+        let sibling = Project::new(&wt);
+        assert_eq!(state_of(&review(&sibling, "", "").unwrap()), "ok");
+        assert_eq!(
+            in_force(&sibling).get("verify").and_then(Value::as_str),
+            Some("true")
+        );
+    }
+
 }

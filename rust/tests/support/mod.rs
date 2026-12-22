@@ -87,6 +87,9 @@ pub fn normalize_for(text: &str, root: &str, repo: &str, machine: &str) -> Strin
     out = regex(r"@[0-9a-f]{8}(?![0-9a-f])")
         .replace_all(&out, "@<PLACE>")
         .into_owned();
+    out = regex(r#"("checkout": ")[0-9a-f]{8}(")"#)
+        .replace_all(&out, "${1}<CHECKOUT>${2}")
+        .into_owned();
     out = regex(r"#[0-9a-f]{10}(?![0-9a-f])")
         .replace_all(&out, "#<FP>")
         .into_owned();

@@ -102,8 +102,14 @@ is per checkout too: `projects/<project>/checkouts/<checkout>/` holds `dod-cache
 merged under a lock so concurrent sessions keep each other's receipts), `dod-last.json` and `gates.json`
 (the detected verification command). The old shared files under `projects/<project>/` are read once as a
 seed for the checkout of the task their `dod-last.json` names (or the main checkout) and are never
-deleted or trusted by a sibling checkout. Tasks, evidence and memory stay the engineer's and are shared
-across checkouts.
+deleted or trusted by a sibling checkout. Accepted contracts are per checkout as well: `contracts/<place>.json`
+holds one record per checkout under `checkouts/<checkout>`, written by locked merges, so accepting or
+tightening a contract in one worktree never becomes another's; an old place-level record seeds only its
+own checkout (its recorded root, or the main checkout when it cannot be attributed). Requests in `auth.json`
+record the `checkout` they came from (omitted outside a project): the human's list stays project-wide, while
+`harness dod check`'s approvals item and contract review look only at the calling checkout; the
+standing-grant count and the grant stay per place (the repository and its worktrees). Tasks, evidence and
+memory stay the engineer's and are shared across checkouts.
 
 ## 2. Contract — product repository
 

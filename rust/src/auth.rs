@@ -2576,6 +2576,10 @@ pub fn file_request(
         .trim()
         .to_string();
     let key = project_key(project);
+    let checkout: Option<String> = project.map(|project| paths::checkout(&project.root));
+    let main_checkout = project
+        .map(|project| paths::is_main_checkout(&project.root))
+        .unwrap_or(true);
     let kind = kind_of(origin);
     let mark_owned;
     let mark: &str = if !mark.is_empty() {
@@ -2625,10 +2629,20 @@ pub fn file_request(
                         .unwrap_or_default();
                     for ident in idents {
                         let request = state["requests"][ident.as_str()].clone();
+                        let stored_checkout = request
+                            .get("checkout")
+                            .and_then(Value::as_str)
+                            .filter(|checkout| !checkout.is_empty());
+                        let same_checkout = match stored_checkout {
+                            Some(stored) => Some(stored) == checkout.as_deref(),
+                            // A request filed before requests carried a checkout is the main checkout's.
+                            None => checkout.is_none() || main_checkout,
+                        };
                         let same_filing = request.get("scenario").and_then(Value::as_str)
                             == Some(scenario.as_str())
                             && request.get("scope").and_then(Value::as_str) == Some(scope.as_str())
-                            && request.get("project").and_then(Value::as_str) == Some(key.as_str());
+                            && request.get("project").and_then(Value::as_str) == Some(key.as_str())
+                            && same_checkout;
                         if !same_filing {
                             continue;
                         }
@@ -2667,8 +2681,20 @@ pub fn file_request(
                                 if origin == "native" {
                                     stored["origin"] = Value::String("native".into());
                                 }
+                                // A pending request from before checkouts were recorded is the
+                                // main checkout's; name it so it stays there.
+                                if let Some(checkout) = checkout.as_deref() {
+                                    if stored
+                                        .get("checkout")
+                                        .and_then(Value::as_str)
+                                        .map(|value| value.is_empty())
+                                        .unwrap_or(true)
+                                    {
+                                        stored["checkout"] = Value::String(checkout.to_string());
+                                    }
+                                }
                             }
-                            let mut existing = request;
+                            let mut existing = state["requests"][ident.as_str()].clone();
                             existing["_existing"] = Value::Bool(true);
                             fresh = Some(existing);
                             break;
@@ -2684,11 +2710,16 @@ pub fn file_request(
                         {
                             ident = util::new_id("R")?;
                         }
-                        let record = util::object(vec![
+                        let mut fields: Vec<(&str, Value)> = vec![
                             ("id", Value::String(ident.clone())),
                             ("scenario", Value::String(scenario.clone())),
                             ("scope", Value::String(scope.clone())),
                             ("project", Value::String(key.clone())),
+                        ];
+                        if let Some(checkout) = checkout.as_deref() {
+                            fields.push(("checkout", Value::String(checkout.to_string())));
+                        }
+                        fields.extend([
                             ("task", Value::String(task.clone())),
                             ("what", Value::String(what.clone())),
                             ("command", Value::String(util::truncate(&command, 2000))),
@@ -2705,6 +2736,7 @@ pub fn file_request(
                             ("tool_use_id", Value::String(tool_use_id.clone())),
                             ("notified", Value::Bool(false)),
                         ]);
+                        let record = util::object(fields);
                         if let Some(requests) =
                             state.get_mut("requests").and_then(Value::as_object_mut)
                         {
@@ -2916,6 +2948,9 @@ pub fn decide(
                     .unwrap_or_default()
                     .to_string();
                 let project = holder.clone();
+                // The count and the grant it becomes belong to the project (a repository and its
+                // worktrees), not to one checkout: a grant covers every checkout of the place, so
+                // approvals of the same question in sibling checkouts add up to it.
                 let streak_key = key_of(&scenario, &project, &scope);
                 let kind = kind_of(
                     state["requests"][request_id.as_str()]
@@ -3337,6 +3372,46 @@ pub fn pending(project: Option<&Project>) -> Result<Vec<Value>> {
     requests(project, &["pending"])
 }
 
+/// Whether a request belongs to the checkout at `root`.
+///
+/// A request filed before requests carried a `checkout` has none: it belongs to the main checkout
+/// of its place, never to a sibling worktree.
+fn in_checkout(request: &Value, root: &Path) -> bool {
+    match request
+        .get("checkout")
+        .and_then(Value::as_str)
+        .filter(|checkout| !checkout.is_empty())
+    {
+        Some(checkout) => checkout == paths::checkout(root),
+        None => paths::is_main_checkout(root),
+    }
+}
+
+/// Requests of the calling checkout of one project (every request, for `None`) in `states`, oldest
+/// asked first. [`requests`] stays project-wide for the human's list.
+pub fn requests_for(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>> {
+    let mut found = requests(project, states)?;
+    if let Some(project) = project {
+        found.retain(|request| in_checkout(request, &project.root));
+    }
+    Ok(found)
+}
+
+/// Requests waiting for the human in the calling checkout of one project.
+pub fn pending_for(project: Option<&Project>) -> Result<Vec<Value>> {
+    requests_for(project, &["pending"])
+}
+
+fn newest_of(found: Vec<Value>, scenario: &str, scope: &str) -> Option<Value> {
+    found
+        .into_iter()
+        .filter(|request| {
+            request.get("scenario").and_then(Value::as_str) == Some(scenario)
+                && request.get("scope").and_then(Value::as_str) == Some(scope)
+        })
+        .last()
+}
+
 /// The newest request of this project for one scenario and scope in one of `states`.
 pub fn find(
     project: Option<&Project>,
@@ -3344,14 +3419,17 @@ pub fn find(
     scope: &str,
     states: &[&str],
 ) -> Result<Option<Value>> {
-    let found: Vec<Value> = requests(project, states)?
-        .into_iter()
-        .filter(|request| {
-            request.get("scenario").and_then(Value::as_str) == Some(scenario)
-                && request.get("scope").and_then(Value::as_str) == Some(scope)
-        })
-        .collect();
-    Ok(found.last().cloned())
+    Ok(newest_of(requests(project, states)?, scenario, scope))
+}
+
+/// Like [`find`], for the calling checkout of the project.
+pub fn find_for(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    states: &[&str],
+) -> Result<Option<Value>> {
+    Ok(newest_of(requests_for(project, states)?, scenario, scope))
 }
 
 pub fn get_request(request_id: &str) -> Result<Value> {
@@ -3995,6 +4073,16 @@ mod tests {
         let repo = dir.path().join("repo");
         testutil::repository(&repo);
         (dir, repo)
+    }
+
+    /// A linked git worktree of `root`, at a sibling directory, on its own branch.
+    fn linked_worktree(root: &Path, name: &str) -> PathBuf {
+        let wt = root.parent().unwrap().join(name);
+        testutil::git(
+            root,
+            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+        );
+        util::realpath(&wt)
     }
 
     fn project_with(repo: &Path, extra: &str) -> Project {
@@ -6913,4 +7001,244 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n")
     }
+
+    // --- requests and approvals per checkout --------------------------------------------------------
+
+    #[test]
+    fn requests_record_their_checkout_and_dedupe_within_it() {
+        let _home = Home::new("auth-checkout-");
+        let (_dir, repo) = repo_dir("auth-checkout-");
+        let main = project_with(&repo, "");
+        let wt_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&wt_path, "");
+        assert_eq!(paths::place(&repo), paths::place(&wt_path));
+        assert_ne!(paths::checkout(&repo), paths::checkout(&wt_path));
+
+        let ask = |project: &Project, what: &str| {
+            file_request(
+                Some(project),
+                "owner-decision",
+                "refund",
+                what,
+                "",
+                "",
+                "declared",
+                "",
+                "",
+                "",
+                "",
+                "",
+            )
+            .expect("the request is filed")
+        };
+        let (first, status) = ask(&main, "Change the refund window");
+        assert_eq!(status, "pending");
+        assert_eq!(
+            first.get("checkout").and_then(Value::as_str),
+            Some(paths::checkout(&repo).as_str())
+        );
+        assert_eq!(
+            first.get("project").and_then(Value::as_str),
+            Some(project_key(Some(&main)).as_str())
+        );
+        let (again, _) = ask(&main, "Change the refund window");
+        assert_eq!(
+            again.get("id").and_then(Value::as_str),
+            first.get("id").and_then(Value::as_str),
+            "asked twice in one checkout is one request"
+        );
+        let (other, status) = ask(&sibling, "Change the refund window");
+        assert_eq!(status, "pending");
+        assert_ne!(
+            other.get("id").and_then(Value::as_str),
+            first.get("id").and_then(Value::as_str),
+            "the same question in a sibling checkout is its own request"
+        );
+        assert_eq!(
+            other.get("checkout").and_then(Value::as_str),
+            Some(paths::checkout(&wt_path).as_str())
+        );
+        assert_eq!(
+            other.get("project").and_then(Value::as_str),
+            first.get("project").and_then(Value::as_str),
+            "both are of the same project (one place)"
+        );
+
+        assert_eq!(
+            pending(Some(&main)).expect("reads").len(),
+            2,
+            "the human's list is project-wide"
+        );
+        assert_eq!(pending(Some(&sibling)).expect("reads").len(), 2);
+        let mine = pending_for(Some(&main)).expect("reads");
+        assert_eq!(mine.len(), 1);
+        assert_eq!(
+            mine[0].get("id").and_then(Value::as_str),
+            first.get("id").and_then(Value::as_str)
+        );
+        let theirs = pending_for(Some(&sibling)).expect("reads");
+        assert_eq!(theirs.len(), 1);
+        assert_eq!(
+            theirs[0].get("id").and_then(Value::as_str),
+            other.get("id").and_then(Value::as_str)
+        );
+
+        // One checkout's yes is spent on its own request, never on a sibling's.
+        let first_id = first.get("id").and_then(Value::as_str).unwrap_or_default();
+        decide(first_id, true, "tty", false, "", false, "").unwrap();
+        let (spent, status) = ask(&main, "Change the refund window");
+        assert_eq!(status, "approved");
+        assert_eq!(spent.get("id"), first.get("id"));
+        let (still, status) = ask(&sibling, "Change the refund window");
+        assert_eq!(status, "pending", "the sibling's request is still waiting");
+        assert_eq!(still.get("id"), other.get("id"));
+
+        // Outside any project a request records no checkout, and dedupes as before.
+        let loose = |what: &str| {
+            file_request(
+                None,
+                "owner-decision",
+                "refund",
+                what,
+                "",
+                "",
+                "declared",
+                "",
+                "",
+                "",
+                "",
+                "",
+            )
+            .expect("the request is filed")
+        };
+        let (one, status) = loose("Change the refund window outside a project");
+        assert_eq!(status, "pending");
+        assert!(one.get("checkout").is_none(), "no project, no checkout field");
+        let (two, _) = loose("Change the refund window outside a project");
+        assert_eq!(two.get("id"), one.get("id"));
+    }
+
+    #[test]
+    fn a_legacy_request_without_a_checkout_belongs_to_the_main_checkout() {
+        let _home = Home::new("auth-legacy-checkout-");
+        let (_dir, repo) = repo_dir("auth-legacy-checkout-");
+        let main = project_with(&repo, "");
+        let wt_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&wt_path, "");
+        let key = project_key(Some(&main));
+        let state = paths::auth_state();
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        util::write_json(
+            &state,
+            &json!({
+                "requests": {
+                    "R-20261218-aaaaaa": {
+                        "id": "R-20261218-aaaaaa",
+                        "scenario": "owner-decision",
+                        "scope": "refund#abcdef0123",
+                        "project": key,
+                        "task": "",
+                        "what": "Change the refund window",
+                        "fingerprint": "abcdef0123",
+                        "origin": "declared",
+                        "state": "pending",
+                        "created": util::iso(util::now()),
+                        "decided": "",
+                        "via": "",
+                        "once": false,
+                        "session": "",
+                        "tool_use_id": "",
+                        "notified": false
+                    }
+                },
+                "streaks": {},
+                "grants": [],
+                "agents": []
+            }),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        assert_eq!(pending(Some(&main)).expect("reads").len(), 1, "project-wide");
+        assert_eq!(pending(Some(&sibling)).expect("reads").len(), 1);
+        assert_eq!(
+            pending_for(Some(&main)).expect("reads").len(),
+            1,
+            "a request from before requests carried a checkout is the main checkout's"
+        );
+        assert!(
+            pending_for(Some(&sibling)).expect("reads").is_empty(),
+            "a linked worktree does not inherit it"
+        );
+    }
+
+    #[test]
+    fn a_grant_earned_by_counting_holds_across_sibling_checkouts() {
+        let _home = Home::new("auth-checkout-grant-");
+        let (_dir, repo) = repo_dir("auth-checkout-grant-");
+        let main = project_with(&repo, "");
+        let wt_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&wt_path, "");
+        let ask = |project: &Project| {
+            file_request(
+                Some(project),
+                "data-loss",
+                "staging-db",
+                "Rebuild the staging search index",
+                "",
+                "",
+                "declared",
+                "",
+                "",
+                "",
+                "",
+                "",
+            )
+            .expect("the request is filed")
+        };
+        let approve = |request: &Value| {
+            let ident = request
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            decide(ident, true, "tty", false, "", false, "").expect("the human approves");
+        };
+        // Two approvals of the same question in the sibling checkouts, a third back in the main
+        // checkout: the count and the grant it becomes belong to the project (the place).
+        for project in [&main, &sibling, &main] {
+            let (request, status) = ask(project);
+            assert_eq!(status, "pending");
+            approve(&request);
+            let (_spent, status) = ask(project);
+            assert!(
+                status == "approved" || status == "granted",
+                "the retry spends the yes or meets the grant: {}",
+                status
+            );
+        }
+        let standing = grants(Some(&main)).expect("reads");
+        assert_eq!(standing.len(), 1);
+        assert_eq!(
+            standing[0].get("after").and_then(Value::as_i64),
+            Some(3)
+        );
+        assert_eq!(
+            standing[0].get("project").and_then(Value::as_str),
+            Some(project_key(Some(&main)).as_str()),
+            "the grant holds the place, not one checkout"
+        );
+        assert_eq!(
+            grants(Some(&sibling)).expect("reads").len(),
+            1,
+            "the grant covers every checkout of the place"
+        );
+        for project in [&main, &sibling] {
+            let (request, status) = ask(project);
+            assert_eq!(status, "granted", "the standing grant covers both checkouts");
+            assert_eq!(
+                request.get("scenario").and_then(Value::as_str),
+                Some("data-loss")
+            );
+        }
+    }
+
 }

@@ -2743,7 +2743,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     )
                 });
             }
-            "approvals" => match auth::pending(Some(&project)) {
+            "approvals" => match auth::pending_for(Some(&project)) {
                 Err(error) => results.push(result(
                     item_id,
                     text,
@@ -4663,6 +4663,86 @@ mod tests {
         let approvals = verdicts(&results, "approvals");
         assert_eq!(approvals.status, "fail");
         assert!(approvals.detail.contains("R-"), "{}", approvals.detail);
+    }
+
+    #[test]
+    fn a_pending_approval_in_one_worktree_does_not_block_a_sibling() {
+        let (_home, root) = sandbox("tasks-approval-checkout-");
+        let wt = linked_worktree(&root, "sibling");
+        let first = new_task(
+            &root,
+            "Release A",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
+        let second = new_task(
+            &wt,
+            "Release B",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
+
+        let ask = |project_root: &Path, task: &str| {
+            auth::file_request(
+                Some(&Project::new(project_root)),
+                "owner-decision",
+                "refund",
+                "Change the refund window",
+                "",
+                "",
+                "declared",
+                task,
+                "",
+                "",
+                "",
+                "",
+            )
+            .unwrap()
+        };
+        let (request, status) = ask(&root, &first.id);
+        assert_eq!(status, "pending");
+        assert_eq!(
+            request.get("checkout").and_then(Value::as_str),
+            Some(paths::checkout(&root).as_str())
+        );
+
+        let results = evaluate(&wt, &second, true).unwrap();
+        let approvals = verdicts(&results, "approvals");
+        assert_eq!(
+            approvals.status, "pass",
+            "a request raised in the main checkout does not hold the sibling: {}",
+            approvals.detail
+        );
+        let results = evaluate(&root, &first, true).unwrap();
+        let approvals = verdicts(&results, "approvals");
+        assert_eq!(approvals.status, "fail");
+        assert!(
+            approvals.detail.contains(
+                request
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+            ),
+            "{}",
+            approvals.detail
+        );
+
+        // The sibling raises the same scenario and scope as its own request, and that one holds it.
+        let (other, status) = ask(&wt, &second.id);
+        assert_eq!(status, "pending");
+        assert_ne!(other.get("id"), request.get("id"));
+        assert_eq!(
+            other.get("checkout").and_then(Value::as_str),
+            Some(paths::checkout(&wt).as_str())
+        );
+        let (again, _) = ask(&wt, &second.id);
+        assert_eq!(again.get("id"), other.get("id"), "one request per checkout");
+        let results = evaluate(&wt, &second, true).unwrap();
+        assert_eq!(verdicts(&results, "approvals").status, "fail");
     }
 
     #[test]

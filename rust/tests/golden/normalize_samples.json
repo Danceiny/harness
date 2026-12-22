@@ -154,5 +154,17 @@
   {
     "raw": "due in 3h10m [sprint]",
     "normalized": "due in 3h10m [sprint]"
+  },
+  {
+    "raw": "\"checkout\": \"a1b2c3d4\"",
+    "normalized": "\"checkout\": \"<CHECKOUT>\""
+  },
+  {
+    "raw": "\"checkout\": \"a1b2c3d4e\"",
+    "normalized": "\"checkout\": \"a1b2c3d4e\""
+  },
+  {
+    "raw": "\"checkout\": \"a1b2c3d4\" and \"scope\": \"a1b2c3d4e5f6\"",
+    "normalized": "\"checkout\": \"<CHECKOUT>\" and \"scope\": \"a1b2c3d4e5f6\""
   }
 ]

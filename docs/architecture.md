@@ -158,12 +158,23 @@ integrated terminal descends from the process that runs the hooks is taken for t
 ### The contract is remembered by the engineer
 
 **Decision.** What a repository's `project.toml` demands is accepted once per checkout and remembered in the
-engineer home. A later change that demands less is a question for the human; one that demands more applies.
+engineer home, in one file per place (`contracts/<place>.json`) with a record per checkout. Every write is
+a locked merge, so two checkouts accepting at once both keep their record; a place-level record from older
+builds seeds only its own checkout (its recorded root, or the main checkout). A later change that demands
+less is a question for the human in that checkout; one that demands more applies there. Authorization
+requests record the checkout they came from: the human's list stays project-wide, the stop gate's
+`approvals` item and contract review look only at the calling checkout, and the three-approval count and
+the standing grant stay per place (the repository and its worktrees), because the grant covers every
+checkout.
 
 **Why.** The file that defines "done" sits in the repository the agent edits. Without a memory outside the
-repository, the cheapest way to pass a gate is to rewrite it.
+repository, the cheapest way to pass a gate is to rewrite it. Sibling worktrees share a project id and a
+place, so one place-wide accepted contract let a tightening accepted in worktree A become B's terms
+silently, and a pending request raised in A held B's Definition of Done.
 
-**Cost.** The first contract seen is trusted. Review it before adopting a repository you did not write.
+**Cost.** The first contract seen by each checkout is trusted. Review it before adopting a repository you
+did not write. Each checkout starts from its own baseline, a weakening is asked per checkout, and an old
+place-level record is seeded into one checkout only.
 
 ### The task in hand belongs to a checkout
 
@@ -180,8 +191,8 @@ task. Sharing one engineer home is what makes identity, memory and the board one
 the one thing that must not be shared.
 
 **Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
-focus` in one checkout pauses only what was in hand in that checkout. Steps 4–6 of issue #9 (contracts/auth
-per checkout, the per-place gate slot, shared write safety) are still follow-ups.
+focus` in one checkout pauses only what was in hand in that checkout. Steps 5–6 of issue #9 (the per-place
+gate slot, shared write safety) are still follow-ups.
 
 ### DoD state belongs to a checkout and is merged under a lock
 

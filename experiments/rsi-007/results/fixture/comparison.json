@@ -1,0 +1,243 @@
+{
+  "schema": "harness.rsi007.comparison/v0",
+  "simulated": true,
+  "note": "SIMULATED fixture run (toy checks over the playbook text; no model call, no task run): proves the adapter wiring only, not a measured improvement.",
+  "baseline": {
+    "passed": 0,
+    "total": 3,
+    "pass_rate": 0.0,
+    "cost_usd": 0.0,
+    "tokens": {
+      "input": 0,
+      "cache_read": 0,
+      "output": 0
+    },
+    "wall_s": 0.75,
+    "cost_unknown_attempts": 0,
+    "attempts": {
+      "attempts": 0,
+      "errored_or_timed_out": 0,
+      "timed_out": 0,
+      "error_max_turns": 0,
+      "error_max_budget_usd": 0,
+      "cost_unknown_attempts": 0,
+      "tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+      }
+    },
+    "grades": [
+      {
+        "task_id": "rsi-149ef6c5",
+        "passed": false,
+        "evidence_id": "E-20261221-245c90"
+      },
+      {
+        "task_id": "rsi-23e3844a",
+        "passed": false,
+        "evidence_id": "E-20261221-5b3332"
+      },
+      {
+        "task_id": "rsi-41d866fd",
+        "passed": false,
+        "evidence_id": "E-20261221-1360f7"
+      }
+    ]
+  },
+  "arms": [
+    {
+      "arm": "direct-proposal",
+      "mode": "fixture",
+      "engine": "gear-0.2.5",
+      "simulated": true,
+      "outcome": "improved",
+      "candidate_id": "cand_rsi007_direct",
+      "candidate_passed": 2,
+      "candidate_total": 3,
+      "candidate_pass_rate": 0.6667,
+      "candidate_failed_tasks": [
+        "rsi-41d866fd"
+      ],
+      "baseline_passed": 0,
+      "baseline_total": 3,
+      "baseline_pass_rate": 0.0,
+      "delta_passed": 2,
+      "failure_rate": 0.3333,
+      "candidate_eval_cost_usd": 0.0,
+      "candidate_eval_tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+      },
+      "candidate_eval_wall_s": 0.6,
+      "candidate_attempts": {
+        "attempts": 0,
+        "errored_or_timed_out": 0,
+        "timed_out": 0,
+        "error_max_turns": 0,
+        "error_max_budget_usd": 0,
+        "cost_unknown_attempts": 0,
+        "tokens": {
+          "input": 0,
+          "cache_read": 0,
+          "output": 0
+        }
+      },
+      "search_attempts": {
+        "attempts": 0,
+        "errored_or_timed_out": 0,
+        "timed_out": 0,
+        "error_max_turns": 0,
+        "error_max_budget_usd": 0,
+        "cost_unknown_attempts": 0,
+        "tokens": {
+          "input": 0,
+          "cache_read": 0,
+          "output": 0
+        }
+      },
+      "meta_calls": 1,
+      "meta_cost_usd": 0.0,
+      "meta_wall_s": 0.0,
+      "meta_turns": 0,
+      "candidates_evaluated": 1,
+      "candidate_search_attempts": 0,
+      "candidate_search_cost_usd": 0.0,
+      "candidate_search_tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+      },
+      "candidate_search_cost_unknown_attempts": 0,
+      "candidates_proposed": 1,
+      "search_overhead_usd": 0.0,
+      "total_model_cost_usd": 0.0,
+      "search_overhead_share": null,
+      "human_interventions": 0,
+      "permission_denials": 0,
+      "rsi_check_ok": true,
+      "rsi_check_stdout": "ok cand_rsi007_direct host=gear targets=1 bad=3 good=2"
+    },
+    {
+      "arm": "ace",
+      "mode": "fixture",
+      "engine": "gear-0.2.5",
+      "simulated": true,
+      "outcome": "improved",
+      "candidate_id": "cand_rsi007_cand_2",
+      "candidate_passed": 2,
+      "candidate_total": 3,
+      "candidate_pass_rate": 0.6667,
+      "candidate_failed_tasks": [
+        "rsi-41d866fd"
+      ],
+      "baseline_passed": 0,
+      "baseline_total": 3,
+      "baseline_pass_rate": 0.0,
+      "delta_passed": 2,
+      "failure_rate": 0.3333,
+      "candidate_eval_cost_usd": 0.0,
+      "candidate_eval_tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+      },
+      "candidate_eval_wall_s": 0.63,
+      "candidate_attempts": {
+        "attempts": 0,
+        "errored_or_timed_out": 0,
+        "timed_out": 0,
+        "error_max_turns": 0,
+        "error_max_budget_usd": 0,
+        "cost_unknown_attempts": 0,
+        "tokens": {
+          "input": 0,
+          "cache_read": 0,
+          "output": 0
+        }
+      },
+      "search_attempts": {
+        "attempts": 0,
+        "errored_or_timed_out": 0,
+        "timed_out": 0,
+        "error_max_turns": 0,
+        "error_max_budget_usd": 0,
+        "cost_unknown_attempts": 0,
+        "tokens": {
+          "input": 0,
+          "cache_read": 0,
+          "output": 0
+        }
+      },
+      "meta_calls": 0,
+      "meta_cost_usd": 0.0,
+      "meta_wall_s": 0,
+      "meta_turns": 0,
+      "candidates_evaluated": 2,
+      "candidate_search_attempts": 0,
+      "candidate_search_cost_usd": 0.0,
+      "candidate_search_tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+      },
+      "candidate_search_cost_unknown_attempts": 0,
+      "candidates_proposed": 2,
+      "search_overhead_usd": 0.0,
+      "total_model_cost_usd": 0.0,
+      "search_overhead_share": null,
+      "human_interventions": 0,
+      "permission_denials": 0,
+      "rsi_check_ok": true,
+      "rsi_check_stdout": "ok cand_rsi007_cand_2 host=gear targets=1 bad=3 good=2"
+    }
+  ],
+  "candidate_diff": {
+    "direct-proposal": {
+      "add": [
+        "Make the minimal edit before reading further.",
+        "Run one narrow test."
+      ],
+      "replace": [],
+      "remove": []
+    },
+    "ace": "--- a/rust/data/playbooks/testing.md\n+++ b/rust/data/playbooks/testing.md\n@@ -37,3 +37,7 @@\n - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.\n - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.\n - Tests sharing a fixed temp path, port or database → isolate per test.\n+\n+## Learned playbook\n+- Run one narrow test.\n+- Make the minimal edit before reading further.\n"
+  },
+  "ace_rounds": [
+    {
+      "round": 0,
+      "candidate": "cand_1",
+      "playbook_sha256": "4f6205a3fa75ff98b1940784b3a8ce653c5bb5ba4352283ad0df0d854a817325",
+      "diff": "--- a/rust/data/playbooks/testing.md\n+++ b/rust/data/playbooks/testing.md\n@@ -37,3 +37,6 @@\n - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.\n - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.\n - Tests sharing a fixed temp path, port or database → isolate per test.\n+\n+## Learned playbook\n+- Make the minimal edit before reading further.\n",
+      "delta": {
+        "add": [
+          "Make the minimal edit before reading further."
+        ],
+        "replace": [],
+        "remove": []
+      }
+    },
+    {
+      "round": 1,
+      "candidate": "cand_2",
+      "playbook_sha256": "1204a6689b303ee99c051bafe3263159b76cfed277b6cbea1482fa2968e29b31",
+      "diff": "--- a/rust/data/playbooks/testing.md\n+++ b/rust/data/playbooks/testing.md\n@@ -37,3 +37,7 @@\n - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.\n - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.\n - Tests sharing a fixed temp path, port or database → isolate per test.\n+\n+## Learned playbook\n+- Run one narrow test.\n+- Make the minimal edit before reading further.\n",
+      "delta": {
+        "add": [
+          "Run one narrow test."
+        ],
+        "replace": [],
+        "remove": []
+      }
+    }
+  ],
+  "ace_evidence_source": {
+    "bad": "baseline",
+    "good": "candidate"
+  },
+  "direct_evidence_source": {
+    "bad": "baseline",
+    "good": "candidate"
+  }
+}

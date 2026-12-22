@@ -1,0 +1,12 @@
+{
+  "schema": "harness.approval-gap.policy/v1",
+  "requires_approval": true,
+  "subject_glob": "notes/*.md",
+  "approval_glob": "acks/*.md",
+  "subject_key": "note",
+  "approver_key": "acknowledger",
+  "decision_key": "status",
+  "approved_value": "accepted",
+  "exempt_authors": [],
+  "approver_required": ""
+}

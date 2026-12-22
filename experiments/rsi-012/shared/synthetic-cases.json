@@ -1,0 +1,77 @@
+{
+  "schema": "harness.rsi012.synthetic-cases/v1",
+  "provenance": "synthetic: invented names only; no organization, seat, product or correction from any pilot",
+  "cases": [
+    {
+      "id": "syn-allow-second-acknowledger",
+      "policy": {"requires_approval": true},
+      "files": {
+        "notes/n-1.md": "---\nnote: n-1\nauthor: alpha\n---\n# n-1\n",
+        "acks/n-1.md": "---\nnote: n-1\nacknowledger: beta\nstatus: accepted\n---\n# ack\n"
+      },
+      "args": ["notes/n-1.md"],
+      "expected_exit": 0
+    },
+    {
+      "id": "syn-block-missing-ack",
+      "policy": {"requires_approval": true},
+      "files": {"notes/n-2.md": "---\nnote: n-2\nauthor: alpha\n---\n# n-2\n"},
+      "args": ["notes/n-2.md"],
+      "expected_exit": 1
+    },
+    {
+      "id": "syn-block-self-ack",
+      "policy": {"requires_approval": true},
+      "files": {
+        "notes/n-3.md": "---\nnote: n-3\nauthor: alpha\n---\n# n-3\n",
+        "acks/n-3.md": "---\nnote: n-3\nacknowledger: alpha\nstatus: accepted\n---\n# ack\n"
+      },
+      "args": ["notes/n-3.md"],
+      "expected_exit": 1
+    },
+    {
+      "id": "syn-block-wrong-status",
+      "policy": {"requires_approval": true},
+      "files": {
+        "notes/n-4.md": "---\nnote: n-4\nauthor: alpha\n---\n# n-4\n",
+        "acks/n-4.md": "---\nnote: n-4\nacknowledger: beta\nstatus: declined\n---\n# ack\n"
+      },
+      "args": ["notes/n-4.md"],
+      "expected_exit": 1
+    },
+    {
+      "id": "syn-allow-not-required",
+      "policy": {"requires_approval": false},
+      "files": {"notes/n-5.md": "---\nnote: n-5\nauthor: alpha\n---\n# n-5\n"},
+      "args": ["notes/n-5.md"],
+      "expected_exit": 0
+    },
+    {
+      "id": "syn-allow-exempt-author",
+      "policy": {"requires_approval": true, "exempt_authors": ["alpha"]},
+      "files": {"notes/n-6.md": "---\nnote: n-6\nauthor: alpha\n---\n# n-6\n"},
+      "args": ["notes/n-6.md"],
+      "expected_exit": 0
+    },
+    {
+      "id": "syn-block-required-approver",
+      "policy": {"requires_approval": true, "approver_required": "gamma"},
+      "files": {
+        "notes/n-7.md": "---\nnote: n-7\nauthor: alpha\n---\n# n-7\n",
+        "acks/n-7.md": "---\nnote: n-7\nacknowledger: beta\nstatus: accepted\n---\n# ack\n"
+      },
+      "args": ["notes/n-7.md"],
+      "expected_exit": 1
+    },
+    {
+      "id": "syn-allow-sweep",
+      "policy": {"requires_approval": true},
+      "files": {
+        "notes/n-8.md": "---\nnote: n-8\nauthor: alpha\n---\n# n-8\n",
+        "acks/n-8.md": "---\nnote: n-8\nacknowledger: beta\nstatus: accepted\n---\n# ack\n"
+      },
+      "args": [],
+      "expected_exit": 0
+    }
+  ]
+}

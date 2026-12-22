@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi012.hypothesis/v1",
+  "id": "cand_rsi012_approval_gap",
+  "version": 1,
+  "title": "Approval-gap check by local policy",
+  "abstract": true,
+  "hypothesis": "A change that the local policy requires to be approved is refused before it is published when the approval is missing, given by the author, not approved, by someone the policy does not accept, or for another subject. Every organization-specific detail comes from a local policy file: which paths are subjects, where approval records live, the field names, the approved value, authors exempt from approval, and an optional required approver.",
+  "assumptions": [
+    "Subjects and approvals are Markdown files with a `key: value` front-matter block.",
+    "A subject is identified by its file stem; an approval record names the subject stem in a configurable field.",
+    "An approval is valid when it names an approver other than the author (and equal to the required approver when the policy names one) and its decision equals the policy's approved value.",
+    "Organizations without an approval rule say so in their own policy (`requires_approval: false`); the check is then a no-op for them."
+  ],
+  "not_included": [
+    "No organization name, seat name, product name, repository path, correction text, evidence id or lesson from any pilot.",
+    "No test case taken from a real repository; the synthetic cases use invented paths and names."
+  ],
+  "synthetic_tests": "synthetic-cases.json (8 cases) run by synthetic-tests.py; invented paths notes/ and acks/, invented names alpha, beta, gamma."
+}

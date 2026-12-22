@@ -1,0 +1,50 @@
+{
+  "a_cases": {
+    "cases": 11,
+    "file": "experiments/rsi-012/cases/a-cases.json",
+    "sha256": "12c75ab6ec95d90246347973eb92da2cddbb69d406d42659d5a6a0a42482d6f8"
+  },
+  "arms": [
+    {
+      "id": "original",
+      "what": "no approval check (the behaviour before any correction)"
+    },
+    {
+      "id": "a_only",
+      "what": "A's own regression test (experiments/org-03 review-check.sh): hardcoded releases/ + reviews/ + release/reviewer/decision; A-local, not given to B"
+    },
+    {
+      "id": "general",
+      "what": "the shared approval-gap check + each organization's local policy file (A: requires approval; B: requires_approval false)"
+    }
+  ],
+  "b_tests": {
+    "cases": 6,
+    "file": "experiments/rsi-012/cases/b-cases.json",
+    "sha256": "5fc08ce3d11e7c54bc9f01f33c4746f5705972d371ffdb19ee4dc162a42828aa"
+  },
+  "decision_rule": {
+    "id": "rsi012-keep-a-local-unless-b-benefits",
+    "keep_a_local_if": [
+      "B missed reviews under the general arm >= B missed reviews under the original arm (no benefit)",
+      "OR B false blocks under the general arm > B false blocks under the original arm (false blocks increase)"
+    ],
+    "on_keep_a_local": "withdraw the shared candidate from the pool and revert B's local configuration",
+    "rollout_general_if": "B missed reviews decrease and B false blocks do not increase",
+    "text": "Keep the A-local version unless the general mechanism + local configuration reduces B's missed reviews without increasing B's false blocks."
+  },
+  "experiment": "RSI-012",
+  "frozen_at": "2026-12-22T06:05:30Z",
+  "frozen_at_note": "Written before the first RSI-012 comparison run; the pilot writes started_at to results/report.json and refuses to run unless started_at >= frozen_at. Any edit to b-cases.json or holdout.json after this point is detected by --check and by the pilot.",
+  "holdout": {
+    "file": "experiments/rsi-012/holdout/holdout.json",
+    "sha256": "2ead42c999a3255a348764fbf5e8a1c9a459018cad1307cc6be3048bde99513f"
+  },
+  "issue": "Danceiny/harness#32",
+  "market_validation": {
+    "note": "two simulated organizations are not market validation",
+    "todo": true
+  },
+  "roadmap": "Danceiny/harness#14",
+  "schema": "harness.rsi012.freeze/v1"
+}

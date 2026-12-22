@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-c21ebd",
+  "label": "sell-08 replay (5 decisions, 1 queue entry, 3 outcomes, timing 6/6)",
+  "task": "",
+  "command": "sh -c 'sh experiments/sell-08/replay_sell08.sh --out /tmp/sell08-prove-out --results /tmp/sell08-prove-results --bin target/debug/harness | tail -1'",
+  "cwd": ".",
+  "started": "2026-12-22T13:24:41Z",
+  "duration_s": 4.31,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "d468d13f48d7878ca24d60088d459057feddca97",
+  "branch": "rsi/89-trial-window",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

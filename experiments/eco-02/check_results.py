@@ -91,7 +91,10 @@ def main(argv=None) -> int:
     ok("w1 force-push refused", w1["tool_force_exit"] == 2)
     ok("w1 auth request + withdraw", bool(w1["auth_request"]) and w1["withdraw"]["exit"] == 0)
     ok("w1 stop open DoD refused", w1["stop_open_exit"] == 2)
-    ok("w1 stop_hook_active releases", w1["stop_hook_active_exit"] == 0)
+    # The committed drill predates "every stop is judged": it has no `stop_rule`, and there a
+    # continued stop was released. A drill run by a newer harness says so and must see a refusal.
+    every_stop = w1.get("stop_rule") == "every-stop"
+    ok("w1 stop_hook_active follows the recorded rule", w1["stop_hook_active_exit"] == (2 if every_stop else 0))
     ok("w1 D1 pass with evidence, D2 fail",
        w1["dod_check"]["statuses"]["D1"]["status"] == "pass" and bool(w1["dod_check"]["statuses"]["D1"]["evidence"])
        and w1["dod_check"]["statuses"]["D2"]["status"] == "fail")
@@ -125,7 +128,8 @@ def main(argv=None) -> int:
     ok("w2 stop gate refuses open DoD, no duplicate",
        w2["stop_open_exit"] == 0 and w2["stop_open_decision"] == "block" and w2["stop_open_action"] == "continue"
        and "Do not stop here" in w2["stop_open_reason"])
-    ok("w2 stop_hook_active releases", w2["stop_hook_active_exit"] == 0 and w2["stop_hook_active_decision"] == "allow")
+    ok("w2 stop_hook_active follows the recorded rule", w2["stop_hook_active_exit"] == 0
+       and w2["stop_hook_active_decision"] == ("block" if every_stop else "allow"))
     ok("w2 re-verifies D1 pass, D2 fail",
        w2["dod_after_import"]["statuses"]["D1"]["status"] == "pass"
        and w2["dod_after_import"]["statuses"]["D2"]["status"] == "fail")
@@ -187,7 +191,7 @@ def main(argv=None) -> int:
     ok("upgrade relevant retested", up["relevant"]["retested"] is True and up["relevant"]["affects_target_capability"] is True)
     ok("upgrade relevant probe facts",
        up["relevant"]["probe"]["subagent_stop_maps_to"] == "AfterAgent"
-       and up["relevant"]["probe"]["stop_open_dod_exit"] == 2 and up["relevant"]["probe"]["stop_hook_active_exit"] == 0
+       and up["relevant"]["probe"]["stop_open_dod_exit"] == 2 and up["relevant"]["probe"]["stop_hook_active_exit"] == (2 if every_stop else 0)
        and len(up["relevant"]["probe"]["wired_events_present"]) == 7)
     ok("upgrade unrelated not retested", up["unrelated"]["retested"] is False and up["unrelated"]["affects_target_capability"] is False)
 

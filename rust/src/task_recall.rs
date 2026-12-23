@@ -507,7 +507,7 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
         .spawn()
         .map_err(|error| HarnessError::new(error.to_string()))?;
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(input.as_bytes());
+        let _ = util::feed(&mut stdin, input.as_bytes());
     }
     let limit = Duration::from_secs(timeout_seconds);
     loop {

@@ -10,7 +10,21 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
-- **`harness doctor` does not call a tool wired in when its CLI cannot start.** A directory on disk can still be found, and the warning that the CLI cannot start stays. Doctor no longer also reports that tool as wired in or OK, including when hooks are already in place. Integration levels are unchanged.
+- **The stop gate judges every stop of a turn.** On Claude Code it refused once and let the next stop through,
+  because `stop_hook_active` was set. Now the limits alone end a turn: three refusals without progress, ten
+  against the same items, or twelve in one turn (new: `[stop] max_blocks_per_turn`). The task then stalls and you
+  are notified. Progress is another open item, a changed tree or new evidence; a bare `ls` no longer counts.
+  An unreviewed output counts against the same limits. A turn may pause once for each running subagent or check.
+- **The hooks answer faster.** The built-in tripwire patterns are compiled when a command first needs them,
+  and one that cannot match how the command begins is not compiled. Release build on a 4-core Linux machine:
+  before a tool call 83 ms to 40 ms, on a message 80 ms to 23 ms. Your own rules are still compiled, and
+  mistakes in them reported, when the policy is read. A pattern that cannot be compiled counts as tripped.
+- **`make verify` uses every core.** `scripts/rust-test.sh` deals the unit tests out to several processes, runs
+  the other test programs beside them, and fails if a listed unit test did not run. Dependencies are optimized
+  in debug builds. The same tests took 132 s instead of about 1,130 s on that machine. `HARNESS_TEST_JOBS`
+  limits it; under `harness resource run` it keeps to the budget it was given.
+
+## [0.2.5] - 2026-12-23
 
 ### Added
 
@@ -30,11 +44,21 @@ All notable changes to this project are recorded here. The format follows
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
 
+- Rule references now recognize named Python tests in `test_*.py` and `*_test.py` alongside the code.
+
+- The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
+
 ### Changed
+
+- **`harness doctor` does not call a tool wired in when its CLI cannot start.** A directory on disk can still be found, and the warning that the CLI cannot start stays. Doctor no longer also reports that tool as wired in or OK, including when hooks are already in place. Integration levels are unchanged.
 
 - **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
 
 ### Fixed
+
+- **`harness done` finishes when a command it feeds does not read.** A task recall, notify or archive command that
+  ended without reading its input could end harness too, with no message: the task was closed and the steps after
+  it did not run.
 
 - **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
   verdicts could miss it, so an old pass could be reused.
@@ -712,7 +736,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Danceiny/harness/compare/v0.2.1...v0.2.2

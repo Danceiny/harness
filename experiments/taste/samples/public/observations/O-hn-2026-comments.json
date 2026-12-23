@@ -1,0 +1,42 @@
+{
+  "schema": "harness.taste.observation/v1",
+  "id": "O-hn-2026-comments",
+  "style_id": "glassmorphism",
+  "source_id": "hn-algolia-comments",
+  "source_version": "2026-12-23",
+  "collected_at": "2026-12-23T10:15:00Z",
+  "event_at": "2026-11-30T00:00:00Z",
+  "window": {
+    "start": "2026-01-01T00:00:00Z",
+    "end": "2026-11-30T23:59:59Z"
+  },
+  "region": "global",
+  "unit": "comment_count",
+  "unit_scale": "count",
+  "denominator": {
+    "unknown": "non_exhaustive_search_no_denominator"
+  },
+  "value": 49,
+  "sample_size": {
+    "unknown": "non_exhaustive_search_no_sample_size"
+  },
+  "content_digest": "e963ca2ab0af0d2d599ae2f54b58ec32ba114a24c4bb43ef82af3dbfd560b2e7",
+  "payload": {
+    "query": "glassmorphism",
+    "tags": "comment",
+    "hits": 49,
+    "exhaustive": false,
+    "synthetic": true
+  },
+  "visibility": "public",
+  "authorization_scope": "public_no_auth",
+  "evidence": {
+    "url": "https://hn.algolia.com/api/v1/search_by_date",
+    "query": {
+      "query": "glassmorphism",
+      "tags": "comment"
+    }
+  },
+  "synthetic": true,
+  "notes": "synthetic non-exhaustive comment count; never read as population growth or fatigue"
+}

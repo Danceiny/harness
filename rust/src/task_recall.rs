@@ -9,7 +9,6 @@
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -501,49 +500,24 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
         "HARNESS_RECALL_OP",
         body.get("op").and_then(Value::as_str).unwrap_or(""),
     );
-    // The CLI uses default SIGPIPE for shell pipelines. UnixStream writes suppress
-    // SIGPIPE locally, so a bridge that exits before reading cannot kill "done".
-    let limit = Duration::from_secs(timeout_seconds);
-    let (mut input_stream, reader) =
-        UnixStream::pair().map_err(|error| HarnessError::new(error.to_string()))?;
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::fd::AsRawFd;
-        let enabled: libc::c_int = 1;
-        // SAFETY: the socket and the integer option remain live for the call.
-        let rc = unsafe {
-            libc::setsockopt(
-                input_stream.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_NOSIGPIPE,
-                std::ptr::addr_of!(enabled).cast(),
-                std::mem::size_of_val(&enabled) as libc::socklen_t,
-            )
-        };
-        if rc != 0 {
-            return Err(HarnessError::new(std::io::Error::last_os_error().to_string()));
-        }
-    }
-    input_stream
-        .set_write_timeout(Some(limit))
-        .map_err(|error| HarnessError::new(error.to_string()))?;
-    let mut process = child
-        .stdin(Stdio::from(std::os::fd::OwnedFd::from(reader)))
+    let mut child = child
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| HarnessError::new(error.to_string()))?;
-    drop(child); // Release the parent's copy of the reader before writing.
-    let sent = input_stream.write_all(input.as_bytes());
-    drop(input_stream);
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = util::feed(&mut stdin, input.as_bytes());
+    }
+    let limit = Duration::from_secs(timeout_seconds);
     loop {
-        if let Ok(Some(status)) = process.try_wait() {
+        if let Ok(Some(status)) = child.try_wait() {
             let mut stdout = String::new();
-            if let Some(mut pipe) = process.stdout.take() {
+            if let Some(mut pipe) = child.stdout.take() {
                 let _ = std::io::Read::read_to_string(&mut pipe, &mut stdout);
             }
             let mut stderr = String::new();
-            if let Some(mut pipe) = process.stderr.take() {
+            if let Some(mut pipe) = child.stderr.take() {
                 let _ = std::io::Read::read_to_string(&mut pipe, &mut stderr);
             }
             if !status.success() {
@@ -553,7 +527,6 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
                     util::one_line(&stderr, 200)
                 );
             }
-            sent.map_err(|error| HarnessError::new(format!("task recall bridge input: {error}")))?;
             let trimmed = stdout.trim();
             if trimmed.is_empty() {
                 return Ok(json!({"tasks": []}));
@@ -567,8 +540,7 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
             });
         }
         if started.elapsed() > limit {
-            let _ = process.kill();
-            let _ = process.wait();
+            let _ = child.kill();
             bail!("task recall bridge timed out after {timeout_seconds}s");
         }
         std::thread::sleep(Duration::from_millis(50));

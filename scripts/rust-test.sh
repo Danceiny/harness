@@ -1,0 +1,84 @@
+#!/bin/sh
+# Every Rust test, in as many processes as the machine has cores.
+#
+# `cargo test` runs one test program after another, and the unit tests share one lock (they change the
+# environment, which is process-wide), so most of that run used one core. Here the unit tests are dealt
+# out to several processes and the other programs run beside them. The unit tests are counted: a test
+# that was listed and did not run fails the run. Every part runs, whatever another part says.
+#
+#   scripts/rust-test.sh             all of it
+#   HARNESS_TEST_JOBS=1 ...          one at a time
+#   HARNESS_TEST_SHARDS=4 ...        how many processes the unit tests are dealt to
+set -eu
+cd "$(dirname "$0")/../rust"
+
+if [ "${1:-}" = --part ]; then # one part: <directory> <name>
+    dir=$2 name=$3 start=$(date +%s) code=0
+    case $name in
+        unit-*)
+            # The names are words: Rust paths hold no blank and nothing the shell expands.
+            # shellcheck disable=SC2046
+            cargo test --quiet -p harness --lib -- --exact $(cat "$dir/$name.names") ;;
+        rest) cargo test --quiet --workspace --exclude harness --all-targets --no-fail-fast &&
+            cargo test --quiet -p harness --bins ;;
+        *) cargo test --quiet -p harness --test "$name" ;;
+    esac >"$dir/$name.log" 2>&1 || code=$?
+    took=$(($(date +%s) - start))
+    if [ "$code" = 0 ]; then
+        echo "ok      $name (${took}s)"
+        : >"$dir/$name.ok"
+    else
+        echo "FAILED  $name (${took}s)"
+    fi
+    exit 0
+fi
+
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+# Under `harness resource run` the budget it was given is the budget.
+jobs=${HARNESS_TEST_JOBS:-${HARNESS_RESOURCE_JOBS:-$cores}}
+shards=${HARNESS_TEST_SHARDS:-$((cores * 2))}
+dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
+trap 'rm -rf "$dir"' EXIT
+trap 'exit 130' INT TERM
+
+cargo test --workspace --all-targets --no-run --quiet
+cargo test --quiet -p harness --lib -- --list >"$dir/list"
+sed -n 's/: test$//p' "$dir/list" >"$dir/names"
+listed=$(wc -l <"$dir/names" | tr -d ' ')
+[ "$listed" -gt 0 ] || { echo "rust-test: no unit test was listed" >&2; exit 1; }
+awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names") }' "$dir/names"
+
+{
+    # The longest first, so that none of them is left to run alone at the end. Only the order: a name
+    # that is gone is skipped, and every other test program follows.
+    slow="rsi012 host_104 golden host_102 rsi_005"
+    for name in $slow; do [ ! -e "tests/$name.rs" ] || echo "$name"; done
+    for file in tests/*.rs; do
+        name=$(basename "$file" .rs)
+        case " $slow " in *" $name "*) ;; *) echo "$name" ;; esac
+    done
+    for file in "$dir"/unit-*.names; do basename "$file" .names; done
+    echo rest
+} >"$dir/parts"
+xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" <"$dir/parts" || true
+
+failed=0
+while read -r name; do
+    [ -e "$dir/$name.ok" ] && continue
+    failed=$((failed + 1))
+    printf '\n==== %s ====\n' "$name"
+    cat "$dir/$name.log" 2>/dev/null || echo "it did not run"
+done <"$dir/parts"
+
+# Passed, failed and ignored, over the shards. A test that runs the test binary again prints a result
+# line of its own; the last one is the shard's.
+ran=0
+for file in "$dir"/unit-*.log; do
+    count=$(sed -n 's/^test result: .* \([0-9]*\) passed; \([0-9]*\) failed; \([0-9]*\) ignored;.*/\1 \2 \3/p' "$file" |
+        tail -n 1 | awk '{ print $1 + $2 + $3 }')
+    ran=$((ran + ${count:-0}))
+done
+printf '\nunit tests: %s of %s; parts: %s, %s failed\n' \
+    "$ran" "$listed" "$(wc -l <"$dir/parts" | tr -d ' ')" "$failed"
+[ "$ran" = "$listed" ] || { echo "rust-test: some unit tests did not run" >&2; exit 1; }
+[ "$failed" = 0 ]

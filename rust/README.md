@@ -7,7 +7,7 @@ documentation held to its command line (`tests/docs.rs`). The Python it was port
 `../legacy/` as a reference, to compare the two; nothing uses it.
 
 ```sh
-cargo test --workspace --all-targets --no-fail-fast   # unit tests, the golden corpus and the documentation, against the debug binary
+sh ../scripts/rust-test.sh   # every test, one process per core: unit tests, the golden corpus and the documentation, against the debug binary
 cargo build --release                  # the binary: ../target/release/harness (target-dir is ../target)
 ```
 

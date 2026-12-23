@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "harness"
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
 rust-version = "1.85"
 description = "An engineer that finishes the job: Definition of Done, evidence, authorization, a clock and a handoff for any coding agent."
@@ -37,6 +37,11 @@ toml_edit = "0.25"
 
 [profile.dev]
 debug = 0
+
+# The tests start the binary thousands of times, and an unoptimized regex engine made each start cost
+# most of a second. Only the dependencies: this crate still compiles as fast as before.
+[profile.dev.package."*"]
+opt-level = 3
 
 [profile.test]
 debug = 0

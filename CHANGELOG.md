@@ -21,6 +21,9 @@ All notable changes to this project are recorded here. The format follows
 - **`[environments]` names what is production.** harness reads names only (`--context`, namespace, host, the current
   kubeconfig context). Add the ones that do not say `prod`, and exempt the ones that do but are not. A command
   whose cluster cannot be told runs, and `harness retro` counts it.
+- **See which scripts hide a command that asks.** harness reads what `make <target>`, `npm run <script>` and shell
+  scripts of the project would run. It does not ask yet: `harness doctor` names the entry points that hold such a
+  command, `harness retro` counts the ones that ran, and you decide which get a rule.
 
 ### Changed
 

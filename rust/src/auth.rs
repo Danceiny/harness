@@ -2,7 +2,7 @@
 //!
 //! * Actions are *reversible by default*: nothing here slows ordinary work.
 //! * An irreversible action belongs to a **scenario** (money, external-message,
-//!   data-loss, exposure, publish, owner-decision). Tripwires catch the cases that
+//!   data-loss, exposure, publish, access, shared-change, owner-decision). Tripwires catch the cases that
 //!   can be seen in a command; the rest the agent declares with
 //!   `harness auth request`.
 //! * A command line is read as the simple commands it will run ([`crate::shell`]), so a
@@ -803,6 +803,8 @@ pub struct Policy {
     pub rules: Vec<Rule>,
     pub auto_after: i64,
     pub protected: Vec<String>,
+    /// Names of environments, as the engineer and the project declare them.
+    pub environments: crate::config::Environments,
     pub problems: Vec<String>,
     /// The exact targets the human took off a red line.
     reclassified: Vec<Reclassified>,
@@ -1098,6 +1100,7 @@ pub fn load_policy(project: Option<&Project>, refresh: bool) -> Policy {
 fn build_policy(project: Option<&Project>) -> Policy {
     let mut policy = Policy {
         auto_after: 3,
+        environments: Default::default(),
         protected: tripwires::PROTECTED_BRANCHES
             .iter()
             .map(|name| name.to_string())
@@ -1107,7 +1110,10 @@ fn build_policy(project: Option<&Project>) -> Policy {
     let builtin = builtin_policy();
     let user = read_policy_file(&paths::policy_file(), &mut policy.problems);
     let settings: AuthConfig = match config::load_engineer() {
-        Ok(config) => config.auth,
+        Ok(config) => {
+            policy.environments = config.environments;
+            config.auth
+        }
         Err(error) => {
             policy.problems.push(error.message);
             AuthConfig::default()
@@ -1198,9 +1204,15 @@ fn build_policy(project: Option<&Project>) -> Policy {
             if !project.problem().is_empty() {
                 policy.problems.push(project.problem().to_string());
             }
-            // The project can add protected branches, never take one away.
+            // The project can add protected branches and production names, never take one away.
             match project.config() {
-                Ok(config) => protected.extend(config.auth.protected_branches.iter().cloned()),
+                Ok(config) => {
+                    protected.extend(config.auth.protected_branches.iter().cloned());
+                    policy
+                        .environments
+                        .production
+                        .extend(config.environments.production.iter().cloned());
+                }
                 Err(error) => policy.problems.push(error.message),
             }
             let in_force = crate::contract::in_force(project);
@@ -1429,6 +1441,8 @@ pub const RED: &str = "red";
 const RED_APPROVAL_MINUTES: i64 = 30;
 /// Waiting for the human, and waiting for the asker to say what a red line affects.
 pub const PENDING: &str = "pending";
+/// Can be put back, and is asked about because other people are on it meanwhile.
+pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
@@ -2331,6 +2345,8 @@ pub struct Decision {
     pub level: String,
     /// What harness read about the action, for the human who is asked.
     pub facts: Vec<String>,
+    /// Let through because this machine could not tell what it reaches.
+    pub unread: Vec<String>,
 }
 
 impl Default for Decision {
@@ -2348,6 +2364,7 @@ impl Default for Decision {
             what: String::new(),
             level: String::new(),
             facts: Vec::new(),
+            unread: Vec::new(),
         }
     }
 }
@@ -2565,7 +2582,9 @@ pub fn inspect(
     let root = project
         .map(|project| project.root.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let context = tripwires::Context::new(&cwd, &root, policy.protected.clone());
+    let mut context = tripwires::Context::new(&cwd, &root, policy.protected.clone());
+    context.production = policy.environments.production.clone();
+    context.local = policy.environments.local.clone();
     let mut exempted: Vec<String> = Vec::new();
     let matches = classify(
         &policy,
@@ -2587,7 +2606,10 @@ pub fn inspect(
             decision.rule = exempted[0].clone();
             return decision;
         }
-        return Decision::new(ALLOW);
+        let mut decision = Decision::new(ALLOW);
+        decision.unread = context.unread.take();
+        decision.unread.dedup();
+        return decision;
     }
     let key = project_key(project);
     let mut state: Option<Value> = None;
@@ -2827,6 +2849,13 @@ pub fn gate(
         return Ok(decision);
     }
     if decision.action == ALLOW {
+        for unread in &decision.unread {
+            journal::log(
+                "auth.unclassified",
+                project,
+                vec![("what", Value::String(unread.clone()))],
+            );
+        }
         for grant in &decision.grants {
             use_grant(grant.get("id").and_then(Value::as_str).unwrap_or_default())?;
             journal::log(
@@ -4732,7 +4761,8 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # (`harness auth policy` prints the result, `harness auth check -- <command>`
 # shows how a command is classified).
 #
-# What can be undone is never asked about. Everything below tunes what cannot.
+# What can be undone, and reaches nobody else meanwhile, is never asked about.
+# Everything below tunes the rest.
 
 # Switch a built-in rule off. Keep this line above every [table]: in TOML a key
 # belongs to the table written before it.
@@ -4748,7 +4778,7 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # [scenario.publish]
 # mode = "deny"             # this engineer never publishes
 
-# Red lines (money, data-loss, exposure, publish) ask every time and never become
+# Red lines (money, data-loss, exposure, publish, access) ask every time and never become
 # standing. They can be forbidden, not switched off. One exact target can be taken
 # off the line: it still asks, and three yeses in a row are remembered.
 # [[reclassify]]
@@ -5054,6 +5084,17 @@ mod tests {
             "money.cloud-purchase",
             "money.crypto-send",
             "money.mcp",
+            "publish.foreign-remote",
+            "access.cloud",
+            "access.github",
+            "access.cluster",
+            "shared-change.cluster",
+            "shared-change.host",
+            "shared-change.infrastructure",
+            "shared-change.deploy-script",
+            "shared-change.image-push",
+            "shared-change.protected-push",
+            "shared-change.pull-request-merge",
         ]
         .into_iter()
         .collect();
@@ -5189,12 +5230,10 @@ mod tests {
         let (_dir, work) = work_dir("auth-miss-");
         let negatives: &[&[&str]] = &[
             &[
-                "git push origin main",
                 "git push --force origin my-feature",
                 "git push -f origin fix/main-menu",
                 "git push --force-with-lease origin feature/release-notes",
                 "git push --force origin HEAD:refs/heads/my-topic",
-                "git push -u origin main",
                 "git commit -m 'git push --force origin main'",
             ],
             &[
@@ -5239,7 +5278,6 @@ mod tests {
             ],
             &[
                 "terraform plan -destroy",
-                "terraform apply",
                 "kubectl delete pod web-1",
                 "kubectl get namespaces",
                 "terraform plan -destroy -out x",
@@ -5282,7 +5320,6 @@ mod tests {
                 "mvn -B verify",
                 "make publish-docs",
                 "npm run publish:docs",
-                "docker push repo/img:tag",
                 "git commit -m \"fix npm publish step\"",
                 "python3 -m pytest -k publish",
             ],
@@ -5405,7 +5442,6 @@ mod tests {
             "psql -c 'select 1'",
             "sed -i s/a/b/ file.txt",
             "gh pr create --draft",
-            "gh pr merge 12 --squash",
             "gh issue close 7",
             "curl https://api.example.com/health",
             "python3 scripts/migrate.py --dry-run",
@@ -5416,6 +5452,272 @@ mod tests {
         ] {
             let decision = decide_at(&work, command);
             assert_eq!(decision.action, ALLOW, "{}", command);
+        }
+    }
+
+    /// A checkout of `acme/shop` on main, with somebody else's `upstream` and a second repository of ours.
+    fn shop(work: &Path) {
+        let git = |args: &[&str]| {
+            let done = std::process::Command::new("git").arg("-C").arg(work).args(args).output();
+            assert!(done.expect("git runs").status.success(), "{:?}", args);
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["remote", "add", "origin", "git@github.com:acme/shop.git"]);
+        git(&["remote", "add", "fork", "https://github.com/Acme/shop-fork"]);
+        git(&["remote", "add", "upstream", "https://github.com/other/shop.git"]);
+    }
+
+    /// The machine running the tests may have a cluster of its own.
+    fn away_from_home(command: &str) -> String {
+        if command.starts_with("kubectl") || command.starts_with("helm") {
+            format!("KUBECONFIG=/nonexistent {}", command)
+        } else {
+            command.to_string()
+        }
+    }
+
+    #[test]
+    fn what_other_people_are_on_is_asked_about() {
+        let _home = Home::new("auth-shared-");
+        let (_dir, work) = work_dir("auth-shared-");
+        shop(&work);
+        let mut wrong: Vec<String> = Vec::new();
+        for (rule, command) in [
+            ("shared-change.pull-request-merge", "gh pr merge 12 --squash"),
+            ("shared-change.cluster", "kubectl --context prod delete deployment api"),
+            ("shared-change.cluster", "kubectl apply -f prod.yaml"),
+            ("shared-change.cluster", "kubectl -n prod-shop scale deploy api --replicas=0"),
+            ("shared-change.cluster", "helm upgrade api ./chart -n prod"),
+            ("shared-change.infrastructure", "terraform apply -auto-approve"),
+            ("access.cloud", "aws iam attach-user-policy --user-name x --policy-arn arn:aws:iam::aws:policy/AdministratorAccess"),
+            ("access.cloud", "aws --profile p iam create-access-key --user-name x"),
+            ("access.github", "gh secret set TOKEN --body x"),
+            ("access.github", "gh api -X PUT repos/o/r/branches/main/protection --input p.json"),
+            ("shared-change.deploy-script", "./deploy.sh prod"),
+            ("shared-change.deploy-script", "bash scripts/deploy.sh production"),
+            ("shared-change.deploy-script", "make deploy-prod"),
+            ("shared-change.deploy-script", "make publish"),
+            ("shared-change.image-push", "docker push registry/x:1"),
+            ("shared-change.host", "ssh prod-1 systemctl restart api"),
+            ("publish.foreign-remote", "git push git@github.com:other/public.git main"),
+            ("data-loss.sql-drop-remote", "psql -h db.prod -c 'ALTER TABLE t DROP COLUMN c'"),
+            ("data-loss.sql-drop-remote", "psql -h db.prod -c 'UPDATE t SET a=1'"),
+            ("shared-change.deploy-script", "python3 scripts/migrate.py --env production"),
+            ("shared-change.cluster", "kubectl --context=prod-eu rollout restart deploy/api"),
+            ("shared-change.host", "ssh deploy@prod-2 'sudo systemctl stop api'"),
+            ("access.cloud", "gcloud projects add-iam-policy-binding p --member user:x --role roles/owner"),
+            ("access.cloud", "vault kv put secret/x a=b"),
+            ("shared-change.deploy-script", "npm run release:prod"),
+            ("shared-change.infrastructure", "terragrunt run-all apply"),
+            // Written after the rules, to see what they do with a line nobody tuned them for.
+            ("shared-change.cluster", "kubectl config use-context staging && kubectl --context prod-us apply -f api.yaml"),
+            ("shared-change.cluster", "helm --kube-context prod uninstall api"),
+            ("shared-change.cluster", "helm upgrade api ./chart -f values-prod.yaml"),
+            ("shared-change.cluster", "kubectl --kubeconfig ~/.kube/prod.yaml scale deploy/api --replicas=1"),
+            ("access.cluster", "kubectl --context prod create secret generic db --from-literal=p=x"),
+            ("access.cluster", "kubectl -n production delete rolebinding admins"),
+            ("access.github", "gh api repos/o/r/collaborators/kim -X PUT -f permission=admin"),
+            ("access.github", "gh api repos/o/r/rulesets --input rules.json"),
+            ("access.cloud", "aws secretsmanager put-secret-value --secret-id db --secret-string x"),
+            ("access.cloud", "az role assignment create --assignee x --role Owner"),
+            ("shared-change.host", "ssh -p 2222 root@web.prod.internal 'docker compose down'"),
+            ("shared-change.host", "ssh prod-1 'rm -rf /srv/app/cache'"),
+            ("shared-change.infrastructure", "tofu -chdir=infra apply plan.out"),
+            ("shared-change.infrastructure", "pulumi up --yes --stack eu"),
+            ("shared-change.infrastructure", "npx cdk deploy ApiStack"),
+            ("shared-change.deploy-script", "ENV=prod ./scripts/deploy.sh"),
+            ("shared-change.deploy-script", "make deploy ENV=production"),
+            ("shared-change.deploy-script", "yarn deploy:prod"),
+            ("shared-change.image-push", "docker buildx build -t reg.example.com/shop/api:3 --push ."),
+            ("shared-change.image-push", "helm push api-1.0.0.tgz oci://reg.example.com/charts"),
+            ("shared-change.protected-push", "git push origin main"),
+            ("shared-change.protected-push", "git push -u origin HEAD:release/2"),
+            ("shared-change.protected-push", "git push"),
+            ("shared-change.pull-request-merge", "gh api -X PUT repos/acme/shop/pulls/12/merge"),
+            ("publish.foreign-remote", "git push https://github.com/other/shop.git feat/x"),
+            ("publish.foreign-remote", "git push upstream --tags"),
+            ("data-loss.sql-drop-remote", "mysql -h db.prod -e 'ALTER TABLE t DROP INDEX i, DROP COLUMN c'"),
+            ("data-loss.sql-drop-remote", "psql -h db.prod -c 'update t set a=1; select 1 from t where a=2'"),
+        ] {
+            let decision = decide_at(&work, &away_from_home(command));
+            let red = !rule.starts_with("shared-change.");
+            if decision.rule != rule || (decision.level == RED) != red {
+                wrong.push(format!("{} gave {:?}", command, decision.rule));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn reading_rehearsing_and_other_environments_are_not_asked_about() {
+        let _home = Home::new("auth-unshared-");
+        let (_dir, work) = work_dir("auth-unshared-");
+        shop(&work);
+        let mut wrong: Vec<String> = Vec::new();
+        for command in [
+            "kubectl apply -f deploy.yaml",
+            "kubectl rollout undo deploy/web",
+            "kubectl --context prod get pods",
+            "kubectl -n prod logs deploy/api",
+            "kubectl --context prod apply -f x.yaml --dry-run=server",
+            "kubectl -n product-dev apply -f x.yaml",
+            "helm upgrade api ./chart -n staging",
+            "terraform plan",
+            "aws iam list-users",
+            "aws iam get-user --user-name x",
+            "gh secret list",
+            "gh api repos/o/r/branches/main/protection",
+            "./deploy.sh staging",
+            "make deploy",
+            "make test",
+            "npm run build",
+            "docker build -t x .",
+            "gh pr create --draft",
+            "git push origin feat/x",
+            "cat scripts/deploy.sh production.md",
+            "grep -rn deploy prod",
+            "vim deploy.prod.yaml",
+            "git commit -m 'make publish on prod'",
+            "ssh staging 'systemctl restart app'",
+            "npm install",
+            "aws s3 cp build.zip s3://artifacts/",
+            "kubectl -n live-reload-dev get pods",
+            "kubectl -n staging delete pod api-1",
+            "helm list -n prod",
+            "helm upgrade api ./chart -n prod --dry-run",
+            "ssh prod-1 uptime",
+            "ssh prod-1 'tail -100 /var/log/app.log'",
+            "psql -h db.prod -c 'UPDATE t SET a=1 WHERE id=3'",
+            "psql -h localhost -c 'ALTER TABLE t DROP COLUMN c'",
+            "psql -h db.prod -c 'select * from t'",
+            "git push -u origin claude/x",
+            "git push git@github.com:acme/shop.git feat/x",
+            "npm run deploy:staging",
+            "python3 scripts/migrate.py --dry-run",
+            "bash scripts/test_deploy.sh",
+            "make release-notes",
+            "docker compose up -d",
+            "docker pull x",
+            "gcloud projects get-iam-policy p",
+            "gh pr view 12",
+            "gh pr checks 12",
+            "kubectl create secret generic x --dry-run=client -o yaml",
+            "npm publish --dry-run",
+            // As above: nobody tuned the rules for these.
+            "kubectl --context kind-prod apply -f x.yaml",
+            "kubectl --context staging apply -f deploy.yaml",
+            "kubectl --context prod rollout status deploy/api",
+            "kubectl -n live-chat apply -f x.yaml",
+            "kubectl --context pre-prod delete pod x",
+            "helm template api ./chart -n prod",
+            "ssh prod-1 'systemctl status api'",
+            "ssh prod-1 'docker ps'",
+            "ssh pre-prod-1 'systemctl restart api'",
+            "terraform -chdir=infra validate",
+            "terraform apply -help",
+            "cdk diff",
+            "pulumi preview",
+            "docker push localhost:5000/api:1",
+            "docker buildx build -t reg.example.com/shop/api:3 .",
+            "docker compose pull",
+            "./deploy.sh --dry-run prod",
+            "vim scripts/deploy-prod.sh",
+            "git push fork feat/x",
+            "git push --dry-run origin main",
+            "git push origin v1.2",
+            "git push --tags",
+            "gh pr view 12 --json mergeable",
+            "gh pr merge 12 --disable-auto",
+            "gh api repos/o/r/actions/secrets",
+            "gh api -X GET repos/o/r/collaborators -f per_page=100",
+            "aws secretsmanager get-secret-value --secret-id db",
+            "vault kv get secret/x",
+            "psql -h db.prod -c 'ALTER TABLE t DROP CONSTRAINT c'",
+            "psql -h db.prod -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'",
+        ] {
+            let decision = decide_at(&work, &away_from_home(command));
+            if decision.action != ALLOW {
+                wrong.push(format!("{} gave {:?}", command, decision.rule));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_shared_change_is_remembered_by_what_it_reaches() {
+        let _home = Home::new("auth-reach-");
+        let (_dir, work) = work_dir("auth-reach-");
+        shop(&work);
+        for (scope, commands) in [
+            ("pull-request-merge:acme/shop", ["gh pr merge 1 --squash", "gh pr merge 2", "gh pr merge 3 --rebase", "gh pr merge 4"]),
+            ("image:reg.example.com/shop/api", [
+                "docker push reg.example.com/shop/api:1", "docker push reg.example.com/shop/api:2",
+                "docker build -t reg.example.com/shop/api:3 --push .", "docker push reg.example.com/shop/api",
+            ]),
+            ("protected-push:acme/shop:main", ["git push", "git push origin main", "git push origin HEAD:main", "git push -u origin main"]),
+            ("cluster:apply:prod/shop", [
+                "kubectl --context prod -n shop apply -f a.yaml", "kubectl --context prod -n shop apply -f b.yaml",
+                "kubectl -n shop --context=prod apply -k .", "kubectl --context prod -n shop apply -f c.yaml",
+            ]),
+        ] {
+            for command in &commands[..3] {
+                let decision = gate_cmd(&work, command, command);
+                assert_eq!((decision.action.as_str(), decision.scope.as_str()), (ASK, scope), "{}", command);
+                approve_pending(true, false, false);
+                assert_eq!(gate_cmd(&work, command, command).action, ALLOW, "{}", command);
+            }
+            assert_eq!(decide_at(&work, commands[3]).action, ALLOW, "{}", commands[3]);
+        }
+        for command in [
+            "gh pr merge 5 -R acme/other",
+            "docker push reg.example.com/shop/web:1",
+            "git push origin release/1",
+            "kubectl --context prod -n shop delete deploy api",
+            "kubectl --context prod -n pay apply -f a.yaml",
+        ] {
+            assert_eq!(decide_at(&work, command).action, ASK, "{}", command);
+        }
+    }
+
+    #[test]
+    fn a_shared_change_can_be_switched_off_and_access_cannot() {
+        let home = Home::new("auth-unshare-");
+        let (_dir, work) = work_dir("auth-unshare-");
+        write_policy(&home, "disable = [\"shared-change.image-push\", \"access.github\"]\n");
+        assert_eq!(decide_at(&work, "docker push reg.example.com/api:1").action, ALLOW);
+        assert_eq!(decide_at(&work, "terraform apply").action, ASK);
+        assert_eq!(decide_at(&work, "gh secret set TOKEN --body x").action, ASK);
+    }
+
+    #[test]
+    fn the_names_of_environments_are_the_humans_to_declare() {
+        let home = Home::new("auth-env-");
+        let (_dir, work) = work_dir("auth-env-");
+        write_engineer_toml(
+            &home,
+            "[environments]\nproduction = [\"eu-*\"]\nlocal = [\"prod-replica\"]\n",
+        );
+        assert_eq!(decide_at(&work, "kubectl --context eu-1 apply -f x.yaml").action, ASK);
+        assert_eq!(decide_at(&work, "kubectl --context us-1 apply -f x.yaml").action, ALLOW);
+        assert_eq!(decide_at(&work, "kubectl --context prod-replica apply -f x.yaml").action, ALLOW);
+        assert_eq!(decide_at(&work, "ssh prod-replica 'systemctl restart x'").action, ALLOW);
+    }
+
+    #[test]
+    fn the_current_context_decides_and_an_unknown_one_is_said_out_loud() {
+        let _home = Home::new("auth-kube-");
+        let (_dir, work) = work_dir("auth-kube-");
+        let config = work.join("config");
+        let command = format!("KUBECONFIG={} kubectl apply -f x.yaml", config.display());
+        let decision = gate_cmd(&work, &command, "k");
+        assert_eq!(decision.action, ALLOW);
+        assert_eq!(decision.unread.len(), 1, "{:?}", decision.unread);
+        assert_eq!(journal::tail(9, &["auth.unclassified"], "").len(), 1);
+        for (name, action) in [("prod-eu", ASK), ("\"staging\"", ALLOW), ("kind-prod", ALLOW)] {
+            std::fs::write(&config, format!("apiVersion: v1\ncurrent-context: {}\n", name)).unwrap();
+            let decision = decide_at(&work, &command);
+            assert_eq!(decision.action, action, "{}", name);
+            assert!(decision.unread.is_empty());
         }
     }
 
@@ -6237,15 +6539,15 @@ mod tests {
         let (_dir, work) = work_dir("auth-wide-");
         write_policy(
             &home,
-            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make deploy-\'\n\
+            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make ship-\'\n\
              scope = \"deploy\"\nstanding = \"rule\"\n",
         );
         for target in ["staging", "canary", "prod"] {
-            let decision = gate_cmd(&work, &format!("make deploy-{}", target), "a");
+            let decision = gate_cmd(&work, &format!("make ship-{}", target), "a");
             assert_eq!(decision.action, ASK, "{}", target);
             assert_eq!(decision.scope, "deploy", "{}", target);
             approve_pending(true, false, false);
-            let decision = gate_cmd(&work, &format!("make deploy-{}", target), "b");
+            let decision = gate_cmd(&work, &format!("make ship-{}", target), "b");
             assert_eq!(
                 decision.action, ALLOW,
                 "{} covered by the standing grant",
@@ -6260,10 +6562,10 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["deploy"]
         );
-        assert_eq!(decide_at(&work, "make deploy-everything").action, ALLOW);
+        assert_eq!(decide_at(&work, "make ship-everything").action, ALLOW);
         write_policy(
             &home,
-            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make deploy-\'\n\
+            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make ship-\'\n\
              standing = \"sometimes\"\n",
         );
         let policy = load_policy(None, true);
@@ -6600,7 +6902,7 @@ mod tests {
         gate_cmd(&work, FORCE, "a");
         let ident = first_pending_id();
         assert!(add_grant("", "", "", "", "", &ident).is_err());
-        for scenario in ["money", "data-loss", "exposure", "publish"] {
+        for scenario in ["money", "data-loss", "exposure", "publish", "access"] {
             assert!(add_grant(scenario, WILDCARD, WILDCARD, "", "", "").is_err());
         }
         assert!(grants(None).unwrap().is_empty());

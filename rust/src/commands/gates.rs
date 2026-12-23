@@ -1057,7 +1057,7 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
     }
     let project = maybe_project();
     let policy = auth::load_policy(project.as_ref(), true);
-    say("What can be undone is never asked about. Scenarios that are:");
+    say("What can be undone, and reaches nobody else meanwhile, is never asked about. Scenarios that are:");
     let mut names: Vec<&String> = policy.scenarios.keys().collect();
     names.sort();
     for name in names {
@@ -1518,8 +1518,10 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
                     .unwrap_or_default()
                     .is_empty()
             {
+                let shared = text_of(&request, "scenario") == auth::SHARED_CHANGE;
                 say(&format!(
-                    "This cannot be undone ({} / {}): {}",
+                    "{} ({} / {}): {}",
+                    if shared { "Other people use this" } else { "This cannot be undone" },
                     text_of(&request, "scenario"),
                     text_of(&request, "scope"),
                     command
@@ -3364,6 +3366,13 @@ mod tests {
         let base = TempDir::new("gates-golden-").unwrap();
         let repo = base.path().join("proj");
         testutil::repository(&repo);
+        // As the recorder's: the remote is a directory beside the checkout.
+        let origin = base.path().join("origin.git").to_string_lossy().into_owned();
+        let added = std::process::Command::new("git")
+            .args(["remote", "add", "origin", &origin])
+            .current_dir(&repo)
+            .status();
+        assert!(added.expect("git runs").success());
         // The lock first: the working directory is process-wide too, and is put back before it is let go.
         let mut home = Home::new("gates-golden-home-");
         let _cwd = CwdGuard(std::env::current_dir().unwrap());

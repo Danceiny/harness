@@ -1150,7 +1150,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![text(
                 "scenario",
-                "money, external-message, data-loss, exposure, publish, owner-decision ...",
+                "money, external-message, data-loss, exposure, publish, access, shared-change, owner-decision ...",
             )],
         );
         entry(

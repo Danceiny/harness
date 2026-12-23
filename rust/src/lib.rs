@@ -28,6 +28,7 @@ pub mod decisions;
 mod delivery;
 pub mod doctor;
 pub mod economics;
+pub mod environments;
 pub mod evolve;
 pub mod evidence;
 pub mod formal;

@@ -556,7 +556,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db.prod.internal#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:db.prod.internal#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -567,7 +567,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:10.0.0.5#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:10.0.0.5#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -578,7 +578,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -589,7 +589,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:prod-db#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:prod-db#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -600,7 +600,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:prod#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:prod#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -611,7 +611,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -622,7 +622,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:db1#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -633,7 +633,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:db.prod#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:db.prod#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -1420,12 +1420,12 @@
       ],
       "after": {}
     },
-    "auth-check/docker-push-allowed": {
+    "auth-check/docker-push-asks": {
       "expect": [
         {
           "step": 0,
-          "exit": 0,
-          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "exit": 3,
+          "out": "ask \u2014 Something other people use is changed \u2014 Pushing an image to a registry others pull from. (scenario shared-change, scope image:repo/img, rule shared-change.image-push)\n",
           "err": ""
         }
       ],
@@ -2844,7 +2844,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:sandbox-db#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:sandbox-db#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -2855,7 +2855,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:prod-db#<FP>, rule data-loss.sql-drop-remote)\n",
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine. (scenario data-loss, scope database:prod-db#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -2888,7 +2888,7 @@
         {
           "step": 0,
           "exit": 3,
-          "out": "ask \u2014 Production deploy \u2014 deploy (scenario prod-deploy, scope prod#<FP>, rule deploy)\n",
+          "out": "ask \u2014 Production deploy \u2014 deploy; and also: Something other people use is changed \u2014 Running a deploy, release or migration entry point against production (scenario prod-deploy, scope prod#<FP>, rule deploy)\n",
           "err": ""
         }
       ],

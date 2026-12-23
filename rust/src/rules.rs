@@ -135,7 +135,7 @@ impl Default for Scenario {
 #[serde(default)]
 pub struct Policy {
     pub defaults: PolicyDefaults,
-    /// By name: `money`, `external-message`, `data-loss`, `exposure`, `publish`, `owner-decision`, and the engineer's own.
+    /// By name: `money`, `external-message`, `data-loss`, `exposure`, `publish`, `access`, `shared-change`, `owner-decision`, and the engineer's own.
     pub scenario: BTreeMap<String, Scenario>,
     pub rule: Vec<Rule>,
     /// Ids of built-in rules switched off.
@@ -185,10 +185,10 @@ mod tests {
             toml::from_str(crate::data::POLICY_DEFAULT).expect("policy.default.toml");
         assert_eq!(
             policy.rule.len(),
-            22,
+            33,
             "the number of built-in tripwires is a documented fact"
         );
-        assert_eq!(policy.scenario.len(), 6);
+        assert_eq!(policy.scenario.len(), 8);
         assert_eq!(policy.defaults.auto_after, 3);
         let mail = policy
             .rule

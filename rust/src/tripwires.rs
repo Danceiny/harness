@@ -23,6 +23,7 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde::Serialize;
 
+use crate::environments;
 use crate::shell::{self, Segment};
 use crate::util;
 
@@ -85,6 +86,12 @@ pub struct Context<'a> {
     pub root: &'a str,
     /// Branch patterns the engineer protects.
     pub protected: Vec<String>,
+    /// Names the human says are production, beside those that say so themselves.
+    pub production: Vec<String>,
+    /// Names that are not, whatever they are called.
+    pub local: Vec<String>,
+    /// What a detector could not read off this machine: let through, and said out loud afterwards.
+    pub unread: RefCell<Vec<String>>,
     git_cache: RefCell<HashMap<(String, Vec<String>), String>>,
 }
 
@@ -94,6 +101,9 @@ impl Default for Context<'_> {
             cwd: "",
             root: "",
             protected: default_protected(),
+            production: Vec::new(),
+            local: Vec::new(),
+            unread: RefCell::new(Vec::new()),
             git_cache: RefCell::new(HashMap::new()),
         }
     }
@@ -110,8 +120,17 @@ impl<'a> Context<'a> {
             cwd,
             root,
             protected,
+            production: Vec::new(),
+            local: Vec::new(),
+            unread: RefCell::new(Vec::new()),
             git_cache: RefCell::new(HashMap::new()),
         }
+    }
+
+    pub fn cannot_tell(&self, what: &str, segment: &Segment) {
+        self.unread
+            .borrow_mut()
+            .push(format!("{}: {}", what, util::one_line(&segment.text(), 120)));
     }
 
     /// The place a command acts on, as part of its identity: the same words elsewhere are another action.
@@ -190,7 +209,7 @@ impl<'a> Context<'a> {
 }
 
 /// `fnmatch.fnmatchcase`: `*` crosses `/`, `?` is one character, `[seq]` a character class.
-fn fnmatch_case(name: &str, pattern: &str) -> bool {
+pub(crate) fn fnmatch_case(name: &str, pattern: &str) -> bool {
     fn translate(pattern: &str) -> String {
         let chars: Vec<char> = pattern.chars().collect();
         let mut out = String::new();
@@ -311,25 +330,25 @@ pub fn git_command(segment: &Segment) -> GitCommand {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Pushed {
-    name: String,
-    forced: bool,
-    removed: bool,
-    directory: String,
+pub(crate) struct Pushed {
+    pub(crate) name: String,
+    pub(crate) forced: bool,
+    pub(crate) removed: bool,
+    pub(crate) directory: String,
     /// What is pushed there, and to which remote.
     source: String,
-    remote: String,
+    pub(crate) remote: String,
 }
 
 /// What a ``git push`` does to branches; `*` stands for every branch.
-fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
+pub(crate) fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
     let command = git_command(segment);
     if command.subcommand != "push" {
         return Vec::new();
     }
     let args = command.args;
     let directory = command.directory;
-    let (mut force, mut delete, mut everything) = (false, false, false);
+    let (mut force, mut delete, mut everything, mut tags) = (false, false, false, false);
     let mut positional: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
@@ -349,6 +368,7 @@ fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
             if word == "--delete" || word == "--mirror" || word == "--prune" {
                 delete = true;
             }
+            tags = tags || word == "--tags";
             if word == "--all" || word == "--mirror" || word == "--branches" {
                 everything = true;
             }
@@ -365,13 +385,16 @@ fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
     } else {
         &positional[1..]
     };
-    if !(force
-        || delete
-        || specs
-            .iter()
-            .any(|spec| spec.starts_with('+') || spec.starts_with(':')))
-    {
-        return Vec::new();
+    if specs.is_empty() && tags && !force && !delete && !everything {
+        // `git push --tags` moves no branch, but it still goes somewhere.
+        return vec![Pushed {
+            name: "refs/tags/*".to_string(),
+            forced: false,
+            removed: false,
+            directory,
+            source: String::new(),
+            remote: positional.first().cloned().unwrap_or_else(|| "origin".to_string()),
+        }];
     }
 
     let current = || -> String {
@@ -699,6 +722,30 @@ fn destroys() -> &'static Regex {
     })
 }
 
+/// A column dropped, or an UPDATE that names no rows: as gone as a dropped table.
+fn rewrites(text: &str) -> bool {
+    static ALTERED: OnceLock<Regex> = OnceLock::new();
+    static DROPPED: OnceLock<Regex> = OnceLock::new();
+    static UPDATED: OnceLock<Regex> = OnceLock::new();
+    static NARROWED: OnceLock<Regex> = OnceLock::new();
+    let altered = ALTERED
+        .get_or_init(|| Regex::new(r"(?i)\balter\s+table\s[^;]*").expect("alter table pattern"));
+    let dropped = DROPPED.get_or_init(|| {
+        Regex::new(r"(?i)\bdrop\s+([\w`]+)").expect("drop pattern")
+    });
+    let updated = UPDATED.get_or_init(|| {
+        Regex::new(r#"(?i)\bupdate\s+(?:only\s+)?[\w`".\[\]]+\s+set\s[^;]*"#).expect("update pattern")
+    });
+    let narrowed = NARROWED.get_or_init(|| Regex::new(r"(?i)\b(?:where|limit)\b").expect("where pattern"));
+    // A constraint, an index or a default can be put back as it was.
+    let kept = ["constraint", "index", "key", "foreign", "primary", "check", "default", "not", "identity", "expression"];
+    altered
+        .find_iter(text)
+        .flat_map(|statement| dropped.captures_iter(statement.as_str()))
+        .any(|found| !kept.contains(&found[1].to_lowercase().as_str()))
+        || updated.find_iter(text).any(|found| !narrowed.is_match(found.as_str()))
+}
+
 fn flushes() -> &'static Regex {
     FLUSHES.get_or_init(|| Regex::new(r"(?i)\bflush(?:all|db)\b").expect("flush command pattern"))
 }
@@ -910,6 +957,7 @@ pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
     if name == "dropdb"
         || (name == "mysqladmin" && segment.args().iter().any(|word| word == "drop"))
         || destroys().is_match(&text)
+        || rewrites(&text)
     {
         // The command shows its own SQL; what comes from a file it does not.
         let sent = (!basis.is_empty())
@@ -1125,7 +1173,7 @@ pub fn live_payment_key(segment: &Segment, _context: &Context) -> Option<Hit> {
 pub type Detector = fn(&Segment, &Context) -> Option<Hit>;
 
 /// Every built-in detector, by name.
-pub const DETECTOR_NAMES: [&str; 7] = [
+pub const DETECTOR_NAMES: [&str; 15] = [
     "git-force-push",
     "git-delete-branch",
     "rm-root",
@@ -1133,6 +1181,14 @@ pub const DETECTOR_NAMES: [&str; 7] = [
     "redis-flush",
     "secret-upload",
     "live-payment-key",
+    "cluster-access",
+    "cluster-change",
+    "host-change",
+    "infra-apply",
+    "production-script",
+    "foreign-push",
+    "protected-push",
+    "pull-request-merge",
 ];
 
 /// The detector a rule names, or `None` when the name is not one of [`DETECTOR_NAMES`].
@@ -1145,6 +1201,14 @@ pub fn detector(name: &str) -> Option<Detector> {
         "redis-flush" => Some(redis_flush),
         "secret-upload" => Some(secret_upload),
         "live-payment-key" => Some(live_payment_key),
+        "cluster-access" => Some(environments::cluster_access),
+        "cluster-change" => Some(environments::cluster_change),
+        "host-change" => Some(environments::host_change),
+        "infra-apply" => Some(environments::infra_apply),
+        "production-script" => Some(environments::production_script),
+        "foreign-push" => Some(environments::foreign_push),
+        "protected-push" => Some(environments::protected_push),
+        "pull-request-merge" => Some(environments::pull_request_merge),
         _ => None,
     }
 }
@@ -1518,7 +1582,7 @@ mod tests {
 
     #[test]
     fn detector_names_are_the_built_ones() {
-        assert_eq!(DETECTOR_NAMES.len(), 7);
+        assert_eq!(DETECTOR_NAMES.len(), 15);
         assert!(DETECTOR_NAMES.iter().all(|name| detector(name).is_some()));
         assert!(detector("not-a-detector").is_none());
     }

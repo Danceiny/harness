@@ -46,6 +46,15 @@ level = "red"
 title = "Something is published and cannot be recalled"
 about = "Releasing a package or app version to a public registry or store."
 
+[scenario.access]
+level = "red"
+title = "Credentials or permissions change"
+about = "Granting or revoking access, creating or replacing keys and secrets, loosening a repository's protection."
+
+[scenario.shared-change]
+title = "Something other people use is changed"
+about = "A production cluster, host or deployment, provisioned infrastructure, a protected branch, a shared image."
+
 [scenario.owner-decision]
 title = "The decision belongs to the owner"
 about = "A new business concept, entity, state or money rule; a contractual or legal commitment; anything the human reserved. No tripwire can see this: declare it."
@@ -66,7 +75,9 @@ about = "A new business concept, entity, state or money rule; a contractual or l
 #   detect    a built-in detector, for what a regular expression cannot tell
 #             (see docs/authorization.md): git-force-push, git-delete-branch,
 #             rm-root, sql-destructive, redis-flush, secret-upload,
-#             live-payment-key.
+#             live-payment-key, cluster-access, cluster-change, host-change,
+#             infra-apply, production-script, foreign-push, protected-push,
+#             pull-request-merge.
 #   unless    exempts a match (same simple command).
 #   tool      a regular expression over a tool's name (connector tools).
 #   path      globs over the file a tool writes.
@@ -113,7 +124,7 @@ command = '^mkfs(?:\.\w+)?\b|^dd\b.*\bof=/dev/(?!null\b|zero\b|stdout\b|stderr\b
 id = "data-loss.sql-drop-remote"
 scenario = "data-loss"
 scope = "database"
-reason = "DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine."
+reason = "DROP, TRUNCATE, or a DELETE or UPDATE without a filter, against a database that is not on this machine."
 detect = "sql-destructive"
 
 [[rule]]
@@ -168,8 +179,7 @@ reason = "Sending a credentials file to another machine."
 detect = "secret-upload"
 
 # --- publish -----------------------------------------------------------------
-# A container image is not here: a tag can be moved back and an image deleted.
-# Add a rule for `docker push` in your own policy if your registry is not like that.
+# A container image is not here but under shared-change: a tag can be moved back and an image deleted.
 
 [[rule]]
 id = "publish.registry"
@@ -186,6 +196,100 @@ scope = "release"
 reason = "A public release notifies its watchers and is mirrored at once."
 command = '^gh{options}\s+release\s+create(?=\s|$)'
 unless = '\s(?:--draft|-d)(?=\s|$)'
+
+[[rule]]
+id = "publish.foreign-remote"
+scenario = "publish"
+scope = "foreign-remote"
+reason = "Pushing to a repository of another owner: what arrives there is theirs."
+detect = "foreign-push"
+
+# --- access ------------------------------------------------------------------
+
+[[rule]]
+id = "access.cloud"
+scenario = "access"
+scope = "cloud-access"
+reason = "Changing who may do what in the cloud, or the secrets kept there."
+command = '^aws{options}\s+(?:iam\s+(?:attach|detach|put|create|delete|update|add|remove|set|upload|reset|enable|deactivate)-[a-z0-9-]+|secretsmanager\s+(?:put-secret-value|update-secret|create-secret|rotate-secret|put-resource-policy)|ssm\s+put-parameter|kms\s+(?:put-key-policy|create-grant|disable-key))\b|^gcloud\b.*\s(?:(?:add|remove|set)-iam-policy(?:-binding)?|secrets\s+(?:create|versions\s+(?:add|destroy|disable))|iam\s+(?:service-accounts(?:\s+keys)?|roles)\s+(?:create|delete|update|disable|enable))\b|^az{options}\s+(?:role\s+(?:assignment|definition)\s+(?:create|delete|update)|keyvault\s+(?:secret\s+set|key\s+create|set-policy|delete-policy)|ad\s+(?:sp|app)\s+(?:create|delete|credential\s+reset)\S*)|^vault{options}\s+(?:write|delete|kv\s+(?:put|patch|delete|destroy)|policy\s+(?:write|delete)|token\s+create)\b'
+target = '(?:--(?:user|role|group|policy)-name|--member|--assignee|--secret-id)[=\s]+([\w@.:+/-]+)'
+
+[[rule]]
+id = "access.github"
+scenario = "access"
+scope = "github-access"
+reason = "Changing a repository's secrets, keys, members or branch protection."
+command = '^gh{options}\s+(?:secret\s+(?:set|delete|remove)|(?:ssh-key|gpg-key|repo\s+deploy-key)\s+(?:add|delete))\b|^gh{options}\s+api\b(?!.*\s(?:-X|--method)[=\s]*GET\b)(?=.*\s(?:(?:-X|--method)[=\s]*(?:PUT|POST|PATCH|DELETE)\b|-[fF]\b|--(?:raw-)?field\b|--input\b)).*/(?:collaborators|protection|rulesets|keys|actions/(?:secrets|permissions)|dependabot/secrets)(?:[/?\s]|$)'
+target = ['\bsecret\s+(?:set|delete|remove)\s+(\w+)', '\brepos/([\w.-]+/[\w.-]+)']
+
+[[rule]]
+id = "access.cluster"
+scenario = "access"
+scope = "cluster-access"
+reason = "Changing the secrets or roles of a production cluster."
+detect = "cluster-access"
+
+# --- shared-change -----------------------------------------------------------
+# These can be put back, but somebody else is on them meanwhile. A yes is remembered
+# for the target, not the command: the next pull request, tag or manifest counts too.
+
+[[rule]]
+id = "shared-change.cluster"
+scenario = "shared-change"
+scope = "cluster"
+reason = "Changing what runs in a production cluster."
+detect = "cluster-change"
+standing = "target"
+
+[[rule]]
+id = "shared-change.host"
+scenario = "shared-change"
+scope = "host"
+reason = "Restarting, stopping or deleting on a production host."
+detect = "host-change"
+standing = "target"
+
+[[rule]]
+id = "shared-change.infrastructure"
+scenario = "shared-change"
+scope = "infrastructure"
+reason = "Applying a change to provisioned infrastructure."
+detect = "infra-apply"
+standing = "target"
+
+[[rule]]
+id = "shared-change.deploy-script"
+scenario = "shared-change"
+scope = "deploy-script"
+reason = "Running a deploy, release or migration entry point against production."
+detect = "production-script"
+standing = "target"
+
+[[rule]]
+id = "shared-change.image-push"
+scenario = "shared-change"
+scope = "image"
+reason = "Pushing an image to a registry others pull from."
+command = '^(?:docker|podman|nerdctl|buildah){options}\s+(?:compose{options}\s+)?push(?=\s|$)|^docker{options}\s+(?:buildx\s+)?build\b.*\s--push\b|^skopeo{options}\s+copy\b.*\sdocker://\S+$|^helm{options}\s+push\b'
+unless = '\s(?:docker://|oci://)?(?:localhost|127\.0\.0\.1)[:/]\S*$|\s(?:-t|--tag)[=\s]+(?:localhost|127\.0\.0\.1)[:/]'
+standing = "target"
+target = ['\b(?:docker|podman|nerdctl|buildah)\b.*?\spush(?:\s+--platform\s+\S+|\s+-\S+)*\s+([^\s@-][^\s@]*?)(?=(?::[\w.-]+)?(?:@\S+)?(?:\s|$))', '\s(?:-t|--tag)[=\s]+([^\s@]+?)(?=(?::[\w.-]+)?(?:\s|$))', '\bskopeo\b.*\sdocker://([^\s@]+?)(?=(?::[\w.-]+)?(?:\s|$))', '\bhelm\b.*\s(oci://\S+)']
+
+[[rule]]
+id = "shared-change.protected-push"
+scenario = "shared-change"
+scope = "protected-push"
+reason = "Pushing straight to a protected branch."
+detect = "protected-push"
+standing = "target"
+
+[[rule]]
+id = "shared-change.pull-request-merge"
+scenario = "shared-change"
+scope = "pull-request-merge"
+reason = "Merging a pull request into a shared branch."
+detect = "pull-request-merge"
+standing = "target"
 
 # --- external-message --------------------------------------------------------
 

@@ -198,12 +198,12 @@ fn decide(
 
 fn request_line(request: &Value) -> String {
     format!(
-        "{} [{}] {}/{} — {}",
+        "{} ({}) [{}] {}/{}",
+        util::one_line(&text_of(request, "what"), 90),
         text_of(request, "id"),
         text_of(request, "state"),
         text_of(request, "scenario"),
-        text_of(request, "scope"),
-        util::one_line(&text_of(request, "what"), 90)
+        text_of(request, "scope")
     )
 }
 
@@ -242,6 +242,217 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+// The worktree whose checkout digest is `checkout`: the pinned root itself when it matches, else
+// a linked worktree of the same repository, found through git's worktree list from the root.
+fn checkout_root(project: &Project, checkout: &str) -> Option<PathBuf> {
+    if paths::checkout(&project.root) == checkout {
+        return Some(project.root.clone());
+    }
+    let (code, out, _) = util::git(&project.root, &["worktree", "list", "--porcelain"]);
+    if code != 0 {
+        return None;
+    }
+    out.lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .find(|root| root.is_dir() && paths::checkout(root) == checkout)
+}
+
+// A binding identifies the displayed action. It is public, never a credential.
+// A reply must arrive independently from the registered human-side host.
+fn codex_card(request: &Value, project: &Project) -> Result<Value> {
+    let key = auth::project_key(Some(project));
+    if request["project"] != key {
+        return Err(HarnessError::refused(
+            "Codex decision belongs to another project",
+        ));
+    }
+    // The host pins the repository (its project key names the place, shared by the main checkout
+    // and every linked worktree). The stored checkout names the worktree that filed the request;
+    // it is shown in the card and bound into its digest. A request filed before checkouts were
+    // recorded belongs to the main checkout, as in `auth::in_checkout`: the pinned root may
+    // present it only when it is that checkout.
+    let checkout = match request.get("checkout") {
+        Some(Value::String(checkout)) if !checkout.is_empty() => {
+            if checkout_root(project, checkout).is_none() {
+                return Err(HarnessError::refused(
+                    "Codex decision belongs to another checkout",
+                ));
+            }
+            checkout.clone()
+        }
+        None | Some(Value::Null) | Some(Value::String(_)) => {
+            if !paths::is_main_checkout(&project.root) {
+                return Err(HarnessError::refused(
+                    "Codex decision belongs to the main checkout; read it there",
+                ));
+            }
+            paths::checkout(&project.root)
+        }
+        Some(_) => {
+            return Err(HarnessError::refused("Codex decision has no valid checkout"));
+        }
+    };
+    let action = json!({
+        "id": request["id"], "project":request["project"], "checkout":checkout,
+        "scenario":request["scenario"], "scope":request["scope"],
+        "what":request["what"], "command":request["command"],
+        "fingerprint":request["fingerprint"], "created":request["created"],
+        "task":request["task"], "session":request["session"], "origin":request["origin"],
+    });
+    let binding = util::digest(&action.to_string(), 64);
+    let config = config::load_engineer()?;
+    let pending = request["state"] == "pending";
+    let unavailable = if !pending {
+        None
+    } else if !config.auth.chat_approval {
+        Some("chat_disabled")
+    } else if request["origin"] != "declared" {
+        Some("unsupported_origin")
+    } else if crate::commands::is_agent() {
+        Some("program_driven")
+    } else if !config.auth.channels.iter().any(|name| name == "codex") {
+        Some("channel_not_registered")
+    } else if auth::human_channel() != "channel:codex" {
+        Some("outside_trusted_host")
+    } else {
+        None
+    };
+    let next = if !pending {
+        if request["state"] == "approved" {
+            "retry_exact_action"
+        } else {
+            "stop"
+        }
+    } else if unavailable.is_none() {
+        "host_choice"
+    } else {
+        "no_trusted_host"
+    };
+    Ok(json!({
+        "version":1,"action":action,"binding":binding,"state":request["state"],
+        "via":request["via"],"decided":request["decided"],"once":request["once"],
+        "next":next,"unavailable":unavailable,"choices":if next=="host_choice" {vec!["approve","deny"]} else {vec![]},
+    }))
+}
+
+fn publication_prompt(action: &Value, head: &str) -> Result<String> {
+    let what = action["what"].as_str().unwrap_or_default();
+    if action["origin"] != "declared"
+        || action["scenario"] != "publish"
+        || !matches!(action["command"].as_str(), None | Some(""))
+        || what.trim().is_empty()
+        || what.len() > 300
+        || !what.bytes().all(|b| (32..=126).contains(&b))
+        || head.len() != 40
+        || !head.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(HarnessError::refused("Unsupported desktop publication"));
+    }
+    Ok(format!(
+        "仅批准一次发布？\n{}\n\n{}\n\nHEAD {}\n项目 {}",
+        action["id"].as_str().unwrap_or_default(),
+        what,
+        head,
+        action["project"].as_str().unwrap_or_default()
+    ))
+}
+
+// The caller can request a prompt, never supply the decision. Keep untrusted
+// request text out of AppleScript source and never interpret a cancelled dialog.
+fn desktop_publication(action: &Value, root: &std::path::Path) -> Result<Option<String>> {
+    if !cfg!(target_os = "macos")
+        || !config::load_engineer()?.auth.chat_approval
+        || crate::commands::is_agent()
+    {
+        return Err(HarnessError::refused(
+            "No interactive macOS approval available",
+        ));
+    }
+    let output = std::process::Command::new("/usr/bin/git")
+        .current_dir(root)
+        .args(["rev-parse", "--verify", "HEAD"])
+        .output()?;
+    if !output.status.success() {
+        return Err(HarnessError::refused("Cannot read HEAD"));
+    }
+    let head = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let message = publication_prompt(action, &head)?;
+    let script = r#"on run argv
+        set reply to display dialog (item 1 of argv) with title "Harness · Codex" buttons {"取消", "批准一次"} default button 1 cancel button 1 giving up after 180
+        if not (gave up of reply) and (button returned of reply is "批准一次") then return "accepted"
+        return "dismissed"
+    end run"#;
+    let answer = std::process::Command::new("/usr/bin/osascript")
+        .env_clear()
+        .args(["-e", script, &message])
+        .output()?;
+    if !answer.status.success() && !String::from_utf8_lossy(&answer.stderr).contains("(-128)") {
+        return Err(HarnessError::refused("macOS dialog unavailable"));
+    }
+    Ok((answer.status.success() && answer.stdout == b"accepted\n").then_some(head))
+}
+
+fn cmd_auth_codex(args: &Args) -> Result<i32> {
+    let here = project()?;
+    let id = args.first("");
+    let displayed = auth::get_request(&id)?;
+    let mut card = codex_card(&displayed, &here)?;
+    if args.path == "auth codex-dialog" && card["state"] == "pending" {
+        // The dialog names the HEAD of the checkout that filed the request, never the pinned
+        // root's: pushing another worktree's commit would not be the commit shown.
+        let checkout = card["action"]["checkout"].as_str().unwrap_or_default();
+        let root = checkout_root(&here, checkout)
+            .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
+        if let Some(head) = desktop_publication(&card["action"], &root)? {
+            auth::decide_checked(
+                &id,
+                true,
+                "macos-dialog",
+                true,
+                &format!("HEAD {head}"),
+                false,
+                &auth::project_key(Some(&here)),
+                Some(&displayed),
+            )?;
+            card = codex_card(&auth::get_request(&id)?, &here)?;
+            card["displayed_head"] = json!(head);
+        }
+    }
+    if args.path == "auth codex-reply" {
+        let via = crate::commands::human("Answering a Codex card")?;
+        if via != "channel:codex" || card["binding"] != args.opt("binding") {
+            return Err(HarnessError::refused(
+                "untrusted Codex host or stale action binding",
+            ));
+        }
+        if card["next"] == "host_choice" {
+            let approve = args.given("choice") == Some("approve");
+            let result = auth::decide_checked(
+                &id,
+                approve,
+                &via,
+                true,
+                "",
+                false,
+                &auth::project_key(Some(&here)),
+                Some(&displayed),
+            );
+            // A concurrent delivery may already have resolved the request.
+            card = codex_card(&auth::get_request(&id)?, &here)?;
+            if card["state"] == "pending" {
+                result?;
+            }
+        }
+    }
+    say(&card.to_string());
+    Ok(match card["state"].as_str() {
+        Some("approved") => auth::EXIT_ALLOW,
+        Some("pending") => auth::EXIT_ASK,
+        _ => auth::EXIT_DENY,
+    })
+}
+
 pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     let request = auth::get_request(&args.first(""))?;
     if args.flag("json") {
@@ -256,7 +467,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         if task.is_empty() {
             String::new()
         } else {
-            format!("  task: {}", task)
+            format!("  task: {}", tasks::named_reference(&task))
         }
     ));
     let reason = text_of(&request, "reason");
@@ -312,6 +523,9 @@ fn approval_help(request: &Value) {
         say("  nobody was notified (no notification channel is set up): say in your reply that it is waiting");
     }
     let id = text_of(request, "id");
+    if std::env::var_os("CODEX_THREAD_ID").is_some() {
+        say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
+    }
     say(&format!(
         "  approve: they send `approve {id}` as a message of its own in the chat, or run `harness auth approve {id}` in a terminal"
     ));
@@ -322,7 +536,7 @@ fn approval_help(request: &Value) {
 }
 
 fn report_wait(request: &Value) -> i32 {
-    let id = text_of(request, "id");
+    let id = request_line(request);
     let state = text_of(request, "state");
     match state.as_str() {
         "approved" => say(&format!("Approved: {}. Do it now.", id)),
@@ -483,9 +697,9 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         args.flag("always"),
     )?;
     say(&format!(
-        "Approved {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&outcome.request, "what"), 100)
+        "Approved {} ({})",
+        util::one_line(&text_of(&outcome.request, "what"), 100),
+        args.first("")
     ));
     announce(&outcome);
     Ok(EXIT_OK)
@@ -495,9 +709,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
     let via = crate::commands::human("Denying")?;
     let outcome = decide(&args.first(""), false, &via, false, args.opt("note"), false)?;
     say(&format!(
-        "Denied {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&outcome.request, "what"), 100)
+        "Denied {} ({})",
+        util::one_line(&text_of(&outcome.request, "what"), 100),
+        args.first("")
     ));
     Ok(EXIT_OK)
 }
@@ -508,9 +722,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
 pub fn cmd_auth_withdraw(args: &Args) -> Result<i32> {
     let request = auth::withdraw(&args.first(""), args.opt("why"))?;
     say(&format!(
-        "Withdrawn {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&request, "what"), 100)
+        "Withdrawn {} ({})",
+        util::one_line(&text_of(&request, "what"), 100),
+        args.first("")
     ));
     say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.");
     Ok(EXIT_OK)
@@ -1033,7 +1247,9 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
     }
     for entry in &listed {
         say(&format!(
-            "{} {} exit={} {}s @{} {} — {}",
+            "{} — {} ({}) {} exit={} {}s @{}",
+            text_of(entry, "label"),
+            text_of(entry, "command"),
             text_of(entry, "id"),
             text_of(entry, "at"),
             py_number(&field_or_zero(entry, "exit_code")),
@@ -1042,9 +1258,7 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
                 "-".to_string()
             } else {
                 text_of(entry, "head")
-            },
-            text_of(entry, "label"),
-            text_of(entry, "command")
+            }
         ));
     }
     Ok(EXIT_OK)
@@ -2745,7 +2959,7 @@ pub fn cmd_ask_board(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     for (task, ask) in &board {
-        say(&format!("{} — {} [{}]", task.id, task.title, task.state));
+        say(&format!("{} ({}) [{}]", task.title, task.id, task.state));
         for line in asks::render(&task.id, ask).lines().skip(1) {
             say(line);
         }
@@ -2855,6 +3069,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "auth list" => cmd_auth_list,
         "auth show" => cmd_auth_show,
+        "auth codex" | "auth codex-dialog" | "auth codex-reply" => cmd_auth_codex,
         "auth request" => cmd_auth_request,
         "auth wait" => cmd_auth_wait,
         "auth approve" => cmd_auth_approve,
@@ -3389,6 +3604,53 @@ mod command_tests {
             paths::require_project(Some(&self.repo), true).unwrap()
         }
 
+        /// Run a command with the process working directory at `at`, then back at the sandbox repo.
+        fn run_in(&mut self, at: &Path, path: &str, words: &[&str], env: &[(&str, &str)]) -> Outcome {
+            std::env::set_current_dir(at).unwrap();
+            let outcome = self.run(path, words, env);
+            std::env::set_current_dir(&self.repo).unwrap();
+            outcome
+        }
+
+        /// A linked git worktree of the sandbox repository, on its own branch.
+        fn sibling_worktree(&self, name: &str) -> PathBuf {
+            let wt = self.tree.path().join(name);
+            testutil::git(
+                &self.repo,
+                &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+            );
+            util::realpath(&wt)
+        }
+
+        /// Another repository (another place), with the same project id, out of this sandbox's home.
+        fn other_repo(&self) -> PathBuf {
+            let other = self.tree.path().join("other");
+            testutil::repository(&other);
+            fs::write(other.join("app.txt"), "hello\n").unwrap();
+            fs::create_dir_all(other.join(".harness")).unwrap();
+            fs::write(
+                other.join(".harness/project.toml"),
+                config::project_toml("demo", "Demo", "test -f app.txt", ""),
+            )
+            .unwrap();
+            testutil::git(&other, &["git", "add", "-A"]);
+            testutil::git(
+                &other,
+                &[
+                    "git",
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "adopt harness",
+                ],
+            );
+            util::realpath(&other)
+        }
+
         fn new_task(&self, title: &str, dod: &[&str]) -> Task {
             tasks::create(&self.repo, None, title, "", "", None, true, dod, &[], &[], None)
                 .unwrap()
@@ -3442,7 +3704,7 @@ mod command_tests {
         sandbox
             .human("auth deny", &[&id])
             .ends_with("auth deny", EXIT_OK)
-            .says(&format!("Denied {}", id));
+            .says(&format!("Denied Publish 1.0 to the registry ({})", id));
         sandbox
             .run("auth show", &[&id], &[])
             .ends_with("auth show after deny", auth::EXIT_DENY);
@@ -3766,7 +4028,7 @@ mod command_tests {
         assert!(listing.out.contains(&evidence_id), "{}", listing.out);
         let shown = sandbox
             .ok("evidence show", &["evidence", "show", &evidence_id])
-            .says(&format!("{} PASS", evidence_id))
+            .says(&format!("({}) PASS", evidence_id))
             .says("label: probe")
             .says("\nthe-last-line\n");
         assert!(
@@ -3881,6 +4143,298 @@ mod command_tests {
     // --- test_auth.py, the command parts ---------------------------------------------------------
 
     #[test]
+    fn desktop_prompt_rejects_hidden_or_unrelated_actions() {
+        let mut a = json!({"origin":"declared","scenario":"publish","what":"Push branch X"});
+        let head = "a".repeat(40);
+        assert!(
+            publication_prompt(&a, &head)
+                .unwrap()
+                .contains("Push branch X")
+        );
+        assert!(publication_prompt(&a, "HEAD").is_err());
+        for text in ["", "push\nmore", "push\u{202e}abc", &"a".repeat(301)] {
+            a["what"] = json!(text);
+            assert!(publication_prompt(&a, &head).is_err());
+        }
+        a["what"] = json!("Push");
+        a["scenario"] = json!("delete");
+        assert!(publication_prompt(&a, &head).is_err());
+    }
+
+    #[test]
+    fn codex_card_only_a_bound_registered_human_reply_can_decide_once() {
+        let mut s = Sandbox::new("codex-card-");
+        s.run(
+            "auth request",
+            &["publish", "--what", "Draft PR for commit 123"],
+            &[],
+        )
+        .ends_with("request", 3);
+        let request = auth::pending(None).unwrap().remove(0);
+        let id = request["id"].as_str().unwrap();
+        s.run("auth codex", &[id], &[])
+            .ends_with("no relay", 3)
+            .says("no_trusted_host");
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex", "test"]),
+        )
+        .unwrap();
+        s.run("auth codex", &[id], &[("HARNESS_DRIVEN", "1")])
+            .ends_with("no host", 3)
+            .says("no_trusted_host");
+        let out = s
+            .run("auth codex", &[id], &[("HARNESS_HUMAN_CHANNEL", "codex")])
+            .ends_with("card", 3)
+            .says("host_choice");
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        let binding = card["binding"].as_str().unwrap();
+        let yes = [id, "approve", "--binding", binding];
+        let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
+        s.human("auth codex-reply", &yes)
+            .ends_with("wrong channel", 4);
+        for marker in ["HARNESS_DRIVEN", "HARNESS_DELEGATED"] {
+            s.run("auth codex-reply", &yes, &[host[0], (marker, "1")])
+                .ends_with("agent", 4);
+        }
+        s.run(
+            "auth codex-reply",
+            &[id, "approve", "--binding", "different"],
+            &host,
+        )
+        .ends_with("wrong action", 4);
+        let mut wrong = request.clone();
+        wrong["project"] = json!("another");
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        wrong = request.clone();
+        wrong["checkout"] = json!("another");
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        wrong = request.clone();
+        wrong["what"] = json!("Changed target");
+        assert_ne!(
+            codex_card(&wrong, &s.project()).unwrap()["binding"],
+            binding
+        );
+        assert!(auth::decide_checked(
+            id,
+            true,
+            "channel:codex",
+            true,
+            "",
+            false,
+            &auth::project_key(Some(&s.project())),
+            Some(&wrong)
+        )
+        .is_err());
+        assert_eq!(auth::get_request(id).unwrap()["state"], "pending");
+        s.run("auth codex-reply", &yes, &host)
+            .ends_with("yes", 0)
+            .says("retry_exact_action");
+        let approved = auth::get_request(id).unwrap();
+        assert_eq!(approved["once"], true);
+        assert_eq!(approved["via"], "channel:codex");
+        s.run("auth codex-reply", &yes, &host)
+            .ends_with("duplicate", 0);
+        assert_eq!(auth::get_request(id).unwrap(), approved);
+        s.ok(
+            "auth request",
+            &["publish", "--what", "Draft PR for commit 123"],
+        );
+        s.run("auth codex", &[id], &[])
+            .ends_with("spent", 4)
+            .says("used");
+        s.run("auth codex-reply", &yes, &host)
+            .ends_with("replay", 4)
+            .says("used");
+        assert!(auth::grants(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn codex_card_accepts_any_worktree_of_the_pinned_repository_and_refuses_another_project() {
+        let mut s = Sandbox::new("codex-worktree-");
+        let sibling = s.sibling_worktree("sibling");
+        let other = s.other_repo();
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex"]),
+        )
+        .unwrap();
+        // Filed from the sibling worktree (its own cwd), by a process with no inherited checkout.
+        let filed = s.run_in(
+            &sibling,
+            "auth request",
+            &["publish", "--what", "Draft PR from sibling worktree"],
+            &[],
+        );
+        assert_eq!(filed.code, auth::EXIT_ASK, "{} {}", filed.out, filed.err);
+        let id = filed
+            .out
+            .split_whitespace()
+            .map(|word| word.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+            .find(|word| word.starts_with("R-"))
+            .expect("the request id")
+            .to_string();
+        let request = auth::get_request(&id).unwrap();
+        assert_eq!(
+            request["checkout"],
+            json!(paths::checkout(&sibling)),
+            "the request records the filing worktree"
+        );
+        assert_eq!(request["project"], json!(auth::project_key(Some(&s.project()))));
+        // The host is pinned to the main checkout: the card is the sibling's request, with the
+        // sibling's checkout in the bound action.
+        let out = s
+            .run("auth codex", &[&id], &[("HARNESS_HUMAN_CHANNEL", "codex")])
+            .ends_with("card", 3)
+            .says("host_choice");
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        assert_eq!(card["state"], "pending");
+        assert_eq!(card["next"], "host_choice");
+        assert_eq!(card["action"]["checkout"], json!(paths::checkout(&sibling)));
+        assert_eq!(card["action"]["project"], request["project"]);
+        assert_eq!(card["action"]["id"], json!(id));
+        let binding = card["binding"].as_str().unwrap().to_string();
+
+        // A request of another repository (another place) is refused from this pinned root.
+        let foreign = s.run_in(
+            &other,
+            "auth request",
+            &["publish", "--what", "Draft PR from another repository"],
+            &[],
+        );
+        assert_eq!(foreign.code, auth::EXIT_ASK, "{} {}", foreign.out, foreign.err);
+        let foreign_id = foreign
+            .out
+            .split_whitespace()
+            .map(|word| word.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+            .find(|word| word.starts_with("R-"))
+            .expect("the foreign request id")
+            .to_string();
+        let refused = s.run("auth codex", &[&foreign_id], &[("HARNESS_HUMAN_CHANNEL", "codex")]);
+        assert_eq!(refused.code, auth::EXIT_DENY, "{} {}", refused.out, refused.err);
+        assert!(
+            refused.err.contains("another project"),
+            "stderr: {}",
+            refused.err
+        );
+
+        // A forged checkout digest (not any worktree of this repository) is refused too.
+        let mut wrong = request.clone();
+        wrong["checkout"] = json!("another");
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        wrong = request.clone();
+        wrong["checkout"] = json!(42);
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        // A legacy request with no checkout (or an empty one) is the main checkout's, as in
+        // `auth::in_checkout`: from the pinned main checkout it reads as the main checkout's card.
+        let mut legacy = request.clone();
+        legacy["checkout"] = json!("");
+        let legacy_card = codex_card(&legacy, &s.project()).unwrap();
+        assert_eq!(
+            legacy_card["action"]["checkout"],
+            json!(paths::checkout(&s.repo)),
+            "an empty checkout names the main checkout, not the sibling"
+        );
+        legacy.as_object_mut().unwrap().remove("checkout");
+        assert_eq!(
+            codex_card(&legacy, &s.project()).unwrap()["action"]["checkout"],
+            json!(paths::checkout(&s.repo))
+        );
+
+        // The pinned host replies with the binding; the approval is recorded once.
+        s.run(
+            "auth codex-reply",
+            &[&id, "approve", "--binding", &binding],
+            &[("HARNESS_HUMAN_CHANNEL", "codex")],
+        )
+        .ends_with("yes", 0)
+        .says("retry_exact_action");
+        let approved = auth::get_request(&id).unwrap();
+        assert_eq!(approved["state"], "approved");
+        assert_eq!(approved["via"], "channel:codex");
+        assert_eq!(approved["once"], true);
+        assert!(approved["checkout"] == json!(paths::checkout(&sibling)));
+        assert!(auth::grants(None).unwrap().is_empty());
+
+        // The retry in the requesting worktree consumes it; a second retry is not approved.
+        s.run_in(
+            &sibling,
+            "auth request",
+            &["publish", "--what", "Draft PR from sibling worktree"],
+            &[],
+        )
+        .ends_with("approved", 0)
+        .says(&id);
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "used");
+        let again = s.run_in(
+            &sibling,
+            "auth request",
+            &["publish", "--what", "Draft PR from sibling worktree"],
+            &[],
+        );
+        assert_eq!(again.code, auth::EXIT_ASK, "{} {}", again.out, again.err);
+        // The sibling's used request stays readable from the pinned root as a spent receipt.
+        s.run("auth codex", &[&id], &[])
+            .ends_with("spent", 4)
+            .says("used");
+        // The main checkout's own request still works as before.
+        s.run("auth request", &["publish", "--what", "Draft PR from main"], &[])
+            .ends_with("request", 3);
+        let main_request = auth::pending(Some(&s.project()))
+            .unwrap()
+            .into_iter()
+            .find(|request| request["checkout"] == json!(paths::checkout(&s.repo)))
+            .expect("the main checkout's request");
+        let main_card = codex_card(&main_request, &s.project()).unwrap();
+        assert_eq!(main_card["action"]["checkout"], json!(paths::checkout(&s.repo)));
+        assert_eq!(
+            main_card["binding"],
+            util::digest(&main_card["action"].to_string(), 64)
+        );
+    }
+
+    #[test]
+    fn codex_card_refusal_and_expiry_never_authorize_a_retry() {
+        let mut s = Sandbox::new("codex-deny-");
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex"]),
+        )
+        .unwrap();
+        for (label, state) in [("draft", "denied"), ("second", "expired")] {
+            s.run("auth request", &["publish", "--what", label], &[])
+                .ends_with("request", 3);
+            let request = auth::pending(None).unwrap().remove(0);
+            let id = request["id"].as_str().unwrap();
+            let card = codex_card(&request, &s.project()).unwrap();
+            if state == "expired" {
+                s.at("2026-12-20T14:00:00Z");
+            }
+            let choice = if state == "expired" {
+                "approve"
+            } else {
+                "deny"
+            };
+            s.run(
+                "auth codex-reply",
+                &[id, choice, "--binding", card["binding"].as_str().unwrap()],
+                &[("HARNESS_HUMAN_CHANNEL", "codex")],
+            )
+            .ends_with(state, 4)
+            .says(state);
+            s.run("auth codex", &[id], &[])
+                .ends_with("read back", 4)
+                .says("stop");
+        }
+    }
+
+    #[test]
     fn an_agent_session_cannot_approve() {
         let mut sandbox = Sandbox::new("gates-agent-");
         sandbox
@@ -3930,7 +4484,7 @@ mod command_tests {
                 &[],
             )
             .ends_with("withdraw", EXIT_OK)
-            .says(&format!("Withdrawn {}", id));
+            .says(&format!("Withdrawn Publish 1.0 to the registry ({})", id));
         assert!(auth::pending(None).unwrap().is_empty());
         sandbox
             .run("auth show", &[&id], &[])
@@ -4043,7 +4597,7 @@ mod command_tests {
         assert!(sent.out.contains("[asked]"), "{}", sent.out);
         sandbox
             .ok("ask board", &["ask", "board"])
-            .says(&format!("{} — {}", task.id, task.title))
+            .says(&format!("{} ({})", task.title, task.id))
             .says("what: Ask for the staging token");
         sandbox
             .ok(

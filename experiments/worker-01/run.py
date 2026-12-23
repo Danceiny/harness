@@ -587,7 +587,7 @@ def live(args):
         code, out, err = harness.run(args_new, env=env, cwd=work)
         if code != 0:
             raise SystemExit("task new failed: %s %s" % (out, err))
-        task_id = out.splitlines()[0].split(" — ")[0].strip()
+        task_id = out.splitlines()[0].rsplit(" (", 1)[-1].rstrip(")").split(" — ", 1)[0].strip()
         state["tasks"][key] = {"id": task_id, "title": task["title"], "root": str(work), "home": str(home)}
         results["tasks"][key] = {"id": task_id, "title": task["title"], "org": task["org"],
                                  "owner": task["owner"], "engineer": task["engineer"], "round": task["round"],

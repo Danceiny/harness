@@ -17,6 +17,12 @@ All notable changes to this project are recorded here. The format follows
   are kept but not honoured; `harness doctor` names them. Your own rules can be red too: `level = "red"`.
 - **A force-push or delete of several protected branches names them all.** Only the first was shown.
 
+## [0.2.6] - 2026-12-23
+
+- Show the task title, check or requested action before its ID in human-readable output. Use the JSON views of task, evidence and approval lists for automation. Short replies and report tables now flag unexplained IDs beyond numeric APIs.
+
+### Changed
+
 - **The stop gate judges every stop of a turn.** On Claude Code it refused once and let the next stop through,
   because `stop_hook_active` was set. Now the limits alone end a turn: three refusals without progress, ten
   against the same items, or twelve in one turn (new: `[stop] max_blocks_per_turn`). The task then stalls and you
@@ -35,6 +41,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- [Codex approval cards](docs/authorization.md) bind one-time host decisions to a repository and its requesting checkout, with explicit receipt readback (#108). The host pinned to any checkout of a repository presents requests filed in any of its linked worktrees (the card names the requesting checkout); a request from another repository is refused. `sh integrations/codex/install.sh` installs or refreshes the bundle and the `harness_approval` MCP entry in one command.
 - **A panel in Claude Code.** With the plugin, `/harness-board` shows what waits for you and what the task in hand
   still lacks; one line above the prompt says it in short. It can draft an approval; only you can send it. Run in
   a real terminal client; the desktop, VS Code and mobile apps are unverified.
@@ -42,7 +49,6 @@ All notable changes to this project are recorded here. The format follows
 - **JSON for a panel or an app.** `harness board --json` is one snapshot of open and closed tasks, their last
   verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
   take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
-
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
@@ -741,7 +747,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3

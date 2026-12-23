@@ -44,9 +44,9 @@ harness auth request <scenario> --what "<what happens, to what>" [--scope <targe
 
 Scenarios: `external-message`, `owner-decision`, red lines `money`, `data-loss`, `exposure`, `publish`
 (`harness auth policy` lists them with tripwires). Exit 0 go, 3 wait (work on unblocked items or take the
-reversible route), 4 denied. The human answers in chat (`approve R-…`) or terminal. Three consecutive
-approvals of one thing become a standing grant; red lines always ask.
-Never run `harness auth approve` or edit policy; once approved, re-run the exact same command.
+reversible route), 4 denied. The human answers in chat (`approve R-…`) or terminal. Three straight
+approvals of one thing make a standing grant; red lines always ask.
+Never run `harness auth approve` or edit policy; once approved, re-run that exact command.
 
 ## The human's messages
 
@@ -98,7 +98,7 @@ harness drive                                   # hold a headless agent on the t
 
 First line: the outcome, in one sentence — bad news up front, no hedging ("probably", "mostly done", "基本完成").
 Give concrete facts, impact and next steps. Skip jargon and filler; at most five bold points.
-Name things first, then add useful IDs in parentheses. Never guess. `harness report --for <audience>` gives the shape
+Name things first, then add useful IDs in parentheses. Explain IDs. Never guess. `harness report --for <audience>` gives the shape
 (programmer, architect, quality, lead, product-logic, product-design, visual, business); `harness report lint <file>` checks a draft.
 
 ## Memory, learning and Day-1 hygiene

@@ -242,7 +242,7 @@ pub mod decided {
         out = every(&out, r"\d+ item\(s\) open", "<N> item(s) open");
         out = every(
             &out,
-            r"Definition of Done — (T-\S+) \(\d+/\d+\)",
+            r"Definition of Done — ([^\n]+ \(T-\S+\)) \(\d+/\d+\)",
             "Definition of Done — $1",
         );
         out = drop_lines(&out, r"^- (?:verify|committed|pushed) ");
@@ -254,7 +254,7 @@ pub mod decided {
         );
         out = drop_lines(&out, r"^  evidence: <ID:E>");
         out = drop_lines(&out, r"^  committed <TASKS>/\S+ \(<SHA>\)");
-        out = every(&out, r"(DONE T-\S+ )@[0-9a-f]{12}", "$1@<HEAD>");
+        out = every(&out, r"(DONE [^\n]+ \(T-\S+\) )@[0-9a-f]{12}", "$1@<HEAD>");
         // Nothing of a task is committed any more, so there is nothing to sync.
         out = drop_lines(&out, r"^committed <TASKS>/\S+ \(<SHA>\)");
         out = drop_lines(&out, r"^ *pushed");

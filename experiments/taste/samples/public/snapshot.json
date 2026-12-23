@@ -1,0 +1,19 @@
+{
+  "schema": "harness.taste.snapshot/v1",
+  "id": "taste-public-synthetic-2026-12-23",
+  "as_of": "2026-12-23T12:00:00Z",
+  "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "synthetic": true,
+  "visibility": "public",
+  "description": "Synthetic public sample snapshot for Taste RSI T01 (#141); no real measurements or personal data.",
+  "sources": [
+    "chrome-css-popularity",
+    "github-search",
+    "render-probe-local",
+    "hn-algolia-comments"
+  ],
+  "styles": [
+    "glassmorphism",
+    "liquid-glass"
+  ]
+}

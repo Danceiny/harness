@@ -11,6 +11,12 @@
 - **红线每次都问。** `money`、`data-loss`、`exposure` 和 `publish` 不再变成长期授权：批准三次、用 `always` 或 `harness auth grant` 都不行，在工具自带的提示里点一下也不够。**如果你依赖旧行为：** `disable`、`decision = "allow"` 和 `mode = "allow"` 不再能关掉它们；用 `[[reclassify]]` 把一个确切目标移出红线，移出后仍然会问。旧的红线授权会保留但不生效，`harness doctor` 会点名。你自己的规则也可以设成红线：`level = "red"`。
 - **一次强推或删除多个受保护分支时，全部列出。** 此前只显示第一个。
 
+## [0.2.6] - 2026-12-23
+
+- 先写任务标题、检查内容或审批事项，再列编号。自动化脚本可读取任务、证据和审批列表的 JSON 输出。短回答和报告表格也会检查缺少说明的任务编号、提交哈希、UUID 等。
+
+### Changed
+
 - **停止闸门判定同一回合里的每次停止。** 此前在 Claude Code 上只拒绝一次，下一次停止因为带有 `stop_hook_active` 就被放行。现在只有上限能结束回合：没有进展的拒绝三次，同一批未完成项拒绝十次，或一个回合内拒绝十二次（新增 `[stop] max_blocks_per_turn`）。随后任务变为停滞并通知你。进展指未完成项变化、代码树变化或出现新证据，单独一次 `ls` 不再算数。未复核的交付文件也计入同样的上限。等待正在运行的子 Agent 或检查时，每次等待可以暂停一次。
 - **hook 响应更快。** 内置绊线的正则改为命令用到时才编译，与命令开头对不上的不编译。4 核 Linux 机器上的 release 版：工具调用前从 83 ms 降到 40 ms，收到消息时从 80 ms 降到 23 ms。你自己写的规则仍在读取策略时编译并报告错误。无法编译的正则按触发处理。
 - **`make verify` 用上全部核心。** `scripts/rust-test.sh` 把单元测试分给多个进程，其他测试程序同时运行；列出的单元测试有任何一项没跑就失败。debug 构建会优化依赖。同一台机器上，同样的测试从约 1130 秒降到 132 秒。可用 `HARNESS_TEST_JOBS` 限制并发；在 `harness resource run` 下遵守分到的预算。
@@ -19,10 +25,10 @@
 
 ### Added
 
+- [Codex 授权卡](docs/authorization.zh-CN.md)将宿主一次性决定绑定到仓库及发起请求的工作区，并回读结果（#108）。固定在仓库任一工作区的宿主可展示该仓库任意链接工作树发起的请求（卡片标明发起请求的工作区）；来自其他仓库的请求会被拒绝。`sh integrations/codex/install.sh` 可一条命令安装或刷新这套包与 `harness_approval` MCP 条目。
 - **Claude Code 里的面板。** 以插件方式安装后，`/harness-board` 显示等你处理的事项，以及在手任务还差什么；输入框上方有一行简短提示。它可以替你填好批准消息，但只能由你发送。已在真实终端客户端里运行；桌面、VS Code 和手机 app 未验证。
 
 - **给面板或 app 用的 JSON。** `harness board --json` 一次给出打开和已关闭的任务、最近判定、等待中的请求和请示。`auth list`、`auth show`、`ask list`、`evidence list` 和 `evidence show` 也支持 `--json`。它们不运行检查，也不写入任何内容。每组判定都说明代码树此后有没有改过。
-
 - **自动复核交付文件。** 已接入的项目会在停止和完成摘要中识别下载目录里的常用成品及检出目录里的办公文档。下载目录的结构化写入可提前触发。另一有标识的会话须对该版本签收。普通问答和代码引用无需新增操作。
 
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
@@ -280,7 +286,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3

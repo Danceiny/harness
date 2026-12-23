@@ -133,7 +133,7 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 四类场景是**红线**：`money`、`data-loss`、`exposure` 和 `publish`。连续批准对它们不起作用：
 
 - 每次都问。批准多少次、用 `always` 或 `harness auth grant`，都不会变成长期授权；
-- 在 Claude Code 自带的提示里点一下不够，要用 `approve R-…` 或在终端里答复；
+- 在 Claude Code 自带的提示里点一下不够，要用 `approve R-…` 或在终端里答复（Codex 决策卡片目前仍是点一下，只管一次）；
 - 不能按类关闭。对它们写 `disable`、`decision = "allow"`、`mode = "allow"` 或调低 `level` 都会被忽略，`harness doctor` 会指出来。`mode = "deny"` 有效。
 
 你可以在 `policy.toml` 里把一个确切目标移出红线：
@@ -283,3 +283,43 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 - **`docker push` 不是绊线。** 标签可以移回去，镜像可以删除；如果你的镜像仓库不是这样，加一条规则。
 
 面对敌意输入，把 harness 与 Agent 工具自己的沙箱和权限系统结合，并使用按工作需要限定的凭据。见 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md)。
+
+## Codex 决策卡（#108）
+
+聊天中点击选项和决定写入授权记录是两件事。[宿主适配器](../integrations/codex/approval.mjs)需要可信桌面宿主提供人类操作回调。仅安装命令行工具不能注册桌面扩展。[Codex hook 文档](https://learn.chatgpt.com/docs/hooks)描述了消息提交和工具结果，不能假设异步选择会变成独立的用户消息。聊天记录、引用的批准文本、工具输出和执行成功均不能证明新授权。
+
+1. 在请求所属仓库的固定工作区读取 `harness auth codex <id>`（该仓库的任何工作树——主工作区或链接工作树——都可以展示其请求；来自另一个仓库的请求会被拒绝）。JSON 包含已保存的操作及发起请求的工作区、公开绑定值、状态和后续动作。缺少可信通道、关闭聊天批准、程序驱动会话或来源不受支持时不提供按钮。说明原因并保留原请求，已记录的决定无需用户再答一遍。
+2. 仅由单独登记的人类侧宿主展示待处理的声明式请求。工程师通道列表中的 `codex` 由用户控制。宿主固定二进制、仓库工作区和用户会话；该仓库的所有链接工作树共享同一项目键，卡片中标明发起请求的工作区。隔离环境与回调。将 `codexPresenter(ask)` 作为 `present` 传给 `codexApprovalHost({binary, cwd, present})`。宿主的 ask 函数返回可信调用编号及对应选择 `{callId, response}`，只接收原用户在原会话的真实交互。禁止从聊天文本推导回调或替用户注册通道。
+3. 适配器核对调用编号、问题和完整选项。仅宿主可用 `harness auth codex-reply <id> approve --binding <digest>` 或拒绝选项提交一次性决定。绑定值只标识展示的操作，不授予权限。并发调用共享一次交互。回执丢失时只回读，不重复提交。
+4. 只有 approved 返回 0。按原参数重试一次，由现有门禁消耗批准。pending 返回 3。拒绝、过期、撤回和已使用返回 4。执行后单独核对外部结果，包括 PR 提交和 CI 任务。
+
+离线集成测试用模拟宿主事件、真实 CLI 和临时工程师目录。构建后运行 `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs`。[真实草稿 PR 验收](https://github.com/Danceiny/harness/pull/121)中，用户已在终端批准，随后在 Codex 选择继续。回执仍归属终端。该次验证覆盖恢复执行与 CI，尚未证明桌面端首次点击能独立授权。
+
+启用聊天授权的交互式 Mac 可用 `harness auth codex-dialog <id>` 弹出系统确认框。
+仅支持简短、可打印 ASCII 的声明式发布请求。它从发起请求的工作区读取 HEAD（固定根目录，或同一仓库中经 git 解析到的链接工作树）；找不到该工作区时拒绝，绝不展示其他工作树的 HEAD。取消和超时保留待批状态。点击批准仅生效一次。
+推送时核对并使用回执中的 displayed_head。来源记为 macos-dialog，与 Codex 宿主回调区分，不修改通道配置。
+
+### MCP 内嵌表单
+
+可选的 [stdio 服务](../integrations/codex/host.mjs) 仅通过 `present_request` 接受请求编号。
+由人控制的桥接进程固定 Node、服务脚本、CLI 和仓库工作区，后两项绝对路径作为服务参数。
+该仓库任意工作树发起的请求都可以展示；来自另一个仓库的请求会被拒绝。
+依赖通过 `npm ci --prefix integrations/codex --ignore-scripts` 安装。只有已独立登记的 Codex
+桥接进程可携带人类通道启动服务。不得向代理共享该环境。必须信任客户端和传输通道，
+控制标准输入输出的调用方可能模拟选择。不要在代理控制的环境中登记桥接进程。
+
+在 harness 检出中，人可以一条命令安装或刷新这套包：
+
+```sh
+sh integrations/codex/install.sh
+```
+
+它要求 `~/.harness/engineers/default/engineer.toml` 的 `[auth] channels` 包含
+`codex`（缺少时打印需要添加的那一行并以非零退出，不修改该文件本身），把选定的 harness 二进制和 `integrations/codex` 复制到
+`~/.local/share/harness/codex-approval/<短 sha>/`，在那里运行 `npm ci`，用 `codex mcp add` 把
+`harness_approval` 固定到当前检出，并打印已安装二进制的 sha256 和版本。`--root <repo root>`
+可固定到其他检出，`--binary <path>` 可选择二进制（默认：`target/debug/harness`，否则
+`target/release/harness`，否则 PATH 上的 `harness`）。
+
+支持表单的客户端展示原操作。接受只授权一次，拒绝会否决，取消保留待批。重试前核对回执。
+普通问答的回复无法导入。CI 使用模拟客户端事件和隔离账号。

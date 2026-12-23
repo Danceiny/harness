@@ -543,6 +543,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     for ident in &origin {
         inbox::get(&project, ident)?; // fail before creating anything if the message does not exist
     }
+    let ladder = tasks::ladder_for(&project);
+    let (severity, severity_evidence) =
+        tasks::normalize_severity(&ladder, args.opt("severity"), args.opt("severity_evidence"))?;
     let title = args.first("");
     let mut task = tasks::create(
         &project.root,
@@ -573,8 +576,19 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         inbox::triage(&project, ident, "task", &task.id, "")?;
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    if !layer.is_empty() {
-        tasks::amend(&mut task, &format!("layer {layer}"), &[("layer", Value::String(layer))])?;
+    if !layer.is_empty() || !severity.is_empty() {
+        let mut fields: Vec<(&str, Value)> = Vec::new();
+        let mut what: Vec<String> = Vec::new();
+        if !layer.is_empty() {
+            fields.push(("layer", Value::String(layer.clone())));
+            what.push(format!("layer {layer}"));
+        }
+        if !severity.is_empty() {
+            fields.push(("severity", Value::String(severity.clone())));
+            fields.push(("severity_evidence", Value::String(severity_evidence.clone())));
+            what.push(format!("severity {severity}"));
+        }
+        tasks::amend(&mut task, &what.join(", "), &fields)?;
     }
     let state = clock::status(times_of(&task), None)?;
     if task.state == "active" {
@@ -590,6 +604,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::priority(&task, None),
         clock::line(times_of(&task), None)?
     ));
+    if !task.severity.is_empty() {
+        say(&format!("  severity: {}", tasks::severity_text(&task)));
+    }
     say(&format!(
         "  handoff: {}",
         project.relative(&handoff::path_for(&task))
@@ -969,7 +986,8 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
         .into_iter()
         .filter(|task| all || tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    listed.sort_by_key(|task| tasks::sort_key(task, Some(moment)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    listed.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
     if args.flag("json") {
         let value =
             serde_json::to_value(&listed).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -993,11 +1011,16 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
             )
         };
         say(&format!(
-            "{} {} [{} {}] {} — {}",
+            "{} {} [{} {}{}] {} — {}",
             if task.id == focus { "*" } else { " " },
             task.id,
             task.state,
             tasks::priority(task, Some(moment)),
+            if task.severity.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", task.severity)
+            },
             when,
             task.title
         ));
@@ -1032,8 +1055,10 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     }
     if let Some(blocked) = &task.blocked {
         say(&format!(
-            "Blocked: {} — needs: {}",
-            blocked.reason, blocked.need
+            "Blocked: {} — needs: {}{}",
+            blocked.reason,
+            blocked.need,
+            tasks::blocked_evidence_text(blocked)
         ));
     }
     if !task.origin.is_empty() {
@@ -1061,6 +1086,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
             task.layer
         ));
     }
+    if !task.severity.is_empty() {
+        say(&format!("Severity: {}", tasks::severity_text(&task)));
+    }
     if let Some(escalation) = &task.escalation {
         say(&format!(
             "Escalated: {} {} — {} (by {}{})",
@@ -1080,9 +1108,11 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         project.relative(&handoff::path_for(&task))
     ));
     say("Acceptance:");
+    let moment = util::now();
     for item in &task.dod {
+        let waiver = tasks::waiver_state_text(item, moment);
         say(&format!(
-            "  {} [{}] {}{}",
+            "  {} [{}] {}{}{}",
             item.id,
             item.status,
             item.text,
@@ -1090,6 +1120,11 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
                 String::new()
             } else {
                 format!(" — check: `{}`", item.check)
+            },
+            if waiver.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", waiver)
             }
         ));
     }
@@ -1251,6 +1286,8 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     let reason = args.opt("reason").to_string();
     let need = args.opt("need").to_string();
     let recommend = args.opt("recommend").to_string();
+    let tried = args.list("tried");
+    let why_human = args.opt("why_human").to_string();
     if recommend.trim().is_empty()
         && config::load_project(&project)
             .map(|cfg| cfg.gates.require_block_recommendation)
@@ -1261,7 +1298,7 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
              add --recommend \"<your recommended option or default>\""
         );
     }
-    tasks::block_with(&mut task, &reason, &need, &recommend)?;
+    tasks::block_with_evidence(&mut task, &reason, &need, &recommend, &tried, &why_human)?;
     let mode = clock::status(times_of(&task), None)?.mode;
     let body = if recommend.trim().is_empty() {
         format!("{}\nNeeds: {}", reason, need)
@@ -1416,11 +1453,29 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
             format!("layer {layer}")
         });
     }
-    if fields.is_empty() {
+    let severity_given = args.given("severity").is_some() || args.given("severity_evidence").is_some();
+    if fields.is_empty() && !severity_given {
         return Err(HarnessError::new(
             "nothing to change: pass --title, --goal, --urgent/--not-urgent, \
              --important/--not-important or --layer",
         ));
+    }
+    if severity_given {
+        let ladder = tasks::ladder_of(&task);
+        let (severity, severity_evidence) = tasks::revise_severity(
+            &ladder,
+            &task.severity,
+            &task.severity_evidence,
+            args.given("severity"),
+            args.given("severity_evidence"),
+        )?;
+        fields.push(("severity", Value::String(severity.clone())));
+        fields.push(("severity_evidence", Value::String(severity_evidence)));
+        what.push(if severity.is_empty() {
+            "severity cleared".to_string()
+        } else {
+            format!("severity {severity}")
+        });
     }
     tasks::amend(&mut task, &format!("edited: {}", what.join(", ")), &fields)?;
     say(&format!(
@@ -1531,9 +1586,11 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
         say(&format!("Project: {}", extra.join(", ")));
     }
     say(&format!("Task {}:", task.id));
+    let moment = util::now();
     for item in &task.dod {
+        let waiver = tasks::waiver_state_text(item, moment);
         say(&format!(
-            "  {} [{}] {}{}",
+            "  {} [{}] {}{}{}",
             item.id,
             item.status,
             item.text,
@@ -1541,6 +1598,11 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
                 " — attested by hand".to_string()
             } else {
                 format!(" — check: `{}`", item.check)
+            },
+            if waiver.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", waiver)
             }
         ));
     }
@@ -1586,10 +1648,24 @@ pub fn cmd_dod_rm(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_waive(&mut task, &args.first(""), args.opt("why"))?;
+    let item = tasks::dod_waive_with(
+        &mut task,
+        &args.first(""),
+        args.opt("why"),
+        args.opt("until"),
+        args.opt("compensate"),
+        args.opt("because"),
+    )?;
+    let extra = tasks::waiver_text(&item);
     say(&format!(
-        "Waived {}: {}. The waiver is on record and belongs in your final report.",
-        item.id, item.why
+        "Waived {}: {}{}. The waiver is on record and belongs in your final report.",
+        item.id,
+        item.why,
+        if extra.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", extra)
+        }
     ));
     Ok(EXIT_OK)
 }
@@ -1664,11 +1740,13 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
 
 pub fn cmd_dod_check(args: &Args) -> Result<i32> {
     let project = cwd_project();
-    let task = task_for(args)?;
+    let mut task = task_for(args)?;
     if task.state == "done" || task.state == "cancelled" {
         return closed_verdict(args, &task);
     }
     let root = PathBuf::from(&task.root);
+    // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
+    let _ = tasks::record_expired_waivers(&mut task);
     let results = tasks::evaluate(&root, &task, !args.flag("no_run"))?;
     let open_items = tasks::gaps(&results);
     journal::log(
@@ -1733,6 +1811,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         ));
     }
     let root = PathBuf::from(&task.root);
+    let _ = tasks::record_expired_waivers(&mut task);
     let results = tasks::evaluate(&root, &task, true)?;
     let open_items = tasks::gaps(&results);
     journal::log(
@@ -1885,7 +1964,8 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
                 && (other.state == "queued" || other.state == "paused")
         })
         .collect();
-    following.sort_by_key(|other| tasks::sort_key(other, Some(moment)));
+    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    following.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment), &mut ladders));
     if let Some(next) = following.first() {
         say(&format!(
             "Next by priority: {} — {} (`harness task focus {}`)",
@@ -2788,6 +2868,142 @@ mod tests {
     }
 
     #[test]
+    fn test_task_severity_needs_a_fact_and_a_known_class_on_new_and_edit() {
+        let mut home = Home::new("work-cli-severity-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        // `task new --severity incident` without a fact is refused before anything is created.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_new(&args(
+                "task new",
+                &[("severity", word("incident"))],
+                &["Prod down"],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        assert!(error.message.contains("--severity-evidence"), "{}", error.message);
+        assert!(
+            tasks::all_tasks().unwrap().is_empty(),
+            "a refused task creates nothing"
+        );
+        // An unknown class is refused, listing the classes the ladder allows.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("severity", word("critical")),
+                    ("severity_evidence", word("500s")),
+                ],
+                &["Prod down"],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(
+            error.message.contains("unknown severity `critical`")
+                && error.message.contains("incident, exposure, gate, hygiene"),
+            "{}",
+            error.message
+        );
+        // With a class and its fact the task is created with both; the output names the severity.
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("severity", word("incident")),
+                    ("severity_evidence", word("500 errors since 09:00; prod 4 days behind")),
+                    ("dod", word("Hotfix shipped")),
+                    ("no_focus", Value::Bool(true)),
+                ],
+                &["Prod down"],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(
+            out.contains("severity: incident — 500 errors since 09:00; prod 4 days behind"),
+            "{out}"
+        );
+        let task_id = task_id_from(&out);
+        let task = tasks::load(&task_id).unwrap();
+        assert_eq!(task.severity, "incident");
+        assert_eq!(task.severity_evidence, "500 errors since 09:00; prod 4 days behind");
+        // Hygiene (the lowest class) needs no fact.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_new(
+                &args(
+                    "task new",
+                    &[("severity", word("hygiene")), ("no_focus", Value::Bool(true))],
+                    &["Tidy docs"],
+                ),
+            )
+        });
+        assert_ok(&result);
+        // `task edit`: raising the class without a fact is refused and leaves the record alone.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[("severity", word("exposure")), ("task", word(&task_id))],
+                &[],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("needs a fact"), "{}", error.message);
+        assert_eq!(tasks::load(&task_id).unwrap().severity, "incident");
+        // Lowering to the lowest class is accepted, and drops the old fact.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[("severity", word("hygiene")), ("task", word(&task_id))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let lowered = tasks::load(&task_id).unwrap();
+        assert_eq!(lowered.severity, "hygiene");
+        assert!(lowered.severity_evidence.is_empty());
+        // After the edit the task shows its class and history line.
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_show(&args("task show", &[], &[&task_id]))
+        });
+        assert_ok(&result);
+        let shown = out_of(&cell);
+        assert!(shown.contains("Severity: hygiene"), "{shown}");
+        assert!(shown.contains("severity hygiene") || shown.contains("edited: severity hygiene"), "{shown}");
+        // Clearing with `--severity none` removes the class altogether.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[("severity", word("none")), ("task", word(&task_id))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let cleared = tasks::load(&task_id).unwrap();
+        assert!(cleared.severity.is_empty() && cleared.severity_evidence.is_empty());
+        let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
+        assert!(!raw.contains("\"severity\""), "{raw}");
+        // `task edit --severity-evidence` alone on a task with no class is refused.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[
+                    ("severity_evidence", word("a fact")),
+                    ("task", word(&task_id)),
+                ],
+                &[],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(
+            error.message.contains("--severity <class>"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
     fn test_a_task_is_created_with_a_layer_and_moves_to_another_engineer() {
         let mut home = Home::new("work-cli-transfer-");
         scrub(&mut home);
@@ -3269,6 +3485,113 @@ mod tests {
         assert_eq!(tasks::load(&task).unwrap().state, "active");
     }
 
+    #[test]
+    fn test_blocking_above_hygiene_needs_tried_and_why_human_flags() {
+        let mut home = Home::new("work-task-block-evidence-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(
+            &root,
+            &[
+                ("dod", word("x")),
+                ("severity", word("exposure")),
+                ("severity_evidence", word("known default JWT secret in the prod config")),
+            ],
+            "Rotate the leaked key",
+        );
+        let block = |values: &[(&str, Value)]| {
+            run_in(&root, || {
+                cmd_task_block(&args("task block", values, &[]))
+            })
+        };
+        // Without --tried (and without --why-human): refused, naming both flags and the class.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+        ]);
+        let error = result.unwrap_err();
+        for expected in ["--tried", "--why-human", "hygiene", "exposure"] {
+            assert!(error.message.contains(expected), "{}", error.message);
+        }
+        assert_eq!(tasks::load(&task).unwrap().state, "active", "refused block changes nothing");
+        // With --tried but no --why-human: refused naming --why-human.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+            ("tried", word("checked the repo's encrypted secrets store")),
+        ]);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("--why-human"), "{}", error.message);
+        assert!(!error.message.contains("--tried"), "{}", error.message);
+        // A whitespace-only --tried entry is refused.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+            ("tried", word("   ")),
+            ("why_human", word("only the release owner can approve the prod key")),
+        ]);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("--tried"), "{}", error.message);
+        // With both flags (repeatable --tried) the block is accepted and stored.
+        let (result, _cell) = block(&[
+            ("reason", word("the secret-scan gate refuses plaintext")),
+            ("need", word("the release owner's approval of the prod key")),
+            (
+                "tried",
+                Value::Array(vec![
+                    word("checked the repo's encrypted secrets store"),
+                    word("asked the platform owner for a staging key"),
+                ]),
+            ),
+            ("why_human", word("only the release owner can approve the prod key")),
+        ]);
+        assert_ok(&result);
+        let record = tasks::load(&task).unwrap();
+        let blocked = record.blocked.as_ref().unwrap();
+        assert_eq!(
+            blocked.tried,
+            vec![
+                "checked the repo's encrypted secrets store",
+                "asked the platform owner for a staging key"
+            ]
+        );
+        assert_eq!(blocked.why_human, "only the release owner can approve the prod key");
+        // `task show` prints the tried paths and why-human.
+        let (result, cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &[&task]))
+        });
+        assert_ok(&result);
+        let shown = out_of(&cell);
+        assert!(
+            shown.contains("tried: checked the repo's encrypted secrets store; asked the platform owner for a staging key"),
+            "{shown}"
+        );
+        assert!(shown.contains("why-human: only the release owner can approve the prod key"), "{shown}");
+        // A hygiene task (the ladder's lowest class) blocks with the old call, no new flags needed.
+        let plain = new_task(&root, &[("dod", word("x")), ("severity", word("hygiene"))], "Tidy docs");
+        let (result, _cell) = block(&[
+            ("reason", word("The vendor console wants a login")),
+            ("need", word("the vendor login")),
+            ("task", word(&plain)),
+        ]);
+        assert_ok(&result);
+        let plain_record = tasks::load(&plain).unwrap();
+        let plain_blocked = plain_record.blocked.as_ref().unwrap();
+        assert!(plain_blocked.tried.is_empty() && plain_blocked.why_human.is_empty());
+        let raw = std::fs::read_to_string(tasks::task_dir(&plain).join("task.json")).unwrap();
+        assert!(!raw.contains("\"tried\"") && !raw.contains("\"why_human\""), "{raw}");
+        // A task with no severity at all blocks the same way.
+        let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
+        let (result, _cell) = block(&[
+            ("reason", word("The vendor console wants a login")),
+            ("need", word("the vendor login")),
+            ("task", word(&bare)),
+        ]);
+        assert_ok(&result);
+        assert_eq!(tasks::load(&bare).unwrap().state, "blocked");
+    }
+
     // --- per-checkout focus through the commands: two linked worktrees of one repository --------
 
     /// A linked worktree of `root` beside it, on its own branch.
@@ -3572,6 +3895,136 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         assert!(history.contains("dod.waive"), "{history}");
+    }
+
+    #[test]
+    fn test_a_time_bounded_waiver_shows_its_fields_and_expires_into_a_followup() {
+        let mut home = Home::new("work-dod-waive-bound-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let task = new_task(
+            &root,
+            &[
+                ("check", word("Load test :: false")),
+                ("dod", word("Reviewed")),
+            ],
+            "Rotate the leaked key",
+        );
+        // Unknown --because and a past --until are refused by the command.
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_waive(&args(
+                "dod waive",
+                &[
+                    ("why", word("gate blocks plaintext")),
+                    ("because", word("urgent")),
+                ],
+                &["D2"],
+            ))
+        });
+        assert!(result.unwrap_err().message.contains("unknown --because"));
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_waive(&args(
+                "dod waive",
+                &[
+                    ("why", word("gate blocks plaintext")),
+                    ("until", word("2026-12-18T09:00:00Z")),
+                ],
+                &["D2"],
+            ))
+        });
+        assert!(result.unwrap_err().message.contains("not in the future"));
+        // Waive with an expiry, a compensating control and a class.
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_waive(&args(
+                "dod waive",
+                &[
+                    ("why", word("secret-scan gate blocks plaintext")),
+                    ("until", word("2h")),
+                    ("compensate", word("key rotated within 24h")),
+                    ("because", word("exposure")),
+                ],
+                &["D2"],
+            ))
+        });
+        assert_ok(&result);
+        assert!(
+            out_of(&cell).contains(
+                "Waived D2: secret-scan gate blocks plaintext — waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)."
+            ),
+            "{}",
+            out_of(&cell)
+        );
+        // `task show`, `dod list`, `dod check` and the handoff show the waiver.
+        let (_result, cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &[&task]))
+        });
+        let shown = out_of(&cell);
+        assert!(
+            shown.contains("D2 [waived] Load test — check: `false` — waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"),
+            "{shown}"
+        );
+        let (_result, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
+        assert!(
+            out_of(&cell).contains("waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"),
+            "{}",
+            out_of(&cell)
+        );
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        let out = out_of(&cell);
+        assert!(out.contains("WAIVE D2"), "{out}");
+        assert!(out.contains("waived until 2026-12-18T12:00:00Z"), "{out}");
+        assert_eq!(exit_of(&result), 2, "Reviewed is still open: {out}");
+        let handoff = std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap())).unwrap();
+        assert!(handoff.contains("waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"), "{handoff}");
+        // Before the expiry no follow-up exists and nothing is re-opened.
+        let open = tasks::all_tasks().unwrap();
+        assert_eq!(open.len(), 1, "{open:?}");
+        // After the expiry: the item re-opens, `dod check` exits 2 naming the expiry, and exactly
+        // one queued follow-up task is left (not the focused one) across two checks.
+        at(&mut home, "2026-12-18T12:00:01Z");
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        let out = out_of(&cell);
+        assert_eq!(exit_of(&result), 2, "{out}");
+        assert!(out.contains("FAIL  D2"), "{out}");
+        assert!(out.contains("waiver expired 2026-12-18T12:00:00Z"), "{out}");
+        assert!(out.contains("compensate: key rotated within 24h"), "{out}");
+        assert!(out.contains("original why: secret-scan gate blocks plaintext"), "{out}");
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        let all = tasks::all_tasks().unwrap();
+        let followups: Vec<_> = all
+            .iter()
+            .filter(|other| other.title == format!("Re-check waiver D2 on {}", task))
+            .collect();
+        assert_eq!(followups.len(), 1, "exactly one follow-up across two checks");
+        assert_eq!(followups[0].state, "queued");
+        assert_eq!(tasks::focused_in(&root).unwrap().id, task, "focus did not move");
+        // `task show` and the handoff now say the waiver expired.
+        let (_result, cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &[&task]))
+        });
+        let shown = out_of(&cell);
+        assert!(shown.contains("waiver expired 2026-12-18T12:00:00Z"), "{shown}");
+        let handoff = std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap())).unwrap();
+        assert!(handoff.contains("waiver expired 2026-12-18T12:00:00Z"), "{handoff}");
+        assert!(handoff.contains("- [ ] `D2` Load test"), "{handoff}");
+        // `harness done` cannot close on an expired waiver.
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args("done", &[("summary", word("Rotated the leaked key and shipped"))], &[]))
+        });
+        let out = out_of(&cell);
+        assert_eq!(exit_of(&result), 2, "{out}");
+        assert!(out.contains("waiver expired 2026-12-18T12:00:00Z"), "{out}");
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        at(&mut home, "");
     }
 
     #[test]

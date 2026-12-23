@@ -616,6 +616,17 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "lowest layer that can own the fix: task, module, system, cross_org, platform (P5–P9)",
                 )
                 .with_value_name("LAYER"),
+                opt(
+                    "severity",
+                    "the task's class on the project priority ladder: incident, exposure, gate or hygiene (highest first)",
+                )
+                .with_value_name("CLASS"),
+                opt(
+                    "severity_evidence",
+                    "the fact that puts the task in its severity class: an error message, a data difference, a customer impact, a failing check",
+                )
+                .with_long("severity-evidence")
+                .with_value_name("FACT"),
             ],
             vec![text("title", "")],
         );
@@ -796,6 +807,17 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "recommend",
                     "your recommended option or default action when escalating",
                 ),
+                append(
+                    "tried",
+                    "PATH",
+                    "a path already tried inside your own authority (repeatable; required above the ladder's lowest class)",
+                ),
+                opt(
+                    "why_human",
+                    "why none of the tried paths can resolve it — what only the human can give (required above the ladder's lowest class)",
+                )
+                .with_long("why-human")
+                .with_value_name("WHY"),
                 task_opt(),
             ],
             vec![],
@@ -872,6 +894,23 @@ fn specs() -> &'static Vec<CmdSpec> {
                     )
                 }
                 .with_value_name("LAYER"),
+                ArgSpec {
+                    default: None,
+                    ..opt(
+                        "severity",
+                        "the task's class on the project priority ladder: incident, exposure, gate or hygiene (or none)",
+                    )
+                }
+                .with_value_name("CLASS"),
+                ArgSpec {
+                    default: None,
+                    ..opt(
+                        "severity_evidence",
+                        "the fact that puts the task in its severity class; required for every class above the lowest",
+                    )
+                }
+                .with_long("severity-evidence")
+                .with_value_name("FACT"),
                 task_opt(),
             ],
             vec![],
@@ -917,9 +956,27 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record.",
+            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class.",
             false,
-            vec![required("why", ""), task_opt()],
+            vec![
+                required("why", ""),
+                opt(
+                    "until",
+                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...)",
+                )
+                .with_value_name("WHEN"),
+                opt(
+                    "compensate",
+                    "the compensating control that holds while the item is waived",
+                )
+                .with_value_name("CONTROL"),
+                opt(
+                    "because",
+                    "the ladder class the waiver is recorded under: incident, exposure, gate or hygiene",
+                )
+                .with_value_name("CLASS"),
+                task_opt(),
+            ],
             vec![text("item", "")],
         );
         entry(
@@ -2975,7 +3032,23 @@ mod tests {
         assert!(!args.flag("not_urgent"));
         assert!(!args.flag("important"));
         assert!(!args.flag("no_focus"));
+        assert_eq!(args.opt("severity"), "");
+        assert_eq!(args.opt("severity_evidence"), "");
         assert_eq!(args.positionals, ["Add retry"]);
+
+        // `--severity` and `--severity-evidence` reach the command under their destination names.
+        let args = parse(&argv(&[
+            "task", "new", "Prod down", "--severity", "incident", "--severity-evidence", "500s since 09:00",
+        ]))
+        .unwrap();
+        assert_eq!(args.opt("severity"), "incident");
+        assert_eq!(args.opt("severity_evidence"), "500s since 09:00");
+        let args = parse(&argv(&["task", "edit", "--severity", "none"])).unwrap();
+        assert_eq!(args.given("severity"), Some("none"));
+        assert_eq!(args.given("severity_evidence"), None, "edit's options carry no default");
+        let args = parse(&argv(&["task", "edit"])).unwrap();
+        assert_eq!(args.given("severity"), None);
+        assert_eq!(args.given("severity_evidence"), None);
 
         let args = parse(&argv(&["task", "focus", "T-1", "--from", "M-2"])).unwrap();
         assert_eq!(args.opt("task"), "T-1", "the positional fills `task`");
@@ -3060,6 +3133,60 @@ mod tests {
 
         let error = parse(&argv(&["task", "block", "--reason", "r"])).unwrap_err();
         assert!(error.message.contains("--need"), "{}", error.message);
+
+        // `task block --tried` repeats and `--why-human` reads under its destination name;
+        // neither is required by the parser (hygiene tasks and no-severity tasks block without them).
+        let args = parse(&argv(&[
+            "task",
+            "block",
+            "--reason",
+            "the secret-scan gate refuses plaintext",
+            "--need",
+            "the release owner's approval",
+            "--tried",
+            "checked the encrypted secrets store",
+            "--tried",
+            "asked the platform owner for a staging key",
+            "--why-human",
+            "only the release owner can approve the prod key",
+        ]))
+        .unwrap();
+        assert_eq!(args.opt("why_human"), "only the release owner can approve the prod key");
+        assert_eq!(
+            args.list("tried"),
+            [
+                "checked the encrypted secrets store",
+                "asked the platform owner for a staging key"
+            ]
+        );
+        let args = parse(&argv(&["task", "block", "--reason", "r", "--need", "n"])).unwrap();
+        assert!(args.list("tried").is_empty());
+        assert_eq!(args.opt("why_human"), "");
+
+        // `dod waive` takes the optional `--until`, `--compensate` and `--because`; `--why` is
+        // still required and the three are empty when not given.
+        let args = parse(&argv(&[
+            "dod",
+            "waive",
+            "D2",
+            "--why",
+            "secret-scan gate blocks plaintext",
+            "--until",
+            "2h",
+            "--compensate",
+            "key rotated within 24h",
+            "--because",
+            "exposure",
+        ]))
+        .unwrap();
+        assert_eq!(args.opt("until"), "2h");
+        assert_eq!(args.opt("compensate"), "key rotated within 24h");
+        assert_eq!(args.opt("because"), "exposure");
+        let args = parse(&argv(&["dod", "waive", "D2", "--why", "x"])).unwrap();
+        assert_eq!(args.opt("until"), "");
+        assert_eq!(args.opt("compensate"), "");
+        assert_eq!(args.opt("because"), "");
+        assert!(parse(&argv(&["dod", "waive", "D2"])).is_err());
 
         let args = parse(&argv(&["lease", "add", "path", "/tmp/x"])).unwrap();
         assert_eq!(args.opt("kind"), "path");

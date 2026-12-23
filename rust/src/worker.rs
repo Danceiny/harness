@@ -679,10 +679,14 @@ pub fn open_items_in(home: &Path) -> Result<Vec<OpenItem>> {
 }
 
 fn open_item_of(home: &Path, task: &Task) -> OpenItem {
+    let moment = util::now();
     let open_dod = task
         .dod
         .iter()
-        .filter(|item| item.status != "attested" && item.status != "waived")
+        .filter(|item| {
+            (item.status != "attested" && item.status != "waived")
+                || tasks::waiver_expired(item, moment)
+        })
         .map(|item| item.id.clone())
         .collect();
     let dir = home.join("tasks").join(&task.id);

@@ -10,7 +10,40 @@
 
 - [主机资源管理](docs/host-resources.zh-CN.md)。支持在 macOS 和 Linux 上查看前台任务、跨工作区限制重命令并发并回收闲置临时目录。
 
+- **有期限、带补偿控制的豁免（Item 37 第 3 批，负责人 2026-12-22 批准）。** `harness dod waive` 新增可选
+  `--until <when>`（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时刻会被拒绝）、`--compensate "<control>"`
+  和 `--because <class>`（按项目的 `[priority] ladder` 校验；未知等级会被拒绝并列出允许的等级）。`Item` 用 serde
+  默认值与空值省略保存 `waived_until`、`waive_compensate` 和 `waive_because`，旧的 `task.json` 记录和普通的
+  `dod waive --why` 保持字节一致。到期的豁免会自行重新打开：`evaluate` 将该项返回为失败判定，详情写明
+  `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、
+  停止闸门拒绝停下。首次看到到期时（在 `dod check`、`done` 或停止闸门中）会创建一个排队中的后续任务
+  `Re-check waiver <item> on <task>`（验收：被豁免项已修复或豁免已续期），不抢占焦点，其 id 记在该项上
+  （`waive_followup`）并记录 `dod.waive_expired` 日志；再次调用不会重复创建。`harness task show`、
+  `harness dod list`、会话简报、交接和关闭记录显示 `waived until <when> (because <class>; compensate: <control>)`
+  或 `waiver expired <when>`；`harness record` 按等级统计豁免项。文档（中英双语）：概念、授权与 cli；重新生成
+  `rust/command-line.txt`。
+- **`hygiene` 之上的阻塞证据（Item 37 第 2 批，负责人 2026-12-22 批准）。** `harness task block` 新增
+  `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么尝试过的路径都无法解决——只有人能提供什么>"`。
+  任务的 `severity` 高于阶梯最低级（`incident`、`exposure`、`gate`；自定义阶梯则为最后一级之上的等级）时，缺少至少一条
+  非空 `--tried` 或缺少 `--why-human` 会被拒绝并点名缺少的标志；没有 severity 或处于最低级的任务仍像以前一样只需
+  `--reason`/`--need`，`--reason`/`--need` 以及 `[gates].require_block_recommendation` 的检查保持不变。`Blocked` 用
+  serde 默认值与空值省略保存 `tried` 和 `why_human`，旧的 `task.json` 记录与不带这两项的阻塞保持字节一致。停止闸门会拒绝
+  一个高于 `hygiene`、阻塞记录缺少任一项的任务停下，提示点名标志与等级（与其他原因一样计入现有停滞上限），两者都记录且
+  已发请示后放行；阻塞提示对高于 `hygiene` 的任务点名 `--tried`/`--why-human`。`harness task show`、会话简报（默认与裁剪
+  版式）、交接托管块和 `harness board` 显示尝试过的路径与 why-human，为空时输出不变。文档（中英双语）：概念、授权与
+  cli 说明现在强制什么；重新生成 `rust/command-line.txt`。第 3 批（`dod waive --until/--compensate`）随后跟进。
+- **优先级阶梯与任务 `severity`（Item 37 第 1 批，负责人 2026-12-22 批准）。** `.harness/project.toml` 新增可选的
+  `[priority] ladder`：按优先级从高到低排列的等级，默认 `incident > exposure > gate > hygiene`。`harness task new`
+  和 `harness task edit` 支持 `--severity <class> [--severity-evidence "<事实>"]`：高于阶梯最低级（默认 `hygiene`）
+  的等级缺少非空事实时被拒绝，不在阶梯上的等级被拒绝并列出允许的等级，`--severity none` 同时清除两者。
+  `severity` / `severity_evidence` 存于任务记录（为空时不写入，旧记录保持字节一致），显示在 `task show`、会话简报
+  （同时打印阶梯与门禁冲突规则）、交接和关闭记录中（`harness record` 按 severity 统计关闭任务），`harness board`
+  先按等级排序：`incident` P1 排在 `hygiene` P0 之前；没有任何任务带 severity 时看板输出不变。`harness doctor`
+  打印当前生效的阶梯。文档（中英双语）：阶梯与门禁冲突默认规则（较低级门禁若为防较高级伤害而设则不算冲突——先找同时满足
+  两者的路径；否则按较高级处理并记录例外）。第 2 批（`task block --tried/--why-human`、`dod waive --until/--compensate`
+  的强制）随后跟进。
 - **研究排期（#86）。** `harness evolve queue --timing FILE` 解释为何现在做、先试、等或停止。原排序与预算不变。
+- **两种工具的共用适配演练（#91，ECO-02）。** `experiments/eco-02/` 在同一个交接任务上试一条借用适配器共用路径（一份 `~/.agent-hooks/hooks.json` 条目、一份共享 skill、一份项目契约），覆盖两种自带原生 hook 的工具——Gemini CLI 0.74.1 与 OpenCode 2.6.5：第一名 worker 打通 Gemini CLI 并做到 D1；第二名用 OpenCode 复用同一套接线，导入任务包、做到 D2 并关闭任务。真适配器不在本机 PATH 上，用标注的替身（`stub/`）代替；级别保持 `experimental`。回放校验交接完整、外部 hook 保留、只有一条 harness `Stop`、回滚可用、失败例、一次相关升级与一次无关升级、带 `harness evolve queue --timing` 回放的暂缓记录，以及一张独立接入基线与人工分钟都为未知（不写 0）的成本对照表。决定：保留自研适配胶水（`adapter_wire` + `normalize_borrowed_payload`），等真适配器实时跑通后再议删除；退出在内核里造原生方言的想法。`sh experiments/eco-02/replay_eco02.sh`；`rust/tests/eco_02.rs` 在 `make verify` 中运行 107 条离线校验与 11 条测试。
 - **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
   记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级
   （`harness task edit --layer`）或携带升级信息的请示发送给该层 owner（`harness ask send`）之前
@@ -24,6 +57,7 @@
 
 ### Fixed
 
+- **共享任务写入保留两边会话的修改（Refs #9，写入安全切片）。** 保存 `task.json` 时先锁住记录，再把本次修改合并进磁盘上的内容，因此两个会话读到同一任务后改了不同字段时，不会再丢掉其中一边。同一 checkout 的 focus 写入使用同一把咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。本变更不含 gate 槽；`harness verify` 在不同 checkout 之间仍默认并行。
 - **按仓库是否采用与按会话限定 hook、收件箱过滤、捕获 `AskUserQuestion`，以及 `stop_hook_active`（Fixes #64）。**
   - 没有 `.harness/project.toml` 的目录不再收到任务/完成标准/时钟注入或停止闸门拒绝（`session-start` 最多打印一行提示；`prompt`、`stop`、`pre-compact` 和 `session-end` 保持不打扰），与 `CLAUDE.md` 和 `harness brief` 一致。
   - 任务在会话中创建或聚焦时记录认领会话（`Task::session`，来自 `HARNESS_SESSION`）；hook 只注入或按住与当前检出/根及会话匹配的任务（或该检出中未被认领的任务）。`harness task detach [task] [--session <id>]` 提供会话内的退出方式，不改变全局任务状态。

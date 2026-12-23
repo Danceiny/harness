@@ -57,6 +57,10 @@ pub struct DodFact {
     pub exit_code: Option<i64>,
     /// The commit the run or attestation was made on (short sha as the evidence index keeps it).
     pub head: String,
+    /// The ladder class a waived item was recorded under (`waive_because`); omitted when empty so
+    /// old closure lines stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub waived_because: String,
 }
 
 impl Default for DodFact {
@@ -68,6 +72,7 @@ impl Default for DodFact {
             evidence: String::new(),
             exit_code: None,
             head: String::new(),
+            waived_because: String::new(),
         }
     }
 }
@@ -117,6 +122,12 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
                 .and_then(|row| row.get("head").and_then(Value::as_str))
                 .unwrap_or("")
                 .to_string();
+            let waived_because = task
+                .dod
+                .iter()
+                .find(|item| item.id == result.id)
+                .map(|item| item.waive_because.clone())
+                .unwrap_or_default();
             DodFact {
                 id: result.id.clone(),
                 source: result.source.clone(),
@@ -128,9 +139,20 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
                 } else {
                     row_head
                 },
+                waived_because: if result.status == "waived" {
+                    waived_because
+                } else {
+                    String::new()
+                },
             }
         })
         .collect();
+    let mut waived_by_class: BTreeMap<String, usize> = BTreeMap::new();
+    for fact in &dod {
+        if fact.status == "waived" && !fact.waived_because.is_empty() {
+            *waived_by_class.entry(fact.waived_because.clone()).or_default() += 1;
+        }
+    }
 
     // The session's agent and model: the session file first, then the session.start journal line.
     let (mut agent, mut model) = hooks::session_identity(project, session);
@@ -232,6 +254,12 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
     if !session.is_empty() {
         fields.push(("session", Value::String(session.to_string())));
     }
+    if !task.severity.is_empty() {
+        fields.push(("severity", Value::String(task.severity.clone())));
+    }
+    if !waived_by_class.is_empty() {
+        fields.push(("waived", json!(waived_by_class)));
+    }
     journal::log("closure", Some(project), fields)
 }
 
@@ -263,6 +291,12 @@ pub struct Closure {
     pub auth_requests: usize,
     pub auth_approvals: usize,
     pub auth_denials: usize,
+    /// The task's severity class on the project ladder (`incident`, `exposure`, …); empty when the
+    /// task stated none or the line predates severity.
+    pub severity: String,
+    /// Waived Definition-of-Done items by the class they were recorded under (the closure line's
+    /// `waived`); empty when the task waived none under a class or the line predates it.
+    pub waived: BTreeMap<String, usize>,
     /// True when the line is a `closure` record; false when derived from an old journal.
     pub recorded: bool,
 }
@@ -312,6 +346,18 @@ fn closure_from_line(record: &Value) -> Closure {
         auth_requests: nested_count(record, "auth", "requests"),
         auth_approvals: nested_count(record, "auth", "approvals"),
         auth_denials: nested_count(record, "auth", "denials"),
+        severity: field(record, "severity").trim().to_lowercase(),
+        waived: record
+            .get("waived")
+            .and_then(Value::as_object)
+            .map(|map| {
+                map.iter()
+                    .filter_map(|(class, count)| {
+                        count.as_u64().map(|count| (class.clone(), count as usize))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         recorded: true,
     }
 }
@@ -393,6 +439,8 @@ fn derived_closure(
         auth_requests: own.len(),
         auth_approvals: approvals,
         auth_denials: denials,
+        severity: String::new(),
+        waived: BTreeMap::new(),
         recorded: false,
     }
 }
@@ -487,6 +535,12 @@ pub struct PeriodStats {
     /// Per model (the closure line's `model`, or `unknown` when it recorded none).
     pub models: BTreeMap<String, Counts>,
     pub auth: AuthUsage,
+    /// Closed tasks by severity class (the closure line's `severity`). Empty when no closure
+    /// line in the period carries a severity.
+    pub severities: BTreeMap<String, usize>,
+    /// Waived Definition-of-Done items by the class they were recorded under (the closure line's
+    /// `waived`). Empty when no closure line in the period carries a classified waiver.
+    pub waived: BTreeMap<String, usize>,
 }
 
 /// Evidence rows labelled with one kept check's id: blocked (non-zero exit) vs passed (exit 0).
@@ -643,6 +697,12 @@ fn period_stats(
                 .or_default(),
             closure,
         );
+        if !closure.severity.is_empty() {
+            *stats.severities.entry(closure.severity.clone()).or_default() += 1;
+        }
+        for (class, count) in &closure.waived {
+            *stats.waived.entry(class.clone()).or_default() += count;
+        }
     }
     stats.auth = auth_usage(records, project_id, start, end, include_end);
     stats
@@ -982,6 +1042,44 @@ pub fn render_project(record: &ProjectRecord) -> Vec<String> {
         auth_line(&record.current.auth),
         auth_line(&record.previous.auth)
     ));
+    let severities = |stats: &PeriodStats| -> String {
+        if stats.severities.is_empty() {
+            "none".to_string()
+        } else {
+            stats
+                .severities
+                .iter()
+                .map(|(class, count)| format!("{class} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    };
+    if !record.current.severities.is_empty() || !record.previous.severities.is_empty() {
+        lines.push(format!(
+            "  Severities — current {} | previous {}",
+            severities(&record.current),
+            severities(&record.previous)
+        ));
+    }
+    let waived_classes = |stats: &PeriodStats| -> String {
+        if stats.waived.is_empty() {
+            "none".to_string()
+        } else {
+            stats
+                .waived
+                .iter()
+                .map(|(class, count)| format!("{class} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    };
+    if !record.current.waived.is_empty() || !record.previous.waived.is_empty() {
+        lines.push(format!(
+            "  Waived by class — current {} | previous {}",
+            waived_classes(&record.current),
+            waived_classes(&record.previous)
+        ));
+    }
     lines
 }
 
@@ -1211,6 +1309,133 @@ mod tests {
         let line = log_closure(&project, &task, &[], "S-fallback");
         assert_eq!(line["model"], "gpt-5-codex", "from the session.start journal line");
         assert_eq!(line["agent"], "codex");
+    }
+
+    #[test]
+    fn the_closure_line_carries_severity_and_the_report_counts_by_it() {
+        let (_home, dir) = with_home("record-severity-", "2026-12-20T10:00:00Z");
+        let project = project_in(&dir, "repo", "demo");
+        // A task with no severity records none on its closure line (old lines stay as they were).
+        let mut plain = tasks::Task {
+            id: "T-demo-plain".to_string(),
+            root: project.root.to_string_lossy().into_owned(),
+            state: "done".to_string(),
+            result: Some(tasks::CloseResult {
+                head: "aa".to_string(),
+                at: "2026-12-15T10:00:00Z".to_string(),
+                items: Vec::new(),
+                rest: serde_json::Map::new(),
+            }),
+            ..Task::default()
+        };
+        let line = log_closure(&project, &plain, &[], "");
+        assert!(
+            line.get("severity").is_none(),
+            "no severity stated means no severity key: {line}"
+        );
+        // A task with a severity records the class on the closure line.
+        plain.id = "T-demo-incident".to_string();
+        plain.severity = "incident".to_string();
+        plain.severity_evidence = "500s for 4 days".to_string();
+        plain.result.as_mut().unwrap().at = "2026-12-16T10:00:00Z".to_string();
+        let line = log_closure(&project, &plain, &[], "");
+        assert_eq!(line["severity"], "incident");
+        // And the report counts closures by severity class for the period.
+        let mut gate = plain.clone();
+        gate.id = "T-demo-gate".to_string();
+        gate.severity = "gate".to_string();
+        gate.result.as_mut().unwrap().at = "2026-12-17T10:00:00Z".to_string();
+        log_closure(&project, &gate, &[], "");
+        // A previous-period incident, to show the two periods counted apart.
+        let mut old = plain.clone();
+        old.id = "T-demo-old".to_string();
+        old.result.as_mut().unwrap().at = "2026-12-08T10:00:00Z".to_string();
+        log_closure(&project, &old, &[], "");
+
+        let report = report("7d", Some("demo"), at("2026-12-20T10:00:00Z")).unwrap();
+        let record = &report.projects[0];
+        assert_eq!(record.current.severities.get("incident"), Some(&1));
+        assert_eq!(record.current.severities.get("gate"), Some(&1));
+        assert!(!record.current.severities.contains_key("exposure"));
+        assert_eq!(record.previous.severities.get("incident"), Some(&1));
+        let text = render(&report).join("\n");
+        assert!(
+            text.contains("Severities — current gate 1, incident 1 | previous incident 1"),
+            "{text}"
+        );
+        // Read back: the closure keeps its severity, an old line without one reads as empty.
+        let read = closures();
+        let incident = read.iter().find(|closure| closure.task == "T-demo-incident").unwrap();
+        assert_eq!(incident.severity, "incident");
+        let plain_read = read.iter().find(|closure| closure.task == "T-demo-plain").unwrap();
+        assert!(plain_read.severity.is_empty());
+        // A report of closures that stated no severity prints no Severities line at all.
+        let lines = render(&report).join("\n");
+        assert!(lines.contains("Severities"), "{lines}");
+    }
+
+    #[test]
+    fn the_closure_line_counts_classified_waivers_by_class() {
+        let (_home, dir) = with_home("record-waived-", "2026-12-20T10:00:00Z");
+        let project = project_in(&dir, "repo", "demo");
+        let mut task = tasks::Task {
+            id: "T-demo-waived".to_string(),
+            root: project.root.to_string_lossy().into_owned(),
+            state: "done".to_string(),
+            result: Some(tasks::CloseResult {
+                head: "aa".to_string(),
+                at: "2026-12-16T10:00:00Z".to_string(),
+                items: Vec::new(),
+                rest: serde_json::Map::new(),
+            }),
+            ..Task::default()
+        };
+        // A waived item with no class leaves the closure line as it was before (no `waived` key).
+        task.dod.push(tasks::Item {
+            id: "D1".to_string(),
+            status: "waived".to_string(),
+            why: "not this week".to_string(),
+            ..Default::default()
+        });
+        let results = vec![ItemResult {
+            id: "D1".to_string(),
+            text: "Reviewed".to_string(),
+            source: "task".to_string(),
+            status: "waived".to_string(),
+            detail: "not this week".to_string(),
+            evidence: String::new(),
+            rest: serde_json::Map::new(),
+        }];
+        let line = log_closure(&project, &task, &results, "");
+        assert!(line.get("waived").is_none(), "{line}");
+        assert!(line["dod"][0].get("waived_because").is_none(), "{line}");
+        // A waived item recorded under a class carries it on the fact and counts in the report.
+        task.id = "T-demo-exposure".to_string();
+        task.dod[0].waive_because = "exposure".to_string();
+        task.result.as_mut().unwrap().at = "2026-12-17T10:00:00Z".to_string();
+        let line = log_closure(&project, &task, &results, "");
+        assert_eq!(line["dod"][0]["waived_because"], "exposure");
+        assert_eq!(line["waived"]["exposure"], 1);
+        let report = report("7d", Some("demo"), at("2026-12-20T10:00:00Z")).unwrap();
+        let record = &report.projects[0];
+        assert_eq!(record.current.waived.get("exposure"), Some(&1));
+        let text = render(&report).join("\n");
+        assert!(
+            text.contains("Waived by class — current exposure 1 | previous none"),
+            "{text}"
+        );
+        let read = closures();
+        let exposure = read
+            .iter()
+            .find(|closure| closure.task == "T-demo-exposure")
+            .unwrap();
+        assert_eq!(exposure.waived.get("exposure"), Some(&1));
+        // An old closure line without `waived` reads as none and prints no Waived line.
+        let plain = read
+            .iter()
+            .find(|closure| closure.task == "T-demo-waived")
+            .unwrap();
+        assert!(plain.waived.is_empty());
     }
 
     #[test]

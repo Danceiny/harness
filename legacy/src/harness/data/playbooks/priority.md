@@ -5,40 +5,56 @@ load_when: choosing what to work on next, a new human message or deadline-mode c
 ---
 # Priority and Focus
 
-Work the most important open task first, verify it only as deeply as its risk and the remaining time justify, and stop once it is grounded. Before going deep on any one branch, spend two minutes on the whole picture.
+Work the most important open item first. Rank harm that is already happening above harm that is only possible. Verify only as deeply as risk and remaining time justify, and stop once the work is grounded.
 
 ## Method
-1. **Survey.** Run `harness brief`, `harness board` and `harness inbox list`; cap this at two minutes. Produces: three lines of notes: what is waiting, what the human asked for last, which deadline is nearest.
-2. **Classify.** Urgent: a deadline inside the current working window, or a user, the human or production is blocked or losing money now. Important: it advances the human's stated goal or protects production, money, data or trust. Set both flags on `harness task new` (`--urgent` or `--not-urgent`, `--important` or `--not-important`); when an existing task changes quadrant, change it with `harness task edit`, record why with `harness checkpoint -m`, and treat it by its new quadrant. Produces: P0–P3 for every open task.
-3. **Act by quadrant.** Produces: an owner (you, a flash worker, nobody) and a slot for every task.
-   - P0, urgent and important: do it now, yourself. If the human asked for it, switch on their word: `harness task focus <task> --from <M-id>` sets the task in hand aside. If you found it yourself, leave the focus where it is and work it with `--task <id>`: putting the task in hand down is the human's call. With two P0s, take first the one whose harm grows faster and tell the human the order.
-   - P1, important only: schedule and protect it: give it a `--due`, reserve the next focus block, and let no P2 take that block.
-   - P2, urgent only: delegate it to the flash tier with a tight DoD (`harness delegate --task <id> --role coder "<one bounded instruction>"`) and spend your time reviewing the result, not producing it.
-   - P3, neither: leave it unscheduled and tell the human. Cancel it (`harness task cancel <id> --why "<reason>"`) only when it was your own idea and never started, or on their word (`--from <M-id>`).
-4. **Set verification depth = risk × remaining time** (from `harness clock`) and register the 1–3 checks with `harness dod add "<item>" --check "<command>"`. Produces: the verification plan as DoD items.
-   - High risk (money, auth, schema or data, shared code): with ≤ 4h left, acceptance plus the main failure path on the real path, cutting scope rather than either; with more time, add the other failure paths and one real end-to-end path.
+1. **Survey.** Run `harness brief`, `harness board` and `harness inbox list`; cap this at two minutes. Note what is waiting, what the human asked for last, and which deadline is nearest.
+
+2. **Rank by harm, then by quadrant.** Compare open items in this order; the first match wins:
+   1. Harm already happening and still continuing: a production fault, money or data being lost, a user blocked now.
+   2. The smallest step that unblocks that harm.
+   3. A risk with evidence that it is being exploited now.
+   4. A risk that is still only exposure.
+   5. Gates, close receipts and paperwork. When the human says to set these aside, they yield.
+   6. Everything else.
+   A label is not this ranking. The smallest step that ships a fix for happening harm belongs to that harm.
+   Then set P0–P3. Urgent: a deadline inside the working window, or someone blocked or losing money now. Important: it advances the human's goal or protects production, money, data or trust. Set flags on `harness task new` (`--urgent` or `--not-urgent`, `--important` or `--not-important`). Also set `--severity incident|exposure|gate|hygiene` (`--severity-evidence "<fact>"` above `hygiene`): the ladder (default `incident > exposure > gate > hygiene`) outranks the quadrant; a gate blocking a higher class is met by a path satisfying both. If a quadrant changes, use `harness task edit` and record why with `harness checkpoint -m`.
+   Write four sentences: what is happening now; what is only possible; how the human last ranked it; what you do next. Record them with `harness checkpoint -m`.
+
+3. **Act.** P0: do it now. If the human asked, switch with `harness task focus <task> --from <M-id>`. If you found it yourself, leave focus and use `--task <id>`. Two P0s: take the harm that grows faster and say the order. P1: give it a `--due` and protect the next focus block. P2: `harness delegate --task <id> --role coder "<one bounded instruction>"` and review. P3: leave unscheduled and say so. Cancel with `harness task cancel <id> --why "<reason>"` only if it was your idea and never started, or on their word (`--from <M-id>`).
+
+4. **Human re-rank.** When the human states an order, that order is the work. Do it, say the order in one line, and name any remaining exposure in one sentence. Authorization stays separate: an irreversible act still waits on `harness auth request`; while you wait, do the part that is not blocked. A gate or a missing credential is a step to clear or to ask about, and the happening harm stays in hand.
+
+5. **Verification depth = risk × remaining time** (`harness clock`). Register 1–3 checks with `harness dod add "<item>" --check "<command>"`.
+   - High (money, auth, schema, data, shared code): with 4h or less left, acceptance plus the main failure path; with more time, add the other failure paths and one real end-to-end path.
    - Medium (user-facing, reversible): acceptance on the real path; add the main failure path when time allows.
-   - Low (internal tooling, docs, copy): the one check that can fail, nothing more.
-5. **Stop when grounded**: acceptance proven on the final tree and the main failure path proven. Run a further check only if its failure would change what you ship or what you tell the human; otherwise run `harness done`. Produces: a closed task or a named gap.
-6. **Widen before you dig.** Before spending more than 30 minutes, or a quarter of the remaining time, on one branch, take two minutes and answer: Is this still the most important item on `harness board`? Does it serve what the human actually needs (re-read their request)? Does acceptance depend on solving it? Any "no": park the branch. Produces: `harness checkpoint -m "continue|park <branch>: <reason>"`.
-7. **Re-prioritize on triggers**: a new human message (triage it first), a mode change in `harness clock`, an incident, a finding that makes a sub-problem obsolete or larger, a task closed or unblocked, a task blocked (record it with `harness task block --reason "<fact>" --need "<what only the human can give>"` and take the next one). Produces: an updated focus and one checkpoint line.
-8. **Say the order out loud**: when the order changes or two of the human's requests conflict, state the default order and the reason in one line and keep working. Produces: one line in your reply.
+   - Low (tooling, docs, copy): the one check that can fail.
+
+6. **Stop when grounded**: acceptance and the main failure path proven on the final tree. Run another check only if failure would change what you ship or tell the human; otherwise `harness done`.
+
+7. **Widen before you dig.** Before more than 30 minutes, or a quarter of time left, on one branch: still the top item on `harness board`? Does it serve the human's request? Does acceptance depend on it? Any no: park it. `harness checkpoint -m "continue|park <branch>: <reason>"`.
+
+8. **Re-rank on triggers**: a new human message (triage first), a `harness clock` mode change, an incident, a finding that shrinks or grows a sub-problem, a task closed, unblocked, or blocked (`harness task block --reason "<fact>" --need "<what only the human can give>"`, then take the next). Update focus and checkpoint. When the order changes, say it in one line and keep working.
 
 ## Checks
-- Did I read `harness board` and `harness inbox list` this turn before choosing what to do?
-- Is the task I am working on the highest-priority one I can advance right now?
-- Can I name the change's risk class and say why my verification depth fits it and the time left?
-- Are acceptance and the main failure path proven, and would each further check I plan change the outcome if it failed?
-- Am I still inside the time share I gave this branch?
+- Did I read `harness board` and `harness inbox list` before choosing?
+- Did I rank happening harm above a label, a gate, or exposure that is only possible?
+- Can I say the four sentences: happening, possible, the human's last order, next step?
+- If the human re-ranked, did I execute that order and reply?
+- Does verification depth fit risk and time left?
 - Does every dropped, deferred or delegated item have a reason the human can see?
+- Does every task above `hygiene` carry its fact, and did I try the path satisfying both?
 
 ## Anti-patterns
-- Seeing the leopard through a tube (hours deep in one branch, blind to the board and to what the human needs) → the two-minute whole-picture check before every deep dive.
-- Working the newest or most interesting message → re-run `harness board` and justify the pick in one line.
-- Marking everything P0 → urgent needs a real deadline or someone blocked now; otherwise schedule it.
-- Doing P2 chores yourself on the flagship model → delegate them with a DoD and review the result.
-- A P1 starved by a stream of interruptions → give it a `--due` and protect its focus block.
-- The full test ladder for a copy change with 30 minutes left → depth by risk × time.
-- A money or auth change shipped with only a unit test because time ran short → cut scope, never the verification of the risky path.
-- A third hour on a curious flake while the acceptance check has never run → park it with a checkpoint and return to acceptance.
+- Ranking a potential exposure or a label above a production fault that is already happening.
+- Treating a gate or a missing credential as a full stop while the human's goal is still undone.
+- Re-arguing an order the human already set, or going silent after they re-rank.
+- Hours deep in one branch, blind to the board → two-minute whole-picture check.
+- Working the newest message → re-run `harness board` and justify the pick in one line.
+- Marking everything P0 → urgent needs a real deadline or someone blocked now.
+- Doing P2 chores on the flagship model → delegate and review.
+- A P1 starved by interruptions → give it a `--due` and protect its block.
+- Full test ladder for a copy change with 30 minutes left → depth by risk × time.
+- Money or auth shipped with only a unit test because time ran short → cut scope, never the risky-path check.
+- A third hour on a flake while acceptance has never run → park it and return to acceptance.
 - Silently dropping a request → cancel or defer it in the open, with a reason.

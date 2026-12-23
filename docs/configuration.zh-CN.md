@@ -195,6 +195,9 @@ require_block_recommendation = false  # require `--recommend` on `harness task b
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
+[priority]
+ladder = ["incident", "exposure", "gate", "hygiene"]   # highest class first; the default when absent
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -272,6 +275,8 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[[owners.area]]` 说明哪个团队拥有哪个目录树（`owner = "payments"`、`path = ["payments/**"]`，单个 glob 或列表）。当改动触及两个及以上 owner 时，任务的完成标准会增加 `owners` 项：交接记录需要 `## Owner map` 小节，每个被触及的 owner 一行（`behavior | owner | consumers | decider | evidence`——见 `business-architecture` 手册）。没有声明区域的项目什么都不会被问，`[dod] disable = ["owners"]` 可关闭该项。
 → [组织分层](org-layers.zh-CN.md)
+
+`[priority] ladder` 是项目给任务 `severity` 用的优先级阶梯，最高级在前。默认是 `["incident", "exposure", "gate", "hygiene"]`；项目也可以列出自己的等级（小写单词、不重复、至少一个）。`--severity` 必须是阶梯上的等级，并且除阶梯最后一级（默认 `hygiene`）之外，每一级都需要 `--severity-evidence "<事实>"`。`harness doctor` 打印当前生效的阶梯，会话简报打印阶梯与门禁冲突规则，`harness board` 先按等级排序。→ [优先级阶梯与 severity](concepts.zh-CN.md#任务)
 
 ### 契约是接受，不只是阅读
 

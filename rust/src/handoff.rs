@@ -103,6 +103,9 @@ pub fn render_meta(task: &Task) -> String {
         task.state,
         tasks::priority(task, None)
     ));
+    if !task.severity.is_empty() {
+        lines.push(format!("| Severity | {} |", tasks::severity_text(task).replace('|', "\\|")));
+    }
     lines.push(format!(
         "| Due | {} |",
         task.deadline.as_deref().unwrap_or("none")
@@ -169,8 +172,11 @@ pub fn render_meta(task: &Task) -> String {
             format!(" · recommended: {}", blocked.recommend)
         };
         lines.push(format!(
-            "**Blocked** — {} · needs: {}{}",
-            blocked.reason, blocked.need, rec
+            "**Blocked** — {} · needs: {}{}{}",
+            blocked.reason,
+            blocked.need,
+            rec,
+            tasks::blocked_evidence_text(blocked)
         ));
         lines.push(String::new());
     }
@@ -216,10 +222,12 @@ pub fn render_meta(task: &Task) -> String {
             "- _no task-specific item yet: add acceptance with `harness dod add`_".to_string(),
         );
     } else {
+        let moment = util::now();
         for item in &task.dod {
             let verdict = final_of.get(item.id.as_str());
             let passed = verdict.is_some_and(|verdict| verdict.status == "pass");
-            let mark = if item.status == "attested" || item.status == "waived" || passed {
+            let expired = crate::tasks::waiver_expired(item, moment);
+            let mark = if item.status == "attested" || (item.status == "waived" && !expired) || passed {
                 "x"
             } else {
                 " "
@@ -239,7 +247,16 @@ pub fn render_meta(task: &Task) -> String {
                 }
             }
             if item.status == "waived" {
-                suffix = format!("{} — waived: {}", suffix, item.why);
+                if expired {
+                    suffix = format!("{} — {}", suffix, crate::tasks::waiver_expired_text(item));
+                } else {
+                    let waiver = crate::tasks::waiver_text(item);
+                    suffix = if waiver.is_empty() {
+                        format!("{} — waived: {}", suffix, item.why)
+                    } else {
+                        format!("{} — {} — {}", suffix, waiver, item.why)
+                    };
+                }
             } else if item.status == "attested" {
                 suffix = format!(
                     "{} — attested: {}",
@@ -842,6 +859,116 @@ mod tests {
         assert!(block.contains("| State | active · P1 |"));
         assert!(block.contains("**Goal** — Payments survive a flaky gateway"));
         assert!(block.contains("**Definition of Done**"));
+        // A task with no severity carries no Severity row at all.
+        assert!(!block.contains("| Severity |"), "{block}");
+    }
+
+    #[test]
+    fn the_managed_block_shows_the_severity_and_its_fact() {
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.severity = "incident".to_string();
+        task.severity_evidence = "500s for 4 days on prod".to_string();
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains("| Severity | incident — 500s for 4 days on prod |"),
+            "{block}"
+        );
+        // A pipe in the fact is escaped so the markdown table stays a table.
+        task.severity_evidence = "prod | staging both return 500".to_string();
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains("| Severity | incident — prod \\| staging both return 500 |"),
+            "{block}"
+        );
+    }
+
+    #[test]
+    fn the_managed_block_shows_the_tried_paths_and_why_a_human_is_needed() {
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.state = "blocked".to_string();
+        task.blocked = Some(crate::tasks::Blocked {
+            reason: "the secret-scan gate refuses plaintext".to_string(),
+            need: "the release owner's approval of the prod key".to_string(),
+            recommend: String::new(),
+            tried: vec![
+                "checked the repo's encrypted secrets store".to_string(),
+                "asked the platform owner for a staging key".to_string(),
+            ],
+            why_human: "only the release owner can approve the prod key".to_string(),
+            since: String::new(),
+            rest: Default::default(),
+        });
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains(
+                "**Blocked** — the secret-scan gate refuses plaintext · needs: the release owner's approval of the prod key · tried: checked the repo's encrypted secrets store; asked the platform owner for a staging key · why-human: only the release owner can approve the prod key"
+            ),
+            "{block}"
+        );
+        // Without tried or why-human the Blocked line is exactly as before.
+        let mut plain = task.clone();
+        plain.blocked = Some(crate::tasks::Blocked {
+            reason: "gateway sandbox down".to_string(),
+            need: "a working sandbox".to_string(),
+            recommend: String::new(),
+            tried: Vec::new(),
+            why_human: String::new(),
+            since: String::new(),
+            rest: Default::default(),
+        });
+        let block = split_block(&render_meta(&plain)).1;
+        assert!(
+            block.contains("**Blocked** — gateway sandbox down · needs: a working sandbox\n"),
+            "{block}"
+        );
+        assert!(!block.contains("tried:") && !block.contains("why-human:"), "{block}");
+    }
+
+    #[test]
+    fn the_managed_block_shows_a_time_bounded_waiver_and_its_expiry() {
+        let mut world = World::new();
+        let mut task = world.task.clone();
+        task.dod.push(crate::tasks::Item {
+            id: "D1".to_string(),
+            text: "Key rotated".to_string(),
+            status: "waived".to_string(),
+            why: "secret-scan gate blocks plaintext".to_string(),
+            waived_until: "2026-03-01T11:00:00Z".to_string(),
+            waive_compensate: "key rotated within 24h".to_string(),
+            waive_because: "exposure".to_string(),
+            ..Default::default()
+        });
+        // Before the expiry (the World's clock is 09:00): waived, with the expiry, class and control.
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains(
+                "- [x] `D1` Key rotated — waived until 2026-03-01T11:00:00Z (because exposure; compensate: key rotated within 24h) — secret-scan gate blocks plaintext"
+            ),
+            "{block}"
+        );
+        // A plain waiver reads exactly as before.
+        let mut plain = task.clone();
+        plain.dod[0].waived_until = String::new();
+        plain.dod[0].waive_compensate = String::new();
+        plain.dod[0].waive_because = String::new();
+        let block = split_block(&render_meta(&plain)).1;
+        assert!(
+            block.contains("- [x] `D1` Key rotated — waived: secret-scan gate blocks plaintext"),
+            "{block}"
+        );
+        assert!(!block.contains("waived until"), "{block}");
+        // After the expiry: unchecked, and the line says the waiver expired.
+        world.home.set_more("HARNESS_NOW", "2026-03-01T11:00:01Z");
+        let block = split_block(&render_meta(&task)).1;
+        assert!(
+            block.contains(
+                "- [ ] `D1` Key rotated — waiver expired 2026-03-01T11:00:00Z (compensate: key rotated within 24h; original why: secret-scan gate blocks plaintext)"
+            ),
+            "{block}"
+        );
+        world.home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
     }
 
     // --- refresh ---------------------------------------------------------------------------
@@ -869,6 +996,8 @@ mod tests {
             reason: "gateway sandbox down".to_string(),
             need: "a working sandbox".to_string(),
             recommend: String::new(),
+            tried: Vec::new(),
+            why_human: String::new(),
             since: String::new(),
             rest: Default::default(),
         });

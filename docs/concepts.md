@@ -124,6 +124,42 @@ harness task new "Add retry to the payment client" --due 3h \
 important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
 you say `--not-urgent`. `harness board` lists everything open in that order.
 
+**Priority ladder and `severity`.** The quadrant says when; a `severity` says what kind of harm is already
+happening. Every project has a precedence ladder in `.harness/project.toml` (`[priority] ladder`); the default
+is `incident > exposure > gate > hygiene`: an already-happened production failure outranks an exposure risk, a
+process gate and plain hygiene. A task states its class with `--severity <class>` (`harness task edit` changes
+it) and, for every class above the ladder's lowest (`hygiene` by default), must name the fact that puts it
+there with `--severity-evidence "<an error message, a data difference, a customer impact, a failing check>"` —
+a class without a fact is refused, and so is a class the ladder does not list. The class is shown in
+`harness task show`, the session brief (which also prints the ladder) and the handoff, recorded on the
+closure line (`harness record` counts closed tasks by severity), and `harness board` sorts by class first —
+an `incident` P1 comes before a `hygiene` P0; a task with no severity stated sits with the lowest class.
+
+**When a lower gate blocks a higher class**, the ladder is the default that decides: a higher class may
+override a lower one, but a lower-class gate that exists to prevent the higher-class harm itself (a
+secret-scan gate blocking plaintext credentials, a money-path scenario check) is not a conflict — find the
+path that satisfies both first. Only when no such path exists: take the higher class and record an exception
+with the fact, the gate, the paths tried, the compensating control, an expiry and a follow-up task. A task
+above the ladder's lowest class cannot be blocked with `harness task block` without `--tried "<path already
+tried inside your authority>"` (repeatable) and `--why-human "<why none of them can resolve it — what only
+the human can give>"`: the command refuses the block naming the missing flag, and the stop gate refuses to
+let the agent stop on such a block until both are recorded and somebody has been asked. The exception itself
+is a time-bounded waiver: `harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]`
+records the expiry (the same durations, clock times and ISO dates `--due` takes; a past one is refused), the
+compensating control and the ladder class (`--because` must be a class on the ladder). A waiver with
+`--until` re-opens itself once the moment passes: the item becomes a failing verdict whose detail says
+`waiver expired <when>` with the compensating control and the original why, so `harness dod check` exits
+non-zero, `harness done` cannot close and the stop gate refuses; the first time the expiry is seen (in
+`harness dod check`, `harness done` or the stop gate) one queued follow-up task `Re-check waiver <item> on <task>`
+is created, never twice. A plain waiver without `--until` is permanent, as before, and records none of the
+new fields. `harness task show`, the session brief, the handoff and `harness board` show
+the tried paths and the why-human (unchanged when they are empty); `harness task show`, `harness dod list`,
+the session brief, the handoff and the closure line (`harness record` counts waived items by `--because`
+class) show a time-bounded waiver as `waived until <when> (because <class>; compensate: <control>)`, or
+`waiver expired <when>` after expiry (unchanged for a plain waiver). The session brief prints the ladder and
+this rule.
+(→ [authorization](authorization.md#priority-conflicts-when-a-gate-blocks-a-higher-class))
+
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
 `task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
 stored as the name; empty means not stated. It is shown in `harness task show`, the session brief and the
@@ -133,9 +169,10 @@ raised to that layer or an ask carries it to that layer's owner
 (→ [org layers](org-layers.md#layer-ladder-org-seating)).
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
-says exactly what is needed), `stalled` (the agent stopped making progress; a human was notified) and
-`cancelled`. One task is in hand per checkout, and a new task created while another is in hand in that
-checkout waits in the queue.
+says exactly what is needed, and above the ladder's lowest class also what was already tried and why only a
+human can move it: `harness task block --tried … --why-human …`), `stalled` (the agent stopped making
+progress; a human was notified) and `cancelled`. One task is in hand per checkout, and a new task created
+while another is in hand in that checkout waits in the queue.
 
 **One task in hand per checkout.** Sibling git worktrees of one repository are separate checkouts: each has
 its own focus (`tasks/focus-<checkout>` in the engineer home, a short digest of the checkout's git
@@ -214,6 +251,8 @@ An item is decided in one of three ways:
 - **an attestation** — `harness dod attest D1 --evidence "reviewed with the payments owner, see PR thread"`;
   for things no command can decide, and never without saying what the evidence is;
 - **a waiver** — `harness dod waive D2 --why "<reason>"`; visible in the handoff and in the closing record.
+  With `--until <when>` it is time-bounded and re-opens the item once the moment passes; `--compensate
+  "<control>"` and `--because <class>` record the compensating control and the ladder class it is under.
 
 `harness dod check` evaluates everything and exits 0 only when all of it passes. `harness done --summary
 "<one line: the outcome>"` closes the task and records the commit it was verified at and the evidence ids

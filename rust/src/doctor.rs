@@ -452,6 +452,12 @@ pub fn run(project: Option<&Project>) -> Report {
                     } else {
                         report.add(OK, format!("verification gate: `{}`", cfg.gates.verify), "");
                     }
+                    let ladder = tasks::ladder_for(project);
+                    report.add(
+                        OK,
+                        format!("priority ladder: {}", ladder.join(" > ")),
+                        "",
+                    );
                     let (code, _, _) =
                         util::git(&project.root, &["check-ignore", "-q", ".harness/local/x"]);
                     if util::git_toplevel(&project.root).is_some() && code != 0 {

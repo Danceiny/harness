@@ -12,6 +12,49 @@ All notable changes to this project are recorded here. The format follows
 
 - [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
 
+- **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
+  gains optional `--until <when>` (the same durations, clock times and ISO dates `--due` takes; a past moment
+  is refused), `--compensate "<control>"` and `--because <class>` (validated against the project's `[priority]
+  ladder`; an unknown class is refused listing the allowed ones). `Item` stores `waived_until`,
+  `waive_compensate` and `waive_because` with serde defaults and skip-when-empty, so old `task.json` records
+  and plain `dod waive --why` stay byte-identical. An expired waiver re-opens itself: `evaluate` returns the
+  item as a failing verdict whose detail says `waiver expired <when>` with the compensating control and the
+  original why, so `harness dod check` exits non-zero, `harness done` cannot close and the stop gate refuses.
+  The first time an expiry is seen (in `dod check`, `done` or the stop gate) one queued follow-up task
+  `Re-check waiver <item> on <task>` (acceptance: the waived item is fixed or the waiver renewed) is created
+  without taking focus, its id is kept on the item (`waive_followup`) and `dod.waive_expired` is journalled;
+  calling again creates nothing. `harness task show`, `harness dod list`, the session brief, the handoff and
+  the closure line show `waived until <when> (because <class>; compensate: <control>)` or `waiver expired
+  <when>`; `harness record` counts waived items by class. Docs (EN + zh-CN): concepts, authorization and cli;
+  `rust/command-line.txt` regenerated.
+- **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
+  `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
+  paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest
+  class (`incident`, `exposure`, `gate`; a custom ladder's classes above its last) is refused without at least
+  one non-empty `--tried` entry or without `--why-human`, naming the missing flag; a task with no severity or at
+  the lowest class blocks with `--reason`/`--need` exactly as before, and `--reason`/`--need` and
+  `[gates].require_block_recommendation` keep their checks. `Blocked` stores `tried` and `why_human` with serde
+  defaults and skip-when-empty, so old `task.json` records and blocks without them stay byte-identical. The stop
+  gate refuses a blocked above-hygiene task whose blocker lacks either, with a message naming the flags and the
+  class (counted in the existing stall limits like other reasons), and lets it through once both are recorded and
+  an ask is sent; the blocked-task hint names `--tried`/`--why-human` for tasks above `hygiene`. `harness task
+  show`, the session brief (default and trimmed), the handoff managed block and `harness board` show the tried
+  paths and why-human, unchanged when empty. Docs (EN + zh-CN): concepts, authorization and cli now say what is
+  enforced; `rust/command-line.txt` regenerated. Slice 3 (`dod waive --until/--compensate`) follows.
+- **Priority ladder and task `severity` (Item 37, slice 1 — owner approved 2026-12-22).**
+  `.harness/project.toml` gains an optional `[priority] ladder`: precedence classes highest first, default
+  `incident > exposure > gate > hygiene`. `harness task new` and `harness task edit` take `--severity
+  <class> [--severity-evidence "<fact>"]`: a class above the ladder's lowest (`hygiene` by default) is refused
+  without a non-empty fact, a class not on the ladder is refused listing the allowed ones, `--severity none`
+  clears both. `severity` / `severity_evidence` are stored on the task record (omitted when empty, so old
+  records stay byte-identical), shown in `task show`, the session brief (which also prints the ladder and the
+  gate-conflict rule), the handoff and the closure line (`harness record` counts closed tasks by severity),
+  and `harness board` sorts by class first: an `incident` P1 before a `hygiene` P0; a board where no task has
+  a severity is unchanged. `harness doctor` prints the ladder in force. Docs (EN + zh-CN): the ladder and the
+  gate-conflict default (a lower gate that exists to prevent the higher-class harm is not a conflict — find a
+  path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
+  --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
+- **Shared-adapter rehearsal on two tools (#91, ECO-02).** `experiments/eco-02/` tries one borrowed-adapter path (one `~/.agent-hooks/hooks.json` entry, one shared skill, one project contract) on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5 — on one handed-over task: worker 1 wires Gemini CLI and does D1; worker 2 reuses the same wiring with OpenCode, imports the task bundle, does D2 and closes the task. The real adapter is not on PATH here, so a labeled stand-in (`stub/`) is used; levels stay `experimental`. The replay checks the handoff, the preserved foreign hooks, the single harness `Stop`, the rollback, the failure examples, one relevant and one unrelated upgrade, a deferral record with a `harness evolve queue --timing` replay, and a cost table whose independent baseline and human minutes are unknown (never 0). Decision: keep the in-house adapter glue (`adapter_wire` + `normalize_borrowed_payload`) until a live run with the real adapter passes; drop the idea of a native in-kernel dialect. `sh experiments/eco-02/replay_eco02.sh`; `rust/tests/eco_02.rs` runs the 107 offline checks and 11 tests in `make verify`.
 - **Research timing (#86).** `harness evolve queue --timing FILE` explains when to start, try a small experiment, wait or stop. The original ranking and budget stay intact.
 - **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
   records that a task's root cause lives above its layer. The task then gains an `escalation`
@@ -58,6 +101,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.
 - **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
   - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.
   - Tasks record the claiming session (`Task::session`, from `HARNESS_SESSION`) when created or focused in a session; hooks only inject or hold tasks matching the current checkout/root and session (or unclaimed tasks in that checkout). `harness task detach [task] [--session <id>]` gives a session-local exit without altering global task state.

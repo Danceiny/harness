@@ -1,0 +1,85 @@
+{
+  "schema": "harness.rsi014.world/v1",
+  "name": "delivery-48h: 48h to delivery, 16h implement, 4h reverify, 4h rollback, wait at most 24h",
+  "as_of": "2026-12-24T00:00:00Z",
+  "org": "harness",
+  "deferrals": [
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi014-01",
+      "org": "harness",
+      "candidate_id": "Q-rsi014-compression",
+      "hypothesis_version": "v2",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "upstream brief layout change that might make the work cheaper",
+      "trigger": "the upstream release notes show a relevant brief layout capability change",
+      "next_review_at": "2026-12-23T00:00:00Z",
+      "wait_cap_at": "2026-12-23T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 3,
+        "max_cost_micro": 100000,
+        "per_review_micro": 500,
+        "wait_per_hour_micro": 1000
+      },
+      "fallback": "start implementation now with the current layout and book reverify and rollback",
+      "fallback_executor": "tech-lead",
+      "commitment": {
+        "delivery_at": "2026-12-24T00:00:00Z",
+        "implementation_hours": 16,
+        "reverify_hours": 4,
+        "rollback_hours": 4
+      }
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-22T06:00:00Z",
+      "event_id": "ev-01-signal",
+      "kind": "signal",
+      "deferral_id": "D-rsi014-01",
+      "signal_kind": "relevant_change",
+      "detail": "upstream release notes announce a new brief layout capability"
+    },
+    {
+      "at": "2026-12-22T06:05:00Z",
+      "event_id": "ev-02-review",
+      "kind": "review",
+      "deferral_id": "D-rsi014-01",
+      "trigger_met": false,
+      "observed": "release notes mention a layout change, but the measured behaviour is unchanged from baseline",
+      "changes": ["brief text: identical", "measured first-call input: identical"],
+      "rerun_experiment": false
+    },
+    {
+      "at": "2026-12-22T06:10:00Z",
+      "event_id": "ev-01-signal",
+      "kind": "signal",
+      "deferral_id": "D-rsi014-01",
+      "signal_kind": "relevant_change",
+      "detail": "duplicate delivery of the same upstream notice"
+    },
+    {
+      "at": "2026-12-23T00:00:00Z",
+      "event_id": "ev-03-tick",
+      "kind": "tick",
+      "deferral_id": "D-rsi014-01"
+    },
+    {
+      "at": "2026-12-23T00:00:00Z",
+      "event_id": "ev-03-tick",
+      "kind": "tick",
+      "deferral_id": "D-rsi014-01"
+    },
+    {
+      "at": "2026-12-23T00:10:00Z",
+      "event_id": "ev-04-decide",
+      "kind": "decide",
+      "deferral_id": "D-rsi014-01",
+      "decision": "execute_fallback",
+      "decided_by": "tech-lead",
+      "reason": "24h wait used, delivery still 24h away; run the planned fallback"
+    }
+  ]
+}

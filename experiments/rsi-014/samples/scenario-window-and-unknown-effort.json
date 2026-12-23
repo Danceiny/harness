@@ -1,0 +1,98 @@
+{
+  "schema": "harness.rsi014.world/v1",
+  "name": "window-and-unknown-effort: window start back-schedules; unknown effort needs an estimate or bounded probe; no deadline still gets a wait cap",
+  "as_of": "2026-12-22T00:00:00Z",
+  "org": "harness",
+  "deferrals": [
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi014-window",
+      "org": "harness",
+      "candidate_id": "external:trial-window",
+      "hypothesis_version": "v1",
+      "owner": "seller",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "customer trial window opening",
+      "trigger": "the trial window start moves earlier or the preparation is done",
+      "next_review_at": "2026-12-24T12:00:00Z",
+      "wait_cap_at": "2026-12-30T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 2,
+        "max_cost_micro": 50000,
+        "per_review_micro": 100,
+        "wait_per_hour_micro": 500
+      },
+      "fallback": "hold the trial and record the missed window",
+      "fallback_executor": "owner",
+      "commitment": {
+        "delivery_at": "2026-12-26T00:00:00Z",
+        "implementation_hours": 8,
+        "reverify_hours": 2,
+        "rollback_hours": 2,
+        "window_start_at": "2026-12-25T00:00:00Z",
+        "window_end_at": "2026-12-27T00:00:00Z"
+      }
+    },
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi014-unknown",
+      "org": "harness",
+      "candidate_id": "external:unknown-effort",
+      "hypothesis_version": "v1",
+      "owner": "builder",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "vendor API rate limit change",
+      "trigger": "vendor announces the new quota",
+      "next_review_at": "2026-12-23T00:00:00Z",
+      "wait_cap_at": "2026-12-24T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 2,
+        "max_cost_micro": 20000,
+        "per_review_micro": 100,
+        "wait_per_hour_micro": 100
+      },
+      "fallback": "ship the current implementation",
+      "fallback_executor": "owner",
+      "commitment": {
+        "delivery_at": "2026-12-25T00:00:00Z",
+        "implementation_hours": { "unknown": "the integration size is not estimated yet" },
+        "reverify_hours": 2,
+        "rollback_hours": 1
+      },
+      "effort_estimate": {
+        "owner_estimate_due_at": "2026-12-22T12:00:00Z",
+        "probe": {
+          "question": "How long does one integration pass take?",
+          "max_hours": 2,
+          "max_cost_micro": 5000,
+          "stop_if": "one pass measured or after 2 hours"
+        }
+      }
+    },
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi014-open",
+      "org": "harness",
+      "candidate_id": "external:no-deadline",
+      "hypothesis_version": "v1",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "a generic upstream improvement",
+      "trigger": "upstream publishes the relevant capability",
+      "next_review_at": "2026-12-29T00:00:00Z",
+      "wait_cap_at": "2027-01-21T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 4,
+        "max_cost_micro": 40000,
+        "per_review_micro": 100,
+        "wait_per_hour_micro": 100
+      },
+      "fallback": "stop the proposal and keep the evidence",
+      "fallback_executor": "owner"
+    }
+  ],
+  "events": []
+}

@@ -10,13 +10,15 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- Rule references now recognize named Python tests in `test_*.py` and `*_test.py` alongside the code.
-
-- The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
+- **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
+
+- Rule references now recognize named Python tests in `test_*.py` and `*_test.py` alongside the code.
+
+- The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
 
 - Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
 

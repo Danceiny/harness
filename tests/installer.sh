@@ -140,6 +140,30 @@ install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst"
 grep -q 'name = "Grace"' "$D/harness/engineers/default/engineer.toml" || fail "installing again rewrote the engineer"
 ok "the engineer is created as asked, and kept when installing again"
 
+# Exercise ZCode's actual process contract. A shell line in command used to pass doctor
+# but failed before the first hook could even start. Include spaces in the executable path.
+D="$(fresh zcode)"; release "$D/rel"
+mkdir -p "$D/home/.zcode/cli"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/with space" --bin "$D/bin" ||
+  { cat "$D/install.out"; fail "auto-detect ZCode"; }
+grep -q 'same task ID' "$D/install.out" || fail "missing first task check"
+git init -q "$D"
+harness "$D" init > "$D/init.out" || fail "first project"
+(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" python3 - <<'PYTEST'
+import json, os, subprocess
+with open(os.path.expanduser("~/.zcode/cli/config.json")) as f:
+    hooks = json.load(f)["hooks"]["events"]
+entry = hooks["SessionStart"][0]["hooks"][0]
+assert entry["type"] == "process"
+payload = dict(session_id="first", cwd=os.getcwd(), hook_event_name="SessionStart")
+out = subprocess.check_output([entry["command"], *entry["args"]], input=json.dumps(payload),
+                              text=True, timeout=entry["timeoutMs"] / 1000)
+context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+assert "No task in hand" in context, context
+PYTEST
+) || fail "ZCode session did not receive the first brief"
+ok "fresh ZCode installation launches SessionStart and delivers the first brief"
+
 D="$(fresh agents)"; release "$D/rel"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --agents agents ||
   { cat "$D/install.out"; fail "--agents agents wires it"; }
@@ -238,6 +262,8 @@ rm -rf "$D/home/.local/share/harness"
 env -i PATH="$REPO/bin:/usr/bin:/bin" HOME="$D/home" sh "$REPO/bin/harness" hook stop > "$D/out" 2> "$D/err" || fail "the launcher without a binary fails"
 [ ! -s "$D/out" ] || fail "the launcher without a binary writes to a hook's stdout"
 grep -q "not installed" "$D/err" || fail "the launcher without a binary does not say how to get one"
+env -i PATH=/usr/bin:/bin HOME="$D/home" sh "$REPO/bin/harness" hook session-start --agent claude > "$D/out" 2> "$D/err" || fail "missing CLI blocks Claude"
+python3 -c 'import json,sys; assert "--no-integrate" in json.load(sys.stdin)["systemMessage"]' < "$D/out" || fail "Claude startup does not explain the missing CLI"
 ok "the plugin's launcher finds the binary, and fails open without one"
 
 # --- from the source ------------------------------------------------------------------------------------------

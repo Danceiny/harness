@@ -1542,6 +1542,20 @@ fn harness_words(segment: &Segment) -> Option<Vec<String>> {
     Some(words)
 }
 
+/// Whether a command line has harness run a check, which ends by itself.
+pub fn runs_a_check(command: &str, cwd: &str) -> bool {
+    read(command, cwd).iter().any(|segment| {
+        harness_words(segment).is_some_and(|words| {
+            let mut verbs = words.iter().filter(|word| !word.starts_with('-'));
+            match verbs.next().map(String::as_str) {
+                Some("verify" | "prove" | "done") => true,
+                Some("dod") => verbs.next().map(String::as_str) == Some("check"),
+                _ => false,
+            }
+        })
+    })
+}
+
 fn in_words(words: &[String], wanted: &str) -> bool {
     words.iter().any(|word| word == wanted)
 }

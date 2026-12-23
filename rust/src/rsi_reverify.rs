@@ -310,8 +310,8 @@ fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<St
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|error| HarnessError::new(format!("cannot run tar: {error}")))?;
-    if let Some(stdin) = child.stdin.take() {
-        util::feed(stdin, &archive.stdout)
+    if let Some(mut stdin) = child.stdin.take() {
+        util::feed(&mut stdin, &archive.stdout)
             .map_err(|error| HarnessError::new(format!("cannot feed tar: {error}")))?;
     }
     let output = child

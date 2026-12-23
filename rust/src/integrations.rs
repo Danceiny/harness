@@ -3569,10 +3569,10 @@ fn run_with_stdin(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| error.to_string())?;
-    let stdin = child.stdin.take().expect("just piped");
+    let mut stdin = child.stdin.take().expect("just piped");
     let input = input.to_vec();
     let write = std::thread::spawn(move || {
-        let _ = util::feed(stdin, &input);
+        let _ = util::feed(&mut stdin, &input);
     });
     let deadline = Instant::now() + timeout;
     let status = loop {

@@ -126,7 +126,7 @@ fn run_channel(
     let feed = std::thread::spawn(move || {
         let _ = stdin
             .take()
-            .map(|pipe| util::feed(pipe, payload.as_bytes()));
+            .map(|mut pipe| util::feed(&mut pipe, payload.as_bytes()));
     });
     let mut stderr = child.stderr.take();
     let errors = std::thread::spawn(move || {

@@ -740,34 +740,6 @@ pub fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| part.to_string()).collect()
 }
 
-/// Write `input` to a child's stdin and close it. A child may end without reading it all: that is an
-/// error to return, not a reason to die. The binary takes the default action on a closed pipe (so that
-/// `harness board | head -1` ends quietly), and here that would end harness halfway through its work.
-pub fn feed(mut stdin: std::process::ChildStdin, input: &[u8]) -> std::io::Result<()> {
-    // SAFETY: plain signal-set calls on sets owned by this frame; the mask is this thread's own and is
-    // put back before returning.
-    unsafe {
-        let mut pipe: libc::sigset_t = std::mem::zeroed();
-        let mut before: libc::sigset_t = std::mem::zeroed();
-        let mut pending: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut pipe);
-        libc::sigaddset(&mut pipe, libc::SIGPIPE);
-        libc::pthread_sigmask(libc::SIG_BLOCK, &pipe, &mut before);
-        let written = stdin.write_all(input);
-        drop(stdin);
-        // The signal this write raised is taken here, or lifting the mask would deliver it.
-        if matches!(&written, Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe)
-            && libc::sigpending(&mut pending) == 0
-            && libc::sigismember(&pending, libc::SIGPIPE) == 1
-        {
-            let mut taken = 0;
-            libc::sigwait(&pipe, &mut taken);
-        }
-        libc::pthread_sigmask(libc::SIG_SETMASK, &before, std::ptr::null_mut());
-        written
-    }
-}
-
 /// Run a command to the end, capturing both streams.
 pub fn capture_raw(
     argv: &[String],
@@ -841,6 +813,29 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
         out: out.join().unwrap_or_default(),
         err: err.join().unwrap_or_default(),
     })
+}
+
+/// Write `bytes` to a child's stdin. A child that ended without reading it is an error here, not our
+/// end: `main` leaves SIGPIPE deadly for `harness … | head`, so it is held back on this thread alone.
+pub fn feed(pipe: &mut std::process::ChildStdin, bytes: &[u8]) -> std::io::Result<()> {
+    // SAFETY: the sets are initialised before use, and this thread's own mask is put back.
+    unsafe {
+        let mut broken: libc::sigset_t = std::mem::zeroed();
+        let mut before: libc::sigset_t = std::mem::zeroed();
+        let mut waiting: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut broken);
+        libc::sigaddset(&mut broken, libc::SIGPIPE);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &broken, &mut before);
+        let written = pipe.write_all(bytes);
+        // Take the signal this write raised, or it would arrive when the mask is lifted.
+        libc::sigpending(&mut waiting);
+        if written.is_err() && libc::sigismember(&waiting, libc::SIGPIPE) == 1 {
+            let mut taken = 0;
+            libc::sigwait(&broken, &mut taken);
+        }
+        libc::pthread_sigmask(libc::SIG_SETMASK, &before, std::ptr::null_mut());
+        written
+    }
 }
 
 fn drain(mut stream: Option<impl Read>) -> Vec<u8> {

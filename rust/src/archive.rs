@@ -505,8 +505,8 @@ fn run_shell(
     let mut stdin = child.stdin.take();
     let payload = input.to_string();
     let feed = std::thread::spawn(move || {
-        if let Some(pipe) = stdin.take() {
-            let _ = util::feed(pipe, payload.as_bytes());
+        if let Some(mut pipe) = stdin.take() {
+            let _ = util::feed(&mut pipe, payload.as_bytes());
         }
     });
     let mut stdout_pipe = child.stdout.take();

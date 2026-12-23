@@ -200,7 +200,9 @@ def test_drill_reruns_offline_and_matches_checks(case: str):
     fresh = read_json(results / "drill.json")
     committed = read_json(DRILL_DIR / "drill.json")
     assert fresh["schema"] == committed["schema"]
-    assert [c["name"] for c in fresh["checks"]] == [c["name"] for c in committed["checks"]]
+    # The committed drill is history: it was measured when a continued stop was still released.
+    now = {f"{w} stop releases on stop_hook_active": f"{w} stop still refused with stop_hook_active" for w in ("w1", "w2")}
+    assert [c["name"] for c in fresh["checks"]] == [now.get(c["name"], c["name"]) for c in committed["checks"]]
     assert all(c["ok"] for c in fresh["checks"])
     return last
 

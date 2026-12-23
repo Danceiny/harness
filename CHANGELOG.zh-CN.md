@@ -8,7 +8,11 @@
 
 ### Changed
 
-- **CLI 起不来时，`harness doctor` 不再把该工具报成已接入。** 磁盘上的目录仍可被发现，CLI 起不来的警告也保留。即使 hook 已经写好，doctor 也不再同时报该工具已接入或 OK。集成级别不变。
+- **停止闸门判定同一回合里的每次停止。** 此前在 Claude Code 上只拒绝一次，下一次停止因为带有 `stop_hook_active` 就被放行。现在只有上限能结束回合：没有进展的拒绝三次，同一批未完成项拒绝十次，或一个回合内拒绝十二次（新增 `[stop] max_blocks_per_turn`）。随后任务变为停滞并通知你。进展指未完成项变化、代码树变化或出现新证据，单独一次 `ls` 不再算数。未复核的交付文件也计入同样的上限。等待正在运行的子 Agent 或检查时，每次等待可以暂停一次。
+- **hook 响应更快。** 内置绊线的正则改为命令用到时才编译，与命令开头对不上的不编译。4 核 Linux 机器上的 release 版：工具调用前从 83 ms 降到 40 ms，收到消息时从 80 ms 降到 23 ms。你自己写的规则仍在读取策略时编译并报告错误。无法编译的正则按触发处理。
+- **`make verify` 用上全部核心。** `scripts/rust-test.sh` 把单元测试分给多个进程，其他测试程序同时运行；列出的单元测试有任何一项没跑就失败。debug 构建会优化依赖。同一台机器上，同样的测试从约 1130 秒降到 132 秒。可用 `HARNESS_TEST_JOBS` 限制并发；在 `harness resource run` 下遵守分到的预算。
+
+## [0.2.5] - 2026-12-23
 
 ### Added
 
@@ -20,15 +24,20 @@
 
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
 
-### Changed
+- 现在可以引用与源码同目录的 Python 测试，例如 `test_catalog.py#test_example_matches_export_fields`。
 
-- **hook 响应更快。** 内置绊线的正则改为命令用到时才编译，与命令开头对不上的不编译。4 核 Linux 机器上的 release 版：工具调用前从 83 ms 降到 40 ms，收到消息时从 80 ms 降到 23 ms。你自己写的规则仍在读取策略时编译并报告错误。无法编译的正则按触发处理。
-- **`make verify` 用上全部核心。** `scripts/rust-test.sh` 把单元测试分给多个进程，其他测试程序同时运行；列出的单元测试有任何一项没跑就失败。debug 构建会优化依赖。同一台机器上，同样的测试从约 1130 秒降到 132 秒。可用 `HARNESS_TEST_JOBS` 限制并发；在 `harness resource run` 下遵守分到的预算。
+- 接入指引要求为可自动检查的团队规则增加或复用回归测试，并验证故意违反规则时测试会失败。
+
+### 变更
+
+- **CLI 起不来时，`harness doctor` 不再把该工具报成已接入。** 磁盘上的目录仍可被发现，CLI 起不来的警告也保留。即使 hook 已经写好，doctor 也不再同时报该工具已接入或 OK。集成级别不变。
+
 - **README 第一幕。** 开场演示改成公司闭环里已经转起来的第一席：支付重试的目标、机器可核对的完成标准、绑在提交上的证据、不可撤销操作上的人类拍板，以及下一场会话打得开的交接。安装仍放在路线图之后。
 
 ### Fixed
 
-- **不读输入的命令不再中断 harness。** 任务召回桥不在 PATH 上，或通知、归档命令提前结束时，关闭的管道可能在任务已关闭后杀死 `harness done`：通知、归档和收尾报告会无声丢失。
+- **`harness done` 调用的命令不读输入时也能正常结束。** 任务召回、通知或归档命令没读输入就退出时，可能让 harness 自己也无声退出：任务已关闭，但之后的步骤没有执行。
+
 - **在 git 索引写入的同一秒内做的等长修改不再漏掉。** 作为判定缓存键的代码树标识可能漏掉它，从而复用旧的通过。
 
 ## [0.2.4] - 2026-12-23
@@ -268,7 +277,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Danceiny/harness/compare/v0.2.1...v0.2.2

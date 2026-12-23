@@ -56,6 +56,22 @@ All notable changes to this project are recorded here. The format follows
   path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
   --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
 - **Shared-adapter rehearsal on two tools (#91, ECO-02).** `experiments/eco-02/` tries one borrowed-adapter path (one `~/.agent-hooks/hooks.json` entry, one shared skill, one project contract) on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5 — on one handed-over task: worker 1 wires Gemini CLI and does D1; worker 2 reuses the same wiring with OpenCode, imports the task bundle, does D2 and closes the task. The real adapter is not on PATH here, so a labeled stand-in (`stub/`) is used; levels stay `experimental`. The replay checks the handoff, the preserved foreign hooks, the single harness `Stop`, the rollback, the failure examples, one relevant and one unrelated upgrade, a deferral record with a `harness evolve queue --timing` replay, and a cost table whose independent baseline and human minutes are unknown (never 0). Decision: keep the in-house adapter glue (`adapter_wire` + `normalize_borrowed_payload`) until a live run with the real adapter passes; drop the idea of a native in-kernel dialect. `sh experiments/eco-02/replay_eco02.sh`; `rust/tests/eco_02.rs` runs the 107 offline checks and 11 tests in `make verify`.
+- **SELL-02 second-company deployment cost model (`experiments/sell-02/`, issue #33).** An offline,
+  synthetic-only trial of what a second company pays to deploy and when it pays back. Four cost
+  categories (one-time setup, ongoing management, model spend, customer-specific assets; 37 items
+  with 7 unknowns left `null`, never 0), every measured number bound to its upstream file in
+  `inputs/sources.json` (344 facts re-read by `validate`). Equal-quality comparison of manual vs
+  reuse under the two opposite approval rules from RSI-012: for A Helioscope Press both are 0/8
+  missed reviews and 0/5 false blocks, reuse checks in 49.35 ms vs 196.91 ms (-74.94%) and needs 0
+  owner minutes to adopt (manual 1.0 est.); for B Bramble Hollow reuse is a no-op (copying A's check
+  false-blocks 7/7). The second company's Org Pack draft cost more on the successful call ($3.0385 vs $2.3274) but less including failed attempts ($6.0721 vs $6.7172): no consistent evidence the second deployment is cheaper. The
+  payback grid over 5/20/100 qualified deliveries has 5 pay-back scenarios (0.17-1.75 deliveries at
+  low setup, 0.32-3.26 at high setup) and 3 that never pay back (single lane, or low rate against a capped model failure). Take-away
+  asset inventory (11 assets; the 10 items a task bundle does not carry checked against
+  `harness::bundle::NOT_CARRIED`), stop-service list, 12-row pilot acceptance table and 12
+  assumptions that still need a real customer. Tests: `experiments/sell-02/test_sell02.py` (23) and
+  `rust/tests/sell02.rs` (3); replay `sh experiments/sell-02/replay_sell02.sh`. No Rust product code
+  changed; market validation stays TODO.
 - **Research timing (#86).** `harness evolve queue --timing FILE` explains when to start, try a small experiment, wait or stop. The original ranking and budget stay intact.
 - **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
   records that a task's root cause lives above its layer. The task then gains an `escalation`

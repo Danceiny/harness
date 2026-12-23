@@ -22,8 +22,8 @@ use crate::integrations;
 use crate::journal;
 use crate::leases;
 use crate::machine;
-use crate::route;
 use crate::paths::{self, Project};
+use crate::route;
 use crate::tasks;
 use crate::util;
 
@@ -453,11 +453,7 @@ pub fn run(project: Option<&Project>) -> Report {
                         report.add(OK, format!("verification gate: `{}`", cfg.gates.verify), "");
                     }
                     let ladder = tasks::ladder_for(project);
-                    report.add(
-                        OK,
-                        format!("priority ladder: {}", ladder.join(" > ")),
-                        "",
-                    );
+                    report.add(OK, format!("priority ladder: {}", ladder.join(" > ")), "");
                     let (code, _, _) =
                         util::git(&project.root, &["check-ignore", "-q", ".harness/local/x"]);
                     if util::git_toplevel(&project.root).is_some() && code != 0 {
@@ -551,79 +547,78 @@ pub fn run(project: Option<&Project>) -> Report {
         let partial = named("partial");
         let scopes: Vec<String> = wired.keys().cloned().collect();
         let plugin = item.name == "claude" && integrations::claude_plugin_installed();
-        if item.scopes.is_empty() {
-            report.add(OK, format!("{label}: {}", row.present), "");
-        } else if !stale.is_empty() {
-            report.add(
-                WARN,
-                format!("{label}: out of date ({})", stale.join(", ")),
-                advice(&wiring_obstacle(&row.states, &stale), || {
-                    format!("run {}", fix_for(item.name, &stale))
-                }),
-            );
-        } else if !partial.is_empty() {
-            let mut missing: Vec<String> = row
-                .states
-                .iter()
-                .filter(|state| {
-                    partial.contains(&state.scope)
-                        && matches!(state.state.as_str(), "missing" | "unreadable")
-                })
-                .map(|state| state.action.title())
-                .collect();
-            missing.sort();
-            missing.dedup();
-            report.add(
-                WARN,
-                format!(
-                    "{label}: wired in ({}), but incomplete: no {}",
-                    partial.join(", "),
-                    missing.join("; no ")
-                ),
-                advice(&wiring_obstacle(&row.states, &partial), || {
-                    format!("run {}", fix_for(item.name, &partial))
-                }),
-            );
-        } else if !wired.is_empty() {
-            report.add(
-                OK,
-                format!("{label}: wired in ({})", scopes.join(", ")),
-                "",
-            );
-        } else if plugin {
-            report.add(
-                OK,
-                format!("{label}: wired in (as a Claude Code plugin)"),
-                "",
-            );
-        } else if item.scopes.contains(&"user") {
-            report.add(
-                WARN,
-                format!("{label}: present, not wired in"),
-                advice(
-                    &wiring_obstacle(&row.states, &["user".to_string()]),
-                    || format!("run `harness integrate {}`", item.name),
-                ),
-            );
-        } else if !row.states.is_empty() {
-            report.add(
-                WARN,
-                format!("{label}: present, not wired into this repository"),
-                advice(
-                    &wiring_obstacle(&row.states, &[item.scopes[0].to_string()]),
-                    || {
-                        format!(
-                            "run `harness integrate {} --scope {}` here",
-                            item.name, item.scopes[0]
-                        )
-                    },
-                ),
-            );
-        } else {
-            report.lines.push(format!(
-                "  --   {label}: wired in per repository (`harness integrate {} --scope {}`)",
-                item.name, item.scopes[0]
-            ));
+        // A directory that was found is not a usable install when the CLI cannot start.
+        // Keep the warning above; do not also call the tool wired in or OK.
+        if cli_problem.is_empty() {
+            if item.scopes.is_empty() {
+                report.add(OK, format!("{label}: {}", row.present), "");
+            } else if !stale.is_empty() {
+                report.add(
+                    WARN,
+                    format!("{label}: out of date ({})", stale.join(", ")),
+                    advice(&wiring_obstacle(&row.states, &stale), || {
+                        format!("run {}", fix_for(item.name, &stale))
+                    }),
+                );
+            } else if !partial.is_empty() {
+                let mut missing: Vec<String> = row
+                    .states
+                    .iter()
+                    .filter(|state| {
+                        partial.contains(&state.scope)
+                            && matches!(state.state.as_str(), "missing" | "unreadable")
+                    })
+                    .map(|state| state.action.title())
+                    .collect();
+                missing.sort();
+                missing.dedup();
+                report.add(
+                    WARN,
+                    format!(
+                        "{label}: wired in ({}), but incomplete: no {}",
+                        partial.join(", "),
+                        missing.join("; no ")
+                    ),
+                    advice(&wiring_obstacle(&row.states, &partial), || {
+                        format!("run {}", fix_for(item.name, &partial))
+                    }),
+                );
+            } else if !wired.is_empty() {
+                report.add(OK, format!("{label}: wired in ({})", scopes.join(", ")), "");
+            } else if plugin {
+                report.add(
+                    OK,
+                    format!("{label}: wired in (as a Claude Code plugin)"),
+                    "",
+                );
+            } else if item.scopes.contains(&"user") {
+                report.add(
+                    WARN,
+                    format!("{label}: present, not wired in"),
+                    advice(&wiring_obstacle(&row.states, &["user".to_string()]), || {
+                        format!("run `harness integrate {}`", item.name)
+                    }),
+                );
+            } else if !row.states.is_empty() {
+                report.add(
+                    WARN,
+                    format!("{label}: present, not wired into this repository"),
+                    advice(
+                        &wiring_obstacle(&row.states, &[item.scopes[0].to_string()]),
+                        || {
+                            format!(
+                                "run `harness integrate {} --scope {}` here",
+                                item.name, item.scopes[0]
+                            )
+                        },
+                    ),
+                );
+            } else {
+                report.lines.push(format!(
+                    "  --   {label}: wired in per repository (`harness integrate {} --scope {}`)",
+                    item.name, item.scopes[0]
+                ));
+            }
         }
         for state in &row.states {
             if state.state == "unreadable" {
@@ -649,7 +644,7 @@ pub fn run(project: Option<&Project>) -> Report {
                 }
             }
         }
-        if plugin && !wired.is_empty() {
+        if cli_problem.is_empty() && plugin && !wired.is_empty() {
             let keep: Vec<String> = scopes
                 .iter()
                 .map(|scope| {
@@ -1113,12 +1108,42 @@ mod tests {
             text.contains("disableAllHooks is true") && text.contains("harness hooks do not run"),
             "{text}"
         );
-        fs::write(claude.join("settings.json"), "{\n  \"disableAllHooks\": false\n}\n").unwrap();
+        fs::write(
+            claude.join("settings.json"),
+            "{\n  \"disableAllHooks\": false\n}\n",
+        )
+        .unwrap();
         let report = run(None);
         let text = lines(&report).join("\n");
         assert!(
             !text.contains("disableAllHooks is true"),
             "false must not warn: {text}"
+        );
+    }
+
+    fn codebuddy_lines(report: &Report) -> Vec<String> {
+        lines(report)
+            .into_iter()
+            .filter(|line| line.contains("CodeBuddy CLI"))
+            .collect()
+    }
+
+    fn assert_broken_cli_is_not_usable(report: &Report) {
+        let text = lines(report).join("\n");
+        let tool = codebuddy_lines(report);
+        assert!(
+            tool.iter().any(|line| line.contains("cannot start")),
+            "{text}"
+        );
+        assert!(
+            !tool.iter().any(|line| line.contains("wired in")),
+            "a CLI that cannot start is not reported as wired in: {text}"
+        );
+        assert!(
+            !tool
+                .iter()
+                .any(|line| line.trim_start().starts_with(OK.trim())),
+            "a CLI that cannot start is not reported as OK: {text}"
         );
     }
 
@@ -1135,10 +1160,19 @@ mod tests {
         std::os::unix::fs::symlink(user.join("missing-app"), bin.join("buddycn")).unwrap();
         machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
         let report = run(None);
-        let text = lines(&report).join("\n");
+        assert_broken_cli_is_not_usable(&report);
+
+        let args = crate::integrations::IntegrateArgs {
+            tools: vec!["codebuddy".to_string()],
+            ..Default::default()
+        };
+        crate::integrations::cmd_integrate(&args, &mut |_| {}, &mut |_| {}).unwrap();
+        let settings = fs::read_to_string(user.join(".codebuddy").join("settings.json")).unwrap();
         assert!(
-            text.contains("CodeBuddy CLI") && text.contains("cannot start"),
-            "{text}"
+            settings.contains("--agent codebuddy"),
+            "hooks are wired even though the CLI cannot start: {settings}"
         );
+        let report = run(None);
+        assert_broken_cli_is_not_usable(&report);
     }
 }

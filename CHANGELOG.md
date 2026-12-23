@@ -10,6 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **JSON for a panel or an app.** `harness board --json` is one snapshot of open and closed tasks, their last
+  verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
+  take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
+
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
@@ -163,6 +167,9 @@ All notable changes to this project are recorded here. The format follows
 - [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
 
 ### Fixed
+
+- **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
+  verdicts could miss it, so an old pass could be reused.
 
 - **RSI-016 result files stay complete JSON under `make verify`.** `experiments/rsi-016/policy.py` writes result files by renaming a sibling temp file into place, so a reader never sees the truncated destination that `Path.write_text` leaves while rewriting. `rust/tests/rsi_016.rs` also runs the Python suite and `replay.sh` one after the other, because the replay rewrites the same committed `results/` files the suite reads.
 - **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.

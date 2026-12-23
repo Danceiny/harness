@@ -8,6 +8,8 @@
 
 ### Added
 
+- **给面板或 app 用的 JSON。** `harness board --json` 一次给出打开和已关闭的任务、最近判定、等待中的请求和请示。`auth list`、`auth show`、`ask list`、`evidence list` 和 `evidence show` 也支持 `--json`。它们不运行检查，也不写入任何内容。每组判定都说明代码树此后有没有改过。
+
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
 
 - 先写业务含义，重要编号紧跟其后。短回答里单独出现的数字接口编号也会触发检查。已有用户重新运行安装程序即可更新由 Harness 管理的指令。
@@ -80,6 +82,8 @@
 - [主机资源管理](docs/host-resources.zh-CN.md)。支持在 macOS 和 Linux 上查看前台任务、跨工作区限制重命令并发并回收闲置临时目录。
 
 ### Fixed
+
+- **在 git 索引写入的同一秒内做的等长修改不再漏掉。** 作为判定缓存键的代码树标识可能漏掉它，从而复用旧的通过。
 
 - **`make verify` 期间 RSI-016 结果文件保持完整 JSON。** `experiments/rsi-016/policy.py` 先写同目录临时文件再改名覆盖目标，读取方不会看到 `Path.write_text` 截断后正在重写的空文件或半截文件。`rust/tests/rsi_016.rs` 也让 Python 测试套件和 `replay.sh` 依次运行，因为回放会改写测试正在读的同一批已提交 `results/` 文件。
 - **共享任务写入保留两边会话的修改（Refs #9，写入安全切片）。** 保存 `task.json` 时先锁住记录，再把本次修改合并进磁盘上的内容，因此两个会话读到同一任务后改了不同字段时，不会再丢掉其中一边。同一 checkout 的 focus 写入使用同一把咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。本变更不含 gate 槽；`harness verify` 在不同 checkout 之间仍默认并行。

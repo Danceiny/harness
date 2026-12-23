@@ -34,6 +34,7 @@ use crate::memory;
 use crate::notify;
 use crate::openviking;
 use crate::paths::{self, Project};
+use crate::snapshot;
 use crate::tasks::{self, Task};
 use crate::util::{self, HarnessError, Result};
 
@@ -523,6 +524,13 @@ pub fn cmd_clock(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_board(args: &Args) -> Result<i32> {
+    if args.flag("json") {
+        if args.flag("team") {
+            bail!("--json is this engineer's snapshot; --team has none. Run it once per engineer, with HARNESS_HOME set.");
+        }
+        say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+        return Ok(EXIT_OK);
+    }
     let project = cwd_project();
     if args.flag("team") {
         say(&brief::team_board(&project)?);

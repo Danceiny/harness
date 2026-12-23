@@ -1,0 +1,184 @@
+//! What `--json` hands another program — a panel, an app: versioned documents, read-only.
+//!
+//! A reader asks often and unattended, so nothing here may run a check, write a file or move a
+//! task. `harness dod check --no-run` is not such a reader: it journals and files the follow-up of
+//! an expired waiver. The last verdicts are shown with the tree they were reached on, because a pass
+//! on an older tree is not a pass now.
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use crate::asks;
+use crate::auth;
+use crate::config;
+use crate::tasks::{self, Item, Task, BUILTIN_ITEMS};
+use crate::util::{self, HarnessError, Moment, Result};
+
+pub const BOARD: &str = "harness.board/v1";
+pub const REQUESTS: &str = "harness.auth.requests/v1";
+pub const REQUEST: &str = "harness.auth.request/v1";
+pub const EVIDENCE_LIST: &str = "harness.evidence.list/v1";
+pub const EVIDENCE: &str = "harness.evidence/v1";
+pub const ASKS: &str = "harness.asks/v1";
+
+/// How many closed tasks a board carries, the newest first.
+const CLOSED_LIMIT: usize = 20;
+
+/// Everything of this engineer a person may have to look at, across projects.
+pub fn board() -> Result<Value> {
+    let moment = util::now();
+    let engineer = config::load_engineer()?.engineer;
+    let everything = tasks::all_tasks()?;
+
+    let mut open: Vec<&Task> = everything
+        .iter()
+        .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
+        .collect();
+    let mut ladders = HashMap::new();
+    open.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+
+    let mut closed: Vec<&Task> = everything
+        .iter()
+        .filter(|task| (task.state == "done" || task.state == "cancelled") && task.closed.is_some())
+        .collect();
+    closed.sort_by(|a, b| b.closed.cmp(&a.closed));
+    closed.truncate(CLOSED_LIMIT);
+
+    let mut waiting = Vec::new();
+    for (task, ask) in asks::board()? {
+        let mut entry = serde_json::to_value(&ask).map_err(|error| HarnessError::new(error.to_string()))?;
+        entry["task"] = json!(task.id);
+        waiting.push(entry);
+    }
+    Ok(json!({
+        "schema": BOARD,
+        "at": util::iso(moment),
+        "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role},
+        "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
+        "asks": waiting,
+        "open": open.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
+        "closed": closed.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
+    }))
+}
+
+/// One authorization request as a reader sees it: the fields a decision needs, and none of the
+/// matching state (fingerprint, session) the gate keeps beside them.
+pub fn request(record: &Value) -> Value {
+    let project = record.get("project").and_then(Value::as_str).unwrap_or("");
+    let mut out = json!({"project_name": auth::project_name(project)});
+    for key in [
+        "id", "state", "scenario", "scope", "what", "reason", "command", "project", "checkout",
+        "task", "origin", "created", "decided", "via", "note",
+    ] {
+        out[key] = json!(record.get(key).and_then(Value::as_str).unwrap_or(""));
+    }
+    out["once"] = json!(record.get("once").and_then(Value::as_bool).unwrap_or(false));
+    out
+}
+
+fn task_entry(task: &Task, moment: Moment) -> Value {
+    let root = Path::new(&task.root);
+    json!({
+        "id": task.id,
+        "title": task.title,
+        "goal": task.goal,
+        "state": task.state,
+        "priority": tasks::priority(task, Some(moment)),
+        "severity": task.severity,
+        "root": task.root,
+        "branch": task.branch,
+        "in_hand": !task.root.is_empty() && tasks::get_focus_in(root) == task.id,
+        "created": task.created,
+        "updated": task.updated,
+        "deadline": task.deadline,
+        "closed": task.closed,
+        "summary": task.summary,
+        "blocked": task.blocked,
+        "acceptance": if task.closed.is_some() { closed_acceptance(task) } else { open_acceptance(task, moment) },
+    })
+}
+
+/// The verdicts a task was closed on: a record, so no tree is compared.
+fn closed_acceptance(task: &Task) -> Value {
+    let result = task.result.clone().unwrap_or_default();
+    let items: Vec<Value> = result
+        .items
+        .iter()
+        .map(|item| {
+            let own = task.dod.iter().find(|own| own.id == item.id);
+            entry(&item.id, "", "", &item.status, &item.evidence, own)
+        })
+        .collect();
+    json!({"checked_at": task.closed, "tree": "recorded", "head": result.head, "items": items})
+}
+
+/// The last verdicts of an open task. `tree` says what they are worth now: `same` and `changed`
+/// compare the tree they were reached on; `unknown` is git not answering; `unchecked` is no verdict.
+/// An acceptance item no verdict covers is listed as `unchecked`, never left out.
+fn open_acceptance(task: &Task, moment: Moment) -> Value {
+    let root = Path::new(&task.root);
+    let last = if task.root.is_empty() { None } else { tasks::last_verdicts(root, task) };
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    let verdicts = last.as_ref().and_then(|last| last.get("results")).and_then(Value::as_array);
+    for verdict in verdicts.into_iter().flatten() {
+        let id = text(verdict, "id");
+        let own = task.dod.iter().find(|item| item.id == id);
+        // The clock re-opens a waiver without anything being checked again.
+        let status = match own {
+            Some(item) if tasks::waiver_expired(item, moment) => "fail".to_string(),
+            _ => text(verdict, "status"),
+        };
+        items.push(entry(&id, &text(verdict, "text"), &text(verdict, "source"), &status, &text(verdict, "evidence"), own));
+        seen.insert(id);
+    }
+    for item in task.dod.iter().filter(|item| !seen.contains(&item.id)) {
+        let status = match item.status.as_str() {
+            "waived" if tasks::waiver_expired(item, moment) => "fail",
+            "waived" => "waived",
+            _ => "unchecked",
+        };
+        items.push(entry(&item.id, "", "task", status, "", Some(item)));
+    }
+    let tree = match &last {
+        None => "unchecked",
+        Some(last) => match (text(last, "content"), tasks::content_unwritten(root, task)) {
+            (then, now) if then.is_empty() || now.is_empty() => "unknown",
+            (then, now) if then == now => "same",
+            _ => "changed",
+        },
+    };
+    json!({
+        "checked_at": last.as_ref().and_then(|last| last.get("at")),
+        "tree": tree,
+        "head": "",
+        "items": items,
+    })
+}
+
+/// One item. Records from before verdicts kept their text are named from what is known of the id.
+fn entry(id: &str, text: &str, source: &str, status: &str, evidence: &str, own: Option<&Item>) -> Value {
+    let builtin = BUILTIN_ITEMS.iter().find(|(known, _)| *known == id.split('@').next().unwrap_or(id));
+    let text = own
+        .map(|item| item.text.as_str())
+        .or(Some(text).filter(|text| !text.is_empty()))
+        .or(builtin.map(|(_, text)| *text))
+        .unwrap_or(id);
+    let source = match (source, own, builtin) {
+        ("", Some(_), _) => "task",
+        ("", None, Some(_)) => "generic",
+        (given, _, _) => given,
+    };
+    json!({
+        "id": id,
+        "text": text,
+        "source": source,
+        "status": status,
+        "evidence": if evidence.is_empty() { own.map_or("", |item| item.evidence.as_str()) } else { evidence },
+        "why": own.map_or("", |item| item.why.as_str()),
+        "waived_until": own.map_or("", |item| item.waived_until.as_str()),
+    })
+}

@@ -94,7 +94,7 @@ def serve():
                     version = params.get("protocolVersion")
                     response["result"] = dict(protocolVersion=version if version in PROTOCOLS else PROTOCOLS[0],
                                               capabilities={"tools": {}},
-                                              serverInfo=dict(name="danceiny-harness", version="0.2.3"))
+                                              serverInfo=dict(name="danceiny-harness", version="0.2.4"))
                     initialized = True
                 elif method == "ping":
                     response["result"] = {}

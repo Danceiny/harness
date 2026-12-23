@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
+
 - **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.
 
 - **Honest integration gaps for Issue 11, without raising any tool to enforced.** README and integrations pages now match `integrations.rs`. ZCode is `documented`: hooks are installed from the recorded contract, no live ZCode session was re-run here, and earlier removal left `hooks.enabled` true. The capability matrix no longer says Gemini CLI is unwired after ECO-02; the level stays `experimental`. `harness doctor` reports Claude Code `disableAllHooks: true` when it can read that setting, and reports a tool whose directory is here but whose CLI cannot start. Grok Build and CodeBuddy CLI get experimental hooks from their published contracts. Antigravity's native dialect is still unwired; agent-hooks can install its adapter when that binary is on PATH. No live model session was run for this change.

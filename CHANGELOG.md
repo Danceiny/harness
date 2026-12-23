@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
+
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.

@@ -19,6 +19,14 @@ All notable changes to this project are recorded here. The format follows
   against the same items, or twelve in one turn (new: `[stop] max_blocks_per_turn`). The task then stalls and you
   are notified. Progress is another open item, a changed tree or new evidence; a bare `ls` no longer counts.
   An unreviewed output counts against the same limits. A turn may pause once for each running subagent or check.
+- **The hooks answer faster.** The built-in tripwire patterns are compiled when a command first needs them,
+  and one that cannot match how the command begins is not compiled. Release build on a 4-core Linux machine:
+  before a tool call 83 ms to 40 ms, on a message 80 ms to 23 ms. Your own rules are still compiled, and
+  mistakes in them reported, when the policy is read. A pattern that cannot be compiled counts as tripped.
+- **`make verify` uses every core.** `scripts/rust-test.sh` deals the unit tests out to several processes, runs
+  the other test programs beside them, and fails if a listed unit test did not run. Dependencies are optimized
+  in debug builds. The same tests took 132 s instead of about 1,130 s on that machine. `HARNESS_TEST_JOBS`
+  limits it; under `harness resource run` it keeps to the budget it was given.
 
 ## [0.2.5] - 2026-12-23
 

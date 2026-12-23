@@ -254,10 +254,138 @@ fn capitalize(text: &str) -> String {
 
 const OPTIONS: &str = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"; // options, each with a value or without, before a subcommand
 
-fn compile(pattern: Option<&str>) -> std::result::Result<Option<FancyRegex>, String> {
-    let Some(pattern) = pattern.filter(|text| !text.is_empty()) else {
+/// A rule's regular expression. Compiling the built-in ones is most of what a short command costs,
+/// and most commands ask about none of them, so a built-in one is compiled when it is first asked.
+#[derive(Clone)]
+struct Pattern {
+    text: String,
+    compiled: OnceLock<std::result::Result<FancyRegex, String>>,
+}
+
+impl Pattern {
+    fn get(&self) -> Option<&FancyRegex> {
+        self.compiled
+            .get_or_init(|| compile(&self.text))
+            .as_ref()
+            .ok()
+    }
+
+    /// [`trips`], and one that cannot be compiled trips too. A text that begins like nothing the
+    /// pattern matches is answered without compiling it.
+    fn trips(&self, text: &str) -> bool {
+        if self.compiled.get().is_none() {
+            if let Some(openings) = openings(&self.text) {
+                if !openings.iter().any(|opening| text.starts_with(opening)) {
+                    return false;
+                }
+            }
+        }
+        self.get().map_or(true, |regex| trips(regex, text))
+    }
+
+    /// [`exempts`], and one that cannot be compiled exempts nothing.
+    fn exempts(&self, text: &str) -> bool {
+        self.get().is_some_and(|regex| exempts(regex, text))
+    }
+}
+
+/// What a text must begin with for `pattern` to match it: one opening for each alternative, or `None`
+/// unless every alternative plainly is `^word…` or `^(?:word|word)…`. Whatever this does not
+/// recognise is `None`, and the expression itself decides.
+fn openings(pattern: &str) -> Option<Vec<String>> {
+    let mut found = Vec::new();
+    for alternative in alternatives(pattern)? {
+        let rest = alternative.strip_prefix('^')?;
+        let Some(group) = rest.strip_prefix("(?:") else {
+            found.push(opening(rest)?);
+            continue;
+        };
+        let (words, after) = group.split_once(')')?;
+        // A group that may be absent says nothing about how the text begins.
+        if after.starts_with(['?', '*', '+']) || (after.starts_with('{') && !after.starts_with("{options}")) {
+            return None;
+        }
+        for word in words.split('|') {
+            // An inner group, class or escape would make the split above wrong.
+            if !word.chars().all(plain) {
+                return None;
+            }
+            found.push(opening(word)?);
+        }
+    }
+    Some(found)
+}
+
+fn plain(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+}
+
+/// The plain characters `text` starts with, without the last one when a quantifier makes it optional.
+fn opening(text: &str) -> Option<String> {
+    let end = text.find(|c| !plain(c)).unwrap_or(text.len());
+    let end = if text[end..].starts_with(['?', '*', '{']) {
+        end.saturating_sub(1)
+    } else {
+        end
+    };
+    (end > 0).then(|| text[..end].to_string())
+}
+
+/// `pattern` split at its top-level `|`; `None` when its brackets do not pair up.
+fn alternatives(pattern: &str) -> Option<Vec<&str>> {
+    let (mut found, mut start, mut depth, mut class) = (Vec::new(), 0, 0usize, false);
+    let mut chars = pattern.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next()?;
+            }
+            '[' if !class => {
+                class = true;
+                // A `]` that comes first is a member of the class.
+                chars.next_if(|(_, c)| *c == '^');
+                chars.next_if(|(_, c)| *c == ']');
+            }
+            '[' => return None, // a class inside a class: not read here
+            ']' if class => class = false,
+            _ if class => {}
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            '|' if depth == 0 => {
+                found.push(&pattern[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 || class {
+        return None;
+    }
+    found.push(&pattern[start..]);
+    Some(found)
+}
+
+/// `text` as a rule's pattern. One a person wrote is compiled now, so that a mistake in it is
+/// reported when the policy is read (`lazy` is for the built-in rules, which a test compiles).
+fn pattern(
+    text: Option<&str>,
+    lazy: bool,
+) -> std::result::Result<Option<Pattern>, String> {
+    let Some(text) = text.filter(|text| !text.is_empty()) else {
         return Ok(None);
     };
+    let pattern = Pattern {
+        text: text.to_string(),
+        compiled: OnceLock::new(),
+    };
+    if !lazy {
+        let compiled = compile(text)?;
+        let _ = pattern.compiled.set(Ok(compiled));
+    }
+    Ok(Some(pattern))
+}
+
+fn compile(pattern: &str) -> std::result::Result<FancyRegex, String> {
     // DOTALL: a quoted argument may span lines, and a rule must still see what follows it.
     // The engine's default budget of a million steps runs out on a long line — an inline script, a
     // command with thousands of arguments — and these patterns scan every position of it. A wire
@@ -265,7 +393,6 @@ fn compile(pattern: Option<&str>) -> std::result::Result<Option<FancyRegex>, Str
     fancy_regex::RegexBuilder::new(&format!("(?s){}", pattern.replace("{options}", OPTIONS)))
         .backtrack_limit(1 << 30)
         .build()
-        .map(Some)
         .map_err(|error| error.to_string())
 }
 
@@ -388,17 +515,20 @@ impl<'a> Match<'a> {
     }
 }
 
-/// One tripwire, as a person wrote it, compiled.
+/// The source of the rules that ship with harness.
+const BUILT_IN: &str = "built-in";
+
+/// One tripwire, as a person wrote it.
 #[derive(Clone)]
 pub struct Rule {
     pub id: String,
     pub scenario: String,
     pub decision: String,
-    command: Option<FancyRegex>,
-    unless: Option<FancyRegex>,
-    targets: Vec<FancyRegex>,
+    command: Option<Pattern>,
+    unless: Option<Pattern>,
+    targets: Vec<Pattern>,
     pub detect: String,
-    tool: Option<FancyRegex>,
+    tool: Option<Pattern>,
     pub target_input: Vec<String>,
     pub path: Vec<String>,
     pub scope: String,
@@ -420,9 +550,10 @@ impl Rule {
         let string = |name: &str, default: &str| -> String {
             optional_text(name).unwrap_or_else(|| default.to_string())
         };
+        let lazy = source == BUILT_IN;
         let mut targets = Vec::new();
         for item in listed(field("target")) {
-            targets.push(compile(Some(&item))?);
+            targets.push(pattern(Some(&item), lazy)?);
         }
         let scope_source = match optional_text("scope") {
             Some(found) => found,
@@ -449,11 +580,11 @@ impl Rule {
             id: string("id", "").trim().to_string(),
             scenario: string("scenario", "").trim().to_string(),
             decision: string("decision", ASK).trim().to_lowercase(),
-            command: compile(optional_text("command").as_deref())?,
-            unless: compile(optional_text("unless").as_deref())?,
+            command: pattern(optional_text("command").as_deref(), lazy)?,
+            unless: pattern(optional_text("unless").as_deref(), lazy)?,
             targets: targets.into_iter().flatten().collect(),
             detect: string("detect", "").trim().to_string(),
-            tool: compile(optional_text("tool").as_deref())?,
+            tool: pattern(optional_text("tool").as_deref(), lazy)?,
             target_input: listed(field("target_input")),
             path: listed(field("path")),
             scope,
@@ -481,12 +612,12 @@ impl Rule {
             basis = hit.basis;
         } else {
             let command = self.command.as_ref()?;
-            if !trips(command, &segment.text()) {
+            if !command.trips(&segment.text()) {
                 return None;
             }
         }
         if let Some(unless) = &self.unless {
-            if exempts(unless, &segment.text()) {
+            if unless.exempts(&segment.text()) {
                 return None;
             }
         }
@@ -500,7 +631,8 @@ impl Rule {
             );
             let mut found: BTreeSet<String> = BTreeSet::new();
             for pattern in &self.targets {
-                for captures in pattern.captures_iter(&seen).flatten() {
+                let Some(regex) = pattern.get() else { continue };
+                for captures in regex.captures_iter(&seen).flatten() {
                     let index = last_group_index(&captures);
                     found.insert(label(captures.get(index).map(|m| m.as_str()).unwrap_or("")));
                 }
@@ -529,11 +661,11 @@ impl Rule {
 
     fn on_tool(&self, tool: &str, tool_input: Option<&Value>) -> Option<Match<'_>> {
         let pattern = self.tool.as_ref()?;
-        if tool.is_empty() || !trips(pattern, tool) {
+        if tool.is_empty() || !pattern.trips(tool) {
             return None;
         }
         if let Some(unless) = &self.unless {
-            if exempts(unless, tool) {
+            if unless.exempts(tool) {
                 return None;
             }
         }
@@ -585,7 +717,7 @@ impl Rule {
             return None;
         }
         if let Some(unless) = &self.unless {
-            if exempts(unless, path) {
+            if unless.exempts(path) {
                 return None;
             }
         }
@@ -941,7 +1073,7 @@ fn build_policy(project: Option<&Project>) -> Policy {
     add_rules(
         &mut policy,
         Some(&builtin_rules_raw),
-        "built-in",
+        BUILT_IN,
         &mut builtin_rules,
         false,
     );
@@ -1409,6 +1541,20 @@ fn harness_words(segment: &Segment) -> Option<Vec<String>> {
         index += 1;
     }
     Some(words)
+}
+
+/// Whether a command line has harness run a check, which ends by itself.
+pub fn runs_a_check(command: &str, cwd: &str) -> bool {
+    read(command, cwd).iter().any(|segment| {
+        harness_words(segment).is_some_and(|words| {
+            let mut verbs = words.iter().filter(|word| !word.starts_with('-'));
+            match verbs.next().map(String::as_str) {
+                Some("verify" | "prove" | "done") => true,
+                Some("dod") => verbs.next().map(String::as_str) == Some("check"),
+                _ => false,
+            }
+        })
+    })
 }
 
 fn in_words(words: &[String], wanted: &str) -> bool {
@@ -2324,7 +2470,7 @@ pub fn failsafe(
         .unwrap_or_default();
     let rules = builtin.get("rule").and_then(Value::as_array).cloned();
     let mut built = Vec::new();
-    add_rules(&mut policy, rules.as_ref(), "built-in", &mut built, false);
+    add_rules(&mut policy, rules.as_ref(), BUILT_IN, &mut built, false);
     policy.rules = built;
     let context = tripwires::Context::new(&cwd, "", Vec::new());
     if let Some(found) = classify(&policy, tool, &segments, path, tool_input, &context, None)
@@ -4115,6 +4261,87 @@ mod tests {
         )
         .expect("project.toml");
         Project::new(repo)
+    }
+
+    /// The built-in patterns are compiled when they are first asked, so a broken one would show only then.
+    #[test]
+    fn every_built_in_pattern_compiles() {
+        let rules = builtin_policy()["rule"].as_array().expect("rules").clone();
+        let mut seen = 0;
+        for raw in &rules {
+            let rule = Rule::from_raw(raw, BUILT_IN).expect("a built-in rule");
+            let patterns = [&rule.command, &rule.unless, &rule.tool];
+            for pattern in patterns.into_iter().flatten().chain(&rule.targets) {
+                assert!(pattern.get().is_some(), "{}: {}", rule.id, pattern.text);
+                seen += 1;
+            }
+        }
+        assert!(seen > 15, "only {seen} patterns were read");
+    }
+
+    #[test]
+    fn a_pattern_that_cannot_be_compiled_trips_and_exempts_nothing() {
+        let broken = pattern(Some("("), true).unwrap().unwrap();
+        assert!(broken.trips("ls") && !broken.exempts("ls"));
+        assert!(pattern(Some("("), false).is_err(), "a person's mistake is reported at once");
+    }
+
+    #[test]
+    fn openings_are_read_only_from_what_is_plain() {
+        let read = |text: &str| openings(text).map(|found| found.join(" "));
+        assert_eq!(read(r"^gh\s+repo|^glab\b").as_deref(), Some("gh glab"));
+        assert_eq!(read(r"^(?:npm|bun){options}\s+x|^cargo{options}").as_deref(), Some("npm bun carg"));
+        assert_eq!(read(r"^ab?c|^x[|(]y").as_deref(), Some("a x"));
+        for unread in [
+            r"rm", r"^gh|>\s*/dev", r"^(?:a|b)?c", r"^(?:a|b){0,1}c", r"^(?:a(?:b|c)|d)e", r"^(?:a.|b)c",
+            r"^(a|b)c", r"^a?b", r"^\s*rm", r"(?i)^rm", r"^", r"", r"^a|", r"^[ab]c", r"^a(",
+        ] {
+            assert_eq!(read(unread), None, "{unread:?}");
+        }
+    }
+
+    /// Skipping the compilation must never change an answer: every recorded command, and every word a
+    /// built-in pattern mentions put before it, is answered the same by the expression alone.
+    #[test]
+    fn a_text_ruled_out_by_its_opening_is_one_the_expression_rejects() {
+        let _env = testutil::Env::none();
+        let corpus: Value = serde_json::from_str(
+            &fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/cases/auth-check.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let mut texts: BTreeSet<String> = BTreeSet::new();
+        for case in corpus["cases"].as_array().expect("cases") {
+            for step in case["steps"].as_array().into_iter().flatten() {
+                for word in step["argv"].as_array().into_iter().flatten() {
+                    let line = word.as_str().unwrap_or("");
+                    for segment in read(line, "/") {
+                        texts.insert(segment.text());
+                    }
+                    texts.insert(line.to_string());
+                }
+            }
+        }
+        assert!(texts.len() > 200, "only {} commands were read", texts.len());
+        let rules = builtin_policy()["rule"].as_array().expect("rules").clone();
+        let (mut skipped, mut tripped) = (0, 0);
+        for raw in &rules {
+            let rule = Rule::from_raw(raw, BUILT_IN).unwrap();
+            let Some(command) = &rule.command else { continue };
+            let Some(openings) = openings(&command.text) else { continue };
+            let regex = command.get().unwrap();
+            for text in &texts {
+                let hit = trips(regex, text);
+                tripped += usize::from(hit);
+                if !openings.iter().any(|opening| text.starts_with(opening)) {
+                    skipped += 1;
+                    assert!(!hit, "{} matches {text:?}, which its openings rule out", rule.id);
+                }
+            }
+        }
+        assert!(skipped > 1000 && tripped > 20, "{skipped} skipped, {tripped} tripped");
     }
 
     fn write_policy(home: &Home, text: &str) {

@@ -92,3 +92,27 @@ fn closing_a_task_survives_an_index_command_that_does_not_read() {
     );
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("DONE "));
 }
+
+/// Every place that writes to a program's stdin goes through `util::feed`.
+#[test]
+fn no_source_file_writes_to_a_child_directly() {
+    let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let (mut piped, mut fed) = (0, 0);
+    while let Some(path) = stack.pop() {
+        if path.is_dir() {
+            stack.extend(std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().path()));
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let product = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
+        let (pipes, feeds) = (
+            product.matches(".stdin(Stdio::piped())").count()
+                + product.matches(".stdin(std::process::Stdio::piped())").count(),
+            product.matches("util::feed(").count(),
+        );
+        assert_eq!(pipes, feeds, "{}: a piped stdin is written with util::feed", path.display());
+        piped += pipes;
+        fed += feeds;
+    }
+    assert!(piped >= 5 && fed >= 5, "only {piped} were found");
+}

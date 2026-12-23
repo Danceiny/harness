@@ -3260,9 +3260,10 @@ mod tests {
         let base = TempDir::new("gates-golden-").unwrap();
         let repo = base.path().join("proj");
         testutil::repository(&repo);
+        // The lock first: the working directory is process-wide too, and is put back before it is let go.
+        let mut home = Home::new("gates-golden-home-");
         let _cwd = CwdGuard(std::env::current_dir().unwrap());
         std::env::set_current_dir(&repo).unwrap();
-        let mut home = Home::new("gates-golden-home-");
         home.set_more("HARNESS_NOW", BASE_TIME);
         let repo_string = repo.to_string_lossy().into_owned();
 
@@ -3430,10 +3431,11 @@ mod command_tests {
     /// bare remote — the Python `Sandbox(engineer=True, project=True)`. Holds the environment
     /// lock for its whole life, so its runs may change variables.
     struct Sandbox {
+        // Dropped first, while `home` still holds the lock.
+        _cwd: CwdGuard,
         home: Home,
         tree: TempDir,
         repo: PathBuf,
-        _cwd: CwdGuard,
     }
 
     impl Sandbox {

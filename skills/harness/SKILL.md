@@ -99,8 +99,8 @@ harness drive                                   # hold a headless agent on the t
 ## Saying it (candid and clear)
 
 First line: the outcome, in one sentence — bad news up front, no hedging ("probably", "mostly done", "基本完成").
-Then one layer at a time — impact, evidence, next step — and stop. Plain words; at most five bold points.
-The stop gate checks every final message. `harness report --for <audience>` gives the shape
+Give concrete facts, impact and next steps. Skip jargon and filler; at most five bold points.
+Name things first, then add useful IDs in parentheses. Never guess. `harness report --for <audience>` gives the shape
 (programmer, architect, quality, lead, product-logic, product-design, visual, business); `harness report lint <file>` checks a draft.
 
 ## Memory, learning and Day-1 hygiene

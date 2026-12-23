@@ -141,6 +141,14 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 
 安装脚本会下载并校验适合本机的二进制（Apple Silicon / Intel Mac，x86_64 / arm64 Linux），链接 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，并运行 `harness doctor`。
 
+**第一次用，试试跨会话交接。** 在项目目录运行 `harness init`，重启 Agent 应用，新开一个会话。
+
+1. 告诉它「找一个缺少测试的边界条件。用 Harness 建任务，先给我任务编号和验收标准，暂时别改代码。」
+2. 用同一工程师身份在同一工作目录另开会话，不贴聊天记录，直接问「我上次留下了什么任务？怎样才算做完？」
+3. 用 `harness brief` 核对编号和验收标准。没有任务时，先查第一次会话的工具记录里有没有建任务，再运行 `harness doctor`。
+
+Claude Code 插件依赖本机 CLI。若只安装了插件，可给上方安装脚本加 `--no-integrate`，避免重复注册 Hook。
+
 如需只接入指定工具：
 
 ```sh

@@ -2190,13 +2190,13 @@ fn stop(run: &mut Run) -> Result<()> {
             };
             let mut text = format!(
                 "{} {} task(s) are waiting in the queue and nothing is in hand.{} Next by priority: \
-                 {} \"{}\" ({}, {}). Take it: `harness task focus {}`. Stop instead only if the \
+                 {} ({}, {}, {}). Take it: `harness task focus {}`. Stop instead only if the \
                  human asked for no more than what you just did — then say so in your reply.",
                 MARK,
                 runnable.len(),
                 waiting_on,
-                first.id,
                 util::truncate(&first.title, 60),
+                first.id,
                 tasks::priority(&first, None),
                 crate::clock::line(Some(brief::times_of(&first)), None)?,
                 first.id

@@ -3919,7 +3919,7 @@ mod command_tests {
                 &[],
             )
             .ends_with("withdraw", EXIT_OK)
-            .says(&format!("Withdrawn {}", id));
+            .says(&format!("Withdrawn Publish 1.0 to the registry ({})", id));
         assert!(auth::pending(None).unwrap().is_empty());
         sandbox
             .run("auth show", &[&id], &[])

@@ -731,7 +731,7 @@
         {
           "step": 6,
           "exit": 2,
-          "out": "Definition of Done \u2014 T-demo-20261218-add-retry (7/8)\n  PASS  acceptance  The task states its own acceptance\n  PASS  inbox       Every human message is triaged\n  PASS  approvals   No authorization request for this task is still pending\n  PASS  handoff     The handoff is current and portable\n  PASS  untouched   The repository is untouched since the task began\n  PASS  leases      Nothing started for this task is still held\n  PASS  D1          Retries proven\n        attested: integration test passes against the sandbox\n  FAIL  D2          Retry file [<ID:E>]\n        \u2192 exit 1 \u2014 `test -f retry.txt`\n\nNot done: 1 item(s) open. Nothing was closed.\n",
+          "out": "Definition of Done \u2014 Add retry (T-demo-20261218-add-retry) (7/8)\n  PASS  acceptance  The task states its own acceptance\n  PASS  inbox       Every human message is triaged\n  PASS  approvals   No authorization request for this task is still pending\n  PASS  handoff     The handoff is current and portable\n  PASS  untouched   The repository is untouched since the task began\n  PASS  leases      Nothing started for this task is still held\n  PASS  D1          Retries proven\n        attested: integration test passes against the sandbox\n  FAIL  D2          Retry file [<ID:E>]\n        \u2192 exit 1 \u2014 `test -f retry.txt`\n\nNot done: 1 item(s) open. Nothing was closed.\n",
           "err": ""
         },
         {
@@ -760,7 +760,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "Blocked T-demo-20261218-rotate-key. Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
           "err": ""
         },
         {
@@ -807,14 +807,14 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE T-demo-20261218-add-retry @d7f2c4626d9b \u2014 Retries added and proven\nNext by priority: T-demo-20261218-update-the-changelog \u2014 Update the changelog (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
+          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
           "err": ""
         },
         {
           "step": 8,
           "exit": 2,
           "out": "",
-          "err": "[harness] 1 task(s) are waiting in the queue and nothing is in hand. Next by priority: T-demo-20261218-update-the-changelog \"Update the changelog\" (P1, no deadline [open]). Take it: `harness task focus T-demo-20261218-update-the-changelog`. Stop instead only if the human asked for no more than what you just did \u2014 then say so in your reply.\n"
+          "err": "[harness] 1 task(s) are waiting in the queue and nothing is in hand. Next by priority: Update the changelog (T-demo-20261218-update-the-changelog, P1, no deadline [open]). Take it: `harness task focus T-demo-20261218-update-the-changelog`. Stop instead only if the human asked for no more than what you just did \u2014 then say so in your reply.\n"
         },
         {
           "step": 9,
@@ -860,7 +860,7 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE T-demo-20261218-add-retry @d7f2c4626d9b \u2014 Retries added and proven\nNext by priority: T-demo-20261218-update-the-changelog \u2014 Update the changelog (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
+          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
           "err": ""
         },
         {
@@ -895,7 +895,7 @@
         {
           "step": 4,
           "exit": 0,
-          "out": "Blocked T-demo-20261218-rotate-key. Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
           "err": ""
         },
         {

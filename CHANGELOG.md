@@ -12,11 +12,28 @@ All notable changes to this project are recorded here. The format follows
 
 - **Pressure-, priority- and parent-aware scheduling (Refs #103).** `harness resource run` now schedules heavy foreground commands by machine pressure with hysteresis, an interactive reserve, a priority queue that ages waiting jobs, and a per-parent slot budget. `harness resource status` adds `pressure` (level `ok|elevated|critical`, source, `available`, `changed_at`, `changes`, raw signals; Linux PSI `/proc/pressure/*` plus cgroup v2 limits, macOS `memory_pressure` free percentage plus swap/swapout deltas, or `HARNESS_RESOURCE_PRESSURE_FILE` JSON override for tests; missing data reads as `ok` and never blocks), `waiters` (priority, base/effective priority, waited ms/s, parent), `interactive_slots`, `parent_slots`, `aging_per_sec` and `heavy_limit`; existing keys are unchanged. `harness resource run` gains `--priority interactive|normal|low` (default `normal`), `--interactive` and `--parent <id>`; interactive jobs use the extra interactive reserve slots (`HARNESS_RESOURCE_INTERACTIVE_SLOTS`, default 1) and are ordered before heavy waiters without counting against the heavy ceiling, heavy admission is lowered under `elevated`/`critical` pressure (`slots`, `slots-1`, 0; never kills a running job) and returns after a bounded hold, waiters age by `HARNESS_RESOURCE_AGING_PER_SEC`, dead waiters are dropped, and descendants share a parent budget (`HARNESS_RESOURCE_PARENT_SLOTS`, default 2) without deadlocking. Default `harness resource run -- <cmd>` behaviour and nested-call rejection are unchanged. `experiments/host-103/` replays five contention traces (burst, pressure spike, starvation, parent fan-out, dead waiter): interactive p95 10 ms vs 950 ms FIFO baseline, pressure changes bounded to 2, low-priority job admitted in 2600 ms vs 4000 ms unaged; wired into `make verify` by `rust/tests/host_103.rs`. Docs (EN + zh-CN): host-resources, cli; `rust/command-line.txt` regenerated.
 
+- **A panel in Claude Code.** With the plugin, `/harness-board` shows what waits for you and what the task in hand
+  still lacks; one line above the prompt says it in short. It can draft an approval; only you can send it. Run in
+  a real terminal client; the desktop, VS Code and mobile apps are unverified.
+
+- **JSON for a panel or an app.** `harness board --json` is one snapshot of open and closed tasks, their last
+  verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
+  take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
+
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
+
+### Changed
+
+- **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
+
+### Fixed
+
+- **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
+  verdicts could miss it, so an old pass could be reused.
 
 ## [0.2.4] - 2026-12-23
 

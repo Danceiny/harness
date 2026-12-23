@@ -44,7 +44,7 @@ harness [-C <dir>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式（→ [会话简报](concepts.zh-CN.md#会话简报)） |
-| `harness board` | 所有打开的任务，先按 severity 等级再按优先级；`--team` 加上本机所有工程师，只读 |
+| `harness board` | 所有打开的任务，先按 severity 等级再按优先级；`--team` 加上本机所有工程师，只读；`--json` 输出[供其他程序读取的快照](#供其他程序读取的-json) |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
 | `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--layer <task\|module\|system\|cross_org\|platform>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
 | `harness task list` | 按优先级列出任务 |
@@ -76,7 +76,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness inbox add --summary "<summary>"` | 无钩子时补录脱敏摘要，仅保存在本地，不能代表用户叫停或决策。 |
 | `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理。新反馈必须选 `--scope personal`、`--scope task` 或 `--scope project`。项目要求需用 `--rule` 引用仓库规范或测试，详见[概念](concepts.zh-CN.md) |
 | `harness ask add` | 把别人要做的事记为草稿 |
-| `harness ask list` | 任务的请示，最早的在前 |
+| `harness ask list` | 任务的请示，最早的在前（`--json`） |
 | `harness ask send` | 发送草稿请示——`--channel notify\|human\|other`，或用 `--channel engineer --to <engineer>` 发给本机另一位工程师 |
 | `harness ask answer` | 记录对方的答复或所做的事 |
 | `harness ask reply` | 回复本工程师邮箱里的同伴请示；回复会送回提问方 |
@@ -95,10 +95,10 @@ harness [-C <dir>] <command> [<args>]
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
-| `harness evidence list` | 最近运行 |
+| `harness evidence list` | 最近运行（`--json`） |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
-| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，以及输出末尾（`--log` 查看全部） |
+| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，以及输出末尾（`--log` 查看全部，`--json`） |
 | `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
 | `harness x` | 运行已登记的操作：经过授权、有记录 |
 
@@ -110,8 +110,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth request` | Agent | 在绊线抓不到的不可撤销操作前请示 |
 | `harness auth wait` | Agent | 阻塞直到请求被答复 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
-| `harness auth list` | 任何人 | 等待人处理的请求 |
-| `harness auth show` | 任何人 | 一个请求。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
+| `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
+| `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
 | `harness auth approve` | 人 | 批准请求；`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
@@ -292,3 +292,28 @@ harness economics settle --round round-1 --call c1 --input 40000 --output 4000 -
 harness economics round --id round-1 --effective rsi-run-1:cand-1
 harness economics reconcile --round round-1 --offline --events events.json
 ```
+
+## 供其他程序读取的 JSON
+
+面板或 app 通过下面这些命令读取 harness，不直接读文件：
+
+| 命令 | `schema` |
+|---|---|
+| `harness board --json` | `harness.board/v1` |
+| `harness auth list --json` · `harness auth show <id> --json` | `harness.auth.requests/v1` · `harness.auth.request/v1` |
+| `harness ask list --json` | `harness.asks/v1` |
+| `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
+
+它们不运行任何检查，也不写入任何内容，仓库和工程师主目录都不写。`harness dod check` 不在其列：即使加了
+`--no-run`，它也会写日志，并为过期豁免创建后续任务。同一 schema 下可能增加字段；字段被移除或含义改变时会
+换新版本。
+
+看板覆盖这位工程师在所有项目里的工作：等待人处理的 `requests`、未答复的 `asks`、按优先级排列的 `open`
+任务，以及最近二十个 `closed` 任务。每个任务带有每一项的最近判定：
+
+- `status` 为 `pass`、`fail`、`skip`、`waived` 或 `unchecked`。过期的豁免是 `fail`。
+- `tree` 说明这些判定现在还算不算数：`same` 与判定时的代码树相同，`changed` 之后改过，`unknown` git 没有
+  回答，`unchecked` 还没有判定，已关闭的任务为 `recorded`。只有 `tree` 为 `same` 或 `recorded` 时，才能把通过
+  显示为通过。它只比较仓库内容，不包括其他变化，例如之后新到的消息。
+
+记录无法读取时返回错误且不输出 JSON，不会给出一份缺项的看板。输出可能包含项目的私有文字、命令和路径。

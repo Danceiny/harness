@@ -10,9 +10,21 @@
 
 - **按压力、优先级与父预算调度（Refs #103）。** `harness resource run` 现按主机压力（带迟滞）、交互保留位、带老化的优先级队列和父预算来调度重型前台命令。`harness resource status` 新增 `pressure`（级别 `ok|elevated|critical`、来源、`available`、`changed_at`、`changes` 与原始信号；Linux 读 PSI `/proc/pressure/*` 与 cgroup v2 限制，macOS 读 `memory_pressure` 空闲比例与交换/换出增量，测试可用 `HARNESS_RESOURCE_PRESSURE_FILE` JSON 覆盖；数据缺失按 `ok` 处理且绝不阻塞）、`waiters`（优先级、基础/有效优先级、等待毫秒/秒、父）、`interactive_slots`、`parent_slots`、`aging_per_sec` 与 `heavy_limit`；原有键保持不变。`harness resource run` 新增 `--priority interactive|normal|low`（默认 `normal`）、`--interactive` 与 `--parent <id>`；交互任务使用额外的交互保留槽位（`HARNESS_RESOURCE_INTERACTIVE_SLOTS`，默认 1）并排在重型等待者之前，且不计入重型上限，重型准入在 `elevated`/`critical` 压力下收紧（`slots`、`slots-1`、0；绝不终止运行中的任务）并在有界等待后放行，等待者按 `HARNESS_RESOURCE_AGING_PER_SEC` 老化，死亡等待者被移除，后代共享父预算（`HARNESS_RESOURCE_PARENT_SLOTS`，默认 2）且不会死锁。默认的 `harness resource run -- <cmd>` 行为与嵌套调用拒绝保持不变。`experiments/host-103/` 重放五条竞争轨迹（突发、压力尖峰、饥饿、父扇出、死亡等待者）：交互 p95 为 10 ms，FIFO 基线为 950 ms；压力级别变化上限为 2；低优先级任务在老化下 2600 ms 获准（关闭老化 4000 ms）；由 `rust/tests/host_103.rs` 接入 `make verify`。文档（中英双语）：host-resources、cli；重新生成 `rust/command-line.txt`。
 
+- **Claude Code 里的面板。** 以插件方式安装后，`/harness-board` 显示等你处理的事项，以及在手任务还差什么；输入框上方有一行简短提示。它可以替你填好批准消息，但只能由你发送。已在真实终端客户端里运行；桌面、VS Code 和手机 app 未验证。
+
+- **给面板或 app 用的 JSON。** `harness board --json` 一次给出打开和已关闭的任务、最近判定、等待中的请求和请示。`auth list`、`auth show`、`ask list`、`evidence list` 和 `evidence show` 也支持 `--json`。它们不运行检查，也不写入任何内容。每组判定都说明代码树此后有没有改过。
+
 - **自动复核交付文件。** 已接入的项目会在停止和完成摘要中识别下载目录里的常用成品及检出目录里的办公文档。下载目录的结构化写入可提前触发。另一有标识的会话须对该版本签收。普通问答和代码引用无需新增操作。
 
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
+
+### 变更
+
+- **README 第一幕。** 开场演示改成公司闭环里已经转起来的第一席：支付重试的目标、机器可核对的完成标准、绑在提交上的证据、不可撤销操作上的人类拍板，以及下一场会话打得开的交接。安装仍放在路线图之后。
+
+### Fixed
+
+- **在 git 索引写入的同一秒内做的等长修改不再漏掉。** 作为判定缓存键的代码树标识可能漏掉它，从而复用旧的通过。
 
 ## [0.2.4] - 2026-12-23
 

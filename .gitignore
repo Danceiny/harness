@@ -11,3 +11,6 @@ __pycache__/
 /experiments/rsi-002/bins/
 /.orca/
 /orca/.orca/
+# what Claude Code writes beside a plugin loaded with --plugin-dir
+/tsconfig.json
+/.claude-plugin/types/

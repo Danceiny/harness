@@ -59,6 +59,7 @@ pub mod rsi_reverify;
 pub mod rsi_seeds;
 pub mod rules;
 pub mod shell;
+pub mod snapshot;
 pub mod task_recall;
 pub mod tasks;
 pub mod toml_edit;

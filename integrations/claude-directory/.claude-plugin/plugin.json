@@ -1,0 +1,19 @@
+{
+  "name": "danceiny-harness",
+  "version": "0.2.2",
+  "description": "Use the Harness CLI to define done, record evidence and hand work between coding agents. Requires a separate local CLI installation.",
+  "author": {
+    "name": "Danceiny",
+    "url": "https://github.com/Danceiny"
+  },
+  "homepage": "https://github.com/Danceiny/harness",
+  "repository": "https://github.com/Danceiny/harness",
+  "license": "MIT",
+  "keywords": [
+    "harness",
+    "definition-of-done",
+    "authorization",
+    "handoff",
+    "agents"
+  ]
+}

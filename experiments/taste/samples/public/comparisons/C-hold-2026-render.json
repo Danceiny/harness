@@ -1,0 +1,50 @@
+{
+  "schema": "harness.taste.comparison/v1",
+  "id": "C-hold-2026-render",
+  "split": "holdout",
+  "works": [
+    {
+      "work_id": "family:holdout-glass-cards",
+      "kind": "work_family",
+      "role": "baseline"
+    },
+    {
+      "work_id": "template:holdout-render-card",
+      "kind": "template",
+      "role": "candidate"
+    }
+  ],
+  "method": {
+    "kind": "observation_compare",
+    "judge": "deterministic-observer",
+    "blind": false,
+    "pairwise": false,
+    "explanation": "compares recorded observations only; not a subjective judgement"
+  },
+  "metric": {
+    "name": "css_share_november_median",
+    "unit": "share_of_page_loads",
+    "unit_scale": "percent",
+    "direction": "two_sided"
+  },
+  "outcome": {
+    "result": "unknown",
+    "delta": {
+      "unknown": "render_probe_not_comparable_to_page_load_share"
+    },
+    "unit": "share_of_page_loads",
+    "unit_scale": "percent",
+    "abstain_reason": null,
+    "sample_size": {
+      "unknown": "single_probe_frame_batch"
+    }
+  },
+  "observation_ids": [
+    "O-css-2026-nov"
+  ],
+  "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "authorization_scope": "public_no_auth",
+  "visibility": "public",
+  "synthetic": true,
+  "notes": "synthetic holdout comparison; unknown outcome keeps unknown"
+}

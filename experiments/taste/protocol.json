@@ -1,0 +1,281 @@
+{
+  "schema": "harness.taste.protocol/v1",
+  "id": "taste-rsi-t01-glassmorphism",
+  "issue": 141,
+  "roadmap": 140,
+  "frozen_at": "2026-12-23T17:00:00Z",
+  "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "research_question": {
+    "domain": "web",
+    "question": "以网页为首个领域，在相同模型和预算下，时间感知是否提升交付质量？",
+    "question_en": "With the web as the first domain, under the same model and budget, does time-awareness improve delivery quality?",
+    "principles": {
+      "explicit_preferences_first": "显式偏好优先：用户明确写出的偏好与任务约束先于任何推断或趋势信息。",
+      "professional_judgment_independent": "专业判断独立：审美判断由独立评委给出，不因流行度或偏好记录而改变。",
+      "popularity_is_environment_only": "流行只作环境信息：趋势/流行度只作为环境背景，不得当作喜爱度、网站占比或质量证明。",
+      "verifiable_defects_go_to_checks": "可验证缺陷走检查：可客观核对的缺陷（对比度、可读性、性能、可用性）用确定性检查判定。",
+      "subjective_tradeoffs_keep_blind_judging": "主观取舍保留盲评和分歧：主观审美取舍用盲评成对比较，允许平局、弃判并保留分歧。"
+    }
+  },
+  "freeze": {
+    "freeze_instant": "2026-12-23T17:00:00Z",
+    "works_created_after_freeze": "not_eligible",
+    "works_created_after_freeze_note": "冻结时刻之后创建的作品属于未来/未发生，不进入探索集或保留集，也不参与当前冻结窗口的任何指标计算；新作品只能进入下一次冻结或未冻结的在线漂移报告。",
+    "protocol_sha256_rule": "protocol_sha256 是移除本字段后对协议规范 JSON（键排序、紧凑分隔符、UTF-8）的 sha256；修改任何冻结内容都会改变哈希，校验失败。",
+    "schema_extension_rule": "后续 issue（T02+）只能通过新增版本（如 harness.taste.observation/v2）扩展 schema，并记录原因；不改 v1 字段语义，不重写本冻结协议。"
+  },
+  "styles": {
+    "in_scope": [
+      "glassmorphism",
+      "liquid-glass"
+    ],
+    "primary": "glassmorphism",
+    "separation_rule": "liquid-glass 是独立风格 id，可作为单独来源比较，但绝不并入 glassmorphism 计数或趋势。",
+    "rendered_only_rule": "CSS 声明（如 backdrop-filter）不是渲染效果的证明；渲染效果必须由渲染探针（render_probe）或标注为 rendered_effect 的观测确认。"
+  },
+  "split": {
+    "rule": "split by work family AND by time",
+    "by_work_family": {
+      "identity_keys": [
+        "work_family",
+        "template",
+        "repo",
+        "domain"
+      ],
+      "exclusive": true,
+      "rule": "同一作品族、模板、仓库或域名的 id 只能出现于一个 split（exploration 或 holdout）；跨组出现即拒绝。",
+      "family_rule": "同一模板的所有变体、同源作品共享作品族 id，整族只能落在一个 split。"
+    },
+    "by_time": {
+      "exploration": {
+        "from": "2024-01-01T00:00:00Z",
+        "to": "2025-12-31T23:59:59Z",
+        "years": [
+          2024,
+          2025
+        ],
+        "rule": "event_at 落在 2024-01-01T00:00:00Z 至 2025-12-31T23:59:59Z（含）的观测属于探索集。"
+      },
+      "holdout": {
+        "holdout_from": "2026-01-01T00:00:00Z",
+        "to": "2026-12-31T23:59:59Z",
+        "years": [
+          2026
+        ],
+        "rule": "event_at >= holdout_from 且窗口在 holdout.to 以内（含）的观测属于保留集；保留集时间窗口严格晚于探索集窗口。"
+      }
+    },
+    "not_eligible_after": "2026-12-23T17:00:00Z",
+    "cross_split_work_refused": true,
+    "cross_split_time_refused": true,
+    "note": "探索集用于拟合/发现，保留集只用于复验；保留集结果不改写探索集的规则。"
+  },
+  "metrics": {
+    "primary": [
+      {
+        "id": "delivery_quality_blind_win_rate",
+        "name": "交付质量盲评胜率",
+        "unit": "proportion",
+        "unit_scale": "ratio",
+        "direction": "higher_is_better",
+        "definition": "在相同模型和预算下，时间感知组相对基线的匿名成对盲评中胜出的比例（平局、弃判单列，不计为胜）。",
+        "provenance": "blind pairwise comparison with hidden author/version/popularity labels and randomized order",
+        "introduced_by": "T09 #149 / T11 #151"
+      }
+    ],
+    "secondary": [
+      {
+        "id": "css_share_november_median",
+        "name": "11 月每日页面加载占比中位数",
+        "unit": "share_of_page_loads",
+        "unit_scale": "percent",
+        "direction": "two_sided",
+        "definition": "Chrome Status csspopularity 按年取 11 月每日比例的中位数（percent，0–100）。只表示包含该 CSS 属性的页面加载占比。",
+        "cannot_establish": [
+          "user preference",
+          "website share",
+          "rendered effect"
+        ],
+        "introduced_by": "T02 #142"
+      },
+      {
+        "id": "github_new_repo_count_jul_nov",
+        "name": "7–11 月新建匹配仓库数",
+        "unit": "repo_count",
+        "unit_scale": "count",
+        "direction": "two_sided",
+        "definition": "GitHub Search 在 created 窗口（7 月 1 日至 11 月 30 日）内新建、名称或描述匹配的仓库数；保留 total_count 与 incomplete_results。",
+        "cannot_establish": [
+          "adoption",
+          "production usage",
+          "demand"
+        ],
+        "introduced_by": "T02 #142"
+      },
+      {
+        "id": "fatigue_signal_precision",
+        "name": "疲劳信号精确率",
+        "unit": "proportion",
+        "unit_scale": "ratio",
+        "direction": "higher_is_better",
+        "definition": "被识别为疲劳的评论中，经独立人工留出标注确认属于疲劳的比例（区分厌倦、模板化、性能、可读性、怀旧、偏好和无关）。",
+        "introduced_by": "T05 #145"
+      },
+      {
+        "id": "fatigue_signal_recall",
+        "name": "疲劳信号召回率",
+        "unit": "proportion",
+        "unit_scale": "ratio",
+        "direction": "higher_is_better",
+        "definition": "人工留出标注中的疲劳评论被识别出的比例；未校准时只输出线索，不报告为判定。",
+        "introduced_by": "T05 #145"
+      },
+      {
+        "id": "judge_agreement",
+        "name": "独立评委与专家锚点一致率",
+        "unit": "proportion",
+        "unit_scale": "ratio",
+        "direction": "higher_is_better",
+        "definition": "独立审美评委在分域题库上与专家锚点的一致率；另报顺序偏差、风格分层、置信区间与弃判率。",
+        "introduced_by": "T09 #149"
+      }
+    ]
+  },
+  "minimum_meaningful_improvement": {
+    "primary": {
+      "metric": "delivery_quality_blind_win_rate",
+      "min_relative_change_pct": 10.0,
+      "min_absolute_margin": 0.1,
+      "rule": "时间感知组盲评胜率相对基线至少改善 10%（relative），且绝对胜率差至少 +0.10（proportion）；两者同时满足才算达到最小有意义改善。"
+    },
+    "secondary_trend": {
+      "metric": "css_share_november_median / github_new_repo_count_jul_nov",
+      "min_relative_change_pct": 10.0,
+      "rule": "双源同向且各自相对变化 >= 10.0% 才称为有意义增长；单源变化或不足 10% 只报告数值，不称为趋势。"
+    },
+    "fatigue": {
+      "metric": "fatigue_signal_precision / fatigue_signal_recall",
+      "min_precision": 0.8,
+      "min_recall": 0.6,
+      "rule": "精确率 >= 0.80 且召回率 >= 0.60 才可称为疲劳信号；未达标只输出线索。"
+    },
+    "judge": {
+      "metric": "judge_agreement",
+      "min_agreement": 0.75,
+      "rule": "与专家锚点一致率 >= 0.75 才可作为独立评委；不达标仅供建议。"
+    },
+    "inconclusive_rule": "平局（tie）、弃判（abstain）或置信区间跨过 0（CI crossing zero）一律判为不确定（inconclusive），不算改善；未知值不能证明改善；负结果可以结题。",
+    "confidence_level": 0.95
+  },
+  "budget": {
+    "offline_replay": {
+      "model_calls": 0,
+      "tokens": 0,
+      "cost_usd": 0.0,
+      "network_calls": 0,
+      "allowed": true,
+      "rule": "离线回放与基础采集不需要模型调用：零模型调用、零费用、零网络；全流程可离线重放。"
+    },
+    "paid_model_calls": {
+      "allowed": false,
+      "requires_declared_caps_before_call": true,
+      "per_call_max_tokens": null,
+      "per_call_max_cost_usd": null,
+      "per_run_max_tokens": null,
+      "per_run_max_cost_usd": null,
+      "rule": "任何付费/模型调用前必须先声明绝对 token 上限与费用上限（逐调用与逐运行）；未声明上限时只允许离线回放。未知消耗单列，不填零（沿用 #17）。",
+      "caps_declared": false,
+      "note": "T01 冻结时未声明任何付费上限，因此本协议冻结状态下模型调用次数 = 0，仅离线回放。"
+    },
+    "human_minutes": null,
+    "human_minutes_note": "人工标注/盲评的人工分钟上限由 T05/T09 启动前单独声明；未声明时不得开始需要人工计时的实验。"
+  },
+  "stop_conditions": [
+    {
+      "id": "source_forbidden_403",
+      "condition": "任一数据源返回 403（或 401 未授权）",
+      "action": "该源置为 enabled=false，在报告中明确记录失败与日期，不重试绕过、不填零；其余源继续。"
+    },
+    {
+      "id": "budget_exhausted",
+      "condition": "声明的请求上限、token 上限或费用上限耗尽（或未声明付费上限即尝试付费调用）",
+      "action": "立即停止该源/该实验的继续采集或调用；已获得的部分结果按未知标注，未执行部分保持待验证。"
+    },
+    {
+      "id": "empty_sample_no_result",
+      "condition": "样本为空（0 条观测或无有效分母）",
+      "action": "结果为 unknown 并附原因，不得输出 0 或趋势结论；不以空样本结题。"
+    },
+    {
+      "id": "missing_data_never_zero",
+      "condition": "缺日、限流、搜索不完整（incomplete_results=true）或响应截断",
+      "action": "记 unknown 并附原因（如 missing_days / rate_limited / incomplete_results），不填零、不外推；不完全结果不得解释为增长。"
+    },
+    {
+      "id": "private_data_in_public",
+      "condition": "公共样例或 public 记录中出现私有数据（本机路径、邮箱、令牌/密码、带凭据的 URL）或 authorization_scope=not_allowed",
+      "action": "校验器拒绝（refuse）该记录/快照，停止进入公共聚合。"
+    },
+    {
+      "id": "digest_or_protocol_mismatch",
+      "condition": "内容摘要与载荷不符，或 protocol_sha256 与冻结协议不符",
+      "action": "拒绝重放，停止；不允许事后修改规则后继续。"
+    },
+    {
+      "id": "negative_result_may_close",
+      "condition": "实验完成但未达到最小有意义改善，或结论为负（含不确定）",
+      "action": "负结果可以结题，如实记录负结果；未执行的实验保持待验证（pending_verification），不自动晋升。"
+    }
+  ],
+  "unknown_state": {
+    "representation": {
+      "unknown": "reason"
+    },
+    "rule": "未知一律显式记为 {\"unknown\": \"原因\"}；空样本、缺日、限流、不完整搜索、未知分母、未知样本量都记为 unknown，绝不用 0 代替。",
+    "empty_sample": "aggregate/report 结果为 {\"unknown\": \"empty_sample\"}，不是 0。",
+    "missing_demand_evidence": "缺少需求证据不能用供给（模板/主题/仓库数量）替代。",
+    "no_silent_fill": "缺失值缺失就是缺失，不得插值、补零或外推。",
+    "rules": [
+      "value 或 denominator 缺失/为空/未知 -> {\"unknown\": \"原因\"}",
+      "sample_size 缺失 -> {\"unknown\": \"原因\"}",
+      "comparison outcome 为 unknown 时 delta 记 {\"unknown\": \"原因\"}",
+      "任何需要未知数才能证明的改善一律不成立"
+    ]
+  },
+  "authorization": {
+    "authority": "harness",
+    "rule": "harness 保留对证据、授权与经济性（economics）的最终权威；RSI 宿主/实验只能提出候选，不能自动晋升；禁止公开个人数据。",
+    "authorization_scopes": [
+      "public_no_auth",
+      "licensed",
+      "curated_only",
+      "not_allowed"
+    ],
+    "public_samples": "公共样例只含合成数据（synthetic=true）；public 记录不得携带 authorization_scope=not_allowed，也不得含私有数据。",
+    "no_auto_promotion": "禁止自动晋升或公开个人数据；任何采用都需要负责人授权与证据。",
+    "source_of_truth": "docs/rsi-adapter.md"
+  },
+  "lookahead": {
+    "rule": "no lookahead：时刻 T 的判定只能读取 event_at/collected_at <= T 的记录；holdout 观测不得进入探索期的拟合与参数选择。",
+    "future_record_refused": "event_at > collected_at 或 collected_at > snapshot.as_of 的记录被拒绝。"
+  },
+  "replay": {
+    "canonical_form": "规范 JSON：键排序（sort_keys）、紧凑分隔符（separators=(',', ':')）、UTF-8、sha256。",
+    "snapshot_digest_rule": "快照摘要是对目录下全部记录按相对路径排序后逐条计算规范 JSON 摘要并汇总的 sha256；同一快照重复重放得到同一摘要。",
+    "deterministic": true,
+    "synthetic_samples_only": true,
+    "samples_path": "experiments/taste/samples"
+  },
+  "versioning": {
+    "version": "v1",
+    "change_rule": "冻结后不可原地修改本协议；需要变更时新建 protocol 版本、重新记录 protocol_sha256 并写明原因。schema 只能通过新增版本（v2）扩展。",
+    "frozen_files": [
+      "experiments/taste/protocol.json",
+      "experiments/taste/schemas/style.json",
+      "experiments/taste/schemas/source.json",
+      "experiments/taste/schemas/observation.json",
+      "experiments/taste/schemas/comparison.json",
+      "experiments/taste/schemas/snapshot.json"
+    ]
+  }
+}

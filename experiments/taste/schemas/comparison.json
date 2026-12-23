@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.taste.comparison/v1",
+  "title": "Taste comparison record: two or more works/variants compared under a protocol, with split, metric, outcome and tie/abstain handling (Taste RSI T01, issue #141)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "split",
+    "works",
+    "method",
+    "metric",
+    "outcome",
+    "observation_ids",
+    "protocol_sha256",
+    "authorization_scope"
+  ],
+  "properties": {
+    "schema": { "const": "harness.taste.comparison/v1" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$" },
+    "split": { "enum": ["exploration", "holdout"] },
+    "works": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["work_id", "role"],
+        "properties": {
+          "work_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Work identity: work family id, template id, repo, or domain (e.g. family:acme-card, template:wp-theme-42, repo:org/name, domain:example.com)"
+          },
+          "kind": {
+            "enum": ["work_family", "template", "repo", "domain", "variant"],
+            "default": "work_family"
+          },
+          "role": { "enum": ["baseline", "candidate", "variant", "control", "judge_anchor"] }
+        }
+      }
+    },
+    "method": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "judge", "blind", "pairwise", "explanation"],
+      "properties": {
+        "kind": { "enum": ["blind_pairwise", "observation_compare", "render_probe", "human_label", "other"] },
+        "judge": { "type": "string", "minLength": 1 },
+        "blind": { "type": "boolean" },
+        "pairwise": { "type": "boolean" },
+        "explanation": { "type": "string", "minLength": 1 }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "unit", "unit_scale", "direction"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "unit": { "type": "string", "minLength": 1 },
+        "unit_scale": { "enum": ["percent", "ratio", "count", "index", "ordinal"] },
+        "direction": { "enum": ["higher_is_better", "lower_is_better", "two_sided"] }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["result", "delta", "unit", "unit_scale", "abstain_reason"],
+      "properties": {
+        "result": { "enum": ["baseline_wins", "candidate_wins", "tie", "abstain", "unknown"] },
+        "delta": {
+          "oneOf": [
+            { "type": "number" },
+            { "$ref": "#/$defs/unknown" }
+          ]
+        },
+        "unit": { "type": "string", "minLength": 1 },
+        "unit_scale": { "enum": ["percent", "ratio", "count", "index", "ordinal"] },
+        "abstain_reason": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1 }
+          ]
+        },
+        "sample_size": {
+          "oneOf": [
+            { "type": "integer", "minimum": 0 },
+            { "$ref": "#/$defs/unknown" }
+          ]
+        }
+      }
+    },
+    "observation_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Observations that must exist in the snapshot; all must share one unit and unit_scale"
+    },
+    "protocol_sha256": { "$ref": "#/$defs/sha256" },
+    "authorization_scope": {
+      "enum": ["public_no_auth", "licensed", "curated_only", "not_allowed"]
+    },
+    "visibility": {
+      "enum": ["public", "private"],
+      "default": "public"
+    },
+    "synthetic": { "type": "boolean", "default": false },
+    "notes": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "unknown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unknown"],
+      "properties": { "unknown": { "type": "string", "minLength": 1 } }
+    }
+  }
+}

@@ -36,6 +36,11 @@ All notable changes to this project are recorded here. The format follows
 
 - **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
 
+### Fixed
+
+- **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
+  verdicts could miss it, so an old pass could be reused.
+
 ## [0.2.4] - 2026-12-23
 
 ### Added

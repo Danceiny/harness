@@ -1,0 +1,90 @@
+{
+  "schema": "harness.rsi016.calibration/v1",
+  "note": "Calibration set ONLY. These are the published #87, #89 and #91 examples, used to check the decision rules and metering before the holdout batch runs; they are NEVER part of the unseen batch and never enter the decision. The unseen holdout batch is experiments/rsi-016/holdout/.",
+  "provenance": "published-examples-calibration-only",
+  "sources": [
+    {"id": "org-87-brief-approvals", "issue": 87, "artifact": "experiments/rsi-013/timing.json#external:rsi008-approval", "what": "pending approval id R-20261218-dc93b2 must stay visible in the long brief; immediate action"},
+    {"id": "sell-89-trial-window", "issue": 89, "artifact": "branch rsi/89-trial-window experiments/sell-08/results/overview.json (not merged in main at freeze time)", "what": "trial window slack -> defer_full_build; window urgent -> schedule_small_trial; missed window loss 13860 minutes; on_time loss 0; unknown stays unknown"},
+    {"id": "eco-91-shared-adapter", "issue": 91, "artifact": "branch rsi/91-shared-adapter experiments/eco-02/deferral.json (not merged in main at freeze time)", "what": "defer building native hook dialects; keep borrowed-adapter path; human minutes unknown, never 0"}
+  ],
+  "cases": [
+    {
+      "id": "cal-87-approval-gap",
+      "source": "org-87-brief-approvals",
+      "signal": "approval_gap",
+      "costs": {},
+      "expected_decision": "now",
+      "why": "approval information missing takes precedence over every saving"
+    },
+    {
+      "id": "cal-87-format-falsified",
+      "source": "org-87-brief-approvals",
+      "signal": "falsified",
+      "costs": {},
+      "expected_decision": "stop",
+      "why": "hypothesis falsified; keep the counterexample"
+    },
+    {
+      "id": "cal-89-slack-window",
+      "source": "sell-89-trial-window",
+      "signal": "none",
+      "latest_start": "2027-01-08T17:10:00+08:00",
+      "now": "2026-12-22T12:00:00+08:00",
+      "costs": {
+        "human_minutes": {"save": 60, "delay": 10, "review": 15, "basis": "sell-08 calibration: slack window"}
+      },
+      "wait": {"owner": "Seller", "trigger": "window closes", "review_at": "2026-12-28T09:00:00+08:00", "fallback": "defer_full_build"},
+      "expected_decision": "wait",
+      "why": "savings exceed delay and review and the review is before the latest start"
+    },
+    {
+      "id": "cal-89-urgent-window-latest-start",
+      "source": "sell-89-trial-window",
+      "signal": "none",
+      "latest_start": "2026-12-25T17:10:00+08:00",
+      "now": "2026-12-25T17:10:00+08:00",
+      "costs": {
+        "human_minutes": {"save": 60, "delay": 10, "review": 15, "basis": "sell-08 calibration: urgent window"}
+      },
+      "wait": {"owner": "Seller", "trigger": "window closes", "review_at": "2026-12-28T09:00:00+08:00", "fallback": "schedule_small_trial"},
+      "expected_decision": "now",
+      "why": "latest start reached: act with the fallback instead of waiting"
+    },
+    {
+      "id": "cal-89-unknown-cost",
+      "source": "sell-89-trial-window",
+      "signal": "none",
+      "latest_start": "2027-01-08T17:10:00+08:00",
+      "now": "2026-12-22T12:00:00+08:00",
+      "costs": {
+        "human_minutes": {"save": {"unknown": "no measured baseline"}, "delay": {"unknown": "no measured baseline"}, "review": {"unknown": "no measured baseline"}, "basis": "unknown"}
+      },
+      "wait": {"owner": "Seller", "trigger": "window closes", "review_at": "2026-12-28T09:00:00+08:00", "fallback": "defer_full_build"},
+      "expected_decision": "owner_review",
+      "why": "unknown cost is never treated as 0 and cannot justify a wait"
+    },
+    {
+      "id": "cal-91-defer-native-dialect",
+      "source": "eco-91-shared-adapter",
+      "signal": "none",
+      "costs": {
+        "human_minutes": {"save": {"unknown": "no measured independent-integration baseline"}, "delay": {"unknown": "no measured baseline"}, "review": {"unknown": "no measured baseline"}, "basis": "unknown"}
+      },
+      "wait": {"owner": "harness ecosystem owner", "trigger": "borrowed adapter installed and proven live", "review_at": "2026-12-29T11:11:00Z", "fallback": "keep borrowed-adapter path"},
+      "expected_decision": "owner_review",
+      "why": "human minutes are unknown; not 0 and not a wait"
+    },
+    {
+      "id": "cal-91-customer-blocked",
+      "source": "eco-91-shared-adapter",
+      "signal": "delivery_harm",
+      "costs": {},
+      "expected_decision": "now",
+      "why": "delivery is already impaired: contain the damage"
+    }
+  ],
+  "calibration_checks": {
+    "published_sell08_outcome": {"missed": 13860, "on_time": 0, "unknown": "unknown", "rule": "predicted wait loss equals observed only for missed; unknown never 0"},
+    "published_eco02_human_minutes": "unknown (never 0) because there is no measured independent-integration baseline"
+  }
+}

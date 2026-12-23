@@ -1,0 +1,65 @@
+{
+  "schema": "harness.rsi016.selection/v1",
+  "protocol_sha256": "4337b3efcd17817b7310a743b921c08635dddb74699823911d919905ae6a2aeb",
+  "decision": "keep_original_policy",
+  "selected_policy": "original-policy",
+  "reasons": [
+    "human minutes worsened by 18.29%",
+    "total cost worsened by 18.10%",
+    "neither human minutes nor total cost improved by the minimum meaningful improvement (10.0% / 10.0%)",
+    "only synthetic data (synthetic-frozen-unseen); real measured data is required"
+  ],
+  "evidence": {
+    "original": 8,
+    "deferral": 8,
+    "control_ok": true
+  },
+  "original_policy": "original-policy: select the highest-ranked eligible candidate and start immediately",
+  "adoption_path": [
+    "The original policy stays in force unless a later batch returns worth_trying_on_next_batch.",
+    "On worth_trying_on_next_batch: the owner reviews the decision record and the independent reverify report.",
+    "The owner authorizes a trial on the next unseen batch through the existing authorization flow (harness auth request / owner-decision ask).",
+    "The deferral policy is enabled as a switch (original-policy is the switch-off path; when #90 lands its timing-policy switch replaces experiments/rsi-016/policy.py).",
+    "Recheck on the next unseen batch with the same frozen protocol; adopt only if it passes the same rules there."
+  ],
+  "rollback_conditions": [
+    "A deferral policy is adopted only after it is rechecked on the next unseen batch of real measured candidates and holds the same veto, delivery, improvement and sample rules there.",
+    "Roll back to original-policy immediately if any candidate misses its hard deadline or customer window under the deferral policy.",
+    "Roll back if authorization information (a pending approval id) is lost under the deferral policy.",
+    "Roll back if quality drops below the shared floor or below the original policy on any candidate.",
+    "Roll back if on-time qualified deliveries decrease, or human minutes or total cost worsens while the other improves.",
+    "Roll back if the selection record's protocol sha256 differs from this frozen protocol (the rule was changed after the fact).",
+    "Roll back if the arm spends more than its budget or its cost or token count is unknown.",
+    "No winner on this batch: the original policy stays in force until a deferral policy clears the veto, delivery, improvement, sample and real-data rules."
+  ],
+  "rollback_triggers": [
+    "any hard deadline or customer window missed under the deferral policy",
+    "authorization information (a pending approval id) lost",
+    "quality below the shared floor or below the original policy",
+    "on-time qualified deliveries decreased",
+    "human minutes or total cost worsened while the other improved",
+    "budget exceeded or token/cost count unknown",
+    "protocol sha256 differs from the frozen protocol"
+  ],
+  "recheck": {
+    "schema": "harness.rsi016.recheck/v1",
+    "protocol_sha256": "4337b3efcd17817b7310a743b921c08635dddb74699823911d919905ae6a2aeb",
+    "status": "not_run_keep_original",
+    "target": "original-policy",
+    "adopted": false,
+    "rolled_back": false,
+    "reasons": [
+      "the frozen rule gave keep_original_policy; the original policy stays in force, so there is no deferral policy to recheck"
+    ],
+    "rollback_conditions": [
+      "A deferral policy is adopted only after it is rechecked on the next unseen batch of real measured candidates and holds the same veto, delivery, improvement and sample rules there.",
+      "Roll back to original-policy immediately if any candidate misses its hard deadline or customer window under the deferral policy.",
+      "Roll back if authorization information (a pending approval id) is lost under the deferral policy.",
+      "Roll back if quality drops below the shared floor or below the original policy on any candidate.",
+      "Roll back if on-time qualified deliveries decrease, or human minutes or total cost worsens while the other improves.",
+      "Roll back if the selection record's protocol sha256 differs from this frozen protocol (the rule was changed after the fact).",
+      "Roll back if the arm spends more than its budget or its cost or token count is unknown.",
+      "No winner on this batch: the original policy stays in force until a deferral policy clears the veto, delivery, improvement, sample and real-data rules."
+    ]
+  }
+}

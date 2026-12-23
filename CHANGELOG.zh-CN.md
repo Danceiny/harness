@@ -24,6 +24,7 @@
   `harness dod list`、会话简报、交接和关闭记录显示 `waived until <when> (because <class>; compensate: <control>)`
   或 `waiver expired <when>`；`harness record` 按等级统计豁免项。文档（中英双语）：概念、授权与 cli；重新生成
   `rust/command-line.txt`。
+- **前端子模块初始化实验（P1-1，#102）。** `experiments/host-102/` 新增可离线复跑的实验：按路径选择性初始化前端子模块、核对 gitlink、固定版本冻结离线安装、共享 pnpm 内容存储并隔离各 checkout 可写树、覆盖子模块内容（含脏输入）/lockfile/workspace 清单/补丁/Node ABI/包管理器/OS-架构-libc/构建参数与相关环境的复用键（缺输入即 miss，秘密不进 key 与日志）、按 key 串行填充、原子发布与容忍生产者失败，以及纯后端任务路径。`sh experiments/host-102/replay.sh` 跑通 24 个测试与两臂基准；`rust/tests/host_102.rs` 接入 `make verify`。未改 Rust 产品代码或 CLI。
 - **`hygiene` 之上的阻塞证据（Item 37 第 2 批，负责人 2026-12-22 批准）。** `harness task block` 新增
   `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么尝试过的路径都无法解决——只有人能提供什么>"`。
   任务的 `severity` 高于阶梯最低级（`incident`、`exposure`、`gate`；自定义阶梯则为最后一级之上的等级）时，缺少至少一条
@@ -46,6 +47,7 @@
   的强制）随后跟进。
 - **研究排期（#86）。** `harness evolve queue --timing FILE` 解释为何现在做、先试、等或停止。原排序与预算不变。
 - **两种工具的共用适配演练（#91，ECO-02）。** `experiments/eco-02/` 在同一个交接任务上试一条借用适配器共用路径（一份 `~/.agent-hooks/hooks.json` 条目、一份共享 skill、一份项目契约），覆盖两种自带原生 hook 的工具——Gemini CLI 0.74.1 与 OpenCode 2.6.5：第一名 worker 打通 Gemini CLI 并做到 D1；第二名用 OpenCode 复用同一套接线，导入任务包、做到 D2 并关闭任务。真适配器不在本机 PATH 上，用标注的替身（`stub/`）代替；级别保持 `experimental`。回放校验交接完整、外部 hook 保留、只有一条 harness `Stop`、回滚可用、失败例、一次相关升级与一次无关升级、带 `harness evolve queue --timing` 回放的暂缓记录，以及一张独立接入基线与人工分钟都为未知（不写 0）的成本对照表。决定：保留自研适配胶水（`adapter_wire` + `normalize_borrowed_payload`），等真适配器实时跑通后再议删除；退出在内核里造原生方言的想法。`sh experiments/eco-02/replay_eco02.sh`；`rust/tests/eco_02.rs` 在 `make verify` 中运行 107 条离线校验与 11 条测试。
+- **SELL-02 第二家公司部署成本模型（`experiments/sell-02/`，issue #33）。** 一次离线、只用合成数据的试算：第二家公司部署花什么、何时回本。四类成本（一次性配置、持续管理、模型费用、客户专属资产；37 项，7 项未知留 `null`、绝不为 0），每个实测数字在 `inputs/sources.json` 里绑定上游文件（344 条事实，`validate` 重新回读）。用 RSI-012 的两套相反审批规则做「手工配置 vs 复用机制」同等质量对照：A Helioscope Press 两者都是漏审 0/8、误拦 0/5，复用检查 49.35 ms vs 手写 196.91 ms（-74.94%），接入 0 owner 分钟（手写 1.0 估计分钟）；B Bramble Hollow 复用是空操作（把 A 的检查抄给 B 会误拦 7/7）。第二家公司的 Org Pack 草案成功那次调用更贵（$3.0385 vs $2.3274）、含失败尝试则更便宜（$6.0721 vs $6.7172）：没有一致证据表明第二次部署更便宜。5/20/100 个任务的回本网格里 5 个场景可回本（低投入 0.17–1.75 次、高投入 0.32–3.26 次合格交付）、3 个永远无法回本（单 lane，或低时薪撞上模型预算上限）。可带走资产清单（11 项；任务包不携带的 10 项与 `harness::bundle::NOT_CARRIED` 对齐）、停服清单、12 行试点验收表与 12 条仍需真实客户验证的假设。测试：`experiments/sell-02/test_sell02.py`（23）与 `rust/tests/sell02.rs`（3）；重放 `sh experiments/sell-02/replay_sell02.sh`。未改动 Rust 产品代码；市场验证保持待办。
 - **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
   记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级
   （`harness task edit --layer`）或携带升级信息的请示发送给该层 owner（`harness ask send`）之前
@@ -65,6 +67,8 @@
   （输入变化或缺失即 miss；只读缓存在不同检出间复用，而可写输出留在各自检出本地）、按任务/检出/环境登记的端口、浏览器
   profile、watcher 与开发服务器，以及回收后不留未认领监听——实测的热/冷构建耗时与空闲进程数同模拟值分开标注。测试：
   `experiments/host-104/tests/test_host104.py` 与 `rust/tests/host_104.rs`。
+
+- [主机资源管理](docs/host-resources.zh-CN.md)。支持在 macOS 和 Linux 上查看前台任务、跨工作区限制重命令并发并回收闲置临时目录。
 
 ### Fixed
 

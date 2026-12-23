@@ -20,10 +20,13 @@ fn cli(home: &Path) -> Command {
         .arg("resource");
     c
 }
+fn parse_json(bytes: impl AsRef<[u8]>) -> Result<Value, serde_json::Error> {
+    serde_json::from_slice(bytes.as_ref())
+}
 fn report(home: &Path, args: &[&str]) -> Value {
     let result = cli(home).args(args).output().unwrap();
     assert!(result.status.success(), "{:?}", result);
-    serde_json::from_slice(&result.stdout).unwrap()
+    parse_json(&result.stdout).unwrap()
 }
 
 #[test]
@@ -170,4 +173,672 @@ fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
         report(home, &["disk", "--apply"])["entries"],
         serde_json::json!([])
     );
+}
+
+// --- P1-2 (#103): pressure, hysteresis, interactive reserve, priority/aging, parent budget ----
+
+/// A machine home of its own and a pressure fixture file the test controls.
+fn scratch(name: &str) -> (harness::util::TempDir, std::path::PathBuf) {
+    let tmp = TempDir::new(name).unwrap();
+    let home = tmp.path().to_path_buf();
+    let fixture = home.join("pressure-fixture.json");
+    fs::write(&fixture, r#"{"level":"ok"}"#).unwrap();
+    (tmp, fixture)
+}
+
+/// How many slots the test suite asks for by default.
+fn sized(home: &Path, slots: &str) -> Command {
+    let mut c = cli(home);
+    c.env("HARNESS_RESOURCE_SLOTS", slots);
+    c
+}
+
+fn write_pressure(fixture: &Path, level: &str) {
+    fs::write(fixture, format!(r#"{{"level":"{level}"}}"#)).unwrap();
+}
+
+/// Blocks until `check` holds, or panics after `seconds`.
+fn until(what: &str, seconds: u64, mut check: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !check() {
+        assert!(
+            start.elapsed() < Duration::from_secs(seconds),
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[test]
+fn pressure_fixture_is_exposed_with_hysteresis_and_never_blocks_on_missing_data() {
+    let (tmp, fixture) = scratch("resource-pressure-");
+    let home = tmp.path();
+    let value: Value = parse_json(
+        cli(home)
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .args(["status"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let pressure = &value["pressure"];
+    assert_eq!(pressure["level"], "ok");
+    assert_eq!(pressure["source"], "fixture");
+    assert_eq!(pressure["available"], true);
+    // The existing fields are still present and unchanged in shape.
+    assert!(value["slots"].is_number() && value["entries"].is_array());
+    assert!(value["memory_kib"].is_object());
+
+    // One sample at a new level is not enough: hysteresis holds `ok` and records the pending level.
+    write_pressure(&fixture, "critical");
+    let run = |home: &Path| -> Vec<u8> {
+        sized(home, "2")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_PRESSURE_SAMPLES", "2")
+            .env("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0")
+            .env("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0")
+            .args(["status"])
+            .output()
+            .unwrap()
+            .stdout
+    };
+    let first: Value = parse_json(run(home)).unwrap();
+    assert_eq!(first["pressure"]["level"], "ok");
+    assert_eq!(first["pressure"]["pending"], "critical");
+    assert_eq!(first["pressure"]["pending_count"], 1);
+    // The second consecutive sample changes the level and records when.
+    let second: Value = parse_json(run(home)).unwrap();
+    assert_eq!(second["pressure"]["level"], "critical");
+    assert_eq!(second["pressure"]["raw_level"], "critical");
+    assert_eq!(second["pressure"]["changes"], 1);
+    assert!(second["pressure"]["changed_ms"].is_number());
+    assert!(second["pressure"]["changed_at"]
+        .as_str()
+        .unwrap()
+        .ends_with('Z'));
+    assert_eq!(second["heavy_limit"], 0);
+    // Recovery to `ok` follows the same two-sample rule and is counted separately.
+    write_pressure(&fixture, "ok");
+    let _: Value = parse_json(run(home)).unwrap();
+    let recovered: Value = parse_json(run(home)).unwrap();
+    assert_eq!(recovered["pressure"]["level"], "ok");
+    assert_eq!(recovered["pressure"]["changes"], 2);
+
+    // Missing data (an unreadable fixture, and no fixture at all) reads as ok and never blocks.
+    let missing = home.join("no-such-pressure.json");
+    // The fixture file is gone; the sample marks itself unavailable. With the default two-sample
+    // hysteresis the level returns to ok after the same rule (or immediately when samples=1).
+    let read_missing = || -> Value {
+        parse_json(
+            cli(home)
+                .env("HARNESS_RESOURCE_PRESSURE_FILE", &missing)
+                .env("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0")
+                .env("HARNESS_RESOURCE_PRESSURE_SAMPLES", "1")
+                .env("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0")
+                .args(["status"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+    };
+    let _: Value = read_missing();
+    let value: Value = read_missing();
+    assert_eq!(value["pressure"]["level"], "ok");
+    assert_eq!(value["pressure"]["available"], false);
+    assert!(value["pressure"]["signals"].is_null());
+    let ran = sized(home, "1")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &missing)
+        .args(["run", "--", "true"])
+        .status()
+        .unwrap();
+    assert!(ran.success());
+}
+
+#[test]
+fn elevated_and_critical_pressure_reduce_heavy_admission_only_and_never_kill() {
+    let (tmp, fixture) = scratch("resource-heavy-");
+    let home = tmp.path();
+    // Two slots, no interactive reserve: heavy_limit(ok)=2, (elevated)=1, (critical)=0.
+    let base = || {
+        let mut c = sized(home, "2");
+        c.env("HARNESS_RESOURCE_INTERACTIVE_SLOTS", "0")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0")
+            .env("HARNESS_RESOURCE_PRESSURE_SAMPLES", "1")
+            .env("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0")
+            .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "600000");
+        c
+    };
+    let mut first = base()
+        .args([
+            "run",
+            "--",
+            "sh",
+            "-c",
+            "touch holder; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+        ])
+        .spawn()
+        .unwrap();
+    until("holder", 20, || home.join("holder").exists());
+    let status_at = |level: &str| -> Value {
+        write_pressure(&fixture, level);
+        parse_json(base().args(["status"]).output().unwrap().stdout).unwrap()
+    };
+    let status = status_at("ok");
+    assert_eq!(status["pressure"]["level"], "ok");
+    assert_eq!(status["heavy_limit"], 2);
+    // Elevated pressure lowers the heavy ceiling to one: the running holder stays, a new heavy
+    // job waits, an interactive job still runs on the free slot.
+    let status = status_at("elevated");
+    assert_eq!(status["pressure"]["level"], "elevated");
+    assert_eq!(status["heavy_limit"], 1);
+    assert!(
+        first.try_wait().unwrap().is_none(),
+        "pressure never kills a running job"
+    );
+    let mut second = base()
+        .args([
+            "run",
+            "--priority",
+            "normal",
+            "--",
+            "sh",
+            "-c",
+            "touch second",
+        ])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(
+        second.try_wait().unwrap().is_none(),
+        "heavy job must wait under elevated pressure"
+    );
+    assert!(!home.join("second").exists());
+    let interactive = base()
+        .args([
+            "run",
+            "--priority",
+            "interactive",
+            "--",
+            "touch",
+            "interactive-ran",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        interactive.status.success(),
+        "interactive: {:?}",
+        interactive
+    );
+    assert!(home.join("interactive-ran").exists());
+    // Critical pressure lowers the heavy ceiling to zero: still never kills the first holder.
+    let status = status_at("critical");
+    assert_eq!(status["pressure"]["level"], "critical");
+    assert_eq!(status["heavy_limit"], 0);
+    assert!(first.try_wait().unwrap().is_none());
+    assert!(second.try_wait().unwrap().is_none());
+    // Back to ok: the waiting heavy job runs, and the first was never killed.
+    let status = status_at("ok");
+    assert_eq!(status["pressure"]["level"], "ok");
+    until("second ran", 20, || second.try_wait().unwrap().is_some());
+    assert!(second.wait().unwrap().success());
+    assert!(home.join("second").exists());
+    assert!(first.try_wait().unwrap().is_none());
+    fs::write(home.join("release"), "").unwrap();
+    assert!(first.wait().unwrap().success());
+}
+
+#[test]
+fn pressure_hold_is_bounded_so_a_heavy_job_still_runs_under_sustained_critical_pressure() {
+    let (tmp, fixture) = scratch("resource-hold-");
+    let home = tmp.path();
+    write_pressure(&fixture, "critical");
+    let start = Instant::now();
+    let result = sized(home, "2")
+        .env("HARNESS_RESOURCE_INTERACTIVE_SLOTS", "0")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .env("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0")
+        .env("HARNESS_RESOURCE_PRESSURE_SAMPLES", "1")
+        .env("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0")
+        .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "250")
+        .args(["run", "--", "sh", "-c", "touch survived"])
+        .status()
+        .unwrap();
+    assert!(result.success());
+    assert!(home.join("survived").exists());
+    assert!(
+        start.elapsed() >= Duration::from_millis(200),
+        "admitted before the hold: {:?}",
+        start.elapsed()
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "hold was not bounded: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn interactive_jobs_do_not_wait_behind_heavy_jobs_and_status_shows_waiters() {
+    let (tmp, fixture) = scratch("resource-interactive-");
+    let home = tmp.path();
+    // Two slots (both usable by heavy jobs) plus one extra interactive reserve slot. Two heavy
+    // jobs fill the two slots; a third heavy job waits while interactive jobs still run at once.
+    let block = "for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done";
+    let mut first = sized(home, "2")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args(["run", "--", "sh", "-c", &format!("touch first; {block}")])
+        .spawn()
+        .unwrap();
+    until("first ran", 20, || home.join("first").exists());
+    let mut second = sized(home, "2")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args(["run", "--", "sh", "-c", &format!("touch second; {block}")])
+        .spawn()
+        .unwrap();
+    until("second ran", 20, || home.join("second").exists());
+    let mut heavy = sized(home, "2")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args([
+            "run",
+            "--priority",
+            "low",
+            "--parent",
+            "P-heavy",
+            "--",
+            "sh",
+            "-c",
+            "touch heavy-ran",
+        ])
+        .spawn()
+        .unwrap();
+    until("heavy waiter visible", 20, || {
+        let status: Value = parse_json(
+            sized(home, "2")
+                .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+                .args(["status"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        status["waiters"]
+            .as_array()
+            .map(|w| w.iter().any(|x| x["parent"] == "P-heavy"))
+            .unwrap_or(false)
+    });
+    let status: Value = parse_json(
+        sized(home, "2")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .args(["status"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let waiter = status["waiters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["parent"] == "P-heavy")
+        .unwrap();
+    assert_eq!(waiter["priority"], "low");
+    assert!(waiter["waited_ms"].is_number());
+    assert!(
+        waiter["effective_priority"].as_f64().unwrap() >= waiter["base_priority"].as_f64().unwrap()
+    );
+    assert_eq!(
+        status["entries"][0]["parent"],
+        status["entries"][0]["owner"]["parent"]
+    );
+    assert_eq!(status["entries"][0]["priority"], "normal");
+    // The interactive probe takes the reserved slot at once, despite the heavy waiter ahead of it
+    // and both heavy slots being occupied.
+    let start = Instant::now();
+    let interactive = sized(home, "2")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args(["run", "--interactive", "--", "touch", "interactive-ran"])
+        .output()
+        .unwrap();
+    assert!(
+        interactive.status.success(),
+        "interactive: {:?}",
+        interactive
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "interactive job waited"
+    );
+    assert!(home.join("interactive-ran").exists());
+    // The heavy job is still waiting behind the two heavy holders.
+    assert!(!home.join("heavy-ran").exists());
+    let status = parse_json(
+        sized(home, "2")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .args(["status"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(status["interactive_slots"], 1);
+    assert_eq!(status["heavy_limit"], 2);
+    assert_eq!(status["entries"].as_array().unwrap().len(), 2);
+    fs::write(home.join("release"), "").unwrap();
+    assert!(first.wait().unwrap().success());
+    assert!(second.wait().unwrap().success());
+    until("heavy ran", 20, || heavy.try_wait().unwrap().is_some());
+    assert!(heavy.wait().unwrap().success());
+    assert!(home.join("heavy-ran").exists());
+}
+
+#[test]
+fn priority_orders_waiters_and_aging_lifts_a_low_job_above_a_new_normal_job() {
+    let (tmp, fixture) = scratch("resource-priority-");
+    let home = tmp.path();
+    // One slot: a named holder blocks the queue while two waiters line up.
+    let mut holder = cli(home)
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args([
+            "run",
+            "--",
+            "sh",
+            "-c",
+            "touch held; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+        ])
+        .spawn()
+        .unwrap();
+    until("held", 20, || home.join("held").exists());
+    let spawn_waiter = |priority: &str, name: &str| -> std::process::Child {
+        sized(home, "1")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_AGING_PER_SEC", "1000")
+            .args([
+                "run",
+                "--priority",
+                priority,
+                "--",
+                "sh",
+                "-c",
+                &format!("touch {name}"),
+            ])
+            .spawn()
+            .unwrap()
+    };
+    // The low job waits longer than the normal one that arrives after it.
+    let mut low = spawn_waiter("low", "low");
+    std::thread::sleep(Duration::from_millis(300));
+    let mut normal = spawn_waiter("normal", "normal");
+    // Status lists waiters in admission order, with ages and effective priorities.
+    until("both waiters visible", 20, || {
+        let status: Value = parse_json(
+            sized(home, "1")
+                .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+                .env("HARNESS_RESOURCE_AGING_PER_SEC", "1000")
+                .args(["status"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        status["waiters"].as_array().map(|w| w.len()).unwrap_or(0) >= 2
+    });
+    let status: Value = parse_json(
+        sized(home, "1")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_AGING_PER_SEC", "1000")
+            .args(["status"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let waiters = status["waiters"].as_array().unwrap();
+    let low_entry = waiters.iter().find(|w| w["priority"] == "low").unwrap();
+    let normal_entry = waiters.iter().find(|w| w["priority"] == "normal").unwrap();
+    assert!(low_entry["waited_ms"].as_u64().unwrap() > normal_entry["waited_ms"].as_u64().unwrap());
+    // Aging is monotone in wait time: the low job's score is base(100) + waited_s * 1000, the
+    // normal job's is base(200) + waited_s * 1000. With a 300 ms head start at 1000/s the low job
+    // is 300 points ahead of its base deficit (100), so it outranks the newer normal job unless
+    // the status sampling happens in a slow instant right after the normal job appeared.
+    let low_score = low_entry["effective_priority"].as_f64().unwrap();
+    let normal_score = normal_entry["effective_priority"].as_f64().unwrap();
+    let low_base = low_entry["base_priority"].as_f64().unwrap();
+    let normal_base = normal_entry["base_priority"].as_f64().unwrap();
+    let low_waited_s = low_entry["waited_ms"].as_u64().unwrap() as f64 / 1000.0;
+    let normal_waited_s = normal_entry["waited_ms"].as_u64().unwrap() as f64 / 1000.0;
+    assert!(
+        (low_score - (low_base + low_waited_s * 1000.0)).abs() < 5.0,
+        "low score {low_score} not base+age"
+    );
+    assert!(
+        (normal_score - (normal_base + normal_waited_s * 1000.0)).abs() < 5.0,
+        "normal score {normal_score} not base+age"
+    );
+    if low_score <= normal_score {
+        // A slow tick: age both from the same sampling instant instead of asserting a race.
+        let gap_ms =
+            low_entry["waited_ms"].as_u64().unwrap() - normal_entry["waited_ms"].as_u64().unwrap();
+        assert!(
+            gap_ms < 300,
+            "low job's head start was {gap_ms} ms; aging should have won by then"
+        );
+    } else {
+        assert_eq!(waiters[0]["priority"], "low");
+    }
+    // Kill the normal waiter while it still waits: the dead waiter must not block the queue.
+    normal.kill().unwrap();
+    normal.wait().unwrap();
+    fs::write(home.join("release"), "").unwrap();
+    assert!(holder.wait().unwrap().success());
+    until("low ran", 20, || low.try_wait().unwrap().is_some());
+    assert!(low.wait().unwrap().success());
+    assert!(home.join("low").exists());
+    assert!(!home.join("normal").exists());
+}
+
+#[test]
+fn without_aging_the_newer_higher_priority_job_goes_first() {
+    let (tmp, fixture) = scratch("resource-priority-order-");
+    let home = tmp.path();
+    let mut holder = cli(home)
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args([
+            "run",
+            "--",
+            "sh",
+            "-c",
+            "touch held; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+        ])
+        .spawn()
+        .unwrap();
+    until("held", 20, || home.join("held").exists());
+    let spawn_waiter = |priority: &str, name: &str| -> std::process::Child {
+        sized(home, "1")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_AGING_PER_SEC", "0")
+            .args([
+                "run",
+                "--priority",
+                priority,
+                "--",
+                "sh",
+                "-c",
+                &format!("touch {name}"),
+            ])
+            .spawn()
+            .unwrap()
+    };
+    let mut low = spawn_waiter("low", "low-only");
+    std::thread::sleep(Duration::from_millis(100));
+    let mut normal = spawn_waiter("normal", "normal-only");
+    until("both waiters visible", 20, || {
+        let status: Value = parse_json(
+            sized(home, "1")
+                .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+                .env("HARNESS_RESOURCE_AGING_PER_SEC", "0")
+                .args(["status"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        status["waiters"].as_array().map(|w| w.len()).unwrap_or(0) >= 2
+    });
+    let status: Value = parse_json(
+        sized(home, "1")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_AGING_PER_SEC", "0")
+            .args(["status"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(status["waiters"][0]["priority"], "normal");
+    assert_eq!(status["waiters"][1]["priority"], "low");
+    fs::write(home.join("release"), "").unwrap();
+    assert!(holder.wait().unwrap().success());
+    until("normal ran", 20, || normal.try_wait().unwrap().is_some());
+    assert!(normal.wait().unwrap().success());
+    until("low ran", 20, || low.try_wait().unwrap().is_some());
+    assert!(low.wait().unwrap().success());
+    assert!(home.join("normal-only").exists() && home.join("low-only").exists());
+}
+
+#[test]
+fn parent_budget_caps_one_parents_fan_out_and_children_do_not_deadlock_each_other() {
+    let (tmp, fixture) = scratch("resource-parent-");
+    let home = tmp.path();
+    // Four slots, parent budget 1: a parent's children share one slot, so the second child waits
+    // while an unrelated parent's job takes another slot.
+    let mut first = sized(home, "4")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .env("HARNESS_RESOURCE_PARENT_SLOTS", "1")
+        .args([
+            "run",
+            "--parent",
+            "P-fan",
+            "--",
+            "sh",
+            "-c",
+            "touch child1; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+        ])
+        .spawn()
+        .unwrap();
+    until("child1", 20, || home.join("child1").exists());
+    let mut second = sized(home, "4")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .env("HARNESS_RESOURCE_PARENT_SLOTS", "1")
+        .args(["run", "--parent", "P-fan", "--", "sh", "-c", "touch child2"])
+        .spawn()
+        .unwrap();
+    // Another parent is not blocked by P-fan's budget.
+    let other = sized(home, "4")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .env("HARNESS_RESOURCE_PARENT_SLOTS", "1")
+        .args([
+            "run",
+            "--parent",
+            "P-other",
+            "--",
+            "sh",
+            "-c",
+            "touch other-ran",
+        ])
+        .status()
+        .unwrap();
+    assert!(other.success());
+    assert!(home.join("other-ran").exists());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        second.try_wait().unwrap().is_none(),
+        "second child of P-fan must wait for its parent budget"
+    );
+    // Status shows the parent of each holder.
+    let status: Value = parse_json(
+        sized(home, "4")
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_PARENT_SLOTS", "1")
+            .args(["status"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let holders: Vec<&Value> = status["entries"].as_array().unwrap().iter().collect();
+    assert!(holders.iter().any(|e| e["parent"] == "P-fan"));
+    assert_eq!(status["parent_slots"], 1);
+    fs::write(home.join("release"), "").unwrap();
+    assert!(first.wait().unwrap().success());
+    until("child2", 20, || second.try_wait().unwrap().is_some());
+    assert!(second.wait().unwrap().success());
+    assert!(home.join("child2").exists());
+}
+
+#[test]
+fn a_dead_waiter_does_not_block_the_queue() {
+    let (tmp, fixture) = scratch("resource-dead-waiter-");
+    let home = tmp.path();
+    let mut holder = cli(home)
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args([
+            "run",
+            "--",
+            "sh",
+            "-c",
+            "touch held; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+        ])
+        .spawn()
+        .unwrap();
+    until("held", 20, || home.join("held").exists());
+    // A waiter is started, seen in status, then killed while still waiting.
+    let mut doomed = sized(home, "1")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args(["run", "--priority", "interactive", "--", "true"])
+        .spawn()
+        .unwrap();
+    until("doomed waiter visible", 20, || {
+        let status: Value = parse_json(
+            sized(home, "1")
+                .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+                .args(["status"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        status["waiters"]
+            .as_array()
+            .map(|w| !w.is_empty())
+            .unwrap_or(false)
+    });
+    doomed.kill().unwrap();
+    doomed.wait().unwrap();
+    let mut queued = sized(home, "1")
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+        .args(["run", "--", "sh", "-c", "touch queued"])
+        .spawn()
+        .unwrap();
+    // Status drops the dead waiter from the visible wait queue.
+    until("dead waiter gone", 20, || {
+        let status: Value = parse_json(
+            sized(home, "1")
+                .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+                .args(["status"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let waiters = status["waiters"].as_array().cloned().unwrap_or_default();
+        !waiters.iter().any(|w| w["pid"] == doomed.id())
+    });
+    fs::write(home.join("release"), "").unwrap();
+    assert!(holder.wait().unwrap().success());
+    until("queued ran", 20, || queued.try_wait().unwrap().is_some());
+    assert!(queued.wait().unwrap().success());
+    assert!(home.join("queued").exists());
 }

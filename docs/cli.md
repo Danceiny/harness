@@ -190,6 +190,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness lease list` | What is held |
 | `harness lease release` | Give one back now |
 | `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention; `--dry-run` |
+| `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
+| `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
+| `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |
 
 ## Bridges
 

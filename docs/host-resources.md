@@ -62,13 +62,16 @@ worker setting. There is no universal Node worker switch. Neither CPU nor memory
   20 ms. Keep the descriptor in the supervisor and across exec in the child. The kernel releases
   it at last close. Descendants retaining it can prolong a slot. A child closing inherited fds
   loses backup protection if its supervisor dies. Cancel the foreground process group together.
-  A nested wrapper in the same home is rejected. No FIFO, preemption or starvation guarantee.
+  A nested wrapper in the same home is rejected. Heavy waiters are queued by priority and wait age
+  under P1-2 below.
 * **Observation.** JSON shows CPU parallelism, memory and filesystem snapshot, plus active
   slot, engineer, task when known, checkout, executable basename, wait time, start, supervisor
   and direct child PID. ps CPU percent and RSS in KiB cover only that child. Short-lived jobs
   may disappear during sampling. Missing data is null. Never record argv or the full environment.
   Linux procfs may describe the host rather than a VPS container quota. macOS swap usage alone
-  cannot show current pressure. Treat local metadata as private.
+  cannot show current pressure. Treat local metadata as private. `pressure`, `waiters`,
+  `interactive_slots`, `parent_slots`, `aging_per_sec` and `heavy_limit` are the P1-2 fields added
+  below; all existing keys keep their names and shapes.
 * **Disk.** Each job gets a fresh HARNESS_RESOURCE_SCRATCH path. Only put disposable files there.
   Tools must opt into this directory. Source and ordinary outputs remain where tools put them.
   Disk inspection uses du -sk, can be slow, and reports each path separately. Additional paths
@@ -78,6 +81,123 @@ worker setting. There is no universal Node worker switch. Neither CPU nor memory
   marking ownership leaves an unclaimed directory for manual inspection. Do not put real data
   in the private runtime tree. Same-user malicious changes are outside this trust model.
   Existing project leases remain responsible for servers and worktrees.
+
+## Operating P1-2: pressure, priority and parent budget
+
+Builds on P0: the same slots, the same `harness resource run` wrapper, the same default behaviour
+(`harness resource run -- <cmd>` is a `normal` heavy job). The policy is opt-in only through the
+flags and environment variables below; a run with none of them behaves as before except that it is
+now queued fairly. The simulator and contention traces live in
+[`experiments/host-103/`](../experiments/host-103/README.md); `sh experiments/host-103/replay.sh`
+replays them.
+
+### Pressure
+
+A pressure snapshot is one of `ok`, `elevated`, `critical`, or unavailable (`null` signals and
+`available: false`). Missing data reads as `ok` and never blocks admission.
+
+* **Linux.** PSI from `/proc/pressure/{cpu,memory,io}` (`some`/`full` avg10, avg60, avg300 and a
+  `delta_total` against the previous sample) plus the process's own cgroup v2
+  (`/sys/fs/cgroup` joined with `/proc/self/cgroup`: `memory.max`, `memory.current`,
+  `cpu.max`, `cpu.stat`, `memory.events`, `memory.pressure`, and a `memory_ratio`). Thresholds:
+  memory `avg10` ≥ 20 elevated, ≥ 60 critical; CPU ≥ 60 / ≥ 85; I/O ≥ 50 / ≥ 80; cgroup
+  memory ratio ≥ 0.85 elevated, ≥ 0.95 critical; a fresh `memory.events` `max` is elevated and a
+  fresh `oom`/`oom_kill` is critical. In a VPS `/proc/pressure` may describe the host while the
+  cgroup describes the container; both are reported separately.
+* **macOS.** `memory_pressure`'s "System-wide memory free percentage" (≤ 20 % elevated, ≤ 10 %
+  critical), `sysctl -n vm.swapusage` used bytes and the delta between samples (≥ 128 MiB
+  elevated, ≥ 1 GiB critical over the elapsed interval), `vm_stat` compressor pages and swapout
+  deltas (pages × page size, same thresholds). **Swap in use alone cannot show current pressure**:
+  a machine can sit at high swap with a healthy free percentage, so the free percentage leads and
+  the deltas only raise the level.
+* **Override (tests and operations).** `HARNESS_RESOURCE_PRESSURE_FILE` points at a JSON snapshot
+  such as `{"level":"elevated"}` (optional raw numbers are passed through as `signals`). A
+  missing or unreadable file is reported as unavailable and reads as `ok`. This is the only way
+  tests make pressure deterministic; the real host sensors are never consulted then.
+
+**Hysteresis.** The reported level only changes after `HARNESS_RESOURCE_PRESSURE_SAMPLES`
+(default 2) consecutive samples of the new raw level, and at most once per
+`HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS` (default 2000 ms; 0 disables the cooldown). Samples are
+stored in `$HARNESS_HOME/resources-v1/pressure.json` with `changed_at`, `changed_ms`, `changes`
+and the current `pending` target, so a replay can assert that a single spike did not flip the
+level. `HARNESS_RESOURCE_PRESSURE_INTERVAL_MS` (default 250 ms) throttles re-sampling: admission
+probes and `harness resource status` reuse a fresh sample. Status samples once per call when the
+state file is missing. Pressure **only reduces heavy admission**; it never kills or pauses a
+running job.
+
+### Interactive reserve, priority and aging
+
+`harness resource run --priority interactive -- <cmd>` (short form `--interactive`) marks a
+foreground command as interactive. Interactive jobs:
+
+* skip the heavy ceiling and may use the reserved capacity, so they do not wait behind heavy jobs
+  even when the heavy slots are full or pressure is elevated;
+* are ordered before every heavy waiter, however long a heavy job has waited.
+
+The reserve is **extra capacity**: `HARNESS_RESOURCE_SLOTS` stays the number of heavy slots (as
+in P0), and `HARNESS_RESOURCE_INTERACTIVE_SLOTS` (default 1 when `HARNESS_RESOURCE_SLOTS` ≥ 2, 0
+for a single slot) adds that many interactive-only slots numbered after the heavy ones (total
+capped at 64). Heavy admission uses a ceiling over the heavy slots: `ok` → `slots`; `elevated`
+→ `slots - 1` (minimum 0); `critical` → 0. With a single slot there is nothing to reserve, so
+pressure never reduces it below one. Interactive jobs may use any free slot (heavy or extra) and
+are never counted against the heavy ceiling. A heavy waiter that pressure holds is admitted
+anyway once it has waited `HARNESS_RESOURCE_PRESSURE_HOLD_MS` (default 5000 ms) and a heavy slot
+is free, so waiting is bounded.
+
+Heavy jobs have priority `normal` (default) or `low` (and `interactive`). Their admission score is
+`base + waited_seconds × HARNESS_RESOURCE_AGING_PER_SEC` (default 10; bases 300 interactive, 200
+normal, 100 low; 0 disables aging). The highest score that is eligible is admitted first; an
+ineligible waiter (pressure, parent budget) is skipped, not allowed to block others. `harness
+resource status` lists `waiters` in admission order with `priority`, `base_priority`,
+`effective_priority`, `waited_ms` and `waited_s`. A waiter whose process is gone (on Linux also a
+zombie) is dropped from the queue on the next probe or status call and never blocks it.
+
+### Parent budget
+
+Every slot holder is charged to a parent: `--parent <id>` if given, else `HARNESS_RESOURCE_GROUP`
+(inherited by descendants), else the job's task id (explicit `--task` or the task in focus), else
+a group derived from the job's own id. A child started inside a wrapped command inherits the
+group through `HARNESS_RESOURCE_GROUP`. A parent may hold at most `HARNESS_RESOURCE_PARENT_SLOTS`
+(default 2, 1..64) heavy slots at once; extra children of that parent wait while the parent is
+over budget, and other parents' jobs are considered first — children never deadlock each other.
+`harness resource status` shows `parent` and `priority` on each holder entry and each waiter.
+
+### Environment variables (P1-2)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HARNESS_RESOURCE_INTERACTIVE_SLOTS` | 1 (0 with one slot) | extra interactive-only slots (total capped at 64) |
+| `HARNESS_RESOURCE_PARENT_SLOTS` | 2 | heavy slots one parent may hold (1..64) |
+| `HARNESS_RESOURCE_AGING_PER_SEC` | 10 | priority points added per second waited |
+| `HARNESS_RESOURCE_PRESSURE_HOLD_MS` | 5000 | longest pressure holds a heavy waiter |
+| `HARNESS_RESOURCE_PRESSURE_SAMPLES` | 2 | consecutive samples before a level change |
+| `HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS` | 2000 | minimum time between level changes |
+| `HARNESS_RESOURCE_PRESSURE_INTERVAL_MS` | 250 | minimum time between pressure samples |
+| `HARNESS_RESOURCE_PRESSURE_FILE` | — | JSON snapshot override (tests/ops; `{"level":"ok\|elevated\|critical"}`) |
+
+Status JSON keeps `slots`, `cpus`, `memory_kib`, `filesystem` and `entries` unchanged and adds
+`pressure` (level, source, `available`, `changed_at`, `changed_ms`, `changes`, raw `signals`,
+hysteresis settings), `interactive_slots`, `parent_slots`, `aging_per_sec`, `heavy_limit` and
+`waiters`. Never recorded: argv, the full environment, or any pressure file contents beyond the
+snapshot numbers above.
+
+### Limits and what the replay proves
+
+Local metadata is private and advisory: two jobs can still race between the probe and the
+exec (the flock is the truth), and a hostile same-user process is outside the trust model.
+Pressure is an observation of the host, not a kernel quota. macOS swap alone cannot show
+current pressure; Linux `/proc/pressure` inside a container may describe the host.
+
+`experiments/host-103/sim.py` mirrors the rules above and replays five contention traces against
+the same traces under a FIFO/no-policy baseline. On the burst trace (2 heavy slots + 1 reserved
+interactive slot, 10 heavy jobs + 6 interactive probes) interactive p95 is **10 ms** under the
+policy vs **950 ms** in the baseline; every job is admitted (16/16). The pressure-spike trace changes level exactly **2** times
+(`ok → critical → ok`) and ignores the single spike. The starvation trace admits the
+low-priority job in **2600 ms** with aging vs **4000 ms** without. The fan-out trace caps the
+parent at 2 heavy holders while the other parent's job waits only **10 ms**. The dead-waiter
+trace drops the dead waiter and admits the job behind it. The Rust tests in
+`rust/tests/resources.rs` exercise the same behaviour through the real binary with a fixture
+pressure file.
 
 ## Rollout and verification
 

@@ -55,6 +55,15 @@
   - 证据索引写入器（`evidence::write_in`）、任务包检查以及黄金用例（`tasks-v1/task-export-import`）覆盖往返、篡改、缺失文件、schema、id 冲突、`--root`、`--to` 与重复导入。
 - **`harness sync` 及其帮助文本现在说真话。** 命令打印：任务记录和交接位于工程师主目录，永不提交（没有可同步的东西），并指向 `harness task export` / `harness task import` 来迁移任务；帮助文本和总览不再写「提交并推送任务记录与交接」（`done --no-sync` / `checkpoint --sync` 说明它们仅为兼容保留）。仍然把任务记录放在仓库 `.harness/tasks/<id>/` 下的文档（`docs/concepts.md`、`docs/configuration.md`、`docs/architecture.md`、`docs/data-organization.md`、`docs/authorization.md`、`docs/integrations.md`、`docs/design-brief.md`、`rust/PORTING.md`）已修正。
 
+- **租约环境与前端缓存/服务复用（P1-3，#104）。** `harness lease add` 新增可选参数 `--env <name>`（`dev`、`staging`、`prod` 等），
+  记录在租约上（为空时不写入，旧的 `leases.json` 记录与输出保持字节一致），`harness lease list` 以 `[dev]` 显示。
+  一条租约现在写明其任务、检出（`root`）和环境，因此同一端口或浏览器 profile 名在两个环境里是两样东西，而不是一样。
+  `harness gc` 与租约释放行为不变：仍有活跃消费者（活着的进程、未到期的租约、未关闭的任务）的租约保留；崩溃拥有者的租约
+  立即到期并执行其登记的清理命令。离线实验 `experiments/host-104/` 验证缓存与服务规则：按全部输入寻址的不可变构建缓存
+  （输入变化或缺失即 miss；只读缓存在不同检出间复用，而可写输出留在各自检出本地）、按任务/检出/环境登记的端口、浏览器
+  profile、watcher 与开发服务器，以及回收后不留未认领监听——实测的热/冷构建耗时与空闲进程数同模拟值分开标注。测试：
+  `experiments/host-104/tests/test_host104.py` 与 `rust/tests/host_104.rs`。
+
 ### Fixed
 
 - **共享任务写入保留两边会话的修改（Refs #9，写入安全切片）。** 保存 `task.json` 时先锁住记录，再把本次修改合并进磁盘上的内容，因此两个会话读到同一任务后改了不同字段时，不会再丢掉其中一边。同一 checkout 的 focus 写入使用同一把咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。本变更不含 gate 槽；`harness verify` 在不同 checkout 之间仍默认并行。

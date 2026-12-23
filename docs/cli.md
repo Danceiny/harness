@@ -184,7 +184,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness lease add` | Register a process, a path, a container or a worktree a task started |
+| `harness lease add` | Register a process, a path, a container or a worktree a task started; `--env <name>` records the environment it serves (a port or profile name in one environment is not the same as in another) |
 | `harness lease list` | What is held |
 | `harness lease release` | Give one back now |
 | `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention; `--dry-run` |

@@ -171,3 +171,35 @@ fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
         serde_json::json!([])
     );
 }
+
+#[test]
+fn adaptive_uses_existing_locks_and_respects_ceilings() {
+    let tmp = TempDir::new("adaptive-").unwrap();
+    let home = tmp.path();
+    let mut fixed = cli(home).args(["run", "--", "sh", "-c",
+        "touch ready; for n in $(seq 1 300); do test -f release && exit 0; sleep 0.1; done; exit 99"])
+        .spawn().unwrap();
+    let start = Instant::now();
+    while !home.join("ready").exists() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut child = cli(home)
+        .env("HARNESS_RESOURCE_JOBS", "1")
+        .args([
+            "run",
+            "--adaptive",
+            "--",
+            "sh",
+            "-c",
+            r#"test -f release && test "$HARNESS_RESOURCE_JOBS" = 1 && touch passed"#,
+        ])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(child.try_wait().unwrap().is_none());
+    fs::write(home.join("release"), "").unwrap();
+    assert!(fixed.wait().unwrap().success());
+    assert!(child.wait().unwrap().success());
+    assert!(home.join("passed").exists());
+}

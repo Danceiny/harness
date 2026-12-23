@@ -22,9 +22,9 @@ use std::{
 
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     match name {
-        "resource run" => Some(run(args)),
-        "resource status" => Some(report(None)),
-        "resource disk" => Some(report(Some(args))),
+        "resource run" => Some(cmd_run(args)),
+        "resource status" => Some(cmd_status(args)),
+        "resource disk" => Some(cmd_disk(args)),
         _ => None,
     }
 }
@@ -82,7 +82,7 @@ fn try_lock(file: &File) -> Result<bool> {
     Err(err.into())
 }
 
-fn run(args: &Args) -> Result<i32> {
+fn cmd_run(args: &Args) -> Result<i32> {
     let words = args.list("command");
     let (program, argv) = words
         .split_first()
@@ -211,6 +211,14 @@ fn memory_kib() -> Value {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn memory_kib() -> Value {
     Value::Null
+}
+
+fn cmd_status(_args: &Args) -> Result<i32> {
+    report(None)
+}
+
+fn cmd_disk(args: &Args) -> Result<i32> {
+    report(Some(args))
 }
 
 fn report(disk: Option<&Args>) -> Result<i32> {

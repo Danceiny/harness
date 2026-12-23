@@ -1799,6 +1799,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("ttl", "default: 24h").with_value_name("DURATION"),
                 opt("cleanup", "how to give it back, when it is not obvious").with_value_name("COMMAND"),
                 opt("note", ""),
+                opt("env", "the environment it serves (dev, staging, prod): a port or profile name in one environment is not the same as in another").with_value_name("NAME"),
                 task_opt(),
             ],
             vec![
@@ -3191,6 +3192,9 @@ mod tests {
         let args = parse(&argv(&["lease", "add", "path", "/tmp/x"])).unwrap();
         assert_eq!(args.opt("kind"), "path");
         assert_eq!(args.opt("ref"), "/tmp/x");
+        assert_eq!(args.opt("env"), "");
+        let args = parse(&argv(&["lease", "add", "path", "/tmp/x", "--env", "dev"])).unwrap();
+        assert_eq!(args.opt("env"), "dev");
         let error = parse(&argv(&["lease", "add", "bogus", "/tmp/x"])).unwrap_err();
         assert!(error.message.contains("invalid value"), "{}", error.message);
     }

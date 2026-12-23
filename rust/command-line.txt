@@ -90,7 +90,7 @@ intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
 lease	
-lease add	--cleanup --note --task --ttl -t
+lease add	--cleanup --env --note --task --ttl -t
 lease list	--all -a
 lease release	
 lesson	

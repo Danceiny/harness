@@ -10,7 +10,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
+- **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
 
 - **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
   gains optional `--until <when>` (the same durations, clock times and ISO dates `--due` takes; a past moment
@@ -98,6 +98,22 @@ All notable changes to this project are recorded here. The format follows
   compatibility only). Docs that still placed task records in `.harness/tasks/<id>/` of the repository
   (`docs/concepts.md`, `docs/configuration.md`, `docs/architecture.md`, `docs/data-organization.md`,
   `docs/authorization.md`, `docs/integrations.md`, `docs/design-brief.md`, `rust/PORTING.md`) are fixed.
+
+- **Lease environment and frontend cache/service reuse (P1-3, #104).** `harness lease add` gains an
+  optional `--env <name>` (`dev`, `staging`, `prod`, ...), stored on the lease record (omitted when empty,
+  so existing `leases.json` records and outputs stay byte-identical) and shown by `harness lease list` as
+  `[dev]`. A lease now names its task, its checkout (`root`) and its environment, so the same port or
+  browser-profile name in two environments is two things, never one. `harness gc` and lease release are
+  unchanged in behaviour: an active consumer (a live process, an unexpired lease, an open task) keeps its
+  lease; a crashed owner's lease is due at once and its recorded cleanup runs. The offline experiment
+  `experiments/host-104/` proves the cache and service rules: an input-addressed immutable build cache
+  (all inputs in the key; a changed or missing input is a miss; a read-only cache is reused across
+  checkouts while writable outputs stay checkout-local), lease-backed ports, browser profiles, watchers and
+  dev servers per task/checkout/environment, and reclaim that leaves no unclaimed listener — with measured
+  warm-vs-cold build times and idle-process counts separated from simulated ones. Tests:
+  `experiments/host-104/tests/test_host104.py` and `rust/tests/host_104.rs`.
+
+- [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
 
 ### Fixed
 

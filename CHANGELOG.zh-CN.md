@@ -22,6 +22,7 @@
   `harness dod list`、会话简报、交接和关闭记录显示 `waived until <when> (because <class>; compensate: <control>)`
   或 `waiver expired <when>`；`harness record` 按等级统计豁免项。文档（中英双语）：概念、授权与 cli；重新生成
   `rust/command-line.txt`。
+- **前端子模块初始化实验（P1-1，#102）。** `experiments/host-102/` 新增可离线复跑的实验：按路径选择性初始化前端子模块、核对 gitlink、固定版本冻结离线安装、共享 pnpm 内容存储并隔离各 checkout 可写树、覆盖子模块内容（含脏输入）/lockfile/workspace 清单/补丁/Node ABI/包管理器/OS-架构-libc/构建参数与相关环境的复用键（缺输入即 miss，秘密不进 key 与日志）、按 key 串行填充、原子发布与容忍生产者失败，以及纯后端任务路径。`sh experiments/host-102/replay.sh` 跑通 24 个测试与两臂基准；`rust/tests/host_102.rs` 接入 `make verify`。未改 Rust 产品代码或 CLI。
 - **`hygiene` 之上的阻塞证据（Item 37 第 2 批，负责人 2026-12-22 批准）。** `harness task block` 新增
   `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么尝试过的路径都无法解决——只有人能提供什么>"`。
   任务的 `severity` 高于阶梯最低级（`incident`、`exposure`、`gate`；自定义阶梯则为最后一级之上的等级）时，缺少至少一条

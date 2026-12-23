@@ -324,3 +324,17 @@ The org object those parts form — leaders, seats, institution, sites — is [O
 - **Not a sandbox.** Use the agent tool's sandbox and least-privilege credentials for isolation.
 - **Not a tracker.** Tasks are local to a repository; link them to your issue tracker in the task goal.
 - **Not a CI system.** It records what was run on this machine; your CI still decides what merges.
+
+## Disk budget across worktrees
+
+Development and test builds keep compiled dependencies and skip the per-crate incremental
+cache. Editing a crate costs a full rebuild of that crate. On a long-lived checkout with
+space to spare, set `CARGO_INCREMENTAL=1` for that build. Changing the default leaves old
+caches on disk. With builds stopped, only the `debug/incremental` subtree of a known Cargo
+target directory needs removing to reclaim that cache.
+
+For evidence, attach the smallest independently verifiable output. For tracked inputs record
+the reachable Git commit and a binary-capable diff, including staged changes. Include required
+untracked inputs separately. Keep a complete snapshot when the base cannot be retained.
+Never hard-link a mutable source into evidence. A storage optimization must preserve independent
+reads after the source changes or an older record expires.

@@ -59,8 +59,8 @@ harness inbox triage M-4 --kind task|change|question|decision|feedback|stop|othe
 
 `task` → `harness task new … --from M-4` (needs the task: `--from M-4` or `--task <id>`). `change` → update DoD.
 `feedback` requires `--scope personal` (preferences), `--scope task` (this DoD) or `--scope project`
-(future contributors). Before saving anything, split mixed messages. For shared rules in any request, update or reuse tracked guidance or tests immediately: `harness inbox triage M-4 --kind feedback --scope project --rule 'AGENTS.md#make verify'`.
-Keep private text out of Git. Explain exceptions with `--note`. Only save authorized personal feedback after triage. See `harness playbook super-agent`.
+(future contributors). Split mixed messages. Commit shared guidance first. For checkable rules, add or reuse a test and show a violation fails. Cite it with `harness inbox triage M-4 --kind feedback --scope project --rule 'AGENTS.md#make verify'`.
+Keep private text out of Git. Explain exceptions with `--note`. Save personal feedback only if authorized after triage. See `harness playbook super-agent`.
 `stop` → pauses the task. Several tasks can be open; one is in hand (`harness board`, `harness task focus`).
 
 ## The clock

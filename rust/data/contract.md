@@ -18,9 +18,9 @@ This applies after `harness init` creates `.harness/project.toml`.
    and cite the evidence id. Passing checks is the floor: for high-risk or `P7`–`P9` (`2-2`–`3-2`) work,
    seek counterexamples with `harness interrogate`. Review as the recipient. Remove process chatter
    and check omissions against the original request.
-6. **Project rules first.** Triage each message (`harness inbox triage M-n --kind …`). New work becomes
-   a task. Update it on changes. Before memory, put shared rules in Git on first request and cite
-   guidance or tests with `--rule`. Feedback needs `--scope personal|task|project`.
+6. **Project rules first.** Triage each message (`harness inbox triage M-n --kind …`). Create or update tasks.
+   Before memory, commit shared rules on first request. Add a regression test for checkable rules.
+   Cite with `--rule`. Feedback needs `--scope personal|task|project`.
 7. **Mind the clock.** `harness clock`: one hour and one day are different jobs. Short on time: smallest
    working change, no waiting on approvals, cut scope openly. Plenty of time: parallelize and fix the cause.
 8. **Flagship thinks, fast tier does.** Keep design, review and hard bugs; delegate bounded work with full

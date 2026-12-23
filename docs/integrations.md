@@ -255,6 +255,16 @@ harness task output ui https://preview.example.org/app --revision 7
 
 By default an entry suffices and missing readback is labeled. With strict checks, closure requires the same URL and revision read after the latest write. Manual registration sets an expected version and cannot attest a read. Supply missing links without repeating sends or publishes. Only record shareable permanent links since task records may sync. Checks make no service calls and cannot verify recipient access or page content.
 
+### Expected deliveries
+
+Before the first tool call, an adopted host can capture a direct request through its prompt hook. Use the same session for the CLI or attach the original message with `--from`. Title, goal and initial acceptance text also supply hints. Inference covers some direct English and Chinese requests for Feishu documents, sending email, deploying a site and creating a named local file. For unambiguous targets use repeatable `--expect` at task creation.
+
+A remote requirement needs a successful write event on this task. An exact URL also checks the target. A pasted link, manual entry or read cannot satisfy it. Inspect the provider before retrying a missing receipt, especially for mail. A local file must be nonempty, differ from its initial contents and pass independent review. A requirement never authorizes a send or publish.
+
+```sh
+harness task new "Release" --due 2h --dod "Preview available" --expect ui=https://preview.example.org/app --expect feishu
+```
+
 ## LoopX — `bridge`
 
 [LoopX](https://github.com/loopx-project/loopx) keeps long-running goals alive across sessions and agents.

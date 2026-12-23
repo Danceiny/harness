@@ -76,7 +76,7 @@ fn domain(host: &str, base: &str) -> bool {
 
 // Only stable HTTPS permalinks. Never save signed query strings or userinfo.
 // Gmail and hash routers use the fragment as the actual route.
-fn permalink(provider: &str, raw: &str, policies: &Policies) -> Option<String> {
+pub(crate) fn permalink(provider: &str, raw: &str, policies: &Policies) -> Option<String> {
     let raw = raw.strip_prefix("https://")?;
     let (host, path) = raw.split_once('/').unwrap_or((raw, ""));
     let host = host.to_ascii_lowercase();
@@ -200,10 +200,7 @@ pub fn register(
         if source == "manual" {
             catalog.retain(|_, o| o.provider != kind || !o.url.is_empty());
             if let Some(old) = catalog.get(&key) {
-                if (old.source != "manual" && old.revision.is_some())
-                    || revision.is_none()
-                    || old.revision == revision
-                {
+                if old.source != "manual" || revision.is_none() || old.revision == revision {
                     return Ok(true);
                 }
             }

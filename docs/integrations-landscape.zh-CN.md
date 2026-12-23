@@ -38,7 +38,7 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 | 工具 | 目标级别 | 备注 |
 |---|---|---|
 | Claude Code | `enforced` | 参考实现 |
-| ZCode | `enforced` | 每回合拒绝停止 ≤3 次 |
+| ZCode | `documented` | 按已记录契约安装 hook；每回合拒绝停止 ≤3 次。此处没有重跑真实 ZCode 会话。先前的卸载把 `hooks.enabled` 留在 true |
 | Codex CLI | `documented` → 实时 E2E | 无原生 ask |
 | Gemini CLI | `experimental` | 通过借用的适配器扩展 |
 | OpenCode | `experimental` | 进程内插件；不是设置合并 |
@@ -46,7 +46,8 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 | Cursor | 此处忽略 | 产品选择；不在本全景的安装集合里 |
 | Qoder / MiniMax / AGENTS.md | `contract` | 需要强制时配外层 runner |
 | dsh | `contract` | 运行时：`AGENTS.md`、skills 根、无头 JSON、官方 Claude/Codex hook 桥。此处未证明真实闸门——见[集成](integrations.zh-CN.md#dsh--contract) |
-| Grok Build / Antigravity / CodeBuddy | `experimental` | 存在 hook 面；harness 尚未接线。见[能力矩阵](ecosystem-capability-matrix.zh-CN.md) |
+| Grok Build / CodeBuddy | `experimental` | 按公开契约写入 hook；没有现场闸门。见[集成](integrations.zh-CN.md) |
+| Antigravity CLI | `experimental` | 原生 hooks.json 未接线；agent-hooks 在 PATH 上时走借用适配器。见[集成](integrations.zh-CN.md) |
 | Kimi Code / Hermes / OpenClaw / Pi / Oh My Pi / WorkBuddy | `contract` | 出现在 `integrate --list`；在记录到真实闸门之前只用 skill 和 `AGENTS.md` |
 | Claude Desktop | `coexist` | 与 Claude Code 不同；CC Switch 管理它的 provider |
 

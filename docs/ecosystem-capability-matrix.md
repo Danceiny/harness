@@ -55,9 +55,9 @@ Columns:
 | Claude Code | Switch | `enforced` | measured: `claude` 2.1.353 on PATH | measured: existing stand-in client run (docs/integrations.md); this round did not spend tokens | measured: hooks exercised end to end in earlier client run; this round replayed the hook dialect offline | measured: evidence ids from `harness prove` | measured: integrate tests restore files |
 | Claude Desktop | Switch | `coexist` | measured: `Claude.app` 5.11492.5 | unknown: no harness runner | unknown: desktop hooks not inspected here | unknown | coexist: nothing to uninstall |
 | Codex | Switch | `documented` | measured: `codex-cli` 0.179.0 | documented: Codex headless exists; live session not re-run here | documented: `hooks.json` wired; live E2E not re-run | documented: same kernel evidence path | measured: integrate tests |
-| Gemini CLI | Switch | `experimental` | measured: `gemini` 0.74.1; `gemini hooks` exists | documented: print mode exists; not driven here | documented: Gemini hooks; harness has not wired them | unknown for a live Gemini turn | measured: skill uninstall path in tests |
-| Grok Build | Switch | `experimental` | measured: `grok` 1.0.116; app 3.35.11; `~/.grok/hooks` holds Orca JSON | measured: `grok -p` exists on `--help`; live turn not run | documented: Grok README hooks; measured: Orca already writes Claude-like Stop hooks. harness has not wired them | unknown for a live Grok turn | not wired: nothing of harness's in Grok hooks yet |
-| Antigravity CLI | Switch | `experimental` | measured: `agy` 1.6.1; `Antigravity.app`; `~/.gemini/config/hooks.json` present | measured: `agy -p` on `--help`; live turn not run | documented: hooks.json; not wired | unknown | not wired |
+| Gemini CLI | Switch | `experimental` | measured: `gemini` 0.74.1; `gemini hooks` exists | documented: print mode exists; not driven here | documented: Gemini hooks. After ECO-02, `harness integrate gemini` installs the shared skill and, when agent-hooks or agentseam is on PATH, the borrowed adapter that points at `harness hook auto`. No live Gemini turn | unknown for a live Gemini turn | measured: skill uninstall path in tests; ECO-02 removed borrowed-adapter hooks on a stand-in |
+| Grok Build | Switch | `experimental` | measured: `grok` 1.0.116; app 3.35.11; `~/.grok/hooks` holds Orca JSON | measured: `grok -p` exists on `--help`; live turn not run | documented: hooks written to `~/.grok/hooks/harness.json` from the published contract; Orca's hook file is left alone. SessionStart stdout is ignored by Grok, so the brief does not arrive that way. No live gate | unknown for a live Grok turn | documented: remove takes `harness.json` back out; not re-run live here |
+| Antigravity CLI | Switch | `experimental` | measured: `agy` 1.6.1; `Antigravity.app`; `~/.gemini/config/hooks.json` present | measured: `agy -p` on `--help`; live turn not run | documented: native hooks.json is not wired (JSON stdout, named groups, exit 2 fails open). Borrowed agent-hooks adapter when that binary is on PATH. No live gate | unknown | skill path; adapter uninstall is left to agent-hooks |
 | OpenCode | Coexist | `experimental` | measured: `opencode` v2.6.5; plugins dir holds Orca plugins | documented: `opencode run`; not driven here | documented: in-process plugins; not wired | unknown for a live turn | measured: skill uninstall path |
 | OpenClaw | Coexist | `contract` | measured: OpenClaw 2026.6.10; `~/.openclaw/skills` present | documented: `openclaw agent`; not driven here | documented: HOOK.md handlers; not wired | unknown | skill path not yet exercised in a live remove |
 | Hermes | Coexist | `contract` | measured: Hermes Agent v1.0.7; `hermes hooks list` ran and reported none configured | documented: `hermes -z`; not driven here | documented: `hermes hooks`; own dialect, not wired | unknown | skill path not yet exercised live |
@@ -68,8 +68,8 @@ Columns:
 | DeepSeek Harness (dsh) | Coexist | `contract` | measured: dsh 0.3.0-rc.4 | measured: headless JSON starts; live turn stopped on quota (2026-12-20) | documented: official Claude/Codex bridges; measured: bridge did not boot | measured: earlier probe evidence | project `AGENTS.md` block |
 | GitHub Copilot CLI | Hybrid | `experimental` | unknown here: `copilot` not on PATH | documented | documented hooks; not wired | unknown | skill path |
 | WorkBuddy | Coexist | `contract` | measured: `WorkBuddy.app` present | unknown: desktop app, no CLI probed | unknown | unknown | unknown |
-| CodeBuddy CLI | Coexist | `experimental` | measured: `~/.codebuddy` and `CodeBuddy CN.app`; CLI not on PATH | unknown here | documented: CodeBuddy hooks beta; not wired | unknown | unknown |
-| ZCode | Coexist | `enforced` | unknown here: `zcode` not on PATH this round | documented | measured in earlier ZCode work; not re-run here | documented | measured: integrate tests |
+| CodeBuddy CLI | Coexist | `experimental` | measured: `~/.codebuddy` and `CodeBuddy CN.app`; CLI not on PATH. A directory with a CLI that cannot start is reported as such | unknown here | documented: hooks merged into `~/.codebuddy/settings.json` from the published contract; `/hooks` approval required; Beta upstream. No live gate | unknown | documented: remove takes harness hooks out and keeps foreign ones |
+| ZCode | Coexist | `documented` | unknown here: `zcode` not on PATH this round | documented | hooks installed from the recorded contract; live ZCode session not re-run here, so not `enforced` | documented | measured: integrate tests. Earlier removal left `hooks.enabled` true |
 | Qoder CLI | Coexist | `contract` | measured: `qoder` 1.1.89 | documented: `-p`; not driven here | unknown: no harness stop gate | unknown | skill path |
 
 Orca is not in the CC Switch 19. It stays `coexist`. A 2026-12-20 pane probe is in
@@ -106,7 +106,8 @@ the scratch homes. No second stop authority was installed.
 
 ## Adaptation order for #11
 
-1. Keep Claude Code `enforced` and ZCode `enforced`. Do not add a second stop authority next to
+1. Keep Claude Code `enforced`. Keep ZCode `documented` until a live ZCode session is recorded here.
+   Earlier removal left `hooks.enabled` true. Do not add a second stop authority next to
    Orca or any peer harness.
 2. Codex: run one live session and raise to `enforced` only if the gates fire.
 3. Borrow adapters for Gemini CLI, OpenCode, Copilot, Grok Build, Antigravity, CodeBuddy — tools

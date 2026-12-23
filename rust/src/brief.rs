@@ -1096,6 +1096,9 @@ pub fn prompt_line_for(
     for note in notes {
         lines.push(format!("{} {}", MARK, note));
     }
+    if message.is_some_and(|m| m.rule_candidate) {
+        lines.push(format!("{} {}", MARK, crate::rule_intake::ADVICE));
+    }
     let waiting = inbox::untriaged(
         project,
         if session.is_empty() {
@@ -1153,7 +1156,7 @@ pub fn prompt_line_for(
         };
         lines.push(format!(
             "{} {} Say what {} before you finish: `harness inbox triage {} --kind \
-             task|change|question|decision|feedback|stop|other [--task <id>] [--note \"<their intent>\"]`{}",
+             task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`{}",
             MARK,
             lead,
             wording,

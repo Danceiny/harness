@@ -6,6 +6,10 @@
 
 [简体中文](README.zh-CN.md) · [Why](#the-bottleneck-is-no-longer-building) · [Architecture](#the-company-loop) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Sixty seconds](#sixty-seconds) · [Works with](#works-with) · [Docs](docs/README.md)
 
+**Would you ship this fix?** One tap works. A retry charges twice. Change sessions and see whether the next engineer can find the failed check, reuse it and explain what still blocks release.
+
+[Inspect the demo](orca/handoff.sh) · [Try it in Orca](orca/README.md) · From this checkout, run `sh orca/handoff.sh --try`. The scripted replay uses real CLI evidence in a temporary checkout. If the CLI is missing it downloads a verified demo release. No model or payment account needed.
+
 Install `harness` today (0.2) and you get the first working seat of that system: a named engineer
 that runs alongside your coding agent, holds tasks to a machine-checked Definition of Done, gates
 irreversible actions behind human approval, records commit-bound evidence, and leaves a portable
@@ -200,6 +204,10 @@ line between what 0.2 enforces today and what is still under research or constru
 
 **In progress (roadmap, not commands you install today):**
 
+- [Put project rules first at intake (ORG-X0)](docs/design-brief.md#org-x0-put-project-rules-first-at-intake)
+  ([#163](https://github.com/Danceiny/harness/issues/163), P1, [original roadmap #164](https://github.com/Danceiny/harness/pull/164)).
+  Before writing personal memory, check who must follow the instruction. For a shared rule,
+  cite or update the repository guidance or test on the first request, without a reminder.
 - Generating revisable team structures from a company's constraints
   ([#28](https://github.com/Danceiny/harness/issues/28)).
 - Higher verification layers: cross-agent counterexample review and closed-loop routing of verifier
@@ -314,8 +322,10 @@ you     approve R-20260301-a1b2c3
 |---|---|---|
 | Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
-| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
+| ZCode | documented | Five of its seven hook events (brief, prompt, auth gate, progress, stop; a stop is refused at most three times per turn), skill, contract. No live ZCode session was re-run here. Earlier removal left `hooks.enabled` true |
+| Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | Named on `harness integrate --list`. Gemini, OpenCode, Copilot and Antigravity use a borrowed adapter when one is on PATH. Grok Build and CodeBuddy get hooks from their published contracts. None is enforced: no live gate has been recorded here for these six |
+| Other CC Switch tools (Kimi Code, Hermes, …) | contract | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
 | dsh | contract | `AGENTS.md` and shared skills root; upstream hook bridges exist and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by its Definition of Done |
 | OpenViking | bridge | Semantic recall in brief and search; facts and closed tasks committed as sessions |

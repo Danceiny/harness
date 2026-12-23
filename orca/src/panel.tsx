@@ -6,6 +6,8 @@ const message = atom('Open a trusted workspace to begin.')
 const pending = atom<{action: Action, workspaceId: string} | null>(null)
 const busy = atom(false)
 const labels = {
+  demo: 'Run the double-charge demo',
+  review: 'Review handoff & evidence',
   release: 'Install full release · ' + revision,
   source: 'Build from source · ' + revision,
   init: 'Initialize project',
@@ -22,10 +24,12 @@ async function run(action: Action) {
     const workspaceId = ctx.workspaceId
     const confirmed = read(pending)
     set(pending, null)
-    if (['release','source','init'].includes(action)) {
+    if (['release','source','init','demo'].includes(action)) {
       if (confirmed?.action !== action || confirmed.workspaceId !== workspaceId) {
         set(pending, {action, workspaceId})
-        set(message, ctx.displayName + ' · ' + (action === 'init'
+        set(message, ctx.displayName + ' · ' + (action === 'demo'
+          ? 'Run a temporary test here? If Harness is missing, download and verify v0.2.3. No agent settings change.'
+          : action === 'init'
           ? 'Write project configuration and agent instructions here?'
           : 'Install on this workspace host, create your engineer and update detected agent settings for this OS user?'))
         return
@@ -47,12 +51,18 @@ export default function Panel() {
       <Button onPress={() => run(confirm.action)}>Confirm</Button>
       <Button variant="ghost" onPress={() => {set(pending,null); set(message,'Cancelled.')}}>Cancel</Button>
     </Stack> : <Stack gap="sm">
-      <Heading>On this host</Heading>
-      <Text muted>Already installed? Skip to the project. Choose one install on macOS or Linux. The source build needs Git and Rust 1.85+.</Text>
-      {button('release')}{button('source')}{button('doctor')}
-      <Heading>In this workspace</Heading>
-      <Text muted>After setup, put ~/.local/bin on PATH and restart your agent. Initialize once per repository.</Text>
-      {button('init')}{button('brief')}{button('cli')}
+      <Heading>Two taps. One charge?</Heading>
+      <Text>Watch a retry fail. Switch sessions and reuse the same test to prove the fix.</Text>
+      {button('demo')}
+      <Text muted>Temporary checkout. Needs Git. No model, payment service or project setup.</Text>
+      <Heading>Your workspace</Heading>
+      {button('brief')}{button('review')}
+      <Text muted>Switch agents in this checkout. Ask which claim still needs proof.</Text>
+      <Heading>First time here?</Heading>
+      <Text muted>Install once per host. Restart your agent, then initialize each project once.</Text>
+      {button('release')}{button('init')}{button('doctor')}
+      <Text muted>Prefer a source build? Requires Git and Rust 1.85+.</Text>
+      {button('source')}{button('cli')}
     </Stack>}
   </Stack>
 }

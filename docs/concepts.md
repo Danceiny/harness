@@ -363,8 +363,9 @@ A session that was compacted or resumed is told to trust the handoff over what i
 ## Inbox: the front desk
 
 The human talks in one conversation; the work is many tasks. Without structure, a message is acted on, half
-acted on, or forgotten. So every message is logged (`M-1`, `M-2`, …) and has to be **triaged** before the
-agent may stop:
+acted on, or forgotten. The prompt hook logs each message (`M-1`, `M-2`, …) and the agent must **triage**
+it before stopping. Without that hook, capture a short summary with
+`harness inbox add --summary "<sanitized summary>"` and use the returned id.
 
 ```sh
 harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also retry on 429"
@@ -376,7 +377,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `change` | The definition of an existing task changed | Update its Definition of Done |
 | `question` | They want an answer | Answer it |
 | `decision` | They decided something that was open | Record it in the handoff |
-| `feedback` | How they want the work done | `harness memory add --type feedback --from M-7 …` |
+| `feedback` | How they want the work done | Choose `--scope personal`, `--scope task` or `--scope project` |
 | `stop` | Stop or switch | The task is paused and the agent may stop |
 | `other` | None of these | — |
 
@@ -386,6 +387,62 @@ Triage is what the stop gate reads: a message with no kind holds the stop. `harn
 --kind task` without `--task` is refused (exit 1) rather than recorded as triaged with no task behind it,
 and a `task` record written before that rule, with no task linked, stays in `harness inbox list` and holds
 the stop like an untriaged message.
+
+### Shared rules
+
+Ask who must follow a task, decision, change or correction before storing anything. Existing
+triage records need no migration. Before truncating incoming text, the inbox checks English and
+Chinese phrases for team policies and recurring engineering obligations. It records a review flag.
+These heuristics can miss or overflag requirements. Review the original intent independently.
+
+Use `harness inbox list --all` to review candidates and exceptions. Explain a personal or one-off
+exception with `--note`. A flagged change needs explicit scope. Linking a flagged message through
+`harness task new` with `--from` tracks it as a project obligation. For mixed messages, attach the
+shared part to the project, put one-off limits in task acceptance and capture any personal part as
+a separate sanitized summary. Keep the whole mixed message out of memory.
+
+In an adopted repository, `harness memory add --type feedback` needs a personal source from this
+checkout via `--from`. Flagged messages cannot be copied to memory even after a scope exception.
+If authorized, `harness memory add --type reference --from M-8` saves just the repository paths
+after verifying committed project evidence. Supply no text, name or cross-project flag.
+
+- **Personal** preferences such as report style can go in memory with permission.
+- **Task** instructions such as a one-time test limit belong in the linked task's Definition of Done.
+- **Project** requirements apply to future contributors. Record them in Git when first raised.
+  This scope also applies to a `change`, `decision` or `task` that introduces a shared requirement.
+
+For example, a contributor asks that new export fields always appear in the sample. In the task
+in hand, record that obligation immediately. Use `--task <id>` to name a specific task.
+
+```sh
+harness inbox triage M-8 --kind feedback --scope project
+```
+
+Find the nearest applicable guidance and tests. If the rule already exists, repair the missing link
+or check. Otherwise add the rule once, including when it applies, exceptions and how to check it.
+Keep shared content outside generated sections and keep raw messages, personal data and secrets out
+of Git. Escalate conflicts to the owner. Until there is a valid reference, the task cannot finish.
+
+After committing, repeat triage with the references together. Quote each argument for the shell.
+
+```sh
+harness inbox triage M-8 --kind feedback --scope project --rule 'AGENTS.md>docs/export.md#Update export examples' --rule 'tests/export.rs#examples_match'
+```
+
+Each path is relative to the repository root. Start a guidance chain at `AGENTS.md` or `CLAUDE.md`.
+Module entries are allowed. Each file before a `>` must mention the next path. A rule in the entry file itself needs just
+`--rule 'AGENTS.md#Update export examples'`. The text after `#` is a literal substring of the final
+file. Checks such as a test in `tests/` can be cited directly. The task checks references in
+the committed tree (`HEAD`), index and working tree. A reference alone cannot prove behavior.
+Run the relevant check and show that it fails when the example goes stale. In a fresh clone with
+empty personal memory, confirm that a second tool finds the rule. Record these two results separately.
+
+To migrate older feedback, review only authorized notes locally, consolidate duplicates, and confirm
+each rule still applies. Capture a sanitized summary for each gap. Cite existing guidance when possible.
+Never bulk-copy a memory archive. Use `--note` to explain reassignment or removal of a project reference.
+The inbox gate follows the task in this engineer's home across sessions. It cannot observe uncaptured messages or third-party private writes. Report that coverage as unknown.
+Task export omits pending triage. Commit guidance before handing off.
+The branch must still land before other checkouts on the default branch receive the change.
 
 ## Model tiers, delegation and driving
 
@@ -415,12 +472,13 @@ portable bundle — the same task can be started by one tool on a laptop and fin
 
 ## Memory and lessons
 
-**Memory** is what should outlive a conversation: who the human is, how they want things done, constraints
-that are not in the code, where things are. One Markdown file per fact, owned by the engineer — not by a
-model or an agent tool.
+**Memory** belongs to the engineer. Each Markdown file holds a fact, such as a personal preference or a
+pointer to a [shared rule](#shared-rules). Other contributors need to find project requirements in Git
+even with empty memory.
 
 ```sh
-harness memory add --type feedback "Reports to the owner: conclusion first, no ticket numbers in the first paragraph"
+harness inbox triage M-9 --kind feedback --scope personal
+harness memory add --type feedback --from M-9 "Use concise replies"
 harness memory search deploy
 ```
 

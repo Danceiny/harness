@@ -48,7 +48,7 @@ adapter's own installer. Do not vendor either into the kernel.
 | Tool | Target level | Notes |
 |---|---|---|
 | Claude Code | `enforced` | Reference implementation |
-| ZCode | `enforced` | Stop refused ≤3× per turn |
+| ZCode | `documented` | Hooks installed from the recorded contract; stop refused ≤3× per turn. No live ZCode session re-run here. Earlier removal left `hooks.enabled` true |
 | Codex CLI | `documented` → live E2E | No native ask |
 | Gemini CLI | `experimental` | Expand via borrowed adapter |
 | OpenCode | `experimental` | In-process plugins; not settings merge |
@@ -56,7 +56,8 @@ adapter's own installer. Do not vendor either into the kernel.
 | Cursor | ignored here | Product choice; not in this landscape's install set |
 | Qoder / MiniMax / AGENTS.md | `contract` | Pair with an outer runner when enforcement is required |
 | dsh | `contract` | Runtime: `AGENTS.md`, skills roots, headless JSON, official Claude/Codex hook bridges. Live gates not proven here — see [integrations](integrations.md#dsh--contract) |
-| Grok Build / Antigravity / CodeBuddy | `experimental` | Hook surfaces exist; harness has not wired them. See [capability matrix](ecosystem-capability-matrix.md) |
+| Grok Build / CodeBuddy | `experimental` | Hooks written from the published contract; no live gate. See [integrations](integrations.md) |
+| Antigravity CLI | `experimental` | Native hooks.json not wired; borrowed agent-hooks adapter when on PATH. See [integrations](integrations.md) |
 | Kimi Code / Hermes / OpenClaw / Pi / Oh My Pi / WorkBuddy | `contract` | Named on `integrate --list`; skill and `AGENTS.md` until a live gate is recorded |
 | Claude Desktop | `coexist` | Distinct from Claude Code; CC Switch manages its provider |
 

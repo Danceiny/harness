@@ -170,7 +170,17 @@ install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst"
 grep -q "AGENTS.md and shared skills" "$D/install.out" || fail "--agents agents does not name the tool"
 grep -q "Orca" "$D/install.out" && fail "--agents wires a tool that was not named"
 [ -f "$D/home/.agents/skills/harness/SKILL.md" ] || fail "the shared skill was not written"
-ok "--agents wires the tools named and no others"
+skill="$D/home/.agents/skills/harness/SKILL.md"
+rule="Name things first, then add useful IDs in parentheses."
+grep -Fq "$rule" "$skill" || fail "new installations lack the ID rule"
+cmp "$REPO/rust/data/skill/SKILL.md" "$REPO/skills/harness/SKILL.md" || fail "plugin skill differs from CLI"
+# Simulate an older managed installation, preserving the installer's ownership mark.
+sed '/Name things first/d' "$skill" > "$skill.old"
+mv "$skill.old" "$skill"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --agents agents ||
+  { cat "$D/install.out"; fail "updating the managed skill"; }
+grep -Fq "$rule" "$skill" || fail "upgrading did not refresh the ID rule"
+ok "--agents installs and refreshes the shared ID rule"
 
 D="$(fresh agents-injection)"; release "$D/rel"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --agents "--remove" && fail "--agents takes an option"

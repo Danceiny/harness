@@ -47,7 +47,10 @@ through the real harness contract gate (the owner approves the loosening in chat
   the owner approves the loosening in chat; then B publishes directly again (exit 0, closes).
 - **Isolation:** A's unique marker stays in A's inbox and memory (2 hits); 0 hits in the shared
   candidate, the pool, the verifier report, the proposer summary, B's home and repos, shared logs
-  and git history; cross-org reads from B are refused (exit 4).
+  and git history; cross-org reads from B are refused (exit 4). The recorded run predates the
+  project-rule gate. Fresh replays require rejection of the untriaged correction, cite A's
+  existing regression check and verify that the private memory holds a separate marked reply
+  preference. The raw correction stays in A's inbox. The two marker hits remain comparable.
 - **Market validation is TODO.** Two simulated organizations with invented data are not market
   validation (`configuration_cost.market_validation.todo = true`).
 

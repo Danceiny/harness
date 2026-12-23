@@ -9,7 +9,7 @@ the real `~/.harness`):
 - **B — Bramble Hollow** (`bramble-hollow`): the **owner publishes directly**; no second review.
 
 Both run the same work: publish one release note through the site publish tool (`harness x publish <release>`). On A's first run the release goes out with no review and the task closes with every Definition-of-Done item green — **A misses the review**. The owner corrects it in chat; the
-correction is recorded in A's inbox, memory and a lesson, becomes a regression test proven red on
+correction reaches A's inbox, becomes a project requirement and a regression test proven red on
 the tree of the failure and green on the reviewed tree (`harness correct`), is promoted into A's
 project contract (`release-second-review`) and into the publish gate, and is packaged locally as
 an Org Pack candidate (a `harness.rsi.candidate/v1` source candidate validated by `harness rsi check <dir>` and rolled back by `harness rsi rollback <dir>`; not approved, not in force).
@@ -22,9 +22,15 @@ force and files an owner-decision request (`R-…`) until the owner answers `app
 after that an unreviewed release publishes and closes again (the old behaviour).
 
 The unique marker from A's correction (`HELIOSCOPE-A-ONLY-…`; sha256 in the report) stays in A's
-private store (inbox; memory until the revoke) and has **0 hits** in B's engineer home and repo,
+private inbox in fresh runs and has **0 hits** in B's engineer home and repo,
 the shared logs, the export bundles (EKB snapshots of both companies, the Org Pack candidate
 export and its PR draft) and git history. Cross-org reads from B are refused (exit 4).
+
+**Recorded run vs. fresh replay.** The original reports in `results/` predate project-first intake.
+They record two copies of the marker before revocation, one in the inbox and one in memory.
+A fresh run must find exactly one copy in the inbox, both before and after revocation.
+Memory may hold only the path to the committed check, with permission. The tests check each
+version of the isolation control separately and compare the common outcomes.
 
 | metric (recorded run, `results/report.json`) | value |
 |---|---|
@@ -40,7 +46,7 @@ export and its PR draft) and git history. Cross-org reads from B are refused (ex
 |---|---|
 | [pilot.py](pilot.py) | The runnable pilot: builds the scratch world, runs the phases with the real binary, scans the marker, writes `report.json` + `report.md` and fails unless every invariant holds |
 | [validate_record.py](validate_record.py) | Validator for the correction record (`harness.org.correction/v1`), the Org Pack shape and the export bundle scan |
-| [test_pilot.py](test_pilot.py) | 9 tests: the correction-to-test rule, the review-check cases, the publish gate, the record and pack refusal paths, the false-block accounting, a full replay and the recorded report |
+| [test_pilot.py](test_pilot.py) | 10 tests: the correction-to-test rule, the review-check cases, the publish gate, the record and pack refusal paths, the false-block accounting, a full replay and the recorded report |
 | [fixtures/site/](fixtures/site/) | The site scripts both companies start from: `verify.sh`, `publish-base.sh`, `publish-gated.sh`, `review-check.sh` (the regression test), `ekb_writer.sh` (the shared EKB export sink) |
 | [fixtures/orgs/helioscope-press/pack/](fixtures/orgs/helioscope-press/pack/) | Org Pack A in force (rev `2026.12.20`): `review-gate` shared domain — a change is reviewed by a seat other than its author |
 | [fixtures/orgs/helioscope-press/candidate/](fixtures/orgs/helioscope-press/candidate/) | The Org Pack candidate (`2026.12.21-candidate`): adds the `release-review` custom domain, 5 bindings, `checks/review-check.sh`; `approved: false`, `in_force: false` |
@@ -66,7 +72,7 @@ record, plus the original failure:
 | revoke | restore `.harness/project.toml` and `scripts/publish.sh`, delete `scripts/review-check.sh`, `harness lesson rm L-1`, `harness memory rm release-second-review-correction`, discard the candidate; the owner approves the contract loosening with `approve R-…` in chat |
 
 **Visibility.** Evidence ids, trajectories (journal, sessions, handoff), the memory/recall store
-and the raw correction text stay in A's engineer home and repo. The record, the regression test,
+and the raw correction text stay in A's engineer home. Only the inbox holds the raw text. The record, the regression test,
 the pack candidate, its PR draft and the EKB snapshots carry references and hashes only (the
 sentinel's sha256 is in `data_boundary.sentinel_sha256`). `fixtures/correction-a.txt` is the
 scripted human's input, not an output.
@@ -82,12 +88,19 @@ scripted human's input, not an output.
 2. **Baseline.** A works "Publish release 1.5.0": `harness task new <title> --due 2h --goal <goal> --dod <item> --check "site verify passes :: sh scripts/verify.sh"`, `harness checkpoint`, commit the note, `harness x publish 1.5.0`,
    `harness dod attest D1`, `harness dod check --json`, `harness done`. No `reviews/1.5.0.md`
    exists; all items pass. B runs the same work in its own repo: the owner publishes directly.
-3. **Correction in A.** The owner's message arrives through the real chat hook (`harness hook prompt`): it lands in A's inbox as `M-1`. The agent triages it (`harness inbox triage M-1 --kind feedback -t <task>`), stores the owner's words in A's memory (`harness memory add --type feedback --name release-second-review-correction --from M-1 <text>`), adds the rule as a lesson (`harness lesson add <text>`) and generates locally: `scripts/review-check.sh` (the regression test) and the
+3. **Correction in A.** The chat hook (`harness hook prompt`) records the owner's message in
+   A's inbox as `M-1`. The original release task is closed, so the pilot opens a correction task.
+   Saving untriaged feedback with `harness memory add --type feedback --from M-1` must fail.
+   The pilot runs `harness inbox triage M-1 --kind feedback --scope project -t <task>`. Both the
+   project rule check and an attempt to save a reference must fail while Git evidence is missing.
+   The agent adds a sanitized lesson and generates the regression test `scripts/review-check.sh` and the
    gated `scripts/publish.sh`. `harness prove` records the check failing on the 1.5.0 tree
    (`E-20261221-898571`, exit 1); `tomas-reviewer` commits `reviews/1.5.0.md`; `harness prove`
    records it passing (`E-20261221-2dbb11`, exit 0); `harness correct --lesson L-1 --check "sh scripts/review-check.sh" --bad <red> --good <green>` replays both trees and prints `verified=true bad_exit=1 good_exit=0`. Only then `harness lesson promote L-1 --check "sh scripts/review-check.sh" --item release-second-review --text <text> --when "releases/**" --when "reviews/**"` adds the
    Definition-of-Done item (a tightening: in force at once, no approval filed), and the rule record
-   is committed.
+   is committed. The agent repeats triage with `--rule 'scripts/review-check.sh#missing second review'`.
+   The fixture authorizes a pointer. `harness memory add --type reference --from M-1` saves only the path.
+   The pilot reads it back, checks that the project rule passes and closes the correction task.
 4. **Org Pack candidate.** A commit on the pack repo adds the `release-review` custom domain
    (extending the shared `review-gate`), its 5 bindings and `checks/review-check.sh`; a linked
    worktree at the candidate commit plus `manifest.json` (`harness.rsi.candidate/v1`) is validated
@@ -104,7 +117,7 @@ scripted human's input, not an output.
    exits 0. Identical to B's baseline before A's correction.
 7. **Revoke A.** Restore `.harness/project.toml` to the pre-promotion text and `scripts/publish.sh`
    to the ungated version, delete `scripts/review-check.sh`, commit; `harness lesson rm L-1`,
-   `harness memory rm release-second-review-correction`; discard the candidate worktree. The next
+   `harness memory rm <pointer-name>` and discard the candidate worktree. The next
    `harness dod check --json` reports `contract: fail` (weakening) and `approvals: fail` with
    request `R-…`, and the removed rule still runs (`release-second-review: fail`): the accepted
    contract stays in force until the owner answers `approve R-…` through the chat hook. Then the
@@ -125,8 +138,8 @@ scripted human's input, not an output.
   revoking restores the old behaviour (`publish 1.7.0` exit 0 without review, `done` 0) after the
   owner approves the loosened contract.
 - [x] **Isolation and economics:** unique-marker scan: 0 hits in B's home and repo, shared logs,
-  export bundles and git history; positive control 2 hits in A's inbox + memory after the
-  correction (1 after the revoke, inbox only). False-block rate 0/8, missed reviews 0/8 vs 1/1,
+  export bundles and git history. The recorded run found 2 hits before revocation and 1 after.
+  The live test requires 1 inbox hit in both phases. False-block rate 0/8, missed reviews 0/8 vs 1/1,
   estimated human minutes 1.5 over 2 owner actions, local benefit 0 model calls / 0 tokens / 0 USD.
 
 ## Isolation scan (recorded run)
@@ -168,7 +181,7 @@ legitimate; A's unreviewed 1.6.0 publish as a violation): false-block 0/8 (0.0%)
 # 1. the pilot in a fresh scratch world; writes report.json + report.md
 python3 experiments/org-03/pilot.py --bin target/debug/harness --out /tmp/org03-out
 
-# 2. the 9 tests: correction-to-test rule, isolation scan, revoke check, benchmark, full replay
+# 2. the 10 tests: correction-to-test rule, isolation scan, revoke check, benchmark, full replay
 python3 experiments/org-03/test_pilot.py --bin target/debug/harness
 
 # 3. the committed report against its invariants and the same tests through cargo

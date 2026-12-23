@@ -1,3 +1,4 @@
+import { demo } from './demo.ts'
 import { revision } from './version.ts'
 const digest = 'bdc15ea7c8dcba1c4055d306ea5a17415c3602aaba0d2b0be4dc184a0f124d41'
 const path = 'export PATH="$HOME/.local/bin:$PATH"'
@@ -25,7 +26,11 @@ function install(source: boolean) {
   ].join('; '))
 }
 
+// Keep terminal input to one line even when the fixture contains here-documents.
+const replay = demo.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "'\\''")
 export const commands = {
+  demo: path + "; printf '%b' '" + replay + "' | sh -s -- --try",
+  review: shell(path + '; harness handoff; harness evidence list --limit 5'),
   release: install(false),
   source: install(true),
   init: shell(path + '; ' + init),

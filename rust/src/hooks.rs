@@ -530,6 +530,7 @@ fn map_adapter_agent(name: &str) -> String {
         "gemini-cli" | "gemini_cli" | "google-gemini" => "gemini".to_string(),
         "opencode" | "opencode-ai" => "opencode".to_string(),
         "copilot" | "github-copilot" | "github_copilot" | "copilot-cli" => "copilot".to_string(),
+        "antigravity" | "google-antigravity" | "antigravity-cli" | "agy" => "antigravity".to_string(),
         "claude-code" | "claude_code" => "claude".to_string(),
         "codex" | "openai-codex" | "codex-cli" => "codex".to_string(),
         other if !other.is_empty() => other.to_string(),
@@ -545,7 +546,83 @@ fn parse_payload(raw: &str) -> Value {
         Ok(value @ Value::Object(_)) => value,
         _ => return json!({}),
     };
-    normalize_borrowed_payload(value)
+    alias_camel_payload(normalize_borrowed_payload(value))
+}
+
+/// Grok Build (and similar) send camelCase keys. Copy them onto the snake_case
+/// names the rest of the hook reader already uses, without dropping either.
+fn alias_camel_payload(payload: Value) -> Value {
+    let Some(object) = payload.as_object() else {
+        return payload;
+    };
+    let mut out = object.clone();
+    let pairs = [
+        ("session_id", "sessionId"),
+        ("tool_name", "toolName"),
+        ("tool_input", "toolInput"),
+        ("tool_use_id", "toolUseId"),
+        ("stop_hook_active", "stopHookActive"),
+        ("transcript_path", "transcriptPath"),
+        ("hook_event_name", "hookEventName"),
+    ];
+    for (snake, camel) in pairs {
+        if out.contains_key(snake) {
+            continue;
+        }
+        if let Some(value) = object.get(camel).cloned() {
+            if snake == "hook_event_name" {
+                if let Some(name) = value.as_str() {
+                    out.insert(snake.to_string(), Value::from(grok_event_name(name)));
+                    continue;
+                }
+            }
+            if snake == "tool_name" {
+                if let Some(name) = value.as_str() {
+                    out.insert(snake.to_string(), Value::from(grok_tool_name(name)));
+                    continue;
+                }
+            }
+            out.insert(snake.to_string(), value);
+        }
+    }
+    if let Some(name) = out.get("tool_name").and_then(Value::as_str) {
+        let mapped = grok_tool_name(name);
+        if mapped != name {
+            out.insert("tool_name".to_string(), Value::from(mapped));
+        }
+    }
+    if out.get("prompt").and_then(Value::as_str).unwrap_or("").is_empty() {
+        if let Some(prompt) = object.get("userPrompt").cloned().or_else(|| object.get("prompt").cloned())
+        {
+            out.insert("prompt".to_string(), prompt);
+        }
+    }
+    Value::Object(out)
+}
+
+/// Grok's own tool names, mapped onto the names the authorization gate already reads.
+/// The published matcher aliases are the reverse of this map.
+fn grok_tool_name(name: &str) -> &str {
+    match name {
+        "run_terminal_command" | "run_terminal_cmd" => "Bash",
+        "search_replace" => "Edit",
+        "read_file" => "Read",
+        other => other,
+    }
+}
+
+fn grok_event_name(name: &str) -> String {
+    match name {
+        "session_start" => "SessionStart".to_string(),
+        "user_prompt_submit" => "UserPromptSubmit".to_string(),
+        "pre_tool_use" => "PreToolUse".to_string(),
+        "post_tool_use" => "PostToolUse".to_string(),
+        "post_tool_use_failure" => "PostToolUseFailure".to_string(),
+        "pre_compact" => "PreCompact".to_string(),
+        "session_end" => "SessionEnd".to_string(),
+        "stop" => "Stop".to_string(),
+        other => other.to_string(),
+    }
 }
 
 /// The project a hook works in: the repository `cwd` is in, or `cwd` itself.
@@ -1444,6 +1521,29 @@ fn extract_ask_user_answers(payload: &Value) -> Option<String> {
     }
 }
 
+fn written_output(run: &Run, state: &SessionState) -> Result<Option<String>> {
+    let Some(raw) = run
+        .payload
+        .pointer("/tool_input/file_path")
+        .or_else(|| run.payload.pointer("/tool_input/path"))
+        .and_then(Value::as_str)
+    else {
+        return Ok(None);
+    };
+    let Some(file) = crate::delivery::candidate(Path::new(&run.cwd), raw) else {
+        return Ok(None);
+    };
+    if !file.starts_with(util::realpath(&paths::user_home().join("Downloads")))
+        || !config::load_engineer()?.stop.enforce
+    {
+        return Ok(None);
+    }
+    let Some(mut task) = session_task(run, state)?.filter(|t| t.state == "active") else {
+        return Ok(None);
+    };
+    crate::delivery::require(&mut task, &[file], &run.session)
+}
+
 fn post_tool(run: &mut Run) -> Result<()> {
     let tool_use_id = run.text("tool_use_id");
     let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
@@ -1476,6 +1576,13 @@ fn post_tool(run: &mut Run) -> Result<()> {
     state.tools += 1;
     save_session(run, &mut state)?;
     let tool = run.text("tool_name");
+    // Only structured writes to the user delivery directory are strong enough here.
+    // Shell scripts and generated files are covered by the actual links at Stop.
+    if matches!(tool.as_str(), "Write" | "Edit" | "write_file") && !run.delegated() {
+        if let Some(message) = written_output(run, &state)? {
+            run.say(&message);
+        }
+    }
     if !run.delegated() && matches!(tool.as_str(), "AskUserQuestion" | "AskQuestion") {
         if let Some(answer) = extract_ask_user_answers(&run.payload) {
             let project = run.project.as_ref().expect("the project is found");
@@ -1483,7 +1590,7 @@ fn post_tool(run: &mut Run) -> Result<()> {
                 run.say(&format!(
                     "{} Recorded the human's answer as {}. Say what it is before you finish: \
                      `harness inbox triage {} --kind task|change|question|decision|feedback|stop|other \
-                     [--task <id>] [--note \"<their intent>\"]`",
+                     [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`",
                     MARK, added.id, added.id
                 ));
             }
@@ -1670,6 +1777,48 @@ fn stop(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     quiet("housekeeping", || auth::settle_native(&run.session));
+    // An active retry may end with a plain blocker report, never with the same unchecked link.
+    let message = run
+        .payload
+        .get("last_assistant_message")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let files = crate::delivery::links(Path::new(&run.cwd), message);
+    if !files.is_empty() {
+        let mut state = load_session(run);
+        let producer = crate::delivery::producer(&run.session);
+        let project = run.project.as_ref().expect("adopted");
+        let gap = if let Some(mut task) = session_task(run, &state)?.filter(|t| t.state == "active")
+        {
+            crate::delivery::require(&mut task, &files, &producer)?
+        } else {
+            let closed = tasks::all_tasks()?;
+            let covered = closed.iter().any(|t| {
+                t.state == "done"
+                    && Path::new(&t.root) == project.root
+                    && !state.is_detached(&t.id)
+                    && files
+                        .iter()
+                        .all(|file| tasks::signed_output(t, file, &producer))
+            });
+            (!covered).then(||"Output review missing. Start a task for the files before handing them off, or report the blocker without links.".to_string())
+        };
+        if let Some(reason) = gap {
+            if run.zcode {
+                refuse_stop(
+                    run,
+                    &mut state,
+                    None,
+                    vec![reason],
+                    vec!["output-review".into()],
+                    "output-review",
+                )?;
+            } else {
+                run.refuse(&reason);
+            }
+            return Ok(());
+        }
+    }
     if run.stop_hook_active() {
         // The agent is already continuing because a previous Stop hook blocked this turn: release
         // instead of looping forever.
@@ -1715,7 +1864,7 @@ fn stop(run: &mut Run) -> Result<()> {
                 .join("; ");
             reasons.push(format!(
                 "The human's message is not triaged: {}.\nSay what each is: `harness inbox triage {} \
-                 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \
+                 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \
                  \"<their intent in one line>\"]`. New work becomes a task: `harness task new \
                  \"<title>\" --from {} --due <when> --dod \"<acceptance>\"`.",
                 shown,
@@ -2069,15 +2218,19 @@ fn stop(run: &mut Run) -> Result<()> {
             // The shape is judged at every stop. A message that fails again is the same wall, and
             // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
             state.stop.lint_blocks += 1;
-            let text = format!(
-                "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
-                 first, the key points in bold, the evidence after.",
-                problems
-                    .iter()
-                    .map(|problem| format!("- {}", problem))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
+            let text = if problems.len() == 1 && problems[0].starts_with("Name the API") {
+                problems[0].clone()
+            } else {
+                format!(
+                    "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
+                     first, the key points in bold, the evidence after.",
+                    problems
+                        .iter()
+                        .map(|problem| format!("- {}", problem))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
+            };
             refuse_stop(
                 run,
                 &mut state,
@@ -2254,7 +2407,7 @@ fn report_problems(run: &Run, cfg: &config::EngineerConfig) -> Result<Vec<String
         800
     };
     if report::width(message) as i64 <= budget {
-        return Ok(Vec::new());
+        return Ok(report::identifier_problems(message));
     }
     report::lint(message, Some(rules), None)
 }
@@ -3240,6 +3393,59 @@ mod tests {
     }
 
     // --- the stop gate -----------------------------------------------------------------------------------
+
+    #[test]
+    fn output_review_cannot_be_skipped_by_retrying_or_closing_first() {
+        let mut world = world();
+        let file = world.repo().join("final report.pdf");
+        fs::write(&file, "original").unwrap();
+        let delivery = json!({"last_assistant_message":"Draft [file](final%20report.pdf)","stop_hook_active":true});
+        assert_eq!(world.hook("stop", delivery.clone()).code, 2);
+        let id = world.make_task("Deliver report", "", &["Title correct"], &[]);
+        for _ in 0..4 {
+            let r = world.hook("stop", delivery.clone());
+            assert_eq!(r.code, 2);
+            assert!(r.stderr.contains("Output review pending"), "{}", r.stderr);
+        }
+        let mut task = tasks::load(&id).unwrap();
+        assert_eq!(task.dod.len(), 2);
+        let digest = task.dod[1].review.as_ref().unwrap().digest.clone();
+        assert!(tasks::dod_attest(&mut task, "D2", "self").is_err());
+        world.home.set_more("HARNESS_SESSION", "S1");
+        assert!(tasks::attest_review(&mut task, "D2", "self", &digest).is_err());
+        assert!(tasks::dod_review(&mut task, "D2", "AGENTS.md", vec![]).is_err());
+        assert!(tasks::dod_waive(&mut task, "D2", "skip").is_err());
+        assert!(tasks::dod_remove(&mut task, "D2", "skip").is_err());
+        world.home.set_more("HARNESS_SESSION", "S2");
+        tasks::attest_review(&mut task, "D2", "checked title", &digest).unwrap();
+        tasks::set_state(&mut task, "done", "reviewed", None).unwrap();
+        assert_eq!(world.hook("stop", delivery.clone()).code, 0);
+        fs::write(file, "changed").unwrap();
+        assert_eq!(world.hook("stop", delivery).code, 2);
+    }
+
+    #[test]
+    fn output_write_opens_a_review_before_stop_but_source_edits_do_not() {
+        let mut world = world();
+        let home = world.dir.path().to_path_buf();
+        world.home.set_more("HOME", home.to_str().unwrap());
+        let id = world.make_task("Deliver invitation", "", &["Clear terms"], &[]);
+        let dir = home.join("Downloads");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Invite.md");
+        fs::write(&file, "Invitation").unwrap();
+        for (path, count) in [
+            (world.repo().join("README.md"), 1),
+            (file.clone(), 2),
+            (file, 2),
+        ] {
+            world.hook(
+                "post-tool",
+                json!({"tool_name":"Write","tool_input":{"file_path":path}}),
+            );
+            assert_eq!(tasks::load(&id).unwrap().dod.len(), count);
+        }
+    }
 
     #[test]
     fn stopping_with_open_acceptance_items_is_refused() {
@@ -4387,7 +4593,19 @@ mod tests {
     }
 
     #[test]
-    fn a_short_answer_is_never_linted() {
+    fn short_answers_require_named_apis() {
+        let mut world = world();
+        let bad = world.hook("stop", json!({"last_assistant_message": "接口 1000373"}));
+        assert!(bad.stderr.contains("1000373"), "{}", bad.stderr);
+        let good = world.hook(
+            "stop",
+            json!({"last_assistant_message": "酒店报价接口（**`1000373`**）"}),
+        );
+        assert_eq!(good.code, 0);
+    }
+
+    #[test]
+    fn short_answers_skip_layout_checks() {
         let mut world = world();
         let outcome = world.hook(
             "stop",
@@ -5495,5 +5713,22 @@ mod borrowed_payload_tests {
         assert_eq!(map_adapter_agent("gemini-cli"), "gemini");
         assert_eq!(map_adapter_agent("github-copilot"), "copilot");
         assert_eq!(map_adapter_agent("opencode"), "opencode");
+        assert_eq!(map_adapter_agent("antigravity-cli"), "antigravity");
+    }
+
+    #[test]
+    fn grok_camel_case_payload_is_read_as_the_portable_fields() {
+        let flat = alias_camel_payload(json!({
+            "hookEventName": "pre_tool_use",
+            "sessionId": "abc-123",
+            "toolName": "run_terminal_command",
+            "toolInput": {"command": "git push --force"},
+            "stopHookActive": false
+        }));
+        assert_eq!(flat["hook_event_name"], "PreToolUse");
+        assert_eq!(flat["session_id"], "abc-123");
+        assert_eq!(flat["tool_name"], "Bash");
+        assert_eq!(flat["tool_input"]["command"], "git push --force");
+        assert_eq!(flat["stop_hook_active"], false);
     }
 }

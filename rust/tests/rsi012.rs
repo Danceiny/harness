@@ -266,6 +266,11 @@ fn the_recorded_rsi012_report_holds() {
     let iso = &report["isolation"];
     assert_eq!(iso["leaks"].as_i64(), Some(0));
     let scan = iso["scan"].as_object().expect("scan object");
+    let controls = scan["a_home_inbox_memory"]["hit_files"].as_array().expect("positive control files");
+    for area in ["inbox/", "memory/"] {
+        assert!(controls.iter().any(|file| file.as_str().is_some_and(|s| s.starts_with(area))),
+                "missing {area} marker in A's private store");
+    }
     for (name, target) in scan {
         if name == "a_home_inbox_memory" {
             assert!(target["hits"].as_i64().unwrap_or(0) >= 2, "positive control missing: {target}");

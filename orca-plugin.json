@@ -7,7 +7,7 @@
   "description": "Turn AI agents into an engineering team. Set a shared Definition of Done, reserve key decisions for people and turn recurring mistakes into team playbooks.",
   "cover": {
     "path": "orca/assets/cover.jpg",
-    "alt": "You set the goal. Agents build, verify and deliver evidence. Exceptions return to you and lessons return to the team."
+    "alt": "Turn AI agents into an engineering team. Three robotic arms assemble one orange cube. You set the goal. The team builds, verifies and learns."
   },
   "engines": {
     "orca": ">=1.4.247"

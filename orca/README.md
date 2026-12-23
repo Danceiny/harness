@@ -1,6 +1,6 @@
 # Harness for Orca
 
-![Turn AI agents into an engineering team. People set goals and resolve exceptions. Agents deliver evidence and reuse lessons.](assets/cover.jpg)
+![Turn AI agents into an engineering team. Three robotic arms assemble one orange cube.](assets/cover.jpg)
 
 Give the team a shared Definition of Done. Decide which actions need your approval. When a mistake recurs, promote the lesson into a shared rule or regression test.
 

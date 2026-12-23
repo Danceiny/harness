@@ -49,7 +49,7 @@ const ENGINEER_TABLES: &[&str] = &[
 ];
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority",
+    "packs", "owners", "priority", "delivery",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -908,6 +908,8 @@ impl Default for OwnersConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectConfig {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub delivery: crate::remote::Policies,
     pub project: ProjectIdentity,
     pub gates: Gates,
     pub dod: DodConfig,
@@ -933,6 +935,7 @@ pub struct ProjectConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
+            delivery: BTreeMap::new(),
             project: ProjectIdentity::default(),
             gates: Gates::default(),
             dod: DodConfig::default(),
@@ -1207,6 +1210,7 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
         );
     }
     config.state.dir = dir.trim_start_matches('/').to_string();
+    crate::remote::validate(&config.delivery)?;
     config.priority.ladder = neat_ladder(&path, &config.priority.ladder)?;
     Ok(config)
 }

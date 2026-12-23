@@ -222,6 +222,26 @@ that tool's own documentation — it differs per tool and version, and harness d
 ZCode can load Claude-format plugins, which may bring the hooks with it — that route is `experimental`:
 nobody has verified it end to end.
 
+## Remote outputs
+
+When an adopted host forwards PostToolUse, a successful write records the provider and stable HTTPS entry on the active task. Stop checks each entry in the visible reply, even on retry. Find the links later with `harness task show`. Without a task only the current turn is covered. Common completion phrases prompt a missing-link warning when there is no receipt. This fallback cannot identify an unknown object.
+
+Built-ins recognize a single lark-cli docs +create, +update or +fetch operation with a structured success response, and Codex Gmail send_email, send_draft and read_email results with a message ID and thread ID. Connect a preview service or another provider by exact tool names in .harness/project.toml. Return an object such as `{"ok":true,"url":"https://preview.example.org/app","revision_id":7}`.
+
+```toml
+[delivery.ui]
+hosts = ["preview.example.org"]
+writes = ["publish_preview"]
+reads = ["read_preview"]
+require_readback = true
+```
+
+```sh
+harness task output ui https://preview.example.org/app --revision 7
+```
+
+By default an entry suffices and missing readback is labeled. With strict checks, closure requires the same URL and revision read after the latest write. Manual registration sets an expected version and cannot attest a read. Supply missing links without repeating sends or publishes. Only record shareable permanent links since task records may sync. Checks make no service calls and cannot verify recipient access or page content.
+
 ## LoopX — `bridge`
 
 [LoopX](https://github.com/loopx-project/loopx) keeps long-running goals alive across sessions and agents.

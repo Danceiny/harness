@@ -1038,6 +1038,33 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_task_output(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    if task.state != "active" {
+        bail!("record outputs on the active task");
+    }
+    let project = Project::new(&task.root);
+    if args.positionals[1].contains('?') {
+        bail!("use a permanent link without query parameters");
+    }
+    if crate::remote::register(
+        &mut task.outputs,
+        &project.config()?.delivery,
+        &args.first(""),
+        &args.positionals[1],
+        "manual",
+        crate::remote::revision(args.opt("revision")),
+        false,
+    )? {
+        tasks::save(&mut task)?;
+    }
+    crate::hooks::remember_outputs(&project, &task)?;
+    for item in task.outputs.values() {
+        say(&item.line());
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
@@ -1048,6 +1075,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     say(&format!("{} — {}", task.id, task.title));
+    for item in task.outputs.values() {
+        say(&item.line());
+    }
     say(&format!(
         "State: {} {} · {}",
         task.state,
@@ -1920,7 +1950,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     let notes = std::fs::read_to_string(handoff::path_for(&task)).unwrap_or_default();
     let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
+    crate::hooks::remember_outputs(&project, &task)?;
     tasks::close(&root, &mut task, &summary, &results)?;
+    for item in task.outputs.values() {
+        say(&item.line());
+    }
     // The closure line: facts only, written right after the close, into the engineer home journal.
     crate::record::log_closure(&Project::new(&root), &task, &results, &session);
     let _ = crate::task_recall::index_closed_task(Some(&project), &task, &notes);
@@ -2385,6 +2419,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task export" => cmd_task_export,
         "task import" => cmd_task_import,
         "task list" => cmd_task_list,
+        "task output" => cmd_task_output,
         "task show" => cmd_task_show,
         "task focus" => cmd_task_focus,
         "task detach" => cmd_task_detach,

@@ -79,6 +79,8 @@ const WALK_VISITS: usize = 20_000;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Task {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub outputs: crate::remote::Catalog,
     pub id: String,
     pub title: String,
     pub goal: String,
@@ -308,6 +310,7 @@ impl Default for Task {
             id: String::new(),
             title: String::new(),
             goal: String::new(),
+            outputs: Default::default(),
             state: "queued".to_string(),
             urgent: None,
             important: true,
@@ -1855,6 +1858,7 @@ fn spawn_lineage(
     let current = focused_in(&root);
     let take_focus = focus.unwrap_or(true);
     let mut child = Task {
+        outputs: Default::default(),
         id: task_id.clone(),
         title: title.clone(),
         goal: goal.trim().to_string(),
@@ -2191,6 +2195,7 @@ pub fn create(
             .is_none_or(|current| current.state != "active")
     });
     let mut task = Task {
+        outputs: Default::default(),
         id: task_id.clone(),
         title: title.clone(),
         goal: goal.trim().to_string(),
@@ -4190,6 +4195,24 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         !(generic.iter().any(|known| known == base) && disabled.iter().any(|off| off == base))
     });
 
+    for (key, output) in &task.outputs {
+        let pending =
+            output.url.is_empty() || (output.required(&cfg.delivery) && !output.read_back);
+        results.push(result(
+            &format!("delivery-{}", key.chars().take(12).collect::<String>()),
+            &output.line(),
+            "task",
+            if pending { "fail" } else { "pass" },
+            if output.url.is_empty() {
+                "Record the direct entry with harness task output. Do not repeat the write."
+            } else if pending {
+                "A matching read after the latest write is required. Do not repeat the write."
+            } else {
+                "Entry recorded"
+            },
+            "",
+        ));
+    }
     ev.finish(root)?;
     remember(root, task, &results, &ev.content)?;
     Ok(results)

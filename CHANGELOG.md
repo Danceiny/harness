@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Track remote delivery links per task and require matching readback for selected providers. Stop catches missing entries even on retry.
+
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.

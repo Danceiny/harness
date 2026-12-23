@@ -1,4 +1,4 @@
-.PHONY: help verify test rust-test install-test plugin-check install uninstall clean
+.PHONY: help verify test rust-test docs-check install-test plugin-check install uninstall clean
 
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 16
@@ -16,6 +16,14 @@ test: verify ## the same as verify
 
 rust-test: ## the Rust binary: unit tests, the golden corpus, the documentation
 	sh scripts/rust-test.sh
+
+# `harness verify` runs this alone while only docs/ and the *.md files beside this one changed. A new
+# test that reads one of them belongs here; CI runs everything either way.
+docs-check: ## only the tests that read the documentation
+	cd rust && cargo test --quiet -p harness --test docs --test distribution --test eco_01
+	cd rust && cargo test --quiet -p harness --lib -- --exact \
+	  commands::work::tests::test_sync_says_records_are_never_committed_and_names_export_and_import \
+	  | grep "test result: ok. 1 passed"
 
 install-test: ## the installer, run for real in a home of its own (FAST=1 skips the source builds)
 	cd rust && cargo build --locked

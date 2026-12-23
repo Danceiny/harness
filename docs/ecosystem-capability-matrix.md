@@ -58,7 +58,7 @@ Columns:
 | Gemini CLI | Switch | `experimental` | measured: `gemini` 0.74.1; `gemini hooks` exists | documented: print mode exists; not driven here | documented: Gemini hooks. After ECO-02, `harness integrate gemini` installs the shared skill and, when agent-hooks or agentseam is on PATH, the borrowed adapter that points at `harness hook auto`. No live Gemini turn | unknown for a live Gemini turn | measured: skill uninstall path in tests; ECO-02 removed borrowed-adapter hooks on a stand-in |
 | Grok Build | Switch | `experimental` | measured: `grok` 1.0.116; app 3.35.11; `~/.grok/hooks` holds Orca JSON | measured: `grok -p` exists on `--help`; live turn not run | documented: hooks written to `~/.grok/hooks/harness.json` from the published contract; Orca's hook file is left alone. SessionStart stdout is ignored by Grok, so the brief does not arrive that way. No live gate | unknown for a live Grok turn | documented: remove takes `harness.json` back out; not re-run live here |
 | Antigravity CLI | Switch | `experimental` | measured: `agy` 1.6.1; `Antigravity.app`; `~/.gemini/config/hooks.json` present | measured: `agy -p` on `--help`; live turn not run | documented: native hooks.json is not wired (JSON stdout, named groups, exit 2 fails open). Borrowed agent-hooks adapter when that binary is on PATH. No live gate | unknown | skill path; adapter uninstall is left to agent-hooks |
-| OpenCode | Coexist | `experimental` | measured: `opencode` v2.6.5; plugins dir holds Orca plugins | documented: `opencode run`; not driven here | documented: in-process plugins; not wired | unknown for a live turn | measured: skill uninstall path |
+| OpenCode | Coexist | `experimental` | measured: `opencode` v2.6.5; plugins dir holds Orca plugins | documented: `opencode run`; not driven here | documented: in-process plugins. `harness integrate opencode` installs the shared skill and, when agent-hooks or agentseam is on PATH, the borrowed adapter that points at `harness hook auto`. No live OpenCode turn | unknown for a live turn | measured: skill uninstall path |
 | OpenClaw | Coexist | `contract` | measured: OpenClaw 2026.6.10; `~/.openclaw/skills` present | documented: `openclaw agent`; not driven here | documented: HOOK.md handlers; not wired | unknown | skill path not yet exercised in a live remove |
 | Hermes | Coexist | `contract` | measured: Hermes Agent v1.0.7; `hermes hooks list` ran and reported none configured | documented: `hermes -z`; not driven here | documented: `hermes hooks`; own dialect, not wired | unknown | skill path not yet exercised live |
 | Pi | Coexist | `contract` | unknown here: `pi` not on PATH, no `~/.pi` | documented: Pi CLI; not installed here | documented: TypeScript extensions, not harness hooks | unknown | unknown |
@@ -66,7 +66,7 @@ Columns:
 | MiniMax Code | Coexist | `contract` | measured: MiniMax Code.app present; `minimax` not on PATH | unknown here | unknown here | unknown | documented skill path in existing contract wiring |
 | Kimi Code | Coexist | `contract` | measured: `kimi` 2.10.1; `--skills-dir` on `--help` | measured: `kimi -p` on `--help`; live turn not run | documented: hooks in `~/.kimi-code/config.toml`; not wired | unknown | shared skill path |
 | DeepSeek Harness (dsh) | Coexist | `contract` | measured: dsh 0.3.0-rc.4 | measured: headless JSON starts; live turn stopped on quota (2026-12-20) | documented: official Claude/Codex bridges; measured: bridge did not boot | measured: earlier probe evidence | project `AGENTS.md` block |
-| GitHub Copilot CLI | Hybrid | `experimental` | unknown here: `copilot` not on PATH | documented | documented hooks; not wired | unknown | skill path |
+| GitHub Copilot CLI | Hybrid | `experimental` | unknown here: `copilot` not on PATH | documented | documented hooks. `harness integrate copilot` installs the shared skill and, when agent-hooks or agentseam is on PATH, the borrowed adapter that points at `harness hook auto`. No live Copilot turn | unknown | skill path |
 | WorkBuddy | Coexist | `contract` | measured: `WorkBuddy.app` present | unknown: desktop app, no CLI probed | unknown | unknown | unknown |
 | CodeBuddy CLI | Coexist | `experimental` | measured: `~/.codebuddy` and `CodeBuddy CN.app`; CLI not on PATH. A directory with a CLI that cannot start is reported as such | unknown here | documented: hooks merged into `~/.codebuddy/settings.json` from the published contract; `/hooks` approval required; Beta upstream. No live gate | unknown | documented: remove takes harness hooks out and keeps foreign ones |
 | ZCode | Coexist | `documented` | unknown here: `zcode` not on PATH this round | documented | hooks installed from the recorded contract; live ZCode session not re-run here, so not `enforced` | documented | measured: integrate tests. Earlier removal left `hooks.enabled` true |
@@ -110,8 +110,10 @@ the scratch homes. No second stop authority was installed.
    Earlier removal left `hooks.enabled` true. Do not add a second stop authority next to
    Orca or any peer harness.
 2. Codex: run one live session and raise to `enforced` only if the gates fire.
-3. Borrow adapters for Gemini CLI, OpenCode, Copilot, Grok Build, Antigravity, CodeBuddy — tools
-   that already have hooks. Do not grow a new in-kernel dialect per vendor.
+3. Borrow adapters for Gemini CLI, OpenCode, Copilot and Antigravity — tools that already have
+   hooks — when agent-hooks or agentseam is on PATH. Grok Build and CodeBuddy write hooks from
+   their published contracts. Do not grow a new in-kernel dialect per vendor. Levels stay
+   `experimental` until a live gate is recorded.
 4. Contract + `harness drive` for Kimi Code, Hermes, OpenClaw, Pi, Oh My Pi, MiniMax, Qoder, dsh,
    WorkBuddy, until a live gate is recorded.
 5. Claude Desktop stays `coexist`. CC Switch keeps provider switching.

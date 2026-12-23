@@ -155,6 +155,7 @@ task import	--root --to
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
 task new	--check --dod --due --from --goal --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent
+task output	--revision --task -t
 task pause	--from --task --why -t
 task relate	
 task show	--json
@@ -171,7 +172,7 @@ tool generate
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	
-verify	--task -t
+verify	--task --whole -t
 version	
 whoami	
 worker	

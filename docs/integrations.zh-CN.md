@@ -142,6 +142,26 @@ harness drive          # runs the agent on the task in hand until the Definition
 
 harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
 
+## 远端交付物
+
+已接入项目的宿主转发 PostToolUse 时，成功写入会把服务名和稳定的 HTTPS 入口登记到当前任务。Stop 逐项检查最终回复中的可见入口，重试时继续检查。关单后用 `harness task show` 加任务编号找回入口。没有任务时只保留本轮记录。没有回执时，部分常见的完成表述会触发缺链提示，无法据此识别具体对象。
+
+内置支持单个 lark-cli docs +create、+update 或 +fetch 操作的结构化成功回执，以及 Codex Gmail 的 send_email、send_draft、read_email 返回的消息和会话编号。在 .harness/project.toml 按工具全名接入预览服务或其他供应方，返回形如 `{"ok":true,"url":"https://preview.example.org/app","revision_id":7}` 的对象。
+
+```toml
+[delivery.ui]
+hosts = ["preview.example.org"]
+writes = ["publish_preview"]
+reads = ["read_preview"]
+require_readback = true
+```
+
+```sh
+harness task output ui https://preview.example.org/app --revision 7
+```
+
+默认只要求入口，未回读会明确标注。开启强校验后，关单要求在最近写入后读到相同入口和版本。手动补录入口和预期版本不能代替回读。缺入口时补录，避免重复发送或发布。仅登记允许共享的永久链接，任务记录可能被同步。检查不请求外部服务，不验证收件人权限或页面内容。
+
 ## LoopX — `bridge`
 
 [LoopX](https://github.com/loopx-project/loopx) 让长目标跨会话和 Agent 保持存活。harness 给它的每个 todo 一条真正的终点线。

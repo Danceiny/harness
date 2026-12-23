@@ -80,11 +80,36 @@ RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任
 仓库通过 `harness init` 加入，它会写入 `.harness/project.toml`——项目契约：
 
 - `[gates] verify`——说「这棵树没问题」的那一条命令。`init` 会找到它（`make verify`、`npm run test`、`cargo test`、`go test ./...`、`pytest`、……），你也可以修改。
+- `[[gates.part]]`——这条命令的一个部分，以及它读取的文件：见下文。
 - `[[dod.item]]`——这里每个任务额外的完成标准项。
 - `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。
 - `[[auth.rule]]`——项目专属的不可撤销操作。
 
 在仓库拥有这个文件之前，harness 在那里保持沉默：没有 hook 会说什么或阻止什么。
+
+**只验证改动可能弄坏的部分。** 写明门禁有哪些部分，各自读取什么：
+
+```toml
+[gates]
+verify = "make verify"
+
+[[gates.part]]
+id = "web"
+run = "make test-web"
+reads = ["web/**", "api/schema.json"]
+
+[[gates.part]]
+id = "rest"
+run = "make test-rest"
+reads = ["**", "!web/**"]
+```
+
+一个检出里第一次 `harness verify` 运行 `make verify`，通过后每个部分都算通过。此后，只有当某部分读取的文件与它上次通过时不同，它才会再次运行。`harness verify`、`harness dod check` 和 `harness done` 都这样判断。比较的是内容，不是与某个分支的差异。
+
+- 有变化的文件不属于任何部分时，运行整条命令；改动涉及所有部分时也一样。
+- `reads` 必须写全会影响该部分结果的文件，包括共用代码和测试数据。harness 无法替你检查这一点。建议从 `**` 开始，再用 `!` 排除确定无关的文件。
+- git 忽略的文件和仓库之外的工具不在比较范围内。`harness verify --whole` 运行全部；如果失败，会丢弃为这棵代码树记住的结果。CI 里请保留整条命令。
+- 新增或修改部分会让门禁少跑一些检查，所以和其他削弱一样，要先问人。
 
 项目可以让工程师更严格。它不能授予权限：`decision = "allow"` 的项目规则会被忽略并报告。它也不能悄悄放松自己：工程师记住每个检出接受的契约，削弱它的改动——换一个 `verify` 命令、移除检查或绊线、关闭通用项——会变成向人的提问，未经同意不生效（→ [项目契约](authorization.zh-CN.md#项目契约)）。
 

@@ -49,7 +49,7 @@ const ENGINEER_TABLES: &[&str] = &[
 ];
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority",
+    "packs", "owners", "priority", "delivery",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -633,6 +633,49 @@ pub struct Gates {
     pub interrogate_layers: Vec<String>,
     /// Require `--recommend` on `harness task block` so escalations carry options and a recommendation.
     pub require_block_recommendation: bool,
+    /// Parts of the gate that need not run again while the files they read stay the same.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub part: Vec<GatePart>,
+}
+
+/// One part of the verification gate: a command, and every tracked or untracked file that can change
+/// its answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GatePart {
+    pub id: String,
+    pub run: String,
+    /// Globs; `!` in front leaves files out again.
+    pub reads: Vec<String>,
+}
+
+impl GatePart {
+    pub fn covers(&self, path: &str) -> bool {
+        let matches = |pattern: &str| util::glob_match(path, pattern);
+        self.reads.iter().any(|glob| !glob.starts_with('!') && matches(glob))
+            && !self.reads.iter().any(|glob| glob.strip_prefix('!').is_some_and(matches))
+    }
+}
+
+impl Gates {
+    /// The parts, or why they cannot be used. One bad part spoils them all: leaving it out would leave
+    /// out its check.
+    pub fn parts(&self) -> std::result::Result<&[GatePart], String> {
+        let mut seen = std::collections::BTreeSet::new();
+        for part in &self.part {
+            let id = part.id.trim();
+            if id.is_empty() || !seen.insert(id) {
+                return Err(format!("[[gates.part]] `{id}`: every part needs an id of its own"));
+            }
+            if part.run.trim().is_empty() {
+                return Err(format!("[[gates.part]] `{id}`: `run` is empty"));
+            }
+            if !part.reads.iter().any(|glob| !glob.trim().is_empty() && !glob.starts_with('!')) {
+                return Err(format!("[[gates.part]] `{id}`: `reads` names no file"));
+            }
+        }
+        Ok(&self.part)
+    }
 }
 
 impl Default for Gates {
@@ -642,6 +685,7 @@ impl Default for Gates {
             timeout_minutes: 30,
             interrogate_layers: Vec::new(),
             require_block_recommendation: false,
+            part: Vec::new(),
         }
     }
 }
@@ -911,6 +955,8 @@ impl Default for OwnersConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectConfig {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub delivery: crate::remote::Policies,
     pub project: ProjectIdentity,
     pub gates: Gates,
     pub dod: DodConfig,
@@ -936,6 +982,7 @@ pub struct ProjectConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
+            delivery: BTreeMap::new(),
             project: ProjectIdentity::default(),
             gates: Gates::default(),
             dod: DodConfig::default(),
@@ -1210,6 +1257,7 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
         );
     }
     config.state.dir = dir.trim_start_matches('/').to_string();
+    crate::remote::validate(&config.delivery)?;
     config.priority.ladder = neat_ladder(&path, &config.priority.ladder)?;
     Ok(config)
 }

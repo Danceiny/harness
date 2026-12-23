@@ -704,6 +704,9 @@ struct StopState {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct SessionState {
+    // The current turn, including after closing the task. A new prompt clears only this view.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    outputs: crate::remote::Catalog,
     id: String,
     tools: i64,
     stop: StopState,
@@ -752,6 +755,22 @@ pub fn session_identity(project: &Project, session: &str) -> (String, String) {
     }
     let state = read_session_state(project, session);
     (state.agent, state.model)
+}
+
+pub(crate) fn remember_outputs(project: &Project, task: &Task) -> Result<()> {
+    if task.outputs.is_empty() {
+        return Ok(());
+    }
+    let mut session = tasks::current_session();
+    if session.is_empty() {
+        session = task.session.clone();
+    }
+    if !session.is_empty() {
+        let mut state = read_session_state(project, &session);
+        crate::remote::merge(&mut state.outputs, &task.outputs);
+        write_session_state(project, &session, &mut state)?;
+    }
+    Ok(())
 }
 
 fn write_session_state(project: &Project, session: &str, state: &mut SessionState) -> Result<()> {
@@ -1108,6 +1127,9 @@ fn prompt(run: &mut Run) -> Result<()> {
     state.mode = mode;
     // The human spoke: a new stretch of work begins. The moment is kept for the stop gate, so a
     // task closed after it is read as this turn's outcome (see `closed_done_this_session`).
+    if !own && !text.is_empty() {
+        state.outputs.clear();
+    }
     let spoke = util::iso(util::now());
     state.stop = StopState {
         prompted: spoke,
@@ -1581,8 +1603,46 @@ fn post_tool(run: &mut Run) -> Result<()> {
     }
     let mut state = load_session(run);
     state.tools += 1;
-    save_session(run, &mut state)?;
     let tool = run.text("tool_name");
+    if !run.delegated() {
+        if let Some(project) = run.project.as_ref() {
+            let policies = &project.config()?.delivery;
+            if let Some(event) = crate::remote::observe(
+                policies,
+                &tool,
+                &run.payload["tool_input"],
+                &run.payload["tool_response"],
+            ) {
+                let apply = |out: &mut crate::remote::Catalog| {
+                    crate::remote::register(
+                        out,
+                        policies,
+                        &event.provider,
+                        &event.url,
+                        "tool",
+                        event.revision.clone(),
+                        event.read,
+                    )
+                };
+                let mut task = session_task(run, &state)?.filter(|t| t.state == "active");
+                let catalog = task
+                    .as_mut()
+                    .map(|t| &mut t.outputs)
+                    .unwrap_or(&mut state.outputs);
+                match apply(catalog){
+                    Ok(true)=>{
+                        if let Some(task)=task.as_mut(){
+                            tasks::save(task)?;
+                            crate::remote::merge(&mut state.outputs,&task.outputs);
+                        }
+                    },
+                    Ok(false)=>(),
+                    Err(_)=>run.say("No stable remote entry captured. Record an allowed permalink with harness task output before handoff."),
+                }
+            }
+        }
+    }
+    save_session(run, &mut state)?;
     // Only structured writes to the user delivery directory are strong enough here.
     // Shell scripts and generated files are covered by the actual links at Stop.
     if matches!(tool.as_str(), "Write" | "Edit" | "write_file") && !run.delegated() {
@@ -1787,13 +1847,32 @@ fn stop(run: &mut Run) -> Result<()> {
     // An active retry may end with a plain blocker report, never with the same unchecked link.
     let message = run.text("last_assistant_message");
     let message = message.as_str();
+    let mut state = load_session(run);
+    let task = session_task(run, &state)?;
+    if let Some(task) = task.as_ref() {
+        crate::remote::merge(&mut state.outputs, &task.outputs);
+    }
+    if let Some(project) = run.project.as_ref() {
+        if let Ok(config) = project.config() {
+            if let Some(reason) = crate::remote::gap(&state.outputs, &config.delivery, message) {
+                let mark = format!("remote-delivery:{}", util::digest(&reason, 8));
+                return refuse_stop(
+                    run,
+                    &mut state,
+                    task.as_ref(),
+                    vec![reason],
+                    vec![mark],
+                    "remote-delivery",
+                );
+            }
+        }
+    }
     let files = crate::delivery::links(Path::new(&run.cwd), message);
     if !files.is_empty() {
-        let mut state = load_session(run);
         let producer = crate::delivery::producer(&run.session);
         let project = run.project.as_ref().expect("adopted");
-        let held = session_task(run, &state)?.filter(|task| task.state == "active");
-        let gap = if let Some(mut task) = held.clone() {
+        let held = task.as_ref().filter(|task| task.state == "active");
+        let gap = if let Some(mut task) = held.cloned() {
             crate::delivery::require(&mut task, &files, &producer)?
         } else {
             let closed = tasks::all_tasks()?;
@@ -1819,7 +1898,7 @@ fn stop(run: &mut Run) -> Result<()> {
             return refuse_stop(
                 run,
                 &mut state,
-                held.as_ref(),
+                held,
                 vec![reason],
                 vec![mark],
                 "output-review",
@@ -1828,7 +1907,6 @@ fn stop(run: &mut Run) -> Result<()> {
     }
     // Whether the tool is already continuing after a refusal (`stop_hook_active`) changes nothing
     // here: this stop is judged like the first, and the limits in `refuse_stop` end the loop.
-    let mut state = load_session(run);
     let waits = background_waits(run);
     if !waits.is_empty() && state.stop.waited != waits && crate::claims::claims(message).is_empty()
     {
@@ -1850,8 +1928,6 @@ fn stop(run: &mut Run) -> Result<()> {
             trouble
         ));
     }
-    let task = session_task(run, &state)?;
-
     if cfg.inbox.require_triage {
         let project = run.project.as_ref().expect("the project is found");
         let waiting = inbox::untriaged(

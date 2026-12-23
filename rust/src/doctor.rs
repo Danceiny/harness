@@ -548,8 +548,13 @@ pub fn run(project: Option<&Project>) -> Report {
                 "repair or reinstall the CLI; a directory alone does not mean the tool can run",
             );
         }
+        let hooks_disabled = if item.name == "claude" {
+            integrations::claude_hooks_disabled(project)
+        } else {
+            Vec::new()
+        };
         if item.name == "claude" {
-            for path in integrations::claude_hooks_disabled(project) {
+            for path in &hooks_disabled {
                 report.add(
                     WARN,
                     format!(
@@ -572,8 +577,9 @@ pub fn run(project: Option<&Project>) -> Report {
         let scopes: Vec<String> = wired.keys().cloned().collect();
         let plugin = item.name == "claude" && integrations::claude_plugin_installed();
         // A directory that was found is not a usable install when the CLI cannot start.
-        // Keep the warning above; do not also call the tool wired in or OK.
-        if cli_problem.is_empty() {
+        // disableAllHooks silences installed Claude Code hooks. Keep those warnings;
+        // do not also call the tool wired in or OK.
+        if cli_problem.is_empty() && hooks_disabled.is_empty() {
             if item.scopes.is_empty() {
                 report.add(OK, format!("{label}: {}", row.present), "");
             } else if !stale.is_empty() {
@@ -668,7 +674,7 @@ pub fn run(project: Option<&Project>) -> Report {
                 }
             }
         }
-        if cli_problem.is_empty() && plugin && !wired.is_empty() {
+        if cli_problem.is_empty() && hooks_disabled.is_empty() && plugin && !wired.is_empty() {
             let keep: Vec<String> = scopes
                 .iter()
                 .map(|scope| {
@@ -1142,6 +1148,81 @@ mod tests {
         assert!(
             !text.contains("disableAllHooks is true"),
             "false must not warn: {text}"
+        );
+    }
+
+    fn claude_lines(report: &Report) -> Vec<String> {
+        lines(report)
+            .into_iter()
+            .filter(|line| line.contains("Claude Code"))
+            .collect()
+    }
+
+    fn assert_disabled_hooks_are_not_usable(report: &Report) {
+        let text = lines(report).join("\n");
+        let tool = claude_lines(report);
+        assert!(
+            tool.iter()
+                .any(|line| line.contains("disableAllHooks is true")
+                    && line.contains("harness hooks do not run")),
+            "{text}"
+        );
+        assert!(
+            !tool.iter().any(|line| line.contains("wired in")),
+            "disableAllHooks must not also report Claude Code as wired in: {text}"
+        );
+        assert!(
+            !tool
+                .iter()
+                .any(|line| line.trim_start().starts_with(OK.trim())),
+            "disableAllHooks must not also report Claude Code as OK: {text}"
+        );
+    }
+
+    #[test]
+    fn disable_all_hooks_is_not_reported_as_wired_in_or_ok() {
+        let mut home = Home::new("doctor-hooks-wired-");
+        let user = home.dir.path().join("user");
+        let claude = user.join(".claude");
+        fs::create_dir_all(&claude).unwrap();
+        home.set_more("HOME", user.to_str().unwrap());
+        home.set_more("CLAUDE_CONFIG_DIR", claude.to_str().unwrap());
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        let args = crate::integrations::IntegrateArgs {
+            tools: vec!["claude".to_string()],
+            ..Default::default()
+        };
+        crate::integrations::cmd_integrate(&args, &mut |_| {}, &mut |_| {}).unwrap();
+        let settings = claude.join("settings.json");
+        let mut data = crate::util::read_json(&settings).unwrap().unwrap();
+        data.as_object_mut()
+            .unwrap()
+            .insert("disableAllHooks".to_string(), serde_json::Value::Bool(true));
+        crate::util::write_json(&settings, &data, 0o600).unwrap();
+        let wired = fs::read_to_string(&settings).unwrap();
+        assert!(
+            wired.contains("--agent claude"),
+            "hooks are in place before doctor runs: {wired}"
+        );
+        let report = run(None);
+        assert_disabled_hooks_are_not_usable(&report);
+
+        data.as_object_mut().unwrap().insert(
+            "disableAllHooks".to_string(),
+            serde_json::Value::Bool(false),
+        );
+        crate::util::write_json(&settings, &data, 0o600).unwrap();
+        let report = run(None);
+        let text = lines(&report).join("\n");
+        assert!(
+            !text.contains("disableAllHooks is true"),
+            "false must not warn: {text}"
+        );
+        assert!(
+            claude_lines(&report)
+                .iter()
+                .any(|line| line.contains("wired in")),
+            "with hooks enabled, Claude Code can be reported as wired in: {text}"
         );
     }
 

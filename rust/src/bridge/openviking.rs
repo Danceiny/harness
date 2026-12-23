@@ -537,6 +537,9 @@ mod tests {
                     while !stop.load(Ordering::SeqCst) {
                         match listener.accept() {
                             Ok((mut stream, _)) => {
+                                // macOS hands the listener's non-blocking mode on: a read before the
+                                // request arrived would fail, and close the connection on the client.
+                                stream.set_nonblocking(false).unwrap();
                                 if let Some(record) = read_request(&mut stream) {
                                     let codes = status
                                         .lock()

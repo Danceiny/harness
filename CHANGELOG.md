@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Verify only what a change can break.** Name the parts of the gate and the files each reads (`[[gates.part]]`).
+  `harness verify` and `harness done` then run again only the parts whose files changed since they passed. A changed
+  file no part reads runs the whole gate; so does `harness verify --whole`. Adding or changing a part asks the human.
+
 ### Changed
 
 - **Red lines ask every time.** `money`, `data-loss`, `exposure` and `publish` never become standing: not after three
@@ -37,6 +43,8 @@ All notable changes to this project are recorded here. The format follows
   in debug builds. The same tests took 132 s instead of about 1,130 s on that machine. `HARNESS_TEST_JOBS`
   limits it; under `harness resource run` it keeps to the budget it was given.
 
+- **Public claims match the current wiring.** The capability matrix no longer says OpenCode or GitHub Copilot Stop is unwired: both stay `experimental` and use the borrowed adapter when agent-hooks or agentseam is on PATH. Grok Build and CodeBuddy write hooks from their published contracts. The integrations landscape intro matches that table. `harness doctor` still warns when Claude Code `disableAllHooks` is true, and no longer also reports Claude Code as wired in or OK. README and the command reference mention that doctor reports this key. Integration levels are unchanged.
+
 ## [0.2.5] - 2026-12-23
 
 ### Added
@@ -50,6 +58,8 @@ All notable changes to this project are recorded here. The format follows
   verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
   take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
+
+- Track remote delivery links per task and require matching readback for selected providers. Stop catches missing entries even on retry.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.

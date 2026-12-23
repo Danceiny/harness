@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **只验证改动可能弄坏的部分。** 用 `[[gates.part]]` 写明门禁的各部分及其读取的文件，`harness verify` 和 `harness done` 就只重跑所读文件有变化的部分。变化的文件不属于任何部分时运行整个门禁，`harness verify --whole` 也一样。新增或修改部分要先问人。
+
 ### Changed
 
 - **红线每次都问。** `money`、`data-loss`、`exposure` 和 `publish` 不再变成长期授权：批准三次、用 `always` 或 `harness auth grant` 都不行，在工具自带的提示里点一下也不够。**如果你依赖旧行为：** `disable`、`decision = "allow"` 和 `mode = "allow"` 不再能关掉它们；用 `[[reclassify]]` 把一个确切目标移出红线，移出后仍然会问。旧的红线授权会保留但不生效，`harness doctor` 会点名。你自己的规则也可以设成红线：`level = "red"`。
@@ -21,6 +25,8 @@
 - **hook 响应更快。** 内置绊线的正则改为命令用到时才编译，与命令开头对不上的不编译。4 核 Linux 机器上的 release 版：工具调用前从 83 ms 降到 40 ms，收到消息时从 80 ms 降到 23 ms。你自己写的规则仍在读取策略时编译并报告错误。无法编译的正则按触发处理。
 - **`make verify` 用上全部核心。** `scripts/rust-test.sh` 把单元测试分给多个进程，其他测试程序同时运行；列出的单元测试有任何一项没跑就失败。debug 构建会优化依赖。同一台机器上，同样的测试从约 1130 秒降到 132 秒。可用 `HARNESS_TEST_JOBS` 限制并发；在 `harness resource run` 下遵守分到的预算。
 
+- **公开口径与当前接线一致。** 能力矩阵不再把 OpenCode 或 GitHub Copilot 的停止列写成尚未接线：两者仍是 `experimental`，在 agent-hooks 或 agentseam 位于 PATH 时走借用适配器。Grok Build 与 CodeBuddy 按公开契约写入 hook。集成全景导语与同页表格一致。Claude Code 的 `disableAllHooks` 为 true 时，`harness doctor` 仍发出警告，并且不再同时把 Claude Code 报成已接入或 OK。README 与命令参考写明 doctor 会报告该键。集成级别未改。
+
 ## [0.2.5] - 2026-12-23
 
 ### Added
@@ -30,6 +36,8 @@
 
 - **给面板或 app 用的 JSON。** `harness board --json` 一次给出打开和已关闭的任务、最近判定、等待中的请求和请示。`auth list`、`auth show`、`ask list`、`evidence list` 和 `evidence show` 也支持 `--json`。它们不运行检查，也不写入任何内容。每组判定都说明代码树此后有没有改过。
 - **自动复核交付文件。** 已接入的项目会在停止和完成摘要中识别下载目录里的常用成品及检出目录里的办公文档。下载目录的结构化写入可提前触发。另一有标识的会话须对该版本签收。普通问答和代码引用无需新增操作。
+
+- 按任务保留远端交付链接，按服务选择是否强制核对回读版本。Stop 重试时仍检查入口。
 
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
 

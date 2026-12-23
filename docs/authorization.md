@@ -281,7 +281,7 @@ switches off, its own tripwires — is in `.harness/project.toml`, a file the ag
 remembers the contract it accepted for each checkout, and compares:
 
 - **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
-- **Weakening** it — changing `verify`, removing or changing a check or a tripwire, disabling a generic item
+- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]`, removing or changing a check or a tripwire, disabling a generic item
   — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
   dispute keeps the task from closing.
 - `harness init --accept`, run by you, takes the file as it stands.

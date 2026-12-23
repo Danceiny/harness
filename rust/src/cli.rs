@@ -751,6 +751,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task output",
+            "Record a remote permalink without claiming the provider has verified it.",
+            false,
+            vec![task_opt(),opt("revision","expected remote version for a later readback")],
+            vec![text("provider","feishu, ui, mail or a project delivery provider"), text("url","stable HTTPS entry")],
+        );
+        entry(
+            &mut all,
             "task show",
             "Show a task.",
             false,
@@ -1284,7 +1292,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "verify",
             "Run the project's verification gate, recorded as evidence.",
             false,
-            vec![task_opt()],
+            vec![
+                flag("whole", "run the whole command, whatever passed before"),
+                task_opt(),
+            ],
             vec![],
         );
         entry(

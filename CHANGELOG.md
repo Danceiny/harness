@@ -28,6 +28,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- [Codex approval cards](docs/authorization.md) bind one-time host decisions to a repository and its requesting checkout, with explicit receipt readback (#108). The host pinned to any checkout of a repository presents requests filed in any of its linked worktrees (the card names the requesting checkout); a request from another repository is refused. `sh integrations/codex/install.sh` installs or refreshes the bundle and the `harness_approval` MCP entry in one command.
 - **A panel in Claude Code.** With the plugin, `/harness-board` shows what waits for you and what the task in hand
   still lacks; one line above the prompt says it in short. It can draft an approval; only you can send it. Run in
   a real terminal client; the desktop, VS Code and mobile apps are unverified.
@@ -35,7 +36,6 @@ All notable changes to this project are recorded here. The format follows
 - **JSON for a panel or an app.** `harness board --json` is one snapshot of open and closed tasks, their last
   verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
   take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
-
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.

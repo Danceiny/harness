@@ -1193,8 +1193,9 @@ pub fn classify<'a>(
 
 const AUTHORITY_FILES: [&str; 3] = ["auth.json", "policy.toml", "engineer.toml"];
 const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
-const HUMAN_VERBS: [(&str, &str); 7] = [
+const HUMAN_VERBS: [(&str, &str); 8] = [
     ("auth", "approve"),
+    ("auth", "codex-reply"),
     ("auth", "deny"),
     ("auth", "grant"),
     ("auth", "revoke"),
@@ -1313,7 +1314,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\],\s\\]{1,8}(?:-C["'\],\s\\]{1,8}[^\s"',]+["'\],\s\\]{1,8})?(?:auth["'\],\s\\]{1,8}(?:approve|deny|grant|revoke)\b|auth["'\],\s\\]{1,8}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,8}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\],\s\\]{1,8}(?:-C["'\],\s\\]{1,8}[^\s"',]+["'\],\s\\]{1,8})?(?:auth["'\],\s\\]{1,8}(?:approve|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,8}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,8}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -3032,6 +3033,21 @@ pub fn decide(
     always: bool,
     within: &str,
 ) -> Result<Outcome> {
+    decide_checked(request_id, approve, via, once, note, always, within, None)
+}
+
+/// Recheck a displayed request under the same lock that records the decision.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decide_checked(
+    request_id: &str,
+    approve: bool,
+    via: &str,
+    once: bool,
+    note: &str,
+    always: bool,
+    within: &str,
+    displayed: Option<&Value>,
+) -> Result<Outcome> {
     let mut outcome = Outcome {
         request: Value::Null,
         grant: Value::Null,
@@ -3069,6 +3085,9 @@ pub fn decide(
                 }
                 if state_name != "pending" {
                     bail!("request {} is already {}", request_id, state_name);
+                }
+                if displayed.is_some_and(|old| old != &state["requests"][request_id.as_str()]) {
+                    return Err(HarnessError::refused("request changed while answering; read it again"));
                 }
                 // A request filed in a project is answered there: a conversation elsewhere is not
                 // the place to say yes to it. One filed outside every project — from a repository
@@ -5112,6 +5131,7 @@ mod tests {
         let _home = Home::new("auth-self-");
         for command in [
             "harness auth approve R-20260101-abcdef",
+            "harness auth codex-reply R-1 approve --binding x",
             "bin/harness auth deny R-1",
             "harness auth grant money",
             "HARNESS_HUMAN_CHANNEL=x harness auth approve R-1",

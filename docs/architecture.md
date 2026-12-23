@@ -338,3 +338,22 @@ the reachable Git commit and a binary-capable diff, including staged changes. In
 untracked inputs separately. Keep a complete snapshot when the base cannot be retained.
 Never hard-link a mutable source into evidence. A storage optimization must preserve independent
 reads after the source changes or an older record expires.
+
+### Proposed host policy for Rust, Go and TypeScript
+
+Budget by filesystem across all workers. Count allocated bytes once per device and inode,
+report shared clone sizes as estimates, and verify reclaimed space with free-space readings.
+Before admitting a build, reserve its recent peak growth plus a free-space floor. If the
+estimate is unknown, run one measured build. Under pressure, stop speculative builds, evict
+cold reproducible caches to a higher free-space watermark, then recheck before admitting work.
+
+| Stack | Reuse | Reclaim first when idle |
+| --- | --- | --- |
+| Rust | Registry and compatible compiler outputs | Per-worktree incremental sessions |
+| Go | The build and module caches reported by Go | Cold build entries through Go tooling |
+| TypeScript | Package store and immutable task results | Tool caches and regenerable build metadata |
+
+Keep mutable outputs isolated. Key reusable results by toolchain, platform, flags, dependency
+lock, inputs and relevant environment. Exclude active leases, installed dependencies, offline
+sources, release outputs and evidence from eviction. Unknown paths are report-only. Require
+a dry run with reasons and estimated bytes before enabling a new cleanup adapter.

@@ -14,24 +14,23 @@ import sys
 import time
 from pathlib import Path
 
+LISTENER = Path(__file__).resolve().parent / "listener.py"
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
-    parser.add_argument("--root", required=True)
     parser.add_argument("--state", required=True)
     args = parser.parse_args()
 
     child = subprocess.Popen(
         [
             sys.executable,
-            "-m",
-            "http.server",
+            str(LISTENER),
+            "--port",
             str(args.port),
-            "--bind",
+            "--host",
             "127.0.0.1",
-            "--directory",
-            args.root,
         ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

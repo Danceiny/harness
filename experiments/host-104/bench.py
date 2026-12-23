@@ -241,7 +241,7 @@ def unknown_items() -> list[dict]:
             "kind": "unknown",
             "what": "real network-bound dev server startup latency",
             "value": None,
-            "why": "only a local 127.0.0.1 http.server listener is measured",
+            "why": "only a local 127.0.0.1 listener is measured",
         },
     ]
 

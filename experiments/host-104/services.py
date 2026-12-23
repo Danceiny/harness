@@ -520,8 +520,6 @@ class Services:
                 str(DEV_SERVER),
                 "--port",
                 str(port),
-                "--root",
-                str(root),
                 "--state",
                 str(state_file),
             ],

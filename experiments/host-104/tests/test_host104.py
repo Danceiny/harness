@@ -306,13 +306,11 @@ class LeaseSandboxTest(unittest.TestCase):
         squatter = subprocess.Popen(
             [
                 sys.executable,
-                "-m",
-                "http.server",
+                str(services.FIXTURES / "listener.py"),
+                "--port",
                 str(port),
-                "--bind",
+                "--host",
                 "127.0.0.1",
-                "--directory",
-                str(self.checkout),
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

@@ -67,7 +67,7 @@ change (macOS arm64, Python 3.14; the exact run is recorded in the PR evidence).
 | unknown | real Vite optimizer / Next build output warm vs cold time | not measured (no real toolchain) |
 | unknown | real Chromium memory and profile size | not measured (stand-in browser) |
 | unknown | host-wide idle process count | not measured (only registered leases are counted) |
-| unknown | real network-bound dev server startup latency | not measured (local 127.0.0.1 http.server only) |
+| unknown | real network-bound dev server startup latency | not measured (local 127.0.0.1 listener only) |
 
 ## Files
 
@@ -77,6 +77,7 @@ change (macOS arm64, Python 3.14; the exact run is recorded in the PR evidence).
 | `services.py` | lease-backed resources through the real `harness` binary: `Sandbox` (scratch home, engineer, git checkouts/worktrees, tasks), `Services` (ports, browser profiles, watchers, dev servers, registered-process observation) |
 | `fixtures/compiler.py` | deterministic local compiler stand-in (PBKDF2 work per file, manifest of input/output digests, optional failure and sleep) |
 | `fixtures/devserver.py` | dev-server owner stand-in: starts a local HTTP listener child in its own process group; killing only the owner orphans the listener on purpose |
+| `fixtures/listener.py` | minimal 127.0.0.1 HTTP listener (bare `socket`, no `socket.getfqdn` reverse lookup) used by the dev server and the unleased squatter |
 | `fixtures/watcher.py` | watcher stand-in: records which paths it would watch, excluding generated trees |
 | `fixtures/browser.py` | browser stand-in: holds a profile directory, writes `Cookies` and a `Downloads` directory |
 | `fixtures/port_free.py` | exit 0 when a local port can be bound; used as the recorded cleanup of a port lease |
@@ -98,8 +99,10 @@ change (macOS arm64, Python 3.14; the exact run is recorded in the PR evidence).
   cookie jar and a downloads directory; it does not launch Chromium, load pages, or share anything
   over the network. Cookie isolation is asserted on the cookie file and its path, which is the
   mechanism a real browser profile provides, not on browser internals.
-- **The watcher and dev server are stand-ins.** The dev server is a local `python3 -m http.server`
-  child in the owner's process group; the watcher records the path list it would watch. Real
+- **The watcher and dev server are stand-ins.** The dev server is a local bare-socket HTTP listener
+  (`fixtures/listener.py`, deliberately not `http.server`: its `server_bind` calls
+  `socket.getfqdn`, which blocks on some hosts such as GitHub's macOS runners) child in the owner's
+  process group; the watcher records the path list it would watch. Real
   watchers (inotify/FSEvents) and real dev servers (Vite, Next, webpack) were not exercised.
 - **Host-wide process counts are unknown.** Idle counts are over processes this engineer registered
   as leases; the experiment deliberately never scans the host for processes to kill.

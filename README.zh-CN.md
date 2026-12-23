@@ -126,6 +126,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 - **按需加载的方法论。** 一页纸工程手册，通过 `harness playbook` 按需读取，不塞爆常驻上下文。→ [docs/methodology.zh-CN.md](docs/methodology.zh-CN.md)
 **正在推进和验证（路线图，今天还不是已上线命令）：**
 
+- [让项目规则随仓库交接（ORG-X0）](docs/design-brief.zh-CN.md#org-x0-让项目规则随仓库交接)（[#163](https://github.com/Danceiny/harness/issues/163)，P1，待排期）。首次明确纠正时，把长期要求写入项目规范或检查，再让没有个人记忆的另一个 Agent 在新任务中验证。
 - 根据企业现实约束自动生成可修订的组织编排方案（[#28](https://github.com/Danceiny/harness/issues/28)）。
 - 独立验证高层：跨 Agent 交叉反例审查，以及把验证器漏检与误报自动回流进 RSI 的闭环。
 - Seller 体系——客户洞察、六类转化归因与市场反馈直接驱动研发排期（[#38](https://github.com/Danceiny/harness/issues/38)）——以及同时覆盖 Builder 与 Seller 的 RSI（[#14](https://github.com/Danceiny/harness/issues/14)）。

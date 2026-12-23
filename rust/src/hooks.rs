@@ -1521,6 +1521,29 @@ fn extract_ask_user_answers(payload: &Value) -> Option<String> {
     }
 }
 
+fn written_output(run: &Run, state: &SessionState) -> Result<Option<String>> {
+    let Some(raw) = run
+        .payload
+        .pointer("/tool_input/file_path")
+        .or_else(|| run.payload.pointer("/tool_input/path"))
+        .and_then(Value::as_str)
+    else {
+        return Ok(None);
+    };
+    let Some(file) = crate::delivery::candidate(Path::new(&run.cwd), raw) else {
+        return Ok(None);
+    };
+    if !file.starts_with(util::realpath(&paths::user_home().join("Downloads")))
+        || !config::load_engineer()?.stop.enforce
+    {
+        return Ok(None);
+    }
+    let Some(mut task) = session_task(run, state)?.filter(|t| t.state == "active") else {
+        return Ok(None);
+    };
+    crate::delivery::require(&mut task, &[file], &run.session)
+}
+
 fn post_tool(run: &mut Run) -> Result<()> {
     let tool_use_id = run.text("tool_use_id");
     let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
@@ -1553,6 +1576,13 @@ fn post_tool(run: &mut Run) -> Result<()> {
     state.tools += 1;
     save_session(run, &mut state)?;
     let tool = run.text("tool_name");
+    // Only structured writes to the user delivery directory are strong enough here.
+    // Shell scripts and generated files are covered by the actual links at Stop.
+    if matches!(tool.as_str(), "Write" | "Edit" | "write_file") && !run.delegated() {
+        if let Some(message) = written_output(run, &state)? {
+            run.say(&message);
+        }
+    }
     if !run.delegated() && matches!(tool.as_str(), "AskUserQuestion" | "AskQuestion") {
         if let Some(answer) = extract_ask_user_answers(&run.payload) {
             let project = run.project.as_ref().expect("the project is found");
@@ -1747,6 +1777,48 @@ fn stop(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     quiet("housekeeping", || auth::settle_native(&run.session));
+    // An active retry may end with a plain blocker report, never with the same unchecked link.
+    let message = run
+        .payload
+        .get("last_assistant_message")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let files = crate::delivery::links(Path::new(&run.cwd), message);
+    if !files.is_empty() {
+        let mut state = load_session(run);
+        let producer = crate::delivery::producer(&run.session);
+        let project = run.project.as_ref().expect("adopted");
+        let gap = if let Some(mut task) = session_task(run, &state)?.filter(|t| t.state == "active")
+        {
+            crate::delivery::require(&mut task, &files, &producer)?
+        } else {
+            let closed = tasks::all_tasks()?;
+            let covered = closed.iter().any(|t| {
+                t.state == "done"
+                    && Path::new(&t.root) == project.root
+                    && !state.is_detached(&t.id)
+                    && files
+                        .iter()
+                        .all(|file| tasks::signed_output(t, file, &producer))
+            });
+            (!covered).then(||"Output review missing. Start a task for the files before handing them off, or report the blocker without links.".to_string())
+        };
+        if let Some(reason) = gap {
+            if run.zcode {
+                refuse_stop(
+                    run,
+                    &mut state,
+                    None,
+                    vec![reason],
+                    vec!["output-review".into()],
+                    "output-review",
+                )?;
+            } else {
+                run.refuse(&reason);
+            }
+            return Ok(());
+        }
+    }
     if run.stop_hook_active() {
         // The agent is already continuing because a previous Stop hook blocked this turn: release
         // instead of looping forever.
@@ -3321,6 +3393,59 @@ mod tests {
     }
 
     // --- the stop gate -----------------------------------------------------------------------------------
+
+    #[test]
+    fn output_review_cannot_be_skipped_by_retrying_or_closing_first() {
+        let mut world = world();
+        let file = world.repo().join("final report.pdf");
+        fs::write(&file, "original").unwrap();
+        let delivery = json!({"last_assistant_message":"Draft [file](final%20report.pdf)","stop_hook_active":true});
+        assert_eq!(world.hook("stop", delivery.clone()).code, 2);
+        let id = world.make_task("Deliver report", "", &["Title correct"], &[]);
+        for _ in 0..4 {
+            let r = world.hook("stop", delivery.clone());
+            assert_eq!(r.code, 2);
+            assert!(r.stderr.contains("Output review pending"), "{}", r.stderr);
+        }
+        let mut task = tasks::load(&id).unwrap();
+        assert_eq!(task.dod.len(), 2);
+        let digest = task.dod[1].review.as_ref().unwrap().digest.clone();
+        assert!(tasks::dod_attest(&mut task, "D2", "self").is_err());
+        world.home.set_more("HARNESS_SESSION", "S1");
+        assert!(tasks::attest_review(&mut task, "D2", "self", &digest).is_err());
+        assert!(tasks::dod_review(&mut task, "D2", "AGENTS.md", vec![]).is_err());
+        assert!(tasks::dod_waive(&mut task, "D2", "skip").is_err());
+        assert!(tasks::dod_remove(&mut task, "D2", "skip").is_err());
+        world.home.set_more("HARNESS_SESSION", "S2");
+        tasks::attest_review(&mut task, "D2", "checked title", &digest).unwrap();
+        tasks::set_state(&mut task, "done", "reviewed", None).unwrap();
+        assert_eq!(world.hook("stop", delivery.clone()).code, 0);
+        fs::write(file, "changed").unwrap();
+        assert_eq!(world.hook("stop", delivery).code, 2);
+    }
+
+    #[test]
+    fn output_write_opens_a_review_before_stop_but_source_edits_do_not() {
+        let mut world = world();
+        let home = world.dir.path().to_path_buf();
+        world.home.set_more("HOME", home.to_str().unwrap());
+        let id = world.make_task("Deliver invitation", "", &["Clear terms"], &[]);
+        let dir = home.join("Downloads");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Invite.md");
+        fs::write(&file, "Invitation").unwrap();
+        for (path, count) in [
+            (world.repo().join("README.md"), 1),
+            (file.clone(), 2),
+            (file, 2),
+        ] {
+            world.hook(
+                "post-tool",
+                json!({"tool_name":"Write","tool_input":{"file_path":path}}),
+            );
+            assert_eq!(tasks::load(&id).unwrap().dod.len(), count);
+        }
+    }
 
     #[test]
     fn stopping_with_open_acceptance_items_is_refused() {

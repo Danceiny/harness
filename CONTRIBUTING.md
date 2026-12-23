@@ -55,7 +55,9 @@ machine-specific paths. If you rename a command, the test tells you where it is 
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
 - `make verify` must pass; CI runs it on Linux, and runs the installer's tests.
-- Add a line to `CHANGELOG.md` under "Unreleased".
+- Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
+- A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
+  and updates the comparison links at the bottom.
 
 ## Adding an integration
 

@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The stop gate judges every stop of a turn.** On Claude Code it refused once and let the next stop through,
+  because `stop_hook_active` was set. Now the limits alone end a turn: three refusals without progress, ten
+  against the same items, or twelve in one turn (new: `[stop] max_blocks_per_turn`). The task then stalls and you
+  are notified. Progress is another open item, a changed tree or new evidence; a bare `ls` no longer counts.
+  An unreviewed output counts against the same limits. A turn may pause once for each running subagent or check.
+
 ## [0.2.5] - 2026-12-23
 
 ### Added

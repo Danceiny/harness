@@ -512,6 +512,7 @@ class Rehearsal:
                 "withdraw": {"exit": withdraw["exit"], "stdout": one_line(withdraw["stdout"], 200)},
                 "stop_open_exit": w1_stop_open["exit"],
                 "stop_open_stderr": one_line(w1_stop_open["stderr"], 300),
+                "stop_rule": "every-stop",
                 "stop_hook_active_exit": w1_stop_active["exit"],
                 "dod_check": {"exit": w1_dod["exit"], "statuses": w1_statuses},
                 "checkpoint_exit": w1_checkpoint["exit"],
@@ -562,6 +563,7 @@ class Rehearsal:
                 "stop_open_decision": (w2_stop_open.get("parsed") or {}).get("decision"),
                 "stop_open_action": (w2_stop_open.get("parsed") or {}).get("action"),
                 "stop_open_reason": one_line((w2_stop_open.get("parsed") or {}).get("reason", ""), 300),
+                "stop_rule": "every-stop",
                 "stop_hook_active_exit": w2_stop_active["exit"],
                 "stop_hook_active_decision": (w2_stop_active.get("parsed") or {}).get("decision"),
                 "dod_after_import": {"exit": w2_dod_after_import["exit"], "statuses": w2_statuses_after_import},
@@ -844,7 +846,7 @@ class Rehearsal:
         ok("w1 force-push refused with exit 2", w1["tool_force_exit"] == 2, w1["tool_force_stderr"])
         ok("w1 auth request filed and withdrawn", bool(w1["auth_request"]) and w1["withdraw"]["exit"] == 0, w1["auth_request"])
         ok("w1 stop refused while DoD is open", w1["stop_open_exit"] == 2, w1["stop_open_stderr"])
-        ok("w1 stop releases on stop_hook_active", w1["stop_hook_active_exit"] == 0)
+        ok("w1 stop still refused with stop_hook_active", w1["stop_hook_active_exit"] == 2)
         ok("w1 D1 passes with evidence, D2 still open",
            w1["dod_check"]["statuses"].get("D1", {}).get("status") == "pass"
            and bool(w1["dod_check"]["statuses"].get("D1", {}).get("evidence"))
@@ -883,7 +885,7 @@ class Rehearsal:
         ok("w2 stop gate refuses while DoD is open (no duplicate stop judgment)",
            w2["stop_open_exit"] == 0 and w2["stop_open_decision"] == "block" and w2["stop_open_action"] == "continue"
            and "Do not stop here" in w2["stop_open_reason"], w2["stop_open_reason"])
-        ok("w2 stop releases on stop_hook_active", w2["stop_hook_active_exit"] == 0 and w2["stop_hook_active_decision"] == "allow")
+        ok("w2 stop still refused with stop_hook_active", w2["stop_hook_active_exit"] == 0 and w2["stop_hook_active_decision"] == "block")
         ok("w2 re-verifies D1 from the repo and leaves D2 open",
            w2["dod_after_import"]["statuses"].get("D1", {}).get("status") == "pass"
            and w2["dod_after_import"]["statuses"].get("D2", {}).get("status") == "fail",
@@ -1104,10 +1106,10 @@ def upgrade_replay(pinned: dict, w1_stop_open_exit: int, w1_stop_active_exit: in
         probe["subagent_stop_maps_to"] = match.group(1) if match else ""
         live["bundle_sha256"] = sha256_file(bundle / "docs" / "changelogs" / "index.md") \
             if (bundle / "docs" / "changelogs" / "index.md").is_file() else ""
-    # The stop-gate probes are the retest: same AfterAgent path, exit 2 open DoD / exit 0 active.
+    # The stop-gate probes are the retest: same AfterAgent path, exit 2 open DoD, active or not.
     probe["stop_open_dod_exit"] = w1_stop_open_exit
     probe["stop_hook_active_exit"] = w1_stop_active_exit
-    retested = (probe["stop_open_dod_exit"] == 2 and probe["stop_hook_active_exit"] == 0
+    retested = (probe["stop_open_dod_exit"] == 2 and probe["stop_hook_active_exit"] == 2
                 and probe.get("subagent_stop_maps_to") in ("AfterAgent", ""))
     doc["relevant"]["retested"] = bool(doc["relevant"]["affects_target_capability"] and retested)
     doc["relevant"]["probe"] = probe

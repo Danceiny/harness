@@ -22,7 +22,7 @@ async def test(home):
     config = home / ".config/harness-mcp/project"
     config.parent.mkdir(parents=True)
     root = Path(__file__).resolve().parent
-    server = json.loads((root / ".mcp.json").read_text())["mcpServers"]["harness"]
+    server = json.loads((root / "mcp.json").read_text())["mcpServers"]["harness"]
     params = StdioServerParameters(command=server["command"], env=env,
                                    args=[a.replace("${PLUGIN_ROOT}", str(root)) for a in server["args"]])
 

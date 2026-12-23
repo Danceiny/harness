@@ -56,6 +56,24 @@ All notable changes to this project are recorded here. The format follows
   path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
   --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
 - **Shared-adapter rehearsal on two tools (#91, ECO-02).** `experiments/eco-02/` tries one borrowed-adapter path (one `~/.agent-hooks/hooks.json` entry, one shared skill, one project contract) on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5 — on one handed-over task: worker 1 wires Gemini CLI and does D1; worker 2 reuses the same wiring with OpenCode, imports the task bundle, does D2 and closes the task. The real adapter is not on PATH here, so a labeled stand-in (`stub/`) is used; levels stay `experimental`. The replay checks the handoff, the preserved foreign hooks, the single harness `Stop`, the rollback, the failure examples, one relevant and one unrelated upgrade, a deferral record with a `harness evolve queue --timing` replay, and a cost table whose independent baseline and human minutes are unknown (never 0). Decision: keep the in-house adapter glue (`adapter_wire` + `normalize_borrowed_payload`) until a live run with the real adapter passes; drop the idea of a native in-kernel dialect. `sh experiments/eco-02/replay_eco02.sh`; `rust/tests/eco_02.rs` runs the 107 offline checks and 11 tests in `make verify`.
+- **SELL-08 customer trial window in the RSI schedule (`experiments/sell-08/`, issue #89).** Offline
+  rehearsal on synthetic data only (no publishing, customer contact, telemetry or money): one
+  replayable request per need carries problem evidence, the observation window start/end with its
+  timezone, prep and re-verify minutes, what a missed window costs, the smallest reversible
+  alternative and the owner; first qualified delivery, reuse and payment are separate blocks, and an
+  unknown amount is `unknown`, never 0. The same need appears in two samples that differ only in the
+  window: with room and a verifiable upstream change (`4c53dae`, private golden seat roots) the full
+  build is deferred; with the window moved before the next review it is re-evaluated now and the
+  reversible small trial is scheduled (or handed to the owner when no room is left) while the heavy
+  feature keeps waiting. Counterexamples: a failed restatement test changes the explanation first; no
+  demand evidence stops expansion; only a reproducible blocker on real delivery goes to Builder; an
+  interaction count never becomes revenue. The same opportunity is one queue entry (`Q-aefc97d3`,
+  `source_kind = trial-window`, shaped like an `evolve queue` Entry, unknown estimates, null score);
+  closing a window saves missed / on_time / unknown, checks the expected waiting loss with the same
+  trial action next round and records the schedule before and after (missed changes the next
+  schedule to `hand_to_owner`). `samples/timing.json` replays through `harness evolve queue
+  --timing`. Tests: `experiments/sell-08/test_sell08.py` (20), `rust/tests/sell08.rs` (3); no Rust
+  product command changed.
 - **SELL-02 second-company deployment cost model (`experiments/sell-02/`, issue #33).** An offline,
   synthetic-only trial of what a second company pays to deploy and when it pays back. Four cost
   categories (one-time setup, ongoing management, model spend, customer-specific assets; 37 items

@@ -1,0 +1,100 @@
+{
+  "schema": "harness.sell.trial-window.queue-summary/v1",
+  "experiment": "SELL-08",
+  "issue": "Danceiny/harness#89",
+  "enqueues": [
+    {
+      "sample_id": "counter-builder",
+      "duplicate": false,
+      "queued_once": true,
+      "queue_size": 1,
+      "id": "Q-aefc97d3"
+    },
+    {
+      "sample_id": "counter-message",
+      "duplicate": true,
+      "queued_once": true,
+      "queue_size": 1,
+      "id": "Q-aefc97d3"
+    },
+    {
+      "sample_id": "counter-no-demand",
+      "duplicate": true,
+      "queued_once": true,
+      "queue_size": 1,
+      "id": "Q-aefc97d3"
+    },
+    {
+      "sample_id": "same-need-slack",
+      "duplicate": true,
+      "queued_once": true,
+      "queue_size": 1,
+      "id": "Q-aefc97d3"
+    },
+    {
+      "sample_id": "same-need-urgent",
+      "duplicate": true,
+      "queued_once": true,
+      "queue_size": 1,
+      "id": "Q-aefc97d3"
+    }
+  ],
+  "entries": [
+    {
+      "effective_score": null,
+      "evolve_id": "",
+      "id": "Q-aefc97d3",
+      "kind": "candidate",
+      "manual": false,
+      "observations": 5,
+      "plan": {
+        "budget_cost_micro": {
+          "unknown": "the phrasing agent's model is not known yet"
+        },
+        "budget_seconds": {
+          "unknown": "no evidence run recorded for this trial-window candidate yet"
+        },
+        "budget_tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "falsification": "if the trial window closes with a qualified delivery without the full build, or the opportunity shows no qualified delivery at all (no demand evidence), this trial-window candidate is not needed",
+        "hypothesis": "the trial team's first qualified delivery is blocked by the parallel-verify wait; a reversible trial inside the window tests it before a full build",
+        "impact": {
+          "unknown": "impact in queue occurrences is not measured; the trial window is one opportunity, not a repeat count"
+        },
+        "marks": [
+          "opportunity:opp-parallel-verify-wait",
+          "sell08:trial-window"
+        ],
+        "repeat": {
+          "unknown": "no second sighting of this opportunity has been counted yet"
+        },
+        "source": [
+          "channel:github",
+          "evidence:Danceiny/harness#9",
+          "evidence:experiments/rsi-006/results/full-gate-metrics.json#/answers/m1_wait_minutes",
+          "evidence:experiments/sell-03/results/observation.json#/lanes/2/lock_wait_s",
+          "issue:Danceiny/harness#89",
+          "sell07:opportunity:opp-parallel-verify-wait",
+          "sell08:opportunity:opp-parallel-verify-wait",
+          "window:2026-12-23T09:00:00+08:00..2026-12-25T18:00:00+08:00",
+          "window:2027-01-04T09:00:00+08:00..2027-01-08T18:00:00+08:00"
+        ],
+        "source_kind": "trial-window",
+        "task": ""
+      },
+      "reasons": [
+        "source: trial-window for opportunity opp-parallel-verify-wait (reused from SELL-07/SELL-04)",
+        "window: 2027-01-04T09:00:00+08:00 .. 2027-01-08T18:00:00+08:00 (Asia/Shanghai)",
+        "budget: verify time unknown; tokens unknown; cost unknown",
+        "score unknown: an unknown factor makes the score unknown, never zero",
+        "merged duplicate sighting of the same opportunity opp-parallel-verify-wait (still one entry)"
+      ],
+      "reopened": null,
+      "score": null
+    }
+  ],
+  "entry_count": 1,
+  "queued_once": true,
+  "note": "every sample reuses the same SELL-07 opportunity id, so the queue holds one entry"
+}

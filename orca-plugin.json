@@ -4,7 +4,11 @@
   "name": "Harness",
   "version": "0.2.1",
   "license": "MIT",
-  "description": "Give coding agents shared acceptance criteria, evidence and handoffs. Install the full Harness CLI and resume work across agents in Orca.",
+  "description": "Turn AI agents into an engineering team. Set a shared Definition of Done, reserve key decisions for people and turn recurring mistakes into team playbooks.",
+  "cover": {
+    "path": "orca/assets/cover.jpg",
+    "alt": "You set the goal. Agents build, verify and deliver evidence. Exceptions return to you and lessons return to the team."
+  },
   "engines": {
     "orca": ">=1.4.247"
   },

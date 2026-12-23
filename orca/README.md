@@ -1,5 +1,9 @@
 # Harness for Orca
 
+![Turn AI agents into an engineering team. People set goals and resolve exceptions. Agents deliver evidence and reuse lessons.](assets/cover.jpg)
+
+Give the team a shared Definition of Done. Decide which actions need your approval. When a mistake recurs, promote the lesson into a shared rule or regression test.
+
 **How many fixes can you confidently accept in half an hour?**
 
 Keep dispatching work and reviewing diffs in Orca. Give your agents a shared definition of done with Harness. The sidebar installs the full CLI on the workspace host and opens it in the current workspace.

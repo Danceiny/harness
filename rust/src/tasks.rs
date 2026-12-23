@@ -358,6 +358,10 @@ pub struct Review {
     pub file: String,
     pub digest: String,
     pub sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub producer: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reviewer: String,
 }
 
 impl Review {
@@ -2406,6 +2410,13 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
         bail!("removing an acceptance item needs --why: it is shown in the final report");
     }
     let at = item_index(task, item_id)?;
+    if task.dod[at]
+        .review
+        .as_ref()
+        .is_some_and(|r| !r.producer.is_empty() && Path::new(&r.file).exists())
+    {
+        bail!("withdraw the output from the delivery location before removing its review");
+    }
     let item = task.dod.remove(at);
     let gone = Gone {
         id: item.id.clone(),
@@ -2482,6 +2493,9 @@ pub fn dod_waive_with(
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
     let item = &mut task.dod[at];
+    if item.review.as_ref().is_some_and(|r| !r.producer.is_empty()) {
+        bail!("an output review needs a separate reviewer; withdraw the file if it is no longer being delivered");
+    }
     item.status = "waived".to_string();
     item.why = util::one_line(why, 240);
     item.at = util::iso(moment);
@@ -2689,6 +2703,66 @@ pub fn record_expired_waivers(task: &mut Task) -> Result<Vec<String>> {
     Ok(found)
 }
 
+pub(crate) fn signed_output(task: &Task, file: &Path, session: &str) -> bool {
+    task.dod.iter().any(|item| {
+        item.status == "attested"
+            && item.review.as_ref().is_some_and(|r| {
+                r.producer == session
+                    && !r.reviewer.is_empty()
+                    && r.reviewer != session
+                    && Path::new(&r.file) == file
+                    && r.current(Path::new(&task.root))
+            })
+    })
+}
+
+pub(crate) fn require_output(task: &mut Task, file: &Path, session: &str) -> Result<(Item, bool)> {
+    let root = PathBuf::from(&task.root);
+    let producer = session;
+    let at = task.dod.iter().position(|i| {
+        i.review
+            .as_ref()
+            .is_some_and(|r| !r.producer.is_empty() && Path::new(&r.file) == file)
+    });
+    let at = if let Some(at) = at {
+        at
+    } else {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        add_item(task, &format!("Recipient review of {name}"), "", &[])?;
+        task.dod.len() - 1
+    };
+    let item = &mut task.dod[at];
+    if let Some(r) = &item.review {
+        if r.producer == producer
+            && r.current(&root)
+            && (item.status == "open"
+                || (item.status == "attested" && !r.reviewer.is_empty() && r.reviewer != producer))
+        {
+            return Ok((item.clone(), false));
+        }
+    }
+    let mut review = Review {
+        file: file.to_string_lossy().into_owned(),
+        producer: producer.into(),
+        reviewer: String::new(),
+        sources: item
+            .review
+            .as_ref()
+            .map(|r| r.sources.clone())
+            .unwrap_or_default(),
+        digest: String::new(),
+    };
+    review.digest = review.fingerprint(&root)?;
+    item.review = Some(review);
+    item.status = "open".into();
+    item.evidence.clear();
+    item.head = None;
+    item.at = util::iso(util::now());
+    let item = item.clone();
+    note(task, &format!("output.review {}", item.id));
+    Ok((item, true))
+}
+
 pub fn dod_review(
     task: &mut Task,
     item_id: &str,
@@ -2700,8 +2774,24 @@ pub fn dod_review(
     if !item.check.is_empty() || item.status == "waived" {
         bail!("review needs a manual, non-waived item");
     }
+    let producer = item
+        .review
+        .as_ref()
+        .map(|r| r.producer.clone())
+        .unwrap_or_default();
+    let file = if !producer.is_empty() {
+        let path = std::fs::canonicalize(Path::new(&task.root).join(file))?;
+        if path != Path::new(&item.review.as_ref().unwrap().file) {
+            bail!("a delivery review cannot be redirected to a different file");
+        }
+        path.to_string_lossy().into_owned()
+    } else {
+        file.into()
+    };
     let mut review = Review {
-        file: file.into(),
+        file,
+        producer,
+        reviewer: String::new(),
         sources,
         digest: String::new(),
     };
@@ -2739,9 +2829,16 @@ pub fn attest_review(
     }
     let root = PathBuf::from(&task.root);
     let item = &mut task.dod[at];
-    if let Some(review) = &item.review {
+    if let Some(review) = &mut item.review {
+        let reviewer = current_session();
+        if !review.producer.is_empty() && (reviewer.is_empty() || reviewer == review.producer) {
+            bail!("a delivered file needs a different identified reviewer session");
+        }
         if digest != review.digest || !review.current(&root) {
             bail!("missing or stale --review digest; run dod review again on the finished file");
+        }
+        if !review.producer.is_empty() {
+            review.reviewer = reviewer;
         }
     } else if !digest.is_empty() {
         bail!("start dod review on this item first");
@@ -3151,16 +3248,30 @@ pub fn block_with_evidence(
 /// directories, and stopping at two hundred repositories. A root with no repository records an
 /// empty list, and the task says so in its history.
 pub fn baselines(root: &Path) -> Vec<Baseline> {
+    repo_paths(root)
+        .iter()
+        .map(|relative| {
+            if relative.is_empty() {
+                baseline_record(root, "")
+            } else {
+                baseline_record(&root.join(relative), relative)
+            }
+        })
+        .collect()
+}
+
+/// The repositories [`baselines`] records, by their path below the root ("" is the root itself).
+fn repo_paths(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if is_repo_root(root) {
-        out.push(baseline_record(root, ""));
+        out.push(String::new());
     }
     let mut visits = 0usize;
     walk_repos(root, root, 0, &mut out, &mut visits);
     out
 }
 
-fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Baseline>, visits: &mut usize) {
+fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, visits: &mut usize) {
     if depth >= WALK_DEPTH || out.len() >= WALK_LIMIT || *visits >= WALK_VISITS {
         return;
     }
@@ -3193,7 +3304,7 @@ fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Baseline>, vi
                 .strip_prefix(root)
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            out.push(baseline_record(&child, &relative));
+            out.push(relative);
         }
         walk_repos(root, &child, depth + 1, out, visits);
     }
@@ -4306,7 +4417,13 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
         "content": content,
         "results": results
             .iter()
-            .map(|r| json!({"id": r.id, "status": r.status}))
+            .map(|r| json!({
+                "id": r.id,
+                "status": r.status,
+                "text": r.text,
+                "source": r.source,
+                "evidence": r.evidence,
+            }))
             .collect::<Vec<_>>(),
     });
     // One task only: replace the record, under the lock, so concurrent writers in this checkout
@@ -4332,6 +4449,42 @@ pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
         return None;
     }
     Some(data)
+}
+
+/// The tree identity [`evaluate`] would key this task's verdicts by now, for a reader: no check
+/// runs and nothing is written, in the repository or in the engineer home. Empty when git cannot say.
+pub fn content_unwritten(root: &Path, task: &Task) -> String {
+    let mut paths: Vec<String> = task
+        .baselines
+        .iter()
+        .map(|record| record.path.clone())
+        .collect();
+    for found in repo_paths(root) {
+        if !paths.contains(&found) {
+            paths.push(found);
+        }
+    }
+    let mut parts: Vec<(String, String)> = Vec::new();
+    for relative in paths {
+        let path = root.join(&relative);
+        let exclude = Project::new(&path)
+            .config()
+            .map(|config| config.state.dir.clone())
+            .unwrap_or_default();
+        let id = util::git_content_id_unwritten(&path, &exclude);
+        if id.is_empty() {
+            return String::new();
+        }
+        parts.push((relative, id));
+    }
+    match parts.as_slice() {
+        [(path, id)] if path.is_empty() => id.clone(),
+        _ => parts
+            .iter()
+            .map(|(path, id)| format!("{path}\u{0}{id}"))
+            .collect::<Vec<_>>()
+            .join("\u{0}"),
+    }
 }
 
 pub fn gaps(results: &[ItemResult]) -> Vec<&ItemResult> {

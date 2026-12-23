@@ -68,6 +68,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `handoff` | 交接文档及其可移植性检查 |
 | `inbox` | 人的消息及其归类 |
 | `brief` | 会话简报与每条消息上的时间行 |
+| `snapshot` | 面板或 app 读取的、带版本的只读 JSON |
 | `hooks` | `harness hook` 背后的事件处理器 |
 | `route` | 模型分层、工单、`delegate`、`drive` |
 | `memory` | 记忆文件、教训及其提升 |

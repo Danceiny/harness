@@ -4,7 +4,11 @@
 - **Promise:** Give me an idea. I'll help you build it, find customers, sell it, and improve it.
 - **Mechanism:** Invest tokens. Accumulate capabilities. Compound returns.
 
-[简体中文](README.zh-CN.md) · [Why](#the-bottleneck-is-no-longer-building) · [Architecture](#the-company-loop) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Sixty seconds](#sixty-seconds) · [Works with](#works-with) · [Docs](docs/README.md)
+[简体中文](README.zh-CN.md) · [The first act](#the-first-act) · [Why](#the-bottleneck-is-no-longer-building) · [Architecture](#the-company-loop) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Works with](#works-with) · [Docs](docs/README.md)
+
+**Would you ship this fix?** One tap works. A retry charges twice. Change sessions and see whether the next engineer can find the failed check, reuse it and explain what still blocks release.
+
+[Inspect the demo](orca/handoff.sh) · [Try it in Orca](orca/README.md) · From this checkout, run `sh orca/handoff.sh --try`. The scripted replay uses real CLI evidence in a temporary checkout. If the CLI is missing it downloads a verified demo release. No model or payment account needed.
 
 Install `harness` today (0.2) and you get the first working seat of that system: a named engineer
 that runs alongside your coding agent, holds tasks to a machine-checked Definition of Done, gates
@@ -13,6 +17,71 @@ handoff when a session ends.
 
 One static Rust binary on macOS and Linux. Plain files on disk. No daemon, no database, no
 separate account.
+
+## The first act
+
+The promise starts when one idea becomes work a human can accept. Today that work is a coding
+task. You give the goal and the boundaries you will not give away. The seat turns the rest into a
+contract, evidence bound to a commit, and a handoff the next session can open.
+
+A customer taps Pay twice. You say one sentence:
+
+> Add a retry to the payment client. Due in 3 hours. The same order must not be charged twice.
+
+The seat writes what "done" means in a form a machine can check. Retry tests have to pass, and
+idempotency has to be reviewed: a green unit test does not prove that a payment which succeeded
+before a response timeout will not charge twice.
+
+This walkthrough assumes an adopted repository, an active stop hook, and a `make test-retry`
+target. Substitute your own verify command. The transcript is the shape of the run.
+
+```text
+you     Add a retry to the payment client. Due in 3 hours.
+        The same order must not be charged twice.
+agent   harness task new "Add retry to the payment client" --due 3h \
+            --dod "The same order is not charged twice" \
+            --check "Retry tests pass :: make test-retry"
+        ...works...
+agent   (tries to stop)
+harness Do not stop here. Task T-…-add-retry is not done — due in 2h10m [sprint].
+        - D2 Retry tests pass — exit 1 — `make test-retry` … FAILED test_backoff
+agent   ...fixes it, commits, pushes...
+agent   harness done --summary "Payment client retries three times; one order, one charge"
+harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three times; one order, one charge
+          evidence: E-20260301-9d8892
+```
+
+You review the record:
+
+| Review question | Command |
+|---|---|
+| What is open or waiting on me? | `harness brief` |
+| Which acceptance items still fail? | `harness dod check` |
+| What ran, and on which commit? | `harness evidence show E-20260301-9d8892` (use your run's ID) |
+
+When the agent reaches for an action that cannot be undone, the seat stops and waits for you:
+
+```text
+agent   git push --force origin main
+harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
+you     approve R-20260301-a1b2c3
+```
+
+Close the session. Open another with the same engineer in the same checkout and ask what is still
+open, and what would prove it done. `harness brief` answers from the handoff, without a pasted
+copy of the first chat.
+
+That is **Build it**: one idea became checked work a human can accept, and the next session can
+continue it. **Find customers**, **Sell it**, and **Improve it** stay on the
+[roadmap](#what-runs-today-vs-what-we-are-building). To put this seat on your repository, start at
+[Install](#install), then:
+
+```sh
+cd your-repository
+harness init                      # detects your verify command (make verify, npm test, cargo test, ...)
+git add .harness && git commit -m "adopt harness"
+```
 
 ## The bottleneck is no longer building
 
@@ -268,49 +337,6 @@ More setup detail: [docs/engineering-start.md](docs/engineering-start.md) ·
 [docs/configuration.md](docs/configuration.md) · [docs/cli.md](docs/cli.md).
 Every page in `docs/` is available in English and Simplified Chinese: the index with both editions is
 [docs/README.md](docs/README.md) · [docs/README.zh-CN.md](docs/README.zh-CN.md).
-
-## Sixty seconds
-
-```sh
-cd your-repository
-harness init                      # detects your verify command (make verify, npm test, cargo test, ...)
-git add .harness && git commit -m "adopt harness"
-```
-
-Start your agent in that repository (this walkthrough assumes an active stop hook and a
-`make test-retry` target; substitute your own command):
-
-```text
-you     Add a retry to the payment client. Due in 3 hours.
-agent   harness task new "Add retry to the payment client" --due 3h \
-            --dod "Idempotency reviewed" --check "Retry tests pass :: make test-retry"
-        ...works...
-agent   (tries to stop)
-harness Do not stop here. Task T-…-add-retry is not done — due in 2h10m [sprint].
-        - D2 Retry tests pass — exit 1 — `make test-retry` … FAILED test_backoff
-agent   ...fixes it, commits, pushes...
-agent   harness done --summary "Payment client retries three times, idempotently"
-harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three times, idempotently
-          evidence: E-20260301-9d8892
-```
-
-Notice why idempotency review is a separate DoD item: a passing unit test does not by itself prove
-a payment that succeeded before a response timeout won't charge twice.
-
-| Review question | Command |
-|---|---|
-| What is open or waiting on me? | `harness brief` |
-| Which acceptance items still fail? | `harness dod check` |
-| What ran, and on which commit? | `harness evidence show E-20260301-9d8892` (use your run's ID) |
-
-When the agent reaches for an irreversible action, the gate stops it and asks you:
-
-```text
-agent   git push --force origin main
-harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-you     approve R-20260301-a1b2c3
-```
 
 ## Works with
 

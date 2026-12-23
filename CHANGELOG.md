@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- [Codex approval cards](docs/authorization.md) bind one-time host decisions to a checkout and action, with explicit receipt readback (#108).
+
 - **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
 
 - **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`

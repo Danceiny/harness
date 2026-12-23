@@ -395,3 +395,36 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 
 For hostile inputs, combine harness with the agent tool's own sandbox and permission system, and with
 credentials scoped to what the work needs. See [SECURITY.md](../SECURITY.md).
+
+## Codex decision cards (#108)
+
+An interactive question and a recorded decision are separate events. The [host adapter](../integrations/codex/approval.mjs)
+is for a trusted desktop host with a human-owned callback. Installing the CLI alone cannot register a
+desktop extension. The [Codex hook contract](https://learn.chatgpt.com/docs/hooks) describes prompt
+submission and tool results. Do not assume that an asynchronous choice becomes a standalone prompt.
+A transcript, quoted approval, tool result or a successful tool call never proves a new decision.
+
+1. Read `harness auth codex <id>` from the requesting checkout. The JSON includes the exact stored
+   action, a public binding, status and next step. A missing human channel, disabled chat approval,
+   a driven session or an unsupported origin gives no buttons. Show the reason and keep the original
+   request. Do not ask the user to repeat a decision already recorded.
+2. Only a separately registered human-side process may present a pending declared request.
+   The user controls the `codex` entry in the engineer's channel list. The host must pin the executable,
+   checkout and human session. Keep its environment and callback outside the agent process.
+   Pass `codexPresenter(ask)` as `present` to `codexApprovalHost({binary, cwd, present})`.
+   The host's ask function returns a trusted call ID and the corresponding structured selection
+   as `{callId, response}`. Route only the actual UI choice from the original user and session.
+   Never parse chat content as a callback or register a channel on the user's behalf.
+3. The adapter matches the call ID, question and exact answer. It submits a one-time decision with
+   `harness auth codex-reply <id> approve --binding <digest>` or its deny counterpart. This is a
+   host-only command. A binding identifies the displayed action and conveys no authority.
+   Concurrent events share one prompt. After a delivery error read again without resubmitting.
+4. Only `approved` returns 0. Retry the original gated operation once, which spends its approval.
+   Pending returns 3. Denied, expired, withdrawn or used returns 4. A used receipt never authorizes
+   a second execution. Confirm the external outcome independently, including PR head and CI job.
+
+The offline integration test uses a synthetic host event with the real CLI and a throwaway engineer.
+Run `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs`
+after building. In the live [draft PR trial](https://github.com/Danceiny/harness/pull/121), the
+user selected continue in Codex after an earlier terminal approval. The receipt remained attributed
+to the terminal. This exercised resumption and CI, not a fresh desktop-originated approval.

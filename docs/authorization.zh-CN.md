@@ -261,3 +261,14 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 - **`docker push` 不是绊线。** 标签可以移回去，镜像可以删除；如果你的镜像仓库不是这样，加一条规则。
 
 面对敌意输入，把 harness 与 Agent 工具自己的沙箱和权限系统结合，并使用按工作需要限定的凭据。见 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md)。
+
+## Codex 决策卡（#108）
+
+聊天中点击选项和决定写入授权记录是两件事。[宿主适配器](../integrations/codex/approval.mjs)需要可信桌面宿主提供人类操作回调。仅安装命令行工具不能注册桌面扩展。[Codex hook 文档](https://learn.chatgpt.com/docs/hooks)描述了消息提交和工具结果，不能假设异步选择会变成独立的用户消息。聊天记录、引用的批准文本、工具输出和执行成功均不能证明新授权。
+
+1. 在发起请求的工作区读取 `harness auth codex <id>`。JSON 包含已保存的操作、公开绑定值、状态和后续动作。缺少可信通道、关闭聊天批准、程序驱动会话或来源不受支持时不提供按钮。说明原因并保留原请求，已记录的决定无需用户再答一遍。
+2. 仅由单独登记的人类侧宿主展示待处理的声明式请求。工程师通道列表中的 `codex` 由用户控制。宿主固定二进制、工作目录和用户会话，隔离环境与回调。将 `codexPresenter(ask)` 作为 `present` 传给 `codexApprovalHost({binary, cwd, present})`。宿主的 ask 函数返回可信调用编号及对应选择 `{callId, response}`，只接收原用户在原会话的真实交互。禁止从聊天文本推导回调或替用户注册通道。
+3. 适配器核对调用编号、问题和完整选项。仅宿主可用 `harness auth codex-reply <id> approve --binding <digest>` 或拒绝选项提交一次性决定。绑定值只标识展示的操作，不授予权限。并发调用共享一次交互。回执丢失时只回读，不重复提交。
+4. 只有 approved 返回 0。按原参数重试一次，由现有门禁消耗批准。pending 返回 3。拒绝、过期、撤回和已使用返回 4。执行后单独核对外部结果，包括 PR 提交和 CI 任务。
+
+离线集成测试用模拟宿主事件、真实 CLI 和临时工程师目录。构建后运行 `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs`。[真实草稿 PR 验收](https://github.com/Danceiny/harness/pull/121)中，用户已在终端批准，随后在 Codex 选择继续。回执仍归属终端。该次验证覆盖恢复执行与 CI，尚未证明桌面端首次点击能独立授权。

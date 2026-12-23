@@ -229,6 +229,98 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+// A binding identifies the displayed action. It is public, never a credential.
+// A reply must arrive independently from the registered human-side host.
+fn codex_card(request: &Value, project: &Project) -> Result<Value> {
+    let key = auth::project_key(Some(project));
+    let checkout = paths::checkout(&project.root);
+    if request["project"] != key || request["checkout"] != checkout {
+        return Err(HarnessError::refused(
+            "Codex decision belongs to another project or checkout",
+        ));
+    }
+    let action = json!({
+        "id": request["id"], "project":key, "checkout":checkout,
+        "scenario":request["scenario"], "scope":request["scope"],
+        "what":request["what"], "command":request["command"],
+        "fingerprint":request["fingerprint"], "created":request["created"],
+        "task":request["task"], "session":request["session"], "origin":request["origin"],
+    });
+    let binding = util::digest(&action.to_string(), 64);
+    let config = config::load_engineer()?;
+    let pending = request["state"] == "pending";
+    let unavailable = if !pending {
+        None
+    } else if !config.auth.chat_approval {
+        Some("chat_disabled")
+    } else if request["origin"] != "declared" {
+        Some("unsupported_origin")
+    } else if crate::commands::is_agent() {
+        Some("program_driven")
+    } else if !config.auth.channels.iter().any(|name| name == "codex") {
+        Some("channel_not_registered")
+    } else if auth::human_channel() != "channel:codex" {
+        Some("outside_trusted_host")
+    } else {
+        None
+    };
+    let next = if !pending {
+        if request["state"] == "approved" {
+            "retry_exact_action"
+        } else {
+            "stop"
+        }
+    } else if unavailable.is_none() {
+        "host_choice"
+    } else {
+        "no_trusted_host"
+    };
+    Ok(json!({
+        "version":1,"action":action,"binding":binding,"state":request["state"],
+        "via":request["via"],"decided":request["decided"],"once":request["once"],
+        "next":next,"unavailable":unavailable,"choices":if next=="host_choice" {vec!["approve","deny"]} else {vec![]},
+    }))
+}
+
+fn cmd_auth_codex(args: &Args) -> Result<i32> {
+    let here = project()?;
+    let id = args.first("");
+    let displayed = auth::get_request(&id)?;
+    let mut card = codex_card(&displayed, &here)?;
+    if args.path == "auth codex-reply" {
+        let via = crate::commands::human("Answering a Codex card")?;
+        if via != "channel:codex" || card["binding"] != args.opt("binding") {
+            return Err(HarnessError::refused(
+                "untrusted Codex host or stale action binding",
+            ));
+        }
+        if card["next"] == "host_choice" {
+            let approve = args.given("choice") == Some("approve");
+            let result = auth::decide_checked(
+                &id,
+                approve,
+                &via,
+                true,
+                "",
+                false,
+                &auth::project_key(Some(&here)),
+                Some(&displayed),
+            );
+            // A concurrent delivery may already have resolved the request.
+            card = codex_card(&auth::get_request(&id)?, &here)?;
+            if card["state"] == "pending" {
+                result?;
+            }
+        }
+    }
+    say(&card.to_string());
+    Ok(match card["state"].as_str() {
+        Some("approved") => auth::EXIT_ALLOW,
+        Some("pending") => auth::EXIT_ASK,
+        _ => auth::EXIT_DENY,
+    })
+}
+
 pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     let request = auth::get_request(&args.first(""))?;
     say(&request_line(&request));
@@ -295,6 +387,9 @@ fn approval_help(request: &Value) {
         say("  nobody was notified (no notification channel is set up): say in your reply that it is waiting");
     }
     let id = text_of(request, "id");
+    if std::env::var_os("CODEX_THREAD_ID").is_some() {
+        say(&format!("  Codex: read `harness auth codex {id}` from the originating checkout. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
+    }
     say(&format!(
         "  approve: they send `approve {id}` as a message of its own in the chat, or run `harness auth approve {id}` in a terminal"
     ));
@@ -2767,6 +2862,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "auth list" => cmd_auth_list,
         "auth show" => cmd_auth_show,
+        "auth codex" | "auth codex-reply" => cmd_auth_codex,
         "auth request" => cmd_auth_request,
         "auth wait" => cmd_auth_wait,
         "auth approve" => cmd_auth_approve,
@@ -3787,6 +3883,133 @@ mod command_tests {
     }
 
     // --- test_auth.py, the command parts ---------------------------------------------------------
+
+    #[test]
+    fn codex_card_only_a_bound_registered_human_reply_can_decide_once() {
+        let mut s = Sandbox::new("codex-card-");
+        s.run(
+            "auth request",
+            &["publish", "--what", "Draft PR for commit 123"],
+            &[],
+        )
+        .ends_with("request", 3);
+        let request = auth::pending(None).unwrap().remove(0);
+        let id = request["id"].as_str().unwrap();
+        s.run("auth codex", &[id], &[])
+            .ends_with("no relay", 3)
+            .says("no_trusted_host");
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex", "test"]),
+        )
+        .unwrap();
+        s.run("auth codex", &[id], &[("HARNESS_DRIVEN", "1")])
+            .ends_with("no host", 3)
+            .says("no_trusted_host");
+        let out = s
+            .run("auth codex", &[id], &[("HARNESS_HUMAN_CHANNEL", "codex")])
+            .ends_with("card", 3)
+            .says("host_choice");
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        let binding = card["binding"].as_str().unwrap();
+        let yes = [id, "approve", "--binding", binding];
+        let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
+        s.human("auth codex-reply", &yes)
+            .ends_with("wrong channel", 4);
+        for marker in ["HARNESS_DRIVEN", "HARNESS_DELEGATED"] {
+            s.run("auth codex-reply", &yes, &[host[0], (marker, "1")])
+                .ends_with("agent", 4);
+        }
+        s.run(
+            "auth codex-reply",
+            &[id, "approve", "--binding", "different"],
+            &host,
+        )
+        .ends_with("wrong action", 4);
+        let mut wrong = request.clone();
+        wrong["project"] = json!("another");
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        wrong = request.clone();
+        wrong["checkout"] = json!("another");
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        wrong = request.clone();
+        wrong["what"] = json!("Changed target");
+        assert_ne!(
+            codex_card(&wrong, &s.project()).unwrap()["binding"],
+            binding
+        );
+        assert!(auth::decide_checked(
+            id,
+            true,
+            "channel:codex",
+            true,
+            "",
+            false,
+            &auth::project_key(Some(&s.project())),
+            Some(&wrong)
+        )
+        .is_err());
+        assert_eq!(auth::get_request(id).unwrap()["state"], "pending");
+        s.run("auth codex-reply", &yes, &host)
+            .ends_with("yes", 0)
+            .says("retry_exact_action");
+        let approved = auth::get_request(id).unwrap();
+        assert_eq!(approved["once"], true);
+        assert_eq!(approved["via"], "channel:codex");
+        s.run("auth codex-reply", &yes, &host)
+            .ends_with("duplicate", 0);
+        assert_eq!(auth::get_request(id).unwrap(), approved);
+        s.ok(
+            "auth request",
+            &["publish", "--what", "Draft PR for commit 123"],
+        );
+        s.run("auth codex", &[id], &[])
+            .ends_with("spent", 4)
+            .says("used");
+        s.run("auth codex-reply", &yes, &host)
+            .ends_with("replay", 4)
+            .says("used");
+        assert!(auth::grants(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn codex_card_refusal_and_expiry_never_authorize_a_retry() {
+        let mut s = Sandbox::new("codex-deny-");
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex"]),
+        )
+        .unwrap();
+        for (label, state) in [("draft", "denied"), ("second", "expired")] {
+            s.run("auth request", &["publish", "--what", label], &[])
+                .ends_with("request", 3);
+            let request = auth::pending(None).unwrap().remove(0);
+            let id = request["id"].as_str().unwrap();
+            let card = codex_card(&request, &s.project()).unwrap();
+            if state == "expired" {
+                s.at("2026-12-20T14:00:00Z");
+            }
+            let choice = if state == "expired" {
+                "approve"
+            } else {
+                "deny"
+            };
+            s.run(
+                "auth codex-reply",
+                &[id, choice, "--binding", card["binding"].as_str().unwrap()],
+                &[("HARNESS_HUMAN_CHANNEL", "codex")],
+            )
+            .ends_with(state, 4)
+            .says(state);
+            s.run("auth codex", &[id], &[])
+                .ends_with("read back", 4)
+                .says("stop");
+        }
+    }
 
     #[test]
     fn an_agent_session_cannot_approve() {

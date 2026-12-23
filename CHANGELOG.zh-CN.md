@@ -8,6 +8,8 @@
 
 ### Added
 
+- [Codex 授权卡](docs/authorization.zh-CN.md)将宿主一次性决定绑定到工作区及操作，并回读结果（#108）。
+
 - **[Orca 插件](orca/README.md)。** 可从侧栏安装完整 CLI、接入已检测到的 Agent，并初始化工作区或恢复任务。插件和 CLI 共用同一发布标签。
 
 - **有期限、带补偿控制的豁免（Item 37 第 3 批，负责人 2026-12-22 批准）。** `harness dod waive` 新增可选

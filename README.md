@@ -221,6 +221,14 @@ This downloads and checksum-verifies the binary for your platform (Apple Silicon
 x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, wires detected agent
 tools, and runs `harness doctor`.
 
+**Try a handoff in two sessions.** In your repository, run `harness init`, restart your agent app and open a new session.
+
+1. Ask “Find one missing test. Create a Harness task and show me its ID and acceptance criteria before editing.”
+2. Open another session in the same checkout with the same engineer. Ask “What task did I leave open, and what would prove it done?” Don't paste the first chat.
+3. Compare the ID and criteria with `harness brief`. If they are missing, check the first session's tool history for task creation and run `harness doctor`.
+
+The Claude Code plugin needs the CLI. If you installed only the plugin, use the installer above with `--no-integrate` to avoid duplicate hooks.
+
 To wire only specific tools:
 
 ```sh

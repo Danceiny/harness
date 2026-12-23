@@ -17,9 +17,10 @@ until `harness init`.
    3 wait and work on what does not need it, 4 denied. Never approve on the human's behalf.
 5. **Evidence, not claims; raise the bar.** Run checks via `harness verify` or `harness prove -- <command>`
    and cite the evidence id. Passing checks is the floor: for high-risk or `P7`–`P9` (`2-2`–`3-2`) work,
-   seek counterexamples with `harness interrogate`.
+   seek counterexamples with `harness interrogate`. Review finished work as its recipient.
+   Remove process chatter and check omissions against the original request.
 6. **Every human message counts.** Triage each one (`harness inbox triage M-n --kind …`): new work becomes
-   a task, a change updates the task, feedback becomes memory. Nothing they said gets lost.
+   a task, a change updates the task, feedback becomes memory.
 7. **Mind the clock.** `harness clock`: one hour and one day are different jobs. Short on time: smallest
    working change, no waiting on approvals, cut scope openly. Plenty of time: parallelize and fix the cause.
 8. **Flagship thinks, fast tier does.** Keep design, review and hard bugs; delegate bounded work with full

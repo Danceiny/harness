@@ -2546,6 +2546,27 @@ fn stale_sessions(project: &Project) -> Vec<PathBuf> {
         .collect()
 }
 
+pub fn cmd_queue_status(_args: &Args) -> Result<i32> {
+    let project = project()?;
+    say(&crate::place_slots::status_text(&project.root)?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_queue_run(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let mut command = remainder(args, "command");
+    if command.first().map(String::as_str) == Some("--") {
+        command.remove(0);
+    }
+    let given = args.opt("label");
+    let label = if given.is_empty() {
+        command.join(" ")
+    } else {
+        given.to_string()
+    };
+    crate::place_slots::run_command(&project.root, &label, &command)
+}
+
 pub fn cmd_gc(args: &Args) -> Result<i32> {
     let project = if args.flag("all") {
         None
@@ -2978,6 +2999,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "lease add" => cmd_lease_add,
         "lease list" => cmd_lease_list,
         "lease release" => cmd_lease_release,
+        "queue status" => cmd_queue_status,
+        "queue run" => cmd_queue_run,
         "gc" => cmd_gc,
         "hook" => cmd_hook,
         "channel" => cmd_channel,

@@ -1,0 +1,92 @@
+{
+  "schema": "harness.sell.trial-window.outcome-record/v1",
+  "experiment": "SELL-08",
+  "issue": "Danceiny/harness#89",
+  "provenance": "synthetic: sell-08 sample generator (make_sample.py)",
+  "sample_id": "same-need-slack-unknown",
+  "request_sample_id": "same-need-slack",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "result": "unknown",
+  "observed_at": "2027-01-09T09:00:00+08:00",
+  "window": {
+    "start": "2027-01-04T09:00:00+08:00",
+    "end": "2027-01-08T18:00:00+08:00",
+    "timezone": "Asia/Shanghai",
+    "next_window_start": "2027-02-01T09:00:00+08:00"
+  },
+  "evidence": {
+    "unknown": "no record of whether the trial team ran the trial action in the window"
+  },
+  "expected_wait_loss": {
+    "unit": "minutes",
+    "value": 34020,
+    "basis": "window end 2027-01-08T18:00:00+08:00 to the next window start 2027-02-01T09:00:00+08:00 (from the request)"
+  },
+  "observed_wait_loss": {
+    "unit": "minutes",
+    "value": {
+      "unknown": "no outcome was recorded; the expected waiting loss cannot be checked and is not 0"
+    }
+  },
+  "next_round_check": {
+    "same_action": true,
+    "action": "sh experiments/sell-05/try.sh",
+    "expected_output": "sell05-try-ok",
+    "expected_wait_loss_minutes_if_missed": 34020,
+    "observed_wait_loss": {
+      "unit": "minutes",
+      "value": {
+        "unknown": "no outcome was recorded; the expected waiting loss cannot be checked and is not 0"
+      }
+    },
+    "verdict": "unknown",
+    "matches_prediction": null,
+    "note": "missed: the expected loss is checked against the loss implied by the next window start; on_time: the predicted loss was not incurred; unknown: it stays unknown and is never 0"
+  },
+  "schedule_before": {
+    "decision": "defer_full_build",
+    "full_build": "wait",
+    "at": "2026-12-22T12:00:00+08:00",
+    "deferral": {
+      "org": "harness",
+      "candidate_id": "Q-aefc97d3",
+      "hypothesis_version": "1",
+      "owner": "Seller (trial window)",
+      "wait_kind": "strategic_wait",
+      "started_at": "2026-12-22T12:00:00+08:00",
+      "waiting_for": "the trial team's window to open and the upstream private-seat change to stay on main",
+      "trigger": "The upstream private-seat change leaves main, a new AGENTS.md or verification change lands, or the trial window moves earlier than 2026-12-28T09:00:00+08:00.",
+      "next_review_at": "2026-12-28T09:00:00+08:00",
+      "wait_deadline": "2027-01-08T17:10:00+08:00",
+      "latest_start": "2027-01-08T17:10:00+08:00",
+      "hard_delivery_date": "2027-01-08T18:00:00+08:00",
+      "planned_review": "2026-12-28T09:00:00+08:00",
+      "planned_review_pick": "team_review",
+      "first_review_within_7_days": true,
+      "review_limit": 4,
+      "reviews_used": 0,
+      "reviews_left": 4,
+      "cost_limit_minutes": 120,
+      "cost_used_minutes": 0,
+      "fallback": "Run the reversible trial inside the window and hand the window decision to the owner; stop waiting on the full build.",
+      "gaps": [],
+      "expired": {
+        "wait_deadline": false,
+        "latest_start": false,
+        "review_limit": false,
+        "cost_limit": false
+      },
+      "expired_any": false,
+      "review_due": false,
+      "rule": "review only what changed; no full re-run when the trigger is not met; no automatic renewal past a deadline",
+      "blocked": false
+    }
+  },
+  "schedule_after": {
+    "decision": "defer_full_build",
+    "full_build": "wait",
+    "at": "2027-01-09T09:00:00+08:00"
+  },
+  "changed_next_schedule": false,
+  "change_note": "an unknown outcome does not change the schedule by itself; the next round repeats the same trial action to resolve the unknown instead of assuming it"
+}

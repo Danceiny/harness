@@ -352,6 +352,42 @@ enum LineageKind {
     Inquiry,
 }
 
+/// A local snapshot of the finished output. The digest identifies what the reviewer saw.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Review {
+    pub file: String,
+    pub digest: String,
+    pub sources: Vec<String>,
+}
+
+impl Review {
+    fn fingerprint(&self, root: &Path) -> Result<String> {
+        use sha2::Digest;
+        let mut hash = sha2::Sha256::new();
+        for file in std::iter::once(&self.file).chain(&self.sources) {
+            hash.update(snapshot(root, file)?);
+        }
+        Ok(format!("{:x}", hash.finalize()))
+    }
+
+    fn current(&self, root: &Path) -> bool {
+        self.fingerprint(root)
+            .is_ok_and(|value| value == self.digest)
+    }
+}
+
+fn snapshot(root: &Path, file: &str) -> Result<String> {
+    use sha2::Digest;
+    let path = root.join(file);
+    if !path.is_file() {
+        bail!("expected a regular review file: {}", path.display());
+    }
+    let mut input = fs::File::open(path)?;
+    let mut hash = sha2::Sha256::new();
+    std::io::copy(&mut input, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 /// One Definition-of-Done item of the task's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -362,6 +398,8 @@ pub struct Item {
     pub check: String,
     /// Limits the item to changes that touch matching paths; empty is every change.
     pub when: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
     /// open | attested | waived
     pub status: String,
     pub evidence: String,
@@ -390,6 +428,7 @@ impl Default for Item {
         Self {
             id: String::new(),
             text: String::new(),
+            review: None,
             check: String::new(),
             when: Vec::new(),
             status: "open".to_string(),
@@ -2280,6 +2319,7 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         number
     };
     let item = Item {
+        review: None,
         id: format!("D{}", number),
         text,
         check: command.trim().to_string(),
@@ -2649,7 +2689,44 @@ pub fn record_expired_waivers(task: &mut Task) -> Result<Vec<String>> {
     Ok(found)
 }
 
+pub fn dod_review(
+    task: &mut Task,
+    item_id: &str,
+    file: &str,
+    sources: Vec<String>,
+) -> Result<Item> {
+    let at = item_index(task, item_id)?;
+    let item = &mut task.dod[at];
+    if !item.check.is_empty() || item.status == "waived" {
+        bail!("review needs a manual, non-waived item");
+    }
+    let mut review = Review {
+        file: file.into(),
+        sources,
+        digest: String::new(),
+    };
+    review.digest = review.fingerprint(Path::new(&task.root))?;
+    item.review = Some(review);
+    item.status = "open".into();
+    item.evidence.clear();
+    item.head = None;
+    item.at = util::iso(util::now());
+    let item = item.clone();
+    note(task, &format!("dod.review {}", item.id));
+    save(task)?;
+    Ok(item)
+}
+
 pub fn dod_attest(task: &mut Task, item_id: &str, evidence_text: &str) -> Result<Item> {
+    attest_review(task, item_id, evidence_text, "")
+}
+
+pub fn attest_review(
+    task: &mut Task,
+    item_id: &str,
+    evidence_text: &str,
+    digest: &str,
+) -> Result<Item> {
     if evidence_text.trim().is_empty() {
         bail!("an attestation needs --evidence: what you did and where the proof is");
     }
@@ -2662,6 +2739,13 @@ pub fn dod_attest(task: &mut Task, item_id: &str, evidence_text: &str) -> Result
     }
     let root = PathBuf::from(&task.root);
     let item = &mut task.dod[at];
+    if let Some(review) = &item.review {
+        if digest != review.digest || !review.current(&root) {
+            bail!("missing or stale --review digest; run dod review again on the finished file");
+        }
+    } else if !digest.is_empty() {
+        bail!("start dod review on this item first");
+    }
     item.status = "attested".to_string();
     item.evidence = evidence_text.trim().to_string();
     item.at = util::iso(util::now());
@@ -3386,7 +3470,22 @@ impl<'a> Evaluation<'a> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
-        let meta = evidence::run_recorded(
+        // The project's verification gate is the heavy command. Sibling checkouts of one place
+        // share a small number of slots; a cached pass never takes one.
+        let slot = if item_id == "verify" {
+            Some(crate::place_slots::admit(
+                &project.root,
+                command,
+                &self.task.id,
+            )?)
+        } else {
+            None
+        };
+        let slot_env = slot
+            .as_ref()
+            .map(|guard| guard.child_env())
+            .unwrap_or_default();
+        let meta = evidence::run_recorded_env(
             project,
             &CommandSpec::Shell(command.to_string()),
             item_id,
@@ -3395,7 +3494,9 @@ impl<'a> Evaluation<'a> {
             &[],
             false,
             None,
+            &slot_env,
         )?;
+        drop(slot);
         if meta.exit_code == 0 {
             if !key.is_empty() {
                 let receipt = json!({"at": meta.started, "evidence": meta.id, "item": item_id});
@@ -3919,6 +4020,13 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     Some(minutes),
                 )?);
             }
+        } else if item
+            .review
+            .as_ref()
+            .is_some_and(|r| item.status != "attested" || !r.current(root))
+        {
+            results.push(result(&item.id, &item.text, "task", "fail",
+                &format!("review pending or output changed; inspect with harness dod review {} --file <finished-file>", item.id), ""));
         } else if item.status == "attested" {
             results.push(result(
                 &item.id,
@@ -5521,6 +5629,58 @@ mod tests {
         assert!(verdicts(&results, "D1")
             .detail
             .contains("FAILED test_retry_backoff"));
+    }
+
+    #[test]
+    fn review_tracks_the_output_even_outside_git_history() {
+        let (_home, root) = sandbox("review-");
+        let mut task = new_task(
+            &root,
+            "Invitation",
+            NewTask {
+                dod: lines(&["Reader can decide"]),
+                checks: lines(&["Build :: true"]),
+                ..NewTask::default()
+            },
+        );
+        let path = root.join("mail.txt");
+        fs::write(&path, "draft").unwrap();
+        assert!(dod_review(&mut task, "D2", "mail.txt", vec![]).is_err());
+        assert!(dod_review(&mut task, "D1", ".", vec![]).is_err());
+        let first = dod_review(&mut task, "D1", "mail.txt", vec![])
+            .unwrap()
+            .review
+            .unwrap();
+        assert!(dod_attest(&mut task, "D1", "looks fine").is_err());
+        let status = |t: &Task| {
+            verdicts(&evaluate(&root, t, true).unwrap(), "D1")
+                .status
+                .clone()
+        };
+        assert_eq!(status(&task), "fail");
+        fs::write(&path, "final").unwrap();
+        assert!(attest_review(&mut task, "D1", "read draft", &first.digest).is_err());
+        let last = dod_review(&mut task, "D1", "mail.txt", vec![])
+            .unwrap()
+            .review
+            .unwrap();
+        assert!(attest_review(&mut task, "D1", "read draft", &first.digest).is_err());
+        attest_review(&mut task, "D1", "terms in paragraph two", &last.digest).unwrap();
+        assert_eq!(status(&task), "pass");
+        fs::write(root.join("source"), "agreed").unwrap();
+        let bound = dod_review(&mut task, "D1", "mail.txt", vec!["source".into()])
+            .unwrap()
+            .review
+            .unwrap();
+        attest_review(&mut task, "D1", "checked original", &bound.digest).unwrap();
+        fs::write(root.join("source"), "revised").unwrap();
+        assert_eq!(status(&task), "fail");
+        fs::write(root.join("source"), "agreed").unwrap();
+        assert_eq!(status(&task), "pass");
+        fs::write(&path, "changed").unwrap();
+        assert_eq!(status(&task), "fail");
+        fs::remove_file(path).unwrap();
+        assert_eq!(status(&task), "fail");
     }
 
     #[test]

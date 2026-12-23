@@ -570,10 +570,7 @@ impl HooksFile {
                                 .get("matcher")
                                 .and_then(Value::as_str)
                                 .map(str::to_string),
-                            hook.get("command")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_string(),
+                            self.command_key(hook),
                             self.hook_timeout(hook),
                         );
                         found
@@ -652,12 +649,24 @@ impl HooksFile {
         }
     }
 
+    fn command_key(&self, hook: &Value) -> String {
+        if self.process {
+            // Keep argv boundaries so the old duplicated shell line is detected as stale.
+            return serde_json::json!([hook["type"], hook["command"], hook["args"]]).to_string();
+        }
+        hook["command"].as_str().unwrap_or_default().to_string()
+    }
+
     fn desired(&self) -> BTreeMap<String, Vec<HookKey>> {
         let mut out = BTreeMap::new();
         for spec in self.events {
             let key = (
                 spec.matcher.map(str::to_string),
-                hook_command(spec.event, &self.agent, &self.scope),
+                if self.process {
+                    self.command_key(&self.process_group_value(spec)["hooks"][0])
+                } else {
+                    hook_command(spec.event, &self.agent, &self.scope)
+                },
                 Some(spec.timeout_s as i64),
             );
             out.insert(spec.native.to_string(), vec![key]);
@@ -688,10 +697,9 @@ impl HooksFile {
         }
         let mut hook = Map::new();
         hook.insert("type".to_string(), Value::String("process".to_string()));
-        hook.insert(
-            "command".to_string(),
-            Value::String(hook_command(spec.event, &self.agent, &self.scope)),
-        );
+        let path = launcher();
+        let file = if path.is_empty() { "harness" } else { &path };
+        hook.insert("command".to_string(), Value::String(file.to_string()));
         hook.insert(
             "args".to_string(),
             Value::Array(
@@ -4570,12 +4578,7 @@ mod tests {
                 "{native}"
             );
             assert!(hook["timeoutMs"].as_i64().unwrap() > 0, "{native}");
-            let expected = format!(
-                "{} hook {} --agent zcode",
-                shell_quote(&launcher()),
-                native_to_event(native)
-            );
-            assert_eq!(hook["command"].as_str().unwrap(), expected, "{native}");
+            assert_eq!(hook["command"], launcher(), "{native}");
         }
         let pre_tool = events["PreToolUse"].as_array().unwrap()[0]
             .as_object()
@@ -4645,6 +4648,20 @@ mod tests {
         assert_eq!(stop.len(), 2, "someone else's hook keeps its place");
         assert_eq!(stop[0], orca_hook());
         assert_eq!(our_commands(&world.zcode_config).len(), 5);
+    }
+
+    #[test]
+    fn zcode_repairs_a_shell_line_duplicated_in_process_args() {
+        let mut world = World::new("integ-zcode-argv");
+        fs::create_dir_all(world.zcode_config.parent().unwrap()).unwrap();
+        world.integrate(&["zcode"]);
+        let clean = util::read_json(&world.zcode_config).unwrap().unwrap();
+        let mut stale = clean.clone();
+        stale["hooks"]["events"]["SessionStart"][0]["hooks"][0]["command"] =
+            json!(hook_command("session-start", "zcode", "user"));
+        fs::write(&world.zcode_config, serde_json::to_vec(&stale).unwrap()).unwrap();
+        world.integrate(&["zcode"]);
+        assert_eq!(util::read_json(&world.zcode_config).unwrap().unwrap(), clean);
     }
 
     #[test]

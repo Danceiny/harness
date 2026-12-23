@@ -1,5 +1,5 @@
 import { revision } from './version.ts'
-const digest = 'e1d77a83fef26021fed541e5f83fb804d0baa5726dfc65adb64c7d6d5a55bb10'
+const digest = 'bdc15ea7c8dcba1c4055d306ea5a17415c3602aaba0d2b0be4dc184a0f124d41'
 const path = 'export PATH="$HOME/.local/bin:$PATH"'
 const init = 'if [ ! -f .harness/project.toml ]; then harness init; fi; harness brief'
 

@@ -27,7 +27,7 @@ const decide = codexApprovalHost({
   }
 });
 server.registerTool('present_request', {
-  description:'Show a pending harness request in the pinned checkout to the human once.',
+  description:'Show a pending harness request from any worktree of the pinned repository to the human once.',
   inputSchema:z.strictObject({id:z.string().regex(/^R-\d{8}-[0-9a-f]{6}$/)}),
 }, async ({id}) => {
   const {state,via,once,next,unavailable,binding} = await decide(id);

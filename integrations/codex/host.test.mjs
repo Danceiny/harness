@@ -3,11 +3,20 @@ import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
-import {mkdtempSync, appendFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, appendFileSync, rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {realpathSync} from 'node:fs';
+
+// The checkout digest harness uses: sha256 of the real git dir, first 8 hex digits.
+function checkoutOf(root){
+  const gitDir=spawnSync('git',['-C',root,'rev-parse','--absolute-git-dir'],{encoding:'utf8'});
+  assert.equal(gitDir.status,0,gitDir.stderr);
+  return createHash('sha256').update(realpathSync(gitDir.stdout.trim())).digest('hex').slice(0,8);
+}
 
 test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
   const binary=resolve(process.env.HARNESS_TEST_BINARY);
@@ -49,5 +58,84 @@ test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
     run(binary,request);
     assert.equal((await read()).state,'used');
     assert.equal(clicks,2);
+  } finally {await client.close()}
+});
+
+test('pinned main checkout presents and replies to a request filed in a linked worktree, refuses another repo',async t=>{
+  const binary=resolve(process.env.HARNESS_TEST_BINARY);
+  const dir=mkdtempSync(join(tmpdir(),'harness-mcp-worktree-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const main=join(dir,'repo');
+  const sibling=join(dir,'sibling');
+  const other=join(dir,'other');
+  const env={HOME:dir,PATH:process.env.PATH,HARNESS_HOME:join(dir,'fixture')};
+  function run(file,args,status=0,cwd=main){
+    const result=spawnSync(file,args,{cwd,env,encoding:'utf8'});
+    assert.equal(result.status,status,`${file} ${args.join(' ')} in ${cwd}\n${result.stderr}${result.stdout}`);
+    return result.stdout;
+  }
+  mkdirSync(main);
+  run('git',['init','-q']);
+  run(binary,['setup','--name','Fixture','--role','tester']);
+  run(binary,['init','--id','fixture','--verify','true']);
+  run('git',['add','-A']);
+  run('git',['-c','user.name=t','-c','user.email=t@example.invalid','commit','-q','-m','adopt']);
+  run('git',['worktree','add','-q',sibling,'-b','sibling']);
+  // The request is filed by the task running in the sibling worktree.
+  const request=['auth','request','publish','--what','Draft PR from the sibling worktree'];
+  const filed=run(binary,request,3,sibling);
+  const id=filed.match(/R-\d{8}-[a-f0-9]{6}/)[0];
+  appendFileSync(join(env.HARNESS_HOME,'engineers/default/engineer.toml'),'\n[auth]\nchannels = ["codex"]\n');
+  // The card shown to the human names the requesting (sibling) checkout, not the pinned root.
+  const siblingCard=JSON.parse(run(binary,['-C',sibling,'auth','codex',id],3));
+  assert.equal(siblingCard.action.checkout,checkoutOf(sibling));
+  assert.notEqual(checkoutOf(sibling),checkoutOf(main));
+  const client=new Client({name:'fixture',version:'1'},{capabilities:{elicitation:{form:{}}}});
+  let clicks=0, shown=null;
+  client.setRequestHandler(ElicitRequestSchema, async ({params})=>{
+    shown=params.message;
+    clicks++;
+    return {action:'accept',content:{}};
+  });
+  // The MCP host is pinned to the main checkout, not the worktree that filed the request.
+  await client.connect(new StdioClientTransport({command:process.execPath,
+    args:[fileURLToPath(new URL('./host.mjs',import.meta.url)),binary,main],
+    cwd:main,env:{...env,HARNESS_HUMAN_CHANNEL:'codex'}}));
+  try {
+    const call=args=>client.callTool({name:'present_request',arguments:args});
+    const card=await call({id});
+    assert.ok(!card.isError,card.content[0].text);
+    const receipt=JSON.parse(card.content[0].text);
+    assert.equal(clicks,1);
+    assert.equal(receipt.state,'approved');
+    assert.equal(receipt.via,'channel:codex');
+    assert.equal(receipt.once,true);
+    // The card shown to the human was the same bound action the sibling reads.
+    const shownCard=JSON.parse(shown.split('\n').slice(1).join('\n'));
+    assert.equal(shownCard.checkout,siblingCard.action.checkout);
+    assert.equal(shownCard.project,siblingCard.action.project);
+    assert.equal(receipt.binding,siblingCard.binding);
+    // The retried request in the requesting worktree consumes the one-time approval.
+    run(binary,request,0,sibling);
+    const spent=JSON.parse(run(binary,['auth','codex',id],4));
+    assert.equal(spent.state,'used');
+    assert.equal(spent.action.checkout,siblingCard.action.checkout);
+    // A second retry in the worktree files a fresh pending request, never an auto-approval.
+    const again=run(binary,request,3,sibling);
+    assert.ok(again.includes('Waiting for the human'));
+    assert.ok(!again.includes(id));
+
+    // A request filed in another repository is refused by the pinned host.
+    mkdirSync(other);
+    run('git',['init','-q'],0,other);
+    run(binary,['init','--id','other','--verify','true'],0,other);
+    const foreign=run(binary,request,3,other);
+    const foreignId=foreign.match(/R-\d{8}-[a-f0-9]{6}/)[0];
+    const foreignCard=JSON.parse(run(binary,['-C',other,'auth','codex',foreignId],3));
+    assert.notEqual(foreignCard.action.project,siblingCard.action.project);
+    const refused=await call({id:foreignId});
+    assert.equal(refused.isError,true);
+    assert.ok(refused.content[0].text.includes('another project'),refused.content[0].text);
+    assert.equal(clicks,1);
   } finally {await client.close()}
 });

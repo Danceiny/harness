@@ -1155,7 +1155,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "auth codex",
-            "Read a checkout-bound Codex decision card or its receipt as JSON.",
+            "Read a repository-bound Codex decision card or its receipt as JSON.",
             false,
             vec![],
             vec![text("id", "")],

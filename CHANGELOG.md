@@ -10,7 +10,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- [Codex approval cards](docs/authorization.md) bind one-time host decisions to a checkout and action, with explicit receipt readback (#108).
+- [Codex approval cards](docs/authorization.md) bind one-time host decisions to a repository and its requesting checkout, with explicit receipt readback (#108). The host pinned to any checkout of a repository presents requests filed in any of its linked worktrees (the card names the requesting checkout); a request from another repository is refused. `sh integrations/codex/install.sh` installs or refreshes the bundle and the `harness_approval` MCP entry in one command.
 - **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.
 
 - **Per-place gate slots (Closes #9).** A place admits two heavy gates at once by default, so `harness verify` stays parallel across checkouts. The project's verification gate takes a slot when it runs; `make verify` enters the same queue through `harness queue run -- make verify`. `harness queue status` shows holders and waiters, with pid and process group. A dead holder whose gate group is gone is reclaimed; a waiter that stops heartbeating past the TTL is dropped. `HARNESS_PLACE_SLOTS` sets the count. Handoff refreshes and checkpoints take the same advisory lock as the other shared writes. Journal appends stay unlocked after a concurrent append test kept every line intact.

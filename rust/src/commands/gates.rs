@@ -229,18 +229,59 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+// The worktree whose checkout digest is `checkout`: the pinned root itself when it matches, else
+// a linked worktree of the same repository, found through git's worktree list from the root.
+fn checkout_root(project: &Project, checkout: &str) -> Option<PathBuf> {
+    if paths::checkout(&project.root) == checkout {
+        return Some(project.root.clone());
+    }
+    let (code, out, _) = util::git(&project.root, &["worktree", "list", "--porcelain"]);
+    if code != 0 {
+        return None;
+    }
+    out.lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .find(|root| root.is_dir() && paths::checkout(root) == checkout)
+}
+
 // A binding identifies the displayed action. It is public, never a credential.
 // A reply must arrive independently from the registered human-side host.
 fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     let key = auth::project_key(Some(project));
-    let checkout = paths::checkout(&project.root);
-    if request["project"] != key || request["checkout"] != checkout {
+    if request["project"] != key {
         return Err(HarnessError::refused(
-            "Codex decision belongs to another project or checkout",
+            "Codex decision belongs to another project",
         ));
     }
+    // The host pins the repository (its project key names the place, shared by the main checkout
+    // and every linked worktree). The stored checkout names the worktree that filed the request;
+    // it is shown in the card and bound into its digest. A request filed before checkouts were
+    // recorded belongs to the main checkout, as in `auth::in_checkout`: the pinned root may
+    // present it only when it is that checkout.
+    let checkout = match request.get("checkout") {
+        Some(Value::String(checkout)) if !checkout.is_empty() => {
+            if checkout_root(project, checkout).is_none() {
+                return Err(HarnessError::refused(
+                    "Codex decision belongs to another checkout",
+                ));
+            }
+            checkout.clone()
+        }
+        None | Some(Value::Null) | Some(Value::String(_)) => {
+            if !paths::is_main_checkout(&project.root) {
+                return Err(HarnessError::refused(
+                    "Codex decision belongs to the main checkout; read it there",
+                ));
+            }
+            paths::checkout(&project.root)
+        }
+        Some(_) => {
+            return Err(HarnessError::refused("Codex decision has no valid checkout"));
+        }
+    };
     let action = json!({
-        "id": request["id"], "project":key, "checkout":checkout,
+        "id": request["id"], "project":request["project"], "checkout":checkout,
         "scenario":request["scenario"], "scope":request["scope"],
         "what":request["what"], "command":request["command"],
         "fingerprint":request["fingerprint"], "created":request["created"],
@@ -345,7 +386,12 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
     let displayed = auth::get_request(&id)?;
     let mut card = codex_card(&displayed, &here)?;
     if args.path == "auth codex-dialog" && card["state"] == "pending" {
-        if let Some(head) = desktop_publication(&card["action"], &here.root)? {
+        // The dialog names the HEAD of the checkout that filed the request, never the pinned
+        // root's: pushing another worktree's commit would not be the commit shown.
+        let checkout = card["action"]["checkout"].as_str().unwrap_or_default();
+        let root = checkout_root(&here, checkout)
+            .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
+        if let Some(head) = desktop_publication(&card["action"], &root)? {
             auth::decide_checked(
                 &id,
                 true,
@@ -461,7 +507,7 @@ fn approval_help(request: &Value) {
     }
     let id = text_of(request, "id");
     if std::env::var_os("CODEX_THREAD_ID").is_some() {
-        say(&format!("  Codex: read `harness auth codex {id}` from the originating checkout. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
+        say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
     say(&format!(
         "  approve: they send `approve {id}` as a message of its own in the chat, or run `harness auth approve {id}` in a terminal"
@@ -3489,6 +3535,53 @@ mod command_tests {
             paths::require_project(Some(&self.repo), true).unwrap()
         }
 
+        /// Run a command with the process working directory at `at`, then back at the sandbox repo.
+        fn run_in(&mut self, at: &Path, path: &str, words: &[&str], env: &[(&str, &str)]) -> Outcome {
+            std::env::set_current_dir(at).unwrap();
+            let outcome = self.run(path, words, env);
+            std::env::set_current_dir(&self.repo).unwrap();
+            outcome
+        }
+
+        /// A linked git worktree of the sandbox repository, on its own branch.
+        fn sibling_worktree(&self, name: &str) -> PathBuf {
+            let wt = self.tree.path().join(name);
+            testutil::git(
+                &self.repo,
+                &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+            );
+            util::realpath(&wt)
+        }
+
+        /// Another repository (another place), with the same project id, out of this sandbox's home.
+        fn other_repo(&self) -> PathBuf {
+            let other = self.tree.path().join("other");
+            testutil::repository(&other);
+            fs::write(other.join("app.txt"), "hello\n").unwrap();
+            fs::create_dir_all(other.join(".harness")).unwrap();
+            fs::write(
+                other.join(".harness/project.toml"),
+                config::project_toml("demo", "Demo", "test -f app.txt", ""),
+            )
+            .unwrap();
+            testutil::git(&other, &["git", "add", "-A"]);
+            testutil::git(
+                &other,
+                &[
+                    "git",
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "adopt harness",
+                ],
+            );
+            util::realpath(&other)
+        }
+
         fn new_task(&self, title: &str, dod: &[&str]) -> Task {
             tasks::create(&self.repo, None, title, "", "", None, true, dod, &[], &[], None)
                 .unwrap()
@@ -4087,6 +4180,150 @@ mod command_tests {
             .ends_with("replay", 4)
             .says("used");
         assert!(auth::grants(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn codex_card_accepts_any_worktree_of_the_pinned_repository_and_refuses_another_project() {
+        let mut s = Sandbox::new("codex-worktree-");
+        let sibling = s.sibling_worktree("sibling");
+        let other = s.other_repo();
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex"]),
+        )
+        .unwrap();
+        // Filed from the sibling worktree (its own cwd), by a process with no inherited checkout.
+        let filed = s.run_in(
+            &sibling,
+            "auth request",
+            &["publish", "--what", "Draft PR from sibling worktree"],
+            &[],
+        );
+        assert_eq!(filed.code, auth::EXIT_ASK, "{} {}", filed.out, filed.err);
+        let id = filed
+            .out
+            .split_whitespace()
+            .find(|word| word.starts_with("R-"))
+            .expect("the request id")
+            .to_string();
+        let request = auth::get_request(&id).unwrap();
+        assert_eq!(
+            request["checkout"],
+            json!(paths::checkout(&sibling)),
+            "the request records the filing worktree"
+        );
+        assert_eq!(request["project"], json!(auth::project_key(Some(&s.project()))));
+        // The host is pinned to the main checkout: the card is the sibling's request, with the
+        // sibling's checkout in the bound action.
+        let out = s
+            .run("auth codex", &[&id], &[("HARNESS_HUMAN_CHANNEL", "codex")])
+            .ends_with("card", 3)
+            .says("host_choice");
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        assert_eq!(card["state"], "pending");
+        assert_eq!(card["next"], "host_choice");
+        assert_eq!(card["action"]["checkout"], json!(paths::checkout(&sibling)));
+        assert_eq!(card["action"]["project"], request["project"]);
+        assert_eq!(card["action"]["id"], json!(id));
+        let binding = card["binding"].as_str().unwrap().to_string();
+
+        // A request of another repository (another place) is refused from this pinned root.
+        let foreign = s.run_in(
+            &other,
+            "auth request",
+            &["publish", "--what", "Draft PR from another repository"],
+            &[],
+        );
+        assert_eq!(foreign.code, auth::EXIT_ASK, "{} {}", foreign.out, foreign.err);
+        let foreign_id = foreign
+            .out
+            .split_whitespace()
+            .find(|word| word.starts_with("R-"))
+            .expect("the foreign request id")
+            .to_string();
+        let refused = s.run("auth codex", &[&foreign_id], &[("HARNESS_HUMAN_CHANNEL", "codex")]);
+        assert_eq!(refused.code, auth::EXIT_DENY, "{} {}", refused.out, refused.err);
+        assert!(
+            refused.err.contains("another project"),
+            "stderr: {}",
+            refused.err
+        );
+
+        // A forged checkout digest (not any worktree of this repository) is refused too.
+        let mut wrong = request.clone();
+        wrong["checkout"] = json!("another");
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        wrong = request.clone();
+        wrong["checkout"] = json!(42);
+        assert!(codex_card(&wrong, &s.project()).is_err());
+        // A legacy request with no checkout (or an empty one) is the main checkout's, as in
+        // `auth::in_checkout`: from the pinned main checkout it reads as the main checkout's card.
+        let mut legacy = request.clone();
+        legacy["checkout"] = json!("");
+        let legacy_card = codex_card(&legacy, &s.project()).unwrap();
+        assert_eq!(
+            legacy_card["action"]["checkout"],
+            json!(paths::checkout(&s.repo)),
+            "an empty checkout names the main checkout, not the sibling"
+        );
+        legacy.as_object_mut().unwrap().remove("checkout");
+        assert_eq!(
+            codex_card(&legacy, &s.project()).unwrap()["action"]["checkout"],
+            json!(paths::checkout(&s.repo))
+        );
+
+        // The pinned host replies with the binding; the approval is recorded once.
+        s.run(
+            "auth codex-reply",
+            &[&id, "approve", "--binding", &binding],
+            &[("HARNESS_HUMAN_CHANNEL", "codex")],
+        )
+        .ends_with("yes", 0)
+        .says("retry_exact_action");
+        let approved = auth::get_request(&id).unwrap();
+        assert_eq!(approved["state"], "approved");
+        assert_eq!(approved["via"], "channel:codex");
+        assert_eq!(approved["once"], true);
+        assert!(approved["checkout"] == json!(paths::checkout(&sibling)));
+        assert!(auth::grants(None).unwrap().is_empty());
+
+        // The retry in the requesting worktree consumes it; a second retry is not approved.
+        s.run_in(
+            &sibling,
+            "auth request",
+            &["publish", "--what", "Draft PR from sibling worktree"],
+            &[],
+        )
+        .ends_with("approved", 0)
+        .says(&id);
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "used");
+        let again = s.run_in(
+            &sibling,
+            "auth request",
+            &["publish", "--what", "Draft PR from sibling worktree"],
+            &[],
+        );
+        assert_eq!(again.code, auth::EXIT_ASK, "{} {}", again.out, again.err);
+        // The sibling's used request stays readable from the pinned root as a spent receipt.
+        s.run("auth codex", &[&id], &[])
+            .ends_with("spent", 4)
+            .says("used");
+        // The main checkout's own request still works as before.
+        s.run("auth request", &["publish", "--what", "Draft PR from main"], &[])
+            .ends_with("request", 3);
+        let main_request = auth::pending(Some(&s.project()))
+            .unwrap()
+            .into_iter()
+            .find(|request| request["checkout"] == json!(paths::checkout(&s.repo)))
+            .expect("the main checkout's request");
+        let main_card = codex_card(&main_request, &s.project()).unwrap();
+        assert_eq!(main_card["action"]["checkout"], json!(paths::checkout(&s.repo)));
+        assert_eq!(
+            main_card["binding"],
+            util::digest(&main_card["action"].to_string(), 64)
+        );
     }
 
     #[test]

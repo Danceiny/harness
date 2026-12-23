@@ -242,7 +242,7 @@ Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate`
 
 | 工具 | 级别 | 装了什么 |
 |---|---|---|
-| Claude Code | enforced | hook（简报、消息入档、授权闸门、停止闸门、压缩、会话记录）、skill、约定；也支持插件安装 |
+| Claude Code | enforced | hook（简报、消息入档、授权闸门、停止闸门、压缩、会话记录）、skill、约定；也支持插件安装。能读到 `disableAllHooks: true` 时，`harness doctor` 报告该键 |
 | Codex CLI | documented | 通过 `hooks.json` 安装同一套 hook、skill、约定 |
 | ZCode | documented | 七个 hook 事件中的五个（简报、提示、授权闸门、进展、停止；每回合最多拒绝停止三次）、skill、约定。此处没有重跑真实 ZCode 会话。卸载会还原 `hooks.enabled` |
 | Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 从外部维持循环 |

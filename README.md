@@ -342,7 +342,7 @@ Every page in `docs/` is available in English and Simplified Chinese: the index 
 
 | Tool | Level | What is installed |
 |---|---|---|
-| Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin |
+| Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin. `harness doctor` reports `disableAllHooks: true` when it can read that key |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
 | ZCode | documented | Five of its seven hook events (brief, prompt, auth gate, progress, stop; a stop is refused at most three times per turn), skill, contract. No live ZCode session was re-run here. Uninstall restores `hooks.enabled` |
 | Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |

@@ -34,8 +34,10 @@ the relationship to that tool.
 | Harness evolution search | [Gear](https://github.com/rsi-gear/gear), [Sage](https://github.com/ZHangZHengEric/Sage), [RRSI](https://github.com/google-research/rrsi), [RSIComposer](https://github.com/FreedomIntelligence/RSIComposer) | GEPA/OPRO/… inside `src/` |
 
 Preferred hook path: harness keeps one dialect (`context` on stdout / refuse exit 2); an external
-adapter translates Gemini CLI, OpenCode, Copilot, … into that dialect. Until the adapter is chosen and
-wired, those tools stay at `experimental` or `contract` — honest, not silent-fake enforced.
+adapter translates Gemini CLI, OpenCode, Copilot and Antigravity into that dialect when agent-hooks
+or agentseam is on PATH. Those tools stay `experimental`: no live gate has been recorded here.
+Grok Build and CodeBuddy write hooks from their published contracts and stay `experimental`.
+Tools that only have a skill and a contract stay `contract`.
 
 **Adapter pick (working decision):** prefer [agent-hooks](https://github.com/builtby-win/agent-hooks)
 when on PATH (covers Gemini CLI, OpenCode, Copilot with one `hooks.json` and exit-2 dialect match);

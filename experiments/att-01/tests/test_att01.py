@@ -349,7 +349,7 @@ AUTH_LIST_TEXT = (
 )
 AUTH_SHOW_TEXT = (
     "push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\n"
-    "Project: att01-demo  task: T-att01-demo-20261223-fix-quote\n"
+    "Project: att01-demo  task: Fix the broken quote (T-att01-demo-20261223-fix-quote)\n"
     "Why it asks: irreversible publish\n"
     "Command: make publish\n"
     "Asked: 2026-12-23T12:00:00Z  (declared)\n"
@@ -627,7 +627,7 @@ class FakeBinaryTest(unittest.TestCase):
 echo "$@" >> "%s"
 case "$1 $2" in
   "auth list") printf 'push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\n' ;;
-  "auth show") printf 'push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\nProject: att01-demo  task: T-att01-demo-20261223-fix-quote\nAsked: 2026-12-23T12:00:00Z  (declared)\n'; exit 3 ;;
+  "auth show") printf 'push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\nProject: att01-demo  task: Fix the broken quote (T-att01-demo-20261223-fix-quote)\nAsked: 2026-12-23T12:00:00Z  (declared)\n'; exit 3 ;;
   "task list") python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["tasks"]))' "%s" ;;
   "dod check") python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["dod"]))' "%s"; exit 2 ;;
   "evidence list") printf 'E-20261223-abcdef 2026-12-23T12:00:00Z exit=0 0.1s @abc verify — make test\n' ;;

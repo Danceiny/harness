@@ -37,7 +37,7 @@ SKIPPED_DOD_ITEMS = ("approvals",)
 
 AUTH_LINE = re.compile(r"^(.*) ?\((R-\d{8}-[0-9a-f]+)\) \[([a-z-]+)\] ([^/\s]+)/(.*)$")
 AUTH_ASKED = re.compile(r"^Asked: (\S+)\s+\(([^)]*)\)\s*$")
-AUTH_PROJECT = re.compile(r"^Project: (.*?)(?:\s\s+task: (\S+))?\s*$")
+AUTH_PROJECT = re.compile(r"^Project: (.*?)(?:\s\s+task: (?:.* \()?([^\s()]+)\)?)?\s*$")
 AUTH_WHY = re.compile(r"^Why it asks: (.*)$")
 AUTH_COMMAND = re.compile(r"^Command: (.*)$")
 EVIDENCE_ID = re.compile(r"^(E-\d{8}-[0-9a-f]+)\b")

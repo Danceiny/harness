@@ -1670,9 +1670,67 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_dod_review(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let file = args.opt("file");
+    let reference = args.opt("against");
+    let extract = args.opt("extract");
+    let mut sources = Vec::new();
+    if reference.is_empty() && !extract.is_empty() {
+        bail!("--extract needs --against");
+    }
+    if !reference.is_empty() {
+        sources.push(reference.to_owned());
+        if !extract.is_empty() {
+            sources.push(extract.to_owned());
+        }
+    }
+    let item = tasks::dod_review(&mut task, &args.first(""), file, sources)?;
+    let review = item.review.expect("review just opened");
+    say(&format!(
+        "{}\nFile: {}\n{}\nReview digest: {}",
+        item.text,
+        review.file,
+        include_str!("../../data/review.txt").trim(),
+        review.digest
+    ));
+    if !reference.is_empty() {
+        let output = if extract.is_empty() { file } else { extract };
+        let diff = std::process::Command::new("git")
+            .current_dir(&task.root)
+            .args([
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--word-diff=plain",
+                "--word-diff-regex=[[:alnum:]-]+|[^[:space:]]",
+                "--",
+                reference,
+                output,
+            ])
+            .output()?;
+        match diff.status.code() {
+            Some(0) => say("No text differences. Check layout and meaning separately."),
+            Some(1) => say(&format!(
+                "Check additions {{+ +}} and removals [- -] against the original. Variable data can differ.\n{}",
+                String::from_utf8_lossy(&diff.stdout)
+            )),
+            _ => bail!("comparison failed: {}", String::from_utf8_lossy(&diff.stderr)),
+        }
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_attest(&mut task, &args.first(""), args.opt("evidence"))?;
+    let item = tasks::attest_review(
+        &mut task,
+        &args.first(""),
+        args.opt("evidence"),
+        args.opt("review"),
+    )?;
     say(&format!(
         "Attested {} at {}.",
         item.id,
@@ -2271,6 +2329,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod add" => cmd_dod_add,
         "dod rm" => cmd_dod_rm,
         "dod waive" => cmd_dod_waive,
+        "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,
@@ -3804,6 +3863,34 @@ mod tests {
             cmd_task_show(&args("task show", &[], &["T-20200101-nope"]))
         });
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn review_shows_extra_words_without_giving_the_reviewer_the_producers_history() {
+        let mut home = Home::new("work-review-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(&root, &[("dod", word("Reader sees the agreed title"))], "Private draft");
+        std::fs::write(root.join("original"), "Annual report").unwrap();
+        std::fs::write(root.join("export"), "Annual draft report").unwrap();
+        std::fs::write(root.join("output"), [0u8, 1]).unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_review(&args(
+                "dod review",
+                &[
+                    ("file", word("output")),
+                    ("against", word("original")),
+                    ("extract", word("export")),
+                ],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        let brief = out_of(&cell);
+        assert!(brief.contains("{+draft+}"), "{brief}");
+        assert!(brief.contains("Reader sees the agreed title"));
+        assert!(!brief.contains("Private draft"));
     }
 
     #[test]

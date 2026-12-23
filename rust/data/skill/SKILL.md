@@ -12,6 +12,8 @@ continue where you stopped.
 Run `harness brief` first. It tells you who you are, the task in hand, time left, what is open, and what
 waits for the human. A repository joins with `harness init`; until then harness stays silent there.
 
+Review the actual output against the original request in both directions. For disputed or consequential files use `harness dod review D1 --file <file>` and give a fresh reviewer only its brief, the original sources and the output. See `harness playbook definition-of-done`.
+
 ## The loop
 
 | Moment | Do | Command |

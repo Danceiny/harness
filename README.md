@@ -200,6 +200,10 @@ line between what 0.2 enforces today and what is still under research or constru
 
 **In progress (roadmap, not commands you install today):**
 
+- [Keep project rules with the repository (ORG-X0)](docs/design-brief.md#org-x0-keep-project-rules-with-the-repository)
+  ([#163](https://github.com/Danceiny/harness/issues/163), P1, awaiting scheduling).
+  Record a shared requirement on the first clear correction. Verify that a different agent
+  can apply it to a new task with empty personal memory.
 - Generating revisable team structures from a company's constraints
   ([#28](https://github.com/Danceiny/harness/issues/28)).
 - Higher verification layers: cross-agent counterexample review and closed-loop routing of verifier
@@ -220,6 +224,14 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 This downloads and checksum-verifies the binary for your platform (Apple Silicon or Intel Mac,
 x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, wires detected agent
 tools, and runs `harness doctor`.
+
+**Try a handoff in two sessions.** In your repository, run `harness init`, restart your agent app and open a new session.
+
+1. Ask “Find one missing test. Create a Harness task and show me its ID and acceptance criteria before editing.”
+2. Open another session in the same checkout with the same engineer. Ask “What task did I leave open, and what would prove it done?” Don't paste the first chat.
+3. Compare the ID and criteria with `harness brief`. If they are missing, check the first session's tool history for task creation and run `harness doctor`.
+
+The Claude Code plugin needs the CLI. If you installed only the plugin, use the installer above with `--no-integrate` to avoid duplicate hooks.
 
 To wire only specific tools:
 
@@ -306,8 +318,10 @@ you     approve R-20260301-a1b2c3
 |---|---|---|
 | Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
-| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
+| ZCode | documented | Five of its seven hook events (brief, prompt, auth gate, progress, stop; a stop is refused at most three times per turn), skill, contract. No live ZCode session was re-run here. Earlier removal left `hooks.enabled` true |
+| Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | Named on `harness integrate --list`. Gemini, OpenCode, Copilot and Antigravity use a borrowed adapter when one is on PATH. Grok Build and CodeBuddy get hooks from their published contracts. None is enforced: no live gate has been recorded here for these six |
+| Other CC Switch tools (Kimi Code, Hermes, …) | contract | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
 | dsh | contract | `AGENTS.md` and shared skills root; upstream hook bridges exist and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by its Definition of Done |
 | OpenViking | bridge | Semantic recall in brief and search; facts and closed tasks committed as sessions |

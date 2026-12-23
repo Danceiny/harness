@@ -45,7 +45,7 @@ else
 fi
 
 run doctor > "$ROOT/doctor.out" 2>&1
-if grep -F -q -- "ZCode [enforced]: wired in (user)" "$ROOT/doctor.out"; then
+if grep -F -q -- "ZCode [documented]: wired in (user)" "$ROOT/doctor.out"; then
   ok "doctor reports ZCode wired in"
 else
   bad "doctor reports ZCode wired in" "$(grep -F 'ZCode' "$ROOT/doctor.out" | head -1)"

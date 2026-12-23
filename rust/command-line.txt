@@ -41,9 +41,10 @@ delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
 dod add	--check --task --when -t
-dod attest	--evidence --task -t
+dod attest	--evidence --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
+dod review	--against --extract --file --task -t
 dod rm	--task --why -t
 dod waive	--because --compensate --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t

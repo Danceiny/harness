@@ -183,7 +183,7 @@ false)`.
 name carries no engineer and no repository: `harness hook <event>` resolves the engineer on every
 invocation (`machine::current()`) and the repository from the working directory the event names.
 
-**ZCode is wired, to the enforced level.** Its contract, verified against its bundle (`glm/zcode.cjs`,
+**ZCode is wired, to the documented level.** No live ZCode session was re-run for the current level, and earlier removal left `hooks.enabled` true. Its contract, verified against its bundle (`glm/zcode.cjs`,
 read-only; see "ZCode's hook contract" below): seven events — `SessionStart`, `UserPromptSubmit`,
 `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostToolUseFailure`, `Stop`; a hook is a process whose
 stdout must be one strict-JSON object (an unknown key is dropped, a line that is not JSON breaks the
@@ -411,7 +411,7 @@ ZCode speaks the Claude Code dialect with three differences, which `integrations
   and a refused stop is `{"decision": "block", "reason": "…"}`.
 - **A stop can be refused at most three times per turn.** The stop gate's stall rule (three refusals
   without progress, ten against the same gaps) caps at three here and then says so in the third
-  refusal. The integration level is "enforced, up to three refusals".
+  refusal. The integration level is "documented, up to three refusals", until a live ZCode session is recorded.
 - **Where it is configured**: the `hooks` key of `~/.zcode/cli/config.json` (or the workspace's
   `.zcode/config.json`), shaped `{"enabled": true, "events": {"<Event>": [{"matcher"?, "hooks": […]}]}}`;
   configuration-file hooks are **off until `hooks.enabled` is true**. A hook is

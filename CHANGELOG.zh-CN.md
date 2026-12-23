@@ -10,6 +10,10 @@
 
 - **按压力、优先级与父预算调度（Refs #103）。** `harness resource run` 现按主机压力（带迟滞）、交互保留位、带老化的优先级队列和父预算来调度重型前台命令。`harness resource status` 新增 `pressure`（级别 `ok|elevated|critical`、来源、`available`、`changed_at`、`changes` 与原始信号；Linux 读 PSI `/proc/pressure/*` 与 cgroup v2 限制，macOS 读 `memory_pressure` 空闲比例与交换/换出增量，测试可用 `HARNESS_RESOURCE_PRESSURE_FILE` JSON 覆盖；数据缺失按 `ok` 处理且绝不阻塞）、`waiters`（优先级、基础/有效优先级、等待毫秒/秒、父）、`interactive_slots`、`parent_slots`、`aging_per_sec` 与 `heavy_limit`；原有键保持不变。`harness resource run` 新增 `--priority interactive|normal|low`（默认 `normal`）、`--interactive` 与 `--parent <id>`；交互任务使用额外的交互保留槽位（`HARNESS_RESOURCE_INTERACTIVE_SLOTS`，默认 1）并排在重型等待者之前，且不计入重型上限，重型准入在 `elevated`/`critical` 压力下收紧（`slots`、`slots-1`、0；绝不终止运行中的任务）并在有界等待后放行，等待者按 `HARNESS_RESOURCE_AGING_PER_SEC` 老化，死亡等待者被移除，后代共享父预算（`HARNESS_RESOURCE_PARENT_SLOTS`，默认 2）且不会死锁。默认的 `harness resource run -- <cmd>` 行为与嵌套调用拒绝保持不变。`experiments/host-103/` 重放五条竞争轨迹（突发、压力尖峰、饥饿、父扇出、死亡等待者）：交互 p95 为 10 ms，FIFO 基线为 950 ms；压力级别变化上限为 2；低优先级任务在老化下 2600 ms 获准（关闭老化 4000 ms）；由 `rust/tests/host_103.rs` 接入 `make verify`。文档（中英双语）：host-resources、cli；重新生成 `rust/command-line.txt`。
 
+- **复核交付文件。** 用 `harness dod review D1 --file result.pdf` 在已有人工验收项上发起独立复核。可用 `--against` 和 `--extract` 查看文字增删。任一输入文件变化后需重新验收。
+
+- **Issue 11 上现在就能诚实补上的缺口，没有把任何工具升到 enforced。** README 与集成页的级别与 `integrations.rs` 一致。ZCode 现为 `documented`：hook 按已记录契约安装，此处没有重跑真实 ZCode 会话，先前的卸载把 `hooks.enabled` 留在 true。能力矩阵在 ECO-02 之后不再写 Gemini CLI 尚未接线；级别仍是 `experimental`。`harness doctor` 在能读到 Claude Code 的 `disableAllHooks: true` 时报告它，并在目录在但 CLI 起不来时如实报告。Grok Build 与 CodeBuddy CLI 按公开契约接入 experimental hook。Antigravity 的原生方言仍未接线；agent-hooks 在 PATH 上时可安装其适配器。这次改动没有跑现场模型会话。
+
 - **按位置的门禁槽位（Closes #9）。** 一个位置默认同时接纳两路重门禁，因此 `harness verify` 在不同检出之间保持并行。项目验证门禁在运行时占槽；`make verify` 经 `harness queue run -- make verify` 进入同一队列。`harness queue status` 显示持有者和等待者，以及 pid 和进程组。持有者已死且门禁进程组已消失时回收槽位；等待者超过 TTL 仍不刷新心跳时被丢掉。`HARNESS_PLACE_SLOTS` 设置数量。交接刷新和 checkpoint 使用与其他共享写入相同的咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。
 
 - **[Orca 插件](orca/README.md)。** 可从侧栏安装完整 CLI、接入已检测到的 Agent，并初始化工作区或恢复任务。插件和 CLI 共用同一发布标签。
@@ -75,6 +79,7 @@
 
 ### Fixed
 
+- **`make verify` 期间 RSI-016 结果文件保持完整 JSON。** `experiments/rsi-016/policy.py` 先写同目录临时文件再改名覆盖目标，读取方不会看到 `Path.write_text` 截断后正在重写的空文件或半截文件。`rust/tests/rsi_016.rs` 也让 Python 测试套件和 `replay.sh` 依次运行，因为回放会改写测试正在读的同一批已提交 `results/` 文件。
 - **共享任务写入保留两边会话的修改（Refs #9，写入安全切片）。** 保存 `task.json` 时先锁住记录，再把本次修改合并进磁盘上的内容，因此两个会话读到同一任务后改了不同字段时，不会再丢掉其中一边。同一 checkout 的 focus 写入使用同一把咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。本变更不含 gate 槽；`harness verify` 在不同 checkout 之间仍默认并行。
 - **按仓库是否采用与按会话限定 hook、收件箱过滤、捕获 `AskUserQuestion`，以及 `stop_hook_active`（Fixes #64）。**
   - 没有 `.harness/project.toml` 的目录不再收到任务/完成标准/时钟注入或停止闸门拒绝（`session-start` 最多打印一行提示；`prompt`、`stop`、`pre-compact` 和 `session-end` 保持不打扰），与 `CLAUDE.md` 和 `harness brief` 一致。

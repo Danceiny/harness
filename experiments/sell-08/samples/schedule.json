@@ -1,0 +1,67 @@
+{
+  "schema": "harness.sell.trial-window.schedule/v1",
+  "experiment": "SELL-08",
+  "issue": "Danceiny/harness#89",
+  "opportunity_id": "opp-parallel-verify-wait",
+  "provenance": "synthetic",
+  "as_of": "2026-12-22T12:00:00+08:00",
+  "next_review_at": "2026-12-28T09:00:00+08:00",
+  "reused_from": {
+    "opportunity": "experiments/sell-04/opportunity.json",
+    "feedback_loop": "experiments/sell-07/FREEZE.json",
+    "timing_format": "experiments/rsi-013/timing.json",
+    "trial_action": "experiments/sell-05/try.sh"
+  },
+  "expected_decisions": {
+    "same-need-slack": "defer_full_build",
+    "same-need-urgent": "schedule_small_trial",
+    "counter-message": "change_the_explanation_first",
+    "counter-no-demand": "stop_expansion",
+    "counter-builder": "hand_to_builder"
+  },
+  "expected_queue": {
+    "queued_once": true,
+    "id": "Q-aefc97d3",
+    "dedupe_key": "trial-window|opp-parallel-verify-wait",
+    "note": "the same opportunity is enqueued once; a second sighting adds its evidence to the same entry and never adds a second one"
+  },
+  "expected_windows": {
+    "same-need-slack": {
+      "start": "2027-01-04T09:00:00+08:00",
+      "end": "2027-01-08T18:00:00+08:00",
+      "next_window_start": "2027-02-01T09:00:00+08:00",
+      "expected_wait_minutes_if_missed": 34020
+    },
+    "same-need-urgent": {
+      "start": "2026-12-23T09:00:00+08:00",
+      "end": "2026-12-25T18:00:00+08:00",
+      "next_window_start": "2027-01-04T09:00:00+08:00",
+      "expected_wait_minutes_if_missed": 13860
+    }
+  },
+  "expected_outcomes": {
+    "same-need-urgent-missed": {
+      "result": "missed",
+      "changed_next_schedule": true,
+      "decision_after": "hand_to_owner"
+    },
+    "same-need-slack-on-time": {
+      "result": "on_time",
+      "changed_next_schedule": false,
+      "decision_after": "defer_full_build"
+    },
+    "same-need-slack-unknown": {
+      "result": "unknown",
+      "changed_next_schedule": false,
+      "decision_after": "defer_full_build"
+    }
+  },
+  "expected_timing_decisions": {
+    "external:trial-window:opp-parallel-verify-wait:slack": "wait",
+    "external:trial-window:opp-parallel-verify-wait:urgent": "now",
+    "external:trial-window:opp-parallel-verify-wait:no-demand": "stop",
+    "external:trial-window:opp-parallel-verify-wait:builder": "now",
+    "external:trial-window:opp-parallel-verify-wait:understanding-gap": "owner_review",
+    "external:trial-window:opp-parallel-verify-wait:unknown-cost": "owner_review"
+  }
+}

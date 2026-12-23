@@ -299,7 +299,7 @@ pub mod decided {
         // A closed task hands over the next one and asks for the report (the stop gate's queue).
         out = drop_lines(&out, r"^  Next by priority: ");
         out = drop_lines(&out, r"^  Report it conclusion-first: ");
-        // ZCode's hooks are enforced, not a contract only: its row says so, and what it wires
+        // ZCode's hooks are documented, not a contract only: its row says so, and what it wires
         // changed with that.
         out = drop_lines(
             &out,

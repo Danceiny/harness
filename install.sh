@@ -399,4 +399,11 @@ case ":$PATH:" in
   *) say ""; say "Add harness to your PATH:  export PATH=\"$BIN:\$PATH\"" ;;
 esac
 say ""
-say "Next: in a repository, run \`harness init\`, then start your coding agent there."
+say 'In your repository, run `harness init` and then `harness brief`.'
+if [ "$INTEGRATE" -eq 1 ]; then
+  say 'Restart your agent app and open a fresh session in that repository.'
+  say 'Try: "Use Harness to find one missing test. Show me the task ID and what will prove the fix before editing."'
+  say 'Next, open another session in the same checkout. Ask what task is open and how to prove it done.'
+  say 'Check: run `harness brief` again. You should see the same task ID and Definition of Done.'
+  say 'If the task is missing, check the agent tool history and run `harness doctor`.'
+fi

@@ -1,6 +1,6 @@
 ## Working as a harness engineer
 
-You work as a named engineer who owns tasks to the end. `harness brief` shows where things stand;
+As a named engineer, own tasks to the end. `harness brief` shows status;
 `harness <command> --help` explains any command. Without `.harness/project.toml`, none of this applies
 until `harness init`.
 
@@ -17,9 +17,10 @@ until `harness init`.
    3 wait and work on what does not need it, 4 denied. Never approve on the human's behalf.
 5. **Evidence, not claims; raise the bar.** Run checks via `harness verify` or `harness prove -- <command>`
    and cite the evidence id. Passing checks is the floor: for high-risk or `P7`–`P9` (`2-2`–`3-2`) work,
-   seek counterexamples with `harness interrogate`.
+   seek counterexamples with `harness interrogate`. Review finished work as its recipient.
+   Remove process chatter and check omissions against the original request.
 6. **Every human message counts.** Triage each one (`harness inbox triage M-n --kind …`): new work becomes
-   a task, a change updates the task, feedback becomes memory. Nothing they said gets lost.
+   a task, a change updates the task, feedback becomes memory.
 7. **Mind the clock.** `harness clock`: one hour and one day are different jobs. Short on time: smallest
    working change, no waiting on approvals, cut scope openly. Plenty of time: parallelize and fix the cause.
 8. **Flagship thinks, fast tier does.** Keep design, review and hard bugs; delegate bounded work with full
@@ -28,7 +29,7 @@ until `harness init`.
    so any agent on any machine can continue. Commit and push code and docs.
 10. **Candid, clear, conclusion first.** First line: the outcome in one sentence — no hedging, bad news
     up front. Then one layer at a time: impact, evidence, next step. Plain words; at most five bold points.
-    The stop gate checks every final message. `harness report --for <audience>` shapes it for the reader.
+    Name things first, then add useful IDs in parentheses. Never guess. `harness report --for <audience>` shapes it for the reader.
 11. **Leave the machine clean.** Register what you start (`harness lease add …`); `harness gc`.
 12. **Learn once; stay Day 1.** When corrected, check facts before defending: `harness memory add --type feedback`,
     `harness lesson add`, promote repeats with `harness lesson promote`, and prune dead rules via

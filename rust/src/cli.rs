@@ -981,6 +981,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "dod review",
+            "Open or reopen a manual item for review of a finished file. Print a standalone reviewer brief.",
+            false,
+            vec![
+                required("file", "snapshot path relative to task root or absolute"),
+                opt("against", "original text to compare with the output"),
+                opt("extract", "text extracted from the finished file for comparison"),
+                task_opt(),
+            ],
+            vec![text("item", "")],
+        );
+        entry(
+            &mut all,
             "dod attest",
             "Attest an item that no command can prove, with the evidence.",
             false,
@@ -989,6 +1002,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "evidence",
                     "what you observed, and where (an evidence id, a URL, a file)",
                 ),
+                opt("review", "digest from dod review, required for a reviewed item"),
                 task_opt(),
             ],
             vec![text("item", "")],
@@ -1785,6 +1799,30 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
 
         // --- environment ---
+        entry(
+            &mut all,
+            "queue",
+            "The place's gate slots: who holds one, and who is waiting.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "queue status",
+            "Show the place gate slots, the holders, and the waiters.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "queue run",
+            "Run a heavy command in a place gate slot: harness queue run -- <command>.",
+            false,
+            vec![opt("label", "what the queue shows while this command runs")],
+            vec![tail("command", "-- <command> [args]")],
+        );
         entry(&mut all, "resource", "Coordinate heavy commands across worktrees.", true, vec![], vec![]);
         entry(&mut all, "resource run", "Wait for a shared slot and run a foreground command.", false, vec![task_opt()], vec![tail("command", "-- <command> [args]")]);
         entry(&mut all, "resource status", "Show host capacity and active command owners as JSON.", false, vec![], vec![]);
@@ -2720,6 +2758,7 @@ Work
 
 Prove
   verify       run the project's verification gate, recorded
+  queue        place gate slots: status · run
   prove        run any command, recorded as evidence
   evidence     list · show
   tools        the organization's operations

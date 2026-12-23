@@ -10,6 +10,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
+
+- **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.
+
+- **Honest integration gaps for Issue 11, without raising any tool to enforced.** README and integrations pages now match `integrations.rs`. ZCode is `documented`: hooks are installed from the recorded contract, no live ZCode session was re-run here, and earlier removal left `hooks.enabled` true. The capability matrix no longer says Gemini CLI is unwired after ECO-02; the level stays `experimental`. `harness doctor` reports Claude Code `disableAllHooks: true` when it can read that setting, and reports a tool whose directory is here but whose CLI cannot start. Grok Build and CodeBuddy CLI get experimental hooks from their published contracts. Antigravity's native dialect is still unwired; agent-hooks can install its adapter when that binary is on PATH. No live model session was run for this change.
+
+- **Per-place gate slots (Closes #9).** A place admits two heavy gates at once by default, so `harness verify` stays parallel across checkouts. The project's verification gate takes a slot when it runs; `make verify` enters the same queue through `harness queue run -- make verify`. `harness queue status` shows holders and waiters, with pid and process group. A dead holder whose gate group is gone is reclaimed; a waiter that stops heartbeating past the TTL is dropped. `HARNESS_PLACE_SLOTS` sets the count. Handoff refreshes and checkpoints take the same advisory lock as the other shared writes. Journal appends stay unlocked after a concurrent append test kept every line intact.
+
 - **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
 
 - **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
@@ -56,6 +64,24 @@ All notable changes to this project are recorded here. The format follows
   path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
   --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
 - **Shared-adapter rehearsal on two tools (#91, ECO-02).** `experiments/eco-02/` tries one borrowed-adapter path (one `~/.agent-hooks/hooks.json` entry, one shared skill, one project contract) on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5 — on one handed-over task: worker 1 wires Gemini CLI and does D1; worker 2 reuses the same wiring with OpenCode, imports the task bundle, does D2 and closes the task. The real adapter is not on PATH here, so a labeled stand-in (`stub/`) is used; levels stay `experimental`. The replay checks the handoff, the preserved foreign hooks, the single harness `Stop`, the rollback, the failure examples, one relevant and one unrelated upgrade, a deferral record with a `harness evolve queue --timing` replay, and a cost table whose independent baseline and human minutes are unknown (never 0). Decision: keep the in-house adapter glue (`adapter_wire` + `normalize_borrowed_payload`) until a live run with the real adapter passes; drop the idea of a native in-kernel dialect. `sh experiments/eco-02/replay_eco02.sh`; `rust/tests/eco_02.rs` runs the 107 offline checks and 11 tests in `make verify`.
+- **SELL-08 customer trial window in the RSI schedule (`experiments/sell-08/`, issue #89).** Offline
+  rehearsal on synthetic data only (no publishing, customer contact, telemetry or money): one
+  replayable request per need carries problem evidence, the observation window start/end with its
+  timezone, prep and re-verify minutes, what a missed window costs, the smallest reversible
+  alternative and the owner; first qualified delivery, reuse and payment are separate blocks, and an
+  unknown amount is `unknown`, never 0. The same need appears in two samples that differ only in the
+  window: with room and a verifiable upstream change (`4c53dae`, private golden seat roots) the full
+  build is deferred; with the window moved before the next review it is re-evaluated now and the
+  reversible small trial is scheduled (or handed to the owner when no room is left) while the heavy
+  feature keeps waiting. Counterexamples: a failed restatement test changes the explanation first; no
+  demand evidence stops expansion; only a reproducible blocker on real delivery goes to Builder; an
+  interaction count never becomes revenue. The same opportunity is one queue entry (`Q-aefc97d3`,
+  `source_kind = trial-window`, shaped like an `evolve queue` Entry, unknown estimates, null score);
+  closing a window saves missed / on_time / unknown, checks the expected waiting loss with the same
+  trial action next round and records the schedule before and after (missed changes the next
+  schedule to `hand_to_owner`). `samples/timing.json` replays through `harness evolve queue
+  --timing`. Tests: `experiments/sell-08/test_sell08.py` (20), `rust/tests/sell08.rs` (3); no Rust
+  product command changed.
 - **SELL-02 second-company deployment cost model (`experiments/sell-02/`, issue #33).** An offline,
   synthetic-only trial of what a second company pays to deploy and when it pays back. Four cost
   categories (one-time setup, ongoing management, model spend, customer-specific assets; 37 items
@@ -134,6 +160,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **RSI-016 result files stay complete JSON under `make verify`.** `experiments/rsi-016/policy.py` writes result files by renaming a sibling temp file into place, so a reader never sees the truncated destination that `Path.write_text` leaves while rewriting. `rust/tests/rsi_016.rs` also runs the Python suite and `replay.sh` one after the other, because the replay rewrites the same committed `results/` files the suite reads.
 - **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.
 - **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
   - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.

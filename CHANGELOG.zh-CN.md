@@ -6,7 +6,11 @@
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-23
+
 ### Added
+
+- **在 Orca 里接着上次的工作做。** 点 **Resume work**，直接看当前任务上次检查的结果、证据编号、交接记录和下一步。安装时会尽量自动切到结果终端，重复点击不会并发安装。实验数据保留在主分支，发布标签保留完整 CLI，符合社区商店的包大小限制。
 
 - **只验证改动可能弄坏的部分。** 用 `[[gates.part]]` 写明门禁的各部分及其读取的文件，`harness verify` 和 `harness done` 就只重跑所读文件有变化的部分。变化的文件不属于任何部分时运行整个门禁，`harness verify --whole` 也一样。新增或修改部分要先问人。
 
@@ -289,7 +293,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4

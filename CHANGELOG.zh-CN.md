@@ -73,6 +73,7 @@
 
 ### Fixed
 
+- **`make verify` 期间 RSI-016 结果文件保持完整 JSON。** `experiments/rsi-016/policy.py` 先写同目录临时文件再改名覆盖目标，读取方不会看到 `Path.write_text` 截断后正在重写的空文件或半截文件。`rust/tests/rsi_016.rs` 也让 Python 测试套件和 `replay.sh` 依次运行，因为回放会改写测试正在读的同一批已提交 `results/` 文件。
 - **共享任务写入保留两边会话的修改（Refs #9，写入安全切片）。** 保存 `task.json` 时先锁住记录，再把本次修改合并进磁盘上的内容，因此两个会话读到同一任务后改了不同字段时，不会再丢掉其中一边。同一 checkout 的 focus 写入使用同一把咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。本变更不含 gate 槽；`harness verify` 在不同 checkout 之间仍默认并行。
 - **按仓库是否采用与按会话限定 hook、收件箱过滤、捕获 `AskUserQuestion`，以及 `stop_hook_active`（Fixes #64）。**
   - 没有 `.harness/project.toml` 的目录不再收到任务/完成标准/时钟注入或停止闸门拒绝（`session-start` 最多打印一行提示；`prompt`、`stop`、`pre-compact` 和 `session-end` 保持不打扰），与 `CLAUDE.md` 和 `harness brief` 一致。

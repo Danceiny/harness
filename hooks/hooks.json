@@ -1,5 +1,6 @@
 {
   "description": "harness: session brief, message log, authorization gate, stop gate. Silent in repositories without .harness/project.toml.",
+  "modules": ["./register.tsx"],
   "hooks": {
     "SessionStart": [
       {

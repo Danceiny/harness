@@ -108,6 +108,18 @@ Choose one. With both installed every hook runs twice; `harness doctor` warns ab
 installed and enabled, `harness integrate claude` writes nothing at user scope and says why, and `harness doctor`
 reports Claude Code as wired in as a plugin.
 
+**The panel (plugin only).** `/harness-board` opens a pane beside the conversation: what waits for you, then the
+task in hand in this checkout, item by item. One line above the prompt says the same in short, and leaves once
+nothing is open. A pass is shown as one only while the tree is the one that was checked. The panel reads
+`harness board --json` and `harness auth list --json`, runs no check, and cannot approve: "Draft approval" puts
+`approve R-… once` in the message box, and it counts only when you send it.
+
+It was run in a real terminal client (2.1.357) against the real binary: the line, the pane, a drafted approval
+sent and recorded. No model answered in that run. The desktop app, VS Code and the mobile apps were only
+simulated, with `claude plugin test`; what they really show is unverified. An older Claude Code was not tried.
+To check a change, run `claude plugin validate .` and `claude plugin test` on a copy of `.claude-plugin/`,
+`hooks/`, `bin/` and `skills/`: in the repository itself it also picks up Orca's tests, which it cannot load.
+
 **Verified:**
 
 - the hook contract, event by event, through the real binary (the `hooks` unit tests and the `hooks-v1` area

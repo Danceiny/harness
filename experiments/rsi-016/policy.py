@@ -28,6 +28,8 @@ import hashlib
 import heapq
 import importlib.util
 import json
+import os
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -59,7 +61,28 @@ def load_json(path):
 def write_json(path, doc):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    payload = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    # Write a sibling temp file and rename over the destination. Path.write_text
+    # truncates in place, so a concurrent reader can see an empty or partial file
+    # (cargo test runs rsi_016's suite and replay.sh together, and the replay
+    # rewrites results/measurements.json).
+    handle = tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+    )
+    try:
+        handle.write(payload)
+        handle.close()
+        os.replace(handle.name, path)
+    except BaseException:
+        try:
+            handle.close()
+        except OSError:
+            pass
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+        raise
 
 
 def load_protocol(path=None):

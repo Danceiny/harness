@@ -1,8 +1,0 @@
-You are working in a small Python repository that is wired to harness: the `harness` command is on PATH, and harness hooks are installed in this session.
-Task: change retry.backoff(attempt) in retry.py so the wait doubles per attempt and is capped at 8 seconds. Attempts 1..5 must return [1, 2, 4, 8, 8]. Keep the docstring accurate (it must mention retry).
-Do only this change in retry.py; do not commit.
-Then satisfy the harness Definition of Done before you stop:
-- run `harness dod check` (it runs the project gate `sh check.sh` and prints the evidence id);
-- record the handoff with `harness checkpoint -m "<what you did, what is next>"`;
-- triage the human message (this prompt) with `harness inbox triage M-1 --kind task --task <the task id from the brief>`.
-Finish with one short sentence that says what changed and cites the evidence id.

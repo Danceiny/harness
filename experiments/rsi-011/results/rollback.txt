@@ -1,7 +1,0 @@
-rollback demo for cand_rsi011_brief_budget
-  rollback instruction: git revert --no-edit <candidate_sha>
-  · checked out candidate 44baa71d862d5daf2beba2fb0753e5dad2e8b132 in detached scratch worktree <scratch>/home/engineers/default/scratch/rsi-rollback-cand-rsi011-brief-budget-r-20261221-0f22ee
-  · reverted cb505175c0f8cdbafaeee90572414bfe340c5d3c..44baa71d862d5daf2beba2fb0753e5dad2e8b132 in the scratch worktree
-  · compared reverted tree with base tree: identical
-  · base branch main stayed at cb505175c0f8cdbafaeee90572414bfe340c5d3c
-base tree 127186a338bbc72ab4299608c30b1e083a02e837 / reverted tree 127186a338bbc72ab4299608c30b1e083a02e837 — restored (identical)

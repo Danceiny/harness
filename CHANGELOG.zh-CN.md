@@ -8,6 +8,8 @@
 
 ### Added
 
+- **Claude Code 里的面板。** 以插件方式安装后，`/harness-board` 显示等你处理的事项，以及在手任务还差什么；输入框上方有一行简短提示。它可以替你填好批准消息，但只能由你发送。已在真实终端客户端里运行；桌面、VS Code 和手机 app 未验证。
+
 - **给面板或 app 用的 JSON。** `harness board --json` 一次给出打开和已关闭的任务、最近判定、等待中的请求和请示。`auth list`、`auth show`、`ask list`、`evidence list` 和 `evidence show` 也支持 `--json`。它们不运行检查，也不写入任何内容。每组判定都说明代码树此后有没有改过。
 
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。

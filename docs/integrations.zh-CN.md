@@ -70,6 +70,10 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 二选一。两者都装时每个 hook 会跑两遍；`harness doctor` 会警告。插件安装并启用期间，`harness integrate claude` 在 user 范围不写任何东西并说明原因，`harness doctor` 报告 Claude Code 以插件方式接入。
 
+**面板（仅插件方式）。** `/harness-board` 在对话旁打开面板：先列等你处理的事项，再逐项列出本检出中在手任务的验收情况。输入框上方有一行简短提示，没有未完成项时自动消失。只有代码树仍是检查时的那一份，通过才显示为通过。面板读取 `harness board --json` 和 `harness auth list --json`，不运行检查，也不能批准：「Draft approval」只把 `approve R-… once` 填进输入框，由你发送才算数。
+
+已在真实终端客户端（2.1.357）里接真实二进制运行：提示行、面板，以及一次填好、发送并被记录的批准。那次运行没有模型应答。桌面 app、VS Code 和手机 app 只用 `claude plugin test` 模拟过，真实显示效果未验证。没有试过更旧的 Claude Code。检查改动时，把 `.claude-plugin/`、`hooks/`、`bin/` 和 `skills/` 复制到别处，再运行 `claude plugin validate .` 和 `claude plugin test`：直接在仓库里运行会连 Orca 的测试一起加载，而它加载不了。
+
 **已验证：**
 
 - hook 契约逐事件通过真实二进制验证（`hooks` 单元测试和黄金语料的 `hooks-v1` 区域：每个事件都按插件启动器与已接入设置中命名的两种方式验证）；

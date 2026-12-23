@@ -10,6 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A panel in Claude Code.** With the plugin, `/harness-board` shows what waits for you and what the task in hand
+  still lacks; one line above the prompt says it in short. It can draft an approval; only you can send it. Run in
+  a real terminal client; the desktop, VS Code and mobile apps are unverified.
+
 - **JSON for a panel or an app.** `harness board --json` is one snapshot of open and closed tasks, their last
   verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
   take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.

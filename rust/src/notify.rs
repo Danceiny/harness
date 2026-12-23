@@ -4,7 +4,6 @@
 //! on stdin and the same fields as ``HARNESS_EVENT_*`` environment variables. A
 //! desktop notification, a chat webhook and an IM bot are all one line of config.
 //! With no command configured, events are only journaled.
-use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -127,7 +126,7 @@ fn run_channel(
     let feed = std::thread::spawn(move || {
         let _ = stdin
             .take()
-            .map(|mut pipe| pipe.write_all(payload.as_bytes()));
+            .map(|mut pipe| util::feed(&mut pipe, payload.as_bytes()));
     });
     let mut stderr = child.stderr.take();
     let errors = std::thread::spawn(move || {

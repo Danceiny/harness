@@ -8,9 +8,7 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- **`harness doctor` does not call a tool wired in when its CLI cannot start.** A directory on disk can still be found, and the warning that the CLI cannot start stays. Doctor no longer also reports that tool as wired in or OK, including when hooks are already in place. Integration levels are unchanged.
+## [0.2.5] - 2026-12-23
 
 ### Added
 
@@ -28,11 +26,21 @@ All notable changes to this project are recorded here. The format follows
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
 
+- Rule references now recognize named Python tests in `test_*.py` and `*_test.py` alongside the code.
+
+- The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
+
 ### Changed
+
+- **`harness doctor` does not call a tool wired in when its CLI cannot start.** A directory on disk can still be found, and the warning that the CLI cannot start stays. Doctor no longer also reports that tool as wired in or OK, including when hooks are already in place. Integration levels are unchanged.
 
 - **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
 
 ### Fixed
+
+- **`harness done` finishes when a command it feeds does not read.** A task recall, notify or archive command that
+  ended without reading its input could end harness too, with no message: the task was closed and the steps after
+  it did not run.
 
 - **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
   verdicts could miss it, so an old pass could be reused.
@@ -710,7 +718,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Danceiny/harness/compare/v0.2.1...v0.2.2

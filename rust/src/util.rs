@@ -815,6 +815,29 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
     })
 }
 
+/// Write `bytes` to a child's stdin. A child that ended without reading it is an error here, not our
+/// end: `main` leaves SIGPIPE deadly for `harness … | head`, so it is held back on this thread alone.
+pub fn feed(pipe: &mut std::process::ChildStdin, bytes: &[u8]) -> std::io::Result<()> {
+    // SAFETY: the sets are initialised before use, and this thread's own mask is put back.
+    unsafe {
+        let mut broken: libc::sigset_t = std::mem::zeroed();
+        let mut before: libc::sigset_t = std::mem::zeroed();
+        let mut waiting: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut broken);
+        libc::sigaddset(&mut broken, libc::SIGPIPE);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &broken, &mut before);
+        let written = pipe.write_all(bytes);
+        // Take the signal this write raised, or it would arrive when the mask is lifted.
+        libc::sigpending(&mut waiting);
+        if written.is_err() && libc::sigismember(&waiting, libc::SIGPIPE) == 1 {
+            let mut taken = 0;
+            libc::sigwait(&broken, &mut taken);
+        }
+        libc::pthread_sigmask(libc::SIG_SETMASK, &before, std::ptr::null_mut());
+        written
+    }
+}
+
 fn drain(mut stream: Option<impl Read>) -> Vec<u8> {
     let mut bytes = Vec::new();
     if let Some(stream) = stream.as_mut() {

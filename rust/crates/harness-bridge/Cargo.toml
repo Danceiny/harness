@@ -1,6 +1,6 @@
 [package]
 name = "harness-bridge"
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
 rust-version = "1.85"
 description = "External bridges for Danceiny/harness: LoopX version matrix helpers and OpenViking HTTP transport."

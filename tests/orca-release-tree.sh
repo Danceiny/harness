@@ -1,0 +1,71 @@
+#!/bin/sh
+# Run in a disposable repository, including the dirty index and invalid commits.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+script="$root/scripts/orca-release-tree.sh"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/orca-tree-test.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+export HOME="$tmp/home" HARNESS_HOME="$tmp/home/.harness" GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
+mkdir -p "$HARNESS_HOME"
+git clone --quiet --local --shared --no-checkout "$root" "$tmp/repo"
+cd "$tmp/repo"
+base=$(git rev-parse HEAD)
+git read-tree "$base"
+mkdir -p experiments
+echo 'untouched experiment' > experiments/keep
+git add -f experiments/keep
+echo 'staged edit' > orca-plugin.json
+git add orca-plugin.json
+echo 'unstaged edit' > orca-plugin.json
+cp .git/index "$tmp/original-index"
+
+tree=$(sh "$script" "$base")
+[ "$tree" = "$(sh "$script" HEAD)" ]
+[ "$(git cat-file -t "$tree")" = tree ]
+[ -z "$(git ls-tree "$tree" -- experiments)" ]
+git diff-tree --exit-code -r "$base" "$tree" -- . ':(exclude,top)experiments/**'
+for path in orca-plugin.json orca/src/version.ts rust/Cargo.toml install.sh .github/workflows/release.yml; do
+    [ "$(git rev-parse "$base:$path")" = "$(git rev-parse "$tree:$path")" ]
+done
+cmp "$tmp/original-index" .git/index
+[ "$(cat experiments/keep)" = 'untouched experiment' ]
+[ "$(cat orca-plugin.json)" = 'unstaged edit' ]
+[ "$(git rev-parse HEAD)" = "$base" ]
+
+# These objects and the index used to manufacture them only exist in this clone.
+reject() {
+    fixture=$(git -c user.name=Test -c user.email=test@example.invalid commit-tree "$(git write-tree)" -m fixture)
+    if sh "$script" "$fixture" > "$tmp/out" 2> "$tmp/err"; then
+        echo "unexpectedly accepted $1" >&2; exit 1
+    fi
+    [ ! -s "$tmp/out" ]
+    grep -F "$1" "$tmp/err" >/dev/null || { cat "$tmp/err" >&2; exit 1; }
+}
+blob=$(git rev-parse "$base:LICENSE")
+git read-tree "$tree"
+git update-index --add --cacheinfo "120000,$blob,link"
+reject 'symlink'
+git read-tree "$tree"
+git update-index --force-remove orca/src/version.ts
+reject 'missing required file: orca/src/version.ts'
+git read-tree "$tree"
+# Repeated blobs count once per path, even if Git stores only one copy.
+large=$(dd if=/dev/zero bs=1048576 count=1 2>/dev/null | git hash-object -w --stdin)
+awk -v blob="$large" 'BEGIN {
+    for(i=0; i<51; i++) printf "100644 %s\tlarge/%02d\n", blob, i
+}' | git update-index --index-info
+reject '50 MiB limit exceeded'
+git read-tree "$tree"
+# Fill to 2000 including the directory. The next file must be rejected.
+count=$(git ls-tree -r -t "$tree" | wc -l)
+awk -v blob="$blob" -v n="$count" 'BEGIN {
+    for(i=n+1; i<2000; i++) printf "100644 %s\tpadding/%04d\n", blob, i
+}' | git update-index --index-info
+limit=$(git -c user.name=Test -c user.email=test@example.invalid commit-tree "$(git write-tree)" -m limit)
+[ "$(sh "$script" "$limit")" = "$(git write-tree)" ]
+git update-index --add --cacheinfo "100644,$blob,extra"
+reject '2000-entry limit exceeded: 2001'
+echo "Orca release tree passed: $tree ($((count)) entries)"

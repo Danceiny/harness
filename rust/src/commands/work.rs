@@ -482,6 +482,9 @@ pub fn cmd_version(_args: &Args) -> Result<i32> {
 // --- orientation ----------------------------------------------------------------------------
 
 pub fn cmd_brief(args: &Args) -> Result<i32> {
+    if args.flag("resume") && !args.opt("mode").is_empty() {
+        bail!("choose either --resume or --mode");
+    }
     match commands::maybe_project() {
         None => {
             say(&format!(
@@ -491,6 +494,7 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
             ));
             say("This directory has not adopted harness: `harness init` in the repository.");
         }
+        Some(project) if args.flag("resume") => say(&brief::resume(&project)),
         Some(project) => {
             say(&brief::session_brief_mode(
                 &project,

@@ -560,6 +560,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 hidden("source"),
+                flag("resume", "show the focused task, last check, checkpoint and next step"),
                 opt("mode", "brief layout: default (recorded) or trimmed (must-have fields first)")
                     .with_choices(&["default", "trimmed"]),
             ],

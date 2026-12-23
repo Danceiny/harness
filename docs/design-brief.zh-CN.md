@@ -53,6 +53,10 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 
 「已建成」还要说明在哪里强制。0.2 之前只在 Claude Code：携带闸门的 hook 只接在那里，别处没有。从 0.2 起 ZCode 也接上了，带有其 hook 契约施加的限制（[集成](integrations.zh-CN.md)）。
 
+**当前级别（2026-12-23）**：上面的句子是 0.2 的记录。当前代码与文档把 ZCode 称为 `documented`。当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`。当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.json` 未接线；当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`。OpenCode 与 GitHub Copilot 为 `experimental`。它们的 Stop 并不是简单接上。当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。这些工具的支持并不相同。没有把任何工具升到 `enforced`。计数见 A4。
+
+**Current state (2026-12-23):** the sentences above are the 0.2 record. Current code and docs call ZCode `documented`. Current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`. Current code wires Grok Build and CodeBuddy as `experimental` from their published contracts. Antigravity's native `hooks.json` is unwired; the borrowed adapter is used when agent-hooks is on PATH, and Antigravity stays `experimental`. OpenCode and GitHub Copilot are `experimental`. Their Stop is not simply wired. Current code installs the shared skill, and uses the borrowed adapter only when agent-hooks or agentseam is on PATH. These tools are not equally supported. No tool was raised to `enforced`. Counts are in A4.
+
 ## 1. 工程方法
 
 | # | 需求 | 今天 | 如何变成机制 | 版本 |
@@ -100,7 +104,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | A1 | 完成标准：通用项加每任务项，创建时设定、可变更 | **已建成**——八个通用项、项目的项、任务自己的项；变更都记录在案 | — | — |
 | A2 | 由 hook 驱动，而不是靠人推 | **已建成**（Claude Code；0.2 起 ZCode）——停止闸门；任务只有人发话才能放下；没有 hook 时用 `harness drive` | — | — |
 | A3 | Token 效率：旗舰思考，快层级执行 | **部分**——角色映射到层级，`harness delegate` 发送有边界工单；没有任何计量 | 按任务和分层从 Agent 报告里计量 token、成本和时间；时钟旁按时间模式设预算（「已用 42% 时间，61% token」）；在 standard 和 deep 模式下机械工作必须委派，否则豁免必须说明为什么不 | 0.3 |
-| A4 | 模型无关、Agent 无关、本地云端可互换 | **部分**——层级可以是任意 CLI 和模型，状态是文件，一种 hook 方言；十一个工具中一个 enforced、一个 documented、四个仅有约定 | 同一方言接入 ZCode（0.2）；MCP 服务器形态，无 hook 的工具也能调用闸门 | 0.2, 0.5 |
+| A4 | 模型无关、Agent 无关、本地云端可互换 | **部分**——层级可以是任意 CLI 和模型，状态是文件，一种 hook 方言；二十五个工具中一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel | 同一方言接入 ZCode（0.2）；MCP 服务器形态，无 hook 的工具也能调用闸门 | 0.2, 0.5 |
 | A5 | 每任务一份交接，持久且保持最新 | **已建成**——任务记录旁的 `HANDOFF.md`；`harness checkpoint`；`handoff` 项 | — | — |
 | A6 | 关键工作区文本保持同步 | **已建成**——`committed` 和 `pushed` 项、`.harness/local/` 被忽略；任务记录只保存在工程师主目录，并以可移植任务包迁移（`harness task export` / `harness task import`） | — | — |
 | A7 | 交接引用是工作区相对的 | **已建成**——`harness handoff --check` 拒绝绝对、主目录和失效引用 | — | — |

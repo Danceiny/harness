@@ -89,6 +89,22 @@ How to read a row:
 gates are wired there and nowhere else. From 0.2 ZCode is wired too, with the limits its hook contract
 imposes ([Integrations](integrations.md)).
 
+**Current state (2026-12-23):** the sentences above are the 0.2 record. Current code and docs call
+ZCode `documented`. Current code and docs call Grok Build, Antigravity, and CodeBuddy
+`experimental`. Current code wires Grok Build and CodeBuddy as `experimental` from their published
+contracts. Antigravity's native `hooks.json` is unwired; the borrowed adapter is used when
+agent-hooks is on PATH, and Antigravity stays `experimental`. OpenCode and GitHub Copilot are
+`experimental`. Their Stop is not simply wired. Current code installs the shared skill, and uses
+the borrowed adapter only when agent-hooks or agentseam is on PATH. These tools are not equally
+supported. No tool was raised to `enforced`. Counts are in A4.
+
+**当前级别（2026-12-23）**：上面的句子是 0.2 的记录。当前代码与文档把 ZCode 称为 `documented`。
+当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`。当前代码按公开契约把
+Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.json` 未接线；当 agent-hooks
+在 PATH 上时使用借用适配器，级别仍是 `experimental`。OpenCode 与 GitHub Copilot 为 `experimental`。
+它们的 Stop 并不是简单接上。当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH
+上时使用借用适配器。这些工具的支持并不相同。没有把任何工具升到 `enforced`。计数见 A4。
+
 ## 1. Engineering method
 
 | # | Requirement | Today | How it becomes a mechanism | Release |
@@ -136,7 +152,7 @@ imposes ([Integrations](integrations.md)).
 | A1 | A Definition of Done: generic, plus per task, set at creation and changeable | **built** — eight generic items, the project's, the task's own; changes are on the record | — | — |
 | A2 | Driven by hooks, not by a person pushing | **built** (Claude Code; ZCode from 0.2) — the stop gate; a task is put down only on the human's word; `harness drive` where there is no hook | — | — |
 | A3 | Token efficiency: the flagship thinks, a fast tier does | **partial** — roles map to tiers, `harness delegate` sends a bounded work order; nothing is measured | Tokens, cost and time are accounted per task and per tier from what the agents report; a budget by time mode sits next to the clock ("42% of the time, 61% of the tokens"); in standard and deep mode mechanical work must be delegated or the waiver must say why not | 0.3 |
-| A4 | Model-agnostic, agent-agnostic, local and cloud interchangeable | **partial** — tiers are any CLI and model, state is files, one hook dialect; of eleven tools one is enforced, one documented, four carry a contract only | The same dialect wired into ZCode (0.2); an MCP server form, so a tool without hooks still calls the gates | 0.2, 0.5 |
+| A4 | Model-agnostic, agent-agnostic, local and cloud interchangeable | **partial** — tiers are any CLI and model, state is files, one hook dialect; of twenty-five tools one is enforced, two documented, six experimental, ten carry a contract only, three coexist, two bridge, and one channel | The same dialect wired into ZCode (0.2); an MCP server form, so a tool without hooks still calls the gates | 0.2, 0.5 |
 | A5 | A handoff per task, persisted and kept current | **built** — `HANDOFF.md` beside the task record; `harness checkpoint`; the `handoff` item | — | — |
 | A6 | Key workspace text is synchronized | **built** — the `committed` and `pushed` items, `.harness/local/` ignored; task records live only in the engineer home and move as portable bundles (`harness task export` / `harness task import`) | — | — |
 | A7 | Handoff references are workspace-relative | **built** — `harness handoff --check` refuses absolute, home and dead references | — | — |

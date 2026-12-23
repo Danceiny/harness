@@ -18,7 +18,7 @@ Work the most important open item first. Rank harm that is already happening abo
    5. Gates, close receipts and paperwork. When the human says to set these aside, they yield.
    6. Everything else.
    A label is not this ranking. The smallest step that ships a fix for happening harm belongs to that harm.
-   Then set P0–P3. Urgent: a deadline inside the working window, or someone blocked or losing money now. Important: it advances the human's goal or protects production, money, data or trust. Set flags on `harness task new` (`--urgent` or `--not-urgent`, `--important` or `--not-important`). If a quadrant changes, use `harness task edit` and record why with `harness checkpoint -m`.
+   Then set P0–P3. Urgent: a deadline inside the working window, or someone blocked or losing money now. Important: it advances the human's goal or protects production, money, data or trust. Set flags on `harness task new` (`--urgent` or `--not-urgent`, `--important` or `--not-important`). Also set `--severity incident|exposure|gate|hygiene` (`--severity-evidence "<fact>"` above `hygiene`): the ladder (default `incident > exposure > gate > hygiene`) outranks the quadrant; a gate blocking a higher class is met by a path satisfying both. If a quadrant changes, use `harness task edit` and record why with `harness checkpoint -m`.
    Write four sentences: what is happening now; what is only possible; how the human last ranked it; what you do next. Record them with `harness checkpoint -m`.
 
 3. **Act.** P0: do it now. If the human asked, switch with `harness task focus <task> --from <M-id>`. If you found it yourself, leave focus and use `--task <id>`. Two P0s: take the harm that grows faster and say the order. P1: give it a `--due` and protect the next focus block. P2: `harness delegate --task <id> --role coder "<one bounded instruction>"` and review. P3: leave unscheduled and say so. Cancel with `harness task cancel <id> --why "<reason>"` only if it was your idea and never started, or on their word (`--from <M-id>`).
@@ -43,6 +43,7 @@ Work the most important open item first. Rank harm that is already happening abo
 - If the human re-ranked, did I execute that order and reply?
 - Does verification depth fit risk and time left?
 - Does every dropped, deferred or delegated item have a reason the human can see?
+- Does every task above `hygiene` carry its fact, and did I try the path satisfying both?
 
 ## Anti-patterns
 - Ranking a potential exposure or a label above a production fault that is already happening.

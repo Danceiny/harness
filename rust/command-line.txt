@@ -45,7 +45,7 @@ dod attest	--evidence --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
 dod rm	--task --why -t
-dod waive	--task --why -t
+dod waive	--because --compensate --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
@@ -90,7 +90,7 @@ intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
 lease	
-lease add	--cleanup --note --task --ttl -t
+lease add	--cleanup --env --note --task --ttl -t
 lease list	--all -a
 lease release	
 lesson	
@@ -118,6 +118,10 @@ queue run	--label
 queue status	
 record	--json --period --project
 report	--for --task -t
+resource	
+resource disk	--apply --path
+resource run	--task -t
+resource status	
 retro	--all --days --hygiene -a
 route	
 rsi	

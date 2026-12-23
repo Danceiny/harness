@@ -956,9 +956,27 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record.",
+            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class.",
             false,
-            vec![required("why", ""), task_opt()],
+            vec![
+                required("why", ""),
+                opt(
+                    "until",
+                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...)",
+                )
+                .with_value_name("WHEN"),
+                opt(
+                    "compensate",
+                    "the compensating control that holds while the item is waived",
+                )
+                .with_value_name("CONTROL"),
+                opt(
+                    "because",
+                    "the ladder class the waiver is recorded under: incident, exposure, gate or hygiene",
+                )
+                .with_value_name("CLASS"),
+                task_opt(),
+            ],
             vec![text("item", "")],
         );
         entry(
@@ -1791,6 +1809,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![opt("label", "what the queue shows while this command runs")],
             vec![tail("command", "-- <command> [args]")],
         );
+        entry(&mut all, "resource", "Coordinate heavy commands across worktrees.", true, vec![], vec![]);
+        entry(&mut all, "resource run", "Wait for a shared slot and run a foreground command.", false, vec![task_opt()], vec![tail("command", "-- <command> [args]")]);
+        entry(&mut all, "resource status", "Show host capacity and active command owners as JSON.", false, vec![], vec![]);
+        entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -1801,6 +1823,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("ttl", "default: 24h").with_value_name("DURATION"),
                 opt("cleanup", "how to give it back, when it is not obvious").with_value_name("COMMAND"),
                 opt("note", ""),
+                opt("env", "the environment it serves (dev, staging, prod): a port or profile name in one environment is not the same as in another").with_value_name("NAME"),
                 task_opt(),
             ],
             vec![
@@ -2753,6 +2776,7 @@ Remember
 
 Keep the machine clean
   lease        add · list · release — register what you start
+  resource     shared foreground slots and scratch: status · run · disk
   gc           give back what is no longer needed
 
 Bridges
@@ -3165,9 +3189,37 @@ mod tests {
         assert!(args.list("tried").is_empty());
         assert_eq!(args.opt("why_human"), "");
 
+        // `dod waive` takes the optional `--until`, `--compensate` and `--because`; `--why` is
+        // still required and the three are empty when not given.
+        let args = parse(&argv(&[
+            "dod",
+            "waive",
+            "D2",
+            "--why",
+            "secret-scan gate blocks plaintext",
+            "--until",
+            "2h",
+            "--compensate",
+            "key rotated within 24h",
+            "--because",
+            "exposure",
+        ]))
+        .unwrap();
+        assert_eq!(args.opt("until"), "2h");
+        assert_eq!(args.opt("compensate"), "key rotated within 24h");
+        assert_eq!(args.opt("because"), "exposure");
+        let args = parse(&argv(&["dod", "waive", "D2", "--why", "x"])).unwrap();
+        assert_eq!(args.opt("until"), "");
+        assert_eq!(args.opt("compensate"), "");
+        assert_eq!(args.opt("because"), "");
+        assert!(parse(&argv(&["dod", "waive", "D2"])).is_err());
+
         let args = parse(&argv(&["lease", "add", "path", "/tmp/x"])).unwrap();
         assert_eq!(args.opt("kind"), "path");
         assert_eq!(args.opt("ref"), "/tmp/x");
+        assert_eq!(args.opt("env"), "");
+        let args = parse(&argv(&["lease", "add", "path", "/tmp/x", "--env", "dev"])).unwrap();
+        assert_eq!(args.opt("env"), "dev");
         let error = parse(&argv(&["lease", "add", "bogus", "/tmp/x"])).unwrap_err();
         assert!(error.message.contains("invalid value"), "{}", error.message);
     }

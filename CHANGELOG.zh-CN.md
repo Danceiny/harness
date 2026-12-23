@@ -9,6 +9,22 @@
 ### Added
 
 - **按位置的门禁槽位（Closes #9）。** 一个位置默认同时接纳两路重门禁，因此 `harness verify` 在不同检出之间保持并行。项目验证门禁在运行时占槽；`make verify` 经 `harness queue run -- make verify` 进入同一队列。`harness queue status` 显示持有者和等待者，以及 pid 和进程组。持有者已死且门禁进程组已消失时回收槽位；等待者超过 TTL 仍不刷新心跳时被丢掉。`HARNESS_PLACE_SLOTS` 设置数量。交接刷新和 checkpoint 使用与其他共享写入相同的咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。
+
+- **[Orca 插件](orca/README.md)。** 可从侧栏安装完整 CLI、接入已检测到的 Agent，并初始化工作区或恢复任务。插件和 CLI 共用同一发布标签。
+
+- **有期限、带补偿控制的豁免（Item 37 第 3 批，负责人 2026-12-22 批准）。** `harness dod waive` 新增可选
+  `--until <when>`（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时刻会被拒绝）、`--compensate "<control>"`
+  和 `--because <class>`（按项目的 `[priority] ladder` 校验；未知等级会被拒绝并列出允许的等级）。`Item` 用 serde
+  默认值与空值省略保存 `waived_until`、`waive_compensate` 和 `waive_because`，旧的 `task.json` 记录和普通的
+  `dod waive --why` 保持字节一致。到期的豁免会自行重新打开：`evaluate` 将该项返回为失败判定，详情写明
+  `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、
+  停止闸门拒绝停下。首次看到到期时（在 `dod check`、`done` 或停止闸门中）会创建一个排队中的后续任务
+  `Re-check waiver <item> on <task>`（验收：被豁免项已修复或豁免已续期），不抢占焦点，其 id 记在该项上
+  （`waive_followup`）并记录 `dod.waive_expired` 日志；再次调用不会重复创建。`harness task show`、
+  `harness dod list`、会话简报、交接和关闭记录显示 `waived until <when> (because <class>; compensate: <control>)`
+  或 `waiver expired <when>`；`harness record` 按等级统计豁免项。文档（中英双语）：概念、授权与 cli；重新生成
+  `rust/command-line.txt`。
+- **前端子模块初始化实验（P1-1，#102）。** `experiments/host-102/` 新增可离线复跑的实验：按路径选择性初始化前端子模块、核对 gitlink、固定版本冻结离线安装、共享 pnpm 内容存储并隔离各 checkout 可写树、覆盖子模块内容（含脏输入）/lockfile/workspace 清单/补丁/Node ABI/包管理器/OS-架构-libc/构建参数与相关环境的复用键（缺输入即 miss，秘密不进 key 与日志）、按 key 串行填充、原子发布与容忍生产者失败，以及纯后端任务路径。`sh experiments/host-102/replay.sh` 跑通 24 个测试与两臂基准；`rust/tests/host_102.rs` 接入 `make verify`。未改 Rust 产品代码或 CLI。
 - **`hygiene` 之上的阻塞证据（Item 37 第 2 批，负责人 2026-12-22 批准）。** `harness task block` 新增
   `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么尝试过的路径都无法解决——只有人能提供什么>"`。
   任务的 `severity` 高于阶梯最低级（`incident`、`exposure`、`gate`；自定义阶梯则为最后一级之上的等级）时，缺少至少一条
@@ -30,6 +46,8 @@
   两者的路径；否则按较高级处理并记录例外）。第 2 批（`task block --tried/--why-human`、`dod waive --until/--compensate`
   的强制）随后跟进。
 - **研究排期（#86）。** `harness evolve queue --timing FILE` 解释为何现在做、先试、等或停止。原排序与预算不变。
+- **两种工具的共用适配演练（#91，ECO-02）。** `experiments/eco-02/` 在同一个交接任务上试一条借用适配器共用路径（一份 `~/.agent-hooks/hooks.json` 条目、一份共享 skill、一份项目契约），覆盖两种自带原生 hook 的工具——Gemini CLI 0.74.1 与 OpenCode 2.6.5：第一名 worker 打通 Gemini CLI 并做到 D1；第二名用 OpenCode 复用同一套接线，导入任务包、做到 D2 并关闭任务。真适配器不在本机 PATH 上，用标注的替身（`stub/`）代替；级别保持 `experimental`。回放校验交接完整、外部 hook 保留、只有一条 harness `Stop`、回滚可用、失败例、一次相关升级与一次无关升级、带 `harness evolve queue --timing` 回放的暂缓记录，以及一张独立接入基线与人工分钟都为未知（不写 0）的成本对照表。决定：保留自研适配胶水（`adapter_wire` + `normalize_borrowed_payload`），等真适配器实时跑通后再议删除；退出在内核里造原生方言的想法。`sh experiments/eco-02/replay_eco02.sh`；`rust/tests/eco_02.rs` 在 `make verify` 中运行 107 条离线校验与 11 条测试。
+- **SELL-02 第二家公司部署成本模型（`experiments/sell-02/`，issue #33）。** 一次离线、只用合成数据的试算：第二家公司部署花什么、何时回本。四类成本（一次性配置、持续管理、模型费用、客户专属资产；37 项，7 项未知留 `null`、绝不为 0），每个实测数字在 `inputs/sources.json` 里绑定上游文件（344 条事实，`validate` 重新回读）。用 RSI-012 的两套相反审批规则做「手工配置 vs 复用机制」同等质量对照：A Helioscope Press 两者都是漏审 0/8、误拦 0/5，复用检查 49.35 ms vs 手写 196.91 ms（-74.94%），接入 0 owner 分钟（手写 1.0 估计分钟）；B Bramble Hollow 复用是空操作（把 A 的检查抄给 B 会误拦 7/7）。第二家公司的 Org Pack 草案成功那次调用更贵（$3.0385 vs $2.3274）、含失败尝试则更便宜（$6.0721 vs $6.7172）：没有一致证据表明第二次部署更便宜。5/20/100 个任务的回本网格里 5 个场景可回本（低投入 0.17–1.75 次、高投入 0.32–3.26 次合格交付）、3 个永远无法回本（单 lane，或低时薪撞上模型预算上限）。可带走资产清单（11 项；任务包不携带的 10 项与 `harness::bundle::NOT_CARRIED` 对齐）、停服清单、12 行试点验收表与 12 条仍需真实客户验证的假设。测试：`experiments/sell-02/test_sell02.py`（23）与 `rust/tests/sell02.rs`（3）；重放 `sh experiments/sell-02/replay_sell02.sh`。未改动 Rust 产品代码；市场验证保持待办。
 - **升级闸门（Escalation gate，P5–P9）。** `harness task escalate --layer <above> --why "<the root cause>"`
   记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准，在任务提升到该层级
   （`harness task edit --layer`）或携带升级信息的请示发送给该层 owner（`harness ask send`）之前
@@ -40,6 +58,17 @@
   - `harness task import <bundle> [--to <engineer>] [--root PATH]` 在写入任何东西之前校验整个任务包：schema、任务 id 形态、任务记录本身、请示、每个证据文件的大小与 SHA-256，以及每条证据摘要与其 `meta.json` 一致；它会拒绝被篡改的摘要、缺失的必需文件、未知 schema、非法 id、任务包未携带的证据 id、已存在的任务 id（同一任务包第二次导入会报告已存在且不做任何更改），以及已存在但内容不同的证据 id。它把 `root`（及每个基线的 `place` 摘要）重指向本地检出——当前目录所在的仓库——在任务包的 root 在本机不存在时要求 `--root PATH`；记录被放进接收工程师的主目录（本机另一位工程师用 `--to`，与 `task transfer` 相同，跨组织会被拒绝），证据 id 保持不变，证据记录写入该工程师的 `evidence/<project>/<day>/<id>/` 并带索引行。导入即复制：发送方的主目录不被触碰。
   - 证据索引写入器（`evidence::write_in`）、任务包检查以及黄金用例（`tasks-v1/task-export-import`）覆盖往返、篡改、缺失文件、schema、id 冲突、`--root`、`--to` 与重复导入。
 - **`harness sync` 及其帮助文本现在说真话。** 命令打印：任务记录和交接位于工程师主目录，永不提交（没有可同步的东西），并指向 `harness task export` / `harness task import` 来迁移任务；帮助文本和总览不再写「提交并推送任务记录与交接」（`done --no-sync` / `checkpoint --sync` 说明它们仅为兼容保留）。仍然把任务记录放在仓库 `.harness/tasks/<id>/` 下的文档（`docs/concepts.md`、`docs/configuration.md`、`docs/architecture.md`、`docs/data-organization.md`、`docs/authorization.md`、`docs/integrations.md`、`docs/design-brief.md`、`rust/PORTING.md`）已修正。
+
+- **租约环境与前端缓存/服务复用（P1-3，#104）。** `harness lease add` 新增可选参数 `--env <name>`（`dev`、`staging`、`prod` 等），
+  记录在租约上（为空时不写入，旧的 `leases.json` 记录与输出保持字节一致），`harness lease list` 以 `[dev]` 显示。
+  一条租约现在写明其任务、检出（`root`）和环境，因此同一端口或浏览器 profile 名在两个环境里是两样东西，而不是一样。
+  `harness gc` 与租约释放行为不变：仍有活跃消费者（活着的进程、未到期的租约、未关闭的任务）的租约保留；崩溃拥有者的租约
+  立即到期并执行其登记的清理命令。离线实验 `experiments/host-104/` 验证缓存与服务规则：按全部输入寻址的不可变构建缓存
+  （输入变化或缺失即 miss；只读缓存在不同检出间复用，而可写输出留在各自检出本地）、按任务/检出/环境登记的端口、浏览器
+  profile、watcher 与开发服务器，以及回收后不留未认领监听——实测的热/冷构建耗时与空闲进程数同模拟值分开标注。测试：
+  `experiments/host-104/tests/test_host104.py` 与 `rust/tests/host_104.rs`。
+
+- [主机资源管理](docs/host-resources.zh-CN.md)。支持在 macOS 和 Linux 上查看前台任务、跨工作区限制重命令并发并回收闲置临时目录。
 
 ### Fixed
 

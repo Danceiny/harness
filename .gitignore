@@ -7,3 +7,7 @@ dist/
 rust/target/
 # what running the Python under legacy/ leaves behind
 __pycache__/
+
+/experiments/rsi-002/bins/
+/.orca/
+/orca/.orca/

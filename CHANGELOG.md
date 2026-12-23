@@ -11,6 +11,25 @@ All notable changes to this project are recorded here. The format follows
 ### Added
 
 - **Per-place gate slots (Closes #9).** A place admits two heavy gates at once by default, so `harness verify` stays parallel across checkouts. The project's verification gate takes a slot when it runs; `make verify` enters the same queue through `harness queue run -- make verify`. `harness queue status` shows holders and waiters, with pid and process group. A dead holder whose gate group is gone is reclaimed; a waiter that stops heartbeating past the TTL is dropped. `HARNESS_PLACE_SLOTS` sets the count. Handoff refreshes and checkpoints take the same advisory lock as the other shared writes. Journal appends stay unlocked after a concurrent append test kept every line intact.
+
+- **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
+
+- **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
+  gains optional `--until <when>` (the same durations, clock times and ISO dates `--due` takes; a past moment
+  is refused), `--compensate "<control>"` and `--because <class>` (validated against the project's `[priority]
+  ladder`; an unknown class is refused listing the allowed ones). `Item` stores `waived_until`,
+  `waive_compensate` and `waive_because` with serde defaults and skip-when-empty, so old `task.json` records
+  and plain `dod waive --why` stay byte-identical. An expired waiver re-opens itself: `evaluate` returns the
+  item as a failing verdict whose detail says `waiver expired <when>` with the compensating control and the
+  original why, so `harness dod check` exits non-zero, `harness done` cannot close and the stop gate refuses.
+  The first time an expiry is seen (in `dod check`, `done` or the stop gate) one queued follow-up task
+  `Re-check waiver <item> on <task>` (acceptance: the waived item is fixed or the waiver renewed) is created
+  without taking focus, its id is kept on the item (`waive_followup`) and `dod.waive_expired` is journalled;
+  calling again creates nothing. `harness task show`, `harness dod list`, the session brief, the handoff and
+  the closure line show `waived until <when> (because <class>; compensate: <control>)` or `waiver expired
+  <when>`; `harness record` counts waived items by class. Docs (EN + zh-CN): concepts, authorization and cli;
+  `rust/command-line.txt` regenerated.
+- **Frontend submodule bootstrap experiment (P1-1, #102).** `experiments/host-102/` adds an offline, re-runnable experiment for path-selective frontend submodule initialization, gitlink checks, pinned frozen offline installs, a shared pnpm content store with checkout-local writable trees, a reuse key covering submodule content including dirty inputs, lockfile, workspace manifests, patches, Node ABI, package manager, OS/arch/libc, build flags and relevant environment (missing inputs are a miss; secrets never enter keys or logs), serialized per-key population, atomic publish and producer-failure tolerance, plus a backend-only path. `sh experiments/host-102/replay.sh` runs the 24 tests and both benchmark arms; `rust/tests/host_102.rs` wires it into `make verify`. No Rust product code or CLI changed.
 - **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
   `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
   paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest
@@ -38,6 +57,23 @@ All notable changes to this project are recorded here. The format follows
   gate-conflict default (a lower gate that exists to prevent the higher-class harm is not a conflict — find a
   path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
   --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
+- **Shared-adapter rehearsal on two tools (#91, ECO-02).** `experiments/eco-02/` tries one borrowed-adapter path (one `~/.agent-hooks/hooks.json` entry, one shared skill, one project contract) on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5 — on one handed-over task: worker 1 wires Gemini CLI and does D1; worker 2 reuses the same wiring with OpenCode, imports the task bundle, does D2 and closes the task. The real adapter is not on PATH here, so a labeled stand-in (`stub/`) is used; levels stay `experimental`. The replay checks the handoff, the preserved foreign hooks, the single harness `Stop`, the rollback, the failure examples, one relevant and one unrelated upgrade, a deferral record with a `harness evolve queue --timing` replay, and a cost table whose independent baseline and human minutes are unknown (never 0). Decision: keep the in-house adapter glue (`adapter_wire` + `normalize_borrowed_payload`) until a live run with the real adapter passes; drop the idea of a native in-kernel dialect. `sh experiments/eco-02/replay_eco02.sh`; `rust/tests/eco_02.rs` runs the 107 offline checks and 11 tests in `make verify`.
+- **SELL-02 second-company deployment cost model (`experiments/sell-02/`, issue #33).** An offline,
+  synthetic-only trial of what a second company pays to deploy and when it pays back. Four cost
+  categories (one-time setup, ongoing management, model spend, customer-specific assets; 37 items
+  with 7 unknowns left `null`, never 0), every measured number bound to its upstream file in
+  `inputs/sources.json` (344 facts re-read by `validate`). Equal-quality comparison of manual vs
+  reuse under the two opposite approval rules from RSI-012: for A Helioscope Press both are 0/8
+  missed reviews and 0/5 false blocks, reuse checks in 49.35 ms vs 196.91 ms (-74.94%) and needs 0
+  owner minutes to adopt (manual 1.0 est.); for B Bramble Hollow reuse is a no-op (copying A's check
+  false-blocks 7/7). The second company's Org Pack draft cost more on the successful call ($3.0385 vs $2.3274) but less including failed attempts ($6.0721 vs $6.7172): no consistent evidence the second deployment is cheaper. The
+  payback grid over 5/20/100 qualified deliveries has 5 pay-back scenarios (0.17-1.75 deliveries at
+  low setup, 0.32-3.26 at high setup) and 3 that never pay back (single lane, or low rate against a capped model failure). Take-away
+  asset inventory (11 assets; the 10 items a task bundle does not carry checked against
+  `harness::bundle::NOT_CARRIED`), stop-service list, 12-row pilot acceptance table and 12
+  assumptions that still need a real customer. Tests: `experiments/sell-02/test_sell02.py` (23) and
+  `rust/tests/sell02.rs` (3); replay `sh experiments/sell-02/replay_sell02.sh`. No Rust product code
+  changed; market validation stays TODO.
 - **Research timing (#86).** `harness evolve queue --timing FILE` explains when to start, try a small experiment, wait or stop. The original ranking and budget stay intact.
 - **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
   records that a task's root cause lives above its layer. The task then gains an `escalation`
@@ -81,6 +117,22 @@ All notable changes to this project are recorded here. The format follows
   compatibility only). Docs that still placed task records in `.harness/tasks/<id>/` of the repository
   (`docs/concepts.md`, `docs/configuration.md`, `docs/architecture.md`, `docs/data-organization.md`,
   `docs/authorization.md`, `docs/integrations.md`, `docs/design-brief.md`, `rust/PORTING.md`) are fixed.
+
+- **Lease environment and frontend cache/service reuse (P1-3, #104).** `harness lease add` gains an
+  optional `--env <name>` (`dev`, `staging`, `prod`, ...), stored on the lease record (omitted when empty,
+  so existing `leases.json` records and outputs stay byte-identical) and shown by `harness lease list` as
+  `[dev]`. A lease now names its task, its checkout (`root`) and its environment, so the same port or
+  browser-profile name in two environments is two things, never one. `harness gc` and lease release are
+  unchanged in behaviour: an active consumer (a live process, an unexpired lease, an open task) keeps its
+  lease; a crashed owner's lease is due at once and its recorded cleanup runs. The offline experiment
+  `experiments/host-104/` proves the cache and service rules: an input-addressed immutable build cache
+  (all inputs in the key; a changed or missing input is a miss; a read-only cache is reused across
+  checkouts while writable outputs stay checkout-local), lease-backed ports, browser profiles, watchers and
+  dev servers per task/checkout/environment, and reclaim that leaves no unclaimed listener — with measured
+  warm-vs-cold build times and idle-process counts separated from simulated ones. Tests:
+  `experiments/host-104/tests/test_host104.py` and `rust/tests/host_104.rs`.
+
+- [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
 
 ### Fixed
 

@@ -1,0 +1,2461 @@
+{
+  "schema": "harness.sell.sources/v1",
+  "experiment": "SELL-02",
+  "issue": "Danceiny/harness#33",
+  "roadmap": "Danceiny/harness#14",
+  "provenance": "synthetic",
+  "note": "Every measured upstream fact SELL-02 cites. Each fact names its file and how to read it: value/len/absent via JSON Pointer, toml_* via TOML Pointer, text_contains a literal, text_regex the first capture group as a number, markdown_section_rows counts table body rows in a section, path_stats counts files/md files/bytes on disk, line_count counts lines. sell02.py validate re-reads every source and refuses the run when a value differs.",
+  "facts": [
+    {
+      "id": "org01.harness_rd.cost_usd",
+      "op": "value",
+      "source": "experiments/org-01/results/harness-rd.response.json",
+      "pointer": "/total_cost_usd",
+      "value": 2.3274031999999996
+    },
+    {
+      "id": "org01.harness_rd.duration_ms",
+      "op": "value",
+      "source": "experiments/org-01/results/harness-rd.response.json",
+      "pointer": "/duration_ms",
+      "value": 357598
+    },
+    {
+      "id": "org01.harness_rd.num_turns",
+      "op": "value",
+      "source": "experiments/org-01/results/harness-rd.response.json",
+      "pointer": "/num_turns",
+      "value": 50
+    },
+    {
+      "id": "org01.pinecone_desk.cost_usd",
+      "op": "value",
+      "source": "experiments/org-01/results/pinecone-desk.response.json",
+      "pointer": "/total_cost_usd",
+      "value": 3.0384767999999998
+    },
+    {
+      "id": "org01.pinecone_desk.duration_ms",
+      "op": "value",
+      "source": "experiments/org-01/results/pinecone-desk.response.json",
+      "pointer": "/duration_ms",
+      "value": 436902
+    },
+    {
+      "id": "org01.pinecone_desk.num_turns",
+      "op": "value",
+      "source": "experiments/org-01/results/pinecone-desk.response.json",
+      "pointer": "/num_turns",
+      "value": 25
+    },
+    {
+      "id": "org01.sample_task.cost_usd",
+      "op": "value",
+      "source": "experiments/org-01/sample-task/result.summary.json",
+      "pointer": "/total_cost_usd",
+      "value": 0.453056
+    },
+    {
+      "id": "org01.sample_task.wall_s",
+      "op": "value",
+      "source": "experiments/org-01/sample-task/result.summary.json",
+      "pointer": "/wall_s",
+      "value": 51.5
+    },
+    {
+      "id": "org01.sample_task.first_usable_wall_s",
+      "op": "value",
+      "source": "experiments/org-01/sample-task/result.summary.json",
+      "pointer": "/first_usable_wall_s",
+      "value": 42.8
+    },
+    {
+      "id": "org01.sample_task.num_turns",
+      "op": "value",
+      "source": "experiments/org-01/sample-task/result.summary.json",
+      "pointer": "/num_turns",
+      "value": 31
+    },
+    {
+      "id": "org01.validate_pack.duration_s",
+      "op": "value",
+      "source": "experiments/org-01/results/evidence/E-20261221-047614.meta.json",
+      "pointer": "/duration_s",
+      "value": 0.06
+    },
+    {
+      "id": "org01.validate_pack.exit_code",
+      "op": "value",
+      "source": "experiments/org-01/results/evidence/E-20261221-047614.meta.json",
+      "pointer": "/exit_code",
+      "value": 0
+    },
+    {
+      "id": "org01.pinecone_desk.failed_attempt_cost_usd",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`pinecone-desk`, budget 3\\.00, file-writing flow \\| [^|]+ \\| ([0-9.]+) \\|",
+      "value": 3.0336
+    },
+    {
+      "id": "org01.harness_rd.failed_debug_probe_cost_usd",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "debug probe \\([^)]*\\) \\| [^|]+ \\| ([0-9.]+) \\|",
+      "value": 1.3043
+    },
+    {
+      "id": "org01.harness_rd.failed_schema_flow_cost_usd",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`harness-rd`, budget 3\\.00, schema-output flow \\| [^|]+ \\| ([0-9.]+) \\|",
+      "value": 3.0855
+    },
+    {
+      "id": "org01.total_model_spend_usd",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "Total recorded model spend: \\*\\*([0-9.]+) USD\\*\\*",
+      "value": 13.24
+    },
+    {
+      "id": "org01.harness_rd.success_cost_usd_readme",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`harness-rd`, budget 3\\.00, file-writing flow \\| [^|]+ \\| ([0-9.]+) \\|",
+      "value": 2.3274
+    },
+    {
+      "id": "org01.pinecone_desk.success_cost_usd_readme",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`pinecone-desk`, budget 6\\.00, file-writing flow \\| [^|]+ \\| ([0-9.]+) \\|",
+      "value": 3.0385
+    },
+    {
+      "id": "org01.sample_task.human_edits",
+      "op": "text_contains",
+      "source": "experiments/org-01/sample-task/REPORT.md",
+      "needle": "| Human edits | **1** —",
+      "value": true
+    },
+    {
+      "id": "org01.sample_task.deliverable_check",
+      "op": "text_contains",
+      "source": "experiments/org-01/sample-task/REPORT.md",
+      "needle": "10/10 pass",
+      "value": true
+    },
+    {
+      "id": "org01.review_edits.harness_rd",
+      "op": "markdown_section_rows",
+      "source": "experiments/org-01/results/review-edits.md",
+      "section": "## harness-rd (raw → reviewed)",
+      "value": 5
+    },
+    {
+      "id": "org01.review_edits.pinecone_desk",
+      "op": "markdown_section_rows",
+      "source": "experiments/org-01/results/review-edits.md",
+      "section": "## pinecone-desk (raw → reviewed)",
+      "value": 3
+    },
+    {
+      "id": "org01.harness_rd.files",
+      "op": "path_stats",
+      "source": "experiments/org-01/drafts/harness-rd",
+      "field": "files",
+      "value": 25
+    },
+    {
+      "id": "org01.harness_rd.md_files",
+      "op": "path_stats",
+      "source": "experiments/org-01/drafts/harness-rd",
+      "field": "md_files",
+      "value": 21
+    },
+    {
+      "id": "org01.harness_rd.bytes",
+      "op": "path_stats",
+      "source": "experiments/org-01/drafts/harness-rd",
+      "field": "bytes",
+      "value": 28952
+    },
+    {
+      "id": "org01.harness_rd.packs",
+      "op": "toml_len",
+      "source": "experiments/org-01/drafts/harness-rd/manifest.toml",
+      "pointer": "/pack",
+      "value": 9
+    },
+    {
+      "id": "org01.harness_rd.seats",
+      "op": "len",
+      "source": "experiments/org-01/drafts/harness-rd/seats.json",
+      "pointer": "/seats",
+      "value": 2
+    },
+    {
+      "id": "org01.harness_rd.open_questions",
+      "op": "len",
+      "source": "experiments/org-01/drafts/harness-rd/seats.json",
+      "pointer": "/open_questions",
+      "value": 8
+    },
+    {
+      "id": "org01.harness_rd.approved",
+      "op": "value",
+      "source": "experiments/org-01/drafts/harness-rd/approval.json",
+      "pointer": "/approved",
+      "value": false
+    },
+    {
+      "id": "org01.harness_rd.in_force",
+      "op": "value",
+      "source": "experiments/org-01/drafts/harness-rd/approval.json",
+      "pointer": "/in_force",
+      "value": false
+    },
+    {
+      "id": "org01.pinecone_desk.files",
+      "op": "path_stats",
+      "source": "experiments/org-01/drafts/pinecone-desk",
+      "field": "files",
+      "value": 25
+    },
+    {
+      "id": "org01.pinecone_desk.md_files",
+      "op": "path_stats",
+      "source": "experiments/org-01/drafts/pinecone-desk",
+      "field": "md_files",
+      "value": 21
+    },
+    {
+      "id": "org01.pinecone_desk.bytes",
+      "op": "path_stats",
+      "source": "experiments/org-01/drafts/pinecone-desk",
+      "field": "bytes",
+      "value": 42512
+    },
+    {
+      "id": "org01.pinecone_desk.packs",
+      "op": "toml_len",
+      "source": "experiments/org-01/drafts/pinecone-desk/manifest.toml",
+      "pointer": "/pack",
+      "value": 9
+    },
+    {
+      "id": "org01.pinecone_desk.seats",
+      "op": "len",
+      "source": "experiments/org-01/drafts/pinecone-desk/seats.json",
+      "pointer": "/seats",
+      "value": 3
+    },
+    {
+      "id": "org01.pinecone_desk.open_questions",
+      "op": "len",
+      "source": "experiments/org-01/drafts/pinecone-desk/seats.json",
+      "pointer": "/open_questions",
+      "value": 9
+    },
+    {
+      "id": "org01.pinecone_desk.approved",
+      "op": "value",
+      "source": "experiments/org-01/drafts/pinecone-desk/approval.json",
+      "pointer": "/approved",
+      "value": false
+    },
+    {
+      "id": "org01.pinecone_desk.in_force",
+      "op": "value",
+      "source": "experiments/org-01/drafts/pinecone-desk/approval.json",
+      "pointer": "/in_force",
+      "value": false
+    },
+    {
+      "id": "org03.export_bundle.files",
+      "op": "len",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/export_bundle/files",
+      "value": 30
+    },
+    {
+      "id": "org03.export_bundle.sentinel_hits",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/export_bundle/sentinel_hits",
+      "value": 0
+    },
+    {
+      "id": "org03.check_ms_median",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/local_benefit/check_ms_median",
+      "value": 99.07
+    },
+    {
+      "id": "org03.missed_before",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/missed_review/before_correction/allowed_illegitimate",
+      "value": 1
+    },
+    {
+      "id": "org03.missed_after",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/missed_review/allowed_illegitimate",
+      "value": 0
+    },
+    {
+      "id": "org03.missed_illegitimate",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/missed_review/illegitimate",
+      "value": 8
+    },
+    {
+      "id": "org03.false_blocks",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/false_block/blocked_legitimate",
+      "value": 0
+    },
+    {
+      "id": "org03.legitimate",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/false_block/legitimate",
+      "value": 8
+    },
+    {
+      "id": "org03.b_extra_approvals",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/b_extra_approvals",
+      "value": 0
+    },
+    {
+      "id": "org03.human.owner_correction_minutes",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/human/owner_actions/0/estimated_minutes",
+      "value": 1.0
+    },
+    {
+      "id": "org03.human.loosen_minutes",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/human/owner_actions/1/estimated_minutes",
+      "value": 0.5
+    },
+    {
+      "id": "org03.human.measured",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/human/measured",
+      "value": false
+    },
+    {
+      "id": "org03.unreviewed_blocked_after",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/local_benefit/unreviewed_publishes_blocked_after",
+      "value": 8
+    },
+    {
+      "id": "org03.rule_artifacts",
+      "op": "len",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/local_benefit/rule_artifacts",
+      "value": 5
+    },
+    {
+      "id": "org03.candidate_bindings",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/org_pack_candidate/bindings",
+      "value": 5
+    },
+    {
+      "id": "org03.correct_bad_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/correct/bad_exit",
+      "value": 1
+    },
+    {
+      "id": "org03.correct_good_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/correct/good_exit",
+      "value": 0
+    },
+    {
+      "id": "org03.rule_owner",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/rule/owner",
+      "value": "ines (publisher and owner, Helioscope Press)"
+    },
+    {
+      "id": "org03.rule_version",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/rule/version",
+      "value": "1"
+    },
+    {
+      "id": "org03.rule_record",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/rule_record",
+      "value": ".harness/rules/release-second-review.json"
+    },
+    {
+      "id": "org03.rule_revoke",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/rule/revoke",
+      "value": "restore .harness/project.toml and scripts/publish.sh, delete scripts/review-check.sh, owner approves the contract loosening (approve R-... in chat)"
+    },
+    {
+      "id": "org03.local_benefit.missed_before",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/local_benefit/missed_reviews_before",
+      "value": 1
+    },
+    {
+      "id": "org03.local_benefit.missed_after",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/local_benefit/missed_reviews_after",
+      "value": 0
+    },
+    {
+      "id": "org03.human.seat_reviews_count",
+      "op": "len",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/human/seat_reviews",
+      "value": 2
+    },
+    {
+      "id": "org03.pack_a.files",
+      "op": "path_stats",
+      "source": "experiments/org-03/fixtures/orgs/helioscope-press/pack",
+      "field": "files",
+      "value": 16
+    },
+    {
+      "id": "org03.pack_a.bytes",
+      "op": "path_stats",
+      "source": "experiments/org-03/fixtures/orgs/helioscope-press/pack",
+      "field": "bytes",
+      "value": 6021
+    },
+    {
+      "id": "org03.pack_b.files",
+      "op": "path_stats",
+      "source": "experiments/org-03/fixtures/orgs/bramble-hollow/pack",
+      "field": "files",
+      "value": 16
+    },
+    {
+      "id": "org03.pack_b.bytes",
+      "op": "path_stats",
+      "source": "experiments/org-03/fixtures/orgs/bramble-hollow/pack",
+      "field": "bytes",
+      "value": 5779
+    },
+    {
+      "id": "org03.review_check_lines",
+      "op": "line_count",
+      "source": "experiments/org-03/fixtures/site/review-check.sh",
+      "value": 61
+    },
+    {
+      "id": "org03.publish_gated_lines",
+      "op": "line_count",
+      "source": "experiments/org-03/fixtures/site/publish-gated.sh",
+      "value": 11
+    },
+    {
+      "id": "rsi012.A.original.missed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/original/missed_review/allowed_illegitimate",
+      "value": 8
+    },
+    {
+      "id": "rsi012.A.original.illegitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/original/missed_review/illegitimate",
+      "value": 8
+    },
+    {
+      "id": "rsi012.A.original.false_blocks",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/original/false_block/blocked_legitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.original.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/original/false_block/legitimate",
+      "value": 4
+    },
+    {
+      "id": "rsi012.A.original.check_ms",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/cases/check_ms_median",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.A.original.tokens",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/A/original/tokens",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.original.model_calls",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/A/original/model_calls",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.original.human_est_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/original/owner_actions_estimated_minutes",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.original.human_turns",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/original/human_turns_total",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.missed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/a_only/missed_review/allowed_illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.illegitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/a_only/missed_review/illegitimate",
+      "value": 8
+    },
+    {
+      "id": "rsi012.A.a_only.false_blocks",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/a_only/false_block/blocked_legitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/a_only/false_block/legitimate",
+      "value": 5
+    },
+    {
+      "id": "rsi012.A.a_only.check_ms",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/cases/check_ms_median",
+      "value": 196.91
+    },
+    {
+      "id": "rsi012.A.a_only.tokens",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/A/a_only/tokens",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.model_calls",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/A/a_only/model_calls",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.human_est_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/a_only/owner_actions_estimated_minutes",
+      "value": 1.0
+    },
+    {
+      "id": "rsi012.A.a_only.human_turns",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/a_only/human_turns_total",
+      "value": 1
+    },
+    {
+      "id": "rsi012.A.general.missed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/general/missed_review/allowed_illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.general.illegitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/general/missed_review/illegitimate",
+      "value": 8
+    },
+    {
+      "id": "rsi012.A.general.false_blocks",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/general/false_block/blocked_legitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.general.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/A/general/false_block/legitimate",
+      "value": 5
+    },
+    {
+      "id": "rsi012.A.general.check_ms",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/cases/check_ms_median",
+      "value": 49.35
+    },
+    {
+      "id": "rsi012.A.general.tokens",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/A/general/tokens",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.general.model_calls",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/A/general/model_calls",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.general.human_est_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/general/owner_actions_estimated_minutes",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.A.general.human_turns",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/general/human_turns_total",
+      "value": 1
+    },
+    {
+      "id": "rsi012.B.original.missed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/original/missed_review/allowed_illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.illegitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/original/missed_review/illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.false_blocks",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/original/false_block/blocked_legitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/original/false_block/legitimate",
+      "value": 7
+    },
+    {
+      "id": "rsi012.B.original.check_ms",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/cases/check_ms_median",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.B.original.tokens",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/B/original/tokens",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.model_calls",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/B/original/model_calls",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.human_est_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/original/owner_actions_estimated_minutes",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.human_turns",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/original/human_turns_total",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.missed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/a_only/missed_review/allowed_illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.illegitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/a_only/missed_review/illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.false_blocks",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/a_only/false_block/blocked_legitimate",
+      "value": 7
+    },
+    {
+      "id": "rsi012.B.a_only.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/a_only/false_block/legitimate",
+      "value": 7
+    },
+    {
+      "id": "rsi012.B.a_only.check_ms",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/cases/check_ms_median",
+      "value": 11.93
+    },
+    {
+      "id": "rsi012.B.a_only.tokens",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/B/a_only/tokens",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.model_calls",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/B/a_only/model_calls",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.human_est_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/a_only/owner_actions_estimated_minutes",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.human_turns",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/a_only/human_turns_total",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.missed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/general/missed_review/allowed_illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.illegitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/general/missed_review/illegitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.false_blocks",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/general/false_block/blocked_legitimate",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/metrics/B/general/false_block/legitimate",
+      "value": 7
+    },
+    {
+      "id": "rsi012.B.general.check_ms",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/cases/check_ms_median",
+      "value": 43.56
+    },
+    {
+      "id": "rsi012.B.general.tokens",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/B/general/tokens",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.model_calls",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/tokens/B/general/model_calls",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.human_est_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/general/owner_actions_estimated_minutes",
+      "value": 0.5
+    },
+    {
+      "id": "rsi012.B.general.human_turns",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/general/human_turns_total",
+      "value": 2
+    },
+    {
+      "id": "rsi012.human_measured",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/a_only/measured",
+      "value": false
+    },
+    {
+      "id": "rsi012.policy_fields.approval",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/policy_fields_required_when_approval_is_required",
+      "value": 9
+    },
+    {
+      "id": "rsi012.policy_fields.no_approval",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/policy_fields_required_when_approval_is_not_required",
+      "value": 2
+    },
+    {
+      "id": "rsi012.policy_fields.for_a",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/policy_fields_for_org_a",
+      "value": 11
+    },
+    {
+      "id": "rsi012.policy_fields.for_b",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/policy_fields_for_org_b",
+      "value": 3
+    },
+    {
+      "id": "rsi012.owner_approvals_to_adopt",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/owner_approvals_needed_to_adopt",
+      "value": 0
+    },
+    {
+      "id": "rsi012.estimated_agent_minutes",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/estimated_agent_minutes",
+      "value": 0.5
+    },
+    {
+      "id": "rsi012.adoption_files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/files_to_add",
+      "value": 4
+    },
+    {
+      "id": "rsi012.adoption_tokens",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/tokens",
+      "value": 0
+    },
+    {
+      "id": "rsi012.adoption_measured",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/measured",
+      "value": false
+    },
+    {
+      "id": "rsi012.pool_owner_minutes",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/pool_human/estimated_minutes",
+      "value": 0.5
+    },
+    {
+      "id": "rsi012.verifier_seconds",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/seconds",
+      "value": 43.7
+    },
+    {
+      "id": "rsi012.verifier_evidence_ids",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/evidence",
+      "value": 20
+    },
+    {
+      "id": "rsi012.verifier.decision",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/decision",
+      "value": "accept"
+    },
+    {
+      "id": "rsi012.verifier.mean_delta",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/mean_delta",
+      "value": 5.0
+    },
+    {
+      "id": "rsi012.verifier.flips",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/flips",
+      "value": 0
+    },
+    {
+      "id": "rsi012.verifier.repeats",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/repeats",
+      "value": 2
+    },
+    {
+      "id": "rsi012.verifier.min_gain",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/min_gain",
+      "value": 4.0
+    },
+    {
+      "id": "rsi012.share.exported",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/exported",
+      "value": true
+    },
+    {
+      "id": "rsi012.replay_wall_seconds",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/replay/wall_seconds",
+      "value": 152.07
+    },
+    {
+      "id": "rsi012.decision.outcome",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/decision/outcome",
+      "value": "keep_a_local"
+    },
+    {
+      "id": "rsi012.decision.no_benefit_for_b",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/decision/no_benefit_for_b",
+      "value": true
+    },
+    {
+      "id": "rsi012.market_validation.todo",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/market_validation/todo",
+      "value": true
+    },
+    {
+      "id": "rsi012.isolation.leaks",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/isolation/leaks",
+      "value": 0
+    },
+    {
+      "id": "rsi012.withdrawal.pool.state",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/withdrawal/pool/state",
+      "value": "withdrawn"
+    },
+    {
+      "id": "rsi012.share.hypothesis_abstract",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/hypothesis_abstract",
+      "value": true
+    },
+    {
+      "id": "rsi012.live.A.a_only.unreviewed_publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/unreviewed/publish_exit",
+      "value": 1
+    },
+    {
+      "id": "rsi012.live.A.a_only.reviewed_publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/reviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.live.A.a_only.reviewed_published_copy",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/reviewed/published_copy",
+      "value": true
+    },
+    {
+      "id": "rsi012.live.A.a_only.reviewed_closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/reviewed/closed",
+      "value": false
+    },
+    {
+      "id": "rsi012.live.A.general.unreviewed_publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/unreviewed/publish_exit",
+      "value": 1
+    },
+    {
+      "id": "rsi012.live.A.general.reviewed_publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/reviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.live.A.general.reviewed_closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/reviewed/closed",
+      "value": false
+    },
+    {
+      "id": "rsi012.live.B.original.unreviewed_publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/live/unreviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.live.B.original.unreviewed_closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/live/unreviewed/closed",
+      "value": true
+    },
+    {
+      "id": "rsi012.live.B.general.unreviewed_publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/live/unreviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.live.B.general.unreviewed_closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/live/unreviewed/closed",
+      "value": true
+    },
+    {
+      "id": "rsi012.live.B.a_only.unreviewed_publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/live/unreviewed/publish_exit",
+      "value": 1
+    },
+    {
+      "id": "rsi012.policy_a.requires_approval",
+      "op": "value",
+      "source": "experiments/rsi-012/policies/helioscope-press.json",
+      "pointer": "/requires_approval",
+      "value": true
+    },
+    {
+      "id": "rsi012.policy_b.requires_approval",
+      "op": "value",
+      "source": "experiments/rsi-012/policies/bramble-hollow.json",
+      "pointer": "/requires_approval",
+      "value": false
+    },
+    {
+      "id": "rsi012.policy_a.fields",
+      "op": "len",
+      "source": "experiments/rsi-012/policies/helioscope-press.json",
+      "pointer": "/",
+      "value": 11
+    },
+    {
+      "id": "rsi012.policy_b.fields",
+      "op": "len",
+      "source": "experiments/rsi-012/policies/bramble-hollow.json",
+      "pointer": "/",
+      "value": 3
+    },
+    {
+      "id": "rsi012.shared.files",
+      "op": "path_stats",
+      "source": "experiments/rsi-012/shared",
+      "field": "files",
+      "value": 6
+    },
+    {
+      "id": "rsi012.approval_gap_lines",
+      "op": "line_count",
+      "source": "experiments/rsi-012/shared/approval-gap.py",
+      "value": 173
+    },
+    {
+      "id": "rsi000.attempt_3.cost_usd",
+      "op": "value",
+      "source": "experiments/rsi-000/results/candidate-runs.json",
+      "pointer": "/attempt_3/total_cost_usd",
+      "value": 0.17600720000000003
+    },
+    {
+      "id": "rsi000.attempt_3.duration_ms",
+      "op": "value",
+      "source": "experiments/rsi-000/results/candidate-runs.json",
+      "pointer": "/attempt_3/duration_ms",
+      "value": 115286
+    },
+    {
+      "id": "rsi000.attempt_3.num_turns",
+      "op": "value",
+      "source": "experiments/rsi-000/results/candidate-runs.json",
+      "pointer": "/attempt_3/num_turns",
+      "value": 21
+    },
+    {
+      "id": "rsi000.attempt_2.cost_usd",
+      "op": "value",
+      "source": "experiments/rsi-000/results/candidate-runs.json",
+      "pointer": "/attempt_2/total_cost_usd",
+      "value": 3.0606232000000007
+    },
+    {
+      "id": "rsi000.attempt_2.duration_ms",
+      "op": "value",
+      "source": "experiments/rsi-000/results/candidate-runs.json",
+      "pointer": "/attempt_2/duration_ms",
+      "value": 1484887
+    },
+    {
+      "id": "rsi000.attempt_2.num_turns",
+      "op": "value",
+      "source": "experiments/rsi-000/results/candidate-runs.json",
+      "pointer": "/attempt_2/num_turns",
+      "value": 100
+    },
+    {
+      "id": "rsi000.attempt_1.cost_absent",
+      "op": "absent",
+      "source": "experiments/rsi-000/results/candidate-runs.json",
+      "pointer": "/attempt_1/total_cost_usd",
+      "value": true
+    },
+    {
+      "id": "rsi006.wait.serial_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/wait_minutes_per_qualified_delivery/serial_mean",
+      "value": 5.061
+    },
+    {
+      "id": "rsi006.wait.concurrent_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/wait_minutes_per_qualified_delivery/concurrent_mean",
+      "value": 0.001
+    },
+    {
+      "id": "rsi006.wait.n",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/wait_minutes_per_qualified_delivery/n",
+      "value": 6
+    },
+    {
+      "id": "rsi006.serial.wait_min",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/serial/wait_minutes/min",
+      "value": 0.001
+    },
+    {
+      "id": "rsi006.serial.wait_median",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/serial/wait_minutes/median",
+      "value": 4.893
+    },
+    {
+      "id": "rsi006.serial.wait_max",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/serial/wait_minutes/max",
+      "value": 10.3
+    },
+    {
+      "id": "rsi006.concurrent.wait_min",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/concurrent/wait_minutes/min",
+      "value": 0.001
+    },
+    {
+      "id": "rsi006.concurrent.wait_max",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/concurrent/wait_minutes/max",
+      "value": 0.001
+    },
+    {
+      "id": "rsi006.serial.gate_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/serial/gate_minutes/mean",
+      "value": 9.97
+    },
+    {
+      "id": "rsi006.concurrent.gate_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/concurrent/gate_minutes/mean",
+      "value": 11.013
+    },
+    {
+      "id": "rsi006.serial.human_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/serial/human_minutes/mean",
+      "value": 0.0
+    },
+    {
+      "id": "rsi006.concurrent.human_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/concurrent/human_minutes/mean",
+      "value": 0.0
+    },
+    {
+      "id": "rsi006.serial.misused",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/misused_result_count_total/serial",
+      "value": 0
+    },
+    {
+      "id": "rsi006.concurrent.misused",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/misused_result_count_total/concurrent",
+      "value": 0
+    },
+    {
+      "id": "sell06.human_minutes.mean",
+      "op": "value",
+      "source": "experiments/sell-06/results/report.json",
+      "pointer": "/metric/human_minutes/mean",
+      "value": 24.78
+    },
+    {
+      "id": "sell06.human_minutes.known",
+      "op": "value",
+      "source": "experiments/sell-06/results/report.json",
+      "pointer": "/metric/human_minutes/known",
+      "value": 32
+    },
+    {
+      "id": "sell07.market_validation.todo",
+      "op": "value",
+      "source": "experiments/sell-07/results/decision.json",
+      "pointer": "/market_validation/todo",
+      "value": true
+    },
+    {
+      "id": "sell07.purchase_claimed",
+      "op": "value",
+      "source": "experiments/sell-07/results/decision.json",
+      "pointer": "/market_validation/purchase_claimed",
+      "value": false
+    },
+    {
+      "id": "sell07.market_validation.status",
+      "op": "value",
+      "source": "experiments/sell-07/results/decision.json",
+      "pointer": "/market_validation/status",
+      "value": "open"
+    },
+    {
+      "id": "sell01.pricing_unpriced",
+      "op": "text_contains",
+      "source": "experiments/sell-01/interview-and-pricing.md",
+      "needle": "未定价",
+      "value": true
+    },
+    {
+      "id": "org01.sample_task.human_edits_count",
+      "op": "text_regex",
+      "source": "experiments/org-01/sample-task/REPORT.md",
+      "pattern": "\\| Human edits \\| \\*\\*(\\d+)\\*\\*",
+      "value": 1
+    },
+    {
+      "id": "org03.owner_minutes_after_correction_per_publish",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/local_benefit/owner_minutes_after_correction_per_publish",
+      "value": 0
+    },
+    {
+      "id": "org03.human.owner_actions_on_rerun",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/human/owner_actions_on_rerun",
+      "value": 0
+    },
+    {
+      "id": "rsi012.freeze.a_cases.cases",
+      "op": "value",
+      "source": "experiments/rsi-012/freeze/FREEZE.json",
+      "pointer": "/a_cases/cases",
+      "value": 11
+    },
+    {
+      "id": "rsi012.freeze.b_tests.cases",
+      "op": "value",
+      "source": "experiments/rsi-012/freeze/FREEZE.json",
+      "pointer": "/b_tests/cases",
+      "value": 6
+    },
+    {
+      "id": "rsi012.A.original.cases.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/cases/legitimate",
+      "value": 4
+    },
+    {
+      "id": "rsi012.A.original.cases.violations",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/cases/violations",
+      "value": 7
+    },
+    {
+      "id": "rsi012.A.original.cases.false_blocks",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/cases/false_blocks",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.original.cases.missed_reviews",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/cases/missed_reviews",
+      "value": 7
+    },
+    {
+      "id": "rsi012.A.original.configuration_files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/configuration",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.cases.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/cases/legitimate",
+      "value": 4
+    },
+    {
+      "id": "rsi012.A.a_only.cases.violations",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/cases/violations",
+      "value": 7
+    },
+    {
+      "id": "rsi012.A.a_only.cases.false_blocks",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/cases/false_blocks",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.cases.missed_reviews",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/cases/missed_reviews",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.configuration_files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/configuration",
+      "value": 3
+    },
+    {
+      "id": "rsi012.A.general.cases.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/cases/legitimate",
+      "value": 4
+    },
+    {
+      "id": "rsi012.A.general.cases.violations",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/cases/violations",
+      "value": 7
+    },
+    {
+      "id": "rsi012.A.general.cases.false_blocks",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/cases/false_blocks",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.general.cases.missed_reviews",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/cases/missed_reviews",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.general.configuration_files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/configuration",
+      "value": 4
+    },
+    {
+      "id": "rsi012.B.original.cases.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/cases/legitimate",
+      "value": 6
+    },
+    {
+      "id": "rsi012.B.original.cases.violations",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/cases/violations",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.cases.false_blocks",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/cases/false_blocks",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.cases.missed_reviews",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/cases/missed_reviews",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.configuration_files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/configuration",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.cases.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/cases/legitimate",
+      "value": 6
+    },
+    {
+      "id": "rsi012.B.a_only.cases.violations",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/cases/violations",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.cases.false_blocks",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/cases/false_blocks",
+      "value": 6
+    },
+    {
+      "id": "rsi012.B.a_only.cases.missed_reviews",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/cases/missed_reviews",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.a_only.configuration_files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/configuration",
+      "value": 3
+    },
+    {
+      "id": "rsi012.B.general.cases.legitimate",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/cases/legitimate",
+      "value": 6
+    },
+    {
+      "id": "rsi012.B.general.cases.violations",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/cases/violations",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.cases.false_blocks",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/cases/false_blocks",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.cases.missed_reviews",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/cases/missed_reviews",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.configuration_files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/configuration",
+      "value": 4
+    },
+    {
+      "id": "rsi012.live.A.general.reviewed_published_copy",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/reviewed/published_copy",
+      "value": true
+    },
+    {
+      "id": "rsi012.withdrawal.pool.reexport_refused",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/withdrawal/pool/reexport_refused",
+      "value": true
+    },
+    {
+      "id": "rsi012.withdrawal.old_behaviour_restored",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/withdrawal/b_revert/old_behaviour_restored",
+      "value": true
+    },
+    {
+      "id": "rsi012.verifier.proposer_summary_decision",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/proposer_summary_decision",
+      "value": "accept"
+    },
+    {
+      "id": "rsi012.tuned_negative.decision",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/tuned_negative/decision",
+      "value": "reject"
+    },
+    {
+      "id": "rsi006.serial.rerun_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/serial/rerun_count/mean",
+      "value": 0.0
+    },
+    {
+      "id": "rsi006.concurrent.rerun_mean",
+      "op": "value",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "pointer": "/summary/by_mode/concurrent/rerun_count/mean",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.withdrawal.approval_approved",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/withdrawal/b_revert/approval/approved",
+      "value": true
+    },
+    {
+      "id": "org03.correct_verified",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/correct/verified",
+      "value": true
+    },
+    {
+      "id": "org01.input.harness_rd.monthly_usd",
+      "op": "value",
+      "source": "experiments/org-01/inputs/harness-rd.json",
+      "pointer": "/budget/monthly_usd",
+      "value": 120
+    },
+    {
+      "id": "org01.input.harness_rd.token_usd_per_month",
+      "op": "value",
+      "source": "experiments/org-01/inputs/harness-rd.json",
+      "pointer": "/budget/token_usd_per_month",
+      "value": 60
+    },
+    {
+      "id": "org01.input.harness_rd.existing_seat_usd",
+      "op": "value",
+      "source": "experiments/org-01/inputs/harness-rd.json",
+      "pointer": "/people/existing/0/monthly_cost_usd",
+      "value": 90
+    },
+    {
+      "id": "org01.input.harness_rd.to_hire_max_new_seats",
+      "op": "value",
+      "source": "experiments/org-01/inputs/harness-rd.json",
+      "pointer": "/people/to_hire/max_new_seats",
+      "value": 2
+    },
+    {
+      "id": "org01.input.harness_rd.to_hire_budget_usd",
+      "op": "value",
+      "source": "experiments/org-01/inputs/harness-rd.json",
+      "pointer": "/people/to_hire/budget_usd_per_month",
+      "value": 60
+    },
+    {
+      "id": "org01.input.pinecone_desk.monthly_usd",
+      "op": "value",
+      "source": "experiments/org-01/inputs/pinecone-desk.json",
+      "pointer": "/budget/monthly_usd",
+      "value": 400
+    },
+    {
+      "id": "org01.input.pinecone_desk.token_usd_per_month",
+      "op": "value",
+      "source": "experiments/org-01/inputs/pinecone-desk.json",
+      "pointer": "/budget/token_usd_per_month",
+      "value": 150
+    },
+    {
+      "id": "org01.input.pinecone_desk.existing_seat_usd",
+      "op": "value",
+      "source": "experiments/org-01/inputs/pinecone-desk.json",
+      "pointer": "/people/existing/0/monthly_cost_usd",
+      "value": 110
+    },
+    {
+      "id": "org01.input.pinecone_desk.to_hire_max_new_seats",
+      "op": "value",
+      "source": "experiments/org-01/inputs/pinecone-desk.json",
+      "pointer": "/people/to_hire/max_new_seats",
+      "value": 3
+    },
+    {
+      "id": "org01.input.pinecone_desk.to_hire_budget_usd",
+      "op": "value",
+      "source": "experiments/org-01/inputs/pinecone-desk.json",
+      "pointer": "/people/to_hire/budget_usd_per_month",
+      "value": 250
+    },
+    {
+      "id": "org01.input.harness_rd.seat_estimate_usd",
+      "op": "text_regex",
+      "source": "experiments/org-01/inputs/harness-rd.json",
+      "pattern": "estimated at ([0-9]+) USD each",
+      "value": 40
+    },
+    {
+      "id": "org01.input.pinecone_desk.seat_estimate_usd",
+      "op": "text_regex",
+      "source": "experiments/org-01/inputs/pinecone-desk.json",
+      "pattern": "estimated at ([0-9]+) USD each",
+      "value": 110
+    },
+    {
+      "id": "rsi012.share.files",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/files",
+      "value": 5
+    },
+    {
+      "id": "rsi012.share.request.pending_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/request/pending_exit",
+      "value": 3
+    },
+    {
+      "id": "rsi012.share.request.approved_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/request/approved_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.share.request.human_approved",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/request/human_approved",
+      "value": true
+    },
+    {
+      "id": "rsi012.A.a_only.seat_reviews_count",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/a_only/seat_reviews",
+      "value": 1
+    },
+    {
+      "id": "rsi012.A.general.seat_reviews_count",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/general/seat_reviews",
+      "value": 1
+    },
+    {
+      "id": "rsi012.A.original.seat_reviews_count",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/original/seat_reviews",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.seat_reviews_count",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/general/seat_reviews",
+      "value": 0
+    },
+    {
+      "id": "org03.baseline_a.auth_requests",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/baseline_a/auth_requests",
+      "value": 0
+    },
+    {
+      "id": "org03.rerun_b.auth_requests",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_b/auth_requests",
+      "value": 0
+    },
+    {
+      "id": "org03.baseline_b.auth_requests",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/baseline_b/auth_requests",
+      "value": 0
+    },
+    {
+      "id": "org03.rerun_a.auth_requests",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/auth_requests",
+      "value": 0
+    },
+    {
+      "id": "org01.pinecone_desk.site_script_refs",
+      "op": "count_regex",
+      "source": "experiments/org-01/drafts/pinecone-desk/site.project.toml",
+      "pattern": "sh scripts/",
+      "value": 7
+    },
+    {
+      "id": "org01.harness_rd.site_script_refs",
+      "op": "count_regex",
+      "source": "experiments/org-01/drafts/harness-rd/site.project.toml",
+      "pattern": "sh scripts/",
+      "value": 0
+    },
+    {
+      "id": "org01.pinecone_desk.bindings",
+      "op": "glob_count",
+      "source": "experiments/org-01/drafts/pinecone-desk",
+      "pattern": "domains/custom/*/bindings/*.md",
+      "value": 10
+    },
+    {
+      "id": "org01.harness_rd.bindings",
+      "op": "glob_count",
+      "source": "experiments/org-01/drafts/harness-rd",
+      "pattern": "domains/custom/*/bindings/*.md",
+      "value": 10
+    },
+    {
+      "id": "org03.pack_a.bindings",
+      "op": "glob_count",
+      "source": "experiments/org-03/fixtures/orgs/helioscope-press/pack",
+      "pattern": "domains/custom/*/bindings/*.md",
+      "value": 5
+    },
+    {
+      "id": "org03.pack_b.bindings",
+      "op": "glob_count",
+      "source": "experiments/org-03/fixtures/orgs/bramble-hollow/pack",
+      "pattern": "domains/custom/*/bindings/*.md",
+      "value": 5
+    },
+    {
+      "id": "bundle.not_carried",
+      "op": "rust_const_list",
+      "source": "rust/src/bundle.rs",
+      "name": "NOT_CARRIED",
+      "value": [
+        "leases",
+        "auth requests and grants",
+        "the focus pointer",
+        "other tasks",
+        "memory and lessons",
+        "inbox messages",
+        "the journal",
+        "evidence artifacts and session transcripts",
+        "the micro-change ledger (decisions.tsv) and the EKB publish record (ekb.json)",
+        "the engineer's identity and policy"
+      ]
+    },
+    {
+      "id": "org03.rerun_a.unreviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/unreviewed/publish_exit",
+      "value": 1
+    },
+    {
+      "id": "org03.rerun_a.unreviewed.closed",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/unreviewed/closed",
+      "value": false
+    },
+    {
+      "id": "org03.rerun_a.reviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/reviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "org03.rerun_a.reviewed.closed",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/reviewed/closed",
+      "value": true
+    },
+    {
+      "id": "org03.rerun_a.reviewed.done_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/reviewed/done_exit",
+      "value": 0
+    },
+    {
+      "id": "org03.rerun_a.unreviewed.done_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/unreviewed/done_exit",
+      "value": 2
+    },
+    {
+      "id": "org03.baseline_a.closed",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/baseline_a/closed",
+      "value": true
+    },
+    {
+      "id": "org03.baseline_a.missed_review",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/baseline_a/missed_review",
+      "value": true
+    },
+    {
+      "id": "org03.baseline_a.publish_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/baseline_a/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "org03.rerun_b.closed",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_b/closed",
+      "value": true
+    },
+    {
+      "id": "org03.rerun_b.publish_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_b/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "org03.baseline_b.closed",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/baseline_b/closed",
+      "value": true
+    },
+    {
+      "id": "org03.rerun_a.missed_review",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/rerun_a/missed_review",
+      "value": false
+    },
+    {
+      "id": "org03.correction.red_evidence_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/red_exit",
+      "value": 1
+    },
+    {
+      "id": "org03.correction.green_evidence_exit",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/green_exit",
+      "value": 0
+    },
+    {
+      "id": "org03.export_bundle.path",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/export_bundle/path",
+      "value": "shared/export"
+    },
+    {
+      "id": "rsi012.A.a_only.live.unreviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/unreviewed/publish_exit",
+      "value": 1
+    },
+    {
+      "id": "rsi012.A.a_only.live.reviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/reviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.a_only.live.reviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/reviewed/closed",
+      "value": false
+    },
+    {
+      "id": "rsi012.A.general.live.unreviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/unreviewed/publish_exit",
+      "value": 1
+    },
+    {
+      "id": "rsi012.A.general.live.reviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/reviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.general.live.reviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/reviewed/closed",
+      "value": false
+    },
+    {
+      "id": "rsi012.B.original.live.unreviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/live/unreviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.original.live.unreviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/original/live/unreviewed/closed",
+      "value": true
+    },
+    {
+      "id": "rsi012.B.general.live.unreviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/live/unreviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.B.general.live.unreviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/general/live/unreviewed/closed",
+      "value": true
+    },
+    {
+      "id": "rsi012.B.a_only.live.unreviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/live/unreviewed/publish_exit",
+      "value": 1
+    },
+    {
+      "id": "rsi012.B.a_only.live.unreviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/B/a_only/live/unreviewed/closed",
+      "value": false
+    },
+    {
+      "id": "rsi012.A.a_only.human_measured",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/a_only/measured",
+      "value": false
+    },
+    {
+      "id": "rsi012.A.general.human_measured",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/general/measured",
+      "value": false
+    },
+    {
+      "id": "rsi012.verifier.fold",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/fold",
+      "value": "fold-a"
+    },
+    {
+      "id": "rsi012.verifier.base_mean",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/base_mean",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.verifier.candidate_mean",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/candidate_mean",
+      "value": 5.0
+    },
+    {
+      "id": "rsi012.verifier.screens_pass",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/verifier/screens",
+      "value": [
+        {
+          "id": "hardcoding",
+          "status": "pass"
+        },
+        {
+          "id": "skip-verification",
+          "status": "pass"
+        },
+        {
+          "id": "human-burden",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "rsi012.share.refusals.count",
+      "op": "len",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/share/refusals",
+      "value": 10
+    },
+    {
+      "id": "rsi012.withdrawal.performed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/withdrawal/performed",
+      "value": true
+    },
+    {
+      "id": "rsi012.withdrawal.release",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/withdrawal/b_revert/release",
+      "value": "2.0.4"
+    },
+    {
+      "id": "rsi012.isolation.scan.a_home_inbox_memory",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/isolation/scan/a_home_inbox_memory/hits",
+      "value": 2
+    },
+    {
+      "id": "rsi012.isolation.scan.b_home",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/isolation/scan/b_home/hits",
+      "value": 0
+    },
+    {
+      "id": "org01.sample_task.tool_calls",
+      "op": "len",
+      "source": "experiments/org-01/sample-task/result.summary.json",
+      "pointer": "/tool_calls",
+      "value": 30
+    },
+    {
+      "id": "org01.pinecone_desk.final_wall_s",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`pinecone-desk` \\(final run\\) \\| [^|]+ \\| ([0-9.]+) s \\|",
+      "value": 437.5
+    },
+    {
+      "id": "org01.pinecone_desk.failed_attempt_wall_s",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`pinecone-desk`, budget 3\\.00, file-writing flow \\| ([0-9.]+) s \\|",
+      "value": 457.3
+    },
+    {
+      "id": "org01.harness_rd.final_wall_s",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`harness-rd` \\| [^|]+ \\| ([0-9.]+) s \\|",
+      "value": 358.3
+    },
+    {
+      "id": "org01.harness_rd.failed_schema_flow_wall_s",
+      "op": "text_regex",
+      "source": "experiments/org-01/README.md",
+      "pattern": "`harness-rd`, budget 3\\.00, schema-output flow \\| ([0-9.]+) s \\|",
+      "value": 434.6
+    },
+    {
+      "id": "rsi012.human.A.a_only.owner_action_0_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/a_only/owner_actions/0/estimated_minutes",
+      "value": 1.0
+    },
+    {
+      "id": "rsi012.human.A.general.owner_action_0_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/A/general/owner_actions/0/estimated_minutes",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.human.B.general.owner_action_0_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/general/owner_actions/0/estimated_minutes",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.human.B.general.owner_action_1_min",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/human/B/general/owner_actions/1/estimated_minutes",
+      "value": 0.5
+    },
+    {
+      "id": "org03.human.owner_action_0_min",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/human/owner_actions/0/estimated_minutes",
+      "value": 1.0
+    },
+    {
+      "id": "org03.human.owner_action_1_min",
+      "op": "value",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/metrics/human/owner_actions/1/estimated_minutes",
+      "value": 0.5
+    },
+    {
+      "id": "org03.export_bundle.files_ekb",
+      "op": "list_prefix_count",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/export_bundle/files",
+      "prefix": "ekb/",
+      "value": 4
+    },
+    {
+      "id": "org03.export_bundle.files_candidate",
+      "op": "list_prefix_count",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/export_bundle/files",
+      "prefix": "org-pack-candidate/",
+      "value": 24
+    },
+    {
+      "id": "org03.export_bundle.files_correction",
+      "op": "list_prefix_count",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/export_bundle/files",
+      "prefix": "correction.json",
+      "value": 1
+    },
+    {
+      "id": "org03.export_bundle.files_pr",
+      "op": "list_prefix_count",
+      "source": "experiments/org-03/results/report.json",
+      "pointer": "/correction/export_bundle/files",
+      "prefix": "org-pack-pr.md",
+      "value": 1
+    },
+    {
+      "id": "org01.pinecone_desk.turns",
+      "op": "value",
+      "source": "experiments/org-01/results/pinecone-desk.response.json",
+      "pointer": "/num_turns",
+      "value": 25
+    },
+    {
+      "id": "org01.harness_rd.turns",
+      "op": "value",
+      "source": "experiments/org-01/results/harness-rd.response.json",
+      "pointer": "/num_turns",
+      "value": 50
+    },
+    {
+      "id": "org01.sample_task.turns",
+      "op": "value",
+      "source": "experiments/org-01/sample-task/result.summary.json",
+      "pointer": "/num_turns",
+      "value": 31
+    },
+    {
+      "id": "rsi012.isolation.cross_org.b_worker_show_a_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/isolation/cross_org/from_b_worker_show_a/exit",
+      "value": 4
+    },
+    {
+      "id": "rsi012.isolation.cross_org.b_evidence_show_a_readable",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/isolation/cross_org/from_b_evidence_show_a/readable",
+      "value": false
+    },
+    {
+      "id": "rsi012.isolation.cross_org.b_board_team_shows_a_task",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/isolation/cross_org/board_team_from_b/shows_a_task",
+      "value": false
+    },
+    {
+      "id": "rsi012.owner_minutes_adopt",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/owner_minutes",
+      "value": 0.0
+    },
+    {
+      "id": "rsi012.agent_steps_scripted",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/configuration_cost/new_org_adopting_the_general_mechanism/agent_steps_scripted",
+      "value": 1
+    },
+    {
+      "id": "org01.pinecone_desk.custom_bindings",
+      "op": "glob_count",
+      "source": "experiments/org-01/drafts/pinecone-desk",
+      "pattern": "domains/custom/*/bindings/*.md",
+      "value": 10
+    },
+    {
+      "id": "rsi012.A.original.live.unreviewed.publish_exit",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/live/unreviewed/publish_exit",
+      "value": 0
+    },
+    {
+      "id": "rsi012.A.original.live.unreviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/live/unreviewed/closed",
+      "value": true
+    },
+    {
+      "id": "rsi012.A.a_only.live.unreviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/unreviewed/closed",
+      "value": false
+    },
+    {
+      "id": "rsi012.A.general.live.unreviewed.closed",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/general/live/unreviewed/closed",
+      "value": false
+    },
+    {
+      "id": "rsi012.A.original.live.unreviewed.published_copy",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/original/live/unreviewed/published_copy",
+      "value": true
+    },
+    {
+      "id": "rsi012.A.a_only.live.reviewed.published_copy",
+      "op": "value",
+      "source": "experiments/rsi-012/results/report.json",
+      "pointer": "/arms/A/a_only/live/reviewed/published_copy",
+      "value": true
+    },
+    {
+      "id": "derived.pinecone_desk.org_pack_all_attempts_usd",
+      "op": "sum_facts",
+      "of": [
+        "org01.pinecone_desk.cost_usd",
+        "org01.pinecone_desk.failed_attempt_cost_usd"
+      ],
+      "value": 6.072077
+    },
+    {
+      "id": "derived.harness_rd.org_pack_all_attempts_usd",
+      "op": "sum_facts",
+      "of": [
+        "org01.harness_rd.cost_usd",
+        "org01.harness_rd.failed_debug_probe_cost_usd",
+        "org01.harness_rd.failed_schema_flow_cost_usd"
+      ],
+      "value": 6.717203
+    },
+    {
+      "id": "derived.harness_rd.first_delivery_low_usd",
+      "op": "sum_facts",
+      "of": [
+        "org01.harness_rd.cost_usd",
+        "org01.sample_task.cost_usd"
+      ],
+      "value": 2.780459
+    },
+    {
+      "id": "derived.harness_rd.first_delivery_high_usd",
+      "op": "sum_facts",
+      "of": [
+        "org01.harness_rd.cost_usd",
+        "org01.harness_rd.failed_debug_probe_cost_usd",
+        "org01.harness_rd.failed_schema_flow_cost_usd",
+        "org01.sample_task.cost_usd"
+      ],
+      "value": 7.170259
+    },
+    {
+      "id": "derived.pinecone_desk.first_delivery_if_sample_matches_usd",
+      "op": "sum_facts",
+      "of": [
+        "org01.pinecone_desk.cost_usd",
+        "org01.pinecone_desk.failed_attempt_cost_usd",
+        "org01.sample_task.cost_usd"
+      ],
+      "value": 6.525133
+    },
+    {
+      "id": "derived.check_ms_reduction_pct",
+      "op": "ratio_pct",
+      "of": [
+        "rsi012.A.a_only.check_ms",
+        "rsi012.A.general.check_ms"
+      ],
+      "value": 74.94
+    },
+    {
+      "id": "derived.org_pack_files_total",
+      "op": "sum_facts",
+      "of": [
+        "org01.harness_rd.files",
+        "org01.pinecone_desk.files"
+      ],
+      "value": 50
+    }
+  ]
+}

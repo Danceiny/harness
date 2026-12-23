@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-be04a4",
+  "label": "sell-02 make verify on PR branch head ae1d3bf (locked, serial)",
+  "task": "",
+  "command": "sh /tmp/harness-verify-locked.sh make verify",
+  "cwd": ".",
+  "started": "2026-12-22T20:46:16Z",
+  "duration_s": 922.29,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "ae1d3bfb342df921a4f2bd8ef9ca48f91d723c43",
+  "branch": "rsi/33-second-deployment",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

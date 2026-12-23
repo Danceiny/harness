@@ -49,6 +49,9 @@ pub struct Lease {
     pub cleanup: String,
     pub note: String,
     pub engineer: String,
+    /// The environment the lease serves (`--env`): `dev`, `staging`, ...; empty when not given.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub env: String,
     /// When the leased pid started; a later process with the same number never matches.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started: Option<String>,
@@ -71,6 +74,7 @@ impl Default for Lease {
             cleanup: String::new(),
             note: String::new(),
             engineer: String::new(),
+            env: String::new(),
             started: None,
             rest: Map::new(),
         }
@@ -155,12 +159,37 @@ pub fn add(
     cleanup: &str,
     note: &str,
 ) -> Result<Lease> {
+    add_in(project, kind, reference, ttl, task, cleanup, note, "")
+}
+
+/// [`add`], for a resource that serves one environment (`--env`): `dev`, `staging`, `prod`, ...
+///
+/// The environment is part of what the lease records, with the task and the checkout (`root`), so
+/// the same port or profile name in two environments is two things, never one.
+pub fn add_in(
+    project: Option<&Project>,
+    kind: &str,
+    reference: &str,
+    ttl: &str,
+    task: &str,
+    cleanup: &str,
+    note: &str,
+    env: &str,
+) -> Result<Lease> {
     if !KINDS.contains(&kind) {
         bail!("kind must be one of: {}", KINDS.join(", "));
     }
     let reference = reference.trim();
     if reference.is_empty() {
         bail!("a lease needs what it holds: a pid, a path, a container name");
+    }
+    let env = env.trim();
+    if !env.is_empty()
+        && !env
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        bail!("env must be a name like dev, staging or prod, got {:?}", env);
     }
     let moment = util::now();
     let expires_at = moment
@@ -184,6 +213,7 @@ pub fn add(
         cleanup: cleanup.trim().to_string(),
         note: util::one_line(note, 200),
         engineer: config::load_engineer()?.engineer.id,
+        env: env.to_string(),
         started: None,
         rest: Map::new(),
     };
@@ -854,6 +884,45 @@ mod tests {
         at("2026-01-01T00:00:00Z");
         let lease = add(Some(&project), "path", "tmp-out", "", "", "", "").unwrap();
         assert_eq!(lease.expires, "2026-01-01T08:00:00Z");
+        at("");
+    }
+
+    #[test]
+    fn an_environment_is_recorded_when_given_and_omitted_when_not() {
+        let (_home, repo, project) = sandbox("leases-");
+        tree(&repo, "profile-dev", 10);
+        at("2026-01-01T00:00:00Z");
+        let plain = add(Some(&project), "path", "profile-dev", "", "T-1", "", "").unwrap();
+        assert!(plain.env.is_empty());
+        let raw = util::read_json(&paths::leases_file()).unwrap().unwrap();
+        assert!(
+            raw[&plain.id].get("env").is_none(),
+            "an empty environment is not written, so old records stay byte-identical"
+        );
+        let dev = add_in(
+            Some(&project),
+            "path",
+            "profile-dev",
+            "",
+            "T-1",
+            "",
+            "",
+            "dev",
+        )
+        .unwrap();
+        assert_eq!(dev.env, "dev");
+        let raw = util::read_json(&paths::leases_file()).unwrap().unwrap();
+        assert_eq!(raw[&dev.id]["env"], Value::String("dev".to_string()));
+        assert_eq!(get(&dev.id).unwrap().env, "dev");
+        for bad in ["dev prod", "dev;rm", "dev/prod"] {
+            assert!(
+                add_in(Some(&project), "path", "profile-dev", "", "", "", "", bad).is_err(),
+                "env {:?} must be refused",
+                bad
+            );
+        }
+        let blank = add_in(Some(&project), "path", "profile-dev", "", "", "", "", "  ").unwrap();
+        assert!(blank.env.is_empty(), "a blank environment is no environment");
         at("");
     }
 

@@ -34,7 +34,7 @@ use crate::journal;
 use crate::leases;
 use crate::paths::{self, Project};
 use crate::task_recall;
-use crate::util::{self, HarnessError, Result};
+use crate::util::{self, HarnessError, Moment, Result};
 
 pub const STATES: [&str; 7] = [
     "queued",
@@ -370,6 +370,17 @@ pub struct Item {
     /// The commit the attestation was made on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    /// When a time-bounded waiver expires (ISO 8601 UTC): after that moment the item re-opens
+    /// itself. Omitted when empty so older records stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub waived_until: String,
+    /// The compensating control that holds while the item is waived. Omitted when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub waive_compensate: String,
+    /// The ladder class the waiver is recorded under (`incident`, `exposure`, `gate`, `hygiene`).
+    /// Omitted when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub waive_because: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -386,6 +397,9 @@ impl Default for Item {
             why: String::new(),
             at: String::new(),
             head: None,
+            waived_until: String::new(),
+            waive_compensate: String::new(),
+            waive_because: String::new(),
             rest: Map::new(),
         }
     }
@@ -2275,6 +2289,9 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         why: String::new(),
         at: String::new(),
         head: None,
+        waived_until: String::new(),
+        waive_compensate: String::new(),
+        waive_because: String::new(),
         rest: Map::new(),
     };
     task.dod.push(item.clone());
@@ -2377,27 +2394,259 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
 }
 
 pub fn dod_waive(task: &mut Task, item_id: &str, why: &str) -> Result<Item> {
+    dod_waive_with(task, item_id, why, "", "", "")
+}
+
+/// Waive one of the task's own items, on the record, with an optional expiry (`until`: the same
+/// durations, wall-clock times and ISO dates `--due` takes), a compensating control (`compensate`)
+/// and the ladder class it is recorded under (`because`). A plain waiver (`--why` only) is what it
+/// always was; an expiry in the past is refused, and an unknown class is refused listing the
+/// ladder's classes. When the expiry passes the item re-opens itself ([`waiver_expired`]) and
+/// [`record_expired_waivers`] leaves one follow-up task.
+pub fn dod_waive_with(
+    task: &mut Task,
+    item_id: &str,
+    why: &str,
+    until: &str,
+    compensate: &str,
+    because: &str,
+) -> Result<Item> {
     if why.trim().is_empty() {
         bail!("a waiver needs --why: it is shown in the handoff and the final report");
     }
+    let moment = util::now();
+    let waived_until = if until.trim().is_empty() {
+        String::new()
+    } else {
+        let expiry = util::parse_when(until, Some(moment))?;
+        if expiry <= moment {
+            bail!(
+                "--until {} is not in the future (now {}): a waiver is time-bounded from now on",
+                until.trim(),
+                util::iso(moment)
+            );
+        }
+        util::iso(expiry)
+    };
+    let because = because.trim().to_lowercase();
+    if !because.is_empty() {
+        let ladder = ladder_of(task);
+        if !ladder.iter().any(|known| *known == because) {
+            bail!(
+                "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
+                because.trim(),
+                ladder.join(", ")
+            );
+        }
+    }
+    let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
     let item = &mut task.dod[at];
     item.status = "waived".to_string();
     item.why = util::one_line(why, 240);
-    item.at = util::iso(util::now());
+    item.at = util::iso(moment);
+    item.waived_until = waived_until;
+    item.waive_compensate = compensate;
+    item.waive_because = because;
+    // A follow-up recorded for an earlier expiry is kept while that task is still open; a closed
+    // or vanished one is dropped so a later expiry leaves a fresh follow-up.
+    if let Some(existing) = item
+        .rest
+        .get("waive_followup")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    {
+        let still_open = load(&existing)
+            .map(|other| OPEN_STATES.contains(&other.state.as_str()))
+            .unwrap_or(false);
+        if !still_open {
+            item.rest.remove("waive_followup");
+        }
+    }
     let item = item.clone();
-    note(task, &format!("dod.waive {}: {}", item.id, item.why));
+    let mut line = format!("dod.waive {}: {}", item.id, item.why);
+    if !item.waived_until.is_empty() {
+        line.push_str(&format!(" (until {})", item.waived_until));
+    }
+    note(task, &line);
     save(task)?;
-    journal::log(
-        "dod.waive",
-        project_of(task).as_ref(),
-        vec![
-            ("task", Value::String(task.id.clone())),
-            ("item", Value::String(item.id.clone())),
-            ("why", Value::String(item.why.clone())),
-        ],
-    );
+    let mut fields = vec![
+        ("task", Value::String(task.id.clone())),
+        ("item", Value::String(item.id.clone())),
+        ("why", Value::String(item.why.clone())),
+    ];
+    if !item.waived_until.is_empty() {
+        fields.push(("until", Value::String(item.waived_until.clone())));
+    }
+    if !item.waive_compensate.is_empty() {
+        fields.push(("compensate", Value::String(item.waive_compensate.clone())));
+    }
+    if !item.waive_because.is_empty() {
+        fields.push(("because", Value::String(item.waive_because.clone())));
+    }
+    journal::log("dod.waive", project_of(task).as_ref(), fields);
     Ok(item)
+}
+
+/// Whether a waived item's expiry has passed at `moment`. A waiver without `waived_until` — and a
+/// record whose `waived_until` is not an ISO 8601 time — never expires.
+pub fn waiver_expired(item: &Item, moment: Moment) -> bool {
+    item.status == "waived"
+        && !item.waived_until.is_empty()
+        && util::parse_iso(&item.waived_until).is_ok_and(|until| moment >= until)
+}
+
+/// A waiver's expiry, class and compensating control as one suffix for the lines that show a
+/// waived item: `waived until <when> (because <class>; compensate: <control>)`, leaving out the
+/// parenthetical parts that are empty. Empty when the waiver carries none of the three, so a plain
+/// `harness dod waive --why` reads exactly as it did before.
+pub fn waiver_text(item: &Item) -> String {
+    if item.waived_until.is_empty()
+        && item.waive_because.is_empty()
+        && item.waive_compensate.is_empty()
+    {
+        return String::new();
+    }
+    let mut text = if item.waived_until.is_empty() {
+        "waived".to_string()
+    } else {
+        format!("waived until {}", item.waived_until)
+    };
+    let mut parts = Vec::new();
+    if !item.waive_because.is_empty() {
+        parts.push(format!("because {}", item.waive_because));
+    }
+    if !item.waive_compensate.is_empty() {
+        parts.push(format!("compensate: {}", item.waive_compensate));
+    }
+    if !parts.is_empty() {
+        text.push_str(&format!(" ({})", parts.join("; ")));
+    }
+    text
+}
+
+/// How an expired waiver reads in the verdict detail and the lines that show the item:
+/// `waiver expired <when> (compensate: <control or "none recorded">; original why: <why>)`.
+pub fn waiver_expired_text(item: &Item) -> String {
+    format!(
+        "waiver expired {} (compensate: {}; original why: {})",
+        item.waived_until,
+        if item.waive_compensate.is_empty() {
+            "none recorded"
+        } else {
+            item.waive_compensate.as_str()
+        },
+        item.why
+    )
+}
+
+/// How a waived item reads at `moment`: [`waiver_text`] while in force (empty for a plain waiver),
+/// [`waiver_expired_text`] once the expiry has passed.
+pub fn waiver_state_text(item: &Item, moment: Moment) -> String {
+    if waiver_expired(item, moment) {
+        waiver_expired_text(item)
+    } else {
+        waiver_text(item)
+    }
+}
+
+/// The title of the follow-up an expired waiver leaves: `Re-check waiver <item> on <task>`.
+pub fn waiver_followup_title(task_id: &str, item_id: &str) -> String {
+    format!("Re-check waiver {} on {}", item_id, task_id)
+}
+
+/// Record the follow-up of every expired waiver of `task`, once: a queued task (never the focused
+/// one) titled `Re-check waiver <item> on <task>`, whose acceptance is that the waived item is
+/// fixed or the waiver renewed. Its id is kept on the item (`rest.waive_followup`) and the expiry
+/// is journalled (`dod.waive_expired`). Calling it again — or from another command — creates
+/// nothing: an item that already names an open follow-up, or an open task already carrying the
+/// same title, is left as it is. Returns the follow-ups found or created.
+///
+/// [`evaluate`] stays read-only and only reports the expiry as a failed verdict; this is called
+/// where the task record may be written: `harness dod check`, `harness done` and the stop gate.
+pub fn record_expired_waivers(task: &mut Task) -> Result<Vec<String>> {
+    let moment = util::now();
+    let expired: Vec<(usize, Item)> = task
+        .dod
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| waiver_expired(item, moment))
+        .map(|(index, item)| (index, item.clone()))
+        .collect();
+    if expired.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found: Vec<String> = Vec::new();
+    let mut changed = false;
+    for (index, item) in expired {
+        let title = waiver_followup_title(&task.id, &item.id);
+        let recorded = item
+            .rest
+            .get("waive_followup")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let existing = all_tasks()?;
+        let open = existing.iter().find(|other| {
+            other.id != task.id
+                && OPEN_STATES.contains(&other.state.as_str())
+                && (other.title == title || (!recorded.is_empty() && other.id == recorded))
+        });
+        let followup_id = match open {
+            Some(other) => other.id.clone(),
+            None => {
+                let (cwd, root) = if task.root.is_empty() {
+                    (cwd_root(), None)
+                } else {
+                    let root = PathBuf::from(&task.root);
+                    (root.clone(), Some(root))
+                };
+                let goal = format!(
+                    "The waiver of {} on {} expired at {}; fix the item or renew the waiver with \
+                     a new expiry and compensating control.",
+                    item.id, task.id, item.waived_until
+                );
+                let dod = ["the waived item is fixed or the waiver renewed"];
+                let created = create(
+                    &cwd,
+                    root.as_deref(),
+                    &title,
+                    &goal,
+                    "",
+                    None,
+                    true,
+                    &dod,
+                    &[],
+                    &[],
+                    Some(false),
+                )?;
+                created.id
+            }
+        };
+        if recorded != followup_id {
+            task.dod[index]
+                .rest
+                .insert("waive_followup".to_string(), Value::String(followup_id.clone()));
+            changed = true;
+            journal::log(
+                "dod.waive_expired",
+                project_of(task).as_ref(),
+                vec![
+                    ("task", Value::String(task.id.clone())),
+                    ("item", Value::String(item.id.clone())),
+                    ("until", Value::String(item.waived_until.clone())),
+                    ("followup", Value::String(followup_id.clone())),
+                ],
+            );
+        }
+        if !found.contains(&followup_id) {
+            found.push(followup_id);
+        }
+    }
+    if changed {
+        save(task)?;
+    }
+    Ok(found)
 }
 
 pub fn dod_attest(task: &mut Task, item_id: &str, evidence_text: &str) -> Result<Item> {
@@ -3645,11 +3894,27 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes))?);
     }
 
+    let moment = util::now();
     for item in &task.dod {
         if item.status == "waived" {
-            results.push(result(
-                &item.id, &item.text, "task", "waived", &item.why, "",
-            ));
+            if waiver_expired(item, moment) {
+                results.push(result(
+                    &item.id,
+                    &item.text,
+                    "task",
+                    "fail",
+                    &waiver_expired_text(item),
+                    "",
+                ));
+            } else {
+                let detail = waiver_text(item);
+                let detail = if detail.is_empty() {
+                    item.why.clone()
+                } else {
+                    format!("{} — {}", detail, item.why)
+                };
+                results.push(result(&item.id, &item.text, "task", "waived", &detail, ""));
+            }
         } else if !item.check.is_empty() {
             if !ev.applies(&item.when) {
                 results.push(result(
@@ -5355,6 +5620,177 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" | ");
         assert!(history.contains("dod.waive"), "{}", history);
+    }
+
+    #[test]
+    fn a_time_bounded_waiver_stores_its_expiry_control_and_class() {
+        let (mut home, root) = sandbox("tasks-waive-bound-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        // A plain waiver writes none of the new fields: the record stays as it always was.
+        dod_waive(&mut task, "D1", "not this week").unwrap();
+        let raw = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(!raw.contains("waived_until"), "{raw}");
+        assert!(!raw.contains("waive_compensate"), "{raw}");
+        assert!(!raw.contains("waive_because"), "{raw}");
+        // A past expiry and an unknown class are refused.
+        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "");
+        assert!(past.unwrap_err().message.contains("not in the future"));
+        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent");
+        let message = unknown.unwrap_err().message;
+        assert!(message.contains("unknown --because"), "{message}");
+        assert!(message.contains("incident, exposure, gate, hygiene"), "{message}");
+        // A time-bounded waiver stores and shows its expiry, control and class.
+        let item = dod_waive_with(
+            &mut task,
+            "D1",
+            "secret-scan gate blocks plaintext",
+            "2h",
+            "key rotated within 24h",
+            "exposure",
+        )
+        .unwrap();
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        assert_eq!(item.waive_compensate, "key rotated within 24h");
+        assert_eq!(item.waive_because, "exposure");
+        assert_eq!(
+            waiver_text(&item),
+            "waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"
+        );
+        let loaded = load(&task.id).unwrap();
+        let stored = &loaded.dod[0];
+        assert_eq!(stored.waived_until, "2026-12-18T12:00:00Z");
+        assert_eq!(stored.waive_because, "exposure");
+        let results = evaluate(&root, &loaded, true).unwrap();
+        let verdict = verdicts(&results, "D1");
+        assert_eq!(verdict.status, "waived");
+        assert!(
+            verdict.detail.contains("waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"),
+            "{}",
+            verdict.detail
+        );
+        assert!(verdict.detail.contains("secret-scan gate blocks plaintext"), "{}", verdict.detail);
+        let journaled = journal::tail(20, &["dod.waive"], "");
+        let last = journaled.last().expect("a dod.waive journal line");
+        assert_eq!(last["until"], "2026-12-18T12:00:00Z");
+        assert_eq!(last["compensate"], "key rotated within 24h");
+        assert_eq!(last["because"], "exposure");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn an_expired_waiver_reopens_its_item_and_leaves_one_followup() {
+        let (mut home, root) = sandbox("tasks-waive-expire-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        let id = task.id.clone();
+        dod_waive_with(
+            &mut task,
+            "D1",
+            "secret-scan gate blocks plaintext",
+            "2h",
+            "key rotated within 24h",
+            "exposure",
+        )
+        .unwrap();
+        // Before the expiry the item is waived and the task may close.
+        let before = evaluate(&root, &task, true).unwrap();
+        assert_eq!(verdicts(&before, "D1").status, "waived");
+        assert!(gaps(&before).iter().all(|gap| gap.id != "D1"));
+        assert!(record_expired_waivers(&mut task).unwrap().is_empty());
+        // After it, the item re-opens as a failure naming the expiry, the control and the why.
+        at(&mut home, "2026-12-18T12:00:01Z");
+        let after = evaluate(&root, &task, true).unwrap();
+        let verdict = verdicts(&after, "D1");
+        assert_eq!(verdict.status, "fail");
+        for expected in [
+            "waiver expired 2026-12-18T12:00:00Z",
+            "compensate: key rotated within 24h",
+            "original why: secret-scan gate blocks plaintext",
+        ] {
+            assert!(verdict.detail.contains(expected), "{expected} missing: {}", verdict.detail);
+        }
+        assert!(gaps(&after).iter().any(|gap| gap.id == "D1"));
+        // The first look leaves exactly one follow-up task, queued — not the focused one.
+        let created = record_expired_waivers(&mut task).unwrap();
+        assert_eq!(created.len(), 1);
+        let followup_id = created[0].clone();
+        let followup = load(&followup_id).unwrap();
+        assert_eq!(followup.title, format!("Re-check waiver D1 on {}", id));
+        assert_eq!(followup.state, "queued");
+        assert_eq!(focused_in(&root).unwrap().id, id);
+        assert_eq!(followup.dod.len(), 1);
+        assert!(followup.dod[0].text.contains("fixed or the waiver renewed"), "{}", followup.dod[0].text);
+        let stored = load(&id).unwrap();
+        assert_eq!(
+            stored.dod[0].rest.get("waive_followup").and_then(Value::as_str),
+            Some(followup_id.as_str())
+        );
+        // A second look — evaluate again, then record again — creates nothing more.
+        let _ = evaluate(&root, &stored, true).unwrap();
+        let mut again = stored;
+        assert_eq!(record_expired_waivers(&mut again).unwrap(), vec![followup_id.clone()]);
+        let matching = all_tasks()
+            .unwrap()
+            .into_iter()
+            .filter(|other| other.title == format!("Re-check waiver D1 on {}", id))
+            .count();
+        assert_eq!(matching, 1, "exactly one follow-up task");
+        let expired_logs = journal::tail(50, &["dod.waive_expired"], "")
+            .into_iter()
+            .filter(|record| record["task"] == id.as_str())
+            .count();
+        assert_eq!(expired_logs, 1, "the expiry is journalled once");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn an_old_task_record_without_waiver_fields_loads_and_waives_as_before() {
+        let (mut home, root) = sandbox("tasks-waive-old-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Add retry",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        dod_waive(&mut task, "D1", "no load rig this week").unwrap();
+        // Strip every new key from the record, as an older binary wrote it.
+        let path = task_dir(&task.id).join(TASK_FILE);
+        let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for item in value["dod"].as_array_mut().unwrap() {
+            let object = item.as_object_mut().unwrap();
+            object.remove("waived_until");
+            object.remove("waive_compensate");
+            object.remove("waive_because");
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        let loaded = load(&task.id).unwrap();
+        assert!(loaded.dod[0].waived_until.is_empty());
+        assert!(loaded.dod[0].waive_compensate.is_empty());
+        assert!(loaded.dod[0].waive_because.is_empty());
+        assert!(waiver_text(&loaded.dod[0]).is_empty());
+        let results = evaluate(&root, &loaded, true).unwrap();
+        assert_eq!(verdicts(&results, "D1").status, "waived");
+        assert_eq!(verdicts(&results, "D1").detail, "no load rig this week");
+        assert!(record_expired_waivers(&mut loaded.clone()).unwrap().is_empty());
+        at(&mut home, "");
     }
 
     #[test]

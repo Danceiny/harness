@@ -5,6 +5,8 @@
 harness is a command-line program and a set of plain files. There is no daemon, no database and no network
 service of its own. This page explains how the parts fit and why they are built this way.
 
+See [host resources](host-resources.md) for optional, machine-local admission and scratch ownership.
+
 ## The shape
 
 ```text

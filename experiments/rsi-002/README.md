@@ -57,7 +57,7 @@ python3 experiments/rsi-002/sanitize_report.py /tmp/rsi-002-run/report.json expe
 | `experiments/rsi-002/fixture/calc-owners/` | fixture 仓库（2 个 owner：`logic`→`calc.py`，`docs`→`README.md`；`add()` 返回 `a-b` 的 bug） |
 | `experiments/rsi-002/plan/rsi-002-owner-map.plan.json` | 对跑计划：3 臂（baseline `2c27d83`、candidate `8b4c710`、degraded `8b4c710+degraded.patch`）、每臂 2 次、`aa`/`known-fix`/`degraded`、3 个 driver 侧 truth 检查、预算 1.50 USD、超时 600 s、`evaluate_with: self` |
 | `experiments/rsi-002/degraded.patch` | 故意退化补丁：`owners_result` 把任何跨 owner 改动都判 fail（即使 handoff 已写 owner map） |
-| `experiments/rsi-002/build-bins.sh`、`run.sh`、`sanitize_report.py` | 构建三臂二进制（`bins/` 已随仓库提供，脚本可重建）、一条命令复跑、把报告里的机器路径替换为 `<home>`/`<scratch>` |
+| `experiments/rsi-002/build-bins.sh`、`run.sh`、`sanitize_report.py` | 构建三臂二进制（`bins/` 由脚本本地生成，不提交）、一条命令复跑、把报告里的机器路径替换为 `<home>`/`<scratch>` |
 | `experiments/rsi-002/results/report.json` | 本次对跑的完整报告（路径已脱敏，`tests/rsi_compare.rs` 校验它与当前算法重算一致） |
 | `docs/rsi-adapter.md`、`docs/cli.md`、`docs/architecture.md`、`examples/rsi-compare-plan.json`、`examples/README.md`、`CHANGELOG.md` | 命令、计划格式、报告字段、噪声与 `待复验` 规则 |
 

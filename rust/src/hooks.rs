@@ -1736,6 +1736,11 @@ fn stop(run: &mut Run) -> Result<()> {
         .unwrap_or(false)
     {
         let task = task.as_ref().expect("checked just above");
+        // An expired waiver re-opens its item and leaves one follow-up task (idempotent); the
+        // verdict below then refuses the stop until the item is fixed or renewed.
+        let mut task = task.clone();
+        quiet("waive-expired", || tasks::record_expired_waivers(&mut task));
+        let task = &task;
         // Nothing is executed at a stop; command items pass only from receipts for this tree.
         let root = PathBuf::from(&task.root);
         let results = tasks::evaluate(&root, task, false)?;
@@ -3813,6 +3818,66 @@ mod tests {
             outcome.stderr
         );
         assert!(!outcome.stderr.contains("--tried"), "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn an_expired_waiver_reopens_the_item_and_refuses_the_stop_with_one_followup() {
+        let mut world = world();
+        let task_id = world.make_task("Rotate the leaked key", "", &["Key rotated"], &[]);
+        let mut task = tasks::focused_in(&world.repo()).unwrap();
+        tasks::dod_waive_with(
+            &mut task,
+            "D1",
+            "secret-scan gate blocks plaintext",
+            "2h",
+            "key rotated within 24h",
+            "exposure",
+        )
+        .unwrap();
+        // Before the expiry the waiver stands: the stop is not refused for the item.
+        world.advance("2026-12-18T11:59:59Z");
+        let before = world.hook("stop", json!({}));
+        assert!(!before.stderr.contains("waiver expired"), "{}", before.stderr);
+        assert_eq!(
+            tasks::all_tasks()
+                .unwrap()
+                .into_iter()
+                .filter(|other| other.title == format!("Re-check waiver D1 on {}", task_id))
+                .count(),
+            0,
+            "no follow-up before the expiry"
+        );
+        // After it, the stop refuses and names the expiry, the control and the original why.
+        world.advance("2026-12-18T12:00:01Z");
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        for expected in [
+            "D1 Key rotated — waiver expired 2026-12-18T12:00:00Z",
+            "compensate: key rotated within 24h",
+            "original why: secret-scan gate blocks plaintext",
+        ] {
+            assert!(
+                outcome.stderr.contains(expected),
+                "{expected} missing from\n{}",
+                outcome.stderr
+            );
+        }
+        // A second stop creates nothing more; the follow-up is queued, not focused.
+        let again = world.hook("stop", json!({}));
+        assert_eq!(again.code, 2, "{}", again.stderr);
+        let followups: Vec<Task> = tasks::all_tasks()
+            .unwrap()
+            .into_iter()
+            .filter(|other| other.title == format!("Re-check waiver D1 on {}", task_id))
+            .collect();
+        assert_eq!(followups.len(), 1, "exactly one follow-up across two stops");
+        assert_eq!(followups[0].state, "queued");
+        assert_eq!(tasks::focused_in(&world.repo()).unwrap().id, task_id);
+        // Once the item is fixed (attested) the stop is no longer refused for it.
+        let mut fixed = tasks::load(&task_id).unwrap();
+        tasks::dod_attest(&mut fixed, "D1", "key rotated, see rotation log").unwrap();
+        let passed = world.hook("stop", json!({}));
+        assert!(!passed.stderr.contains("waiver expired"), "{}", passed.stderr);
     }
 
     #[test]

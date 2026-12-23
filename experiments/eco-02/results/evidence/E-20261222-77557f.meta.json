@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-77557f",
+  "label": "ECO-02 make verify after second merge (machine lock)",
+  "task": "",
+  "command": "sh -c 'sh /tmp/harness-verify-locked.sh make verify > /tmp/eco02-verify-prove3.log 2>&1; code=$?; echo VERIFY_EXIT=$code; tail -3 /tmp/eco02-verify-prove3.log; exit $code'",
+  "cwd": ".",
+  "started": "2026-12-22T21:33:06Z",
+  "duration_s": 1580.04,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "c24e8b068459ca41ed79d27181df9c857e3137fa",
+  "branch": "rsi/91-shared-adapter",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

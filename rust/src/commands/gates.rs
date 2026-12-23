@@ -2271,7 +2271,7 @@ pub fn cmd_lease_add(args: &Args) -> Result<i32> {
         .filter(|task| !task.is_empty())
         .map(str::to_string)
         .unwrap_or(focus);
-    let lease = leases::add(
+    let lease = leases::add_in(
         project.as_ref(),
         &kind,
         &reference,
@@ -2279,9 +2279,10 @@ pub fn cmd_lease_add(args: &Args) -> Result<i32> {
         &task,
         args.opt("cleanup"),
         args.opt("note"),
+        args.opt("env"),
     )?;
     say(&format!(
-        "{} holds {} {} until {}{}",
+        "{} holds {} {} until {}{}{}",
         lease.id,
         lease.kind,
         lease.reference,
@@ -2290,6 +2291,11 @@ pub fn cmd_lease_add(args: &Args) -> Result<i32> {
             String::new()
         } else {
             format!(" for {}", lease.task)
+        },
+        if lease.env.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", lease.env)
         }
     ));
     Ok(EXIT_OK)
@@ -2316,7 +2322,7 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
             )
         };
         say(&format!(
-            "{} {:<9} {} — {}, {}{}",
+            "{} {:<9} {} — {}, {}{}{}",
             lease.id,
             lease.kind,
             lease.reference,
@@ -2326,6 +2332,11 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
                 String::new()
             } else {
                 format!(" — {}", lease.task)
+            },
+            if lease.env.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", lease.env)
             }
         ));
     }
@@ -3501,6 +3512,61 @@ mod command_tests {
         assert!(outcome.out.contains(scratch.to_str().unwrap()), "{}", outcome.out);
         assert!(scratch.exists(), "dry run removed nothing");
         assert!(outcome.out.contains("would release"));
+    }
+
+    #[test]
+    fn a_lease_records_its_environment_and_shows_it() {
+        let mut sandbox = Sandbox::new("gates-lease-env-");
+        let scratch = sandbox.tree.path().join("profile-dev");
+        fs::create_dir_all(&scratch).unwrap();
+        let added = sandbox.ok(
+            "lease add",
+            &[
+                "lease",
+                "add",
+                "path",
+                scratch.to_str().unwrap(),
+                "--env",
+                "dev",
+                "--task",
+                "T-1",
+                "--note",
+                "browser profile",
+            ],
+        );
+        added.says("(dev)");
+        let listed = sandbox.ok("lease list", &["lease", "list"]);
+        assert!(listed.out.contains("[dev]"), "{}", listed.out);
+        let book = util::read_json(&paths::leases_file()).unwrap().unwrap();
+        let record = book.as_object().unwrap().values().next().unwrap().clone();
+        assert_eq!(record["env"], json!("dev"));
+        assert_eq!(record["task"], json!("T-1"));
+        let plain = sandbox.tree.path().join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        sandbox.ok(
+            "lease add",
+            &["lease", "add", "path", plain.to_str().unwrap()],
+        );
+        let listed = sandbox.ok("lease list", &["lease", "list"]);
+        assert!(
+            !listed.out.contains("[]"),
+            "a lease without an environment shows none: {}",
+            listed.out
+        );
+        let refused = sandbox.run(
+            "lease add",
+            &[
+                "lease",
+                "add",
+                "path",
+                plain.to_str().unwrap(),
+                "--env",
+                "dev prod",
+            ],
+            &[],
+        );
+        assert_eq!(refused.code, EXIT_ERROR);
+        assert!(refused.err.contains("env must be a name"), "{}", refused.err);
     }
 
     #[test]

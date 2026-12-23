@@ -38,6 +38,10 @@ jobs:
           tag="${GITHUB_REF_NAME#v}"
           [ "$cargo" = "$tag" ] || { echo "::error::tag v$tag, but rust/Cargo.toml says $cargo"; exit 1; }
 
+      - name: Check distribution versions and installer digest before packaging
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: cargo test --manifest-path rust/Cargo.toml --locked --test distribution
+
       - name: The tag the archives are named by
         id: tag
         run: |

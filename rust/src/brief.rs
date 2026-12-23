@@ -1,8 +1,9 @@
 //! What the engineer needs in front of it: who it is, what is in hand, the clock, what waits.
 //!
-//! Three renderings of the same state:
+//! Four renderings of the same state:
 //!
 //! * [`session_brief`] — injected when a session starts, resumes or is compacted.
+//! * [`resume`] — a reader picking up the task sees the last check and next step together.
 //! * [`prompt_line`] — one compact line injected with every human message.
 //! * [`board`] — the human's view of all work (`harness board`).
 //!
@@ -16,6 +17,7 @@ use crate::auth;
 use crate::bail;
 use crate::clock;
 use crate::config;
+use crate::evidence;
 use crate::handoff;
 use crate::inbox::{self, Message};
 use crate::leases;
@@ -122,6 +124,123 @@ pub fn next_step(task: &Task) -> String {
         );
     }
     String::new()
+}
+
+/// A receipt is historical, never a verdict on the current tree. Do not print command arguments
+/// or logs in a new terminal. Both can contain credentials.
+fn last_check(project: &Project, task: &Task) -> String {
+    let Some(row) = evidence::entries(project, 1, &task.id).pop() else {
+        return "No check recorded for this task.".into();
+    };
+    let Some(id) = row["id"]
+        .as_str()
+        .filter(|id| id.starts_with("E-") && !id.contains(['/', '\\']))
+    else {
+        return "Last check unavailable. Run a fresh check.".into();
+    };
+    let Some(run) = evidence::load(project, id).ok().filter(|run| {
+        run.id == id
+            && run.task == task.id
+            && row["exit_code"].as_i64() == Some(i64::from(run.exit_code))
+    }) else {
+        return "Last check unavailable. Run a fresh check.".into();
+    };
+    let verdict = if run.timed_out {
+        "TIMEOUT".to_string()
+    } else if run.exit_code == 0 {
+        "PASS".to_string()
+    } else {
+        format!("FAIL (exit {})", run.exit_code)
+    };
+    let label = if run.label.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", util::one_line(&run.label, 80))
+    };
+    format!("{verdict}{label} ({id}) · {}", run.started)
+}
+
+/// The template's first log entry is just the creation date. Read the newest dated note, even
+/// when there are more entries than a normal handoff section excerpt would include.
+fn last_checkpoint(task: &Task) -> String {
+    let Ok(text) = fs::read_to_string(handoff::path_for(task)) else {
+        return String::new();
+    };
+    handoff::log_entries(&text)
+        .into_iter()
+        .rev()
+        .find_map(|line| {
+            let (at, note) = line.strip_prefix("- ")?.split_once(' ')?;
+            util::parse_iso(at).ok()?;
+            (note != "created" && !note.trim().is_empty()).then(|| note.to_string())
+        })
+        .unwrap_or_default()
+}
+
+/// Read-only, with no project-wide fallback. A stale focus must never show a sibling checkout's
+/// handoff, and an empty task id would ask the evidence store for *all* tasks.
+pub fn resume(project: &Project) -> String {
+    let focus = tasks::get_focus_in(&project.root);
+    if focus.is_empty() {
+        return "No task in hand here. Run `harness task list` to find work or `harness task new --help` to start.".into();
+    }
+    let Some(task) = (!focus.contains(['/', '\\']) && focus.starts_with("T-"))
+        .then(|| task_in_hand_in(&project.root))
+        .flatten()
+        .filter(|task| task.id == focus && tasks::in_checkout(&task.root, &project.root))
+    else {
+        return "Cannot read a task for this checkout. Check `harness task list` and `harness task focus --help`.".into();
+    };
+    let checkpoint = last_checkpoint(&task);
+    let next_marker = Regex::new(
+        r"(?i)(?:^|[，,。.;；!?！？\s])(?:下一步\s*[:：]?|next(?: step)?\s*[:：])\s*(\S.*)$",
+    )
+    .expect("checkpoint next step");
+    let indicated = next_marker.captures(&checkpoint);
+    let note = match indicated.as_ref().and_then(|parts| parts.get(0)) {
+        Some(marker) => checkpoint[..marker.start()].trim(),
+        None => &checkpoint,
+    };
+    let mut lines = vec![
+        format!(
+            "{} [{}] ({})",
+            util::one_line(&task.title, 100),
+            task.state,
+            task.id
+        ),
+        format!("Last check: {}", last_check(project, &task)),
+    ];
+    if !note.is_empty() {
+        lines.push(format!("Checkpoint: {}", util::one_line(note, 200)));
+    }
+    let mut next = next_step(&task);
+    if let Some(blocked) = &task.blocked {
+        lines.push(format!("Blocked: {}", util::one_line(&blocked.reason, 160)));
+        next = format!("Waiting for {}", util::one_line(&blocked.need, 160));
+        if !blocked.recommend.is_empty() {
+            next.push_str(&format!(" · {}", util::one_line(&blocked.recommend, 120)));
+        }
+    } else if next.is_empty() {
+        next = indicated.map_or_else(
+            || "Run `harness dod check` to find what still needs proof.".to_string(),
+            |parts| util::one_line(&parts[1], 200),
+        );
+    }
+    lines.push(format!("Next: {next}"));
+    for item in task.dod.iter().take(3) {
+        lines.push(format!(
+            "Acceptance · {}: {}",
+            item.id,
+            util::one_line(&item.text, 120)
+        ));
+    }
+    if task.dod.len() > 3 {
+        lines.push(format!(
+            "{} more in `harness task show`.",
+            task.dod.len() - 3
+        ));
+    }
+    lines.join("\n")
 }
 
 /// Progress as of the last check; never runs anything.

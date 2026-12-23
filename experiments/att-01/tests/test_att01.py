@@ -477,6 +477,16 @@ class AdapterMappingTest(unittest.TestCase):
     def by_key(self, events):
         return {(e["kind"], e["task"], e["scope"], e["request"]): e for e in events}
 
+    def test_snapshot_preserves_the_task_id_and_full_request(self):
+        row = dict(id="R-20261223-abcdef", state="pending", scenario="publish", scope="api",
+                   task="T-task", what="please publish " + "a" * 120, created="2026-12-23T12:00:00Z")
+        parsed = sources.parse_auth_list(json.dumps({"requests": [row]}))
+        event = sources.approval_event(parsed[0], {"task": "a changed display label"})
+        self.assertEqual(event["task"], "T-task")
+        self.assertIn(row["what"], event["evidence"])
+        with self.assertRaises(ValueError):
+            sources.parse_auth_list('{"requests":[{}]}')
+
     def test_auth_list_parses_pending_requests_with_independent_scopes(self):
         parsed = sources.parse_auth_list(AUTH_LIST_TEXT)
         self.assertEqual([(p["id"], p["state"], p["scenario"], p["scope"]) for p in parsed],
@@ -651,7 +661,9 @@ esac
         self.assertIn("T-att01-demo-20261223-fix-quote", result["streams"]["dod"])
         with open(log, "r", encoding="utf-8") as handle:
             calls = [line.strip() for line in handle if line.strip()]
-        allowed = ("auth list", "auth show ", "task list --json", "dod check --json --no-run -t ",
+        self.assertIn("auth list --json", calls)
+        self.assertTrue(any(call.startswith("evidence list ") and call.endswith("--json") for call in calls))
+        allowed = ("auth list --json", "auth show ", "task list --json", "dod check --json --no-run -t ",
                    "evidence list -t ")
         for call in calls:
             self.assertTrue(call.startswith(allowed), "adapter called a non-read-only command: %s" % call)
@@ -774,7 +786,7 @@ class RealBinaryReadOnlyTest(unittest.TestCase):
                                  "--what", "push the corrected quote to the customer API",
                                  "--scope", "api", "-t", task], now=now)
         self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
-        requests = sources.parse_auth_list(self.run_harness(["auth", "list"], now=now).stdout)
+        requests = sources.parse_auth_list(self.run_harness(["auth", "list", "--json"], now=now).stdout)
         self.assertEqual(len(requests), 1)
         return task, requests[0]["id"]
 

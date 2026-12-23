@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "harness",
   "name": "Harness",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "license": "MIT",
   "description": "Turn AI agents into an engineering team. Escalate exceptions with a recommendation, challenge claims with evidence and reuse lessons as team checks.",
   "cover": {
@@ -10,7 +10,7 @@
     "alt": "Three robotic arms build one cube. Escalate exceptions, challenge claims and reuse lessons. ByteStyle: Always Day 1. Mean review: proof over praise."
   },
   "engines": {
-    "orca": ">=1.4.247"
+    "orca": ">=1.4.248"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -29,6 +29,9 @@
   "capabilities": [
     {
       "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
     },
     {
       "kind": "terminal:send"

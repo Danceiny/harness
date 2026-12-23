@@ -323,8 +323,8 @@ sha256。快照摘要是对目录下全部记录按相对路径排序后 `{"file
 
 ## 公共样例与反例
 
-- [`samples/public/`](samples/public/)：19 个合成记录文件（`styles/` 2、`sources/` 4、`observations/` 8、`comparisons/` 4）
-  加 `snapshot.json`；全部 `synthetic: true`、`visibility: public`，数字全是合成，无真实个人数据。
+- [`samples/public/`](samples/public/)：18 个合成记录文件（`styles/` 2、`sources/` 4、`observations/` 8、`comparisons/` 4）
+  加 `snapshot.json` 共 19 个文件；全部 `synthetic: true`、`visibility: public`，数字全是合成，无真实个人数据。
   观测含 `share_of_page_loads`（2024/2025/2026 三个 11 月中位数 21.5 / 27.0 / 36.4）、`repo_count`（300 / 1800 / 4200）、
   `frame_pass_rate`（72.0）、`comment_count`（49，非穷尽，分母/样本量显式 unknown）。比较覆盖探索/保留、`tie`、`abstain`、`unknown`。
 - [`samples/broken/`](samples/broken/)：

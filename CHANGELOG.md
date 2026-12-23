@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- Show the task title, check or requested action before its ID in human-readable output. Use the JSON views of task, evidence and approval lists for automation. Short replies and report tables now flag unexplained IDs beyond numeric APIs.
+
 ### Changed
 
 - **`harness doctor` does not call a tool wired in when its CLI cannot start.** A directory on disk can still be found, and the warning that the CLI cannot start stays. Doctor no longer also reports that tool as wired in or OK, including when hooks are already in place. Integration levels are unchanged.

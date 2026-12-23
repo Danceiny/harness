@@ -203,7 +203,9 @@ fn reading_changes_no_file() {
 fn what_cannot_be_read_is_an_error_and_not_an_empty_board() {
     let world = World::new("damaged");
     let made = world.ok(&["task", "new", "Add retry", "--dod", "Reviewed"]);
-    let id = made.split_whitespace().next().unwrap();
+    let record = world.json(&["task", "show", "--json"], 0);
+    let id = record["id"].as_str().unwrap();
+    assert!(made.starts_with(&format!("Add retry ({id})")));
     let engineer = world.base.join("home/engineers/default");
     std::fs::write(engineer.join("tasks").join(id).join("task.json"), "{ not json").unwrap();
     let out = world.run(&["board", "--json"]);

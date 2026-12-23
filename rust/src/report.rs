@@ -438,12 +438,19 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
     static IDS: OnceLock<Regex> = OnceLock::new();
     static FIELD: OnceLock<Regex> = OnceLock::new();
     static COMMAND: OnceLock<Regex> = OnceLock::new();
+    static LABELED: OnceLock<Regex> = OnceLock::new();
+    let labeled = LABELED.get_or_init(|| {
+        Regex::new(
+            r"(?i)^(?:[a-z]+[ _-]?)?(?:id|uuid|编号|标识符)\s*[:：=]\s*([a-z0-9][a-z0-9_.-]*)$",
+        )
+        .expect("explicit ID field")
+    });
     let ids = IDS.get_or_init(|| {
         Regex::new(concat!(
             r"(?x)(?-u:\b)(?:[TERM]-[a-zA-Z0-9_-]+|",
             r"(?i:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{7,64}|",
             r"(?:PR|issue)\s*\#?\d+|HTTP\s+[45]\d\d|(?:status|code)\s*=\s*\d+)|",
-            r"[A-Z]{2,12}-\d+|[a-zA-Z]{2,16}[_-][A-Za-z0-9_-]{6,}|[0-9]{5,}|[A-Za-z0-9]{12,})(?-u:\b)|\#\d+"
+            r"[A-Z]{2,12}-\d+|[a-zA-Z]{1,16}[_-][A-Za-z0-9_-]{3,}|[0-9]+|[A-Za-z0-9]{12,})(?-u:\b)|\#\d+"
         ))
         .expect("identifier formats")
     });
@@ -451,7 +458,7 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
         r"(?i)(?:^|\s)(?:api|endpoint|id|uuid|sha|pr|issue|commit|task|evidence|approval|request|order|ticket|error|status)(?:\s*(?:id|number|code))?$|(?:接口|订单|任务|证据|审批|工单|错误|状态|用户|请求|提交|记录)(?:号|编号|码|id)?$"
     ).expect("identifier field"));
     let command = COMMAND.get_or_init(|| {
-        Regex::new(r"(?:^|\x60)(?:harness |approve |deny |git (?:show|checkout|revert) )[^\x60]*$")
+        Regex::new(r"(?:^|\x60)(?:harness |approve |deny |git (?:show|checkout|revert) )[^\x60]*")
             .expect("literal command")
     });
     let mut columns = Vec::new();
@@ -465,11 +472,20 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
             columns.clear();
         }
         for (i, raw) in row.split('|').enumerate() {
+            let raw = command.replace_all(raw.trim(), " ");
             let cell = raw.replace(['*', '`'], "");
             let cell = cell.trim();
             if header && in_table && field.is_match(cell) {
                 columns.push(i);
             }
+            if let Some(captures) = labeled.captures(cell) {
+                problems.push(identifier_hint(&captures[1]));
+                if problems.len() == 4 {
+                    return problems;
+                }
+                continue;
+            }
+            let mut previous_end = 0;
             for m in ids.find_iter(cell) {
                 let id = m.as_str();
                 let before = &cell[..m.start()];
@@ -477,7 +493,10 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
                 if before.ends_with('/')
                     || before.ends_with('.')
                     || after.starts_with('/')
-                    || command.is_match(raw.split_once(id).map_or("", |(p, _)| p))
+                    || before
+                        .rsplit(char::is_whitespace)
+                        .next()
+                        .is_some_and(|word| word.contains("://"))
                 {
                     continue;
                 }
@@ -488,7 +507,10 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
                     || columns.contains(&i)
                     || after.starts_with("接口")
                     || after.starts_with(" API");
-                if numeric && !explicit {
+                if numeric
+                    && (!explicit
+                        || after.trim_start().starts_with(['.', '%', '元', '个', '次', '天', '条', '年']))
+                {
                     continue;
                 }
                 if id.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -506,60 +528,64 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
                 {
                     continue;
                 }
+                // A previous ID cannot serve as the name of the next one.
                 let context = prefix
+                    .get(previous_end..)
+                    .unwrap_or("")
                     .rsplit(['。', '，', '；', ',', ';', '!', '?', '！', '？'])
                     .next()
                     .unwrap_or("")
                     .trim();
                 let label = field.replace(context, "");
                 let label = label.trim_matches(|c: char| !c.is_alphanumeric());
-                let generic = ids.is_match(label)
-                    || matches!(
-                        label.to_ascii_lowercase().as_str(),
-                        "" | "see"
-                            | "use"
-                            | "the"
-                            | "check"
-                            | "run"
-                            | "please"
-                            | "passed"
-                            | "failed"
-                            | "done"
-                            | "is"
-                            | "the task is"
-                            | "task id"
-                            | "see task"
-                            | "本次"
-                            | "当前"
-                            | "这是"
-                            | "已提交"
-                            | "已创建"
-                            | "等待"
-                            | "测试通过"
-                            | "任务编号为"
-                            | "审批编号为"
-                            | "证据编号为"
-                            | "请看"
-                            | "见"
-                            | "参见"
-                            | "查看"
-                            | "调用"
-                            | "使用"
-                            | "请求"
-                            | "携程"
-                            | "编号"
-                            | "已完成"
-                            | "结果"
-                            | "通过"
-                            | "请批准"
-                            | "call"
-                    );
+                previous_end = m.end();
+                let generic = matches!(
+                    label.to_ascii_lowercase().as_str(),
+                    "" | "see"
+                        | "use"
+                        | "the"
+                        | "check"
+                        | "run"
+                        | "please"
+                        | "passed"
+                        | "failed"
+                        | "done"
+                        | "is"
+                        | "the task is"
+                        | "task id"
+                        | "see task"
+                        | "本次"
+                        | "当前"
+                        | "这是"
+                        | "已提交"
+                        | "已创建"
+                        | "等待"
+                        | "已通过测试"
+                        | "测试通过"
+                        | "任务编号为"
+                        | "审批编号为"
+                        | "证据编号为"
+                        | "请看"
+                        | "见"
+                        | "参见"
+                        | "查看"
+                        | "调用"
+                        | "使用"
+                        | "请求"
+                        | "携程"
+                        | "编号"
+                        | "已完成"
+                        | "结果"
+                        | "通过"
+                        | "请批准"
+                        | "call"
+                );
                 // A path and the ID may share one parenthesis after a name.
                 let grouped = before.rsplit_once(['(', '（']).is_some_and(|(name, rest)| {
                     !rest.contains([')', '）']) && rest.contains('/') && !name.trim().is_empty()
                 });
                 if generic && !grouped {
-                    problems.push(format!("Explain what {id} refers to first, then put it in parentheses. If unknown, say so. Never guess."));
+                    problems.push(identifier_hint(id));
                     if problems.len() == 4 {
                         return problems;
                     }
@@ -570,9 +596,17 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
     problems
 }
 
+fn identifier_hint(id: &str) -> String {
+    format!("Explain what {} refers to first, then put it in parentheses. If unknown, say so. Never guess.", util::truncate(id, 80))
+}
+
 #[test]
 fn readable_identifiers() {
     for bad in [
+        "ID: 123",
+        "ID: u_6ZH4Yd",
+        "task 123",
+        "UUID: external_key",
         "任务T-demo-20261223-fix未完成",
         "证据：E-20261223-abc123",
         "R-20261223-abc123 等待审批",
@@ -582,9 +616,9 @@ fn readable_identifiers() {
         assert!(!identifier_problems(bad).is_empty(), "{bad}");
     }
     for id in [
-        "T-harness-20261223-567e43c3",
-        "E-20261223-a6a65a",
-        "R-20261223-cd9a2e",
+        "T-harness-20261223-de12ab34",
+        "E-20261223-f0b123",
+        "R-20261223-a1b2c3",
         "PR #168",
         "#168",
         "72448a6",
@@ -604,12 +638,18 @@ fn readable_identifiers() {
         );
     }
     for good in [
-        "`approve R-20261223-cd9a2e`",
+        "`approve R-20261223-a1b2c3`",
         "https://example.org/72448a6",
         "2026-12-23",
         "10,000 元",
         "release-notes",
         "Retry payment (PR #168)",
+        "Reconciliation (T-shop-20261223-billing)",
+        "订单 123 元",
+        "今天处理了 12000 条记录",
+        "订单 123个",
+        "2026-12-23 10:00",
+        "订单退款（R-20261223-123abc），回归测试（E-20261223-abc123）",
     ] {
         assert!(identifier_problems(good).is_empty(), "{good}");
     }

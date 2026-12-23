@@ -18,3 +18,20 @@ test('installation requires confirmation and can be cancelled', async () => {
   assert.deepEqual(view.warnings, [])
   await view.unmount()
 })
+
+test('demo and live review are separate terminal actions', async () => {
+  const actions: string[] = []
+  const host = mockHost({
+    results: {'workspace.readContext': {workspaceId:'w', displayName:'sample', branch:'main', terminals:[]}},
+    requests: {'harness.run': ({action}) => { actions.push(action); return {terminalId:'t'} }}
+  })
+  const view = await mount(panel, {host})
+  await view.press({text:'Run the double-charge demo'})
+  assert.deepEqual(actions, [])
+  await view.press({text:'Confirm'})
+  await view.press({text:'Review handoff & evidence'})
+  assert.deepEqual(actions, ['demo','review'])
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  await view.unmount()
+})

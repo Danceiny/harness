@@ -200,6 +200,10 @@ line between what 0.2 enforces today and what is still under research or constru
 
 **In progress (roadmap, not commands you install today):**
 
+- [Keep project rules with the repository (ORG-X0)](docs/design-brief.md#org-x0-keep-project-rules-with-the-repository)
+  ([#163](https://github.com/Danceiny/harness/issues/163), P1, awaiting scheduling).
+  Record a shared requirement on the first clear correction. Verify that a different agent
+  can apply it to a new task with empty personal memory.
 - Generating revisable team structures from a company's constraints
   ([#28](https://github.com/Danceiny/harness/issues/28)).
 - Higher verification layers: cross-agent counterexample review and closed-loop routing of verifier

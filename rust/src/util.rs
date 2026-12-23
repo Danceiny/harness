@@ -1037,6 +1037,16 @@ pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
 /// The same content yields the same id before and after it is committed, so a check that passed on it need
 /// not run again. ``exclude`` keeps harness's own bookkeeping from invalidating that.
 pub fn git_content_id(root: &Path, exclude: &str) -> String {
+    content_id(root, exclude, false)
+}
+
+/// [`git_content_id`] for a reader: the same id, and nothing written to the repository. Naming a
+/// tree makes git store its objects; here they go to a scratch directory that is removed.
+pub fn git_content_id_unwritten(root: &Path, exclude: &str) -> String {
+    content_id(root, exclude, true)
+}
+
+fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
     let (code, index_path, _) = git(root, &["rev-parse", "--git-path", "index"]);
     if code != 0 {
         return String::new();
@@ -1051,13 +1061,44 @@ pub fn git_content_id(root: &Path, exclude: &str) -> String {
         return String::new();
     };
     let temp_index = scratch.path().join("index");
-    if source.is_file() && fs::copy(&source, &temp_index).is_err() {
-        return String::new();
+    if source.is_file() {
+        // The copy keeps the index's own time. Git reads a file again when the index is no newer than
+        // it; a copy made now looks newer than everything, and an edit of the same length made in the
+        // second the index was written would pass for no edit.
+        let copied = fs::copy(&source, &temp_index)
+            .and_then(|_| fs::metadata(&source)?.modified())
+            .and_then(|at| fs::File::options().write(true).open(&temp_index)?.set_modified(at));
+        if copied.is_err() {
+            return String::new();
+        }
     }
-    let env = vec![(
+    let mut env = vec![(
         "GIT_INDEX_FILE".to_string(),
         temp_index.to_string_lossy().into_owned(),
     )];
+    if unwritten {
+        let (code, objects, _) = git(root, &["rev-parse", "--git-path", "objects"]);
+        let scratch_objects = scratch.path().join("objects");
+        let Ok(objects) = fs::canonicalize(root.join(objects)) else {
+            return String::new();
+        };
+        if code != 0 || fs::create_dir(&scratch_objects).is_err() {
+            return String::new();
+        }
+        // The list is separated by colons; git reads a quoted entry as one path.
+        let quoted = objects
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        env.push((
+            "GIT_OBJECT_DIRECTORY".to_string(),
+            scratch_objects.to_string_lossy().into_owned(),
+        ));
+        env.push((
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES".to_string(),
+            format!("\"{quoted}\""),
+        ));
+    }
     let mut args = vec!["add", "-A", "--", "."];
     let exclusion;
     if !exclude.is_empty() {
@@ -1291,5 +1332,25 @@ mod tests {
             .0,
             127
         );
+    }
+
+    #[test]
+    fn an_edit_of_the_same_length_in_the_second_of_the_index_is_an_edit() {
+        let dir = TempDir::new("util-racy-").unwrap();
+        run(&["git", "init", "-q"], dir.path());
+        let file = dir.path().join("code.txt");
+        let at = std::time::SystemTime::now() - Duration::from_secs(60);
+        let stamp = |path: &Path| {
+            fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap()
+        };
+        fs::write(&file, "one\n").unwrap();
+        stamp(&file);
+        run(&["git", "add", "."], dir.path());
+        let before = git_content_id(dir.path(), "");
+        fs::write(&file, "two\n").unwrap();
+        stamp(&file);
+        stamp(&dir.path().join(".git/index"));
+        assert_ne!(git_content_id(dir.path(), ""), before);
+        assert_eq!(git_content_id_unwritten(dir.path(), ""), git_content_id(dir.path(), ""));
     }
 }

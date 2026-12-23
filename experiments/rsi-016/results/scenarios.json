@@ -1,0 +1,65 @@
+{
+  "schema": "harness.rsi016.scenarios/v1",
+  "provenance": "synthetic-scenario",
+  "scenarios": [
+    {
+      "scenario": "upstream-improvement on time",
+      "provenance": "synthetic-scenario",
+      "decision": "deferred_triggered",
+      "status": "on_time_qualified",
+      "started_at": "2026-12-22T18:00:00Z",
+      "reviews": 2,
+      "tokens": 82000,
+      "human_minutes": 41.0,
+      "triggered": true,
+      "ok": true
+    },
+    {
+      "scenario": "upstream-improvement never arrives",
+      "provenance": "synthetic-scenario",
+      "decision": "deferred_fallback",
+      "status": "on_time_qualified",
+      "started_at": "2026-12-24T00:00:00Z",
+      "reviews": 3,
+      "wait_minutes": 2880.0,
+      "ok": true
+    },
+    {
+      "scenario": "customer window moves earlier (still fits)",
+      "provenance": "synthetic-scenario",
+      "decision": "deferred_fallback",
+      "status": "on_time_qualified",
+      "started_at": "2026-12-24T00:00:00Z",
+      "reviews": 3,
+      "ok": true
+    },
+    {
+      "scenario": "customer window moves earlier (no longer fits)",
+      "provenance": "synthetic-scenario",
+      "status": "missed_window",
+      "decision": "veto",
+      "veto": [
+        "customer window missed: S-04"
+      ],
+      "ok": true
+    },
+    {
+      "scenario": "predecessor brings reuse",
+      "provenance": "synthetic-scenario",
+      "first": {
+        "decision": "deferred_triggered",
+        "status": "on_time_qualified",
+        "finished_at": "2026-12-22T21:45:00Z"
+      },
+      "second": {
+        "decision": "deferred_triggered",
+        "status": "on_time_qualified",
+        "started_at": "2026-12-22T21:45:00Z",
+        "tokens": 54000
+      },
+      "ok": true
+    }
+  ],
+  "all_ok": true,
+  "note": "clearly labelled synthetic scenarios; they do not enter the holdout decision"
+}

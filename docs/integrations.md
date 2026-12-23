@@ -154,15 +154,16 @@ Two things to know:
 session end to end. Treat it as built to the published contract until you have seen it work on your machine;
 `harness doctor` tells you whether the hooks file is in place and current.
 
-## ZCode — `enforced`
+## ZCode — `documented`
 
 **Installs** (user scope): five hooks in `~/.zcode/cli/config.json` (session brief, prompt, before a tool,
 after a tool, stop), the contract in `~/.zcode/AGENTS.md`, the skill at `~/.zcode/skills/harness`.
 `PermissionRequest` and `PostToolUseFailure` are not wired. A stop is refused at most three times in one
 turn. Integrating sets `hooks.enabled` to true.
 
-The level is the one already recorded for this wiring. This change did not re-run a live ZCode session.
-Earlier removal left `hooks.enabled` true rather than restoring the file byte for byte.
+Hooks are installed from the recorded contract. This change did not re-run a live ZCode session, so the
+level is `documented`, not `enforced`. Earlier removal left `hooks.enabled` true rather than restoring
+the file byte for byte.
 
 ## Qoder, MiniMax Code, and anything that reads `AGENTS.md` — `contract`
 

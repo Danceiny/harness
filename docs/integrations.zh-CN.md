@@ -93,11 +93,11 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 **已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
 
-## ZCode — `enforced`
+## ZCode — `documented`
 
 **安装**（user 范围）：`~/.zcode/cli/config.json` 里五个 hook（会话简报、提示、工具前、工具后、停止），约定写入 `~/.zcode/AGENTS.md`，skill 放在 `~/.zcode/skills/harness`。`PermissionRequest` 与 `PostToolUseFailure` 未接入。每回合最多拒绝停止三次。接入会把 `hooks.enabled` 设为 true。
 
-级别沿用已经记录的接线。这次改动没有重跑真实 ZCode 会话。先前的卸载把 `hooks.enabled` 留在 true，没有逐字节还原。
+hook 按已记录的契约安装。这次改动没有重跑真实 ZCode 会话，因此级别是 `documented`，不是 `enforced`。先前的卸载把 `hooks.enabled` 留在 true，没有逐字节还原。
 
 ## Qoder、MiniMax Code，以及任何读取 `AGENTS.md` 的工具 — `contract`
 

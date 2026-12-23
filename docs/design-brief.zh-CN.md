@@ -133,7 +133,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 
 | 版本 | 落地什么 |
 |---|---|
-| **0.2 — Rust 内核** | 产品是 Rust 二进制（没有 Python oracle，没有切换闸门——还没有发布过版本）；模型修正（一台机器承载多个工程师，一个工程师在任何仓库工作）；请示、断言、harness 生成的工具和演化循环（A10、A11、M14、M11）；ZCode 接入到 enforced 级别；本纲要作为诚实记录 |
+| **0.2 — Rust 内核** | 产品是 Rust 二进制（没有 Python oracle，没有切换闸门——还没有发布过版本）；模型修正（一台机器承载多个工程师，一个工程师在任何仓库工作）；请示、断言、harness 生成的工具和演化循环（A10、A11、M14、M11）；ZCode 按已记录契约接入 hook，现为 `documented`，因为此处没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true；本纲要作为诚实记录 |
 | **0.3 — 补丁成真** | 带硬数字的时间感（A9）；token 与成本记账（A3）；环境由 hook 自身回收（H3）；每次停止和按读者检查金字塔（X1、X2）；并行通道与前台（A8）；核心路径可以依赖什么（H7）；生成的工具还欠什么（M14）；**intake**（目标 + 完成 + 证据 → 任务草稿）；**决定账本**（每个微改动带证据保留/丢弃，dawn `show-work`） |
 | **0.4 — 方法变成机制** | 带理由和重排的优先级（M1）；按风险 × 时间的验证深度（M2）；先拓宽再深挖的 hook（M3）；owner map、架构规则、调用链产物、时间线工具、测试阶梯、独立评审、债务账本（M4–M10）；**Comment Sicko**（M15：复述性注释 → lint/类型）；**formal/TLA+**（M16：重试/状态机任务可选 TLC）；**interrogate**（只读评审，每条断言引用一次失败运行）；**correct --prove**（教训提升必须先在坏树上挂红） |
 | **0.5 — 组织** | **元 harness**（[meta-harness](meta-harness.zh-CN.md)）：通用内核管理组织级自迭代——pack sync/manifest、`evolve keep` → 组织 git、rev 发布、EKB → keep、RSI；H1 操作目录；H2 证据镜像；组织范围的 M11；M13 分解；MCP（A4）；通过模板 + **pack create** 的组织 pack（[data-organization](data-organization.zh-CN.md)）；归档到企业知识库；命令行之上的配套工具 |

@@ -95,7 +95,7 @@ See the [implementation architecture](architecture.md) and [state paths](../rust
 |---|---|---|
 | Claude Code | enforced | Hooks (brief, message log, authorization gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode | enforced | Five of seven hook events, skill, contract. This page did not re-run a live ZCode session |
+| ZCode | documented | Five of seven hook events, skill, contract. This page did not re-run a live ZCode session. Earlier removal left `hooks.enabled` true |
 | Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
 | Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | Named on `harness integrate --list`; see [the capability matrix](ecosystem-capability-matrix.md). None raised to enforced without a live gate |
 | Other CC Switch tools (Kimi Code, Hermes, …) | contract | Named on `harness integrate --list`; see [the capability matrix](ecosystem-capability-matrix.md) |

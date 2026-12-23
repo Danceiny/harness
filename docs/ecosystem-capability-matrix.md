@@ -69,7 +69,7 @@ Columns:
 | GitHub Copilot CLI | Hybrid | `experimental` | unknown here: `copilot` not on PATH | documented | documented hooks; not wired | unknown | skill path |
 | WorkBuddy | Coexist | `contract` | measured: `WorkBuddy.app` present | unknown: desktop app, no CLI probed | unknown | unknown | unknown |
 | CodeBuddy CLI | Coexist | `experimental` | measured: `~/.codebuddy` and `CodeBuddy CN.app`; CLI not on PATH. A directory with a CLI that cannot start is reported as such | unknown here | documented: hooks merged into `~/.codebuddy/settings.json` from the published contract; `/hooks` approval required; Beta upstream. No live gate | unknown | documented: remove takes harness hooks out and keeps foreign ones |
-| ZCode | Coexist | `enforced` | unknown here: `zcode` not on PATH this round | documented | measured in earlier ZCode work; not re-run here | documented | measured: integrate tests |
+| ZCode | Coexist | `documented` | unknown here: `zcode` not on PATH this round | documented | hooks installed from the recorded contract; live ZCode session not re-run here, so not `enforced` | documented | measured: integrate tests. Earlier removal left `hooks.enabled` true |
 | Qoder CLI | Coexist | `contract` | measured: `qoder` 1.1.89 | documented: `-p`; not driven here | unknown: no harness stop gate | unknown | skill path |
 
 Orca is not in the CC Switch 19. It stays `coexist`. A 2026-12-20 pane probe is in
@@ -106,7 +106,8 @@ the scratch homes. No second stop authority was installed.
 
 ## Adaptation order for #11
 
-1. Keep Claude Code `enforced` and ZCode `enforced`. Do not add a second stop authority next to
+1. Keep Claude Code `enforced`. Keep ZCode `documented` until a live ZCode session is recorded here.
+   Earlier removal left `hooks.enabled` true. Do not add a second stop authority next to
    Orca or any peer harness.
 2. Codex: run one live session and raise to `enforced` only if the gates fire.
 3. Borrow adapters for Gemini CLI, OpenCode, Copilot, Grok Build, Antigravity, CodeBuddy — tools

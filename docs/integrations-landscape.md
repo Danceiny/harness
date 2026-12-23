@@ -48,7 +48,7 @@ adapter's own installer. Do not vendor either into the kernel.
 | Tool | Target level | Notes |
 |---|---|---|
 | Claude Code | `enforced` | Reference implementation |
-| ZCode | `enforced` | Stop refused ≤3× per turn |
+| ZCode | `documented` | Hooks installed from the recorded contract; stop refused ≤3× per turn. No live ZCode session re-run here. Earlier removal left `hooks.enabled` true |
 | Codex CLI | `documented` → live E2E | No native ask |
 | Gemini CLI | `experimental` | Expand via borrowed adapter |
 | OpenCode | `experimental` | In-process plugins; not settings merge |

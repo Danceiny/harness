@@ -1898,8 +1898,8 @@ pub const TOOLS: [ToolDef; 25] = [
     ToolDef {
         name: "zcode",
         title: "ZCode",
-        level: "enforced",
-        summary: "session brief, message log, authorization gate and stop gate hooks (five of its seven events; a stop is refused at most three times per turn); skill; contract",
+        level: "documented",
+        summary: "session brief, message log, authorization gate and stop gate hooks (five of its seven events; a stop is refused at most three times per turn); skill; contract. Not exercised end to end here; earlier removal left hooks.enabled true",
         scopes: &["user", "project"],
         default_scope: "user",
     },
@@ -4803,8 +4803,9 @@ mod tests {
     // --- ZCode -------------------------------------------------------------------------------
 
     #[test]
-    fn zcode_is_wired_enforced_with_five_of_its_seven_events() {
-        assert_eq!(tool("zcode").unwrap().level, "enforced");
+    fn zcode_is_wired_documented_with_five_of_its_seven_events() {
+        assert_eq!(tool("zcode").unwrap().level, "documented");
+        assert_ne!(tool("zcode").unwrap().level, "enforced");
         let names: Vec<&str> = ZCODE_EVENTS.iter().map(|spec| spec.native).collect();
         assert_eq!(
             names,

@@ -2,7 +2,9 @@
 
 [简体中文](capability-matrix.zh-CN.md)
 
-**Current state:** this 2026-12-22 record marked ZCode `enforced`. Current code and docs call ZCode `documented` because no live ZCode session was re-run and earlier removal left `hooks.enabled` true. `harness doctor` now reports Claude Code `disableAllHooks` when it can read that setting. Current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`; those ECO-01 rows remain the 2026-12-22 measurement.
+**Current state (2026-12-23):** the 2026-12-22 measured cells stay as that day's record, including ZCode marked `enforced`. Current code and docs call ZCode `documented`, because no live ZCode session was re-run and earlier removal left `hooks.enabled` true. `harness doctor` now reports Claude Code `disableAllHooks` when it can read that setting. Current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`; those ECO-01 rows remain the 2026-12-22 measurement. Current code wires Grok Build and CodeBuddy as `experimental` from their published contracts. Antigravity's native `hooks.json` is unwired; the borrowed adapter is used when agent-hooks is on PATH, and Antigravity stays `experimental`. OpenCode and GitHub Copilot are `experimental`. Their Stop is not simply wired. Current code installs the shared skill, and uses the borrowed adapter only when agent-hooks or agentseam is on PATH. These nineteen tools are not equally supported. No tool was raised to `enforced`.
+
+**当前级别（2026-12-23）**：2026-12-22 的实测单元格保持当天记录不变，包括把 ZCode 标为 `enforced`。当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true。`harness doctor` 现在在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`；这三行仍是 2026-12-22 的实测记录。当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.json` 未接线；当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`。OpenCode 与 GitHub Copilot 为 `experimental`。它们的 Stop 并不是简单接上。当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。这 19 个工具的支持并不相同。没有把任何工具升到 `enforced`。
 
 Issue [#11](https://github.com/Danceiny/harness/issues/11) asks harness to cover every agent tool
 [CC Switch](https://github.com/farion1231/cc-switch) manages; issue
@@ -89,8 +91,9 @@ Measured rows below came from: `harness integrate --list` and `harness doctor` w
    Reproduced without model spend against a local 401 stand-in: `user: true + project: false` fired
    both SessionStart hooks in 2.1.352 and neither in 2.1.353; `user: true` alone fires none in both.
    Consequence for harness: a user who sets `disableAllHooks: true` in `~/.claude/settings.json`
-   silences harness's Claude hooks from 2.1.353 on; `harness doctor` does not check that key yet
-   (not added here; see the README).
+   silences harness's Claude hooks from 2.1.353 on. **2026-12-22 finding:** `harness doctor` did
+   not check that key yet (not added here; see the README). The current-state note at the top of
+   this page is the sentence to trust.
 3. **Measured uninstall asymmetry**: every scratch round trip restored foreign files byte for byte
    except ZCode, where `hooks.enabled` stays `true` after remove (documented side effect of
    integrating, but not restored). No double stop gate was introduced: 2 Stop entries in the

@@ -53,6 +53,10 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 
 「已建成」还要说明在哪里强制。0.2 之前只在 Claude Code：携带闸门的 hook 只接在那里，别处没有。从 0.2 起 ZCode 也接上了，带有其 hook 契约施加的限制（[集成](integrations.zh-CN.md)）。
 
+**当前级别（2026-12-23）**：上面的句子是 0.2 的记录。当前代码与文档把 ZCode 称为 `documented`。当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`。当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.json` 未接线；当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`。OpenCode 与 GitHub Copilot 为 `experimental`。它们的 Stop 并不是简单接上。当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。这些工具的支持并不相同。没有把任何工具升到 `enforced`。计数见 A4。
+
+**Current state (2026-12-23):** the sentences above are the 0.2 record. Current code and docs call ZCode `documented`. Current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`. Current code wires Grok Build and CodeBuddy as `experimental` from their published contracts. Antigravity's native `hooks.json` is unwired; the borrowed adapter is used when agent-hooks is on PATH, and Antigravity stays `experimental`. OpenCode and GitHub Copilot are `experimental`. Their Stop is not simply wired. Current code installs the shared skill, and uses the borrowed adapter only when agent-hooks or agentseam is on PATH. These tools are not equally supported. No tool was raised to `enforced`. Counts are in A4.
+
 ## 1. 工程方法
 
 | # | 需求 | 今天 | 如何变成机制 | 版本 |

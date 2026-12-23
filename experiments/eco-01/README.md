@@ -1,8 +1,10 @@
 # ECO-01 · 为 #11 建能力矩阵，实测一次上游升级（issue #27）
 
-**当前级别**：下面 2026-12-22 的实测记录把 ZCode 标为 `enforced`。当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true。`harness doctor` 现在在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`；这三行仍是 2026-12-22 的实测记录。
+**当前级别（2026-12-23）**：下面 2026-12-22 的实测单元格保持当天记录不变，包括把 ZCode 标为 `enforced`。当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true。`harness doctor` 现在在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`；这三行仍是 2026-12-22 的实测记录。当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.json` 未接线；当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`。OpenCode 与 GitHub Copilot 为 `experimental`。它们的 Stop 并不是简单接上。当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。这 19 个工具的支持并不相同。没有把任何工具升到 `enforced`。
 
-**结论**：按 `docs/integrations.md` 的分级盘点了 CC Switch 当前支持的 19 个工具（另加 Orca、CC Switch 两个共存工具），每个单元格标明实测 / 文档 / 未知，见 [capability-matrix.md](capability-matrix.md)（中文：[capability-matrix.zh-CN.md](capability-matrix.zh-CN.md)）。选 RSI 已在用的 **Claude Code CLI** 做了真实升级演练：两个固定版本 **2.1.352** 与 **2.1.353**（本机已签名的原生二进制，sha256 见下）在同一临时机器里跑**同一个真实任务**（把 `retry.backoff` 封顶 8 秒），两版都：保留原有外部 `Stop`/`SessionStart` hook、合并 7 个 harness hook、拒绝未完成 DoD 的停止（exit 2）、`stop_hook_active` 时放行（exit 0）、注入带在办任务的简报、实时调用 `harness dod check` 记证据并关闭任务、无双重停止门；回退与卸载也实测通过。**实测发现一处上游行为变化**：2.1.353 起用户设置 `disableAllHooks: true` 优先于项目 `.claude/settings.json`（2.1.352 会被项目 `false` 覆盖）——对 harness 的含义是用户关掉 hooks 时 harness 的 Claude hook 从 2.1.353 起会被静默，`harness doctor` 目前不检查该键。
+**Current state (2026-12-23):** the 2026-12-22 measured cells stay as that day's record, including ZCode marked `enforced`. Current code and docs call ZCode `documented`, because no live ZCode session was re-run and earlier removal left `hooks.enabled` true. `harness doctor` now reports Claude Code `disableAllHooks` when it can read that setting. Current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`; those ECO-01 rows remain the 2026-12-22 measurement. Current code wires Grok Build and CodeBuddy as `experimental` from their published contracts. Antigravity's native `hooks.json` is unwired; the borrowed adapter is used when agent-hooks is on PATH, and Antigravity stays `experimental`. OpenCode and GitHub Copilot are `experimental`. Their Stop is not simply wired. Current code installs the shared skill, and uses the borrowed adapter only when agent-hooks or agentseam is on PATH. These nineteen tools are not equally supported. No tool was raised to `enforced`.
+
+**结论**：按 `docs/integrations.md` 的分级盘点了 CC Switch 当前支持的 19 个工具（另加 Orca、CC Switch 两个共存工具），每个单元格标明实测 / 文档 / 未知，见 [capability-matrix.md](capability-matrix.md)（中文：[capability-matrix.zh-CN.md](capability-matrix.zh-CN.md)）。选 RSI 已在用的 **Claude Code CLI** 做了真实升级演练：两个固定版本 **2.1.352** 与 **2.1.353**（本机已签名的原生二进制，sha256 见下）在同一临时机器里跑**同一个真实任务**（把 `retry.backoff` 封顶 8 秒），两版都：保留原有外部 `Stop`/`SessionStart` hook、合并 7 个 harness hook、拒绝未完成 DoD 的停止（exit 2）、`stop_hook_active` 时放行（exit 0）、注入带在办任务的简报、实时调用 `harness dod check` 记证据并关闭任务、无双重停止门；回退与卸载也实测通过。**实测发现一处上游行为变化**：2.1.353 起用户设置 `disableAllHooks: true` 优先于项目 `.claude/settings.json`（2.1.352 会被项目 `false` 覆盖）——对 harness 的含义是用户关掉 hooks 时 harness 的 Claude hook 从 2.1.353 起会被静默。**2026-12-22 的发现**：当时 `harness doctor` 不检查该键。当前以页首「当前级别」为准。
 
 ## 范围与来源
 
@@ -22,7 +24,7 @@
 - **发现（实测）**：`harness integrate --list` 列出 19 个 CC Switch 工具 + `agents`、`loopx`、`openviking`、`orca`、`cc-switch`、`key` 共 25 项。本机实际存在的 CLI：`claude` 2.1.353、`codex` 0.177.4、`grok` 1.0.116、`opencode` 1.19.5、`loopx` 2.3.0；桌面应用：CC Switch 4.0.59、Orca 1.4.316、Claude.app 19.39161.7、ZCode 4.2.1、MiniMax Code 3.1.28、WorkBuddy 5.13.2、Qoder.app 0.6.9、Kimi.app 3.2.33。
 - **本机装了但 CLI 起不来（实测）**：Hermes（`~/.hermes/hermes-agent/hermes --version` 打印 `Hermes Agent v0.21.3 (2026.9.14) · upstream 6159bf4d`，但 `--help` 缺 `dotenv` Python 模块）；dsh（`@deepseek-ai/dsh` 是指向已删 pnpm 临时目录的坏链接）；CodeBuddy（`~/.codebuddy/bin/buddycn` 坏链接到缺失的 app）；Qoder CLI（`~/.qoder/entry/qoder --version` exit 127 “Qoder CLI is not installed”）。
 - **未安装（实测不在 PATH/目录）**：Gemini CLI、OpenClaw、Oh My Pi、GitHub Copilot CLI、Antigravity。
-- **停止门**：只有 Claude Code（实测）与 ZCode（文档 + 早先实测，本轮未重跑）有 harness Stop hook；Codex 为 documented（6 hook 已写入 `~/.codex/hooks.json`，与 9 条 Orca hook 并存，本轮未重跑）；其余工具为 contract / experimental / unknown，靠 `harness drive` 外层循环。
+- **停止门（2026-12-22 实测摘要）**：只有 Claude Code（实测）与 ZCode（文档 + 早先实测，本轮未重跑）有 harness Stop hook；Codex 为 documented（6 hook 已写入 `~/.codex/hooks.json`，与 9 条 Orca hook 并存，本轮未重跑）；其余工具为 contract / experimental / unknown，靠 `harness drive` 外层循环。当前接线以后来的页首说明为准。
 - **卸载（实测）**：24 个工具的临时 `integrate` → `integrate --remove` 往返，外部文件全部逐字节恢复，**唯独 ZCode** 在接入时把 `hooks.enabled` 从 `false` 设为 `true`，卸载后仍为 `true`（`capability-matrix.md` 已标出）。
 - **共存职责边界**：CC Switch 负责别名背后的 provider/模型与本地路由（`127.0.0.1:15721`，库里有 `claude` 7、`claude-desktop` 6、`codex` 6、`zcode` 4、`gemini` 2、`copilot` 1 条 provider 行），harness 只读别名、不写 `~/.cc-switch`；Orca 负责面板/worktree/状态 hook（Claude 设置 16 条、Codex 9 条、Grok 10 条 Orca 命令，harness 原样保留），其 working/waiting/done 是 UI 状态，**不是** Definition of Done；Claude Desktop 保持 `coexist`。
 
@@ -69,7 +71,7 @@
 | 仅项目 `disableAllHooks: true` | 不触发 | 不触发 | 两版一致 |
 | 实时任务结果 / hook 语义 | 成功；Stop 拒绝/放行语义一致 | 成功；Stop 拒绝/放行语义一致 | 任务相关能力无退化 |
 
-对 harness 的含义：从 2.1.353 起，用户在 `~/.claude/settings.json` 写 `disableAllHooks: true` 会静默 harness 的 Claude hooks；`harness doctor` 目前不读该键（本实验未改产品代码，记入“未解决”）。
+对 harness 的含义：从 2.1.353 起，用户在 `~/.claude/settings.json` 写 `disableAllHooks: true` 会静默 harness 的 Claude hooks。**2026-12-22 的发现**：当时 `harness doctor` 不读该键（本实验未改产品代码，记入“未解决”）。当前以页首「当前级别」为准。
 
 **费用**：两个实时回合合计 **$0.150916**（2.1.352 $0.0676752 + 2.1.353 $0.0832408）加回退探针 **$0.013808** = **$0.164724**。加上开发阶段的真实小探针（`--bare` 单轮、`disableAllHooks` 前置实验等）合计约 **$0.398**（明细见“实耗”）。
 
@@ -90,13 +92,15 @@
 
 **授权限制（实际遵守）**：没有安装或升级任何系统工具；没有写真实 `~/.claude`、`~/.codex`、`~/.zcode`、`~/.grok`、`~/.cc-switch` 或 `~/.harness`；没有跑 `install.sh`；没有调用 `harness integrate` 的真实 user scope（只在 `/tmp/eco01-drill/*`、`/tmp/eco01-rt/*`、`/tmp/eco01-inventory-hh` 等临界 `HARNESS_HOME`/`HOME`/`CLAUDE_CONFIG_DIR` 下运行且均已清理）；没有向 CC Switch 写入或切换 provider。模型调用走了当前会话已有的本机代理环境（真实付费），每回合有 `--max-budget-usd 0.40` 上限。
 
-## #11 的适配顺序
+## #11 的适配顺序（2026-12-22 计划）
 
-1. **保持 Claude Code `enforced`**：本轮实测（2.1.352、2.1.353）它仍是唯一 hook 端到端跑通真实任务的工具；同时保证**只有一个停止权威**——Orca 的 hook 原样保留，但 Orca 的 working/waiting/done 不是 DoD。把 `disableAllHooks` / `--safe-mode` 的诊断加入 `harness doctor`（2.1.353 起用户可一键静默 hooks，见上）。
-2. **保持 ZCode `enforced`，补两个小缺口**：卸载后 `hooks.enabled` 仍为 `true`（不是逐字节恢复），与 `--remove` 文档承诺不一致；本轮未重跑实时 ZCode。
+下面是 2026-12-22 当天记下的计划。当前级别与后来的接线以页首「当前级别」为准。没有把任何工具升到 `enforced`。
+
+1. **保持 Claude Code `enforced`**：本轮实测（2.1.352、2.1.353）它仍是唯一 hook 端到端跑通真实任务的工具；同时保证**只有一个停止权威**——Orca 的 hook 原样保留，但 Orca 的 working/waiting/done 不是 DoD。把 `disableAllHooks` / `--safe-mode` 的诊断加入 `harness doctor`（2.1.353 起用户可一键静默 hooks，见上）。**2026-12-22 的发现**里当时还没检查 `disableAllHooks`；当前以页首「当前级别」为准。
+2. **（2026-12-22 计划）保持 ZCode `enforced`，补两个小缺口**：卸载后 `hooks.enabled` 仍为 `true`（不是逐字节恢复），与 `--remove` 文档承诺不一致；本轮未重跑实时 ZCode。当前级别是 `documented`。
 3. **Codex 升级到 `enforced`**：6 个 hook 已写入 `~/.codex/hooks.json` 并与 9 条 Orca hook 并存；只差一次实时会话确认闸门触发（WORKER-01 已证明 `codex exec` 无头可跑）。前提：人工在 Codex 里 `/hooks` 信任。
 4. **补装验证再谈扩展**：给 Hermes 装 `dotenv` 后再评估；dsh、CodeBuddy、Qoder CLI 在本机二进制缺失，先把 `integrate --list` 的“found”与“能跑”区分开（本轮已实测到 4 个“目录在但 CLI 起不来”）。
-5. **借用适配器覆盖已有 hook 的工具**：Gemini CLI、OpenCode、Copilot、Grok Build、Antigravity、CodeBuddy——统一走 agent-hooks / agentseam（harness 已有 `adapter_wire`），不在内核里为每个厂商长新方言。本机 PATH 上没有 `agent-hooks`/`agentseam`，因此它们保持 `experimental`。
+5. **借用适配器覆盖已有 hook 的工具**：Gemini CLI、OpenCode、Copilot、Grok Build、Antigravity、CodeBuddy——统一走 agent-hooks / agentseam（harness 已有 `adapter_wire`），不在内核里为每个厂商长新方言。本机 PATH 上没有 `agent-hooks`/`agentseam`，因此它们保持 `experimental`。后来的当前代码按公开契约接线 Grok Build 与 CodeBuddy。OpenCode 与 GitHub Copilot 仍是 `experimental`：当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器；它们的 Stop 并不是简单接上。Antigravity 原生 `hooks.json` 仍未接线；当 agent-hooks 在 PATH 上时使用借用适配器。当前说明见页首。
 6. **其余维持 `contract` + `harness drive`**：Kimi Code、Hermes、OpenClaw、Pi、Oh My Pi、MiniMax、Qoder、WorkBuddy、dsh，直到记录到真实闸门。
 7. **Claude Desktop、CC Switch 保持 `coexist`**：一个不装文件，一个只读别名。
 
@@ -151,7 +155,7 @@ python3 experiments/eco-01/check_results.py
 
 - **未做系统级升级**：约束禁止安装/升级系统工具或改真实设置；演练用本机并存的已签名二进制在临时机器里完成。“升级”指同一任务在两版上的能力/费用/回退对照，不是升级安装本身。
 - **`disableAllHooks` 探针的回合以 401 结尾**：只验证 hook 是否触发（SessionStart 在模型请求前运行），不覆盖模型回合中 Stop/PreToolUse 的差异；Stop/PreToolUse 语义由确定性探针与两个实时回合分别覆盖。
-- **`harness doctor` 未检查 `disableAllHooks`/`--safe-mode`**：本次只记录发现，未改产品代码；建议在 #11 的 Claude Code 适配项下补。
+- **（2026-12-22 的发现）`harness doctor` 未检查 `disableAllHooks`/`--safe-mode`**：当时只记录发现，未改产品代码；建议在 #11 的 Claude Code 适配项下补。当前以页首「当前级别」为准。
 - **ZCode 卸载不是逐字节恢复**：`hooks.enabled` 保持 `true`；本轮未重跑实时 ZCode 会话。
 - **4 个工具本机 CLI 起不来**：Hermes 缺 `dotenv`；dsh、CodeBuddy、Qoder CLI 的二进制/链接缺失，因此它们的调用/停止/证据标为 unknown 或 documented，未新增实测。
 - **回退探针不是一次完整任务**：它在 2.1.353 的临时机器里用 2.1.352 跑一个 1 轮小会话（验证 hooks 触发、接线与任务状态不变），`error_max_turns` 是预算内的预期退出（模型因 Stop 拦截的未 triage 消息继续了一轮）。

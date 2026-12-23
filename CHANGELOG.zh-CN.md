@@ -12,7 +12,7 @@
 - **hook 响应更快。** 内置绊线的正则改为命令用到时才编译，与命令开头对不上的不编译。4 核 Linux 机器上的 release 版：工具调用前从 83 ms 降到 40 ms，收到消息时从 80 ms 降到 23 ms。你自己写的规则仍在读取策略时编译并报告错误。无法编译的正则按触发处理。
 - **`make verify` 用上全部核心。** `scripts/rust-test.sh` 把单元测试分给多个进程，其他测试程序同时运行；列出的单元测试有任何一项没跑就失败。debug 构建会优化依赖。同一台机器上，同样的测试从约 1130 秒降到 132 秒。可用 `HARNESS_TEST_JOBS` 限制并发；在 `harness resource run` 下遵守分到的预算。
 
-- **ECO-01 补上当前级别说明。** 2026-12-22 的 ECO-01 实测页仍把 ZCode 记为当天的 `enforced`。ECO-01 README 与两份能力矩阵现在各有一句当前说明：当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true；`harness doctor` 在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。同一句说明写明当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`，这三行仍是 2026-12-22 的实测记录。设计纲要里的级别计数与 `integrations.rs` 一致：二十五个工具，一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。没有把任何工具升到 `enforced`。这次改动没有跑现场模型会话。
+- **ECO-01 补上当前级别说明。** 2026-12-22 的 ECO-01 实测页保留每一个实测单元格，包括把 ZCode 记为当天的 `enforced`。ECO-01 README、两份能力矩阵与设计纲要现在各有一句带日期的当前说明：当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true；`harness doctor` 在能读到 Claude Code 的 `disableAllHooks` 设置时报告它；当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`，这三行仍是 2026-12-22 的实测记录；当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`；Antigravity 的原生 `hooks.json` 未接线，当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`；OpenCode 与 GitHub Copilot 为 `experimental`，它们的 Stop 并不是简单接上，当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。原先写 doctor 不检查 `disableAllHooks` 的句子，以及保持 ZCode `enforced` 的计划，都标成 2026-12-22 的发现或计划。这 19 个工具的支持并不相同。设计纲要里的级别计数与 `integrations.rs` 一致：二十五个工具，一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。没有把任何工具升到 `enforced`。这次改动没有跑现场模型会话。
 
 ## [0.2.5] - 2026-12-23
 

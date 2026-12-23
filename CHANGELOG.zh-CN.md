@@ -8,6 +8,18 @@
 
 ### Added
 
+- **有期限、带补偿控制的豁免（Item 37 第 3 批，负责人 2026-12-22 批准）。** `harness dod waive` 新增可选
+  `--until <when>`（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时刻会被拒绝）、`--compensate "<control>"`
+  和 `--because <class>`（按项目的 `[priority] ladder` 校验；未知等级会被拒绝并列出允许的等级）。`Item` 用 serde
+  默认值与空值省略保存 `waived_until`、`waive_compensate` 和 `waive_because`，旧的 `task.json` 记录和普通的
+  `dod waive --why` 保持字节一致。到期的豁免会自行重新打开：`evaluate` 将该项返回为失败判定，详情写明
+  `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、
+  停止闸门拒绝停下。首次看到到期时（在 `dod check`、`done` 或停止闸门中）会创建一个排队中的后续任务
+  `Re-check waiver <item> on <task>`（验收：被豁免项已修复或豁免已续期），不抢占焦点，其 id 记在该项上
+  （`waive_followup`）并记录 `dod.waive_expired` 日志；再次调用不会重复创建。`harness task show`、
+  `harness dod list`、会话简报、交接和关闭记录显示 `waived until <when> (because <class>; compensate: <control>)`
+  或 `waiver expired <when>`；`harness record` 按等级统计豁免项。文档（中英双语）：概念、授权与 cli；重新生成
+  `rust/command-line.txt`。
 - **`hygiene` 之上的阻塞证据（Item 37 第 2 批，负责人 2026-12-22 批准）。** `harness task block` 新增
   `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么尝试过的路径都无法解决——只有人能提供什么>"`。
   任务的 `severity` 高于阶梯最低级（`incident`、`exposure`、`gate`；自定义阶梯则为最后一级之上的等级）时，缺少至少一条

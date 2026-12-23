@@ -45,7 +45,7 @@ dod attest	--evidence --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
 dod rm	--task --why -t
-dod waive	--task --why -t
+dod waive	--because --compensate --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	

@@ -1108,9 +1108,11 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         project.relative(&handoff::path_for(&task))
     ));
     say("Acceptance:");
+    let moment = util::now();
     for item in &task.dod {
+        let waiver = tasks::waiver_state_text(item, moment);
         say(&format!(
-            "  {} [{}] {}{}",
+            "  {} [{}] {}{}{}",
             item.id,
             item.status,
             item.text,
@@ -1118,6 +1120,11 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
                 String::new()
             } else {
                 format!(" — check: `{}`", item.check)
+            },
+            if waiver.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", waiver)
             }
         ));
     }
@@ -1579,9 +1586,11 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
         say(&format!("Project: {}", extra.join(", ")));
     }
     say(&format!("Task {}:", task.id));
+    let moment = util::now();
     for item in &task.dod {
+        let waiver = tasks::waiver_state_text(item, moment);
         say(&format!(
-            "  {} [{}] {}{}",
+            "  {} [{}] {}{}{}",
             item.id,
             item.status,
             item.text,
@@ -1589,6 +1598,11 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
                 " — attested by hand".to_string()
             } else {
                 format!(" — check: `{}`", item.check)
+            },
+            if waiver.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", waiver)
             }
         ));
     }
@@ -1634,10 +1648,24 @@ pub fn cmd_dod_rm(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_waive(&mut task, &args.first(""), args.opt("why"))?;
+    let item = tasks::dod_waive_with(
+        &mut task,
+        &args.first(""),
+        args.opt("why"),
+        args.opt("until"),
+        args.opt("compensate"),
+        args.opt("because"),
+    )?;
+    let extra = tasks::waiver_text(&item);
     say(&format!(
-        "Waived {}: {}. The waiver is on record and belongs in your final report.",
-        item.id, item.why
+        "Waived {}: {}{}. The waiver is on record and belongs in your final report.",
+        item.id,
+        item.why,
+        if extra.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", extra)
+        }
     ));
     Ok(EXIT_OK)
 }
@@ -1712,11 +1740,13 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
 
 pub fn cmd_dod_check(args: &Args) -> Result<i32> {
     let project = cwd_project();
-    let task = task_for(args)?;
+    let mut task = task_for(args)?;
     if task.state == "done" || task.state == "cancelled" {
         return closed_verdict(args, &task);
     }
     let root = PathBuf::from(&task.root);
+    // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
+    let _ = tasks::record_expired_waivers(&mut task);
     let results = tasks::evaluate(&root, &task, !args.flag("no_run"))?;
     let open_items = tasks::gaps(&results);
     journal::log(
@@ -1781,6 +1811,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         ));
     }
     let root = PathBuf::from(&task.root);
+    let _ = tasks::record_expired_waivers(&mut task);
     let results = tasks::evaluate(&root, &task, true)?;
     let open_items = tasks::gaps(&results);
     journal::log(
@@ -3864,6 +3895,136 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         assert!(history.contains("dod.waive"), "{history}");
+    }
+
+    #[test]
+    fn test_a_time_bounded_waiver_shows_its_fields_and_expires_into_a_followup() {
+        let mut home = Home::new("work-dod-waive-bound-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let task = new_task(
+            &root,
+            &[
+                ("check", word("Load test :: false")),
+                ("dod", word("Reviewed")),
+            ],
+            "Rotate the leaked key",
+        );
+        // Unknown --because and a past --until are refused by the command.
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_waive(&args(
+                "dod waive",
+                &[
+                    ("why", word("gate blocks plaintext")),
+                    ("because", word("urgent")),
+                ],
+                &["D2"],
+            ))
+        });
+        assert!(result.unwrap_err().message.contains("unknown --because"));
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_waive(&args(
+                "dod waive",
+                &[
+                    ("why", word("gate blocks plaintext")),
+                    ("until", word("2026-12-18T09:00:00Z")),
+                ],
+                &["D2"],
+            ))
+        });
+        assert!(result.unwrap_err().message.contains("not in the future"));
+        // Waive with an expiry, a compensating control and a class.
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_waive(&args(
+                "dod waive",
+                &[
+                    ("why", word("secret-scan gate blocks plaintext")),
+                    ("until", word("2h")),
+                    ("compensate", word("key rotated within 24h")),
+                    ("because", word("exposure")),
+                ],
+                &["D2"],
+            ))
+        });
+        assert_ok(&result);
+        assert!(
+            out_of(&cell).contains(
+                "Waived D2: secret-scan gate blocks plaintext — waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)."
+            ),
+            "{}",
+            out_of(&cell)
+        );
+        // `task show`, `dod list`, `dod check` and the handoff show the waiver.
+        let (_result, cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &[&task]))
+        });
+        let shown = out_of(&cell);
+        assert!(
+            shown.contains("D2 [waived] Load test — check: `false` — waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"),
+            "{shown}"
+        );
+        let (_result, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
+        assert!(
+            out_of(&cell).contains("waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"),
+            "{}",
+            out_of(&cell)
+        );
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        let out = out_of(&cell);
+        assert!(out.contains("WAIVE D2"), "{out}");
+        assert!(out.contains("waived until 2026-12-18T12:00:00Z"), "{out}");
+        assert_eq!(exit_of(&result), 2, "Reviewed is still open: {out}");
+        let handoff = std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap())).unwrap();
+        assert!(handoff.contains("waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"), "{handoff}");
+        // Before the expiry no follow-up exists and nothing is re-opened.
+        let open = tasks::all_tasks().unwrap();
+        assert_eq!(open.len(), 1, "{open:?}");
+        // After the expiry: the item re-opens, `dod check` exits 2 naming the expiry, and exactly
+        // one queued follow-up task is left (not the focused one) across two checks.
+        at(&mut home, "2026-12-18T12:00:01Z");
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        let out = out_of(&cell);
+        assert_eq!(exit_of(&result), 2, "{out}");
+        assert!(out.contains("FAIL  D2"), "{out}");
+        assert!(out.contains("waiver expired 2026-12-18T12:00:00Z"), "{out}");
+        assert!(out.contains("compensate: key rotated within 24h"), "{out}");
+        assert!(out.contains("original why: secret-scan gate blocks plaintext"), "{out}");
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        let all = tasks::all_tasks().unwrap();
+        let followups: Vec<_> = all
+            .iter()
+            .filter(|other| other.title == format!("Re-check waiver D2 on {}", task))
+            .collect();
+        assert_eq!(followups.len(), 1, "exactly one follow-up across two checks");
+        assert_eq!(followups[0].state, "queued");
+        assert_eq!(tasks::focused_in(&root).unwrap().id, task, "focus did not move");
+        // `task show` and the handoff now say the waiver expired.
+        let (_result, cell) = run_in(&root, || {
+            cmd_task_show(&args("task show", &[], &[&task]))
+        });
+        let shown = out_of(&cell);
+        assert!(shown.contains("waiver expired 2026-12-18T12:00:00Z"), "{shown}");
+        let handoff = std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap())).unwrap();
+        assert!(handoff.contains("waiver expired 2026-12-18T12:00:00Z"), "{handoff}");
+        assert!(handoff.contains("- [ ] `D2` Load test"), "{handoff}");
+        // `harness done` cannot close on an expired waiver.
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args("done", &[("summary", word("Rotated the leaked key and shipped"))], &[]))
+        });
+        let out = out_of(&cell);
+        assert_eq!(exit_of(&result), 2, "{out}");
+        assert!(out.contains("waiver expired 2026-12-18T12:00:00Z"), "{out}");
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        at(&mut home, "");
     }
 
     #[test]

@@ -439,6 +439,21 @@ harness gc                                  # everything expired or orphaned, pl
 The `leases` item keeps a task open while it still holds something, so cleaning up is part of done rather
 than a favour. `harness gc --dry-run` shows what would go.
 
+A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
+server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile
+directory carries its task and environment in its path, so cookies are never shared between them:
+
+```sh
+harness lease add other port:8080 --env dev --task T-1 --cleanup "kill 48213"
+harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
+```
+
+A lease with an active consumer is never reclaimed: a live process, an unexpired lease and an open task
+keep it. A crashed owner (its process is gone) is due at once, and `harness gc` runs the cleanup command
+the owner recorded on the lease when it started the resource — for a dev server, stopping the process
+group it launched, so no listener is left behind. Harness only ever reclaims what this engineer leased and
+registered; it never searches for processes or paths to delete.
+
 ## Reports
 
 A report is written for a reader. `harness report --for <audience>` prints a skeleton whose first line is the

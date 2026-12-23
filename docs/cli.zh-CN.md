@@ -180,7 +180,7 @@ harness [-C <dir>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness lease add` | 登记任务启动的进程、路径、容器或工作树 |
+| `harness lease add` | 登记任务启动的进程、路径、容器或工作树；`--env <name>` 记录它服务的环境（同一端口或 profile 名在不同环境里不是同一个东西） |
 | `harness lease list` | 当前持有什么 |
 | `harness lease release` | 立即归还一个 |
 | `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据；`--dry-run` |

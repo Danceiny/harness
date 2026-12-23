@@ -285,6 +285,18 @@ harness gc                                  # everything expired or orphaned, pl
 
 `leases` 项在任务仍持有东西时让任务保持打开，所以清理是完成的一部分，而不是人情。`harness gc --dry-run` 显示将会释放什么。
 
+租约属于任务、检出（`root`），以及用 `--env` 记录的环境。`dev` 里占 `:8080` 的开发服务器和 `staging` 里的
+`:8080` 是两条租约，不是一条；浏览器 profile 目录的路径里带着任务与环境，因此 Cookie 不会在两者之间共享：
+
+```sh
+harness lease add other port:8080 --env dev --task T-1 --cleanup "kill 48213"
+harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
+```
+
+仍有活跃消费者的租约永远不会被回收：活着的进程、未到期的租约和未关闭的任务都会保住它。崩溃的拥有者（进程已死）
+立即到期，`harness gc` 会执行拥有者启动资源时登记在租约上的清理命令——对开发服务器就是终止它启动的进程组，
+因此不会留下未认领的监听。harness 只回收本工程师租出并登记的；从不主动搜索要删除的进程或路径。
+
 ## 报告
 
 报告是为读者写的。`harness report --for <audience>` 打印一个骨架，第一行是结论，形态贴合读者：

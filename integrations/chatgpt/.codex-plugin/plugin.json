@@ -1,0 +1,37 @@
+{
+  "name": "harness",
+  "version": "0.2.3",
+  "description": "Turn AI agents into an engineering team. Resume work across sessions, challenge claims with evidence, and pass decisions to the next agent.",
+  "author": {
+    "name": "Danceiny",
+    "url": "https://github.com/Danceiny"
+  },
+  "homepage": "https://github.com/Danceiny/harness",
+  "repository": "https://github.com/Danceiny/harness",
+  "license": "MIT",
+  "keywords": [
+    "harness",
+    "definition-of-done",
+    "authorization",
+    "handoff",
+    "agents"
+  ],
+  "requires_local_executor": true,
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Harness",
+    "shortDescription": "Resume coding tasks with their evidence and handoff.",
+    "longDescription": "Resume the active task, check its acceptance criteria and evidence, then leave a checkpoint for the next agent. Uses a local MCP server. Requires Python 3, the Harness CLI and one configured checkout on macOS or Linux.",
+    "developerName": "Danceiny",
+    "category": "Productivity",
+    "websiteURL": "https://github.com/Danceiny/harness",
+    "defaultPrompt": [
+      "Show my active task and the evidence still needed."
+    ],
+    "capabilities": [
+      "Read",
+      "Write"
+    ]
+  },
+  "mcpServers": "./.mcp.json"
+}

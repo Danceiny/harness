@@ -38,6 +38,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **`harness done` finishes when a command it feeds does not read.** A task recall, notify or archive command that
+  ended without reading its input could end harness too, with no message: the task was closed and the steps after
+  it did not run.
+
 - **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
   verdicts could miss it, so an old pass could be reused.
 

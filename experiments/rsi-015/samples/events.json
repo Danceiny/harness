@@ -1,0 +1,25 @@
+{
+  "schema": "harness.rsi015.events/v1",
+  "events": [
+    {
+      "at": "2026-12-23T08:00:00Z",
+      "event_id": "demo-ev-1",
+      "kind": "signal",
+      "candidate_id": "cand_rsi015_a_doc_fix",
+      "signal_kind": "relevant_change",
+      "detail": "upstream release notes show the cached schema index"
+    },
+    {
+      "at": "2026-12-23T08:05:00Z",
+      "event_id": "demo-ev-2",
+      "kind": "review",
+      "candidate_id": "cand_rsi015_a_doc_fix",
+      "trigger_met": true,
+      "observed": "upstream note arrived; recheck passed",
+      "changes": [
+        "upstream note"
+      ],
+      "rerun_experiment": false
+    }
+  ]
+}

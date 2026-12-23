@@ -1,0 +1,66 @@
+{
+  "capped": true,
+  "token_cap": 60000,
+  "cost_ceiling_micro": 600000,
+  "committed_tokens": 28000,
+  "committed_cost_micro": 132000,
+  "held_tokens": 0,
+  "held_cost_micro": 0,
+  "rsi_share_tokens": 30000,
+  "rsi_share_cost_micro": 300000,
+  "rsi_committed_tokens": 28000,
+  "rsi_committed_cost_micro": 132000,
+  "sessions": [
+    {
+      "session": "rsi",
+      "token_cap": 30000,
+      "cost_ceiling_micro": 300000,
+      "committed_tokens": 28000,
+      "committed_cost_micro": 132000
+    },
+    {
+      "session": "seller",
+      "token_cap": 6000,
+      "cost_ceiling_micro": 60000,
+      "committed_tokens": 0,
+      "committed_cost_micro": 0
+    },
+    {
+      "session": "org",
+      "token_cap": 24000,
+      "cost_ceiling_micro": 240000,
+      "committed_tokens": 0,
+      "committed_cost_micro": 0
+    }
+  ],
+  "settled_calls": 2,
+  "reserved_calls": 0,
+  "effective_deliveries": 0,
+  "calls": [
+    {
+      "call_id": "s1:candidate",
+      "candidate": "cand_rsi015_b_explore",
+      "status": "settled",
+      "tokens": null,
+      "cost_micro": 66000,
+      "event_id": "s1:candidate:settle"
+    },
+    {
+      "call_id": "s3:candidate",
+      "candidate": "cand_rsi015_a_doc_fix",
+      "status": "settled",
+      "tokens": null,
+      "cost_micro": 66000,
+      "event_id": "s3:candidate:settle"
+    }
+  ],
+  "dedupe": {
+    "raw_events": 2,
+    "unique_calls": 2,
+    "kept_events": 2,
+    "duplicate_events": 0,
+    "retries": 0,
+    "voided": 0,
+    "findings": []
+  }
+}

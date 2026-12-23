@@ -34,6 +34,8 @@ All notable changes to this project are recorded here. The format follows
   in debug builds. The same tests took 132 s instead of about 1,130 s on that machine. `HARNESS_TEST_JOBS`
   limits it; under `harness resource run` it keeps to the budget it was given.
 
+- **Public claims match the current wiring.** The capability matrix no longer says OpenCode or GitHub Copilot Stop is unwired: both stay `experimental` and use the borrowed adapter when agent-hooks or agentseam is on PATH. Grok Build and CodeBuddy write hooks from their published contracts. The integrations landscape intro matches that table. `harness doctor` still warns when Claude Code `disableAllHooks` is true, and no longer also reports Claude Code as wired in or OK. README and the command reference mention that doctor reports this key. Integration levels are unchanged.
+
 ## [0.2.5] - 2026-12-23
 
 ### Added

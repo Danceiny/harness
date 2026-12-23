@@ -20,6 +20,8 @@
 - **hook 响应更快。** 内置绊线的正则改为命令用到时才编译，与命令开头对不上的不编译。4 核 Linux 机器上的 release 版：工具调用前从 83 ms 降到 40 ms，收到消息时从 80 ms 降到 23 ms。你自己写的规则仍在读取策略时编译并报告错误。无法编译的正则按触发处理。
 - **`make verify` 用上全部核心。** `scripts/rust-test.sh` 把单元测试分给多个进程，其他测试程序同时运行；列出的单元测试有任何一项没跑就失败。debug 构建会优化依赖。同一台机器上，同样的测试从约 1130 秒降到 132 秒。可用 `HARNESS_TEST_JOBS` 限制并发；在 `harness resource run` 下遵守分到的预算。
 
+- **公开口径与当前接线一致。** 能力矩阵不再把 OpenCode 或 GitHub Copilot 的停止列写成尚未接线：两者仍是 `experimental`，在 agent-hooks 或 agentseam 位于 PATH 时走借用适配器。Grok Build 与 CodeBuddy 按公开契约写入 hook。集成全景导语与同页表格一致。Claude Code 的 `disableAllHooks` 为 true 时，`harness doctor` 仍发出警告，并且不再同时把 Claude Code 报成已接入或 OK。README 与命令参考写明 doctor 会报告该键。集成级别未改。
+
 ## [0.2.5] - 2026-12-23
 
 ### Added

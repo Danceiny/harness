@@ -83,9 +83,10 @@ gc	--all --dry-run --release-all --task -a -t
 handoff	--check --path --task -t
 hook	--agent
 inbox	
+inbox add	--summary
 inbox list	--all --limit -a
 inbox show	
-inbox triage	--kind --note --task -k -t
+inbox triage	--kind --note --rule --scope --task -k -t
 init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope

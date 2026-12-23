@@ -1560,7 +1560,7 @@ fn post_tool(run: &mut Run) -> Result<()> {
                 run.say(&format!(
                     "{} Recorded the human's answer as {}. Say what it is before you finish: \
                      `harness inbox triage {} --kind task|change|question|decision|feedback|stop|other \
-                     [--task <id>] [--note \"<their intent>\"]`",
+                     [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`",
                     MARK, added.id, added.id
                 ));
             }
@@ -1792,7 +1792,7 @@ fn stop(run: &mut Run) -> Result<()> {
                 .join("; ");
             reasons.push(format!(
                 "The human's message is not triaged: {}.\nSay what each is: `harness inbox triage {} \
-                 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note \
+                 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \
                  \"<their intent in one line>\"]`. New work becomes a task: `harness task new \
                  \"<title>\" --from {} --due <when> --dod \"<acceptance>\"`.",
                 shown,

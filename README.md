@@ -200,10 +200,10 @@ line between what 0.2 enforces today and what is still under research or constru
 
 **In progress (roadmap, not commands you install today):**
 
-- [Keep project rules with the repository (ORG-X0)](docs/design-brief.md#org-x0-keep-project-rules-with-the-repository)
-  ([#163](https://github.com/Danceiny/harness/issues/163), P1, awaiting scheduling).
-  Record a shared requirement on the first clear correction. Verify that a different agent
-  can apply it to a new task with empty personal memory.
+- [Put project rules first at intake (ORG-X0)](docs/design-brief.md#org-x0-put-project-rules-first-at-intake)
+  ([#163](https://github.com/Danceiny/harness/issues/163), P1, [original roadmap #164](https://github.com/Danceiny/harness/pull/164)).
+  Before writing personal memory, check who must follow the instruction. For a shared rule,
+  cite or update the repository guidance or test on the first request, without a reminder.
 - Generating revisable team structures from a company's constraints
   ([#28](https://github.com/Danceiny/harness/issues/28)).
 - Higher verification layers: cross-agent counterexample review and closed-loop routing of verifier

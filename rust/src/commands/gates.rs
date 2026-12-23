@@ -744,8 +744,10 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
             }
         ));
     }
+    let policy = auth::load_policy(None, false);
     for grant in &listed {
         let reach = match text_of(grant, "source").as_str() {
+            _ if !policy.honours(grant) => "not honoured: a red line asks every time",
             "manual" => "everything under this scope",
             "auto" | "human" => "exactly this",
             _ => "exactly this",
@@ -997,6 +999,9 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
         let outcome = match mode.as_str() {
             auth::DENY => "never allowed".to_string(),
             auth::ALLOW => "never asked".to_string(),
+            _ if policy.level_of(name, "", "") == auth::RED => {
+                "a red line, asks every time".to_string()
+            }
             _ => {
                 if threshold != 0 {
                     format!("standing after {} approvals", threshold)
@@ -1033,6 +1038,12 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
         say(&format!(
             "  {:<38} {:<17} {:<6} {}  [{}]",
             rule.id, scenario, effect, scope, rule.source
+        ));
+    }
+    for entry in policy.reclassified() {
+        say(&format!(
+            "Off the red line: {} on {} — {}",
+            entry.rule, entry.target, entry.reason
         ));
     }
     for problem in &policy.problems {
@@ -4490,7 +4501,7 @@ mod command_tests {
     fn the_policy_listing_says_what_each_tripwire_leads_to() {
         let mut sandbox = Sandbox::new("gates-policy-");
         sandbox.policy(
-            "[scenario.money]\nmode = \"deny\"\n\n[scenario.publish]\nmode = \"allow\"\n\n\
+            "[scenario.money]\nmode = \"deny\"\n\n[scenario.external-message]\nmode = \"allow\"\n\n\
              [[rule]]\nid = \"never-this\"\nscenario = \"data-loss\"\ndecision = \"deny\"\ncommand = 'wipe-everything'\n\n\
              [[rule]]\nid = \"sandbox-db\"\ndecision = \"allow\"\ncommand = '-h sandbox-db\\b'\n",
         );
@@ -4498,14 +4509,14 @@ mod command_tests {
         let regex = |pattern: &str| regex::Regex::new(pattern).unwrap();
         for pattern in [
             r"\n  money\s+deny\s.*— never allowed\n",
-            r"\n  publish\s+allow\s.*— never asked\n",
-            r"\n  data-loss\s+ask\s.*— standing after 3 approvals\n",
+            r"\n  external-message\s+allow\s.*— never asked\n",
+            r"\n  data-loss\s+ask\s.*— a red line, asks every time\n",
             r"\n  money\.crypto-send\s+money\s+deny\s+scope=",
-            r"\n  publish\.registry\s+publish\s+allow\s+scope=",
+            r"\n  publish\.registry\s+publish\s+ask\s+scope=",
             r"\n  never-this\s+data-loss\s+deny\s+scope=",
             r"\n  sandbox-db\s+-\s+allow\s+\[policy\.toml\]",
             r"\n  data-loss\.rm-root\s+data-loss\s+ask\s+scope=filesystem per command",
-            r"\n  external-message\.mail\s+external-message\s+ask\s+scope=email per target",
+            r"\n  external-message\.mail\s+external-message\s+allow\s+scope=email per target",
         ] {
             assert!(
                 regex(pattern).is_match(&listing.out),
@@ -4516,7 +4527,8 @@ mod command_tests {
         }
         for (command, action) in [
             ("bitcoin-cli sendtoaddress bc1q 0.1", auth::DENY),
-            ("npm publish", auth::ALLOW),
+            ("npm publish", auth::ASK),
+            ("mail -s hi boss@example.com", auth::ALLOW),
             ("wipe-everything", auth::DENY),
             ("rm -rf /", auth::ASK),
         ] {

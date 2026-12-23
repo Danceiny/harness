@@ -177,7 +177,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 **0.2 今天装上就能跑的内核（工程席位）：**
 
 - **完成标准（DoD）与证据链。** 每个任务自带通用检查项（写明验收、消息归类、交接文档最新、验证通过、已提交、已推送、无遗留进程与临时资源）加上项目项和任务项。每一项只能由命令退出码、带证据编号的声明或写明理由的豁免来判定（`harness verify`、`harness prove`、`harness dod check`）。代码未改动时复用已通过的结果；证据至少保留 90 天。→ [docs/concepts.zh-CN.md](docs/concepts.zh-CN.md)
-- **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的归入六类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权。→ [docs/authorization.zh-CN.md](docs/authorization.zh-CN.md)
+- **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的归入六类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权；付款、数据丢失、暴露和发布每次都问。→ [docs/authorization.zh-CN.md](docs/authorization.zh-CN.md)
 - **时钟与可迁移交接。** 按截止时间自动切入时间模式（`blitz`、`sprint`、`standard`、`deep`），约束并行度、验证深度和等待授权的耐心。`harness checkpoint` 把状态、决定和下一步写进 `HANDOFF.md`，换会话、换模型、换工具、换机器都不用从头交代。
 - **模型分层与前台。** 配置里把角色映射到模型层级；`harness delegate` 把有边界的工单交给快模型，返回结果记为待核实的证据，而不是既成证明。没有 stop hook 的工具用 `harness drive` 从外部兜住循环。人类消息全量入档归类，Agent 不能自行暂停或取消任务。
 - **多仓库、子任务与 P5–P9 责任分层。** 单个任务可跨多仓库，可派生[子任务](docs/task-lineage.md)并把结论回写父任务，支持标注 P5–P9 责任层（`--layer`，见 [docs/org-layers.zh-CN.md](docs/org-layers.zh-CN.md)）和跨负责人目录门禁（owner map）。同一台机器上的多位工程师共享只读团队看板（`harness board --team`），支持跨席位提问（`harness ask send --channel engineer`）、按 ID 查阅同事证据、以及移交任务（`harness task transfer`）。任务记录只保存在 engineer home（不提交进仓库）；`harness task export` / `harness task import` 以带 SHA-256 校验的可移植 bundle 在机器或工程师之间迁移任务、handoff 及其引用的证据。

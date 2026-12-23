@@ -421,7 +421,19 @@ fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
     found
 }
 
+/// One hit that names everything it reaches: what is said about one target must not cover another.
+fn hit_on(targets: Vec<String>) -> Option<Hit> {
+    let mut named: Vec<String> = Vec::new();
+    for target in targets {
+        if !named.contains(&target) {
+            named.push(target);
+        }
+    }
+    (!named.is_empty()).then(|| Hit::new(named.join("+"), ""))
+}
+
 fn push_hit(segment: &Segment, context: &Context, want_delete: bool) -> Option<Hit> {
+    let mut targets = Vec::new();
     for candidate in pushed(segment, context) {
         if candidate.removed != want_delete || !(candidate.forced || candidate.removed) {
             continue;
@@ -440,10 +452,10 @@ fn push_hit(segment: &Segment, context: &Context, want_delete: bool) -> Option<H
                 "?" => "current-branch",
                 name => name,
             };
-            return Some(Hit::new(target, ""));
+            targets.push(target.to_string());
         }
     }
-    None
+    hit_on(targets)
 }
 
 /// A force-push that rewrites a protected branch.
@@ -560,13 +572,13 @@ pub fn rm_root(segment: &Segment, _context: &Context) -> Option<Hit> {
     } else {
         return None;
     }
-    for word in &operands {
-        let target = wide(word, segment);
-        if !target.is_empty() {
-            return Some(Hit::new(target, ""));
-        }
-    }
-    None
+    hit_on(
+        operands
+            .iter()
+            .map(|word| wide(word, segment))
+            .filter(|target| !target.is_empty())
+            .collect(),
+    )
 }
 
 // --- databases ---------------------------------------------------------------------------------

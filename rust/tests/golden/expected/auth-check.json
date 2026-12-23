@@ -2821,8 +2821,8 @@
       "expect": [
         {
           "step": 0,
-          "exit": 0,
-          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
           "err": ""
         }
       ],
@@ -2843,8 +2843,8 @@
       "expect": [
         {
           "step": 0,
-          "exit": 0,
-          "out": "allow \u2014 exempted by rule sandbox-db in this engineer's policy\n",
+          "exit": 3,
+          "out": "ask \u2014 Data or history is destroyed \u2014 DROP, TRUNCATE or an unfiltered DELETE against a database that is not on this machine. (scenario data-loss, scope database:sandbox-db#<FP>, rule data-loss.sql-drop-remote)\n",
           "err": ""
         }
       ],
@@ -2876,8 +2876,8 @@
       "expect": [
         {
           "step": 0,
-          "exit": 0,
-          "out": "allow \u2014 nothing irreversible detected: no approval needed\n",
+          "exit": 3,
+          "out": "ask \u2014 Something is published and cannot be recalled \u2014 A published version cannot be taken back. (scenario publish, scope package-registry#<FP>, rule publish.registry)\n",
           "err": ""
         }
       ],

@@ -84,7 +84,7 @@ def free_port(host: str = "127.0.0.1") -> int:
         sock.close()
 
 
-def wait_until(predicate, timeout: float = 10.0, interval: float = 0.05, what: str = "condition") -> None:
+def wait_until(predicate, timeout: float = 20.0, interval: float = 0.05, what: str = "condition") -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():

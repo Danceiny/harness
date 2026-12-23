@@ -64,8 +64,9 @@ When the agent reaches for an action that cannot be undone, the seat stops and w
 ```text
 agent   git push --force origin main
 harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-you     approve R-20260301-a1b2c3
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is on a red line.
+agent   harness auth plan R-20260301-a1b2c3 --impact "two commits leave main" --rollback "push 4f1c2aa back"
+you     approve R-20260301-a1b2c3 main
 ```
 
 Close the session. Open another with the same engineer in the same checkout and ask what is still

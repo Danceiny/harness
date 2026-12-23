@@ -190,8 +190,9 @@ fn decide(
     once: bool,
     note: &str,
     always: bool,
+    named: &str,
 ) -> Result<Outcome> {
-    auth::decide(request_id, approve, via, once, note, always, "")
+    auth::decide_checked(request_id, approve, via, once, note, always, "", named, None)
 }
 
 // --- authorization ----------------------------------------------------------------------------
@@ -217,7 +218,11 @@ fn say_json(schema: &str, fields: Vec<(&str, Value)>) -> Result<i32> {
 
 pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     let project = maybe_project();
-    let states: &[&str] = if args.flag("all") { &[] } else { &["pending"] };
+    let states: &[&str] = if args.flag("all") {
+        &[]
+    } else {
+        &[auth::PENDING, auth::NEEDS_PLAN]
+    };
     let listed = auth::requests(
         if args.flag("everywhere") {
             None
@@ -293,13 +298,18 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
             return Err(HarnessError::refused("Codex decision has no valid checkout"));
         }
     };
-    let action = json!({
+    let mut action = json!({
         "id": request["id"], "project":request["project"], "checkout":checkout,
         "scenario":request["scenario"], "scope":request["scope"],
         "what":request["what"], "command":request["command"],
         "fingerprint":request["fingerprint"], "created":request["created"],
         "task":request["task"], "session":request["session"], "origin":request["origin"],
     });
+    if auth::red(request) {
+        action["level"] = json!(auth::RED);
+        action["target"] = json!(auth::target_of(request));
+        action["plan"] = json!(auth::plan_lines(request));
+    }
     let binding = util::digest(&action.to_string(), 64);
     let config = config::load_engineer()?;
     let pending = request["state"] == "pending";
@@ -319,7 +329,9 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
         None
     };
     let next = if !pending {
-        if request["state"] == "approved" {
+        if request["state"] == auth::NEEDS_PLAN {
+            "plan"
+        } else if request["state"] == "approved" {
             "retry_exact_action"
         } else {
             "stop"
@@ -350,17 +362,25 @@ fn publication_prompt(action: &Value, head: &str) -> Result<String> {
         return Err(HarnessError::refused("Unsupported desktop publication"));
     }
     Ok(format!(
-        "仅批准一次发布？\n{}\n\n{}\n\nHEAD {}\n项目 {}",
+        "仅批准一次发布？\n{}\n\n{}\n\n{}\n\nHEAD {}\n项目 {}\n\n输入目标名以确认：{}",
         action["id"].as_str().unwrap_or_default(),
         what,
+        action["plan"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("\n"),
         head,
-        action["project"].as_str().unwrap_or_default()
+        action["project"].as_str().unwrap_or_default(),
+        action["target"].as_str().unwrap_or_default()
     ))
 }
 
 // The caller can request a prompt, never supply the decision. Keep untrusted
 // request text out of AppleScript source and never interpret a cancelled dialog.
-fn desktop_publication(action: &Value, root: &std::path::Path) -> Result<Option<String>> {
+fn desktop_publication(action: &Value, root: &std::path::Path) -> Result<Option<(String, String)>> {
     if !cfg!(target_os = "macos")
         || !config::load_engineer()?.auth.chat_approval
         || crate::commands::is_agent()
@@ -379,8 +399,8 @@ fn desktop_publication(action: &Value, root: &std::path::Path) -> Result<Option<
     let head = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let message = publication_prompt(action, &head)?;
     let script = r#"on run argv
-        set reply to display dialog (item 1 of argv) with title "Harness · Codex" buttons {"取消", "批准一次"} default button 1 cancel button 1 giving up after 180
-        if not (gave up of reply) and (button returned of reply is "批准一次") then return "accepted"
+        set reply to display dialog (item 1 of argv) with title "Harness · Codex" default answer "" buttons {"取消", "批准一次"} default button 1 cancel button 1 giving up after 180
+        if not (gave up of reply) and (button returned of reply is "批准一次") then return "accepted " & (text returned of reply)
         return "dismissed"
     end run"#;
     let answer = std::process::Command::new("/usr/bin/osascript")
@@ -390,7 +410,11 @@ fn desktop_publication(action: &Value, root: &std::path::Path) -> Result<Option<
     if !answer.status.success() && !String::from_utf8_lossy(&answer.stderr).contains("(-128)") {
         return Err(HarnessError::refused("macOS dialog unavailable"));
     }
-    Ok((answer.status.success() && answer.stdout == b"accepted\n").then_some(head))
+    let said = String::from_utf8_lossy(&answer.stdout).into_owned();
+    Ok(said
+        .strip_prefix("accepted ")
+        .filter(|_| answer.status.success())
+        .map(|typed| (head, typed.trim().to_string())))
 }
 
 fn cmd_auth_codex(args: &Args) -> Result<i32> {
@@ -404,7 +428,7 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
         let checkout = card["action"]["checkout"].as_str().unwrap_or_default();
         let root = checkout_root(&here, checkout)
             .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
-        if let Some(head) = desktop_publication(&card["action"], &root)? {
+        if let Some((head, typed)) = desktop_publication(&card["action"], &root)? {
             auth::decide_checked(
                 &id,
                 true,
@@ -413,6 +437,7 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
                 &format!("HEAD {head}"),
                 false,
                 &auth::project_key(Some(&here)),
+                &typed,
                 Some(&displayed),
             )?;
             card = codex_card(&auth::get_request(&id)?, &here)?;
@@ -436,6 +461,7 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
                 "",
                 false,
                 &auth::project_key(Some(&here)),
+                args.opt("target"),
                 Some(&displayed),
             );
             // A concurrent delivery may already have resolved the request.
@@ -448,7 +474,7 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
     say(&card.to_string());
     Ok(match card["state"].as_str() {
         Some("approved") => auth::EXIT_ALLOW,
-        Some("pending") => auth::EXIT_ASK,
+        Some(auth::PENDING | auth::NEEDS_PLAN) => auth::EXIT_ASK,
         _ => auth::EXIT_DENY,
     })
 }
@@ -477,6 +503,9 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     let command = text_of(&request, "command");
     if !command.is_empty() {
         say(&format!("Command: {}", command));
+    }
+    for line in auth::plan_lines(&request) {
+        say(&line);
     }
     say(&format!(
         "Asked: {}  ({})",
@@ -517,17 +546,30 @@ fn field_is_true(value: &Value, key: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn plan_help(request: &Value) {
+    say(&format!(
+        "On a red line, and the human has not been asked yet: {}",
+        request_line(request)
+    ));
+    say("  first say what it affects and how it is undone:");
+    say(&format!("  {}", crate::hooks::plan_command(&text_of(request, "id"))));
+}
+
 fn approval_help(request: &Value) {
+    if text_of(request, "state") == auth::NEEDS_PLAN {
+        return plan_help(request);
+    }
     say(&format!("Waiting for the human: {}", request_line(request)));
     if !field_is_true(request, "notified") && text_of(request, "origin") != "native" {
         say("  nobody was notified (no notification channel is set up): say in your reply that it is waiting");
     }
     let id = text_of(request, "id");
+    let answer = auth::answer_for(request);
     if std::env::var_os("CODEX_THREAD_ID").is_some() {
         say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
     say(&format!(
-        "  approve: they send `approve {id}` as a message of its own in the chat, or run `harness auth approve {id}` in a terminal"
+        "  approve: they send `{answer}` as a message of its own in the chat, or run `harness auth {answer}` in a terminal"
     ));
     say("  then do exactly what was asked about; until then continue with work that does not need it");
     say(&format!(
@@ -539,6 +581,7 @@ fn report_wait(request: &Value) -> i32 {
     let id = request_line(request);
     let state = text_of(request, "state");
     match state.as_str() {
+        auth::NEEDS_PLAN => plan_help(request),
         "approved" => say(&format!("Approved: {}. Do it now.", id)),
         "denied" | "unconfirmed" => say(&format!(
             "Denied: {}. Do not do it; take another route.",
@@ -683,6 +726,30 @@ fn announce(outcome: &Outcome) {
     }
 }
 
+pub fn cmd_auth_plan(args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let evidence = args.opt("evidence").trim().to_string();
+    if !evidence.is_empty() {
+        let Some(project) = project.as_ref() else {
+            bail!("--evidence names a check of a project, and this is not one");
+        };
+        crate::evidence::load_anywhere(project, &evidence)?;
+    }
+    let request = auth::plan(
+        project.as_ref(),
+        &args.first(""),
+        args.opt("impact"),
+        args.opt("rollback"),
+        args.opt("no_rollback"),
+        &evidence,
+    )?;
+    for line in auth::plan_lines(&request) {
+        say(&line);
+    }
+    approval_help(&request);
+    Ok(auth::EXIT_ASK)
+}
+
 pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
     let via = crate::commands::human("Approving")?;
     if args.flag("once") && args.flag("always") {
@@ -695,6 +762,7 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         args.flag("once"),
         args.opt("note"),
         args.flag("always"),
+        args.positionals.get(1).map(String::as_str).unwrap_or(""),
     )?;
     say(&format!(
         "Approved {} ({})",
@@ -707,7 +775,7 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
 
 pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
     let via = crate::commands::human("Denying")?;
-    let outcome = decide(&args.first(""), false, &via, false, args.opt("note"), false)?;
+    let outcome = decide(&args.first(""), false, &via, false, args.opt("note"), false, "")?;
     say(&format!(
         "Denied {} ({})",
         util::one_line(&text_of(&outcome.request, "what"), 100),
@@ -1442,7 +1510,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
             &focus,
             &session(),
         )?;
-        if status == "pending" {
+        if status == auth::PENDING || status == auth::NEEDS_PLAN {
             // The Python asked the person at the keyboard; in a session that prints and waits,
             // the question is on the record instead.
             if auth::human_channel() == "tty"
@@ -1456,20 +1524,37 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
                     text_of(&request, "scope"),
                     command
                 ));
-                say("Approve? [y/N/once]");
+                let red = auth::red(&request);
+                let target = auth::target_of(&request);
+                say(&if red {
+                    format!("A red line. Type `{target}` to approve it once; anything else does not run it.")
+                } else {
+                    "Approve? [y/N/once]".to_string()
+                });
                 let mut answer = String::new();
                 std::io::stdin()
                     .read_line(&mut answer)
                     .map_err(|error| HarnessError::new(error.to_string()))?;
                 let answer = answer.trim().to_lowercase();
-                if answer == "y" || answer == "yes" || answer == "once" {
-                    announce(&decide(
+                let yes = if red {
+                    answer == target.to_lowercase()
+                } else {
+                    answer == "y" || answer == "yes" || answer == "once"
+                };
+                if yes {
+                    // The request as it stands, so that a plan nobody needs to write for themselves
+                    // is not asked for: see `own_hands` in `auth::decide_checked`.
+                    let shown = auth::get_request(&text_of(&request, "id"))?;
+                    announce(&auth::decide_checked(
                         &text_of(&request, "id"),
                         true,
                         "tty",
                         answer == "once",
                         "",
                         false,
+                        "",
+                        if red { &answer } else { "" },
+                        Some(&shown),
                     )?);
                     file_request(
                         Some(&project),
@@ -1483,7 +1568,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
                         "",
                     )?;
                 } else {
-                    decide(&text_of(&request, "id"), false, "tty", false, "", false)?;
+                    decide(&text_of(&request, "id"), false, "tty", false, "", false, "")?;
                     say("Not run.");
                     return Ok(auth::EXIT_DENY);
                 }
@@ -3081,6 +3166,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth wait" => cmd_auth_wait,
         "auth approve" => cmd_auth_approve,
         "auth deny" => cmd_auth_deny,
+        "auth plan" => cmd_auth_plan,
         "auth withdraw" => cmd_auth_withdraw,
         "auth grants" => cmd_auth_grants,
         "auth grant" => cmd_auth_grant,
@@ -3701,9 +3787,9 @@ mod command_tests {
                 &[],
             )
             .ends_with("auth request publish", auth::EXIT_ASK)
-            .says("Waiting for the human");
+            .says("the human has not been asked yet");
         assert!(asked.out.contains("Publish 1.0 to the registry"));
-        let request = auth::pending(None).unwrap().remove(0);
+        let request = auth::unanswered(None).unwrap().remove(0);
         let id = request["id"].as_str().unwrap().to_string();
         sandbox
             .run("auth show", &[&id], &[])
@@ -3803,7 +3889,8 @@ mod command_tests {
             "the operation did not run: {}",
             waiting.out
         );
-        let request = auth::pending(None).unwrap().remove(0);
+        let request = auth::unanswered(None).unwrap().remove(0);
+        let request = auth::plan_if_needed(request["id"].as_str().unwrap());
         assert_eq!(request["scenario"].as_str(), Some("data-loss"));
         assert!(
             request["scope"].as_str().unwrap().starts_with("shared-cache"),
@@ -3811,7 +3898,7 @@ mod command_tests {
             request["scope"]
         );
         sandbox
-            .human("auth approve", &[request["id"].as_str().unwrap()])
+            .human("auth approve", &[request["id"].as_str().unwrap(), "shared-cache"])
             .ends_with("auth approve", EXIT_OK);
         sandbox
             .ok("x", &["wipe-cache"])
@@ -4177,7 +4264,11 @@ mod command_tests {
             &[],
         )
         .ends_with("request", 3);
-        let request = auth::pending(None).unwrap().remove(0);
+        let request = auth::unanswered(None).unwrap().remove(0);
+        s.run("auth codex", &[request["id"].as_str().unwrap()], &[("HARNESS_HUMAN_CHANNEL", "codex")])
+            .ends_with("no plan, nothing to choose", 3)
+            .says("\"next\":\"plan\"");
+        let request = auth::plan_if_needed(request["id"].as_str().unwrap());
         let id = request["id"].as_str().unwrap();
         s.run("auth codex", &[id], &[])
             .ends_with("no relay", 3)
@@ -4198,7 +4289,9 @@ mod command_tests {
             .says("host_choice");
         let card: Value = serde_json::from_str(&out.out).unwrap();
         let binding = card["binding"].as_str().unwrap();
-        let yes = [id, "approve", "--binding", binding];
+        assert_eq!(card["action"]["target"], "publish");
+        let one_click = [id, "approve", "--binding", binding];
+        let yes = [id, "approve", "--binding", binding, "--target", "publish"];
         let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
         s.human("auth codex-reply", &yes)
             .ends_with("wrong channel", 4);
@@ -4232,9 +4325,13 @@ mod command_tests {
             "",
             false,
             &auth::project_key(Some(&s.project())),
+            "publish",
             Some(&wrong)
         )
         .is_err());
+        s.run("auth codex-reply", &one_click, &host)
+            .ends_with("a click names nothing", 1)
+            .refuses_with("approve it by naming");
         assert_eq!(auth::get_request(id).unwrap()["state"], "pending");
         s.run("auth codex-reply", &yes, &host)
             .ends_with("yes", 0)
@@ -4284,7 +4381,7 @@ mod command_tests {
             .find(|word| word.starts_with("R-"))
             .expect("the request id")
             .to_string();
-        let request = auth::get_request(&id).unwrap();
+        let request = auth::plan_if_needed(&id);
         assert_eq!(
             request["checkout"],
             json!(paths::checkout(&sibling)),
@@ -4353,7 +4450,7 @@ mod command_tests {
         // The pinned host replies with the binding; the approval is recorded once.
         s.run(
             "auth codex-reply",
-            &[&id, "approve", "--binding", &binding],
+            &[&id, "approve", "--binding", &binding, "--target", "publish"],
             &[("HARNESS_HUMAN_CHANNEL", "codex")],
         )
         .ends_with("yes", 0)
@@ -4389,7 +4486,7 @@ mod command_tests {
         // The main checkout's own request still works as before.
         s.run("auth request", &["publish", "--what", "Draft PR from main"], &[])
             .ends_with("request", 3);
-        let main_request = auth::pending(Some(&s.project()))
+        let main_request = auth::unanswered(Some(&s.project()))
             .unwrap()
             .into_iter()
             .find(|request| request["checkout"] == json!(paths::checkout(&s.repo)))
@@ -4415,7 +4512,8 @@ mod command_tests {
         for (label, state) in [("draft", "denied"), ("second", "expired")] {
             s.run("auth request", &["publish", "--what", label], &[])
                 .ends_with("request", 3);
-            let request = auth::pending(None).unwrap().remove(0);
+            let request = auth::unanswered(None).unwrap().remove(0);
+            let request = auth::plan_if_needed(request["id"].as_str().unwrap());
             let id = request["id"].as_str().unwrap();
             let card = codex_card(&request, &s.project()).unwrap();
             if state == "expired" {
@@ -4449,7 +4547,7 @@ mod command_tests {
                 &[],
             )
             .ends_with("auth request", auth::EXIT_ASK);
-        let id = auth::pending(None).unwrap()[0]["id"]
+        let id = auth::unanswered(None).unwrap()[0]["id"]
             .as_str()
             .unwrap()
             .to_string();
@@ -4458,8 +4556,8 @@ mod command_tests {
             .ends_with("approve as agent", auth::EXIT_DENY)
             .refuses_with("an agent session cannot make it");
         assert_eq!(
-            auth::pending(None).unwrap()[0]["state"].as_str(),
-            Some("pending"),
+            auth::unanswered(None).unwrap()[0]["state"].as_str(),
+            Some("needs-plan"),
             "the refusal decided nothing"
         );
     }
@@ -4474,7 +4572,7 @@ mod command_tests {
                 &[],
             )
             .ends_with("auth request", auth::EXIT_ASK);
-        let id = auth::pending(None).unwrap()[0]["id"]
+        let id = auth::unanswered(None).unwrap()[0]["id"]
             .as_str()
             .unwrap()
             .to_string();
@@ -4490,7 +4588,7 @@ mod command_tests {
             )
             .ends_with("withdraw", EXIT_OK)
             .says(&format!("Withdrawn Publish 1.0 to the registry ({})", id));
-        assert!(auth::pending(None).unwrap().is_empty());
+        assert!(auth::unanswered(None).unwrap().is_empty());
         sandbox
             .run("auth show", &[&id], &[])
             .ends_with("show withdrawn", auth::EXIT_DENY)

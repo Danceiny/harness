@@ -484,6 +484,9 @@ pub struct Match<'a> {
     /// What a grant made by counting covers: exactly this action, unless the rule names a wider class —
     /// "target" (the same recipient, when one is written) or "rule" (anything the rule catches).
     pub exact: bool,
+    /// What it would do right now, and what was read about it: see [`Hit`].
+    pub content: String,
+    pub facts: Vec<String>,
 }
 
 impl<'a> Match<'a> {
@@ -495,6 +498,8 @@ impl<'a> Match<'a> {
             basis,
             text,
             exact,
+            content: String::new(),
+            facts: Vec::new(),
         }
     }
 
@@ -631,6 +636,7 @@ impl Rule {
         text: &OnceCell<String>,
     ) -> Option<Match<'_>> {
         let (mut target, mut basis) = (String::new(), String::new());
+        let (mut content, mut facts) = (String::new(), Vec::new());
         if !self.detect.is_empty() {
             // A detector that cannot read a command asks about it; it never waves it on.
             let hit = match tripwires::detector(&self.detect) {
@@ -645,6 +651,8 @@ impl Rule {
             }?;
             target = hit.target;
             basis = hit.basis;
+            content = hit.content;
+            facts = hit.facts;
         } else {
             let command = self.command.as_ref()?;
             let rendered = text.get_or_init(|| segment.text());
@@ -709,7 +717,10 @@ impl Rule {
             fed,
             basis
         );
-        Some(Match::new(self, target, identity, segment.full()))
+        let mut found = Match::new(self, target, identity, segment.full());
+        found.content = content;
+        found.facts = facts;
+        Some(found)
     }
 
     fn on_tool(&self, tool: &str, tool_input: Option<&Value>) -> Option<Match<'_>> {
@@ -1414,6 +1425,11 @@ pub fn classify<'a>(
 
 /// The levels of a question. A red line is asked about every time; the rest is remembered.
 pub const RED: &str = "red";
+/// A red line's yes is for now: it was given on what the human just read.
+const RED_APPROVAL_MINUTES: i64 = 30;
+/// Waiting for the human, and waiting for the asker to say what a red line affects.
+pub const PENDING: &str = "pending";
+pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
 const AUTHORITY_FILES: [&str; 3] = ["auth.json", "policy.toml", "engineer.toml"];
@@ -2138,12 +2154,17 @@ fn normalise(state: &mut Value) -> Result<()> {
             let request = &mut state["requests"][ident.as_str()];
             let created = when(request.get("created")).unwrap_or(moment);
             let state_name = request.get("state").and_then(Value::as_str).unwrap_or("");
-            if state_name == "pending" && moment - created > request_ttl {
+            if matches!(state_name, PENDING | NEEDS_PLAN) && moment - created > request_ttl {
                 request["state"] = Value::String("expired".into());
                 request["decided"] = Value::String(util::iso(moment));
             } else if state_name == "approved" {
                 let decided = when(request.get("decided")).unwrap_or(created);
-                if moment - decided > approval_ttl {
+                let ttl = if red(request) {
+                    approval_ttl.min(chrono::TimeDelta::minutes(RED_APPROVAL_MINUTES))
+                } else {
+                    approval_ttl
+                };
+                if moment - decided > ttl {
                     request["state"] = Value::String("expired".into());
                 }
             }
@@ -2308,6 +2329,8 @@ pub struct Decision {
     pub what: String,
     /// `red` for a question that is asked every time.
     pub level: String,
+    /// What harness read about the action, for the human who is asked.
+    pub facts: Vec<String>,
 }
 
 impl Default for Decision {
@@ -2324,6 +2347,7 @@ impl Default for Decision {
             mark: String::new(),
             what: String::new(),
             level: String::new(),
+            facts: Vec::new(),
         }
     }
 }
@@ -2677,6 +2701,21 @@ pub fn inspect(
     asked.rule = first.rule.id.clone();
     asked.level = level(first).to_string();
     asked.mark = mark_for(tool, command, path, tool_input);
+    let content: Vec<&str> = uncovered
+        .iter()
+        .map(|(found, _)| found.content.as_str())
+        .filter(|content| !content.is_empty())
+        .collect();
+    if !content.is_empty() {
+        asked.mark = util::digest(&format!("{}\0{}", asked.mark, content.join("\0")), 16);
+    }
+    for (found, _) in &uncovered {
+        for fact in &found.facts {
+            if !asked.facts.contains(fact) {
+                asked.facts.push(fact.clone());
+            }
+        }
+    }
     let shown: Vec<&Match> = uncovered.iter().map(|(found, _)| *found).collect();
     asked.what = describe(&shown, tool, command, path, tool_input);
     asked
@@ -2821,7 +2860,7 @@ pub fn gate(
         }
         return Ok(decision);
     }
-    let (request, status) = file_request(
+    let (request, status) = file_with(
         project,
         &decision.scenario,
         &decision.scope,
@@ -2834,6 +2873,7 @@ pub fn gate(
         tool_use_id,
         &decision.reason,
         &decision.mark,
+        &decision.facts,
     )?;
     decision.request = request.clone();
     if status == "approved" {
@@ -2932,7 +2972,10 @@ fn spend_covered(state: &mut Value, grant: &Value, to_state: &str) -> Result<()>
     Ok(())
 }
 
-/// Ask the human. Returns (request, status): `granted` | `approved` | `pending`.
+/// Ask the human. Returns (request, status): `granted` | `approved` | `pending` | `needs-plan`.
+///
+/// `needs-plan` is a red line nobody has been told about yet: the asker first says what it affects and
+/// how it is undone ([`plan`]).
 ///
 /// `granted` means a standing grant covers it (no request is filed);
 /// `approved` means the human already said yes to exactly this and the yes is
@@ -2952,6 +2995,28 @@ pub fn file_request(
     tool_use_id: &str,
     reason: &str,
     mark: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        project, scenario, scope, what, command, rule, origin, task, session, tool_use_id, reason,
+        mark, &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn file_with(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    rule: &str,
+    origin: &str,
+    task: &str,
+    session: &str,
+    tool_use_id: &str,
+    reason: &str,
+    mark: &str,
+    facts: &[String],
 ) -> Result<(Value, String)> {
     let policy = load_policy(project, false);
     if !policy.scenarios.contains_key(scenario) {
@@ -2995,6 +3060,7 @@ pub fn file_request(
     let mut grant_id: Option<String> = None;
     let mut spent: Option<Value> = None;
     let mut fresh: Option<Value> = None;
+    let mut newly_asked = false;
     {
         let scenario = scenario.to_string();
         let command = command.to_string();
@@ -3047,6 +3113,21 @@ pub fn file_request(
                             .and_then(Value::as_str)
                             .unwrap_or("");
                         if request_mark != mark
+                            && !command.is_empty()
+                            && scope.contains('#')
+                            && request.get("command").and_then(Value::as_str)
+                                == Some(util::truncate(&command, 2000).as_str())
+                            && matches!(state_of(&request), PENDING | NEEDS_PLAN)
+                        {
+                            // The same command would now do something else: the old question is moot.
+                            let stored = &mut state["requests"][ident.as_str()];
+                            stored["state"] = Value::String("withdrawn".into());
+                            stored["decided"] = Value::String(util::iso(util::now()));
+                            stored["note"] =
+                                Value::String("what the command would do has changed since".into());
+                            continue;
+                        }
+                        if request_mark != mark
                             || kind_of(request.get("origin").and_then(Value::as_str).unwrap_or(""))
                                 != kind
                         {
@@ -3065,7 +3146,10 @@ pub fn file_request(
                             spent = Some(request);
                             break;
                         }
-                        if state_name == "pending" {
+                        if matches!(state_name, PENDING | NEEDS_PLAN) {
+                            let waits = waits_as(level, &request);
+                            // Taken off the line meanwhile: now it is a question for the human.
+                            newly_asked = state_name == NEEDS_PLAN && waits == PENDING;
                             if let Some(stored) = state
                                 .get_mut("requests")
                                 .and_then(Value::as_object_mut)
@@ -3075,6 +3159,7 @@ pub fn file_request(
                                     stored["tool_use_id"] = Value::String(tool_use_id.clone());
                                 }
                                 stored["level"] = Value::String(level.into());
+                                stored["state"] = Value::String(waits.into());
                                 if origin == "native" {
                                     stored["origin"] = Value::String("native".into());
                                 }
@@ -3125,7 +3210,7 @@ pub fn file_request(
                             ("reason", Value::String(reason.clone())),
                             ("level", Value::String(level.into())),
                             ("origin", Value::String(origin.clone())),
-                            ("state", Value::String("pending".into())),
+                            ("state", Value::String(waits_as(level, &Value::Null).into())),
                             ("created", Value::String(util::iso(util::now()))),
                             ("decided", Value::String(String::new())),
                             ("via", Value::String(String::new())),
@@ -3134,6 +3219,9 @@ pub fn file_request(
                             ("tool_use_id", Value::String(tool_use_id.clone())),
                             ("notified", Value::Bool(false)),
                         ]);
+                        if !facts.is_empty() {
+                            fields.push(("facts", Value::from(facts.to_vec())));
+                        }
                         let record = util::object(fields);
                         if let Some(requests) =
                             state.get_mut("requests").and_then(Value::as_object_mut)
@@ -3210,43 +3298,204 @@ pub fn file_request(
                 ("what", Value::String(what.to_string())),
             ],
         );
-        if origin != "native" {
-            // a native prompt is already in front of the human
-            let title = scenario_title(&policy, scenario);
-            let notified = notify::send(
-                "approval",
-                &format!("Approval needed: {} ({})", title, scope),
-                &format!(
-                    "{}\n\nApprove: harness auth approve {}   (or type `approve {}` in the chat)\n\
-                     Deny:    harness auth deny {}",
-                    what, ident, ident, ident
-                ),
-                project,
-                task,
-                &ident,
-                true,
-            )?;
-            fresh["notified"] = Value::Bool(notified);
-            if notified {
-                util::update_json(
-                    &paths::auth_state(),
-                    empty_state(),
-                    util::PRIVATE_MODE,
-                    |state| {
-                        if let Some(request) = state
-                            .get_mut("requests")
-                            .and_then(Value::as_object_mut)
-                            .and_then(|requests| requests.get_mut(&ident))
-                        {
-                            request["notified"] = Value::Bool(true);
-                        }
-                        Ok(())
-                    },
-                )?;
-            }
-        }
     }
-    Ok((fresh, "pending".to_string()))
+    let status = state_of(&fresh).to_string();
+    // A native prompt is already in front of the human; a red line without a plan is not worth their time.
+    if (!existing || newly_asked) && status == PENDING && origin != "native" {
+        tell_human(&policy, &mut fresh, project)?;
+    }
+    Ok((fresh, status))
+}
+
+/// How an unanswered request waits: a red line first needs its plan.
+fn waits_as(level: &str, request: &Value) -> &'static str {
+    if level == RED && request.get("plan").is_none() {
+        NEEDS_PLAN
+    } else {
+        PENDING
+    }
+}
+
+/// Put one request in front of the human, and record whether anything carried it there.
+fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -> Result<()> {
+    let field = |name: &str| {
+        request
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (ident, scope, what, task) = (field("id"), field("scope"), field("what"), field("task"));
+    let title = scenario_title(policy, &field("scenario"));
+    let answer = answer_for(request);
+    let detail = plan_lines(request);
+    let (kind, detail) = if detail.is_empty() {
+        ("Approval needed", String::new())
+    } else {
+        ("Red line", format!("\n\n{}", detail.join("\n")))
+    };
+    let notified = notify::send(
+        "approval",
+        &format!("{}: {} ({})", kind, title, scope),
+        &format!(
+            "{}{}\n\nApprove: harness auth {}   (or type `{}` in the chat)\n\
+             Deny:    harness auth deny {}",
+            what, detail, answer, answer, ident
+        ),
+        project,
+        &task,
+        &ident,
+        true,
+    )?;
+    request["notified"] = Value::Bool(notified);
+    if notified {
+        util::update_json(
+            &paths::auth_state(),
+            empty_state(),
+            util::PRIVATE_MODE,
+            |state| {
+                if let Some(request) = state
+                    .get_mut("requests")
+                    .and_then(Value::as_object_mut)
+                    .and_then(|requests| requests.get_mut(&ident))
+                {
+                    request["notified"] = Value::Bool(true);
+                }
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
+}
+
+// --- a red line's plan ------------------------------------------------------------------------
+
+/// Whether a request was filed as a red line.
+pub fn red(request: &Value) -> bool {
+    request.get("level").and_then(Value::as_str) == Some(RED)
+}
+
+/// What a request is about, in the one word the human types to approve a red line: the branch, the
+/// host, the package. A rule that found no target gives the name of its class.
+pub fn target_of(request: &Value) -> String {
+    let field = |name: &str| request.get(name).and_then(Value::as_str).unwrap_or_default();
+    let scope = field("scope").split('#').next().unwrap_or_default();
+    let named = if kind_of(field("origin")) == "tripwire" {
+        scope.split_once(':').map(|(_, target)| target).unwrap_or(scope)
+    } else {
+        scope
+    };
+    named.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// The words that approve a request: `approve R-…`, and for a red line its target.
+pub fn answer_for(request: &Value) -> String {
+    let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    if red(request) {
+        format!("approve {} {}", ident, target_of(request))
+    } else {
+        format!("approve {}", ident)
+    }
+}
+
+/// What the human weighs on a red line: first what harness read itself, then what the asker says.
+pub fn plan_lines(request: &Value) -> Vec<String> {
+    let Some(plan) = request.get("plan") else {
+        return Vec::new();
+    };
+    let said = |name: &str| plan.get(name).and_then(Value::as_str).unwrap_or_default();
+    let mut lines = vec![
+        "Read by harness:".to_string(),
+        format!("  Target: {}", target_of(request)),
+    ];
+    for fact in request.get("facts").and_then(Value::as_array).into_iter().flatten() {
+        lines.push(format!("  {}", fact.as_str().unwrap_or_default()));
+    }
+    lines.push("Said by the agent, not checked:".to_string());
+    lines.push(format!("  Impact: {}", said("impact")));
+    lines.push(if said("no_rollback").is_empty() {
+        format!("  Rollback: {}", said("rollback"))
+    } else {
+        format!("  CANNOT BE ROLLED BACK: {}", said("no_rollback"))
+    });
+    if !said("evidence").is_empty() {
+        lines.push(format!("  Evidence: {}", said("evidence")));
+    }
+    lines
+}
+
+/// The asker says what a red line affects and how it is undone; only then is the human asked.
+pub fn plan(
+    project: Option<&Project>,
+    request_id: &str,
+    impact: &str,
+    rollback: &str,
+    no_rollback: &str,
+    evidence: &str,
+) -> Result<Value> {
+    let impact = util::one_line(impact, 500);
+    let rollback = util::one_line(rollback, 500);
+    let no_rollback = util::one_line(no_rollback, 500);
+    let too_short = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count() < 4;
+    if too_short(&impact) {
+        bail!("say what it affects: --impact \"<who and what changes, and how much>\"");
+    }
+    if rollback.is_empty() == no_rollback.is_empty() {
+        bail!(
+            "say how it is undone: --rollback \"<the steps>\", or --no-rollback \"<why it cannot be>\""
+        );
+    }
+    if too_short(&format!("{rollback}{no_rollback}")) {
+        bail!("say how it is undone in a sentence the human can act on");
+    }
+    let mut planned = Value::Null;
+    util::update_json(
+        &paths::auth_state(),
+        empty_state(),
+        util::PRIVATE_MODE,
+        |state| {
+            normalise(state)?;
+            let Some(request) = state
+                .get_mut("requests")
+                .and_then(Value::as_object_mut)
+                .and_then(|requests| requests.get_mut(request_id))
+            else {
+                bail!("no request {} (see `harness auth list --all`)", request_id);
+            };
+            if state_of(request) == PENDING {
+                bail!(
+                    "request {} is already in front of the human: to change what they weigh, take it \
+                     back (`harness auth withdraw`) and ask again",
+                    request_id
+                );
+            }
+            if state_of(request) != NEEDS_PLAN {
+                bail!("request {} is already {}", request_id, state_of(request));
+            }
+            request["plan"] = util::object(vec![
+                ("impact", Value::String(impact.clone())),
+                ("rollback", Value::String(rollback.clone())),
+                ("no_rollback", Value::String(no_rollback.clone())),
+                ("evidence", Value::String(evidence.to_string())),
+                ("at", Value::String(util::iso(util::now()))),
+            ]);
+            request["state"] = Value::String(PENDING.into());
+            planned = request.clone();
+            Ok(())
+        },
+    )?;
+    journal::log(
+        "auth.plan",
+        project,
+        vec![
+            ("request", Value::String(request_id.to_string())),
+            ("impact", Value::String(impact.clone())),
+            ("rollback", Value::String(rollback.clone())),
+            ("no_rollback", Value::String(no_rollback.clone())),
+        ],
+    );
+    tell_human(&load_policy(project, false), &mut planned, project)?;
+    Ok(planned)
 }
 
 // --- the human's answer -----------------------------------------------------------------------
@@ -3284,10 +3533,11 @@ pub fn decide(
     always: bool,
     within: &str,
 ) -> Result<Outcome> {
-    decide_checked(request_id, approve, via, once, note, always, within, None)
+    decide_checked(request_id, approve, via, once, note, always, within, "", None)
 }
 
-/// Recheck a displayed request under the same lock that records the decision.
+/// The human's answer with the target they typed (`named`; a red line is approved only by it), and
+/// recheck a displayed request under the same lock that records the decision.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decide_checked(
     request_id: &str,
@@ -3297,6 +3547,7 @@ pub(crate) fn decide_checked(
     note: &str,
     always: bool,
     within: &str,
+    named: &str,
     displayed: Option<&Value>,
 ) -> Result<Outcome> {
     let mut outcome = Outcome {
@@ -3334,7 +3585,16 @@ pub(crate) fn decide_checked(
                 {
                     bail!("no request {} (see `harness auth list --all`)", request_id);
                 }
-                if state_name != "pending" {
+                // Whoever runs it at their own keyboard needs nobody to explain it to them.
+                let own_hands = via == "tty" && displayed.is_some();
+                if state_name == NEEDS_PLAN && approve && !own_hands {
+                    bail!(
+                        "request {} is on a red line and has no plan yet: the agent first says what it \
+                         affects and how it is undone, then you are asked",
+                        request_id
+                    );
+                }
+                if state_name != PENDING && state_name != NEEDS_PLAN {
                     bail!("request {} is already {}", request_id, state_name);
                 }
                 if displayed.is_some_and(|old| old != &state["requests"][request_id.as_str()]) {
@@ -3360,6 +3620,26 @@ pub(crate) fn decide_checked(
                         "request {} is on a red line: it is approved one at a time and never becomes \
                          standing. Approve it without `always`",
                         request_id
+                    );
+                }
+                let target = target_of(&state["requests"][request_id.as_str()]);
+                if red && approve && named.is_empty() {
+                    bail!(
+                        "request {} is on a red line: approve it by naming what it is about, \
+                         `approve {} {}`",
+                        request_id,
+                        request_id,
+                        target
+                    );
+                }
+                if approve && !named.is_empty() && named.to_lowercase() != target.to_lowercase() {
+                    bail!(
+                        "request {} is about {}, not {}: if that is what you mean, send `approve {} {}`",
+                        request_id,
+                        target,
+                        util::one_line(named, 60),
+                        request_id,
+                        target
                     );
                 }
                 let scenario = state["requests"][request_id.as_str()]
@@ -3582,7 +3862,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
                     bail!("no request {} (see `harness auth list --all`)", request_id);
                 };
                 let state_name = record.get("state").and_then(Value::as_str).unwrap_or("");
-                if state_name != "pending" && state_name != "approved" {
+                if !matches!(state_name, PENDING | NEEDS_PLAN | "approved") {
                     bail!(
                         "request {} is {}: there is nothing to withdraw",
                         request_id,
@@ -3793,7 +4073,12 @@ pub fn requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>
 }
 
 pub fn pending(project: Option<&Project>) -> Result<Vec<Value>> {
-    requests(project, &["pending"])
+    requests(project, &[PENDING])
+}
+
+/// Everything without an answer: what waits for the human, and what the asker still owes a plan.
+pub fn unanswered(project: Option<&Project>) -> Result<Vec<Value>> {
+    requests(project, &[PENDING, NEEDS_PLAN])
 }
 
 /// Whether a request belongs to the checkout at `root`.
@@ -3821,9 +4106,9 @@ pub fn requests_for(project: Option<&Project>, states: &[&str]) -> Result<Vec<Va
     Ok(found)
 }
 
-/// Requests waiting for the human in the calling checkout of one project.
-pub fn pending_for(project: Option<&Project>) -> Result<Vec<Value>> {
-    requests_for(project, &["pending"])
+/// Requests without an answer in the calling checkout of one project.
+pub fn unanswered_for(project: Option<&Project>) -> Result<Vec<Value>> {
+    requests_for(project, &[PENDING, NEEDS_PLAN])
 }
 
 fn newest_of(found: Vec<Value>, scenario: &str, scope: &str) -> Option<Value> {
@@ -3890,10 +4175,14 @@ pub fn wait(request_id: &str, timeout: Duration, poll: f64) -> Result<Value> {
     }
 }
 
+fn state_of(request: &Value) -> &str {
+    request.get("state").and_then(Value::as_str).unwrap_or("")
+}
+
 pub fn exit_code(request_state: &str) -> i32 {
     match request_state {
         "approved" | "used" | "granted" => EXIT_ALLOW,
-        "pending" => EXIT_ASK,
+        PENDING | NEEDS_PLAN => EXIT_ASK,
         // denied, unconfirmed, withdrawn, expired: there is no yes to act on
         _ => EXIT_DENY,
     }
@@ -4342,12 +4631,14 @@ fn chat_decision_regex() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     SLOT.get_or_init(|| {
         FancyRegex::new(&format!(
-            "(?im){}(?:\\s+(once|always|仅此一次|只这一次|以后都可以|一直可以))?\\s*[.。!！]?\\s*$",
+            "(?im){}(?:[ \\t]+(?!{MODES}\\s*[.。!！]?\\s*$)(\\S+?))?(?:\\s+({MODES}))?\\s*[.。!！]?\\s*$",
             CHAT_WORDS
         ))
         .expect("the chat decision pattern compiles")
     })
 }
+
+const MODES: &str = "(?:once|always|仅此一次|只这一次|以后都可以|一直可以)";
 
 fn chat_modes() -> &'static HashMap<&'static str, &'static str> {
     static MODES: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
@@ -4372,14 +4663,25 @@ fn chat_yes(word: &str) -> bool {
     )
 }
 
-/// Decisions the human typed: ([(request id, approve?, "" | "once" | "always")], nothing else in the message?).
+/// One answer the human typed in the chat.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChatDecision {
+    pub id: String,
+    pub yes: bool,
+    /// "" | "once" | "always"
+    pub mode: String,
+    /// The target they named, as a red line needs; "" when they named none.
+    pub named: String,
+}
+
+/// Decisions the human typed: (the answers, nothing else in the message?).
 ///
 /// A decision counts only as a message of its own. A line that looks like one
 /// inside a longer text — a pasted log, a quoted transcript — is somebody
 /// else's words.
-pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
+pub fn chat_decisions(text: &str) -> (Vec<ChatDecision>, bool) {
     let decision = chat_decision_regex();
-    let mut found: Vec<(String, bool, String)> = Vec::new();
+    let mut found: Vec<ChatDecision> = Vec::new();
     for captures in decision.captures_iter(text).flatten() {
         let word = captures
             .get(1)
@@ -4390,17 +4692,21 @@ pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
             .map(|m| m.as_str().to_string())
             .unwrap_or_default();
         let mode = captures
-            .get(3)
+            .get(4)
             .map(|m| m.as_str().to_lowercase())
             .and_then(|mode| chat_modes().get(mode.as_str()).copied().map(str::to_string))
             .unwrap_or_default();
-        found.push((ident, chat_yes(&word), mode));
+        let named = captures
+            .get(3)
+            .map(|m| m.as_str().trim_matches(['`', '"', '\'']).to_string())
+            .unwrap_or_default();
+        found.push(ChatDecision { id: ident, yes: chat_yes(&word), mode, named });
     }
     let rest = decision.replace_all(text, "");
     let alone = !found.is_empty() && rest.trim().is_empty();
     if !alone {
         // "approve R-1 and then carry on": told apart from a decision so the human hears that it did not count.
-        let seen: HashSet<String> = found.iter().map(|(ident, _, _)| ident.clone()).collect();
+        let seen: HashSet<String> = found.iter().map(|answer| answer.id.clone()).collect();
         for captures in chat_word_regex().captures_iter(text).flatten() {
             let ident = captures
                 .get(2)
@@ -4413,7 +4719,7 @@ pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
                 .get(1)
                 .map(|m| m.as_str().to_lowercase())
                 .unwrap_or_default();
-            found.push((ident, chat_yes(&word), String::new()));
+            found.push(ChatDecision { id: ident, yes: chat_yes(&word), ..Default::default() });
         }
     }
     (found, alone)
@@ -4472,6 +4778,25 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # decision = "allow"
 # command = 'hooks\.slack\.com/services/T000/B000/'
 "#;
+
+/// For tests: the plan an agent files, when the request still needs one.
+#[cfg(test)]
+pub(crate) fn plan_if_needed(request_id: &str) -> Value {
+    let request = get_request(request_id).expect("the request is there");
+    if state_of(&request) != NEEDS_PLAN {
+        return request;
+    }
+    plan(None, request_id, "Everyone who pulls it", "Push the previous commit back", "", "")
+        .expect("the plan is filed")
+}
+
+/// For tests: the plan is filed, and the human approves by naming the target.
+#[cfg(test)]
+pub(crate) fn approve_as_human(request_id: &str) -> Outcome {
+    let target = target_of(&plan_if_needed(request_id));
+    decide_checked(request_id, true, "tty", false, "", false, "", &target, None)
+        .expect("the human approves")
+}
 
 #[cfg(test)]
 mod tests {
@@ -4637,13 +4962,11 @@ mod tests {
     }
 
     fn first_pending_id() -> String {
-        let requests = pending(None).expect("the ledger reads");
+        let requests = unanswered(None).expect("the ledger reads");
         assert!(!requests.is_empty(), "a request was filed");
-        requests[0]
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
+        let ident = requests[0]["id"].as_str().unwrap_or_default().to_string();
+        plan_if_needed(&ident);
+        ident
     }
 
     /// One gate round for a command: ask, approve as the human, ask again.
@@ -4697,7 +5020,9 @@ mod tests {
 
     fn approve_pending(approve: bool, once: bool, always: bool) -> Outcome {
         let ident = first_pending_id();
-        decide(&ident, approve, "tty", once, "", always, "").expect("the human answers")
+        let target = target_of(&get_request(&ident).expect("the request is there"));
+        decide_checked(&ident, approve, "tty", once, "", always, "", &target, None)
+            .expect("the human answers")
     }
 
     #[test]
@@ -6106,6 +6431,141 @@ mod tests {
     const FORCE: &str = "git push --force origin main";
 
     #[test]
+    fn a_red_line_is_explained_before_the_human_is_asked() {
+        let _home = Home::new("auth-plan-");
+        let (_dir, work) = work_dir("auth-plan-");
+        let asked = gate_cmd(&work, FORCE, "a");
+        let ident = asked.request["id"].as_str().unwrap().to_string();
+        assert_eq!((asked.action.as_str(), state_of(&asked.request)), (ASK, NEEDS_PLAN));
+        assert_eq!(exit_code(NEEDS_PLAN), exit_code(PENDING));
+        assert!(pending(None).unwrap().is_empty(), "nothing in front of the human");
+        for via in ["chat", "tty", "channel:codex"] {
+            let error = decide_checked(&ident, true, via, false, "", false, "", "main", None).unwrap_err();
+            assert!(error.message.contains("no plan yet"), "{}", error.message);
+        }
+        for (impact, rollback, never) in [
+            ("", "push the old commit back", ""),
+            ("the team loses two commits", "", ""),
+            ("the team loses two commits", "push it back", "cannot"),
+            ("the team loses two commits", "-", ""),
+        ] {
+            assert!(plan(None, &ident, impact, rollback, never, "").is_err());
+        }
+        let planned = plan(None, &ident, "the team loses two commits", "push the old commit back", "", "").unwrap();
+        assert_eq!(state_of(&planned), PENDING);
+        assert_eq!(state_of(&gate_cmd(&work, FORCE, "b").request), PENDING, "asked once, planned once");
+        let error = plan(None, &ident, "nothing at all happens", "push the old commit back", "", "").unwrap_err();
+        assert!(error.message.contains("already in front of the human"), "{}", error.message);
+        assert!(decide(&ident, false, "chat", false, "", false, "").is_ok(), "a no needs no target");
+    }
+
+    #[test]
+    fn a_red_line_is_approved_only_by_naming_its_target() {
+        let _home = Home::new("auth-named-");
+        let (_dir, work) = work_dir("auth-named-");
+        let ident = gate_cmd(&work, FORCE, "a").request["id"].as_str().unwrap().to_string();
+        plan_if_needed(&ident);
+        for (named, said) in [("", "by naming"), ("master", "is about main, not master")] {
+            let error = decide_checked(&ident, true, "chat", false, "", false, "", named, None).unwrap_err();
+            assert!(error.message.contains(said), "{}", error.message);
+            assert!(error.message.contains(&format!("`approve {} main`", ident)), "{}", error.message);
+            assert_eq!(gate_cmd(&work, FORCE, "b").action, ASK);
+        }
+        decide_checked(&ident, true, "chat", false, "", false, "", "Main", None).unwrap();
+        assert_eq!(gate_cmd(&work, FORCE, "c").action, ALLOW);
+        assert_eq!(gate_cmd(&work, FORCE, "d").action, ASK, "good for one use");
+    }
+
+    #[test]
+    fn a_yes_to_a_red_line_is_for_now() {
+        let mut home = Home::new("auth-red-ttl-");
+        let (_dir, work) = work_dir("auth-red-ttl-");
+        for (at, then, expected) in [("00:00", "00:29", ALLOW), ("01:00", "01:31", ASK)] {
+            home.set_more("HARNESS_NOW", &format!("2026-03-01T{}:00Z", at));
+            gate_cmd(&work, FORCE, "a");
+            approve_pending(true, false, false);
+            home.set_more("HARNESS_NOW", &format!("2026-03-01T{}:00Z", then));
+            assert_eq!(gate_cmd(&work, FORCE, "b").action, expected, "{}", then);
+        }
+        // An ordinary approval still lasts for hours.
+        let mail = "mail -s hi boss@example.com";
+        home.set_more("HARNESS_NOW", "2026-03-02T00:00:00Z");
+        let ident = gate_cmd(&work, mail, "c").request["id"].as_str().unwrap().to_string();
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-02T03:00:00Z");
+        assert_eq!(gate_cmd(&work, mail, "d").action, ALLOW);
+    }
+
+    #[test]
+    fn a_yes_to_a_force_push_is_for_the_commits_that_were_shown() {
+        let _home = Home::new("auth-content-");
+        let (_dir, work) = work_dir("auth-content-");
+        testutil::repository(&work);
+        let git = |args: &[&str]| {
+            let mut argv = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+            argv.extend(args);
+            let (code, out, err) = util::git(&work, &argv);
+            assert_eq!(code, 0, "{:?} {}", args, err);
+            out.trim().to_string()
+        };
+        git(&["checkout", "-q", "-B", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "a colleague's work"]);
+        git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(&["reset", "-q", "--hard", "HEAD~1"]);
+
+        let first = gate_cmd(&work, FORCE, "a");
+        assert_eq!(first.facts.len(), 1);
+        assert!(first.facts[0].contains("main on origin loses 1 commit(s)"), "{:?}", first.facts);
+        assert!(first.facts[0].contains("a colleague's work"), "{:?}", first.facts);
+        let ident = approve_pending(true, false, false).request["id"].as_str().unwrap().to_string();
+
+        git(&["commit", "-q", "--allow-empty", "-m", "one more"]);
+        let second = gate_cmd(&work, FORCE, "b");
+        assert_eq!(second.action, ASK, "what was approved is not what would be pushed now");
+        assert_ne!(second.request["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(second.scope, first.scope, "still the same question to count and to reclassify");
+
+        // Nobody has to clean up a question that events have overtaken.
+        git(&["commit", "-q", "--allow-empty", "-m", "and another"]);
+        let third = gate_cmd(&work, FORCE, "c");
+        let overtaken = get_request(second.request["id"].as_str().unwrap()).unwrap();
+        assert_eq!(state_of(&overtaken), "withdrawn");
+        assert_eq!(unanswered(None).unwrap().len(), 1);
+        approve_as_human(third.request["id"].as_str().unwrap());
+        assert_eq!(gate_cmd(&work, FORCE, "d").action, ALLOW);
+    }
+
+    #[test]
+    fn a_question_taken_off_the_line_no_longer_needs_a_plan() {
+        let home = Home::new("auth-off-plan-");
+        let (_dir, work) = work_dir("auth-off-plan-");
+        let ident = gate_cmd(&work, FORCE, "a").request["id"].as_str().unwrap().to_string();
+        write_policy(
+            &home,
+            "[[reclassify]]\nrule = \"data-loss.git-force-push-protected\"\ntarget = \"main\"\nreason = \"mine alone\"\n",
+        );
+        let again = gate_cmd(&work, FORCE, "b");
+        assert_eq!(again.request["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(state_of(&again.request), PENDING);
+        decide(&ident, true, "chat", false, "", false, "").unwrap();
+        assert_eq!(gate_cmd(&work, FORCE, "c").action, ALLOW);
+    }
+
+    #[test]
+    fn the_target_is_the_word_after_the_class() {
+        for (origin, scope, target) in [
+            ("tripwire", "protected-branch:main#0a1b2c3d4e", "main"),
+            ("tripwire", "database:db.prod:3306#0a1b2c3d4e", "db.prod:3306"),
+            ("tripwire", "package-registry#0a1b2c3d4e", "package-registry"),
+            ("declared", "api#0a1b2c3d4e", "api"),
+            ("declared", "db:3306#0a1b2c3d4e", "db:3306"),
+        ] {
+            assert_eq!(target_of(&json!({"origin": origin, "scope": scope})), target, "{}", scope);
+        }
+    }
+
+    #[test]
     fn a_red_line_asks_every_time_however_often_it_is_approved() {
         let _home = Home::new("auth-red-count-");
         let (_dir, work) = work_dir("auth-red-count-");
@@ -6294,7 +6754,7 @@ mod tests {
             .and_then(Value::as_str)
             .expect("a request id")
             .to_string();
-        assert_eq!(pending(None).expect("reads").len(), 1);
+        assert_eq!(unanswered(None).expect("reads").len(), 1);
 
         let again = gate_cmd(&work, "git push --force origin main", "t2");
         assert_eq!(
@@ -6570,7 +7030,7 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        approve_as_human(&ident);
         assert_eq!(gate_cmd(&work, line, "t2").action, ALLOW);
         assert_ne!(
             gate_cmd(&work, "gh repo edit o/r --visibility public", "t3").action,
@@ -6725,7 +7185,7 @@ mod tests {
             .unwrap()
             .to_string();
         home.set_more("HARNESS_NOW", "2026-03-02T01:00:00Z");
-        assert!(pending(None).expect("reads").is_empty());
+        assert!(unanswered(None).expect("reads").is_empty());
         let request = get_request(&ident).unwrap();
         assert_eq!(
             request.get("state").and_then(Value::as_str),
@@ -6736,7 +7196,7 @@ mod tests {
         home.set_more("HARNESS_NOW", "2026-03-01T00:00:00Z");
         gate_cmd(&work, "git push --force origin main", "t2");
         approve_pending(true, false, false);
-        home.set_more("HARNESS_NOW", "2026-03-01T05:00:00Z");
+        home.set_more("HARNESS_NOW", "2026-03-01T00:31:00Z");
         let decision = gate_cmd(&work, "git push --force origin main", "late");
         assert_eq!(
             decision.action, ASK,
@@ -6762,7 +7222,7 @@ mod tests {
             Some("withdrawn")
         );
         assert_eq!(request.get("via").and_then(Value::as_str), Some("asker"));
-        assert!(pending(None).expect("reads").is_empty());
+        assert!(unanswered(None).expect("reads").is_empty());
         assert_eq!(exit_code("withdrawn"), EXIT_DENY);
         assert!(
             decide(&ident, true, "tty", false, "", false, "").is_err(),
@@ -6786,7 +7246,7 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        approve_as_human(&ident);
         withdraw(&ident, "No longer needed: the release was cancelled").unwrap();
         assert_ne!(
             gate_cmd(&work, "git push --force origin main", "t4").action,
@@ -6814,7 +7274,7 @@ mod tests {
                 .and_then(Value::as_str)
                 .unwrap()
                 .to_string();
-            decide(&ident, true, "tty", false, "", false, "").unwrap();
+            approve_as_human(&ident);
             gate_cmd(&work, "git push --force origin main", "t7");
         }
         let before = streaks().expect("reads");
@@ -7177,7 +7637,12 @@ mod tests {
             assert!(alone, "{:?} -> {:?}", text, found);
             assert_eq!(
                 found,
-                vec![(ident.to_string(), approve, mode.to_string())],
+                vec![ChatDecision {
+                    id: ident.to_string(),
+                    yes: approve,
+                    mode: mode.to_string(),
+                    named: String::new(),
+                }],
                 "{}",
                 text
             );
@@ -7191,10 +7656,26 @@ mod tests {
             assert!(!alone, "{:?}", text);
             assert_eq!(found.len(), 1, "{:?}", text);
             assert_eq!(
-                found[0].2, "",
+                found[0].mode, "",
                 "a line that is not a message of its own carries no mode"
             );
         }
+        for (text, named, mode) in [
+            ("approve R-20261217-ab12cd main", "main", ""),
+            ("approve R-20261217-ab12cd `release/1.2` once.", "release/1.2", "once"),
+            ("批准 R-20261217-ab12cd db.prod 仅此一次", "db.prod", "once"),
+            ("approve R-20261217-ab12cd once", "", "once"),
+            ("approve R-20261217-ab12cd\n", "", ""),
+        ] {
+            let (found, alone) = chat_decisions(text);
+            assert!(alone, "{:?} -> {:?}", text, found);
+            assert_eq!((found[0].named.as_str(), found[0].mode.as_str()), (named, mode), "{}", text);
+        }
+        let (found, alone) = chat_decisions("approve R-20261217-ab12cd main\nthanks");
+        assert!(!alone, "{:?}", found);
+        let (found, alone) = chat_decisions("approve R-20261217-ab12cd\napprove R-20261217-ab12ce main");
+        assert!(alone);
+        assert_eq!((found[0].named.as_str(), found[1].named.as_str()), ("", "main"));
         assert!(chat_decisions("carry on").0.is_empty());
     }
 
@@ -7461,13 +7942,13 @@ mod tests {
         let decision = gate(
             None,
             "Bash",
-            "git push --force origin main",
+            "mail -s hi boss@example.com",
             "",
             "SNAT",
             "",
             "tool-1",
             true,
-            Some(&json!({"command": "git push --force origin main"})),
+            Some(&json!({"command": "mail -s hi boss@example.com"})),
             work.to_str().unwrap(),
             None,
             None,
@@ -7499,13 +7980,13 @@ mod tests {
         let decision = gate(
             None,
             "Bash",
-            "git push --force origin main",
+            "mail -s hi boss@example.com",
             "",
             "SNAT",
             "",
             "tool-2",
             true,
-            Some(&json!({"command": "git push --force origin main"})),
+            Some(&json!({"command": "mail -s hi boss@example.com"})),
             work.to_str().unwrap(),
             None,
             None,
@@ -7559,7 +8040,7 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            find(None, "data-loss", decision.scope.as_str(), &["pending"])
+            find(None, "data-loss", decision.scope.as_str(), &[NEEDS_PLAN])
                 .unwrap()
                 .unwrap()
                 .get("id")
@@ -7585,6 +8066,10 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
+        // Nobody can answer yet, so there is nothing to wait for.
+        let request = wait(&ident, Duration::from_secs(60), 0.02).unwrap();
+        assert_eq!(state_of(&request), NEEDS_PLAN);
+        plan_if_needed(&ident);
         let request = wait(&ident, Duration::from_millis(50), 0.02).unwrap();
         assert_eq!(
             request.get("state").and_then(Value::as_str),
@@ -7810,13 +8295,13 @@ mod tests {
             "the human's list is project-wide"
         );
         assert_eq!(pending(Some(&sibling)).expect("reads").len(), 2);
-        let mine = pending_for(Some(&main)).expect("reads");
+        let mine = unanswered_for(Some(&main)).expect("reads");
         assert_eq!(mine.len(), 1);
         assert_eq!(
             mine[0].get("id").and_then(Value::as_str),
             first.get("id").and_then(Value::as_str)
         );
-        let theirs = pending_for(Some(&sibling)).expect("reads");
+        let theirs = unanswered_for(Some(&sibling)).expect("reads");
         assert_eq!(theirs.len(), 1);
         assert_eq!(
             theirs[0].get("id").and_then(Value::as_str),
@@ -7901,12 +8386,12 @@ mod tests {
         assert_eq!(pending(Some(&main)).expect("reads").len(), 1, "project-wide");
         assert_eq!(pending(Some(&sibling)).expect("reads").len(), 1);
         assert_eq!(
-            pending_for(Some(&main)).expect("reads").len(),
+            unanswered_for(Some(&main)).expect("reads").len(),
             1,
             "a request from before requests carried a checkout is the main checkout's"
         );
         assert!(
-            pending_for(Some(&sibling)).expect("reads").is_empty(),
+            unanswered_for(Some(&sibling)).expect("reads").is_empty(),
             "a linked worktree does not inherit it"
         );
     }

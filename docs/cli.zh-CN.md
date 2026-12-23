@@ -109,11 +109,12 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth check` | 任何人 | 这个操作需要批准吗？不改变任何东西。单个参数会被当作整条命令行（`'cd pkg && npm publish'`）；多个参数是同一命令的多个词 |
 | `harness auth request` | Agent | 在绊线抓不到的不可撤销操作前请示 |
 | `harness auth wait` | Agent | 阻塞直到请求被答复 |
+| `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
 | `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
-| `harness auth approve` | 人 | 批准请求；`--once` 不计入连续次数，`--always` 立即生成长期授权 |
+| `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |

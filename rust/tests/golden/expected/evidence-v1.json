@@ -320,7 +320,7 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
@@ -332,7 +332,7 @@
         {
           "step": 4,
           "exit": 3,
-          "out": "Waiting for the human: Apply the migrations (<ID:R>) [pending] data-loss/prod-migrate#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R>` as a message of its own in the chat, or run `harness auth approve <ID:R>` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "On a red line, and the human has not been asked yet: Apply the migrations (<ID:R>) [needs-plan] data-loss/prod-migrate#<FP>\n  first say what it affects and how it is undone:\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\n",
           "err": ""
         }
       ],

@@ -77,7 +77,7 @@ timeout_seconds = 15
 [auth]
 auto_after = 3               # approvals in a row before a standing grant; policy.toml can override per scenario
 request_ttl_hours = 24       # an unanswered request expires
-approval_ttl_hours = 4       # an unused approval expires
+approval_ttl_hours = 4       # an unused approval expires (a red line's after 30 minutes at most)
 native_prompt = "auto"       # Claude Code's own prompt: "auto" (only when you are there) | "always" | "never"
 chat_approval = true         # `approve R-…` sent as a message of its own in the agent's chat is your answer
 channels = []                # chat bridges allowed to relay your decisions; see "Notify" below
@@ -296,7 +296,7 @@ rev = ""                     # tag or commit on the org-packs repo
 {
   "kind": "approval",
   "title": "Approval needed: Data or history is destroyed (protected-branch:main#baadb3a010)",
-  "body": "git push --force origin main\n\nApprove: harness auth approve R-20260301-a1b2c3 ...",
+  "body": "git push --force origin main\n\nRead by harness:\n  Target: main ...",
   "urgent": true,
   "engineer": "ada-buildbox",
   "engineer_name": "Ada",

@@ -55,8 +55,9 @@ harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three time
 ```text
 agent   git push --force origin main
 harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-你      approve R-20260301-a1b2c3
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is on a red line.
+agent   harness auth plan R-20260301-a1b2c3 --impact "two commits leave main" --rollback "push 4f1c2aa back"
+你      approve R-20260301-a1b2c3 main
 ```
 
 关掉这场会话。用同一位工程师、在同一工作目录另开一场，问还剩什么、怎样才算做完。`harness brief` 从交接里回答，无需再贴第一场聊天。

@@ -4000,7 +4000,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     )
                 });
             }
-            "approvals" => match auth::pending_for(Some(&project)) {
+            "approvals" => match auth::unanswered_for(Some(&project)) {
                 Err(error) => results.push(result(
                     item_id,
                     text,

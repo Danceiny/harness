@@ -1,0 +1,49 @@
+{
+  "as_of": "2026-12-22T09:50:00Z",
+  "cases": [
+    {
+      "id": "Q-edb47abb",
+      "version": "v1",
+      "hypothesis": "a check for `claims:alpha` (an outcome was claimed with no run behind it (alpha)) removes the stop-gate wall met 3× on T-20261222-a",
+      "evidence": [
+        "journal:stall:claims:alpha"
+      ],
+      "reconsider_if": "the wall stops appearing after the check is kept",
+      "authorization": "granted",
+      "signal": "none",
+      "costs": {
+        "human_minutes": {
+          "save": 60,
+          "delay": 5,
+          "review": 5,
+          "basis": "synthetic demo wait estimate"
+        }
+      },
+      "wait": {
+        "owner": "rsi-owner",
+        "trigger": "upstream release notes show the cached schema index",
+        "review_at": "2026-12-23T09:00:00Z",
+        "fallback": "start immediately with the current reader"
+      }
+    },
+    {
+      "id": "Q-f03f9710",
+      "version": "v1",
+      "hypothesis": "a check for `claims:gamma` (an outcome was claimed with no run behind it (gamma)) removes the stop-gate wall met 2× on T-20261222-a",
+      "evidence": [
+        "journal:stall:claims:gamma"
+      ],
+      "reconsider_if": "the wall stops appearing",
+      "authorization": "granted",
+      "signal": "none",
+      "costs": {
+        "human_minutes": {
+          "save": 5,
+          "delay": 20,
+          "review": 5,
+          "basis": "synthetic demo wait estimate"
+        }
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 [简体中文](disk-budget.zh-CN.md)
 
-**RFC · proposed v1.** Read with [host resources](host-resources.md). Only the compiler profile change and the reference tests ship on this branch. The rules below require separate implementation and rollout.
+**RFC · proposed v1.** Read with [host resources](host-resources.md). This branch ships compiler profile changes, capacity-based doctor warnings and reference tests. The rules below require separate implementation and rollout.
 
 ## 1. What is expensive
 
@@ -22,11 +22,11 @@ Report logical length, allocated blocks, outside links, estimated reclaim and ob
 
 ## 3. Admission contract
 
-Trial constants in GiB, tunable after replay. For capacity C set floor L = min(20, max(2, ceil(0.03 C))) and resume H = L + min(8, max(1, ceil(0.01 C))). For tiny volumes with H ≥ C require an explicit smaller policy. At 460 GiB, L = 14 and H = 19. Include final log flush, evidence staging and atomic export in peak growth. Stop speculative work below H.
+Recompute per pool at admission, quota or mount change, overrun and after eviction. Never persist host results as project settings. C is current volume capacity limited by any known quota ceiling. Measure F separately so filling the disk cannot lower the floor. Trial ratios are 3% and 1%, rounded up to bytes. L = max(3% × C, W) and H = L + max(1% × C, J). W is p95 unreserved growth during the reaction window from pressure detection to stopping new writes. J is p95 available-space decline over one sampling interval. Use nearest rank over the last 50 valid windows in that pool with at least 20 samples. Include final log flush, evidence staging and export in the job budget.
 
 Under one short coordinator lock, read fresh free bytes F, active reservations R and requested growth B per pool. Admit iff F ≥ L + R + B everywhere. Persist all reservations together before spawn. Hold full reservations until release even if writes are reflected in F. This deliberate double charge avoids inferring ownership from unrelated frees. A rejected request queues without holding a compute slot. Resume after pressure only when F ≥ R + max(H, L + B). Recheck after every eviction batch.
 
-Example at F = 20 and R = 0. Two builds each request 4. The first reserves 4, the second sees 20 < 22 and waits. At F = 17 after release it still waits for 19. At 19 admit one. If B + L exceeds pool capacity, reject immediately with the shortfall. Never wait forever for a job that cannot fit.
+Today doctor probes the engineer home volume on each run for a capacity-only warning, without history or admission control. The proposed scheduler recomputes under lock and keeps the pressure latch until the new resume condition holds. Scope samples by pool and mount generation. Recalibrate after remounts, gaps or stale samples. When attribution is unavailable, use total decline conservatively for W. Without valid history allow only observation or a single explicitly bounded calibration. Unknown capacity, overflow, H ≥ C or B + L > C block automatic admission with a reason. Explain C, F, W, J, L, H, sample age and decision basis.
 
 Estimate by toolchain, phase, target, profile and cold/warm state. Sample private growth and pool lows every second plus phase boundaries. For ≥20 valid samples use 1.25 × nearest-rank p95 of the last 50, rounded up to MiB, bounded below by any recent overrun. Exclude interrupted samples from successes and retain their peaks as lower bounds. Unknown jobs require an operator bound or a single isolated calibration with a specified limit. Never interpret missing metrics as zero.
 

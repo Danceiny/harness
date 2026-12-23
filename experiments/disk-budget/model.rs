@@ -1,5 +1,7 @@
 //! Executable specification only. Abstract units, serialized ledger transitions,
 //! exact byte strings in place of digests. No filesystem writes or production locks.
+#[path = "../../rust/src/disk_budget.rs"]
+mod disk_budget;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,31 +39,43 @@ fn admit(pools: &mut [Pool], requests: &[u64]) -> bool {
 }
 
 fn pool(free: u64) -> Pool {
+    let (low, high) = disk_budget::watermarks(100, Some(2), Some(5)).unwrap();
     Pool {
         free,
         reserved: 0,
-        low: 14,
-        high: 19,
+        low,
+        high,
         pressure: false,
     }
 }
 
 #[test]
 fn last_grant_and_pressure_latch() {
-    let mut p = [pool(20)];
+    let mut p = [pool(10)];
     assert!(admit(&mut p, &[4]));
     assert!(!admit(&mut p, &[4]));
     assert_eq!(p[0].reserved, 4);
     p[0].reserved = 0;
-    for free in [17, 18, 19] {
+    let resume = p[0].high;
+    for free in [resume - 2, resume - 1, resume] {
         p[0].free = free;
-        assert_eq!(admit(&mut p, &[4]), free == 19);
+        assert_eq!(admit(&mut p, &[4]), free == resume);
     }
 }
 
 #[test]
+fn same_free_space_changes_decision_after_a_burst() {
+    let mut p = [pool(10)];
+    let (low, high) = disk_budget::watermarks(100, Some(8), Some(2)).unwrap();
+    p[0].low = low;
+    p[0].high = high;
+    assert!(!admit(&mut p, &[4]));
+    assert_eq!(p[0].reserved, 0);
+}
+
+#[test]
 fn second_pool_veto_never_leaks_a_grant() {
-    let mut p = [pool(100), pool(15)];
+    let mut p = [pool(100), pool(4)];
     assert!(!admit(&mut p, &[8, 2]));
     assert_eq!([p[0].reserved, p[1].reserved], [0, 0]);
     assert!(p[1].pressure);
@@ -80,7 +94,7 @@ fn exhaustive_serial_orders_respect_floor() {
                         let before = p[0].reserved;
                         if admit(&mut p, &[request]) {
                             assert_eq!(p[0].reserved, before + request);
-                            assert!(p[0].reserved + 14 <= free);
+                            assert!(p[0].reserved + p[0].low <= free);
                         } else {
                             assert_eq!(before, p[0].reserved);
                         }

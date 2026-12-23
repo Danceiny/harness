@@ -25,6 +25,7 @@ All notable changes to this project are recorded here. The format follows
   the closure line show `waived until <when> (because <class>; compensate: <control>)` or `waiver expired
   <when>`; `harness record` counts waived items by class. Docs (EN + zh-CN): concepts, authorization and cli;
   `rust/command-line.txt` regenerated.
+- **Frontend submodule bootstrap experiment (P1-1, #102).** `experiments/host-102/` adds an offline, re-runnable experiment for path-selective frontend submodule initialization, gitlink checks, pinned frozen offline installs, a shared pnpm content store with checkout-local writable trees, a reuse key covering submodule content including dirty inputs, lockfile, workspace manifests, patches, Node ABI, package manager, OS/arch/libc, build flags and relevant environment (missing inputs are a miss; secrets never enter keys or logs), serialized per-key population, atomic publish and producer-failure tolerance, plus a backend-only path. `sh experiments/host-102/replay.sh` runs the 24 tests and both benchmark arms; `rust/tests/host_102.rs` wires it into `make verify`. No Rust product code or CLI changed.
 - **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
   `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
   paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest

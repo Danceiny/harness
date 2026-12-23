@@ -1880,6 +1880,17 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     if task.state == "done" || task.state == "cancelled" {
         bail!("{} is already {}", task.id, task.state);
     }
+    let files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
+    if !files.is_empty() {
+        let mut session = tasks::current_session();
+        if session.is_empty() {
+            session = task.session.clone();
+        }
+        if let Some(message) = crate::delivery::require(&mut task, &files, &session)? {
+            say(&message);
+            return Ok(EXIT_NOT_DONE);
+        }
+    }
     let summary = util::one_line(args.opt("summary"), 200);
     if summary.chars().count() < 8 {
         return Err(HarnessError::new(
@@ -3931,6 +3942,23 @@ mod tests {
             cmd_task_show(&args("task show", &[], &["T-20200101-nope"]))
         });
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn output_in_a_long_summary_is_checked_before_truncation() {
+        let mut home = Home::new("work-delivery-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("Clear terms"))], "Trial");
+        std::fs::write(root.join("terms.pdf"), "Invitation").unwrap();
+        let summary = format!("{} [terms](terms.pdf)", "Introduction ".repeat(25));
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args("done", &[("summary", word(&summary))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(out_of(&cell).contains("Output review pending"));
+        assert_eq!(tasks::load(&id).unwrap().dod.len(), 2);
     }
 
     #[test]

@@ -39,7 +39,8 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 - 任何会改变用户所依赖行为的改动，先开 issue。
 - 每个拉取请求只做一项改动，并在描述里说明原因：原来哪里不对、现在是什么、你怎么知道。
 - `make verify` 必须通过；CI 会在 Linux 上运行它，并运行安装脚本的测试。
-- 在 `CHANGELOG.md` 的「Unreleased」（中文版为「未发布」）下加一行。
+- 在 `CHANGELOG.md` 和 `CHANGELOG.zh-CN.md` 的 `[Unreleased]` 下各加一行。
+- 发版提交把两个文件里 `[Unreleased]` 的条目移到该版本带日期的小节，并更新文末的比较链接。
 
 ## 添加集成
 

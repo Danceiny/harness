@@ -18,64 +18,44 @@ All notable changes to this project are recorded here. The format follows
   verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
   take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
 
+- **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
+
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
 
+### Changed
+
+- **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
+
+### Fixed
+
+- **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
+  verdicts could miss it, so an old pass could be reused.
+
+## [0.2.4] - 2026-12-23
+
+### Added
+
 - Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
-
 - **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.
-
 - **Honest integration gaps for Issue 11, without raising any tool to enforced.** README and integrations pages now match `integrations.rs`. ZCode is `documented`: hooks are installed from the recorded contract, no live ZCode session was re-run here, and earlier removal left `hooks.enabled` true. The capability matrix no longer says Gemini CLI is unwired after ECO-02; the level stays `experimental`. `harness doctor` reports Claude Code `disableAllHooks: true` when it can read that setting, and reports a tool whose directory is here but whose CLI cannot start. Grok Build and CodeBuddy CLI get experimental hooks from their published contracts. Antigravity's native dialect is still unwired; agent-hooks can install its adapter when that binary is on PATH. No live model session was run for this change.
+
+## [0.2.3] - 2026-12-23
+
+### Added
 
 - **Per-place gate slots (Closes #9).** A place admits two heavy gates at once by default, so `harness verify` stays parallel across checkouts. The project's verification gate takes a slot when it runs; `make verify` enters the same queue through `harness queue run -- make verify`. `harness queue status` shows holders and waiters, with pid and process group. A dead holder whose gate group is gone is reclaimed; a waiter that stops heartbeating past the TTL is dropped. `HARNESS_PLACE_SLOTS` sets the count. Handoff refreshes and checkpoints take the same advisory lock as the other shared writes. Journal appends stay unlocked after a concurrent append test kept every line intact.
 
-- **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
+### Fixed
 
-- **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
-  gains optional `--until <when>` (the same durations, clock times and ISO dates `--due` takes; a past moment
-  is refused), `--compensate "<control>"` and `--because <class>` (validated against the project's `[priority]
-  ladder`; an unknown class is refused listing the allowed ones). `Item` stores `waived_until`,
-  `waive_compensate` and `waive_because` with serde defaults and skip-when-empty, so old `task.json` records
-  and plain `dod waive --why` stay byte-identical. An expired waiver re-opens itself: `evaluate` returns the
-  item as a failing verdict whose detail says `waiver expired <when>` with the compensating control and the
-  original why, so `harness dod check` exits non-zero, `harness done` cannot close and the stop gate refuses.
-  The first time an expiry is seen (in `dod check`, `done` or the stop gate) one queued follow-up task
-  `Re-check waiver <item> on <task>` (acceptance: the waived item is fixed or the waiver renewed) is created
-  without taking focus, its id is kept on the item (`waive_followup`) and `dod.waive_expired` is journalled;
-  calling again creates nothing. `harness task show`, `harness dod list`, the session brief, the handoff and
-  the closure line show `waived until <when> (because <class>; compensate: <control>)` or `waiver expired
-  <when>`; `harness record` counts waived items by class. Docs (EN + zh-CN): concepts, authorization and cli;
-  `rust/command-line.txt` regenerated.
+- **RSI-016 result files stay complete JSON under `make verify`.** `experiments/rsi-016/policy.py` writes result files by renaming a sibling temp file into place, so a reader never sees the truncated destination that `Path.write_text` leaves while rewriting. `rust/tests/rsi_016.rs` also runs the Python suite and `replay.sh` one after the other, because the replay rewrites the same committed `results/` files the suite reads.
+
+## [0.2.2] - 2026-12-23
+
+### Added
+
 - **Frontend submodule bootstrap experiment (P1-1, #102).** `experiments/host-102/` adds an offline, re-runnable experiment for path-selective frontend submodule initialization, gitlink checks, pinned frozen offline installs, a shared pnpm content store with checkout-local writable trees, a reuse key covering submodule content including dirty inputs, lockfile, workspace manifests, patches, Node ABI, package manager, OS/arch/libc, build flags and relevant environment (missing inputs are a miss; secrets never enter keys or logs), serialized per-key population, atomic publish and producer-failure tolerance, plus a backend-only path. `sh experiments/host-102/replay.sh` runs the 24 tests and both benchmark arms; `rust/tests/host_102.rs` wires it into `make verify`. No Rust product code or CLI changed.
-- **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
-  `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
-  paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest
-  class (`incident`, `exposure`, `gate`; a custom ladder's classes above its last) is refused without at least
-  one non-empty `--tried` entry or without `--why-human`, naming the missing flag; a task with no severity or at
-  the lowest class blocks with `--reason`/`--need` exactly as before, and `--reason`/`--need` and
-  `[gates].require_block_recommendation` keep their checks. `Blocked` stores `tried` and `why_human` with serde
-  defaults and skip-when-empty, so old `task.json` records and blocks without them stay byte-identical. The stop
-  gate refuses a blocked above-hygiene task whose blocker lacks either, with a message naming the flags and the
-  class (counted in the existing stall limits like other reasons), and lets it through once both are recorded and
-  an ask is sent; the blocked-task hint names `--tried`/`--why-human` for tasks above `hygiene`. `harness task
-  show`, the session brief (default and trimmed), the handoff managed block and `harness board` show the tried
-  paths and why-human, unchanged when empty. Docs (EN + zh-CN): concepts, authorization and cli now say what is
-  enforced; `rust/command-line.txt` regenerated. Slice 3 (`dod waive --until/--compensate`) follows.
-- **Priority ladder and task `severity` (Item 37, slice 1 — owner approved 2026-12-22).**
-  `.harness/project.toml` gains an optional `[priority] ladder`: precedence classes highest first, default
-  `incident > exposure > gate > hygiene`. `harness task new` and `harness task edit` take `--severity
-  <class> [--severity-evidence "<fact>"]`: a class above the ladder's lowest (`hygiene` by default) is refused
-  without a non-empty fact, a class not on the ladder is refused listing the allowed ones, `--severity none`
-  clears both. `severity` / `severity_evidence` are stored on the task record (omitted when empty, so old
-  records stay byte-identical), shown in `task show`, the session brief (which also prints the ladder and the
-  gate-conflict rule), the handoff and the closure line (`harness record` counts closed tasks by severity),
-  and `harness board` sorts by class first: an `incident` P1 before a `hygiene` P0; a board where no task has
-  a severity is unchanged. `harness doctor` prints the ladder in force. Docs (EN + zh-CN): the ladder and the
-  gate-conflict default (a lower gate that exists to prevent the higher-class harm is not a conflict — find a
-  path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
-  --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
-- **Shared-adapter rehearsal on two tools (#91, ECO-02).** `experiments/eco-02/` tries one borrowed-adapter path (one `~/.agent-hooks/hooks.json` entry, one shared skill, one project contract) on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5 — on one handed-over task: worker 1 wires Gemini CLI and does D1; worker 2 reuses the same wiring with OpenCode, imports the task bundle, does D2 and closes the task. The real adapter is not on PATH here, so a labeled stand-in (`stub/`) is used; levels stay `experimental`. The replay checks the handoff, the preserved foreign hooks, the single harness `Stop`, the rollback, the failure examples, one relevant and one unrelated upgrade, a deferral record with a `harness evolve queue --timing` replay, and a cost table whose independent baseline and human minutes are unknown (never 0). Decision: keep the in-house adapter glue (`adapter_wire` + `normalize_borrowed_payload`) until a live run with the real adapter passes; drop the idea of a native in-kernel dialect. `sh experiments/eco-02/replay_eco02.sh`; `rust/tests/eco_02.rs` runs the 107 offline checks and 11 tests in `make verify`.
 - **SELL-08 customer trial window in the RSI schedule (`experiments/sell-08/`, issue #89).** Offline
   rehearsal on synthetic data only (no publishing, customer contact, telemetry or money): one
   replayable request per need carries problem evidence, the observation window start/end with its
@@ -110,6 +90,69 @@ All notable changes to this project are recorded here. The format follows
   assumptions that still need a real customer. Tests: `experiments/sell-02/test_sell02.py` (23) and
   `rust/tests/sell02.rs` (3); replay `sh experiments/sell-02/replay_sell02.sh`. No Rust product code
   changed; market validation stays TODO.
+- **Lease environment and frontend cache/service reuse (P1-3, #104).** `harness lease add` gains an
+  optional `--env <name>` (`dev`, `staging`, `prod`, ...), stored on the lease record (omitted when empty,
+  so existing `leases.json` records and outputs stay byte-identical) and shown by `harness lease list` as
+  `[dev]`. A lease now names its task, its checkout (`root`) and its environment, so the same port or
+  browser-profile name in two environments is two things, never one. `harness gc` and lease release are
+  unchanged in behaviour: an active consumer (a live process, an unexpired lease, an open task) keeps its
+  lease; a crashed owner's lease is due at once and its recorded cleanup runs. The offline experiment
+  `experiments/host-104/` proves the cache and service rules: an input-addressed immutable build cache
+  (all inputs in the key; a changed or missing input is a miss; a read-only cache is reused across
+  checkouts while writable outputs stay checkout-local), lease-backed ports, browser profiles, watchers and
+  dev servers per task/checkout/environment, and reclaim that leaves no unclaimed listener — with measured
+  warm-vs-cold build times and idle-process counts separated from simulated ones. Tests:
+  `experiments/host-104/tests/test_host104.py` and `rust/tests/host_104.rs`.
+- [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
+
+## [0.2.1] - 2026-12-23
+
+### Added
+
+- **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
+- **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
+  gains optional `--until <when>` (the same durations, clock times and ISO dates `--due` takes; a past moment
+  is refused), `--compensate "<control>"` and `--because <class>` (validated against the project's `[priority]
+  ladder`; an unknown class is refused listing the allowed ones). `Item` stores `waived_until`,
+  `waive_compensate` and `waive_because` with serde defaults and skip-when-empty, so old `task.json` records
+  and plain `dod waive --why` stay byte-identical. An expired waiver re-opens itself: `evaluate` returns the
+  item as a failing verdict whose detail says `waiver expired <when>` with the compensating control and the
+  original why, so `harness dod check` exits non-zero, `harness done` cannot close and the stop gate refuses.
+  The first time an expiry is seen (in `dod check`, `done` or the stop gate) one queued follow-up task
+  `Re-check waiver <item> on <task>` (acceptance: the waived item is fixed or the waiver renewed) is created
+  without taking focus, its id is kept on the item (`waive_followup`) and `dod.waive_expired` is journalled;
+  calling again creates nothing. `harness task show`, `harness dod list`, the session brief, the handoff and
+  the closure line show `waived until <when> (because <class>; compensate: <control>)` or `waiver expired
+  <when>`; `harness record` counts waived items by class. Docs (EN + zh-CN): concepts, authorization and cli;
+  `rust/command-line.txt` regenerated.
+- **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
+  `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
+  paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest
+  class (`incident`, `exposure`, `gate`; a custom ladder's classes above its last) is refused without at least
+  one non-empty `--tried` entry or without `--why-human`, naming the missing flag; a task with no severity or at
+  the lowest class blocks with `--reason`/`--need` exactly as before, and `--reason`/`--need` and
+  `[gates].require_block_recommendation` keep their checks. `Blocked` stores `tried` and `why_human` with serde
+  defaults and skip-when-empty, so old `task.json` records and blocks without them stay byte-identical. The stop
+  gate refuses a blocked above-hygiene task whose blocker lacks either, with a message naming the flags and the
+  class (counted in the existing stall limits like other reasons), and lets it through once both are recorded and
+  an ask is sent; the blocked-task hint names `--tried`/`--why-human` for tasks above `hygiene`. `harness task
+  show`, the session brief (default and trimmed), the handoff managed block and `harness board` show the tried
+  paths and why-human, unchanged when empty. Docs (EN + zh-CN): concepts, authorization and cli now say what is
+  enforced; `rust/command-line.txt` regenerated. Slice 3 (`dod waive --until/--compensate`) follows.
+- **Priority ladder and task `severity` (Item 37, slice 1 — owner approved 2026-12-22).**
+  `.harness/project.toml` gains an optional `[priority] ladder`: precedence classes highest first, default
+  `incident > exposure > gate > hygiene`. `harness task new` and `harness task edit` take `--severity
+  <class> [--severity-evidence "<fact>"]`: a class above the ladder's lowest (`hygiene` by default) is refused
+  without a non-empty fact, a class not on the ladder is refused listing the allowed ones, `--severity none`
+  clears both. `severity` / `severity_evidence` are stored on the task record (omitted when empty, so old
+  records stay byte-identical), shown in `task show`, the session brief (which also prints the ladder and the
+  gate-conflict rule), the handoff and the closure line (`harness record` counts closed tasks by severity),
+  and `harness board` sorts by class first: an `incident` P1 before a `hygiene` P0; a board where no task has
+  a severity is unchanged. `harness doctor` prints the ladder in force. Docs (EN + zh-CN): the ladder and the
+  gate-conflict default (a lower gate that exists to prevent the higher-class harm is not a conflict — find a
+  path that satisfies both; otherwise take the higher class and record an exception). Slice 2 (`task block
+  --tried/--why-human`, `dod waive --until/--compensate` enforcement) follows.
+- **Shared-adapter rehearsal on two tools (#91, ECO-02).** `experiments/eco-02/` tries one borrowed-adapter path (one `~/.agent-hooks/hooks.json` entry, one shared skill, one project contract) on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5 — on one handed-over task: worker 1 wires Gemini CLI and does D1; worker 2 reuses the same wiring with OpenCode, imports the task bundle, does D2 and closes the task. The real adapter is not on PATH here, so a labeled stand-in (`stub/`) is used; levels stay `experimental`. The replay checks the handoff, the preserved foreign hooks, the single harness `Stop`, the rollback, the failure examples, one relevant and one unrelated upgrade, a deferral record with a `harness evolve queue --timing` replay, and a cost table whose independent baseline and human minutes are unknown (never 0). Decision: keep the in-house adapter glue (`adapter_wire` + `normalize_borrowed_payload`) until a live run with the real adapter passes; drop the idea of a native in-kernel dialect. `sh experiments/eco-02/replay_eco02.sh`; `rust/tests/eco_02.rs` runs the 107 offline checks and 11 tests in `make verify`.
 - **Research timing (#86).** `harness evolve queue --timing FILE` explains when to start, try a small experiment, wait or stop. The original ranking and budget stay intact.
 - **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
   records that a task's root cause lives above its layer. The task then gains an `escalation`
@@ -153,39 +196,6 @@ All notable changes to this project are recorded here. The format follows
   compatibility only). Docs that still placed task records in `.harness/tasks/<id>/` of the repository
   (`docs/concepts.md`, `docs/configuration.md`, `docs/architecture.md`, `docs/data-organization.md`,
   `docs/authorization.md`, `docs/integrations.md`, `docs/design-brief.md`, `rust/PORTING.md`) are fixed.
-
-- **Lease environment and frontend cache/service reuse (P1-3, #104).** `harness lease add` gains an
-  optional `--env <name>` (`dev`, `staging`, `prod`, ...), stored on the lease record (omitted when empty,
-  so existing `leases.json` records and outputs stay byte-identical) and shown by `harness lease list` as
-  `[dev]`. A lease now names its task, its checkout (`root`) and its environment, so the same port or
-  browser-profile name in two environments is two things, never one. `harness gc` and lease release are
-  unchanged in behaviour: an active consumer (a live process, an unexpired lease, an open task) keeps its
-  lease; a crashed owner's lease is due at once and its recorded cleanup runs. The offline experiment
-  `experiments/host-104/` proves the cache and service rules: an input-addressed immutable build cache
-  (all inputs in the key; a changed or missing input is a miss; a read-only cache is reused across
-  checkouts while writable outputs stay checkout-local), lease-backed ports, browser profiles, watchers and
-  dev servers per task/checkout/environment, and reclaim that leaves no unclaimed listener — with measured
-  warm-vs-cold build times and idle-process counts separated from simulated ones. Tests:
-  `experiments/host-104/tests/test_host104.py` and `rust/tests/host_104.rs`.
-
-- [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
-
-### Fixed
-
-- **A same-length edit made in the second git's index was written is seen.** The tree identity that keys cached
-  verdicts could miss it, so an old pass could be reused.
-
-- **RSI-016 result files stay complete JSON under `make verify`.** `experiments/rsi-016/policy.py` writes result files by renaming a sibling temp file into place, so a reader never sees the truncated destination that `Path.write_text` leaves while rewriting. `rust/tests/rsi_016.rs` also runs the Python suite and `replay.sh` one after the other, because the replay rewrites the same committed `results/` files the suite reads.
-- **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.
-- **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
-  - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.
-  - Tasks record the claiming session (`Task::session`, from `HARNESS_SESSION`) when created or focused in a session; hooks only inject or hold tasks matching the current checkout/root and session (or unclaimed tasks in that checkout). `harness task detach [task] [--session <id>]` gives a session-local exit without altering global task state.
-  - `inbox::strip_system_reminders` strips `<system-reminder>…</system-reminder>` blocks before logging so subagent reports and background notifications are never recorded as human messages and mixed prompts keep only the human's words.
-  - `post-tool` records `AskUserQuestion` / `AskQuestion` answers into the inbox (`source = "ask-user-question"`) so answers given in question dialogs can be triaged (including `--kind stop`).
-  - `stop` respects Claude Code's `stop_hook_active: true` flag and releases instead of looping infinitely.
-
-### Added
-
 - **SELL-04 follow-up: the #18 measurement stays a placeholder and the replay checks the handoff it resumes from (Refs #35).**
   The worked opportunity record and its template use `opp-20261221-parallel-verify-wait` (the id of the #34
   problem card) and cite #34 as a problem source; a new `measurement` block carries the four #34/#18 metrics
@@ -205,7 +215,6 @@ All notable changes to this project are recorded here. The format follows
   fails when an edition is missing, empty, has no switch link, or its heading structure or code block
   count drifts from the English page. `experiments/` records are historical and stay English-only; the
   scope and its reason are stated in `docs/README.md`. No Rust product behaviour changed.
-
 - **RSI-007 Gear ACE adapter experiment (`experiments/rsi-007/`, issue #23).** An external-process
   adapter drives the pinned Gear v0.2.5 ACE state machine (`rsi-gear` 0.2.5, tag `v0.2.5`, commit
   `cb89ebaf8602b613682d41e501d3e549246b8e1c`; hash-checked) over the `testing` playbook and emits
@@ -335,7 +344,6 @@ All notable changes to this project are recorded here. The format follows
   fallback for the checkout the task it names belongs to (or the main checkout when it cannot be
   attributed) and is never trusted by a linked worktree. Backward compatible with existing engineer
   homes.
-
 - **Per-checkout DoD state, merged under a lock (Refs #9, step 3).** The verdict cache
   (`dod-cache.json`), last verdicts (`dod-last.json`) and detected gate (`gates.json`) moved from
   `projects/<project>/` to `projects/<project>/checkouts/<checkout>/`, keyed by the checkout's git-dir
@@ -347,7 +355,6 @@ All notable changes to this project are recorded here. The format follows
   project-wide `dod-cache.json`, `dod-last.json` and `gates.json` are a one-time seed for the checkout
   of the task the old `dod-last.json` names (or for the main checkout when it cannot be attributed),
   are never trusted by a different checkout, and are left in place.
-
 - **Per-checkout contracts and approvals (Refs #9, step 4).** The accepted project contract is kept per
   checkout in `contracts/<place>.json` under `checkouts/<checkout>`: `contract::stored`, `in_force`,
   `review`, `dispute` and `accept` read and write the calling checkout's record, and every write is a
@@ -364,7 +371,6 @@ All notable changes to this project are recorded here. The format follows
   it. Requests from before this change have no `checkout` and belong to the main checkout. Golden cases
   `hooks-v1/pre-tool-refusal` and `hooks-v1/post-tool-grant` were re-recorded (the request record now
   carries `checkout`); the normalizer masks its digest as `<CHECKOUT>`.
-
 - **Stop gate: a completion claim with a leftover list is refused; no-task sessions are held too
   (issue #41).** A final message that says an outcome is reached and in the same breath lists what is
   still left ("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet)
@@ -379,7 +385,6 @@ All notable changes to this project are recorded here. The format follows
   and any older `task` record with no task linked stays an open item in `untriaged` and holds the
   stop like an untriaged message. New stop counters `leftover_blocks` and `no_task_blocks` follow
   the existing one-refusal rule; stalls still end the loop.
-
 - **SELL-06 local funnel replay (`experiments/sell-06/`, issue #37).** Three versioned local JSON Lines
   formats — individual events (`harness.sell.funnel.event/v1`: campaign version, channel `x`/`github`/`unknown`,
   anonymous trial id, time, `trial_started`, qualified `task_accepted` with human minutes, `reused`, `paid`
@@ -424,7 +429,6 @@ All notable changes to this project are recorded here. The format follows
   The seller-workflow org pack is plain files under `experiments/sell-04/pack/` (bound by
   `[packs]`/`[domains]` in the scratch site, named in the brief); no Rust product code changed.
   Tests: `experiments/sell-04/test_validator.py` (19 tests) and `rust/tests/sell04.rs`.
-
 - **Round token and cost budgets with reconciliation (A3 accounting, Refs #17).** `harness economics
   round --id <id> --tokens <n> --cost <usd>` starts a capped experiment round (50 % RSI, 10 %
   Storyteller & Seller, 40 % Organization & Ecosystem); `--uncapped` starts a replay-only round.
@@ -500,6 +504,46 @@ All notable changes to this project are recorded here. The format follows
 - **dsh integration notes** now name skills roots, headless JSON, and the official hook bridges. Level stays `contract` after a 2026-12-20 probe.
 - **Orca coexist notes** record a pane probe: harness session state stored the Orca pane key; Claude settings already held both hook sets.
 - **Scratch test homes clear agent markers.** `CURSOR_AGENT` and the other markers no longer leak from the shell that started `cargo test` into `integrate --remove` checks.
+
+### Changed
+
+- **README.** Both READMEs lay out the three-tier narrative (Vision, Promise, Mechanism), the attention-vs-token thesis (Verified Value per Human Attention Hour), independent verification, the upstream/downstream Seller loop, constraint-shaped organization design, and a clear boundary between what ships in 0.2 (with install and the sixty-second walkthrough on the front page) and what is still on the roadmap. Setup detail lives in the engineering guides.
+- **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
+  is sent back again however many times it is offered; the stall rule, not a second free pass, is the
+  way out. A paragraph below the conclusion may run to three conclusions' worth, so each layer is a
+  paragraph of its own; lists, tables and quotations are left to the total budget. A new engineer gets
+  the strict limits without configuring anything: conclusion 200, layer 600, five bold points (was 240
+  and seven). The contract and the skill every session loads say the rules in plain words: the outcome
+  in one sentence, one layer at a time, no internal name without a line of explanation.
+
+### Fixed
+
+- **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.
+- **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
+  - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.
+  - Tasks record the claiming session (`Task::session`, from `HARNESS_SESSION`) when created or focused in a session; hooks only inject or hold tasks matching the current checkout/root and session (or unclaimed tasks in that checkout). `harness task detach [task] [--session <id>]` gives a session-local exit without altering global task state.
+  - `inbox::strip_system_reminders` strips `<system-reminder>…</system-reminder>` blocks before logging so subagent reports and background notifications are never recorded as human messages and mixed prompts keep only the human's words.
+  - `post-tool` records `AskUserQuestion` / `AskQuestion` answers into the inbox (`source = "ask-user-question"`) so answers given in question dialogs can be triaged (including `--kind stop`).
+  - `stop` respects Claude Code's `stop_hook_active: true` flag and releases instead of looping infinitely.
+- **Two `make verify` runs at once no longer corrupt each other.** The golden corpus replayed every
+  case in a fixed seat (`/tmp/harness-golden/<case>`) and deleted and re-copied it per case, so a
+  second replay in another worktree broke the first: corrupted cases, wrong failures and leaked
+  `/tmp` directories. Each replay now seats every case under a private temporary root
+  (`$TMPDIR/harness-golden-<pid>-<seq>/<case>`), a World removes only its own root, and the next
+  replay sweeps roots whose pid is gone. Evidence ids, commits and exit codes stay bound to their
+  own run. Reproduced and measured in `experiments/rsi-006/` (Refs #18).
+- **`integrate` no longer rewrites a tracked file through a symlink.** With `AGENTS.md -> docs/agent-guidance/ENTRY.md`, both in git, the contract block landed in the project's own tracked document, dirtied the worktree and could break the repository's own gates. `InstructionBlock` now checks the symlink's target with `git ls-files --error-unmatch` and refuses; `--dry-run` says which tracked file it leaves alone, and `doctor` reports the obstacle instead of telling you to re-run `integrate`. A regular tracked file, or a symlink to an untracked one, is written as before.
+- **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
+- **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
+  compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every
+  run and `harness doctor` kept reporting the tool as out of date. `examples/policy-reinforcement.patch` adds
+  a deploy-script tripwire and the `tweets` match to an existing `policy.toml`.
+- The default session brief keeps pending approval IDs ahead of optional reminders. Both layouts flag any omitted IDs and point to `harness auth list` (#87).
+
+## [0.2.0] - 2026-12-19
+
+### Added
+
 - **`install.sh` installs the binary.** A release is downloaded for the machine (macOS on Apple Silicon and
   Intel, Linux on x86_64 and arm64) and its checksum verified; with the Rust toolchain (1.85 or later) the
   binary is built from source instead — from a checkout, or through the same one-liner with `--source`. It
@@ -527,18 +571,17 @@ All notable changes to this project are recorded here. The format follows
 - `harness-bridge::loopx_protocol`: todo add/show argv builders, response parsers, validation-command
   quoting, repository-identity parsing (bind/push state stays in `src/bridge/loopx.rs`).
 - `harness-bridge::decode_response`: OpenViking envelope unwrap shared with the bridge.
+- CI on every push and pull request: `make verify` on Linux, and the installer's tests with a build from
+  source; on macOS too once the repository is public.
+- `harness auth approve --always` and `approve R-… always` in the chat; `harness auth grant --like R-…`.
+- Tripwire `publish.release` (a non-draft `gh release create`); `git push --mirror` and `+branch` refspecs.
+- `[auth] protected_branches`, `chat_approval`, `channels`; `[stop] advance_queue`; rule keys `detect`,
+  `standing`, `target`, `target_input`.
+- `harness doctor` reports an unreadable record of approvals, grants that hold in every project, a damaged
+  task record and a project contract in dispute.
 
 ### Changed
 
-- **README.** Both READMEs lay out the three-tier narrative (Vision, Promise, Mechanism), the attention-vs-token thesis (Verified Value per Human Attention Hour), independent verification, the upstream/downstream Seller loop, constraint-shaped organization design, and a clear boundary between what ships in 0.2 (with install and the sixty-second walkthrough on the front page) and what is still on the roadmap. Setup detail lives in the engineering guides.
-
-- **The shape of a final message is checked at every stop, not once.** A message that is not a pyramid
-  is sent back again however many times it is offered; the stall rule, not a second free pass, is the
-  way out. A paragraph below the conclusion may run to three conclusions' worth, so each layer is a
-  paragraph of its own; lists, tables and quotations are left to the total budget. A new engineer gets
-  the strict limits without configuring anything: conclusion 200, layer 600, five bold points (was 240
-  and seven). The contract and the skill every session loads say the rules in plain words: the outcome
-  in one sentence, one layer at a time, no internal name without a line of explanation.
 - **The Python is out of the product.** `make verify` is `cargo test --workspace --all-targets
   --no-fail-fast` (every part runs, whatever another part says), the installer installs the binary, and
   the plugin's `bin/harness` launches it. The Python the binary was ported from is kept verbatim under
@@ -585,36 +628,12 @@ All notable changes to this project are recorded here. The format follows
   is approved. `harness init --accept` takes the file as it stands.
 - `harness auth check` reads one argument as a whole command line.
 
-### Added
-
-- CI on every push and pull request: `make verify` on Linux, and the installer's tests with a build from
-  source; on macOS too once the repository is public.
-- `harness auth approve --always` and `approve R-… always` in the chat; `harness auth grant --like R-…`.
-- Tripwire `publish.release` (a non-draft `gh release create`); `git push --mirror` and `+branch` refspecs.
-- `[auth] protected_branches`, `chat_approval`, `channels`; `[stop] advance_queue`; rule keys `detect`,
-  `standing`, `target`, `target_input`.
-- `harness doctor` reports an unreadable record of approvals, grants that hold in every project, a damaged
-  task record and a project contract in dispute.
-
 ### Removed
 
 - `HARNESS_PYTHON` and `HARNESS_FORCE_MINITOML`: there is no interpreter any more.
 
 ### Fixed
 
-- **Two `make verify` runs at once no longer corrupt each other.** The golden corpus replayed every
-  case in a fixed seat (`/tmp/harness-golden/<case>`) and deleted and re-copied it per case, so a
-  second replay in another worktree broke the first: corrupted cases, wrong failures and leaked
-  `/tmp` directories. Each replay now seats every case under a private temporary root
-  (`$TMPDIR/harness-golden-<pid>-<seq>/<case>`), a World removes only its own root, and the next
-  replay sweeps roots whose pid is gone. Evidence ids, commits and exit codes stay bound to their
-  own run. Reproduced and measured in `experiments/rsi-006/` (Refs #18).
-- **`integrate` no longer rewrites a tracked file through a symlink.** With `AGENTS.md -> docs/agent-guidance/ENTRY.md`, both in git, the contract block landed in the project's own tracked document, dirtied the worktree and could break the repository's own gates. `InstructionBlock` now checks the symlink's target with `git ls-files --error-unmatch` and refuses; `--dry-run` says which tracked file it leaves alone, and `doctor` reports the obstacle instead of telling you to re-run `integrate`. A regular tracked file, or a symlink to an untracked one, is written as before.
-- **The macOS notify example no longer loses notifications.** `examples/notify-desktop.sh` and the one-line example in `docs/configuration.md` read the title out of the environment with `system attribute`, and osascript fails with error -1700 for some text (a title that ends in 授权访问), so the notification was never shown. Both pass the title and the body in as arguments.
-- **ZCode no longer reads as out of date.** A ZCode hook keeps its timeout in `timeoutMs`; the wiring state
-  compared it with the `timeout` the other tools use, so `harness integrate zcode` rewrote the file on every
-  run and `harness doctor` kept reporting the tool as out of date. `examples/policy-reinforcement.patch` adds
-  a deploy-script tripwire and the `tweets` match to an existing `policy.toml`.
 - **Key's channel names the chat it answers.** A Key host keeps a workspace message for the web page unless
   it names the chat it is for, so an approval asked for outside a turn never reached an IM chat. The channel
   passes the chat in `HAPPYCLAW_CHAT_JID`.
@@ -653,7 +672,6 @@ All notable changes to this project are recorded here. The format follows
 - `install.sh --uninstall` finds the installation through its `.install` receipt; no `--dir`/`--bin` needed.
 - `install.sh` works as `sh install.sh`, prints `--help` when piped, and finishes before reporting a wiring failure.
 - Docs: a second engineer under one OS user sets `HARNESS_HOME` where its agent tools start.
-- The default session brief keeps pending approval IDs ahead of optional reminders. Both layouts flag any omitted IDs and point to `harness auth list` (#87).
 
 ## [0.1.0]
 
@@ -688,5 +706,10 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/Danceiny/harness/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/Danceiny/harness/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/Danceiny/harness/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Danceiny/harness/releases/tag/v0.1.0

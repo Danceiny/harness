@@ -1222,8 +1222,9 @@ pub fn record_in(path: &Path, entries: &[(String, Value)]) -> Result<(), String>
                 if !lines[close - 1].ends_with(',') {
                     lines[close - 1].push(',');
                 }
+                let added = rendered.len();
                 lines.splice(close..close, rendered);
-                close += 1;
+                close += added;
             }
         }
     }

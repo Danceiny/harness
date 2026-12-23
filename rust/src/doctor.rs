@@ -349,6 +349,16 @@ pub fn run(project: Option<&Project>) -> Report {
             },
         );
     }
+    for entry in policy.reclassified() {
+        report.add(
+            WARN,
+            format!(
+                "off the red line: {} on {} ({}); it still asks, and approvals are remembered",
+                entry.rule, entry.target, entry.reason
+            ),
+            "remove its [[reclassify]] (`harness auth policy --edit`) to put it back",
+        );
+    }
     let unreadable = auth::problem();
     if !unreadable.is_empty() {
         // Nothing that needs an approval runs until this is repaired: say so where the human looks.
@@ -375,6 +385,20 @@ pub fn run(project: Option<&Project>) -> Report {
                     ),
                     "",
                 );
+                for grant in grants.iter().filter(|grant| !policy.honours(grant)) {
+                    let field =
+                        |name: &str| grant.get(name).and_then(Value::as_str).unwrap_or_default();
+                    report.add(
+                        WARN,
+                        format!(
+                            "standing grant {} ({}/{}) is on a red line and no longer honoured",
+                            field("id"),
+                            field("scenario"),
+                            field("scope")
+                        ),
+                        format!("`harness auth revoke {}` removes it", field("id")),
+                    );
+                }
                 let everywhere: Vec<String> = grants
                     .iter()
                     .filter(|grant| {

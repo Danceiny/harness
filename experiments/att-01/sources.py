@@ -35,9 +35,9 @@ HUMAN_STATES = ("blocked", "paused", "stalled")
 # the pending authorization requests mapped from `auth list`, so it is skipped here.
 SKIPPED_DOD_ITEMS = ("approvals",)
 
-AUTH_LINE = re.compile(r"^(R-\d{8}-[0-9a-f]+) \[([a-z]+)\] ([^/\s]+)/(\S*) (?:— (.*))?$")
+AUTH_LINE = re.compile(r"^(.*) ?\((R-\d{8}-[0-9a-f]+)\) \[([a-z-]+)\] ([^/\s]+)/(.*)$")
 AUTH_ASKED = re.compile(r"^Asked: (\S+)\s+\(([^)]*)\)\s*$")
-AUTH_PROJECT = re.compile(r"^Project: (.*?)(?:\s\s+task: (\S+))?\s*$")
+AUTH_PROJECT = re.compile(r"^Project: (.*?)(?:\s\s+task: (?:.* \()?([^\s()]+)\)?)?\s*$")
 AUTH_WHY = re.compile(r"^Why it asks: (.*)$")
 AUTH_COMMAND = re.compile(r"^Command: (.*)$")
 EVIDENCE_ID = re.compile(r"^(E-\d{8}-[0-9a-f]+)\b")
@@ -79,7 +79,7 @@ def _make_event(task, kind, scope, request, owner, deadline, delay_cost, recomme
 # --- pure parsers -----------------------------------------------------------------------------
 
 def parse_auth_list(text):
-    """Pending request lines: `R-... [pending] scenario/scope — what`."""
+    """Pending request lines: `what (R-...) [pending] scenario/scope`."""
     requests = []
     for line in text.splitlines():
         line = line.strip()
@@ -90,13 +90,13 @@ def parse_auth_list(text):
             if line.startswith("No "):
                 continue
             raise ValueError("unrecognized auth list line: %r" % line)
-        ident, state, scenario, scope, what = match.groups()
+        what, ident, state, scenario, scope = match.groups()
         requests.append({
             "id": ident,
             "state": state,
             "scenario": scenario,
             "scope": scope,
-            "what": (what or "").strip(),
+            "what": what.strip(),
         })
     return requests
 

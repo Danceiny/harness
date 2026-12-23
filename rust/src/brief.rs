@@ -219,7 +219,7 @@ fn task_tag(task: &Task, moment: Moment) -> String {
         format!(" · {}", task.severity)
     };
     format!(
-        "{} [{} {}{}]",
+        "({}) [{} {}{}]",
         task.id,
         task.state,
         tasks::priority(task, Some(moment)),
@@ -264,7 +264,12 @@ fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> 
         .map(|r| {
             let id = r["id"].as_str().unwrap_or_default();
             let scenario = r["scenario"].as_str().unwrap_or_default();
-            format!("{id} ({scenario})")
+            let what = util::one_line(r["what"].as_str().unwrap_or_default(), 72);
+            if what.is_empty() {
+                format!("{scenario} ({id})")
+            } else {
+                format!("{what} ({id}) [{scenario}]")
+            }
         })
         .collect::<Vec<_>>()
         .join(", ");
@@ -272,31 +277,27 @@ fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> 
         return Ok(Some(format!("{prefix}{details}")));
     }
 
-    // Drop scenario descriptions before dropping any IDs.
+    // The budget is soft. Keep as many IDs as the compact layout could
+    // carry, but never remove the action that tells the reader what to approve.
     let mut line = prefix.to_string();
     let mut used = prefix.len();
+    let total = pending.iter().map(|r| r["id"].as_str().unwrap_or_default().len()).sum::<usize>()
+        + pending.len().saturating_sub(1) + prefix.len();
     for (i, request) in pending.iter().enumerate() {
         let id = request["id"].as_str().unwrap_or_default();
         let separator = if i == 0 { "" } else { ", " };
-        used += separator.len() + id.chars().count();
+        used += separator.len() + id.len();
         if i > 0 && used > limit {
-            line.push_str(&format!(
-                " (+{} more, check `harness auth list`)",
-                pending.len() - i
-            ));
-            // A pointer can cost more space than the remaining IDs themselves.
-            let compact = pending
-                .iter()
-                .map(|request| request["id"].as_str().unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if prefix.len() + compact.chars().count() <= line.chars().count() {
-                return Ok(Some(format!("{prefix}{compact}")));
+            let pointer = format!(" (+{} more, check `harness auth list`)", pending.len() - i);
+            if total > used - id.len() - separator.len() + pointer.len() {
+                line.push_str(&pointer);
+                break;
             }
-            break;
         }
+        let what = request["what"].as_str().filter(|s| !s.is_empty())
+            .or_else(|| request["scenario"].as_str()).unwrap_or("Unknown action");
         line.push_str(separator);
-        line.push_str(id);
+        line.push_str(&format!("{} ({id})", util::one_line(what, 32)));
     }
     Ok(Some(line))
 }
@@ -399,9 +400,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
     {
         let state = clock::status(Some(times_of(task)), Some(moment))?;
         body.push(format!(
-            "Task in hand: {} — {} — {}.",
-            task_tag(task, moment),
+            "Task in hand: {} {} — {}.",
             task.title,
+            task_tag(task, moment),
             clock::line(Some(times_of(task)), Some(moment))?
         ));
         if !task.goal.is_empty() {
@@ -514,8 +515,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             .map(|other| {
                 format!(
                     "{} {}",
-                    task_tag(other, moment),
-                    util::truncate(&other.title, 40)
+                    util::truncate(&other.title, 40),
+                    task_tag(other, moment)
                 )
             })
             .collect::<Vec<_>>()
@@ -659,9 +660,9 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
     if let Some(task) = open_task {
         let state = clock::status(Some(times_of(task)), Some(moment))?;
         must.push(format!(
-            "Task in hand: {} — {} — {}.",
-            task_tag(task, moment),
+            "Task in hand: {} {} — {}.",
             util::truncate(&task.title, 72),
+            task_tag(task, moment),
             clock::line(Some(times_of(task)), Some(moment))?
         ));
         if !task.goal.is_empty() {
@@ -1083,9 +1084,9 @@ pub fn prompt_line_for(
     {
         mode = clock::status(Some(times_of(task)), Some(moment))?.mode;
         parts.push(format!(
-            "{} \"{}\" — {}",
-            task_tag(task, moment),
+            "\"{}\" {} — {}",
             util::truncate(&task.title, 48),
+            task_tag(task, moment),
             clock::line(Some(times_of(task)), Some(moment))?
         ));
         parts.push(dod_line(task));
@@ -1227,9 +1228,9 @@ pub fn board(project: &Project) -> Result<String> {
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
     {
         lines.push(format!(
-            "  {} — {}",
-            task_tag(in_hand, moment),
-            in_hand.title
+            "  {} {}",
+            in_hand.title,
+            task_tag(in_hand, moment)
         ));
         lines.push(format!(
             "    {} · {}",
@@ -1284,9 +1285,9 @@ pub fn board(project: &Project) -> Result<String> {
             };
             let state = clock::status(Some(times_of(task)), Some(moment))?;
             lines.push(format!(
-                "  {} — {} — {}{}",
-                task_tag(task, moment),
+                "  {} {} — {}{}",
                 task.title,
+                task_tag(task, moment),
                 clock::due_phrase(&state),
                 extra
             ));
@@ -1299,8 +1300,8 @@ pub fn board(project: &Project) -> Result<String> {
         lines.push("ELSEWHERE (this engineer's other checkouts of the project)".to_string());
         for entry in &other_roots {
             lines.push(format!(
-                "  {} [{}] — {} — {}",
-                entry.id, entry.state, entry.title, entry.root
+                "  {} ({}) [{}] — {}",
+                entry.title, entry.id, entry.state, entry.root
             ));
         }
     }
@@ -1311,17 +1312,11 @@ pub fn board(project: &Project) -> Result<String> {
             .unwrap_or(moment);
         let asked = util::human_delta(moment.signed_duration_since(created));
         waiting.push(format!(
-            "  {} {}/{} — {} (asked {} ago) — approve: `harness auth approve {}`",
-            request.get("id").and_then(Value::as_str).unwrap_or(""),
-            request
-                .get("scenario")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
-            request.get("scope").and_then(Value::as_str).unwrap_or(""),
-            util::truncate(
-                request.get("what").and_then(Value::as_str).unwrap_or(""),
-                70
-            ),
+            "  {} ({}) {}/{} (asked {} ago) — approve: `harness auth approve {}`",
+            util::one_line(request["what"].as_str().unwrap_or("Unknown action"), 70),
+            request["id"].as_str().unwrap_or_default(),
+            request["scenario"].as_str().unwrap_or_default(),
+            request["scope"].as_str().unwrap_or_default(),
             asked,
             request.get("id").and_then(Value::as_str).unwrap_or("")
         ));
@@ -1557,7 +1552,7 @@ mod tests {
         );
         assert!(brief.contains("Now: "), "{}", brief);
         assert!(
-            brief.contains(&format!("Task in hand: {} [active", task.id)),
+            brief.contains(&format!("Task in hand: {} ({}) [active", task.title, task.id)),
             "{}",
             brief
         );
@@ -1589,7 +1584,7 @@ mod tests {
             brief
         );
         assert!(
-            brief.contains(&format!("Task in hand: {} [active P0 · exposure]", task.id)),
+            brief.contains(&format!("Task in hand: {} ({}) [active P0 · exposure]", task.title, task.id)),
             "{}",
             brief
         );
@@ -1617,7 +1612,7 @@ mod tests {
         tasks::save(&mut other).unwrap();
         let brief = session_brief(&project, "").unwrap();
         assert!(
-            brief.contains(&format!("{} [queued P1 · hygiene] Tidy docs", other.id)),
+            brief.contains(&format!("Tidy docs ({}) [queued P1 · hygiene]", other.id)),
             "{}",
             brief
         );
@@ -1720,10 +1715,10 @@ mod tests {
         tasks::save(&mut incident).unwrap();
         let view = board(&project).unwrap();
         let incident_at = view
-            .find(&format!("{} [queued P1 · incident] — Prod down", incident.id))
+            .find(&format!("Prod down ({}) [queued P1 · incident]", incident.id))
             .unwrap_or_else(|| panic!("{}", view));
         let hygiene_at = view
-            .find(&format!("{} [queued P0 · hygiene] — Tidy docs", lift.id))
+            .find(&format!("Tidy docs ({}) [queued P0 · hygiene]", lift.id))
             .unwrap_or_else(|| panic!("{}", view));
         assert!(incident_at < hygiene_at, "{}", view);
         // A board where no task states a severity carries no severity marker at all.
@@ -1739,13 +1734,13 @@ mod tests {
             plain
         );
         assert!(
-            plain.contains(&format!("{} [queued P1] — Prod down", incident.id)),
+            plain.contains(&format!("Prod down ({}) [queued P1]", incident.id)),
             "{}",
             plain
         );
         // With no severity stated the quadrant decides again: the P0 task is first.
-        let plain_at = plain.find(&format!("{} [queued P0]", lift.id)).unwrap();
-        let incident_plain_at = plain.find(&format!("{} [queued P1]", incident.id)).unwrap();
+        let plain_at = plain.find(&format!("({}) [queued P0]", lift.id)).unwrap();
+        let incident_plain_at = plain.find(&format!("({}) [queued P1]", incident.id)).unwrap();
         assert!(plain_at < incident_plain_at, "{}", plain);
     }
 
@@ -2241,15 +2236,15 @@ mod tests {
         );
         let problems = must_have_problems(&project, task, &trimmed).unwrap();
         assert!(problems.is_empty(), "trimmed misses must-haves {problems:?}:\n{trimmed}");
-        assert!(trimmed.contains("Auth: approvals pending: R-"), "{trimmed}");
+        assert!(trimmed.contains("Auth: approvals pending: Publish the release notes (R-"), "{trimmed}");
         assert!(trimmed.contains("Goal: Stop the double charge"), "{trimmed}");
         assert!(trimmed.contains("Still to prove: D1 Retries proven"), "{trimmed}");
         assert!(trimmed.contains("Next: Add the idempotency key check to retry.py"), "{trimmed}");
         assert!(
-            default.contains("Waiting: approvals pending: R-"),
+            default.contains("Waiting: approvals pending: Publish the release notes (R-"),
             "{default}"
         );
-        assert!(default.contains("(publish)"), "{default}");
+        assert!(default.contains("[publish]"), "{default}");
         assert!(must_have_problems(&project, task, &default)
             .unwrap()
             .is_empty());
@@ -2309,7 +2304,7 @@ mod tests {
         }
         for mode in ["default", "trimmed"] {
             let brief = session_brief_mode(&project, "resume", mode).unwrap();
-            assert!(brief.contains("approvals pending: R-"), "{brief}");
+            assert!(brief.contains("approvals pending: Publish the release notes (R-"), "{brief}");
             assert!(
                 brief.contains("3 more") && brief.contains("harness auth list"),
                 "{brief}"
@@ -2336,7 +2331,7 @@ mod tests {
         );
         assert!(!tight_trimmed.contains("Method:"), "{tight_trimmed}");
         assert!(!tight_trimmed.contains("Auth: no approvals"), "{tight_trimmed}");
-        assert!(tight_trimmed.contains("Auth: approvals pending: R-"), "{tight_trimmed}");
+        assert!(tight_trimmed.contains("Auth: approvals pending: Publish the release notes (R-"), "{tight_trimmed}");
     }
 
     #[test]

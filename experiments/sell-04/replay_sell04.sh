@@ -173,8 +173,10 @@ import sys
 prefix, rows = sys.argv[1], sys.argv[2].splitlines()
 found = ""
 for line in rows:
-    if line.startswith("E-") and prefix in line:
-        found = line.split(" ", 1)[0]
+    if prefix in line:
+        for token in line.split():
+            if token.strip("()").startswith("E-"):
+                found = token.strip("()")
 print(found)
 PY
 }

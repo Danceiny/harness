@@ -5,7 +5,7 @@ Then ask “Leave a handoff with the next check.” In another session, ask “W
 
 ## Select one trusted checkout
 
-Requires macOS or Linux, Python 3.9+ on PATH, and the full [Harness CLI](https://github.com/Danceiny/harness/releases/tag/v0.2.5)
+Requires macOS or Linux, Python 3.9+ on PATH, and the full [Harness CLI](https://github.com/Danceiny/harness/releases/tag/v0.2.6)
 installed in its default location. The plugin never downloads or executes an installer.
 In the root of the repository you want to share, initialize Harness if needed and select it:
 

@@ -101,7 +101,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 **安装**（user 范围）：`~/.zcode/cli/config.json` 里五个 hook（会话简报、提示、工具前、工具后、停止），约定写入 `~/.zcode/AGENTS.md`，skill 放在 `~/.zcode/skills/harness`。`PermissionRequest` 与 `PostToolUseFailure` 未接入。每回合最多拒绝停止三次。接入会把 `hooks.enabled` 设为 true。
 
-hook 按已记录的契约安装。这次改动没有重跑真实 ZCode 会话，因此级别是 `documented`，不是 `enforced`。先前的卸载把 `hooks.enabled` 留在 true，没有逐字节还原。
+hook 按已记录的契约安装。这次改动没有重跑真实 ZCode 会话，因此级别是 `documented`，不是 `enforced`。卸载会把 `hooks.enabled` 还原为接入前的值，即使文件里仍留有其他 hook。
 
 ## Qoder、MiniMax Code，以及任何读取 `AGENTS.md` 的工具 — `contract`
 

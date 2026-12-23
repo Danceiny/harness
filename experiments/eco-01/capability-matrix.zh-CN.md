@@ -2,6 +2,10 @@
 
 [English](capability-matrix.md)
 
+**当前级别（2026-12-23）**：这份 2026-12-22 的实测单元格保持当天记录不变，包括把 ZCode 标为 `enforced`。当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true。`harness doctor` 现在在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`；这三行仍是 2026-12-22 的实测记录。当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.json` 未接线；当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`。OpenCode 与 GitHub Copilot 为 `experimental`。它们的 Stop 并不是简单接上。当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。这 19 个工具的支持并不相同。没有把任何工具升到 `enforced`。
+
+**Current state (2026-12-23):** the 2026-12-22 measured cells stay as that day's record, including ZCode marked `enforced`. Current code and docs call ZCode `documented`, because no live ZCode session was re-run and earlier removal left `hooks.enabled` true. `harness doctor` now reports Claude Code `disableAllHooks` when it can read that setting. Current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`; those ECO-01 rows remain the 2026-12-22 measurement. Current code wires Grok Build and CodeBuddy as `experimental` from their published contracts. Antigravity's native `hooks.json` is unwired; the borrowed adapter is used when agent-hooks is on PATH, and Antigravity stays `experimental`. OpenCode and GitHub Copilot are `experimental`. Their Stop is not simply wired. Current code installs the shared skill, and uses the borrowed adapter only when agent-hooks or agentseam is on PATH. These nineteen tools are not equally supported. No tool was raised to `enforced`.
+
 Issue [#11](https://github.com/Danceiny/harness/issues/11) 要求 harness 覆盖 [CC Switch](https://github.com/farion1231/cc-switch) 管理的每一种 Agent 工具；issue
 [#27](https://github.com/Danceiny/harness/issues/27) 要求先给出这张矩阵并实测一次上游升级。本页是
 [文档级矩阵](../../docs/ecosystem-capability-matrix.zh-CN.md)（2026-12-20 由 PR #40 调查）的**实测**版本：
@@ -69,7 +73,7 @@ Issue [#11](https://github.com/Danceiny/harness/issues/11) 要求 harness 覆盖
 ## 自 2026-12-20 文档矩阵以来的变化
 
 1. **实测、实时**：Claude Code 2.1.352 与 2.1.353 通过已安装 hook 跑同一真实任务；两个版本都保留外部 Stop hook、注入简报、拒绝未完成 DoD、记录证据并关闭 DoD（`experiments/eco-01/results/`）。文档矩阵此前只有离线回放，且没有完成的模型回合。
-2. **实测上游行为变化（2.1.352 → 2.1.353）**：Claude Code 2.1.353 的更新日志写明用户设置里的 `disableAllHooks` 现在优先于项目 `.claude/settings.json`（以及 `settings.local.json`），而 2.1.352 允许项目里的 `disableAllHooks: false` 覆盖它。对本地 401 替身端点零模型花费复现：`user: true + project: false` 在 2.1.352 触发两个 SessionStart hook，在 2.1.353 一个也不触发；仅 `user: true` 时两版都不触发。对 harness 的影响：用户若在 `~/.claude/settings.json` 设 `disableAllHooks: true`，从 2.1.353 起会静默 harness 的 Claude hook；`harness doctor` 尚未检查该键（本次未添加，见 README）。
+2. **实测上游行为变化（2.1.352 → 2.1.353）**：Claude Code 2.1.353 的更新日志写明用户设置里的 `disableAllHooks` 现在优先于项目 `.claude/settings.json`（以及 `settings.local.json`），而 2.1.352 允许项目里的 `disableAllHooks: false` 覆盖它。对本地 401 替身端点零模型花费复现：`user: true + project: false` 在 2.1.352 触发两个 SessionStart hook，在 2.1.353 一个也不触发；仅 `user: true` 时两版都不触发。对 harness 的影响：用户若在 `~/.claude/settings.json` 设 `disableAllHooks: true`，从 2.1.353 起会静默 harness 的 Claude hook。**2026-12-22 的发现**：当时 `harness doctor` 尚未检查该键（本次未添加，见 README）。当前以页首「当前级别」为准。
 3. **实测卸载不对称**：每个临时往返都逐字节恢复外部文件，唯独 ZCode 在卸载后 `hooks.enabled` 仍为 `true`（接入时的已记录副作用，但未恢复）。没有引入双重停止门：Claude 设置里 2 个 Stop 条目，一个外部（放行）一个 harness。
 4. **存在性刷新**：CC Switch 4.0.59（原 4.0.58）、Orca 1.4.316、Claude Code 2.1.353、codex-cli 0.177.4、grok 1.0.116、opencode 1.19.5、ZCode 4.2.1、Claude.app 19.39161.7、MiniMax Code 3.1.28、WorkBuddy 5.13.2、Qoder.app 0.6.9、Hermes v0.21.3。Hermes CLI 在本机启动失败（缺 `dotenv`）；CodeBuddy 的 `buddycn` shim 与 dsh 模块是坏符号链接。
 5. **CC Switch 数据库证据**：六种 app type 都有 provider 行；本地代理在 `127.0.0.1:15721` 运行并承载了本次演练的模型调用。

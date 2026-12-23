@@ -497,8 +497,14 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
     record["timing_authorization"] = trow.get("authorization", "unknown")
     record["timing_signal"] = trow.get("signal", "none")
 
-    auth = (candidate.get("authorization") or {}).get("status") or trow.get("authorization") or "unknown"
-    if auth not in ("granted", "required", "unknown"):
+    # The stricter of the two wins: a mapping cannot grant what the timing decision still requires.
+    mapped_auth = (candidate.get("authorization") or {}).get("status")
+    stated = [value for value in (mapped_auth, trow.get("authorization") or "unknown") if value]
+    if "required" in stated:
+        auth = "required"
+    elif all(value == "granted" for value in stated):
+        auth = "granted"
+    else:
         auth = "unknown"
     record["authorization"] = auth
 
@@ -663,6 +669,11 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
             record.update({"eligibility": "skipped", "decision": "pilot", "reason": "pilot_invalid",
                            "detail": "pilot is not registered: needs question, max_tokens, max_cost_micro, stop_if"})
             return record
+        max_attempts = pilot.get("max_attempts", 1)
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+            record.update({"eligibility": "skipped", "decision": "pilot", "reason": "pilot_invalid",
+                           "detail": "pilot max_attempts must be a positive integer"})
+            return record
         ok, why, detail = budget_check(reconcile, model, plan.get("reserve_tokens", 0), pilot=pilot)
         if not ok:
             reason = "missing_key_evidence" if why == "missing_evidence" else why
@@ -679,6 +690,7 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
                 "max_tokens": int(pilot["max_tokens"]),
                 "max_cost_micro": int(pilot["max_cost_micro"]),
                 "stop_if": pilot["stop_if"],
+                "max_attempts": max_attempts,
                 "stop_after_step": candidate.get("pilot_stop_after_step")
                 or (candidate.get("plan") or {}).get("pilot_stop_after_step")
                 or "compare",
@@ -737,10 +749,12 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
         },
         "warnings": [],
     }
-    if parent_check and parent_check.get("match") is False:
-        decision["warnings"].append("parent_hypothesis_mismatch")
+    def warn_parent_mismatch():
+        if parent_check and parent_check.get("match") is False:
+            decision["warnings"].append("parent_hypothesis_mismatch")
 
     if isinstance(pause, dict) and pause.get("paused"):
+        warn_parent_mismatch()
         decision["outcome"] = "human_pause"
         decision["detail"] = pause.get("reason", "human pause is set")
         return decision
@@ -815,8 +829,15 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
 
     decision["skipped"] = skipped_rows
 
+    # The parent round's suggestion comes first among the eligible; it never makes one eligible.
+    suggestion = str((parent_check or {}).get("parent_next_hypothesis") or "").strip()
+    suggested = next((pair for pair in eligible if suggestion
+                      and str((pair[0].get("plan") or {}).get("hypothesis", "")).strip() == suggestion), None)
+    if suggested is None:
+        warn_parent_mismatch()
+
     if eligible:
-        item, row = eligible[0]
+        item, row = suggested or eligible[0]
         plan = copy.deepcopy(item.get("plan") or {})
         plan["id"] = item["candidate_id"]
         if item.get("pilot_stop_after_step"):
@@ -832,6 +853,7 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
             "detail": row.get("detail", ""),
             "via": row.get("via") or row.get("decision"),
             "pilot": row.get("pilot"),
+            "parent_suggested": suggested is not None,
             "plan": plan,
         }
         decision["exploration_slot_preserved"] = bool(

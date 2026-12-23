@@ -300,6 +300,26 @@ class SelectionTest(unittest.TestCase):
         self.assertIsNone(d["selected"])
         self.assertEqual(by_id(d, "cand_a")["reason"], "authorization_required")
 
+    def test_a_mapping_cannot_grant_what_the_timing_decision_does_not(self):
+        for auth, reason in (("required", "authorization_required"), ("unknown", "authorization_unknown")):
+            q = queue_doc([("Q-1", "now", "ranked", {"authorization": auth})])
+            d = select(q, mapping_doc(candidate_entry("cand_a", "Q-1", auth="granted")))
+            self.assertIsNone(d["selected"], auth)
+            self.assertEqual(by_id(d, "cand_a")["reason"], reason)
+
+    def test_the_parents_suggestion_is_first_among_the_eligible(self):
+        m = mapping_doc(candidate_entry("cand_a", "Q-1", hypothesis="ha"),
+                        candidate_entry("cand_b", "Q-2", hypothesis="hb"))
+        parent = {"parent": "r0", "match": False, "parent_next_hypothesis": "hb"}
+        d = select(queue_doc([("Q-1", "now", "ranked", {}), ("Q-2", "now", "exploration", {})]), m, parent=parent)
+        self.assertEqual(d["selected"]["candidate_id"], "cand_b")
+        self.assertTrue(d["selected"]["parent_suggested"])
+        self.assertNotIn("parent_hypothesis_mismatch", d["warnings"])
+        # A suggestion does not lift a stop: the next eligible one starts, and the mismatch is reported.
+        d = select(queue_doc([("Q-1", "now", "ranked", {}), ("Q-2", "stop", "exploration", {})]), m, parent=parent)
+        self.assertEqual(d["selected"]["candidate_id"], "cand_a")
+        self.assertIn("parent_hypothesis_mismatch", d["warnings"])
+
     def test_no_absolute_caps_allows_offline_only_never_paid_dispatch(self):
         m = mapping_doc(candidate_entry("cand_a", "Q-1"))
         q = queue_doc([("Q-1", "now", "ranked", {})])
@@ -969,6 +989,59 @@ class LoopPolicyTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("duplicate trigger ignored", out)
         self.assertEqual(len(self.store()["calls"]["econ-r1"]), 2)
+
+    def run_pilot(self, compare, *extra, **limits):
+        pilot = {"question": "Does it help?", "max_tokens": 100000, "max_cost_micro": 900000,
+                 "stop_if": "an answer or a cap", **limits}
+        q, m = self.make_candidate_queue(
+            {"candidate_id": "cand_pilot", "queue_id": "Q-1", "decision": "pilot", "pilot": pilot})
+        self.configure_stub(queue_timing=q, compare={"cand_pilot": compare})
+        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        config = self.write_rounds([self.round_entry(
+            "r1", hypothesis="h1", budget={"tokens": 300000, "cost_usd": 3.0},
+            next_hypothesis={"accepted": "yes", "rejected": "no"})])
+        code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
+                                       "--timing-map", str(self.write_json("map.json", m)), "--now", NOW, *extra)
+        return code, out + err, self.state("r1")
+
+    def test_pilot_retries_an_inconclusive_comparison_and_settles_each_attempt(self):
+        code, text, state = self.run_pilot(["reverify", "no-difference"], max_attempts=3)
+        self.assertEqual(code, 0, text)
+        stop = state["result"]["pilot_stop"]
+        self.assertEqual((stop["stop_reason"], stop["answer"], stop["attempts"]),
+                         ("question_answered", "no-difference", 2))
+        calls = self.store()["calls"]["econ-r1"]
+        self.assertEqual(sorted(calls), ["r1:candidate", "r1:compare", "r1:compare:2"])
+        self.assertTrue(all(call["status"] == "settled" for call in calls.values()))
+        self.assertEqual(stop["spent"]["tokens"], sum(call["tokens"] for call in calls.values()))
+        self.assertEqual(state["next_hypothesis"], "no")
+
+    def test_pilot_without_an_answer_says_so_and_closes_its_task(self):
+        code, text, state = self.run_pilot("reverify")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(state["result"]["decision"], "attempts_exhausted")
+        self.assertEqual(sorted(self.store()["calls"]["econ-r1"]), ["r1:candidate", "r1:compare"])
+        self.assertIsNone(state["next_hypothesis"])
+        self.assertEqual(state["result"]["task_close"]["done_exit"], 0)
+
+    def test_pilot_retry_never_passes_the_cap(self):
+        # 14,000 for the candidate and 13,200 for the first comparison leave less than one reserve.
+        code, text, state = self.run_pilot("reverify", max_attempts=5, max_tokens=40000)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(state["result"]["decision"], "cap_would_be_exceeded")
+        self.assertEqual(sorted(self.store()["calls"]["econ-r1"]), ["r1:candidate", "r1:compare"])
+        self.assertEqual(state["result"]["task_close"]["done_exit"], 0)
+
+    def test_pilot_resumes_after_a_crash_without_a_second_charge(self):
+        for point in (["--crash-after-reserve"], ["--crash-after", "submission"]):
+            code, text, _ = self.run_pilot("candidate-better", *point, max_tokens=30000)
+            self.assertEqual(code, 75, text)
+            code, text, state = self.run_pilot("candidate-better", max_tokens=30000)
+            self.assertEqual(code, 0, text)
+            self.assertEqual(state["result"]["decision"], "question_answered", point)
+            self.assertEqual(sorted(self.store()["calls"]["econ-r1"]), ["r1:candidate", "r1:compare"])
+            self.tearDown()
+            self.setUp()
 
     def test_pilot_token_cap_stops_before_a_step_would_exceed_it(self):
         # max_tokens 16,000 covers the candidate reserve (15,000) but not a 15,000 compare reserve

@@ -1,0 +1,61 @@
+{
+  "builder": "builder",
+  "environment": "local",
+  "manifest": {
+    "environment": "local",
+    "pinned_at": 1000,
+    "schema": "idv.manifest/v1",
+    "targets": {
+      "api": "96d0ca124c9524ae074a7fe07a69ec6532dc901f",
+      "web": "b2832d203496c90e70e12d9679d4db73917f3c77"
+    },
+    "task": "quote-1"
+  },
+  "observations": [
+    {
+      "actor": "verifier",
+      "at": 1000,
+      "environment": "local",
+      "evidence": "P1",
+      "id": "web",
+      "source": "runtime",
+      "value": "b2832d203496c90e70e12d9679d4db73917f3c77",
+      "versions": {
+        "api": "c779101181eaf5ff75a3476a460d77cd5f06c23c",
+        "web": "b2832d203496c90e70e12d9679d4db73917f3c77"
+      }
+    },
+    {
+      "actor": "verifier",
+      "at": 1000,
+      "environment": "local",
+      "evidence": "P2",
+      "id": "api",
+      "source": "runtime",
+      "value": "c779101181eaf5ff75a3476a460d77cd5f06c23c",
+      "versions": {
+        "api": "c779101181eaf5ff75a3476a460d77cd5f06c23c",
+        "web": "b2832d203496c90e70e12d9679d4db73917f3c77"
+      }
+    },
+    {
+      "actor": "verifier",
+      "at": 1000,
+      "environment": "local",
+      "evidence": "P3",
+      "id": "quote",
+      "source": "browser",
+      "value": 200,
+      "versions": {
+        "api": "c779101181eaf5ff75a3476a460d77cd5f06c23c",
+        "web": "b2832d203496c90e70e12d9679d4db73917f3c77"
+      }
+    }
+  ],
+  "schema": "idv.claim/v2",
+  "targets": {
+    "api": "96d0ca124c9524ae074a7fe07a69ec6532dc901f",
+    "web": "b2832d203496c90e70e12d9679d4db73917f3c77"
+  },
+  "task": "quote-1"
+}

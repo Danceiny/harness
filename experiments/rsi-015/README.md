@@ -29,8 +29,8 @@
 | [`demo.py`](demo.py) | 三次调度（+ 重复触发）的离线演示：真实二进制 `evolve queue --timing` + 真实 `economics round/reserve/settle/reconcile`，输出逐轮决定、被跳过的候选、实际预留与结算、有效交付、人工分钟与下一步 |
 | [`samples/`](samples/) | 隔离样本：队列日志夹具（两个真实队列条目 `Q-edb47abb`（排名）与 `Q-f03f9710`（探索位））、[`mapping.json`](samples/mapping.json)、[`timing.json`](samples/timing.json)、[`timing-s3.json`](samples/timing-s3.json)、[`events.json`](samples/events.json)、[`protocol.json`](samples/protocol.json) |
 | [`results/`](results/) | 运行产物：[`summary.json`](results/summary.json) 与逐次调度的状态/决策/账本对账快照（`results/state/`） |
-| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 32 个自动测试（纯策略 17、循环集成 14、真实二进制 1） |
-| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=32/32 schedulings=4 all_ok=true` |
+| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 38 个自动测试（纯策略 19、循环集成 18、真实二进制 1） |
+| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=38/38 schedulings=4 all_ok=true` |
 | [`rust/tests/rsi_015.rs`](../../rust/tests/rsi_015.rs) | 接入 `make verify`：运行上面的测试与回放，并向 Python 传入 `CARGO_BIN_EXE_harness` |
 
 `experiments/rsi-005/loop.py` 的改动只新增了开关与策略分支：`--timing-policy off|on`（默认 `off`，
@@ -60,15 +60,19 @@
    收到相关变化 / 触发达成（`trigger_met`）/ 最晚开工点 / 等待上限 / 复查额度耗尽 / 到期退路都在这里
    判定。到期（`expired_overdue`）时不自动开工，报 `expired_requires_owner` 并给出退路执行人。
 6. **授权**：映射或时机决定里的 `authorization` 为 `required` / `unknown` → 拒绝（`authorization_required`
-   / `authorization_unknown`），never default to allow。
+   / `authorization_unknown`），never default to allow。两处取更严的一方：映射写 `granted` 不能放行时机决定仍要求授权的候选。
 7. **余额与绝对上限**：`economics reconcile` 给出的 rsi 份额上限与已承诺额；没有同时设定绝对 Token 上限
    和绝对费用上限（`capped=false` 或任一为 null）→ **只允许离线回放**（`offline_only`），绝不派发付费任务。
    余额不够本次 `reserve_tokens`（含按内置价目表估算的费用）→ `budget_insufficient`。
 8. **`pilot`（先试）**：只允许执行登记的小实验，受 `max_tokens` / `max_cost_micro` 双上限约束；每一步
-   预留前检查剩余额度，超出即不预留并停在 `cap_would_be_exceeded`；到达登记的停止步骤或拿到答案即停
-   （`question_answered`）。结算据实走真实账本，重试复用已记录的停止，不会二次预留/结算。
+   预留前检查剩余额度，超出即不预留并停在 `cap_would_be_exceeded`。比较给出 `candidate-better` /
+   `candidate-worse` / `no-difference` 才算拿到答案（`question_answered`，答案记在 `pilot_stop.answer`）；
+   `reverify`（噪声内）或没有运行记录不算。没有答案时，可在 `pilot.max_attempts`（默认 1，即不重试）和同一上限内
+   再比较一次，每次用自己的 call id 预留与结算；次数用完停在 `attempts_exhausted`，不沿用任何下一条假设。
+   用量含缓存 Token，与账本一致；用量未知时按整笔预留计入上限。停止后关闭该轮任务。
 9. **父轮建议**：父轮状态里的 `next_hypothesis` 与本轮 `hypothesis` 不一致 → 在决定与选择结果里记
-   `parent_hypothesis_mismatch` 警告（报告，不静默放行）。
+   `parent_hypothesis_mismatch` 警告（报告，不静默放行）。符合条件的候选里若有一个的 `plan.hypothesis`
+   就是父轮建议，优先选它，不再警告；建议本身不会让不符合条件的候选变得可选。
 10. **已启动候选**：`<state-dir>/started.json` 记录已经启动（已预留/已进入 compare）的候选；再次调度
     报 `already_started`，不重复做，不二次预留。
 
@@ -126,7 +130,7 @@
 `economics settle` 结算（tokens、cost_micro、cost_kind=estimate）。两者在 `results/summary.json` 的
 每次调度记录中分列，不混算。
 
-## 测试覆盖（`tests/test_rsi015.py`，32 个）
+## 测试覆盖（`tests/test_rsi015.py`，38 个）
 
 纯策略（`policy.py`，真实二进制输出的形状）：
 

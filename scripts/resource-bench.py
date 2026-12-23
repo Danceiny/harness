@@ -1,8 +1,9 @@
-"""Offline A/B for concurrent scripted build agents. Requires Python 3.9+, Git and Node 18+."""
+"""Offline comparison for concurrent scripted build agents. Requires Python 3.9+, Git and Node 18+."""
 import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import statistics
 import subprocess
@@ -21,6 +22,7 @@ function compress({id, n, pkg}) {
     }
 }
 if (isMainThread) {
+    const entered = Date.now();
     const start = now();
     const n = Number(process.env.HARNESS_RESOURCE_JOBS || 8);
     (async () => {
@@ -36,7 +38,9 @@ if (isMainThread) {
             }));
             await Promise.all(workers);
         }
-        fs.writeFileSync('timing.json', JSON.stringify([start, now(), n, process.resourceUsage().maxRSS, process.cpuUsage()]));
+        fs.writeFileSync('timing.json', JSON.stringify([start, now(), n, process.resourceUsage().maxRSS, process.cpuUsage(), entered,
+            Number(process.env.HARNESS_RESOURCE_ADMISSION_MS || 0),
+            Number(process.env.HARNESS_RESOURCE_ACTIVE_LIMIT || 0)]));
     })();
 } else {
     compress(workerData);
@@ -70,11 +74,15 @@ def setup(root, count, env):
     return agents
 
 
-def run(binary, agents, env, limited, slots, workers, baseline_workers):
-    prefix = [binary, 'resource', 'run', '--'] if limited else []
+def run(binary, agents, env, mode, slots, workers, baseline_workers):
+    prefix = []
     child_env = env.copy()
-    child_env["HARNESS_RESOURCE_JOBS"] = str(baseline_workers)
-    if limited:
+    if mode == 'baseline':
+        child_env["HARNESS_RESOURCE_JOBS"] = str(baseline_workers)
+    elif mode == 'adaptive':
+        prefix = [binary, 'resource', 'run', '--adaptive', '--']
+    else:
+        prefix = [binary, 'resource', 'run', '--']
         child_env.update(HARNESS_RESOURCE_SLOTS=str(slots), HARNESS_RESOURCE_JOBS=str(workers))
     for path in agents:
         (path / 'timing.json').unlink(missing_ok=True)
@@ -83,19 +91,30 @@ def run(binary, agents, env, limited, slots, workers, baseline_workers):
             for file in (path / 'dist').glob('*.gz'):
                 file.unlink()
     start = time.monotonic()
-    children = [subprocess.Popen(prefix + ['node', 'build.js'], cwd=path, env=child_env,
-                                 stdout=subprocess.DEVNULL) for path in agents]
+    children, submitted = [], []
+    for path in agents:
+        # Cross-language wall time for launch-to-script delay only. Build overlap
+        # and end-to-end elapsed time use monotonic clocks.
+        submitted.append(time.time_ns() // 1_000_000)
+        children.append(subprocess.Popen(prefix + ['node', 'build.js'], cwd=path,
+                                         env=child_env, stdout=subprocess.DEVNULL))
     codes = [p.wait() for p in children]
     elapsed = time.monotonic() - start
     if any(codes):
         raise RuntimeError(codes)
     events, digests, rss = [], set(), []
     cpu_us = 0
-    for path in agents:
-        begin, end, jobs, peak_rss, cpu = json.loads((path / 'timing.json').read_text())
+    delays, budgets, waits, limits = [], [], [], []
+    for path, sent in zip(agents, submitted):
+        begin, end, jobs, peak_rss, cpu, entered, wait, limit = json.loads((path / 'timing.json').read_text())
         cpu_us += cpu["user"] + cpu["system"]
         rss.append(peak_rss)
-        if jobs != (workers if limited else baseline_workers):
+        delays.append(entered - sent)
+        budgets.append(jobs)
+        waits.append(wait)
+        limits.append(limit)
+        expected = {'baseline': baseline_workers, 'fixed': workers}.get(mode)
+        if not isinstance(jobs, int) or jobs < 1 or (expected is not None and jobs != expected):
             raise RuntimeError('unexpected worker budget')
         events.extend([(begin, 1), (end, -1)])
         digest = hashlib.sha256()
@@ -109,11 +128,31 @@ def run(binary, agents, env, limited, slots, workers, baseline_workers):
     for _, delta in sorted(events):
         active += delta
         peak = max(active, peak)
-    print(json.dumps(dict(limited=limited, seconds=elapsed, peak_builds=peak,
-                          node_cpu_s=cpu_us/1e6, median_node_peak_kib=statistics.median(rss), workers_per_build=jobs, sha256=next(iter(digests)))), flush=True)
-    if limited and peak > slots:
+    if mode == 'fixed' and peak > slots:
         raise RuntimeError('slot limit exceeded')
-    return elapsed, digests.pop()
+    return dict(limited=mode != 'baseline', seconds=elapsed, peak_builds=peak,
+                node_cpu_s=cpu_us/1e6, median_node_peak_kib=statistics.median(rss),
+                workers_per_build=jobs if len(set(budgets)) == 1 else budgets,
+                sha256=digests.pop(), launch_to_script_ms=delays, admission_ms=waits, slot_limits=limits)
+
+
+def comparison(results, agents, env):
+    summary = {}
+    for mode, rows in results.items():
+        elapsed = statistics.median(r['seconds'] for r in rows)
+        delays = [d for row in rows for d in row['launch_to_script_ms']]
+        summary[mode] = dict(
+            median_s=elapsed, builds_per_s=agents/elapsed,
+            throughput_ratio=summary.get('baseline', {}).get('median_s', elapsed)/elapsed,
+            median_launch_to_script_ms=statistics.median(delays),
+            median_admission_ms=statistics.median(d for row in rows for d in row['admission_ms']),
+            median_node_cpu_s=statistics.median(r['node_cpu_s'] for r in rows),
+            median_node_peak_kib=statistics.median(r['median_node_peak_kib'] for r in rows))
+    info = dict(os=platform.system(), arch=platform.machine(), logical_cpus=os.cpu_count(),
+                node=subprocess.check_output(['node', '--version'], env=env, text=True).strip())
+    if hasattr(os, 'sched_getaffinity'):
+        info['affinity_cpus'] = len(os.sched_getaffinity(0))
+    return dict(system=info, modes=summary)
 
 
 def main():
@@ -125,6 +164,8 @@ def main():
     parser.add_argument('--slots', type=int, default=2)
     parser.add_argument('--workers', type=int, default=2)
     parser.add_argument('--baseline-workers', type=int, default=8)
+    parser.add_argument('--compare-adaptive', action='store_true',
+                        help='compare direct, fixed and adaptive builds (use 3 or 6 rounds for position balance)')
     parser.add_argument('--incremental', action='store_true',
                         help='overwrite previous outputs without removing them before each build')
     args = parser.parse_args()
@@ -139,17 +180,36 @@ def main():
                    GIT_CONFIG_NOSYSTEM='1', GIT_AUTHOR_NAME='Fixture', GIT_COMMITTER_NAME='Fixture',
                    GIT_AUTHOR_EMAIL='test@example.invalid', GIT_COMMITTER_EMAIL='test@example.invalid')
         agents = setup(root, args.agents, env)
-        times, hashes = [[], []], set()
+        modes = ('baseline', 'fixed', 'adaptive') if args.compare_adaptive else ('baseline', 'fixed')
+        results = {mode: [] for mode in modes}
+        hashes = set()
         for i in range(args.rounds):
-            for limited in ([True, False] if i % 2 else [False, True]):
-                elapsed, digest = run(binary, agents, env, limited, args.slots, args.workers, args.baseline_workers)
-                times[limited].append(elapsed)
-                hashes.add(digest)
+            # Rotate through each position, then reverse for carryover balance.
+            offset = i % len(modes)
+            order = modes[offset:] + modes[:offset]
+            if args.compare_adaptive and (i // len(modes)) % 2:
+                order = order[::-1]
+            for position, mode in enumerate(order, 1):
+                row = run(binary, agents, env, mode, args.slots, args.workers, args.baseline_workers)
+                if args.compare_adaptive:
+                    row.update(mode=mode, round=i+1, position=position, load1=os.getloadavg()[0])
+                else:
+                    for key in ('launch_to_script_ms', 'admission_ms', 'slot_limits'):
+                        del row[key]
+                print(json.dumps(row), flush=True)
+                results[mode].append(row)
+                hashes.add(row['sha256'])
                 if len(hashes) > 1:
                     raise RuntimeError('build output changed across runs')
-        baseline, managed = map(statistics.median, times)
-        print(json.dumps(dict(baseline_workers=args.baseline_workers, incremental=args.incremental, slots=args.slots, workers=args.workers, packages=args.packages, agents=args.agents, rounds=args.rounds, baseline_median_s=baseline,
-                              managed_median_s=managed, throughput_ratio=baseline/managed)))
+        baseline, managed = (statistics.median(row['seconds'] for row in results[key])
+                             for key in ('baseline', 'fixed'))
+        report = dict(baseline_workers=args.baseline_workers, incremental=args.incremental,
+                      slots=args.slots, workers=args.workers, packages=args.packages,
+                      agents=args.agents, rounds=args.rounds, baseline_median_s=baseline,
+                      managed_median_s=managed, throughput_ratio=baseline/managed)
+        if args.compare_adaptive:
+            report.update(comparison(results, args.agents, env), sha256=hashes.pop())
+        print(json.dumps(report))
 
 
 if __name__ == '__main__':

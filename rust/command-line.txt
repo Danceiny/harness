@@ -125,7 +125,7 @@ record	--json --period --project
 report	--for --task -t
 resource	
 resource disk	--apply --path
-resource run	--task -t
+resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene -a
 route	

@@ -1312,17 +1312,11 @@ pub fn board(project: &Project) -> Result<String> {
             .unwrap_or(moment);
         let asked = util::human_delta(moment.signed_duration_since(created));
         waiting.push(format!(
-            "  {} {}/{} — {} (asked {} ago) — approve: `harness auth approve {}`",
-            request.get("id").and_then(Value::as_str).unwrap_or(""),
-            request
-                .get("scenario")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
-            request.get("scope").and_then(Value::as_str).unwrap_or(""),
-            util::truncate(
-                request.get("what").and_then(Value::as_str).unwrap_or(""),
-                70
-            ),
+            "  {} ({}) {}/{} (asked {} ago) — approve: `harness auth approve {}`",
+            util::one_line(request["what"].as_str().unwrap_or("Unknown action"), 70),
+            request["id"].as_str().unwrap_or_default(),
+            request["scenario"].as_str().unwrap_or_default(),
+            request["scope"].as_str().unwrap_or_default(),
             asked,
             request.get("id").and_then(Value::as_str).unwrap_or("")
         ));

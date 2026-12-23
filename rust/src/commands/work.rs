@@ -615,7 +615,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             let _ = crate::hooks::attach_session(&project, &session, &task.id);
         }
     }
-    say(&format!("{} ({})", task.title, task.id));
+    say(&task.named());
     say(&format!(
         "  {} {} · {}",
         task.state,
@@ -1055,7 +1055,7 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
-    say(&format!("{} ({})", task.title, task.id));
+    say(&task.named());
     say(&format!(
         "State: {} {} · {}",
         task.state,
@@ -1209,9 +1209,8 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         let _ = crate::hooks::attach_session(&project, &session, &task.id);
     }
     say(&format!(
-        "In hand: {} — {} ({})",
-        task.id,
-        task.title,
+        "In hand: {} ({})",
+        task.named(),
         clock::line(times_of(&task), None)?
     ));
     say(&format!(
@@ -1294,7 +1293,7 @@ pub fn cmd_task_pause(args: &Args) -> Result<i32> {
         ]))),
     )?;
     tell_parked(&project, &task, &word, "Paused", &why);
-    say(&format!("Paused {}: {}", task.id, why));
+    say(&format!("Paused {}: {}", task.named(), why));
     Ok(EXIT_OK)
 }
 
@@ -1338,13 +1337,13 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     if told {
         say(&format!(
             "Blocked {}. The human has been told what is needed: {}",
-            task.id, need
+            task.named(), need
         ));
     } else {
         say(&format!(
             "Blocked {}. Nobody was notified (no notification channel is set up): say in your reply \
              what is needed — {}",
-            task.id, need
+            task.named(), need
         ));
     }
     if !recommend.trim().is_empty() {
@@ -1368,7 +1367,7 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
             tasks::set_state(&mut task, "queued", note, None)?;
             say(&format!(
                 "Unblocked {} — queued behind {}, which is in hand.",
-                task.id, current.id
+                task.named(), current.named()
             ));
             return Ok(EXIT_OK);
         }
@@ -1377,7 +1376,7 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
     tasks::set_focus_in(&root, &task.id)?;
     say(&format!(
         "Unblocked {} — in hand again ({}).",
-        task.id,
+        task.named(),
         clock::line(times_of(&task), None)?
     ));
     Ok(EXIT_OK)
@@ -1393,7 +1392,7 @@ pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
     let word = release(&project, &task, args, "Cancelling a task", true)?;
     tasks::set_state(&mut task, "cancelled", &why, None)?;
     tell_parked(&project, &task, &word, "Cancelled", &why);
-    say(&format!("Cancelled {}: {}", task.id, why));
+    say(&format!("Cancelled {}: {}", task.named(), why));
     Ok(EXIT_OK)
 }
 
@@ -1412,7 +1411,7 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
     }
     say(&format!(
         "{} — {}",
-        task.id,
+        task.named(),
         clock::line(times_of(&task), None)?
     ));
     Ok(EXIT_OK)
@@ -1426,7 +1425,7 @@ pub fn cmd_task_escalate(args: &Args) -> Result<i32> {
     let escalation = tasks::escalate(&mut task, args.opt("layer"), args.opt("why"), args.opt("ask"))?;
     say(&format!(
         "Escalated {} to {} {} — {}",
-        task.id,
+        task.named(),
         tasks::layer_code(&escalation.layer),
         escalation.layer,
         escalation.why
@@ -1497,9 +1496,8 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
     }
     tasks::amend(&mut task, &format!("edited: {}", what.join(", ")), &fields)?;
     say(&format!(
-        "{} — {} [{}]",
-        task.id,
-        task.title,
+        "{} [{}]",
+        task.named(),
         tasks::priority(&task, None)
     ));
     Ok(EXIT_OK)
@@ -1525,7 +1523,7 @@ fn mark(status: &str) -> &'static str {
 fn print_dod(task: &Task, results: &[tasks::ItemResult]) -> Result<()> {
     say(&format!(
         "Definition of Done — {} ({})",
-        task.id,
+        task.named(),
         tasks::summarize(results)
     ));
     let width = results
@@ -1603,7 +1601,7 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
     if !extra.is_empty() {
         say(&format!("Project: {}", extra.join(", ")));
     }
-    say(&format!("Task {}:", task.id));
+    say(&format!("Task {}:", task.named()));
     let moment = util::now();
     for item in &task.dod {
         let waiver = tasks::waiver_state_text(item, moment);
@@ -1809,7 +1807,7 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
             ));
         }
     } else {
-        say(&format!("{} was cancelled, not done.", task.id));
+        say(&format!("{} was cancelled, not done.", task.named()));
     }
     Ok(if done { EXIT_OK } else { EXIT_NOT_DONE })
 }
@@ -1940,7 +1938,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         .unwrap_or_default();
     say(&format!(
         "DONE {}{} — {}",
-        task.id,
+        task.named(),
         if head.is_empty() {
             String::new()
         } else {
@@ -1948,10 +1946,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         },
         summary
     ));
-    let mut proof: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut proof = Vec::new();
     for result in &results {
-        if !result.evidence.is_empty() && !proof.contains(&result.evidence) {
-            proof.push(result.evidence.clone());
+        if !result.evidence.is_empty() && seen.insert(&result.evidence) {
+            proof.push(format!("{} ({})", util::one_line(&result.text, 100), result.evidence));
         }
     }
     if !proof.is_empty() {
@@ -2333,7 +2332,7 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
                 tell_parked(&project, &paused, &word, "Paused", &why);
                 say(&format!(
                     "Paused {}. It stays on the board; `harness task focus {}` takes it up again.",
-                    paused.id, paused.id
+                    paused.named(), paused.id
                 ));
             }
         }
@@ -4298,7 +4297,7 @@ mod tests {
             record.result
         );
         assert!(
-            out.contains(&format!("DONE {} @{}", task, &head[..12])),
+            out.contains(&format!("DONE {} @{}", record.named(), &head[..12])),
             "{out}"
         );
         let handoff_text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();

@@ -483,9 +483,9 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         args.flag("always"),
     )?;
     say(&format!(
-        "Approved {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&outcome.request, "what"), 100)
+        "Approved {} ({})",
+        util::one_line(&text_of(&outcome.request, "what"), 100),
+        args.first("")
     ));
     announce(&outcome);
     Ok(EXIT_OK)
@@ -495,9 +495,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
     let via = crate::commands::human("Denying")?;
     let outcome = decide(&args.first(""), false, &via, false, args.opt("note"), false)?;
     say(&format!(
-        "Denied {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&outcome.request, "what"), 100)
+        "Denied {} ({})",
+        util::one_line(&text_of(&outcome.request, "what"), 100),
+        args.first("")
     ));
     Ok(EXIT_OK)
 }
@@ -508,9 +508,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
 pub fn cmd_auth_withdraw(args: &Args) -> Result<i32> {
     let request = auth::withdraw(&args.first(""), args.opt("why"))?;
     say(&format!(
-        "Withdrawn {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&request, "what"), 100)
+        "Withdrawn {} ({})",
+        util::one_line(&text_of(&request, "what"), 100),
+        args.first("")
     ));
     say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.");
     Ok(EXIT_OK)
@@ -3429,7 +3429,7 @@ mod command_tests {
         sandbox
             .human("auth deny", &[&id])
             .ends_with("auth deny", EXIT_OK)
-            .says(&format!("Denied {}", id));
+            .says(&format!("Denied Publish 1.0 to the registry ({})", id));
         sandbox
             .run("auth show", &[&id], &[])
             .ends_with("auth show after deny", auth::EXIT_DENY);

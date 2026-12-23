@@ -858,6 +858,12 @@ fn merge_task_record(baseline: Option<&Value>, ours: &Value, disk: &Value) -> Va
     }
 }
 
+impl Task {
+    pub fn named(&self) -> String {
+        format!("{} ({})", self.title, self.id)
+    }
+}
+
 /// Human-facing reference. Only look up local task keys, never arbitrary paths.
 pub fn named_reference(id: &str) -> String {
     let title = id.strip_prefix("T-")

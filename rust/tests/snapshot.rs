@@ -177,6 +177,16 @@ fn reading_changes_no_file() {
     assert_eq!(board["requests"][0]["what"], "Publish 1.0");
     assert!(board["requests"][0].get("fingerprint").is_none());
     assert_eq!(board["asks"][0]["who"], "ops");
+    let task_id = board["open"][0]["id"].as_str().unwrap();
+    for (args, name, id) in [
+        (["task", "list"], "Add retry", task_id),
+        (["auth", "list"], "Publish 1.0", request),
+        (["evidence", "list"], "echo the-output", evidence),
+    ] {
+        let output = world.ok(&args);
+        let row = output.lines().find(|line| line.contains(id)).unwrap();
+        assert!(row.split_once(id).unwrap().0.contains(name), "{row}");
+    }
     let listed = world.json(&["auth", "list", "--json"], 0);
     assert_eq!(listed["requests"], board["requests"]);
     let shown = world.json(&["auth", "show", request, "--json"], 3);

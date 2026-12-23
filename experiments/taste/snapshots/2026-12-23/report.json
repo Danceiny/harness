@@ -1,0 +1,613 @@
+{
+  "bucket_id": 508,
+  "chrome": {
+    "cross_check": {
+      "available": true,
+      "csspopularity_date": "2026-12-22",
+      "csspopularity_day_percentage": 0.38865407,
+      "date_match": true,
+      "timeline_last_date": "2026-12-22",
+      "timeline_last_day_percentage": 0.38865407,
+      "value_match": true
+    },
+    "csspopularity": {
+      "bucket_id": 508,
+      "latest_date": "2026-12-22",
+      "latest_day_percentage": 0.38865407,
+      "property_name": "backdrop-filter",
+      "raw_day_percentage": null,
+      "reason": null,
+      "status": "ok"
+    },
+    "timeline": {
+      "reason": null,
+      "rows": 3800,
+      "status": "ok"
+    },
+    "years": {
+      "2024": {
+        "daily": [
+          [
+            "2024-11-01",
+            0.22192325
+          ],
+          [
+            "2024-11-02",
+            0.23565363
+          ],
+          [
+            "2024-11-03",
+            0.23335086
+          ],
+          [
+            "2024-11-04",
+            0.21396561
+          ],
+          [
+            "2024-11-05",
+            0.2211621
+          ],
+          [
+            "2024-11-06",
+            0.21455357
+          ],
+          [
+            "2024-11-07",
+            0.21041132
+          ],
+          [
+            "2024-11-08",
+            0.2129816
+          ],
+          [
+            "2024-11-09",
+            0.23421824
+          ],
+          [
+            "2024-11-10",
+            0.23110515
+          ],
+          [
+            "2024-11-11",
+            0.21258748
+          ],
+          [
+            "2024-11-12",
+            0.20760438
+          ],
+          [
+            "2024-11-13",
+            0.20726731
+          ],
+          [
+            "2024-11-14",
+            0.2058118
+          ],
+          [
+            "2024-11-15",
+            0.20884073
+          ],
+          [
+            "2024-11-16",
+            0.23387111
+          ],
+          [
+            "2024-11-17",
+            0.23036358
+          ],
+          [
+            "2024-11-18",
+            0.20320995
+          ],
+          [
+            "2024-11-19",
+            0.19892214
+          ],
+          [
+            "2024-11-20",
+            0.22316327
+          ],
+          [
+            "2024-11-21",
+            0.22233465
+          ],
+          [
+            "2024-11-22",
+            0.22517189
+          ],
+          [
+            "2024-11-23",
+            0.23993555
+          ],
+          [
+            "2024-11-24",
+            0.23851777
+          ],
+          [
+            "2024-11-25",
+            0.22152207
+          ],
+          [
+            "2024-11-26",
+            0.22228776
+          ],
+          [
+            "2024-11-27",
+            0.22372422
+          ],
+          [
+            "2024-11-28",
+            0.22669618
+          ],
+          [
+            "2024-11-29",
+            0.22820138
+          ],
+          [
+            "2024-11-30",
+            0.23900793
+          ]
+        ],
+        "days_expected": 30,
+        "days_present": 30,
+        "duplicate_days": [],
+        "median_ratio": "0.222311205",
+        "missing_days": [],
+        "rounded_2dp": 22.23,
+        "unknown": null,
+        "value_percent": 22.2311205,
+        "value_percent_exact": "22.231120500",
+        "year": 2024
+      },
+      "2025": {
+        "daily": [
+          [
+            "2025-11-01",
+            0.29441399
+          ],
+          [
+            "2025-11-02",
+            0.29346763
+          ],
+          [
+            "2025-11-03",
+            0.26768501
+          ],
+          [
+            "2025-11-04",
+            0.26251128
+          ],
+          [
+            "2025-11-05",
+            0.25421837
+          ],
+          [
+            "2025-11-06",
+            0.28709529
+          ],
+          [
+            "2025-11-07",
+            0.28994163
+          ],
+          [
+            "2025-11-08",
+            0.30373763
+          ],
+          [
+            "2025-11-09",
+            0.3020299
+          ],
+          [
+            "2025-11-10",
+            0.2855393
+          ],
+          [
+            "2025-11-11",
+            0.28667113
+          ],
+          [
+            "2025-11-12",
+            0.28318683
+          ],
+          [
+            "2025-11-13",
+            0.27977942
+          ],
+          [
+            "2025-11-14",
+            0.27746305
+          ],
+          [
+            "2025-11-15",
+            0.29600196
+          ],
+          [
+            "2025-11-16",
+            0.29488688
+          ],
+          [
+            "2025-11-17",
+            0.28008216
+          ],
+          [
+            "2025-11-18",
+            0.27748393
+          ],
+          [
+            "2025-11-19",
+            0.27720788
+          ],
+          [
+            "2025-11-20",
+            0.27924447
+          ],
+          [
+            "2025-11-21",
+            0.28200433
+          ],
+          [
+            "2025-11-22",
+            0.30132507
+          ],
+          [
+            "2025-11-23",
+            0.30119641
+          ],
+          [
+            "2025-11-24",
+            0.28286406
+          ],
+          [
+            "2025-11-25",
+            0.28281205
+          ],
+          [
+            "2025-11-26",
+            0.28524054
+          ],
+          [
+            "2025-11-27",
+            0.28787179
+          ],
+          [
+            "2025-11-28",
+            0.29178844
+          ],
+          [
+            "2025-11-29",
+            0.30132521
+          ],
+          [
+            "2025-11-30",
+            0.2971336
+          ]
+        ],
+        "days_expected": 30,
+        "days_present": 30,
+        "duplicate_days": [],
+        "median_ratio": "0.286105215",
+        "missing_days": [],
+        "rounded_2dp": 28.61,
+        "unknown": null,
+        "value_percent": 28.6105215,
+        "value_percent_exact": "28.610521500",
+        "year": 2025
+      },
+      "2026": {
+        "daily": [
+          [
+            "2026-11-01",
+            0.39263655
+          ],
+          [
+            "2026-11-02",
+            0.37578215
+          ],
+          [
+            "2026-11-03",
+            0.37666804
+          ],
+          [
+            "2026-11-04",
+            0.37575614
+          ],
+          [
+            "2026-11-05",
+            0.37460103
+          ],
+          [
+            "2026-11-06",
+            0.37674759
+          ],
+          [
+            "2026-11-07",
+            0.39784566
+          ],
+          [
+            "2026-11-08",
+            0.3977186
+          ],
+          [
+            "2026-11-09",
+            0.3775792
+          ],
+          [
+            "2026-11-10",
+            0.37531379
+          ],
+          [
+            "2026-11-11",
+            0.3849643
+          ],
+          [
+            "2026-11-12",
+            0.38446628
+          ],
+          [
+            "2026-11-13",
+            0.3898728
+          ],
+          [
+            "2026-11-14",
+            0.40764645
+          ],
+          [
+            "2026-11-15",
+            0.40441634
+          ],
+          [
+            "2026-11-16",
+            0.38457104
+          ],
+          [
+            "2026-11-17",
+            0.38098706
+          ],
+          [
+            "2026-11-18",
+            0.38089212
+          ],
+          [
+            "2026-11-19",
+            0.3816768
+          ],
+          [
+            "2026-11-20",
+            0.38707248
+          ],
+          [
+            "2026-11-21",
+            0.40064999
+          ],
+          [
+            "2026-11-22",
+            0.40236708
+          ],
+          [
+            "2026-11-23",
+            0.38531549
+          ],
+          [
+            "2026-11-24",
+            0.38131905
+          ],
+          [
+            "2026-11-25",
+            0.38243021
+          ],
+          [
+            "2026-11-26",
+            0.38629842
+          ],
+          [
+            "2026-11-27",
+            0.39229958
+          ],
+          [
+            "2026-11-28",
+            0.40376676
+          ],
+          [
+            "2026-11-29",
+            0.40070725
+          ],
+          [
+            "2026-11-30",
+            0.37837482
+          ]
+        ],
+        "days_expected": 30,
+        "days_present": 30,
+        "duplicate_days": [],
+        "median_ratio": "0.38476767",
+        "missing_days": [],
+        "rounded_2dp": 38.48,
+        "unknown": null,
+        "value_percent": 38.476767,
+        "value_percent_exact": "38.47676700",
+        "year": 2026
+      }
+    }
+  },
+  "field_notes": {
+    "chrome_share": {
+      "denominator": {
+        "unknown": "chrome_status_publishes_day_percentage_only_no_page_load_total_exposed"
+      },
+      "meaning": "median of the 30 November daily day_percentage values x 100: share of Chrome page loads (as published by Chrome Status csspopularity) that include the CSS property backdrop-filter",
+      "not": [
+        "website share",
+        "user preference",
+        "rendered effect",
+        "adoption",
+        "general public taste"
+      ],
+      "unit": "share_of_page_loads",
+      "unit_scale": "percent"
+    },
+    "github_count": {
+      "created_vs_description_today": "created_at is the repository creation time; name/description are matched as they read at collection time, not as they read when the repository was created",
+      "denominator": {
+        "unknown": "repository_search_has_no_known_universe"
+      },
+      "meaning": "repositories whose name/description matches glassmorphism TODAY (at collection) and whose created_at falls in Jul 1 - Nov 30 of the year",
+      "not": [
+        "adoption",
+        "production usage",
+        "demand",
+        "user preference",
+        "website share"
+      ],
+      "unit": "repo_count",
+      "unit_scale": "count"
+    }
+  },
+  "github": {
+    "years": {
+      "2024": {
+        "created": "2024-07-01..2024-11-30",
+        "fetched_at": "2026-12-23T20:53:11Z",
+        "http_status": 200,
+        "incomplete_results": false,
+        "q": "glassmorphism in:name,description fork:false",
+        "sha256": "eb34344c5d8ee38cade18a2293f765148da91824c73c3e1ab9983c50e17a4820",
+        "source_id": "github-search-2024-julnov",
+        "stale": false,
+        "total_count": 371,
+        "unknown": null,
+        "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2024-07-01..2024-11-30&per_page=1",
+        "value": 371
+      },
+      "2025": {
+        "created": "2025-07-01..2025-11-30",
+        "fetched_at": "2026-12-23T20:53:19Z",
+        "http_status": 200,
+        "incomplete_results": false,
+        "q": "glassmorphism in:name,description fork:false",
+        "sha256": "d03f4dc35fbf8581fd5773839281969ec11c73ed4f3b780ecb8f53b38fa811f9",
+        "source_id": "github-search-2025-julnov",
+        "stale": false,
+        "total_count": 2010,
+        "unknown": null,
+        "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2025-07-01..2025-11-30&per_page=1",
+        "value": 2010
+      },
+      "2026": {
+        "created": "2026-07-01..2026-11-30",
+        "fetched_at": "2026-12-23T20:53:28Z",
+        "http_status": 200,
+        "incomplete_results": false,
+        "q": "glassmorphism in:name,description fork:false",
+        "sha256": "5b3c583565b81af82551dc0eb0f41ccc742f72caeee7d35f604a6042cd58d0e4",
+        "source_id": "github-search-2026-julnov",
+        "stale": false,
+        "total_count": 4709,
+        "unknown": null,
+        "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2026-07-01..2026-11-30&per_page=1",
+        "value": 4709
+      }
+    }
+  },
+  "issue": 142,
+  "property": "backdrop-filter",
+  "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "report_digest": "8b7ba72ce490daf77b5b024844e080a11f30ebc183f6f49b6c6ca3b3d22c5791",
+  "schema": "harness.taste.history-report/v1",
+  "snapshot_as_of": "2026-12-23T20:53:28Z",
+  "sources": [
+    {
+      "bytes": 98358,
+      "fetched_at": "2026-12-23T20:52:54Z",
+      "http_status": 200,
+      "id": "chrome-csspopularity",
+      "kind": "chrome_status_csspopularity",
+      "sha256": "90c5d33f95fd29ab502faf469ba3e75161d7db3dc35cb6b98b2fbfaa348016de",
+      "url": "https://chromestatus.com/data/csspopularity",
+      "version": {
+        "cache-control": "private, max-age=3600",
+        "date": "Wed, 23 Dec 2026 20:52:57 GMT",
+        "expires": "Wed, 23 Dec 2026 20:52:57 GMT"
+      }
+    },
+    {
+      "bytes": 375531,
+      "fetched_at": "2026-12-23T20:52:59Z",
+      "http_status": 200,
+      "id": "chrome-timeline-508",
+      "kind": "chrome_status_timeline",
+      "sha256": "7ded2e7c7da547d1f2bc5e2279bc1ff14ba2d1106eb13509e4167b307671a626",
+      "url": "https://chromestatus.com/data/timeline/csspopularity?bucket_id=508",
+      "version": {
+        "cache-control": "private, max-age=3600",
+        "date": "Wed, 23 Dec 2026 20:53:03 GMT",
+        "expires": "Wed, 23 Dec 2026 20:53:03 GMT"
+      }
+    },
+    {
+      "bytes": 57,
+      "fetched_at": "2026-12-23T20:53:11Z",
+      "http_status": 200,
+      "id": "github-search-2024-julnov",
+      "kind": "github_search",
+      "query": {
+        "created": "2024-07-01..2024-11-30",
+        "per_page": 1,
+        "q": "glassmorphism in:name,description fork:false"
+      },
+      "sha256": "eb34344c5d8ee38cade18a2293f765148da91824c73c3e1ab9983c50e17a4820",
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2024-07-01..2024-11-30&per_page=1",
+      "version": {
+        "cache-control": "no-cache",
+        "date": "Wed, 23 Dec 2026 20:53:12 GMT",
+        "x-ratelimit-limit": "10",
+        "x-ratelimit-remaining": "6",
+        "x-ratelimit-reset": "1798059244",
+        "x-ratelimit-resource": "search"
+      }
+    },
+    {
+      "bytes": 58,
+      "fetched_at": "2026-12-23T20:53:19Z",
+      "http_status": 200,
+      "id": "github-search-2025-julnov",
+      "kind": "github_search",
+      "query": {
+        "created": "2025-07-01..2025-11-30",
+        "per_page": 1,
+        "q": "glassmorphism in:name,description fork:false"
+      },
+      "sha256": "d03f4dc35fbf8581fd5773839281969ec11c73ed4f3b780ecb8f53b38fa811f9",
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2025-07-01..2025-11-30&per_page=1",
+      "version": {
+        "cache-control": "no-cache",
+        "date": "Wed, 23 Dec 2026 20:53:21 GMT",
+        "x-ratelimit-limit": "10",
+        "x-ratelimit-remaining": "4",
+        "x-ratelimit-reset": "1798059244",
+        "x-ratelimit-resource": "search"
+      }
+    },
+    {
+      "bytes": 58,
+      "fetched_at": "2026-12-23T20:53:28Z",
+      "http_status": 200,
+      "id": "github-search-2026-julnov",
+      "kind": "github_search",
+      "query": {
+        "created": "2026-07-01..2026-11-30",
+        "per_page": 1,
+        "q": "glassmorphism in:name,description fork:false"
+      },
+      "sha256": "5b3c583565b81af82551dc0eb0f41ccc742f72caeee7d35f604a6042cd58d0e4",
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2026-07-01..2026-11-30&per_page=1",
+      "version": {
+        "cache-control": "no-cache",
+        "date": "Wed, 23 Dec 2026 20:53:31 GMT",
+        "x-ratelimit-limit": "10",
+        "x-ratelimit-remaining": "2",
+        "x-ratelimit-reset": "1798059244",
+        "x-ratelimit-resource": "search"
+      }
+    }
+  ]
+}

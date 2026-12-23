@@ -1,0 +1,46 @@
+{
+  "authorization_scope": "public_no_auth",
+  "collected_at": "2026-12-23T20:53:11Z",
+  "content_digest": "96511b6726b3b04674f49d8fb6154c90b1967002b54490f89368006162929c77",
+  "denominator": {
+    "unknown": "repository_search_has_no_known_universe"
+  },
+  "event_at": "2024-11-30T23:59:59Z",
+  "evidence": {
+    "notes": "count of repositories matching name/description as searchable today (collection time), created in the Jul 1 - Nov 30 window; not adoption, not quality",
+    "query": {
+      "created": "2024-07-01..2024-11-30",
+      "per_page": 1,
+      "q": "glassmorphism in:name,description fork:false"
+    },
+    "response_digest": "eb34344c5d8ee38cade18a2293f765148da91824c73c3e1ab9983c50e17a4820",
+    "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2024-07-01..2024-11-30&per_page=1"
+  },
+  "id": "O-taste-github-glassmorphism-2024-julnov",
+  "notes": "created_at is the creation time; the name/description match is evaluated on today's text, so a repository created in the window but described later is counted here and one whose description changed is counted by its current text",
+  "payload": {
+    "created": "2024-07-01..2024-11-30",
+    "incomplete_results": false,
+    "per_page": 1,
+    "q": "glassmorphism in:name,description fork:false",
+    "search_response_sha256": "eb34344c5d8ee38cade18a2293f765148da91824c73c3e1ab9983c50e17a4820",
+    "total_count": 371
+  },
+  "region": "global",
+  "sample_size": {
+    "unknown": "search_total_has_no_sample_size"
+  },
+  "schema": "harness.taste.observation/v1",
+  "source_id": "github-search-2024-julnov",
+  "source_version": "eb34344c5d8ee38cade18a2293f765148da91824c73c3e1ab9983c50e17a4820",
+  "style_id": "glassmorphism",
+  "synthetic": false,
+  "unit": "repo_count",
+  "unit_scale": "count",
+  "value": 371,
+  "visibility": "public",
+  "window": {
+    "end": "2024-11-30T23:59:59Z",
+    "start": "2024-07-01T00:00:00Z"
+  }
+}

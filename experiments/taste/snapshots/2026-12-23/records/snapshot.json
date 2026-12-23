@@ -1,0 +1,18 @@
+{
+  "as_of": "2026-12-23T20:53:28Z",
+  "description": "Taste RSI T02 (#142) locked snapshot 2026-12-23: Chrome Status csspopularity timeline (backdrop-filter) and GitHub Search aggregate counts; live measurements, not synthetic.",
+  "id": "taste-t02-locked-2026-12-23",
+  "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "schema": "harness.taste.snapshot/v1",
+  "sources": [
+    "chrome-status-timeline-508",
+    "github-search-2024-julnov",
+    "github-search-2025-julnov",
+    "github-search-2026-julnov"
+  ],
+  "styles": [
+    "glassmorphism"
+  ],
+  "synthetic": false,
+  "visibility": "public"
+}

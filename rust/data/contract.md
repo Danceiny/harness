@@ -29,7 +29,7 @@ This applies after `harness init` creates `.harness/project.toml`.
    so any agent on any machine can continue. Commit and push code and docs.
 10. **Candid, clear, conclusion first.** First line: the outcome in one sentence — no hedging, bad news
     up front. Then one layer at a time: impact, evidence, next step. Plain words; at most five bold points.
-    The stop gate checks every final message. `harness report --for <audience>` shapes it for the reader.
+    Name things first, then add useful IDs in parentheses. Never guess. `harness report --for <audience>` shapes it for the reader.
 11. **Leave the machine clean.** Register what you start (`harness lease add …`); `harness gc`.
 12. **Learn once; stay Day 1.** Check facts first. Keep personal preferences in memory when allowed.
     Use `harness lesson add` for mistakes, `harness lesson promote` for repeats

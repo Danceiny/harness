@@ -434,3 +434,17 @@ opens a system dialog for a short printable ASCII publication request in its che
 Cancel and timeout leave it pending. Only the native approval button grants one use.
 Check the returned displayed_head and push that exact commit. The receipt records
 macos-dialog separately from a Codex host callback. No channel registration changes.
+
+### Inline MCP form
+
+The optional [stdio server](../integrations/codex/host.mjs) accepts only a request ID
+through `present_request`. A human-controlled relay pins the Node executable, server file,
+CLI and checkout (last two absolute paths are the server arguments). Install dependencies
+with `npm ci --prefix integrations/codex --ignore-scripts`. Only an independently registered
+Codex relay may launch it with the human channel. Never share this environment with agents.
+The MCP client and its transport must be trusted. A caller controlling stdio could simulate
+an answer. Do not register a relay in an agent-controlled environment.
+
+A form-capable client displays the stored action. Accept grants once, decline denies,
+and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
+replies cannot be imported. CI uses simulated client events and isolated accounts.

@@ -22,7 +22,9 @@ jobs:
       - name: make verify
         run: make verify
       - name: Codex host adapter against the built CLI
-        run: HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs
+        run: |
+          npm ci --prefix integrations/codex --ignore-scripts --no-audit --no-fund
+          HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/*.test.mjs
       - name: Check cross-worktree admission and identical frontend output
         run: |
           python3 scripts/resource-bench.py target/debug/harness --agents 4 --rounds 2 --packages 2
@@ -59,7 +61,9 @@ jobs:
       - name: make verify
         run: make verify
       - name: Codex host adapter against the built CLI
-        run: HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs
+        run: |
+          npm ci --prefix integrations/codex --ignore-scripts --no-audit --no-fund
+          HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/*.test.mjs
       - name: Check cross-worktree admission and identical frontend output
         run: |
           python3 scripts/resource-bench.py target/debug/harness --agents 4 --rounds 2 --packages 2

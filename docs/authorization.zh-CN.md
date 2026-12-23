@@ -276,3 +276,14 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 启用聊天授权的交互式 Mac 可用 `harness auth codex-dialog <id>` 在原工作区弹出系统确认框。
 仅支持简短、可打印 ASCII 的声明式发布请求。取消和超时保留待批状态。点击批准仅生效一次。
 推送时核对并使用回执中的 displayed_head。来源记为 macos-dialog，与 Codex 宿主回调区分，不修改通道配置。
+
+### MCP 内嵌表单
+
+可选的 [stdio 服务](../integrations/codex/host.mjs) 仅通过 `present_request` 接受请求编号。
+由人控制的桥接进程固定 Node、服务脚本、CLI 和工作区，后两项绝对路径作为服务参数。
+依赖通过 `npm ci --prefix integrations/codex --ignore-scripts` 安装。只有已独立登记的 Codex
+桥接进程可携带人类通道启动服务。不得向代理共享该环境。必须信任客户端和传输通道，
+控制标准输入输出的调用方可能模拟选择。不要在代理控制的环境中登记桥接进程。
+
+支持表单的客户端展示原操作。接受只授权一次，拒绝会否决，取消保留待批。重试前核对回执。
+普通问答的回复无法导入。CI 使用模拟客户端事件和隔离账号。

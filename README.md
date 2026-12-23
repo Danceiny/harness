@@ -211,6 +211,8 @@ line between what 0.2 enforces today and what is still under research or constru
 
 ## Install
 
+**Orca** · [Install the full CLI from the Harness sidebar](orca/README.md). Use the same engineer, task history and checks across agents.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
@@ -309,7 +311,7 @@ you     approve R-20260301-a1b2c3
 | dsh | contract | `AGENTS.md` and shared skills root; upstream hook bridges exist and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by its Definition of Done |
 | OpenViking | bridge | Semantic recall in brief and search; facts and closed tasks committed as sessions |
-| Orca · CC Switch | coexist | Nothing installed; their hooks and files are left untouched |
+| Orca · CC Switch | coexist | Automatic setup leaves their hooks and files untouched. The [Orca sidebar](orca/README.md) is optional. |
 | Key | channel | Approval requests and stalls reach you in chat |
 
 Integration levels are stated plainly: **enforced** means exercised end to end, **documented** means

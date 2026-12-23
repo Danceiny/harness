@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 2,
+  "id": "harness",
+  "name": "Harness",
+  "version": "0.2.1",
+  "license": "MIT",
+  "description": "Give coding agents shared acceptance criteria, evidence and handoffs. Install the full Harness CLI and resume work across agents in Orca.",
+  "engines": {
+    "orca": ">=1.4.247"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "orca/src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "harness",
+        "title": "Harness",
+        "icon": "blocks",
+        "entry": "orca/src/panel.tsx",
+        "ui": "components"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ]
+}

@@ -76,8 +76,8 @@ release() {  # release DIR [TAMPER]
   cp "$BINARY" "$dir/stage/harness"
   tar -czf "$dir/v9.9.9/$ASSET" -C "$dir/stage" harness
   (cd "$dir/v9.9.9" && { sha256sum "$ASSET" 2>/dev/null || shasum -a 256 "$ASSET"; } > SHA256SUMS)
-  # TAMPER: the release is changed after its checksum was written.
-  if [ "${2:-}" = tamper ]; then printf 'x' | dd of="$dir/v9.9.9/$ASSET" bs=1 seek=64 conv=notrunc 2>/dev/null; fi
+  # TAMPER: append after checksumming. A fixed overwrite can match the original byte.
+  if [ "${2:-}" = tamper ]; then printf 'x' >> "$dir/v9.9.9/$ASSET"; fi
 }
 
 # --- what it says ----------------------------------------------------------------------------------

@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
+
 - **Time-bounded, compensated waiver (Item 37, slice 3 — owner approved 2026-12-22).** `harness dod waive`
   gains optional `--until <when>` (the same durations, clock times and ISO dates `--due` takes; a past moment
   is refused), `--compensate "<control>"` and `--because <class>` (validated against the project's `[priority]

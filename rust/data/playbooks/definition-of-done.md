@@ -29,11 +29,11 @@ For routine work, use the output once as its recipient. Keep the working notes a
 
 For a consequential file or after a rejection, reuse one manual item naming the recipient, intended action and original reference. Run `harness dod review D1 --file result.pdf` on the finished file (relative to the task root or absolute). For a live surface capture the deployed version and relevant states in a snapshot. The check covers only that file. Refresh it when upstream changes.
 
-For text add `--against original.txt` to show word changes. For a rendering also supply `--extract rendered.txt` from the same version. All supplied files must stay current. Check the export against the rendering.
+For text add `--against original.txt` to show word changes. For a rendering also supply `--extract rendered.txt` from the same version. All supplied files must stay current. Match the same section and state on both sides. Use an executable check for invariant text or fields.
 
 Give a fresh reviewer only the printed brief, output and original sources. Withhold implementation history and previous verdicts. Compare fixed content in both directions, per location. Extract text from rendered pages or use OCR alongside the image, verifying discrepancies visually. For a service, compare actual responses with the caller's contract. Keep safety warnings, decision rationale and recovery details when useful. Flag uncertain preferences separately.
 
-Leave the item open on a material mismatch. Fix and reopen review on the new file. If accepted, use `harness dod attest D1 --review <digest> --evidence "where the recipient can verify the result"`. The digest binds the review to the bytes, it cannot prove independence or judgment. An unreadable or changed file fails the check. Keep executable checks on their own items.
+Leave the item open on a material mismatch. Fix and reopen review on the new file. If accepted, use `harness dod attest D1 --review <digest> --evidence "where the recipient can verify the result"`. The digest binds the review to the bytes, it cannot prove independence or judgment. An unreadable or changed file fails the check. Keep checks separate.
 
 ## Checks
 - Is each DoD item an observable outcome, with a check command where one can exist?

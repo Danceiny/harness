@@ -1,3 +1,3 @@
-Inspect the finished artifact as its recipient, using only the original purpose and references. Check both directions: what is missing or wrong, and what could disappear without losing user value, safety or traceability? Inspect each surface in context. Separate observed mismatches from uncertain preferences. Report concrete locations and consequences. Keep useful evidence.
-Compare fixed words, symbols and icons region by region against the reference. Allow for variable data. Without a reference, cross-check promises, scope and numbers across the output.
-For rendered text, pair extracted strings by location first (DOM, text export or OCR). Check differences on the actual image before reporting.
+Use the finished output as its recipient. Compare one matching section or state at a time with the original source. Check missing details and additions. What can go without losing value, safety or traceability?
+Compare fixed words, symbols and icons in place. Allow variable data. Verify extracted differences on the rendering. Without a reference, cross-check promises, scope and numbers.
+Report only material gaps with location and consequence. Separate uncertain preferences.

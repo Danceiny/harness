@@ -3866,6 +3866,34 @@ mod tests {
     }
 
     #[test]
+    fn review_shows_extra_words_without_giving_the_reviewer_the_producers_history() {
+        let mut home = Home::new("work-review-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(&root, &[("dod", word("Reader sees the agreed title"))], "Private draft");
+        std::fs::write(root.join("original"), "Annual report").unwrap();
+        std::fs::write(root.join("export"), "Annual draft report").unwrap();
+        std::fs::write(root.join("output"), [0u8, 1]).unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_review(&args(
+                "dod review",
+                &[
+                    ("file", word("output")),
+                    ("against", word("original")),
+                    ("extract", word("export")),
+                ],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        let brief = out_of(&cell);
+        assert!(brief.contains("{+draft+}"), "{brief}");
+        assert!(brief.contains("Reader sees the agreed title"));
+        assert!(!brief.contains("Private draft"));
+    }
+
+    #[test]
     fn test_an_item_without_a_command_needs_an_attestation_with_evidence() {
         let mut home = Home::new("work-dod-attest-");
         scrub(&mut home);

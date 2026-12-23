@@ -8,6 +8,8 @@
 
 ### Added
 
+- **按位置的门禁槽位（Closes #9）。** 一个位置默认同时接纳两路重门禁，因此 `harness verify` 在不同检出之间保持并行。项目验证门禁在运行时占槽；`make verify` 经 `harness queue run -- make verify` 进入同一队列。`harness queue status` 显示持有者和等待者，以及 pid 和进程组。持有者已死且门禁进程组已消失时回收槽位；等待者超过 TTL 仍不刷新心跳时被丢掉。`HARNESS_PLACE_SLOTS` 设置数量。交接刷新和 checkpoint 使用与其他共享写入相同的咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。
+
 - **[Orca 插件](orca/README.md)。** 可从侧栏安装完整 CLI、接入已检测到的 Agent，并初始化工作区或恢复任务。插件和 CLI 共用同一发布标签。
 
 - **有期限、带补偿控制的豁免（Item 37 第 3 批，负责人 2026-12-22 批准）。** `harness dod waive` 新增可选

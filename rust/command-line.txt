@@ -113,6 +113,9 @@ memory search	--limit
 memory show	
 playbook	
 prove	--artifact --label --task --timeout -t
+queue	
+queue run	--label
+queue status	
 record	--json --period --project
 report	--for --task -t
 resource	

@@ -3386,7 +3386,22 @@ impl<'a> Evaluation<'a> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
-        let meta = evidence::run_recorded(
+        // The project's verification gate is the heavy command. Sibling checkouts of one place
+        // share a small number of slots; a cached pass never takes one.
+        let slot = if item_id == "verify" {
+            Some(crate::place_slots::admit(
+                &project.root,
+                command,
+                &self.task.id,
+            )?)
+        } else {
+            None
+        };
+        let slot_env = slot
+            .as_ref()
+            .map(|guard| guard.child_env())
+            .unwrap_or_default();
+        let meta = evidence::run_recorded_env(
             project,
             &CommandSpec::Shell(command.to_string()),
             item_id,
@@ -3395,7 +3410,9 @@ impl<'a> Evaluation<'a> {
             &[],
             false,
             None,
+            &slot_env,
         )?;
+        drop(slot);
         if meta.exit_code == 0 {
             if !key.is_empty() {
                 let receipt = json!({"at": meta.started, "evidence": meta.id, "item": item_id});

@@ -129,3 +129,53 @@ slot admission. The single-worker control differs by just 6% and CPU increased 1
 A tighter budget reduced peak RSS but delayed completion. Initial two-slot trials also
 regressed on tiny commands. Other jobs were active and host time jumped during the test
 session. These small samples cannot establish a universal speedup or predict VPS performance.
+
+## Adaptive foreground admission ([#138](https://github.com/Danceiny/harness/issues/138))
+
+Use `harness resource run --adaptive -- pnpm run build` for an opt-in trial. Unset both
+HARNESS_RESOURCE_SLOTS and HARNESS_RESOURCE_JOBS to use adaptive defaults. If present,
+they are ceilings. The original fixed mode keeps its 2 × 2 default. Use one policy and
+one machine home across the participating worktrees. The supervisor preserves the shared
+lock and owner record in either mode.
+
+Prefer one worker per build before adding nested parallelism. Each new arrival and each
+waiter after 250 ms reads available parallelism, one-minute load and memory pressure.
+Use at most eight slots. At one runnable job per CPU, stop adding inner workers. At twice
+that load halve CPU capacity, rounding up. On macOS use 8 slots at normal pressure, 4 at
+warning and 1 at critical pressure. On Linux reserve 512 MiB, then budget 512 MiB per slot
+from MemAvailable and visible root cgroup headroom. Unknown memory allows two slots.
+At least one slot stays available. These are heuristics. Nested quotas, heterogeneous jobs
+and stale load can skew the estimate. Lower limits restrict new slot indices. Existing
+holders drain without preemption, so a decrease is not an instantaneous hard cap.
+
+Run the counterexample with the same four detached worktrees and pinned submodules:
+
+```sh
+python3 scripts/resource-bench.py target/debug/harness --agents 4 --packages 2 --rounds 12 --compare-adaptive
+```
+
+Every six rounds rotate all six mode orders. Each batch includes launching all four processes
+and waiting for completion. Compare medians within one host. Admission time ends at lock
+acquisition. Launch-to-script time also includes process startup and setup, and uses wall
+clocks. Node CPU and median per-process peak RSS exclude supervisors. Output hashes must
+match on each host. Node and compression library versions can change the bytes across hosts.
+
+### Four-agent counterexample replay
+
+On 2026-12-23, direct execution used eight workers per build, fixed used two slots × two
+workers, and adaptive selected a single worker per build. Median seconds for the same batch
+of four builds across 12 rounds per host, with identical output within each host:
+
+| Host | Direct | Fixed | Adaptive | Adaptive wins vs fixed |
+| --- | ---: | ---: | ---: | ---: |
+| Mac arm64, 14 logical CPUs, Node 26 | 0.160 | 0.262 | 0.150 | 11/12 |
+| Linux x86_64 VPS, 4 CPUs, Node 24 | 3.805 | 1.827 | 1.063 | 12/12 |
+
+The earlier fixed result of 0.213× direct throughput varied with background load. In a
+six-round Mac pilot the two-slot memory-warning policy still yielded only 0.346×. With
+four slots at warning pressure, Mac admission wait fell to a median of zero. Linux chose
+four slots in four rounds and two in eight. A separate six-round control with one worker
+everywhere and four fixed slots gave direct/fixed/adaptive medians of 0.147/0.234/0.152 s
+on Mac and 1.031/0.928/0.975 s on Linux. Reducing nested workers matters. A tuned fixed
+budget can win. The single-worker path also avoids constructing Node worker pools. These
+synthetic results include competing work, with no claim of a universal speedup.

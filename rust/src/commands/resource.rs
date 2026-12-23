@@ -82,6 +82,89 @@ fn try_lock(file: &File) -> Result<bool> {
     Err(err.into())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Plan {
+    slots: usize,
+    jobs: usize,
+}
+
+fn plan(cpus: usize, load: f64, memory_slots: usize, ceiling: Plan) -> Plan {
+    // Give each build a main thread before allocating nested parallelism.
+    // Load average includes our own work. Never subtract it from capacity:
+    // doing so would serialize short builds while earlier bursts decay.
+    let cpus = cpus.max(1);
+    let busy = load >= cpus as f64;
+    let capacity = if load >= 2.0 * cpus as f64 {
+        cpus.div_ceil(2)
+    } else {
+        cpus
+    };
+    let slots = capacity.min(memory_slots).min(ceiling.slots).clamp(1, 8);
+    let jobs = if busy || memory_slots < capacity.min(8) {
+        1
+    } else {
+        (capacity / slots).clamp(1, 2).min(ceiling.jobs)
+    };
+    Plan { slots, jobs }
+}
+
+#[cfg(target_os = "linux")]
+fn memory_slots() -> usize {
+    let mut available = memory_kib()["available"].as_u64().map(|kb| kb / 1024);
+    let read = |name: &str| fs::read_to_string(name).ok()?.trim().parse::<u64>().ok();
+    for (limit, usage) in [
+        ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current"),
+        (
+            "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+            "/sys/fs/cgroup/memory/memory.usage_in_bytes",
+        ),
+    ] {
+        if let (Some(max), Some(used)) = (read(limit), read(usage)) {
+            let free = max.saturating_sub(used) / (1024 * 1024);
+            available = Some(available.map_or(free, |a| a.min(free)));
+        }
+    }
+    // Keep a 512 MiB reserve, then allow one build per 512 MiB of headroom.
+    available.map_or(2, |mb| (mb.saturating_sub(512) / 512) as usize)
+}
+
+#[cfg(target_os = "macos")]
+fn memory_slots() -> usize {
+    let mut pressure: libc::c_int = 0;
+    let mut len = std::mem::size_of_val(&pressure);
+    // SAFETY: the output pointer and length describe a writable int, no new value.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"kern.memorystatus_vm_pressure_level".as_ptr(),
+            (&mut pressure as *mut libc::c_int).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    match (rc, pressure) {
+        (0, 1) => 8,
+        (0, 2) => 4, // warning: halve the normal cap, shed inner workers first
+        (0, 4) => 1,
+        _ => 2,
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn memory_slots() -> usize {
+    2
+}
+
+fn sample(ceiling: Plan) -> Plan {
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut load = cpus as f64;
+    // SAFETY: getloadavg is given space for exactly one double.
+    unsafe {
+        libc::getloadavg(&mut load, 1);
+    }
+    plan(cpus, load, memory_slots(), ceiling)
+}
+
 fn cmd_run(args: &Args) -> Result<i32> {
     let words = args.list("command");
     let (program, argv) = words
@@ -93,28 +176,38 @@ fn cmd_run(args: &Args) -> Result<i32> {
             "nested resource run would wait on its own slot; wrap only the outer command",
         ));
     }
-    let slots = budget("HARNESS_RESOURCE_SLOTS", 2)?;
-    let jobs = budget("HARNESS_RESOURCE_JOBS", 2)?;
+    let adaptive = args.flag("adaptive");
+    let ceiling = Plan {
+        slots: budget("HARNESS_RESOURCE_SLOTS", if adaptive { 8 } else { 2 })?,
+        jobs: budget("HARNESS_RESOURCE_JOBS", 2)?,
+    };
     let start = Instant::now();
-    // Spread a burst of consecutive PIDs over the slots. Keep the opened
-    // descriptors while waiting so retries do not create filesystem traffic.
-    let first = std::process::id() as usize % slots;
-    let mut candidates = Vec::new();
+    let mut current = if adaptive { sample(ceiling) } else { ceiling };
+    let mut sampled = Instant::now();
+    // Retain descriptors by absolute slot index even when capacity changes.
+    let mut candidates: Vec<Option<(PathBuf, File)>> = (0..ceiling.slots).map(|_| None).collect();
     let (slot, guard) = 'wait: loop {
-        for offset in 0..slots {
-            if candidates.len() == offset {
-                let slot = root.join(((first + offset) % slots).to_string());
+        if adaptive && sampled.elapsed() >= Duration::from_millis(250) {
+            current = sample(ceiling);
+            sampled = Instant::now();
+        }
+        for offset in 0..current.slots {
+            let index = (std::process::id() as usize + offset) % current.slots;
+            if candidates[index].is_none() {
+                let slot = root.join(index.to_string());
                 directory(&slot)?;
                 let file = open_lock(&slot)?;
-                candidates.push((slot, file));
+                candidates[index] = Some((slot, file));
             }
-            if try_lock(&candidates[offset].1)? {
-                break 'wait candidates.swap_remove(offset);
+            if try_lock(&candidates[index].as_ref().unwrap().1)? {
+                break 'wait candidates[index].take().unwrap();
             }
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    let admission_ms = start.elapsed().as_millis();
     drop(candidates);
+    let jobs = current.jobs;
     let mut task = task_arg(args);
     if task.is_empty() && crate::paths::tasks_dir().is_dir() {
         task = tasks::get_focus();
@@ -123,7 +216,7 @@ fn cmd_run(args: &Args) -> Result<i32> {
     fs::DirBuilder::new().mode(0o700).create(&scratch)?;
     let mut owner = json!({"managed_scratch":scratch,"engineer":machine::current().ok(),"task":task,"cwd":env::current_dir()?,
         "program":Path::new(program).file_name().and_then(|s|s.to_str()),"started":util::now().timestamp(),
-        "wait_ms":start.elapsed().as_millis(),"supervisor":std::process::id(),"jobs":jobs});
+        "wait_ms":admission_ms,"supervisor":std::process::id(),"jobs":jobs,"adaptive":adaptive,"slots":current.slots});
     util::write_json(&scratch.join(".owner.json"), &owner, 0o600)?;
     let record = slot.join("active.json");
     util::write_json(&record, &owner, 0o600)?;
@@ -132,7 +225,9 @@ fn cmd_run(args: &Args) -> Result<i32> {
         .args(argv)
         .env("HARNESS_RESOURCE_PARENT", &root)
         .env("HARNESS_RESOURCE_SCRATCH", &scratch)
-        .env("HARNESS_RESOURCE_JOBS", jobs.to_string());
+        .env("HARNESS_RESOURCE_JOBS", jobs.to_string())
+        .env("HARNESS_RESOURCE_ADMISSION_MS", admission_ms.to_string())
+        .env("HARNESS_RESOURCE_ACTIVE_LIMIT", current.slots.to_string());
     for key in ["CARGO_BUILD_JOBS", "GOMAXPROCS", "RUST_TEST_THREADS"] {
         if env::var_os(key).is_none() {
             command.env(key, jobs.to_string());
@@ -284,4 +379,23 @@ fn report(disk: Option<&Args>) -> Result<i32> {
         .to_string(),
     );
     Ok(0)
+}
+
+#[cfg(test)]
+mod adaptive_tests {
+    use super::*;
+
+    #[test]
+    fn budgets_respond_to_pressure_and_never_stop_progress() {
+        let cap = Plan { slots: 8, jobs: 2 };
+        assert_eq!(plan(16, 0., 8, cap), Plan { slots: 8, jobs: 2 });
+        assert_eq!(plan(16, 17., 8, cap), Plan { slots: 8, jobs: 1 });
+        assert_eq!(plan(4, 9., 8, cap), Plan { slots: 2, jobs: 1 });
+        assert_eq!(plan(4, 1., 0, cap), Plan { slots: 1, jobs: 1 });
+        assert_eq!(plan(8, 0., 2, cap), Plan { slots: 2, jobs: 1 });
+        assert_eq!(
+            plan(8, 0., 8, Plan { slots: 3, jobs: 1 }),
+            Plan { slots: 3, jobs: 1 }
+        );
+    }
 }

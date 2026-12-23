@@ -135,8 +135,9 @@ Hooks that are installed and then silenced this way are not enforcing anything.
 
 **Discovery.** A tool directory on disk is enough for `harness integrate --list` to say the tool is here.
 If a CLI for that tool is also on disk and `--version` cannot start, `--list` and `harness doctor` say
-the CLI cannot start, so that find is not treated as a usable install. A directory with no CLI binary
-is still listed as present.
+the CLI cannot start, so that find is not treated as a usable install. `harness doctor` keeps that
+warning and does not also report the tool as wired in or OK, including when hooks are already in
+place. A directory with no CLI binary is still listed as present.
 
 ## Codex CLI — `documented`
 

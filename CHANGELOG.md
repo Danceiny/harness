@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **`harness doctor` does not call a tool wired in when its CLI cannot start.** A directory on disk can still be found, and the warning that the CLI cannot start stays. Doctor no longer also reports that tool as wired in or OK, including when hooks are already in place. Integration levels are unchanged.
+
 ### Added
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.

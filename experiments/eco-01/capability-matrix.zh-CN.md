@@ -2,6 +2,8 @@
 
 [English](capability-matrix.md)
 
+**当前级别**：这份 2026-12-22 的实测记录把 ZCode 标为 `enforced`。当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true。`harness doctor` 现在在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。
+
 Issue [#11](https://github.com/Danceiny/harness/issues/11) 要求 harness 覆盖 [CC Switch](https://github.com/farion1231/cc-switch) 管理的每一种 Agent 工具；issue
 [#27](https://github.com/Danceiny/harness/issues/27) 要求先给出这张矩阵并实测一次上游升级。本页是
 [文档级矩阵](../../docs/ecosystem-capability-matrix.zh-CN.md)（2026-12-20 由 PR #40 调查）的**实测**版本：

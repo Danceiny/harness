@@ -24,6 +24,8 @@ All notable changes to this project are recorded here. The format follows
   in debug builds. The same tests took 132 s instead of about 1,130 s on that machine. `HARNESS_TEST_JOBS`
   limits it; under `harness resource run` it keeps to the budget it was given.
 
+- **ECO-01 current-state notes.** The 2026-12-22 measured ECO-01 pages keep ZCode marked `enforced` as that day's record. A short note on the ECO-01 README and both capability matrices now says current code and docs call ZCode `documented`, because no live ZCode session was re-run and earlier removal left `hooks.enabled` true, and that `harness doctor` reports Claude Code `disableAllHooks` when it can read that setting. The design brief's tool counts match `integrations.rs`: twenty-five tools, one enforced, two documented, six experimental, ten contract, three coexist, two bridge, one channel. No tool was raised to `enforced`. No live model session was run.
+
 ## [0.2.5] - 2026-12-23
 
 ### Added

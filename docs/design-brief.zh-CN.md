@@ -100,7 +100,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | A1 | 完成标准：通用项加每任务项，创建时设定、可变更 | **已建成**——八个通用项、项目的项、任务自己的项；变更都记录在案 | — | — |
 | A2 | 由 hook 驱动，而不是靠人推 | **已建成**（Claude Code；0.2 起 ZCode）——停止闸门；任务只有人发话才能放下；没有 hook 时用 `harness drive` | — | — |
 | A3 | Token 效率：旗舰思考，快层级执行 | **部分**——角色映射到层级，`harness delegate` 发送有边界工单；没有任何计量 | 按任务和分层从 Agent 报告里计量 token、成本和时间；时钟旁按时间模式设预算（「已用 42% 时间，61% token」）；在 standard 和 deep 模式下机械工作必须委派，否则豁免必须说明为什么不 | 0.3 |
-| A4 | 模型无关、Agent 无关、本地云端可互换 | **部分**——层级可以是任意 CLI 和模型，状态是文件，一种 hook 方言；十一个工具中一个 enforced、一个 documented、四个仅有约定 | 同一方言接入 ZCode（0.2）；MCP 服务器形态，无 hook 的工具也能调用闸门 | 0.2, 0.5 |
+| A4 | 模型无关、Agent 无关、本地云端可互换 | **部分**——层级可以是任意 CLI 和模型，状态是文件，一种 hook 方言；二十五个工具中一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel | 同一方言接入 ZCode（0.2）；MCP 服务器形态，无 hook 的工具也能调用闸门 | 0.2, 0.5 |
 | A5 | 每任务一份交接，持久且保持最新 | **已建成**——任务记录旁的 `HANDOFF.md`；`harness checkpoint`；`handoff` 项 | — | — |
 | A6 | 关键工作区文本保持同步 | **已建成**——`committed` 和 `pushed` 项、`.harness/local/` 被忽略；任务记录只保存在工程师主目录，并以可移植任务包迁移（`harness task export` / `harness task import`） | — | — |
 | A7 | 交接引用是工作区相对的 | **已建成**——`harness handoff --check` 拒绝绝对、主目录和失效引用 | — | — |

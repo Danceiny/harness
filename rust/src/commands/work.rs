@@ -3428,7 +3428,7 @@ mod tests {
             "a grant for this project is ordinary: {}",
             out_of(&cell)
         );
-        auth::add_grant("publish", "package-registry", auth::WILDCARD, "", "", "").unwrap();
+        auth::add_grant("external-message", "sms", auth::WILDCARD, "", "", "").unwrap();
         let (_result, cell) = run_in(&root, || cmd_doctor(&args("doctor", &[], &[])));
         let out = out_of(&cell);
         assert!(

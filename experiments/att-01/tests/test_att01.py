@@ -343,13 +343,13 @@ class PersistedRestartTest(unittest.TestCase):
 # --- adapter mapping (pure functions and a fake binary) -----------------------------------------
 
 AUTH_LIST_TEXT = (
-    "R-20261223-aaaaaa [pending] publish/api#1111111111 — push the corrected quote\n"
-    "R-20261223-bbbbbb [pending] publish/web#2222222222 — publish the new page\n"
-    "R-20261223-cccccc [approved] publish/api#3333333333 — already answered\n"
+    "push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\n"
+    "publish the new page (R-20261223-bbbbbb) [pending] publish/web#2222222222\n"
+    "already answered (R-20261223-cccccc) [approved] publish/api#3333333333\n"
 )
 AUTH_SHOW_TEXT = (
-    "R-20261223-aaaaaa [pending] publish/api#1111111111 — push the corrected quote\n"
-    "Project: att01-demo  task: T-att01-demo-20261223-fix-quote\n"
+    "push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\n"
+    "Project: att01-demo  task: Fix the broken quote (T-att01-demo-20261223-fix-quote)\n"
     "Why it asks: irreversible publish\n"
     "Command: make publish\n"
     "Asked: 2026-12-23T12:00:00Z  (declared)\n"
@@ -500,7 +500,7 @@ class AdapterMappingTest(unittest.TestCase):
     def test_pending_requests_map_to_independent_approvals(self):
         shows = {
             "R-20261223-aaaaaa": {"exit": 3, "out": AUTH_SHOW_TEXT},
-            "R-20261223-bbbbbb": {"exit": 3, "out": "R-20261223-bbbbbb [pending] publish/web#2222222222 — publish the new page\nProject: att01-demo  task: \nAsked: 2026-12-23T12:02:00Z  (declared)\n"},
+            "R-20261223-bbbbbb": {"exit": 3, "out": "publish the new page (R-20261223-bbbbbb) [pending] publish/web#2222222222\nProject: att01-demo  task: \nAsked: 2026-12-23T12:02:00Z  (declared)\n"},
         }
         events = self.map(auth_shows=shows, problems=[], dod_docs={}, tasks=TASKS_DOC)
         approvals = [e for e in events if e["kind"] == "approval"]
@@ -522,8 +522,8 @@ class AdapterMappingTest(unittest.TestCase):
     def test_an_answered_request_is_not_pending(self):
         # auth show exits 0 (approved) or 4 (denied/gone): the approval is not mapped.
         shows = {
-            "R-20261223-aaaaaa": {"exit": 0, "out": "R-20261223-aaaaaa [approved] publish/api#1111111111 — push the corrected quote\n"},
-            "R-20261223-bbbbbb": {"exit": 4, "out": "R-20261223-bbbbbb [denied] publish/web#2222222222 — publish the new page\n"},
+            "R-20261223-aaaaaa": {"exit": 0, "out": "push the corrected quote (R-20261223-aaaaaa) [approved] publish/api#1111111111\n"},
+            "R-20261223-bbbbbb": {"exit": 4, "out": "publish the new page (R-20261223-bbbbbb) [denied] publish/web#2222222222\n"},
         }
         events = self.map(auth_shows=shows, dod_docs={}, tasks=[])
         self.assertEqual([e for e in events if e["kind"] == "approval"], [])
@@ -636,8 +636,8 @@ class FakeBinaryTest(unittest.TestCase):
         script = r"""
 echo "$@" >> "%s"
 case "$1 $2" in
-  "auth list") printf 'R-20261223-aaaaaa [pending] publish/api#1111111111 — push the corrected quote\n' ;;
-  "auth show") printf 'R-20261223-aaaaaa [pending] publish/api#1111111111 — push the corrected quote\nProject: att01-demo  task: T-att01-demo-20261223-fix-quote\nAsked: 2026-12-23T12:00:00Z  (declared)\n'; exit 3 ;;
+  "auth list") printf 'push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\n' ;;
+  "auth show") printf 'push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\nProject: att01-demo  task: Fix the broken quote (T-att01-demo-20261223-fix-quote)\nAsked: 2026-12-23T12:00:00Z  (declared)\n'; exit 3 ;;
   "task list") python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["tasks"]))' "%s" ;;
   "dod check") python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["dod"]))' "%s"; exit 2 ;;
   "evidence list") printf 'E-20261223-abcdef 2026-12-23T12:00:00Z exit=0 0.1s @abc verify — make test\n' ;;
@@ -718,7 +718,7 @@ esac
         return sources.map_task_events(
             tasks=[],
             project_root=self.proj,
-            auth_list_text="R-20261223-aaaaaa [pending] publish/api#1111111111 — push the corrected quote\n",
+            auth_list_text="push the corrected quote (R-20261223-aaaaaa) [pending] publish/api#1111111111\n",
             auth_shows={"R-20261223-aaaaaa": {"exit": 3, "out": AUTH_SHOW_TEXT}},
             dod_docs={},
             evidence_lists={},

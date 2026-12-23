@@ -1,0 +1,17 @@
+{
+  "id": "E-20261222-26e862",
+  "label": "sell-02 replay (sources regenerate + validate + report + tests)",
+  "task": "",
+  "command": "sh -c 'PYTHONDONTWRITEBYTECODE=1 sh experiments/sell-02/replay_sell02.sh --out /tmp/sell02-prove-replay7 | tail -1'",
+  "cwd": ".",
+  "started": "2026-12-22T21:08:40Z",
+  "duration_s": 2.49,
+  "exit_code": 0,
+  "timed_out": false,
+  "head": "ae1d3bfb342df921a4f2bd8ef9ca48f91d723c43",
+  "branch": "rsi/33-second-deployment",
+  "dirty": false,
+  "engineer": "danceiny-danceiny-mac-mini",
+  "platform": "Darwin 27.3.0 / rust 1.88.0",
+  "artifacts": []
+}

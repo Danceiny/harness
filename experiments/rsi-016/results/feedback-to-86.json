@@ -1,0 +1,301 @@
+{
+  "schema": "harness.rsi016.feedback86/v1",
+  "issue": 86,
+  "source_experiment": "experiments/rsi-016",
+  "source_protocol_sha256": "4337b3efcd17817b7310a743b921c08635dddb74699823911d919905ae6a2aeb",
+  "source_batch": "rsi016-holdout-8",
+  "provenance": "synthetic-frozen-unseen",
+  "opportunities": [
+    {
+      "opportunity_id": "H-01",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": {
+        "human_minutes": 10.0,
+        "tokens": 2000,
+        "cost_usd": 0.01,
+        "max_reviews": 3,
+        "interval_minutes": 480.0
+      },
+      "actual_wait": {
+        "human_minutes": 20.0,
+        "tokens": 6000,
+        "cost_usd": 0.03,
+        "reviews": 3,
+        "wait_minutes": 1185.0,
+        "decision": "deferred_triggered",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "human_minutes": 10.0,
+        "tokens": 4000,
+        "cost_usd": 0.02,
+        "reviews": 0
+      },
+      "prediction_held": false
+    },
+    {
+      "opportunity_id": "H-05",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": {
+        "human_minutes": 8.0,
+        "tokens": 1000,
+        "cost_usd": 0.005,
+        "max_reviews": 4,
+        "interval_minutes": 360.0
+      },
+      "actual_wait": {
+        "human_minutes": 20.0,
+        "tokens": 4000,
+        "cost_usd": 0.02,
+        "reviews": 4,
+        "wait_minutes": 1425.0,
+        "decision": "deferred_triggered",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "human_minutes": 12.0,
+        "tokens": 3000,
+        "cost_usd": 0.015,
+        "reviews": 0
+      },
+      "prediction_held": false
+    },
+    {
+      "opportunity_id": "H-04",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": {
+        "human_minutes": 8.0,
+        "tokens": 1000,
+        "cost_usd": 0.005,
+        "max_reviews": 3,
+        "interval_minutes": 720.0
+      },
+      "actual_wait": {
+        "human_minutes": 16.0,
+        "tokens": 3000,
+        "cost_usd": 0.015,
+        "reviews": 3,
+        "wait_minutes": 2040.0,
+        "decision": "deferred_triggered",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "human_minutes": 8.0,
+        "tokens": 2000,
+        "cost_usd": 0.01,
+        "reviews": 0
+      },
+      "prediction_held": false
+    },
+    {
+      "opportunity_id": "H-02",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": {
+        "human_minutes": 10.0,
+        "tokens": 2000,
+        "cost_usd": 0.01,
+        "max_reviews": 2,
+        "interval_minutes": 360.0
+      },
+      "actual_wait": {
+        "human_minutes": 15.0,
+        "tokens": 4000,
+        "cost_usd": 0.02,
+        "reviews": 2,
+        "wait_minutes": 1620.0,
+        "decision": "deferred_fallback",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "human_minutes": 5.0,
+        "tokens": 2000,
+        "cost_usd": 0.01,
+        "reviews": 0
+      },
+      "prediction_held": false
+    },
+    {
+      "opportunity_id": "H-03",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": {
+        "human_minutes": 8.0,
+        "tokens": 1000,
+        "cost_usd": 0.005,
+        "max_reviews": 3,
+        "interval_minutes": 240.0
+      },
+      "actual_wait": {
+        "human_minutes": 16.0,
+        "tokens": 3000,
+        "cost_usd": 0.015,
+        "reviews": 3,
+        "wait_minutes": 960.0,
+        "decision": "deferred_fallback",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "human_minutes": 8.0,
+        "tokens": 2000,
+        "cost_usd": 0.01,
+        "reviews": 0
+      },
+      "prediction_held": false
+    },
+    {
+      "opportunity_id": "H-06",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": {
+        "human_minutes": 7.0,
+        "tokens": 1000,
+        "cost_usd": 0.005,
+        "max_reviews": 6,
+        "interval_minutes": 480.0
+      },
+      "actual_wait": {
+        "human_minutes": 27.0,
+        "tokens": 6000,
+        "cost_usd": 0.03,
+        "reviews": 6,
+        "wait_minutes": 3360.0,
+        "decision": "deferred_fallback",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "human_minutes": 20.0,
+        "tokens": 5000,
+        "cost_usd": 0.025,
+        "reviews": 0
+      },
+      "prediction_held": false
+    },
+    {
+      "opportunity_id": "H-07",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": null,
+      "actual_wait": {
+        "human_minutes": 0.0,
+        "tokens": 0,
+        "cost_usd": 0.0,
+        "reviews": 0,
+        "wait_minutes": 0.0,
+        "decision": "start",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "status": "not_applicable",
+        "reason": "candidate was started immediately; no wait was predicted or incurred"
+      },
+      "prediction_held": null
+    },
+    {
+      "opportunity_id": "H-08",
+      "provenance": "synthetic-frozen-unseen",
+      "predicted_wait": {
+        "human_minutes": 8.0,
+        "tokens": 1000,
+        "cost_usd": 0.005,
+        "max_reviews": 3,
+        "interval_minutes": 480.0
+      },
+      "actual_wait": {
+        "human_minutes": 16.0,
+        "tokens": 3000,
+        "cost_usd": 0.015,
+        "reviews": 3,
+        "wait_minutes": 2145.0,
+        "decision": "deferred_fallback",
+        "status": "on_time_qualified"
+      },
+      "difference": {
+        "human_minutes": 8.0,
+        "tokens": 2000,
+        "cost_usd": 0.01,
+        "reviews": 0
+      },
+      "prediction_held": false
+    },
+    {
+      "opportunity_id": "Q-1063a97f",
+      "provenance": "real-history",
+      "predicted_wait": {
+        "human_minutes": {
+          "unknown": "no human-minute prediction recorded"
+        },
+        "tokens": {
+          "unknown": "evidence runs are not token-metered"
+        },
+        "cost_usd": {
+          "unknown": "the phrasing agent's model is not known yet"
+        }
+      },
+      "actual_wait": {
+        "human_minutes": {
+          "unknown": "no review-time human minutes recorded"
+        },
+        "tokens": 38000,
+        "cost_usd": 0.1365,
+        "reviews": 1,
+        "wait_minutes": {
+          "unknown": "no wait duration recorded"
+        },
+        "decision": "review_partial",
+        "status": "partial"
+      },
+      "difference": {
+        "human_minutes": {
+          "unknown": "prediction and actual are both unknown; not 0"
+        },
+        "tokens": {
+          "unknown": "prediction unknown; not 0"
+        },
+        "cost_usd": {
+          "unknown": "prediction unknown; not 0"
+        },
+        "note": "difference: impact -10 · verify unknown (no evidence recorded since the prediction) · cost unknown (predicted cost is unknown (the phrasing model is not known yet))"
+      },
+      "prediction_held": null
+    }
+  ],
+  "summary": {
+    "opportunities": 9,
+    "waited": 7,
+    "prediction_held": 0,
+    "total_reviews_actual": 24,
+    "total_reviews_one_review_estimate": 7,
+    "total_reviews_allowance_sum": 24,
+    "unknown_prediction_rows": 1
+  },
+  "rule_revision": {
+    "id": "R-86-wait-cost-budget",
+    "rule": "When #86's timing rule compares a predicted saving with delay + review, charge the full review allowance, not one review: expected_wait_cost = delay + min(max_reviews, ceil(wait_minutes / interval_minutes)) * per_review. Recommend wait only when save >= expected_wait_cost in every declared unit, with no unit worsened.",
+    "why": "On the RSI-016 holdout the deferral arm used 24 reviews against a one-review estimate (24 is the allowance sum, and only 0/7 waits matched the one-review prediction); the one-review estimate understated the review cost and the human minutes rose 18.3%.",
+    "falsifiable_by": "The next unseen batch: if candidates whose expected_wait_cost (charged with the full allowance) is below their save still deliver on time and show actual wait cost <= save and actual human minutes <= the original arm, this revision is wrong and the one-review estimate stands. Recorded as a failed revision in the next recheck."
+  },
+  "original_policy": "original-policy: select the highest-ranked eligible candidate and start immediately; the deferral policy is not adopted",
+  "human_adoption_path": [
+    "The owner reviews results/decision.json and reverify.md; no change is adopted from this batch (decision: keep_original_policy).",
+    "If a later batch returns worth_trying_on_next_batch, the owner files an authorization request through the existing flow (harness auth request).",
+    "Only after the owner grants authorization is the deferral policy switched on as a trial on the next unseen batch (original-policy remains the switch-off path; when #90 lands its timing-policy switch replaces experiments/rsi-016/policy.py).",
+    "A person, not a script, decides adoption; the experiment never merges or enables the policy by itself."
+  ],
+  "rollback_conditions": [
+    "A deferral policy is adopted only after it is rechecked on the next unseen batch of real measured candidates and holds the same veto, delivery, improvement and sample rules there.",
+    "Roll back to original-policy immediately if any candidate misses its hard deadline or customer window under the deferral policy.",
+    "Roll back if authorization information (a pending approval id) is lost under the deferral policy.",
+    "Roll back if quality drops below the shared floor or below the original policy on any candidate.",
+    "Roll back if on-time qualified deliveries decrease, or human minutes or total cost worsens while the other improves.",
+    "Roll back if the selection record's protocol sha256 differs from this frozen protocol (the rule was changed after the fact).",
+    "Roll back if the arm spends more than its budget or its cost or token count is unknown.",
+    "No winner on this batch: the original policy stays in force until a deferral policy clears the veto, delivery, improvement, sample and real-data rules."
+  ],
+  "rollback_triggers": [
+    "any hard deadline or customer window missed under the deferral policy",
+    "authorization information (a pending approval id) lost",
+    "quality below the shared floor or below the original policy",
+    "on-time qualified deliveries decreased",
+    "human minutes or total cost worsened while the other improved",
+    "budget exceeded or token/cost count unknown",
+    "protocol sha256 differs from the frozen protocol"
+  ],
+  "note": "per-opportunity predicted vs actual wait cost; unknown stays unknown and is never 0"
+}

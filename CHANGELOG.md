@@ -27,6 +27,7 @@ All notable changes to this project are recorded here. The format follows
   the closure line show `waived until <when> (because <class>; compensate: <control>)` or `waiver expired
   <when>`; `harness record` counts waived items by class. Docs (EN + zh-CN): concepts, authorization and cli;
   `rust/command-line.txt` regenerated.
+- **Frontend submodule bootstrap experiment (P1-1, #102).** `experiments/host-102/` adds an offline, re-runnable experiment for path-selective frontend submodule initialization, gitlink checks, pinned frozen offline installs, a shared pnpm content store with checkout-local writable trees, a reuse key covering submodule content including dirty inputs, lockfile, workspace manifests, patches, Node ABI, package manager, OS/arch/libc, build flags and relevant environment (missing inputs are a miss; secrets never enter keys or logs), serialized per-key population, atomic publish and producer-failure tolerance, plus a backend-only path. `sh experiments/host-102/replay.sh` runs the 24 tests and both benchmark arms; `rust/tests/host_102.rs` wires it into `make verify`. No Rust product code or CLI changed.
 - **Block evidence above `hygiene` (Item 37, slice 2 — owner approved 2026-12-22).** `harness task block` gains
   `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of the tried
   paths can resolve it — what only the human can give>"`. A task whose `severity` is above the ladder's lowest
@@ -73,6 +74,22 @@ All notable changes to this project are recorded here. The format follows
   schedule to `hand_to_owner`). `samples/timing.json` replays through `harness evolve queue
   --timing`. Tests: `experiments/sell-08/test_sell08.py` (20), `rust/tests/sell08.rs` (3); no Rust
   product command changed.
+- **SELL-02 second-company deployment cost model (`experiments/sell-02/`, issue #33).** An offline,
+  synthetic-only trial of what a second company pays to deploy and when it pays back. Four cost
+  categories (one-time setup, ongoing management, model spend, customer-specific assets; 37 items
+  with 7 unknowns left `null`, never 0), every measured number bound to its upstream file in
+  `inputs/sources.json` (344 facts re-read by `validate`). Equal-quality comparison of manual vs
+  reuse under the two opposite approval rules from RSI-012: for A Helioscope Press both are 0/8
+  missed reviews and 0/5 false blocks, reuse checks in 49.35 ms vs 196.91 ms (-74.94%) and needs 0
+  owner minutes to adopt (manual 1.0 est.); for B Bramble Hollow reuse is a no-op (copying A's check
+  false-blocks 7/7). The second company's Org Pack draft cost more on the successful call ($3.0385 vs $2.3274) but less including failed attempts ($6.0721 vs $6.7172): no consistent evidence the second deployment is cheaper. The
+  payback grid over 5/20/100 qualified deliveries has 5 pay-back scenarios (0.17-1.75 deliveries at
+  low setup, 0.32-3.26 at high setup) and 3 that never pay back (single lane, or low rate against a capped model failure). Take-away
+  asset inventory (11 assets; the 10 items a task bundle does not carry checked against
+  `harness::bundle::NOT_CARRIED`), stop-service list, 12-row pilot acceptance table and 12
+  assumptions that still need a real customer. Tests: `experiments/sell-02/test_sell02.py` (23) and
+  `rust/tests/sell02.rs` (3); replay `sh experiments/sell-02/replay_sell02.sh`. No Rust product code
+  changed; market validation stays TODO.
 - **Research timing (#86).** `harness evolve queue --timing FILE` explains when to start, try a small experiment, wait or stop. The original ranking and budget stay intact.
 - **Escalation gate (P5–P9).** `harness task escalate --layer <above> --why "<the root cause>"`
   records that a task's root cause lives above its layer. The task then gains an `escalation`
@@ -130,6 +147,8 @@ All notable changes to this project are recorded here. The format follows
   dev servers per task/checkout/environment, and reclaim that leaves no unclaimed listener — with measured
   warm-vs-cold build times and idle-process counts separated from simulated ones. Tests:
   `experiments/host-104/tests/test_host104.py` and `rust/tests/host_104.rs`.
+
+- [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
 
 ### Fixed
 

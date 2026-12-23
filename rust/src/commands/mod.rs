@@ -12,6 +12,7 @@ pub mod loopx;
 pub mod memory;
 pub mod poteto;
 pub mod route;
+mod resource;
 pub mod work;
 pub mod worker;
 
@@ -25,7 +26,8 @@ use crate::util::{self, HarnessError, Result};
 /// The command in whichever file serves it; `None` when no file does. The order is the order the
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
-    work::dispatch(name, args)
+    resource::dispatch(name, args)
+        .or_else(|| work::dispatch(name, args))
         .or_else(|| worker::dispatch(name, args))
         .or_else(|| gates::dispatch(name, args))
         .or_else(|| evolve::dispatch(name, args))
@@ -176,7 +178,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 10] = [
+    let sources: [(&str, &str); 11] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
@@ -184,6 +186,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("loopx.rs", include_str!("loopx.rs")),
         ("memory.rs", include_str!("memory.rs")),
         ("poteto.rs", include_str!("poteto.rs")),
+        ("resource.rs", include_str!("resource.rs")),
         ("route.rs", include_str!("route.rs")),
         ("work.rs", include_str!("work.rs")),
         ("worker.rs", include_str!("worker.rs")),

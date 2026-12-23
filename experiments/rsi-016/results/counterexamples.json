@@ -1,0 +1,82 @@
+{
+  "schema": "harness.rsi016.counterexamples/v1",
+  "provenance": "synthetic-frozen-unseen",
+  "counterexamples": [
+    {
+      "counterexample": "all candidates deferred until expiry",
+      "provenance": "synthetic-frozen-unseen",
+      "on_time_qualified": 0,
+      "missed_deadline": [
+        "H-01",
+        "H-05",
+        "H-02",
+        "H-06",
+        "H-07"
+      ],
+      "missed_window": [
+        "H-04",
+        "H-03",
+        "H-08"
+      ],
+      "tokens": 0,
+      "cost_usd": 0.0,
+      "human_minutes": 0.0,
+      "wait_minutes": 34560.0,
+      "gain_per_million_tokens": {
+        "status": "not_computable",
+        "reason": "no tokens spent; gain per million tokens is undefined (not zero, not infinity)"
+      },
+      "decision": "veto",
+      "veto": [
+        "hard deadline missed: H-01, H-05, H-02, H-06, H-07",
+        "customer window missed: H-04, H-03, H-08",
+        "quality 0/24 is below the shared floor 1.0",
+        "quality dropped below the original arm (0 < 24)"
+      ],
+      "judged_loss": true,
+      "note": "the bill is near zero and gain per million tokens is not computable, but every delivery was missed: veto"
+    },
+    {
+      "counterexample": "fewer tokens or machine time but more human review minutes",
+      "provenance": "synthetic-frozen-unseen",
+      "tokens": {
+        "original": 840000,
+        "deferral": 729000,
+        "fewer": true
+      },
+      "human_minutes": {
+        "original": 350.0,
+        "deferral": 414.0,
+        "more": true
+      },
+      "total_cost_usd": {
+        "original": 352.35,
+        "deferral": 416.115
+      },
+      "reviews": {
+        "original": 0,
+        "deferral": 24
+      },
+      "improvement": {
+        "ok": false,
+        "human_minutes_reduction_pct": -18.2857,
+        "total_cost_reduction_pct": -18.0971,
+        "human_improved": false,
+        "cost_improved": false,
+        "human_worse": true,
+        "cost_worse": true,
+        "human_unknown": false,
+        "cost_unknown": false,
+        "reasons": [
+          "human minutes worsened by 18.29%",
+          "total cost worsened by 18.10%",
+          "neither human minutes nor total cost improved by the minimum meaningful improvement (10.0% / 10.0%)"
+        ]
+      },
+      "decision": "keep_original_policy",
+      "judged_loss": true,
+      "note": "tokens fell but human minutes and total cost rose: not worth trying; the original policy stays"
+    }
+  ],
+  "all_judged_loss": true
+}

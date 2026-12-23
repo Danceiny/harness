@@ -1,0 +1,222 @@
+{
+  "schema": "harness.sell.payback/v1",
+  "experiment": "SELL-02",
+  "issue": "Danceiny/harness#33",
+  "roadmap": "Danceiny/harness#14",
+  "provenance": "synthetic",
+  "synthetic_data": true,
+  "provenance_note": "All measured inputs come from synthetic upstream pilots; every rate, volume and attribution choice is an explicit assumption listed in `assumptions`. No real customer, no real money, no telemetry.",
+  "question": "At what task volume does the second company recover what it spent deploying (one-time setup) from the wait minutes the reuse mechanism saves, and when is payback impossible?",
+  "formula": {
+    "value_per_delivery": "wait_saved_minutes * rate_usd_per_minute",
+    "net_per_delivery": "value_per_delivery - model_cost_per_delivery",
+    "payback_deliveries": "one_time_setup_usd / net_per_delivery (never when net_per_delivery <= 0)",
+    "net_at_volume": "volume * net_per_delivery - one_time_setup_usd",
+    "critical_wait_minutes": "model_cost_per_delivery / rate_usd_per_minute",
+    "critical_rate_usd_per_minute": "model_cost_per_delivery / wait_saved_minutes",
+    "note": "One-time setup is the second company's Org Pack draft (ORG-01) plus a sample task (assumed equal to harness-rd's); rule adoption by reuse costs 0 owner minutes and 0 tokens (#32), the manual rule path costs 1.0 estimated owner minute (reported in minutes, not converted to USD here)."
+  },
+  "setup": {
+    "one_time_setup_usd_low": 3.491533,
+    "one_time_setup_usd_high": 6.525133,
+    "low_components": {
+      "org01.pinecone_desk.cost_usd": 3.0384767999999998,
+      "org01.sample_task.cost_usd (assumed for the second company, A4)": 0.453056
+    },
+    "high_components": {
+      "org01.pinecone_desk.cost_usd": 3.0384767999999998,
+      "org01.pinecone_desk.failed_attempt_cost_usd": 3.0336,
+      "org01.sample_task.cost_usd (assumed, A4)": 0.453056
+    },
+    "excluded_unknowns": [
+      "Org Pack review human minutes (not timed in ORG-01)",
+      "the hung pinecone-desk run killed by the time limit (cost unknown, never 0)",
+      "sample task human minutes (1 mechanical edit recorded, no timing)",
+      "ongoing maintenance minutes and model cost (unknown)"
+    ]
+  },
+  "wait_saved_minutes": {
+    "min": 0.0,
+    "median": 4.892,
+    "mean": 5.06,
+    "max": 10.299,
+    "basis": "RSI-006 full-gate measurement (n=3 repeats, 6 qualified deliveries per condition, 14-core macOS): serial wait mean 5.061 min (median 4.893, max 10.30, min 0.001) vs concurrent 0.001 min after the private-seat fix. saved = serial - concurrent.",
+    "facts": [
+      "rsi006.wait.serial_mean",
+      "rsi006.wait.concurrent_mean",
+      "rsi006.serial.wait_median",
+      "rsi006.serial.wait_max",
+      "rsi006.serial.wait_min",
+      "rsi006.concurrent.wait_max",
+      "rsi006.concurrent.wait_min"
+    ],
+    "applies_when": "two or more agent lanes would otherwise run the verification gate serially on one machine; a single-lane customer saves 0."
+  },
+  "model_cost_per_delivery_usd": {
+    "success": 0.176007,
+    "capped_failure": 3.060623,
+    "basis": "RSI-000 candidate runs: success attempt_3 $0.1760; capped failure attempt_2 $3.0606; timeout-killed attempt_1 has no cost record (unknown, never 0).",
+    "facts": [
+      "rsi000.attempt_3.cost_usd",
+      "rsi000.attempt_2.cost_usd",
+      "rsi000.attempt_1.cost_absent"
+    ]
+  },
+  "rates_usd_per_minute": [
+    {
+      "id": "low",
+      "usd_per_minute": 0.5,
+      "usd_per_hour": 30.0,
+      "assumption": "A1"
+    },
+    {
+      "id": "base",
+      "usd_per_minute": 1.0,
+      "usd_per_hour": 60.0,
+      "assumption": "A1"
+    },
+    {
+      "id": "high",
+      "usd_per_minute": 2.0,
+      "usd_per_hour": 120.0,
+      "assumption": "A1"
+    }
+  ],
+  "volumes": [
+    5,
+    20,
+    100
+  ],
+  "assumptions": [
+    {
+      "id": "A1",
+      "statement": "An engineering minute is valued at $0.50 / $1.00 / $2.00 per minute ($30 / $60 / $120 per hour).",
+      "tag": "assumption",
+      "status": "assumption",
+      "why": "No upstream experiment measured an hourly rate; SELL-01 pricing is explicitly unpriced (未定价).",
+      "falsifier": "The customer gives its loaded hourly cost; replace the three rate points."
+    },
+    {
+      "id": "A2",
+      "statement": "Wait saved per qualified delivery is the RSI-006 serial-minus-concurrent wait: min 0.0, median 4.892, mean 5.060, max 10.299 minutes.",
+      "tag": "measured_input_assumption",
+      "status": "measured_input_with_scope_assumption",
+      "why": "RSI-006 measured one repo's full make verify on one 14-core macOS machine (n=3); applying it to a customer assumes similar gate length and two parallel lanes.",
+      "falsifier": "A customer's gate is much shorter, or their lanes do not contend, so saved wait is near 0."
+    },
+    {
+      "id": "A3",
+      "statement": "Model spend per qualified delivery is $0.1760 (success only) or $3.0606 (one capped failure); the timeout-killed attempt's cost is unknown.",
+      "tag": "measured_input_assumption",
+      "status": "measured_input_with_scope_assumption",
+      "why": "RSI-000 is one small fix, one model, three attempts; applying it to customer tasks assumes similar task size.",
+      "falsifier": "Customer tasks cost more per delivery or retry more often."
+    },
+    {
+      "id": "A4",
+      "statement": "The second company's sample task costs the same as harness-rd's sample task ($0.4531); it was never run on Pinecone Desk.",
+      "tag": "assumption",
+      "status": "assumption",
+      "why": "ORG-01 ran the sample task only for harness-rd.",
+      "falsifier": "Running the sample task on the second company's draft costs different."
+    },
+    {
+      "id": "A5",
+      "statement": "One-time setup is the second company's Org Pack draft ($3.0385, or $6.0721 including its capped failure) plus the assumed sample task ($0.4531): $3.4915 to $6.5251.",
+      "tag": "assumption",
+      "status": "assumption",
+      "why": "Review minutes and the hung run's cost are unknown; rule adoption via reuse costs 0 USD (0 tokens, 0 owner minutes, #32).",
+      "falsifier": "A real deployment records review minutes or more failed draft attempts."
+    },
+    {
+      "id": "A6",
+      "statement": "Ongoing maintenance costs 0 USD/month for a self-hosted deployment; maintenance human minutes per month are unknown.",
+      "tag": "assumption",
+      "status": "assumption",
+      "why": "The binary is open source and self-hosted; no upstream record of monthly maintenance time or fees.",
+      "falsifier": "A customer reports maintenance minutes or a vendor fee; add it to per-delivery or monthly cost."
+    },
+    {
+      "id": "A7",
+      "statement": "There is no vendor price in this model: customer cost = what the customer spends (setup + model spend + maintenance), not what a vendor charges. SELL-01 pricing stays unpriced.",
+      "tag": "assumption",
+      "status": "assumption",
+      "why": "SELL-01 lists every price as 待验证 / 未定价.",
+      "falsifier": "A priced pilot sets a fee; it would be added to customer cost."
+    },
+    {
+      "id": "A8",
+      "statement": "Volumes of 5 / 20 / 100 qualified deliveries accrue straight-line with no ramp-up; all of them save the same wait per delivery.",
+      "tag": "assumption",
+      "status": "assumption",
+      "why": "Illustrative gradient to show the payback boundary; no customer volume has been observed.",
+      "falsifier": "Measured volume and wait distribution differ."
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "s1_base",
+      "label": "Base: mean wait saved, $60/h, success-only model spend",
+      "wait_saved_minutes": 5.06,
+      "rate_usd_per_minute": 1.0,
+      "model_cost_usd": 0.176007,
+      "basis": "wait mean from RSI-006; rate A1 base; model cost RSI-000 success"
+    },
+    {
+      "id": "s2_base_capped_model",
+      "label": "Base wait and rate, every delivery pays the capped model failure",
+      "wait_saved_minutes": 5.06,
+      "rate_usd_per_minute": 1.0,
+      "model_cost_usd": 3.060623,
+      "basis": "wait mean; rate A1 base; model cost RSI-000 capped failure"
+    },
+    {
+      "id": "s3_conservative_rate",
+      "label": "Conservative: mean wait saved, $30/h, success-only model spend",
+      "wait_saved_minutes": 5.06,
+      "rate_usd_per_minute": 0.5,
+      "model_cost_usd": 0.176007,
+      "basis": "wait mean; rate A1 low; model cost success"
+    },
+    {
+      "id": "s4_optimistic_max",
+      "label": "Optimistic: max wait saved, $120/h, success-only model spend",
+      "wait_saved_minutes": 10.299,
+      "rate_usd_per_minute": 2.0,
+      "model_cost_usd": 0.176007,
+      "basis": "wait max; rate A1 high; model cost success"
+    },
+    {
+      "id": "s5_never_single_lane",
+      "label": "Never: single lane, no contention (wait saved 0)",
+      "wait_saved_minutes": 0.0,
+      "rate_usd_per_minute": 1.0,
+      "model_cost_usd": 0.176007,
+      "basis": "saved wait 0 (A2 applies only to parallel lanes); model cost success"
+    },
+    {
+      "id": "s6_never_low_rate_capped_model",
+      "label": "Never: mean wait saved, $30/h, capped model failure every delivery",
+      "wait_saved_minutes": 5.06,
+      "rate_usd_per_minute": 0.5,
+      "model_cost_usd": 3.060623,
+      "basis": "wait mean * $0.5/min = $2.53 < $3.06 model cost -> net negative"
+    },
+    {
+      "id": "s7_never_median_wait_low_rate_capped",
+      "label": "Never: median wait saved, $30/h, capped model failure every delivery",
+      "wait_saved_minutes": 4.892,
+      "rate_usd_per_minute": 0.5,
+      "model_cost_usd": 3.060623,
+      "basis": "wait median 4.892 * $0.5/min = $2.45 < $3.06 model cost -> net negative"
+    },
+    {
+      "id": "s8_only_max_wait_low_rate_capped",
+      "label": "Boundary: max wait saved, $30/h, capped model failure (just pays back)",
+      "wait_saved_minutes": 10.299,
+      "rate_usd_per_minute": 0.5,
+      "model_cost_usd": 3.060623,
+      "basis": "wait max 10.299 * $0.5/min = $5.15 > $3.06 -> pays back in a few deliveries"
+    }
+  ]
+}

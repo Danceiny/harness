@@ -1785,6 +1785,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
 
         // --- environment ---
+        entry(&mut all, "resource", "Coordinate heavy commands across worktrees.", true, vec![], vec![]);
+        entry(&mut all, "resource run", "Wait for a shared slot and run a foreground command.", false, vec![task_opt()], vec![tail("command", "-- <command> [args]")]);
+        entry(&mut all, "resource status", "Show host capacity and active command owners as JSON.", false, vec![], vec![]);
+        entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -2747,6 +2751,7 @@ Remember
 
 Keep the machine clean
   lease        add · list · release — register what you start
+  resource     shared foreground slots and scratch: status · run · disk
   gc           give back what is no longer needed
 
 Bridges

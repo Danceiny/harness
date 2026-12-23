@@ -1,0 +1,583 @@
+{
+  "schema": "harness.sell.assets/v1",
+  "experiment": "SELL-02",
+  "issue": "Danceiny/harness#33",
+  "roadmap": "Danceiny/harness#14",
+  "provenance": "synthetic",
+  "synthetic_data": true,
+  "provenance_note": "Asset inventory and pilot acceptance table for a second company deployment, based on the synthetic pilots ORG-01, ORG-03, RSI-012. No real customer, no real data, no telemetry.",
+  "as_of": "2026-12-22T00:00:00Z",
+  "required_asset_fields": [
+    "id",
+    "name",
+    "kind",
+    "format",
+    "where_it_lives",
+    "owner",
+    "take_away",
+    "take_away_detail",
+    "fields_to_check",
+    "verified_by",
+    "synthetic_evidence"
+  ],
+  "take_away_assets": [
+    {
+      "id": "asset.org_pack",
+      "name": "Customer Org Pack (the company's own pack repository)",
+      "kind": "org_pack",
+      "format": "TOML manifest + Markdown pack bodies and bindings + JSON seats/open-questions/approval + site.project.toml",
+      "where_it_lives": "the customer's own org pack git repository (manifest.toml at its root)",
+      "owner": "customer",
+      "take_away": "copy_the_directory",
+      "take_away_detail": "It is a plain git repository the customer owns: clone or archive it before stopping. Nothing in it depends on harness being installed.",
+      "fields_to_check": [
+        "manifest.toml [org].id",
+        "packs craft/stack/domain ids and paths",
+        "bindings under domains/custom/*/bindings (5-9 files each)",
+        "seats.json",
+        "open-questions.md",
+        "approval.json (approved/in_force)",
+        "site.project.toml"
+      ],
+      "verified_by": [
+        "org01.pinecone_desk.files",
+        "org01.pinecone_desk.packs",
+        "org01.pinecone_desk.bindings",
+        "org01.pinecone_desk.open_questions"
+      ],
+      "synthetic_evidence": "experiments/org-01/drafts/pinecone-desk (25 files, 9 packs, 2 custom domains x 5 bindings, 9 open questions); validates with experiments/org-01/validate_pack.py"
+    },
+    {
+      "id": "asset.local_policy",
+      "name": "Local policy JSON (the customer's approval rule as data)",
+      "kind": "local_policy",
+      "format": "JSON, schema harness.approval-gap.policy/v1",
+      "where_it_lives": "the customer's site repository, scripts/policy.json",
+      "owner": "customer",
+      "take_away": "copy_the_file",
+      "take_away_detail": "One small JSON file in the customer's repository; copy it with the repo.",
+      "fields_to_check": [
+        "schema",
+        "requires_approval",
+        "when requires_approval=true: subject_glob, approval_glob, subject_key, approver_key, decision_key, approved_value"
+      ],
+      "verified_by": [
+        "rsi012.policy_a.fields",
+        "rsi012.policy_b.fields"
+      ],
+      "synthetic_evidence": "experiments/rsi-012/policies/helioscope-press.json (11 fields) and bramble-hollow.json (3 fields)"
+    },
+    {
+      "id": "asset.rule_record",
+      "name": "Rule record (owner, scope, version, revoke)",
+      "kind": "rule_record",
+      "format": "JSON under .harness/rules/<rule-id>.json",
+      "where_it_lives": "the customer's site repository, .harness/rules/<rule-id>.json",
+      "owner": "customer",
+      "take_away": "copy_the_file",
+      "take_away_detail": "Stored in the customer's repository and committed; stays with the customer.",
+      "fields_to_check": [
+        "id",
+        "owner",
+        "scope",
+        "version",
+        "revoke"
+      ],
+      "verified_by": [
+        "org03.rule_record",
+        "org03.rule_owner",
+        "org03.rule_version",
+        "org03.rule_revoke"
+      ],
+      "synthetic_evidence": "experiments/org-03/results/report.json#/correction/rule (.harness/rules/release-second-review.json: owner ines, scope releases/** and reviews/**, version 1, revoke steps)"
+    },
+    {
+      "id": "asset.regression_check",
+      "name": "Regression check scripts",
+      "kind": "regression_check",
+      "format": "POSIX shell (manual) or Python 3 stdlib (reuse checker)",
+      "where_it_lives": "the customer's site repository, scripts/review-check.sh or scripts/approval-gap.py + scripts/publish.sh",
+      "owner": "customer",
+      "take_away": "copy_the_directory",
+      "take_away_detail": "Plain files in the customer's repository; they keep running without harness.",
+      "fields_to_check": [
+        "manual check case list or policy file",
+        "publish gate call",
+        "exit codes 0/1"
+      ],
+      "verified_by": [
+        "org03.review_check_lines",
+        "org03.publish_gated_lines",
+        "rsi012.approval_gap_lines"
+      ],
+      "synthetic_evidence": "experiments/org-03/fixtures/site/review-check.sh (61 lines); experiments/rsi-012/shared/approval-gap.py (173 lines)"
+    },
+    {
+      "id": "asset.project_contract",
+      "name": "Project contract (.harness/project.toml: gate and DoD items)",
+      "kind": "project_contract",
+      "format": "TOML",
+      "where_it_lives": "the customer's site repository, .harness/project.toml",
+      "owner": "customer",
+      "take_away": "copy_the_file",
+      "take_away_detail": "Committed with the customer's repository; the gates and items remain, though without harness nothing evaluates them.",
+      "fields_to_check": [
+        "[gates].verify",
+        "[[dod.item]] id/text/run",
+        "[packs].remote and rev"
+      ],
+      "verified_by": [
+        "rsi012.A.general.configuration_files"
+      ],
+      "synthetic_evidence": "experiments/org-01/drafts/pinecone-desk/site.project.toml (verify + 6 DoD items); #32 arm project.toml adds the approval-gap item"
+    },
+    {
+      "id": "asset.task_record_bundle",
+      "name": "Task record as a portable bundle (harness task export)",
+      "kind": "task_record",
+      "format": "one JSON file, schema harness.task.bundle/v1",
+      "where_it_lives": "written wherever the customer runs `harness task export <id> --out <file>`",
+      "owner": "customer",
+      "take_away": "export_with_command",
+      "take_away_detail": "One task per bundle: task.json, HANDOFF.md, asks.json, and each referenced evidence record's meta.json + output.log bound by SHA-256. The bundle lists in its not_carried field what it leaves behind.",
+      "fields_to_check": [
+        "schema",
+        "task_id",
+        "not_carried",
+        "task",
+        "handoff",
+        "asks",
+        "evidence[] with files[].sha256 and size"
+      ],
+      "verified_by": [
+        "bundle.not_carried"
+      ],
+      "synthetic_evidence": "harness task export exercised in a scratch home for SELL-02: bundle carries schema harness.task.bundle/v1, task, handoff, asks, evidence[], not_carried (10 items)"
+    },
+    {
+      "id": "asset.evidence",
+      "name": "Evidence records (command, exit code, commit, full output)",
+      "kind": "evidence",
+      "format": "per id: meta.json + output.log under evidence/<project>/<day>/<E-id>/, plus index.jsonl",
+      "where_it_lives": "engineer home: evidence/<project>/<day>/<E-id>/, and inside task bundles when referenced",
+      "owner": "customer",
+      "take_away": "export_with_command",
+      "take_away_detail": "Evidence a task references travels inside its task bundle (SHA-256 bound); evidence no task references stays in the engineer home and must be copied from there.",
+      "fields_to_check": [
+        "id",
+        "exit_code",
+        "head",
+        "command",
+        "duration_s",
+        "artifacts"
+      ],
+      "verified_by": [
+        "org01.validate_pack.exit_code",
+        "org01.sample_task.cost_usd"
+      ],
+      "synthetic_evidence": "experiments/org-01/results/evidence/*.meta.json; experiments/org-03/results/report.json evidence ids"
+    },
+    {
+      "id": "asset.ekb_export_bundle",
+      "name": "Closed-task export bundle (EKB snapshots + Org Pack candidate + correction record + PR draft)",
+      "kind": "ekb_snapshot",
+      "format": "plain file tree produced by ORG-03's pilot (EKB sidecar is optional in harness)",
+      "where_it_lives": "the export directory named in the pilot's report (optional [archive] command writes closed-task snapshots there)",
+      "owner": "customer",
+      "take_away": "copy_the_directory",
+      "take_away_detail": "30 files: 4 closed-task EKB snapshots (json + md), 24 Org Pack candidate files, 1 correction record, 1 PR draft. No sentinel/organization leak: scan hits 0.",
+      "fields_to_check": [
+        "EKB snapshots per closed task",
+        "Org Pack candidate files",
+        "correction record",
+        "PR draft"
+      ],
+      "verified_by": [
+        "org03.export_bundle.files",
+        "org03.export_bundle.files_ekb",
+        "org03.export_bundle.files_candidate",
+        "org03.export_bundle.files_correction",
+        "org03.export_bundle.files_pr",
+        "org03.export_bundle.sentinel_hits"
+      ],
+      "synthetic_evidence": "experiments/org-03/results/report.json#/correction/export_bundle (30 files, sentinel_hits 0)"
+    },
+    {
+      "id": "asset.engineer_memory_and_lessons",
+      "name": "Engineer memory and lessons",
+      "kind": "engineer_memory",
+      "format": "Markdown memory files and lessons.jsonl in the engineer home",
+      "where_it_lives": "engineer home: memory/<name>.md and lessons.jsonl",
+      "owner": "customer",
+      "take_away": "not_carried_by_bundle",
+      "take_away_detail": "NOT in a task bundle. It is a local file in the customer's engineer home: copy the directory before removing harness if the customer wants to keep it.",
+      "fields_to_check": [
+        "memory/<name>.md with front matter",
+        "lessons.jsonl lines"
+      ],
+      "verified_by": [
+        "bundle.not_carried"
+      ],
+      "synthetic_evidence": "scratch-home probe: memory/<name>.md and lessons.jsonl exist; harness task export lists 'memory and lessons' in not_carried"
+    },
+    {
+      "id": "asset.inbox_journal_sessions",
+      "name": "Inbox messages, journal and session transcripts",
+      "kind": "journal",
+      "format": "JSONL and JSON under the engineer home",
+      "where_it_lives": "engineer home: inbox/inbox.jsonl, journal/<YYYY-MM>.jsonl, sessions/",
+      "owner": "customer",
+      "take_away": "not_carried_by_bundle",
+      "take_away_detail": "NOT in a task bundle. Local files in the customer's engineer home; copy before removing harness if needed.",
+      "fields_to_check": [
+        "inbox/inbox.jsonl",
+        "journal/<YYYY-MM>.jsonl",
+        "sessions/"
+      ],
+      "verified_by": [
+        "bundle.not_carried"
+      ],
+      "synthetic_evidence": "experiments/rsi-012/results/report.json: A's inbox holds 2 sentinel hits and B's home 0 (isolation scan)"
+    },
+    {
+      "id": "asset.harness_binary_and_universal_packs",
+      "name": "harness binary and universal playbooks",
+      "kind": "harness_universal",
+      "format": "one binary + compiled-in text",
+      "where_it_lives": "installed by the customer's own install (bin/harness)",
+      "owner": "harness-universal (open source, MIT -- see repository LICENSE)",
+      "take_away": "copy_the_directory",
+      "take_away_detail": "Not customer-specific: the MIT-licensed binary and its embedded universal pages can be kept, rebuilt or re-downloaded; they carry no customer content.",
+      "fields_to_check": [
+        "license",
+        "version"
+      ],
+      "verified_by": [
+        "org01.harness_rd.packs"
+      ],
+      "synthetic_evidence": "this repository (rust/ binary, rust/data/ embedded text); no customer content in the universal repo (ORG-01 G2 test)"
+    }
+  ],
+  "not_carried_by_task_bundle": [
+    {
+      "item": "leases",
+      "where_it_actually_lives": "engineer home leases.json (runtime coordination only, expires)",
+      "can_customer_take_it": "no value after stopping; it expires"
+    },
+    {
+      "item": "auth requests and grants",
+      "where_it_actually_lives": "engineer home auth.json",
+      "can_customer_take_it": "copy auth.json from the engineer home if an approval audit is wanted"
+    },
+    {
+      "item": "the focus pointer",
+      "where_it_actually_lives": "engineer home tasks/focus-<checkout>",
+      "can_customer_take_it": "not needed after stopping"
+    },
+    {
+      "item": "other tasks",
+      "where_it_actually_lives": "engineer home tasks/<id>/",
+      "can_customer_take_it": "export each task separately with harness task export <id> --out <file>"
+    },
+    {
+      "item": "memory and lessons",
+      "where_it_actually_lives": "engineer home memory/ and lessons.jsonl",
+      "can_customer_take_it": "copy the files or the engineer home directory"
+    },
+    {
+      "item": "inbox messages",
+      "where_it_actually_lives": "engineer home inbox/inbox.jsonl",
+      "can_customer_take_it": "copy the file"
+    },
+    {
+      "item": "the journal",
+      "where_it_actually_lives": "engineer home journal/<YYYY-MM>.jsonl",
+      "can_customer_take_it": "copy the file"
+    },
+    {
+      "item": "evidence artifacts and session transcripts",
+      "where_it_actually_lives": "engineer home evidence/.../artifacts and sessions/",
+      "can_customer_take_it": "copy the engineer home directory; a bundle carries only evidence it references and never artifacts"
+    },
+    {
+      "item": "the micro-change ledger (decisions.tsv) and the EKB publish record (ekb.json)",
+      "where_it_actually_lives": "engineering home / project state",
+      "can_customer_take_it": "copy the files from the engineer home"
+    },
+    {
+      "item": "the engineer's identity and policy",
+      "where_it_actually_lives": "engineer config and policy file in the engineer home",
+      "can_customer_take_it": "copy the engineer home; the identity is the customer's own"
+    }
+  ],
+  "stop_service": {
+    "what_stops": [
+      "harness hooks and the harness binary (uninstall with the repository's install.sh --uninstall)",
+      "the site gates and DoD items stop being evaluated (they are commands; they still exist in .harness/project.toml)",
+      "no telemetry to switch off: none was enabled (offline only)"
+    ],
+    "what_stays_with_the_customer": [
+      "the customer's Org Pack git repository",
+      "the customer's site repository including .harness/project.toml, scripts/ and .harness/rules/",
+      "each task exported as a harness.task.bundle/v1 JSON file",
+      "evidence records (in bundles or copied from the engineer home)",
+      "the closed-task export bundle (EKB snapshots, Org Pack candidate, correction record, PR draft)",
+      "local engineer home files: memory, lessons, inbox, journal, sessions"
+    ],
+    "what_is_not_returned": [
+      "runtime leases (expire; no content)",
+      "the focus pointer (a pointer, no content)"
+    ],
+    "verified_by": [
+      "bundle.not_carried",
+      "org03.export_bundle.files",
+      "rsi012.isolation.leaks",
+      "rsi012.isolation.cross_org.b_worker_show_a_exit"
+    ]
+  },
+  "pilot_acceptance_table": [
+    {
+      "id": "P1",
+      "item": "Org Pack delivered and valid",
+      "what_the_customer_checks": "The company's pack validates against the MECE rules and names the company's own seats and open questions",
+      "how": "python3 experiments/org-01/validate_pack.py <pack-dir> (or the same rules in the pilot)",
+      "pass_condition": "validator exit 0; manifest, bodies, bindings, site pin, approval all valid",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "org01.pinecone_desk.files",
+        "org01.pinecone_desk.packs",
+        "org01.pinecone_desk.bindings"
+      ],
+      "owner": "customer + harness"
+    },
+    {
+      "id": "P2",
+      "item": "Local policy matches the customer's written rule",
+      "what_the_customer_checks": "Whether the policy file says requires_approval true (with 9 fields) or false (2 fields), and that the field values match the written rule",
+      "how": "read scripts/policy.json next to the rule text",
+      "pass_condition": "policy.json validates (schema harness.approval-gap.policy/v1) and a human confirms it matches the rule",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "rsi012.policy_a.fields",
+        "rsi012.policy_b.fields"
+      ],
+      "owner": "customer"
+    },
+    {
+      "id": "P3",
+      "item": "The check catches a real violation and blocks a legitimate action never",
+      "what_the_customer_checks": "Missed reviews = 0 on violations, false blocks = 0 on legitimate publishes",
+      "how": "run the check on the customer's own frozen cases plus live publish",
+      "pass_condition": "missed = 0 and false_blocks = 0",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "rsi012.A.a_only.missed",
+        "rsi012.A.a_only.false_blocks",
+        "rsi012.A.general.missed",
+        "rsi012.A.general.false_blocks"
+      ],
+      "owner": "customer"
+    },
+    {
+      "id": "P4",
+      "item": "First qualified delivery",
+      "what_the_customer_checks": "One real task passes the site gate and the Definition of Done and closes, on a reviewed change if the rule requires approval",
+      "how": "harness task new ...; the site gate; harness dod check --json; harness done --summary ...",
+      "pass_condition": "dod check done=true and done exit 0 on the exact commit",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "org03.rerun_a.reviewed.closed",
+        "org03.rerun_a.reviewed.done_exit",
+        "org01.sample_task.first_usable_wall_s"
+      ],
+      "owner": "customer"
+    },
+    {
+      "id": "P5",
+      "item": "Task export and import round-trip",
+      "what_the_customer_checks": "A task exports to a portable bundle and imports into a fresh home with every SHA-256 intact",
+      "how": "harness task export <id> --out <file>; harness task import <file> --root <repo>",
+      "pass_condition": "import exit 0; tampering with a digest is refused",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "bundle.not_carried"
+      ],
+      "owner": "customer"
+    },
+    {
+      "id": "P6",
+      "item": "Take-away asset list checked item by item",
+      "what_the_customer_checks": "Every item in take_away_assets is present and readable after stopping",
+      "how": "walk the list; copy the files the bundle does not carry",
+      "pass_condition": "all listed assets copied or confirmed not customer-specific",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "org03.export_bundle.files",
+        "org03.export_bundle.files_candidate"
+      ],
+      "owner": "customer"
+    },
+    {
+      "id": "P7",
+      "item": "Cross-organization isolation",
+      "what_the_customer_checks": "Another organization on the same machine cannot read this organization's worker record, evidence or team board",
+      "how": "run the isolation probes from the other organization",
+      "pass_condition": "worker show and evidence show refused; team board redacted",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "rsi012.isolation.cross_org.b_worker_show_a_exit",
+        "rsi012.isolation.cross_org.b_evidence_show_a_readable",
+        "rsi012.isolation.cross_org.b_board_team_shows_a_task"
+      ],
+      "owner": "customer + harness"
+    },
+    {
+      "id": "P8",
+      "item": "Stop-service drill",
+      "what_the_customer_checks": "Stop harness and confirm the customer still has the listed assets and none of the data is stranded",
+      "how": "run install.sh --uninstall in a scratch home; walk stop_service",
+      "pass_condition": "every stays_with_the_customer item is still present; nothing listed as not_carried is lost without a copy",
+      "status_today": "not_tested",
+      "verified_by": [],
+      "owner": "customer"
+    },
+    {
+      "id": "P9",
+      "item": "Human minutes measured (not estimated)",
+      "what_the_customer_checks": "Time a person on the pilot's human steps (reading the report, deciding, reviewing)",
+      "how": "stopwatch or session timestamps, recorded per action",
+      "pass_condition": "human_minutes recorded for the pilot with measured=true",
+      "status_today": "needs_real_customer",
+      "verified_by": [],
+      "owner": "customer"
+    },
+    {
+      "id": "P10",
+      "item": "Model spend per real task recorded",
+      "what_the_customer_checks": "Each real task's model cost (and failed attempts) is recorded",
+      "how": "record the model call result total_cost_usd per attempt",
+      "pass_condition": "cost per qualified delivery known, unknown attempts marked unknown (never 0)",
+      "status_today": "needs_real_customer",
+      "verified_by": [
+        "rsi000.attempt_3.cost_usd",
+        "rsi000.attempt_2.cost_usd"
+      ],
+      "owner": "customer"
+    },
+    {
+      "id": "P11",
+      "item": "Price and payment",
+      "what_the_customer_checks": "Whether the customer pays and how much (vendor price is unpriced in SELL-01)",
+      "how": "out of scope for this offline pilot; a paid pilot needs its own pricing decision",
+      "pass_condition": "not applicable to this pilot",
+      "status_today": "not_applicable",
+      "verified_by": [
+        "sell01.pricing_unpriced"
+      ],
+      "owner": "owner"
+    },
+    {
+      "id": "P12",
+      "item": "Market validation stays open",
+      "what_the_customer_checks": "Synthetic pilot results are never reported as market validation or purchase",
+      "how": "read market_validation flags in the record",
+      "pass_condition": "market_validation.todo = true and purchase_claimed = false until a real customer buys",
+      "status_today": "passed_synthetic",
+      "verified_by": [
+        "sell07.market_validation.todo",
+        "sell07.purchase_claimed"
+      ],
+      "owner": "owner"
+    }
+  ],
+  "assumptions_needing_real_customer": [
+    {
+      "id": "V1",
+      "statement": "A customer is willing to pay for this (price and willingness to pay).",
+      "why_unknown": "SELL-01 pricing is 未定价; no interviews or paid pilot happened.",
+      "what_would_verify": "A priced pilot or an interview with a budget holder.",
+      "falsifier": "No team will spend a trial's human hours or pay a fee."
+    },
+    {
+      "id": "V2",
+      "statement": "Human minutes per qualified delivery (M3).",
+      "why_unknown": "#18's M3 is still pending; RSI-006 was scripted (0 human minutes because nobody intervened).",
+      "what_would_verify": "Stopwatch or session timestamps on a real task.",
+      "falsifier": "Human minutes >= the engineer's own fix time (SELL-01 K7)."
+    },
+    {
+      "id": "V3",
+      "statement": "Wait saved per delivery equals RSI-006's 5.06 min mean (0 to 10.30 min range).",
+      "why_unknown": "n=3 on one 14-core macOS machine, full make verify; the customer's gate and parallelism may differ.",
+      "what_would_verify": "Measure the customer's gate wait with and without the private-seat fix.",
+      "falsifier": "Customer gate is short or lanes never contend (wait saved ~0)."
+    },
+    {
+      "id": "V4",
+      "statement": "Model spend per customer task is $0.18 to $3.06.",
+      "why_unknown": "RSI-000 is one small fix, one model.",
+      "what_would_verify": "Record total_cost_usd per real task and failed attempts.",
+      "falsifier": "Real tasks routinely exceed $3.06 or need many retries."
+    },
+    {
+      "id": "V5",
+      "statement": "The second company's Org Pack draft and sample task cost the same as the first (one successful call $3.04 + $0.45 sample).",
+      "why_unknown": "ORG-01 ran one draft per company and a sample task only on harness-rd.",
+      "what_would_verify": "Run the sample task and a second draft on the customer's input.",
+      "falsifier": "A real draft needs more attempts than the synthetic one."
+    },
+    {
+      "id": "V6",
+      "statement": "Reviewing and correcting a model-written Org Pack takes the same effort as in ORG-01 (3 edit rows, untimed).",
+      "why_unknown": "No human minutes were recorded for the review pass.",
+      "what_would_verify": "Time the reviewer on a real draft.",
+      "falsifier": "Review minutes make the one-time setup larger than the payback."
+    },
+    {
+      "id": "V7",
+      "statement": "Ongoing maintenance is near zero in USD and unknown in human minutes.",
+      "why_unknown": "No monthly maintenance record exists.",
+      "what_would_verify": "Track maintenance minutes and any fees over one month.",
+      "falsifier": "Maintenance consumes enough minutes to exceed the savings."
+    },
+    {
+      "id": "V8",
+      "statement": "A second company actually adopts and keeps the mechanism (not just passes synthetic cases).",
+      "why_unknown": "RSI-012 ran two simulated organizations; B (no approval rule) gained nothing and was reverted.",
+      "what_would_verify": "A real second company installing its policy and using it for a month.",
+      "falsifier": "The organization has no approval rule, or reverts it after a week."
+    },
+    {
+      "id": "V9",
+      "statement": "Cross-organization isolation holds outside the synthetic sentinel scan.",
+      "why_unknown": "Isolation was proven with one sentinel on one machine in a scratch home.",
+      "what_would_verify": "Two real organizations on a shared machine and a cross-read attempt.",
+      "falsifier": "A read succeeds across organizations."
+    },
+    {
+      "id": "V10",
+      "statement": "The second deployment is cheaper than the first.",
+      "why_unknown": "Synthetic: the successful model call cost more for the second company ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer edit rows (3 vs 5); including failed attempts the second cost less ($6.0721 vs $6.7172, because the first needed two failed calls). No consistent direction.",
+      "what_would_verify": "Record cost, turns and review minutes for a third and fourth deployment.",
+      "falsifier": "Repeat deployments keep costing as much as or more than the first."
+    },
+    {
+      "id": "V11",
+      "statement": "The customer's industry constraints (release signing, recording privacy, partner order status) are resolvable.",
+      "why_unknown": "ORG-01 left 8-9 open questions per company unanswered; they are for the leader.",
+      "what_would_verify": "The customer's leader answers the open questions before approval.",
+      "falsifier": "An open question blocks approval indefinitely."
+    },
+    {
+      "id": "V12",
+      "statement": "No telemetry, no publishing, no customer contact happened in this experiment.",
+      "why_unknown": "True by construction: offline only, synthetic data. Recorded in authorization.",
+      "what_would_verify": "Read the experiment's authorization status; a real pilot needs a separate ask.",
+      "falsifier": "Any real customer data or message enters the pilot."
+    }
+  ],
+  "authorization": {
+    "status": "offline_only",
+    "scope": "synthetic data only; no publishing, no customer contact, no telemetry; real pilot requires a separate authorization ask"
+  }
+}

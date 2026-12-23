@@ -1148,6 +1148,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth codex-dialog",
+            "Ask the macOS desktop user once about a declared publication at HEAD.",
+            false,
+            vec![],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
             "auth codex-reply",
             "Registered Codex host only: record a bound, one-time human choice.",
             false,

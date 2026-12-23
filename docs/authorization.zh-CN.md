@@ -272,3 +272,7 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 4. 只有 approved 返回 0。按原参数重试一次，由现有门禁消耗批准。pending 返回 3。拒绝、过期、撤回和已使用返回 4。执行后单独核对外部结果，包括 PR 提交和 CI 任务。
 
 离线集成测试用模拟宿主事件、真实 CLI 和临时工程师目录。构建后运行 `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs`。[真实草稿 PR 验收](https://github.com/Danceiny/harness/pull/121)中，用户已在终端批准，随后在 Codex 选择继续。回执仍归属终端。该次验证覆盖恢复执行与 CI，尚未证明桌面端首次点击能独立授权。
+
+启用聊天授权的交互式 Mac 可用 `harness auth codex-dialog <id>` 在原工作区弹出系统确认框。
+仅支持简短、可打印 ASCII 的声明式发布请求。取消和超时保留待批状态。点击批准仅生效一次。
+推送时核对并使用回执中的 displayed_head。来源记为 macos-dialog，与 Codex 宿主回调区分，不修改通道配置。

@@ -428,3 +428,9 @@ Run `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/app
 after building. In the live [draft PR trial](https://github.com/Danceiny/harness/pull/121), the
 user selected continue in Codex after an earlier terminal approval. The receipt remained attributed
 to the terminal. This exercised resumption and CI, not a fresh desktop-originated approval.
+
+On an interactive Mac with chat approval enabled, `harness auth codex-dialog <id>`
+opens a system dialog for a short printable ASCII publication request in its checkout.
+Cancel and timeout leave it pending. Only the native approval button grants one use.
+Check the returned displayed_head and push that exact commit. The receipt records
+macos-dialog separately from a Codex host callback. No channel registration changes.

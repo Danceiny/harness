@@ -282,11 +282,84 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     }))
 }
 
+fn publication_prompt(action: &Value, head: &str) -> Result<String> {
+    let what = action["what"].as_str().unwrap_or_default();
+    if action["origin"] != "declared"
+        || action["scenario"] != "publish"
+        || !matches!(action["command"].as_str(), None | Some(""))
+        || what.trim().is_empty()
+        || what.len() > 300
+        || !what.bytes().all(|b| (32..=126).contains(&b))
+        || head.len() != 40
+        || !head.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(HarnessError::refused("Unsupported desktop publication"));
+    }
+    Ok(format!(
+        "仅批准一次发布？\n{}\n\n{}\n\nHEAD {}\n项目 {}",
+        action["id"].as_str().unwrap_or_default(),
+        what,
+        head,
+        action["project"].as_str().unwrap_or_default()
+    ))
+}
+
+// The caller can request a prompt, never supply the decision. Keep untrusted
+// request text out of AppleScript source and never interpret a cancelled dialog.
+fn desktop_publication(action: &Value, root: &std::path::Path) -> Result<Option<String>> {
+    if !cfg!(target_os = "macos")
+        || !config::load_engineer()?.auth.chat_approval
+        || crate::commands::is_agent()
+    {
+        return Err(HarnessError::refused(
+            "No interactive macOS approval available",
+        ));
+    }
+    let output = std::process::Command::new("/usr/bin/git")
+        .current_dir(root)
+        .args(["rev-parse", "--verify", "HEAD"])
+        .output()?;
+    if !output.status.success() {
+        return Err(HarnessError::refused("Cannot read HEAD"));
+    }
+    let head = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let message = publication_prompt(action, &head)?;
+    let script = r#"on run argv
+        set reply to display dialog (item 1 of argv) with title "Harness · Codex" buttons {"取消", "批准一次"} default button 1 cancel button 1 giving up after 180
+        if not (gave up of reply) and (button returned of reply is "批准一次") then return "accepted"
+        return "dismissed"
+    end run"#;
+    let answer = std::process::Command::new("/usr/bin/osascript")
+        .env_clear()
+        .args(["-e", script, &message])
+        .output()?;
+    if !answer.status.success() && !String::from_utf8_lossy(&answer.stderr).contains("(-128)") {
+        return Err(HarnessError::refused("macOS dialog unavailable"));
+    }
+    Ok((answer.status.success() && answer.stdout == b"accepted\n").then_some(head))
+}
+
 fn cmd_auth_codex(args: &Args) -> Result<i32> {
     let here = project()?;
     let id = args.first("");
     let displayed = auth::get_request(&id)?;
     let mut card = codex_card(&displayed, &here)?;
+    if args.path == "auth codex-dialog" && card["state"] == "pending" {
+        if let Some(head) = desktop_publication(&card["action"], &here.root)? {
+            auth::decide_checked(
+                &id,
+                true,
+                "macos-dialog",
+                true,
+                &format!("HEAD {head}"),
+                false,
+                &auth::project_key(Some(&here)),
+                Some(&displayed),
+            )?;
+            card = codex_card(&auth::get_request(&id)?, &here)?;
+            card["displayed_head"] = json!(head);
+        }
+    }
     if args.path == "auth codex-reply" {
         let via = crate::commands::human("Answering a Codex card")?;
         if via != "channel:codex" || card["binding"] != args.opt("binding") {
@@ -2862,7 +2935,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "auth list" => cmd_auth_list,
         "auth show" => cmd_auth_show,
-        "auth codex" | "auth codex-reply" => cmd_auth_codex,
+        "auth codex" | "auth codex-dialog" | "auth codex-reply" => cmd_auth_codex,
         "auth request" => cmd_auth_request,
         "auth wait" => cmd_auth_wait,
         "auth approve" => cmd_auth_approve,
@@ -3883,6 +3956,25 @@ mod command_tests {
     }
 
     // --- test_auth.py, the command parts ---------------------------------------------------------
+
+    #[test]
+    fn desktop_prompt_rejects_hidden_or_unrelated_actions() {
+        let mut a = json!({"origin":"declared","scenario":"publish","what":"Push branch X"});
+        let head = "a".repeat(40);
+        assert!(
+            publication_prompt(&a, &head)
+                .unwrap()
+                .contains("Push branch X")
+        );
+        assert!(publication_prompt(&a, "HEAD").is_err());
+        for text in ["", "push\nmore", "push\u{202e}abc", &"a".repeat(301)] {
+            a["what"] = json!(text);
+            assert!(publication_prompt(&a, &head).is_err());
+        }
+        a["what"] = json!("Push");
+        a["scenario"] = json!("delete");
+        assert!(publication_prompt(&a, &head).is_err());
+    }
 
     #[test]
     fn codex_card_only_a_bound_registered_human_reply_can_decide_once() {

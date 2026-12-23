@@ -90,6 +90,9 @@ fn release(project: &Project, task: &Task, args: &Args, action: &str, own: bool)
     let cited = args.opt("said").to_string();
     if !cited.is_empty() {
         let message = inbox::get(project, &cited)?;
+        if message.source == "manual" {
+            bail!("a manual summary cannot authorize a task state change");
+        }
         if util::parse_iso(&message.at)? < util::parse_iso(&task.created)? {
             bail!(
                 "{} was said before {} existed: it cannot be the reason the task stops now",
@@ -541,7 +544,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let origin = args.list("origin");
     for ident in &origin {
-        inbox::get(&project, ident)?; // fail before creating anything if the message does not exist
+        if inbox::get(&project, ident)?.scope == "project" {
+            bail!("{ident} already carries a project rule. Create the task without --from, then re-triage with --task, --scope project and --note to move it.");
+        }
     }
     let ladder = tasks::ladder_for(&project);
     let (severity, severity_evidence) =
@@ -573,7 +578,12 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         },
     )?;
     for ident in &origin {
-        inbox::triage(&project, ident, "task", &task.id, "")?;
+        if inbox::get(&project, ident)?.rule_candidate {
+            inbox::triage_scoped(&project, ident, "task", &task.id, "", "project", &[])?;
+            say(crate::rule_intake::ADVICE);
+        } else {
+            inbox::triage(&project, ident, "task", &task.id, "")?;
+        }
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
     if !layer.is_empty() || !severity.is_empty() {
@@ -1670,9 +1680,67 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_dod_review(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let file = args.opt("file");
+    let reference = args.opt("against");
+    let extract = args.opt("extract");
+    let mut sources = Vec::new();
+    if reference.is_empty() && !extract.is_empty() {
+        bail!("--extract needs --against");
+    }
+    if !reference.is_empty() {
+        sources.push(reference.to_owned());
+        if !extract.is_empty() {
+            sources.push(extract.to_owned());
+        }
+    }
+    let item = tasks::dod_review(&mut task, &args.first(""), file, sources)?;
+    let review = item.review.expect("review just opened");
+    say(&format!(
+        "{}\nFile: {}\n{}\nReview digest: {}",
+        item.text,
+        review.file,
+        include_str!("../../data/review.txt").trim(),
+        review.digest
+    ));
+    if !reference.is_empty() {
+        let output = if extract.is_empty() { file } else { extract };
+        let diff = std::process::Command::new("git")
+            .current_dir(&task.root)
+            .args([
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--word-diff=plain",
+                "--word-diff-regex=[[:alnum:]-]+|[^[:space:]]",
+                "--",
+                reference,
+                output,
+            ])
+            .output()?;
+        match diff.status.code() {
+            Some(0) => say("No text differences. Check layout and meaning separately."),
+            Some(1) => say(&format!(
+                "Check additions {{+ +}} and removals [- -] against the original. Variable data can differ.\n{}",
+                String::from_utf8_lossy(&diff.stdout)
+            )),
+            _ => bail!("comparison failed: {}", String::from_utf8_lossy(&diff.stderr)),
+        }
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_attest(&mut task, &args.first(""), args.opt("evidence"))?;
+    let item = tasks::attest_review(
+        &mut task,
+        &args.first(""),
+        args.opt("evidence"),
+        args.opt("review"),
+    )?;
     say(&format!(
         "Attested {} at {}.",
         item.id,
@@ -2072,6 +2140,18 @@ pub fn cmd_sync(args: &Args) -> Result<i32> {
 
 // --- the human's messages ----------------------------------------------------------------------
 
+pub fn cmd_inbox_add(args: &Args) -> Result<i32> {
+    let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
+    let Some(message) = inbox::add(&cwd_project(), args.opt("summary"), &session, "manual")? else {
+        bail!("empty, duplicate or system message");
+    };
+    if message.rule_candidate {
+        say(crate::rule_intake::ADVICE);
+    }
+    say(&format!("{} logged locally (manual). Triage with `harness inbox triage {} --kind feedback --scope project` for a shared requirement.", message.id, message.id));
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_inbox_list(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let all = args.flag("all");
@@ -2112,6 +2192,11 @@ pub fn cmd_inbox_list(args: &Args) -> Result<i32> {
             tag,
             util::one_line(&message.text, 100)
         ));
+        if message.rule_candidate {
+            say(&format!("      project rule review: {}", if message.scope == "project" {
+                if message.rules.is_empty() { "awaiting Git evidence" } else { "references supplied" }
+            } else if message.kind.is_empty() { "pending" } else { "exception" }));
+        }
         if !message.note.is_empty() {
             say(&format!("      intent: {}", message.note));
         }
@@ -2140,6 +2225,12 @@ pub fn cmd_inbox_show(args: &Args) -> Result<i32> {
     if !message.note.is_empty() {
         say(&format!("Intent: {}", message.note));
     }
+    if !message.scope.is_empty() {
+        say(&format!("Scope: {}", message.scope));
+        for rule in &message.rules {
+            say(&format!("Rule: {rule}"));
+        }
+    }
     say("");
     say(&message.text);
     Ok(EXIT_OK)
@@ -2148,18 +2239,44 @@ pub fn cmd_inbox_show(args: &Args) -> Result<i32> {
 pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let kind = args.opt("kind").to_string();
-    let mut linked = String::new();
-    let wanted = args.opt("task").to_string();
-    if !wanted.is_empty() {
-        linked = tasks::resolve(&wanted)?.id;
-    } else if kind == "change" || kind == "decision" || kind == "stop" {
-        if let Some(focus) = tasks::focused_in(&tasks::cwd_root()) {
-            linked = focus.id;
-        }
+    let scope = args.opt("scope");
+    let rules = args.list("rule");
+    if kind == "feedback" && scope.is_empty() {
+        bail!("feedback needs --scope project (shared rules or tests), task (one-off), or personal (preferences). Memory alone cannot carry a project rule.");
     }
+    if !scope.is_empty() && !matches!(kind.as_str(), "feedback" | "change" | "decision" | "task") {
+        bail!("--scope applies to feedback, change, decision or task");
+    }
+    let wanted = args.opt("task");
+    let root = tasks::cwd_root();
+    let target = if !wanted.is_empty() {
+        Some(tasks::resolve(wanted)?)
+    } else if matches!(scope, "project" | "task")
+        || matches!(kind.as_str(), "change" | "decision" | "stop")
+    {
+        tasks::focused_in(&root)
+    } else {
+        None
+    };
+    if scope == "project"
+        && !target.as_ref().is_some_and(|t| {
+            tasks::in_checkout(&t.root, &root) && tasks::OPEN_STATES.contains(&t.state.as_str())
+        })
+    {
+        bail!("project rules need an open task in this checkout. Create one or use --task <id>");
+    }
+    let linked = target.map(|t| t.id).unwrap_or_default();
     let ids = args.positionals.clone();
     for ident in &ids {
-        inbox::triage(&project, ident, &kind, &linked, args.opt("note"))?;
+        inbox::triage_scoped(
+            &project,
+            ident,
+            &kind,
+            &linked,
+            args.opt("note"),
+            scope,
+            &rules,
+        )?;
         say(&format!(
             "{} is {}{}",
             ident,
@@ -2205,12 +2322,12 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
         say(
             "Update the task to match: `harness dod add` / `harness task due` / `harness checkpoint -m \"scope changed: ...\"`",
         );
-    } else if kind == "feedback" {
-        say(&format!(
-            "Feedback is worth keeping: `harness memory add --type feedback --from {} \"<the \
-             rule, in your words; why; when it applies>\"`",
-            ids.last().cloned().unwrap_or_default()
-        ));
+    }
+    match scope {
+        "project" => say("Commit or reuse shared guidance or checks. Re-triage with all --rule references before finishing, e.g. --rule 'AGENTS.md>docs/rules.md#literal text'. Memory alone cannot satisfy this gate."),
+        "task" => say("Keep this requirement in the task acceptance or handoff."),
+        "personal" => say("Keep personal preferences local. Use memory only when authorized."),
+        _ => {}
     }
     Ok(EXIT_OK)
 }
@@ -2271,6 +2388,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod add" => cmd_dod_add,
         "dod rm" => cmd_dod_rm,
         "dod waive" => cmd_dod_waive,
+        "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,
@@ -2282,6 +2400,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "engineer default" => cmd_engineer_default,
         "engineer remove" => cmd_engineer_remove,
         "inbox list" => cmd_inbox_list,
+        "inbox add" => cmd_inbox_add,
         "inbox show" => cmd_inbox_show,
         "inbox triage" => cmd_inbox_triage,
         _ => return None,
@@ -3807,6 +3926,34 @@ mod tests {
     }
 
     #[test]
+    fn review_shows_extra_words_without_giving_the_reviewer_the_producers_history() {
+        let mut home = Home::new("work-review-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        new_task(&root, &[("dod", word("Reader sees the agreed title"))], "Private draft");
+        std::fs::write(root.join("original"), "Annual report").unwrap();
+        std::fs::write(root.join("export"), "Annual draft report").unwrap();
+        std::fs::write(root.join("output"), [0u8, 1]).unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_review(&args(
+                "dod review",
+                &[
+                    ("file", word("output")),
+                    ("against", word("original")),
+                    ("extract", word("export")),
+                ],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+        let brief = out_of(&cell);
+        assert!(brief.contains("{+draft+}"), "{brief}");
+        assert!(brief.contains("Reader sees the agreed title"));
+        assert!(!brief.contains("Private draft"));
+    }
+
+    #[test]
     fn test_an_item_without_a_command_needs_an_attestation_with_evidence() {
         let mut home = Home::new("work-dod-attest-");
         scrub(&mut home);
@@ -4851,19 +4998,72 @@ mod tests {
         );
         assert!(error.message.contains("--from M-1"), "{}", error.message);
         assert_eq!(inbox::get(&project, "M-1").unwrap().kind, "");
-        let (result, cell) = run_in(&root, || {
+        let (result, _) = run_in(&root, || {
             cmd_inbox_triage(&args(
                 "inbox triage",
                 &[("kind", word("feedback"))],
                 &["M-1"],
             ))
         });
+        assert!(result.unwrap_err().message.contains("--scope project"));
+        assert_eq!(inbox::get(&project, "M-1").unwrap().kind, "");
+        let (result, cell) = run_in(&root, || {
+            cmd_inbox_triage(&args(
+                "inbox triage",
+                &[("kind", word("feedback")), ("scope", word("personal"))],
+                &["M-1"],
+            ))
+        });
         assert_ok(&result);
-        assert!(
-            out_of(&cell).contains("Feedback is worth keeping"),
-            "{}",
-            out_of(&cell)
-        );
+        assert!(out_of(&cell).contains("personal preferences"));
+    }
+
+    #[test]
+    fn project_feedback_blocks_the_linked_task_until_every_rule_is_portable() {
+        let mut home = Home::new("work-project-rules-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let project = Project::new(&root);
+        let task = new_task(&root, &[("dod", word("x"))], "Export");
+        let (result, _) = run_in(&root, || {
+            cmd_inbox_add(&args("inbox add", &[("summary", word("update samples"))], &[]))
+        });
+        assert_ok(&result);
+        assert!(inbox::triage(&project, "M-1", "stop", &task, "").is_err());
+        let triage = |rules: &[&str]| {
+            run_in(&root, || {
+                cmd_inbox_triage(&args("inbox triage", &[
+                    ("kind", word("feedback")), ("scope", word("project")),
+                    ("rule", serde_json::json!(rules)),
+                ], &["M-1"]))
+            }).0
+        };
+        let verdict = || tasks::evaluate(&root, &tasks::load(&task).unwrap(), false).unwrap()
+            .into_iter().find(|r| r.id == "rule-M-1").unwrap();
+        assert_ok(&triage(&[]));
+        home.set_more("HARNESS_SESSION", "another-session");
+        assert_eq!(verdict().status, "fail");
+        let refs = ["AGENTS.md>docs/export.md#Update samples", "tests/sample.py#test_export"];
+        assert_ok(&triage(&refs));
+        assert_eq!(inbox::get(&project, "M-1").unwrap().rules, refs);
+        assert!(triage(&refs[..1]).is_err(), "must explain a removed reference");
+        assert!(inbox::triage(&project, "M-1", "other", "", "").is_err());
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        std::fs::write(root.join("AGENTS.md"), "[Export](docs/export.md)").unwrap();
+        std::fs::write(root.join("docs/export.md"), "Update samples").unwrap();
+        std::fs::write(root.join("tests/sample.py"), "def test_export(): pass").unwrap();
+        assert_eq!(verdict().status, "fail", "uncommitted");
+        commit(&root);
+        assert_eq!(verdict().status, "pass");
+        std::fs::write(root.join("tests/sample.py"), "removed").unwrap();
+        assert_eq!(verdict().status, "fail", "dirty test");
+        commit(&root);
+        assert!(verdict().detail.contains("rule 2"), "missing test name");
+        std::fs::write(root.join("AGENTS.md"), "docs/export.md.old").unwrap();
+        commit(&root);
+        assert!(verdict().detail.contains("missing entry"));
     }
 
     // --- the clock command (the command parts of tests/test_clock.py) -----------------------

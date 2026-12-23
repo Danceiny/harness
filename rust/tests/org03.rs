@@ -17,7 +17,8 @@
 //!   counts, the estimated human minutes and the local benefit are recorded without machine paths;
 //! * the full replay against the built binary (`experiments/org-03/test_pilot.py`): the unit tests
 //!   of the correction-to-test rule, the isolation scan and the revoke check, plus a fresh run of
-//!   the pilot that must agree with the recorded report on every stable field.
+//!   the pilot that must agree with the recorded report on every stable field. The fresh run
+//!   additionally requires Git evidence before memory can store a pointer. Only the inbox holds raw text.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -342,6 +343,7 @@ fn the_org03_tests_hold() {
         "ok - test_correction_to_test_rule_refuses_unverified",
         "ok - test_false_block_metrics",
         "ok - test_replay_end_to_end",
+        "ok - test_project_first_correction",
         "ok - test_recorded_report_matches_invariants",
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");

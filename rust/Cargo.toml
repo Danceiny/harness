@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "harness"
-version = "0.2.2"
+version = "0.2.4"
 edition = "2021"
 rust-version = "1.85"
 description = "An engineer that finishes the job: Definition of Done, evidence, authorization, a clock and a handoff for any coding agent."

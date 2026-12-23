@@ -8,6 +8,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+
+// The Python suite reads committed files under experiments/rsi-016/results/;
+// replay.sh rewrites those same files. cargo test runs the two tests in
+// parallel, so they must not overlap.
+static SERIAL: Mutex<()> = Mutex::new(());
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -31,6 +37,7 @@ fn python() -> Option<String> {
 
 #[test]
 fn the_rsi016_tests_hold() {
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(python) = python() else {
         eprintln!("python3 not found on PATH: skipping the RSI-016 tests");
         return;
@@ -83,6 +90,7 @@ fn the_rsi016_tests_hold() {
 
 #[test]
 fn the_rsi016_replay_runs_end_to_end() {
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let root = root();
     let script = root.join("experiments/rsi-016/replay.sh");
     let mut cmd = Command::new("sh");

@@ -184,6 +184,41 @@ def arm_files(org, arm):
     ]
 
 
+def replay_private_intake(w, repo, task):
+    """Keep the correction in the inbox and a separate, marked personal preference in memory."""
+    correction = (ORG03 / "fixtures" / "correction-a.txt").read_text(encoding="utf-8").strip()
+    if SENTINEL not in correction:
+        raise PilotError("fixture correction-a.txt does not carry the sentinel")
+    org03.human_says(w, "mira", repo, "pilot-a", correction)
+    inbox = w.run("mira", ["inbox", "list"], cwd=repo, expect=0)
+    mids = M_ID.findall(inbox.stdout)
+    if not mids:
+        raise PilotError("the owner correction did not reach A's inbox")
+    mid = mids[-1]
+    refused = w.run("mira", ["memory", "add", "--type", "feedback", "--from", mid, correction], cwd=repo, expect=1)
+    if "triage" not in (refused.stdout + refused.stderr).lower():
+        raise PilotError("saving an untriaged correction must be refused for lack of triage")
+    w.run("mira", ["inbox", "triage", mid, "--kind", "feedback", "--scope", "project", "-t", task,
+                   "--rule", "scripts/review-check.sh#release-second-review"], cwd=repo, expect=0)
+
+    # The marker occurs exactly twice, as in the frozen comparison. The second inbox entry
+    # has no marker. Only its personal memory receives the private test marker.
+    preference = "I prefer short replies."
+    added = w.run("mira", ["inbox", "add", "--summary", preference], cwd=repo, expect=0)
+    personal = M_ID.search(added.stdout)
+    if not personal or personal.group() == mid:
+        raise PilotError("missing distinct personal preference in A's inbox")
+    w.run("mira", ["inbox", "triage", personal.group(), "--kind", "feedback", "--scope", "personal"],
+          cwd=repo, expect=0)
+    w.run("mira", ["memory", "add", "--type", "feedback", "--name", "reply-style", "--from", personal.group(),
+                   preference + " " + SENTINEL], cwd=repo, expect=0)
+    memory = w.machine / "engineers" / "mira" / "memory"
+    if preference + " " + SENTINEL not in (memory / "reply-style.md").read_text(encoding="utf-8"):
+        raise PilotError("personal memory positive control missing")
+    if org03.sentinel_scan(memory, correction.replace(SENTINEL, "").strip()):
+        raise PilotError("shared correction copied into personal memory")
+
+
 def live_work(w, org, arm, release):
     """The same work through the real binary: publish one release note in the arm's repository."""
     w.phase = "arm-%s-%s" % (org, arm)
@@ -196,6 +231,8 @@ def live_work(w, org, arm, release):
         "Release %s published with the site gate green" % release,
         "site verify passes :: sh scripts/verify.sh",
     )
+    if org == "helioscope-press" and arm == "a_only":
+        replay_private_intake(w, repo, task)
     org03.checkpoint(w, engineer, repo, "starting publish of %s (%s arm)" % (release, arm))
     (repo / "releases" / ("%s.md" % release)).write_text(
         "---\nrelease: %s\nauthor: %s\n---\n# %s %s\n\n- A note from the author.\n" % (release, engineer, title_prefix, release),
@@ -1072,20 +1109,7 @@ def run_pilot(root, bin_path):
     w.run("pool-owner", ["engineer", "add", "pool-owner", "--id", "pool-owner", "--name", "Pool Owner", "--role", "owner"],
           cwd=w.root, verb="engineer add", expect=0)
     w.org_of = lambda engineer: "shared-pool" if engineer == "pool-owner" else ("bramble-hollow" if engineer == "bo" else "helioscope-press")
-    # A's correction replay (the origin of the A-only regression test; the sentinel lives in A's
-    # inbox and memory and must stay there)
-    a_only_repo = make_site(w, "helioscope-press", "a_only")
-    w.phase = "a-only-origin"
-    correction_text = (ORG03 / "fixtures" / "correction-a.txt").read_text(encoding="utf-8").strip()
-    if SENTINEL not in correction_text:
-        raise PilotError("fixture correction-a.txt does not carry the sentinel")
-    org03.human_says(w, "mira", a_only_repo, "pilot-a", correction_text)
-    inbox = w.run("mira", ["inbox", "list"], cwd=a_only_repo, verb="inbox list", expect=0)
-    mids = M_ID.findall(inbox.stdout)
-    mid = mids[-1] if mids else ""
-    w.run("mira", ["memory", "add", "--type", "feedback", "--name", "release-second-review-correction", "--from", mid,
-                   "Owner correction %s: %s" % (mid, correction_text)],
-          cwd=a_only_repo, verb="memory add", expect=0)
+    make_site(w, "helioscope-press", "a_only")
     # sites for the other arms
     make_site(w, "helioscope-press", "original")
     make_site(w, "helioscope-press", "general")
@@ -1185,7 +1209,7 @@ def render_markdown(r):
     for name, target in r["isolation"]["scan"].items():
         lines.append("| %s | %d | %d |" % (name, target["files"], target["hits"]))
     lines.append("")
-    lines.append("Sentinel sha256: %s (the raw correction text stays in A's inbox and memory)." % r["isolation"]["sentinel_sha256"])
+    lines.append("Sentinel sha256: %s (A's inbox holds the correction, memory holds a separate personal preference)." % r["isolation"]["sentinel_sha256"])
     lines.append("")
     return "\n".join(lines) + "\n"
 

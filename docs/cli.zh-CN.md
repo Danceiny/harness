@@ -73,7 +73,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness sync` | 空操作：任务记录和交接只保存在工程师主目录，永不提交。用 `harness task export` / `harness task import` 迁移任务 |
 | `harness inbox list` | 尚未归类的人的消息 |
 | `harness inbox show` | 完整查看一条消息 |
-| `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理 |
+| `harness inbox add --summary "<summary>"` | 无钩子时补录脱敏摘要，仅保存在本地，不能代表用户叫停或决策。 |
+| `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理。新反馈必须选 `--scope personal`、`--scope task` 或 `--scope project`。项目要求需用 `--rule` 引用仓库规范或测试，详见[概念](concepts.zh-CN.md) |
 | `harness ask add` | 把别人要做的事记为草稿 |
 | `harness ask list` | 任务的请示，最早的在前 |
 | `harness ask send` | 发送草稿请示——`--channel notify\|human\|other`，或用 `--channel engineer --to <engineer>` 发给本机另一位工程师 |

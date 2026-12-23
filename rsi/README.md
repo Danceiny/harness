@@ -89,7 +89,7 @@ scratch home they were recorded in; re-running the command records its own.
 - **`brief-resume-budget-fits-levels`** (variant, holdout): the same problem through
   `harness brief --source resume`, where one more line sits above the task.
 - **`zcode-integrate-timeout-ms`**: `harness integrate zcode --scope user` writes
-  `~/.zcode/cli/config.json`; `harness doctor` then reports `ZCode [enforced]: wired in (user)` and
+  `~/.zcode/cli/config.json`; `harness doctor` then reports `ZCode [documented]: wired in (user)` and
   not `out of date (user)`; a second integrate exits 0, reports `config.json` up to date, and leaves
   the file byte for byte.
 - **`report-pyramid-defaults`**: `harness report lint -` refuses six bold points (`keep at most 5`),

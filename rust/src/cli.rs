@@ -981,6 +981,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "dod review",
+            "Open or reopen a manual item for review of a finished file. Print a standalone reviewer brief.",
+            false,
+            vec![
+                required("file", "snapshot path relative to task root or absolute"),
+                opt("against", "original text to compare with the output"),
+                opt("extract", "text extracted from the finished file for comparison"),
+                task_opt(),
+            ],
+            vec![text("item", "")],
+        );
+        entry(
+            &mut all,
             "dod attest",
             "Attest an item that no command can prove, with the evidence.",
             false,
@@ -989,6 +1002,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "evidence",
                     "what you observed, and where (an evidence id, a URL, a file)",
                 ),
+                opt("review", "digest from dod review, required for a reviewed item"),
                 task_opt(),
             ],
             vec![text("item", "")],
@@ -1058,6 +1072,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "inbox", "The human's messages, logged as they arrive.", true, vec![], vec![]);
         entry(
             &mut all,
+            "inbox add",
+            "Log a sanitized summary without a prompt hook. Cannot authorize or stop work.",
+            false,
+            vec![required("summary", "one local note")],
+            vec![],
+        );
+        entry(
+            &mut all,
             "inbox list",
             "List messages that are not triaged yet.",
             false,
@@ -1083,6 +1105,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                     .with_short('t')
                     .with_value_name("ID"),
                 opt("note", "the intent, in your words"),
+                opt("scope", "required for feedback; project rules are checked at completion")
+                    .with_choices(&["personal", "task", "project"]),
+                append("rule", "PATH#TEXT", "project only, repeatable. Quote 'AGENTS.md>docs/rules.md#literal' or 'tests/example.rs#test_name'"),
             ],
             vec![words_required("ids", "")],
         );

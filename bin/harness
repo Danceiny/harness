@@ -4,7 +4,7 @@
 #
 # Agent tools run hooks with their own PATH, which is often not the PATH of the shell harness was
 # installed from: the installer's place is looked at first, the PATH last. With no binary, a hook
-# does nothing — it says how to get one, on stderr, and exits 0: hooks fail open.
+# does nothing — it says how to get one, on stderr and at Claude session start, and exits 0: hooks fail open.
 #
 # HARNESS_BIN=<path> names the binary when it is somewhere else.
 
@@ -16,6 +16,10 @@ for candidate in "${HARNESS_BIN:-}" "$HOME/.local/share/harness/bin/harness" "$(
   # Not this file: a PATH that holds the plugin would start it again and again.
   [ -n "$candidate" ] && [ -x "$candidate" ] && [ "$candidate" != "$self" ] && exec "$candidate" "$@"
 done
+
+if [ "$*" = "hook session-start --agent claude" ]; then
+  printf '%s\n' '{"systemMessage":"Harness plugin loaded, but the CLI is missing. Run curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --no-integrate in a terminal, then run harness init in your repository and restart Claude Code."}'
+fi
 
 printf '%s\n' "harness: the binary is not installed on this machine. Install it with:" \
   "  curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh" >&2

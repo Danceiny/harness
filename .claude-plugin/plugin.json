@@ -1,6 +1,6 @@
 {
   "name": "harness",
-  "version": "0.2.2",
+  "version": "0.2.4",
   "description": "An engineer that finishes the job: Definition of Done, evidence, authorization for irreversible actions, a clock and a handoff.",
   "author": {
     "name": "Danceiny",

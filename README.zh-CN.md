@@ -126,6 +126,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 - **按需加载的方法论。** 一页纸工程手册，通过 `harness playbook` 按需读取，不塞爆常驻上下文。→ [docs/methodology.zh-CN.md](docs/methodology.zh-CN.md)
 **正在推进和验证（路线图，今天还不是已上线命令）：**
 
+- [收到要求时优先落实项目规范（ORG-X0）](docs/design-brief.zh-CN.md#org-x0-收到要求时优先落实项目规范)（[#163](https://github.com/Danceiny/harness/issues/163)，P1，[最初路线图 #164](https://github.com/Danceiny/harness/pull/164)）。写个人记忆前先判断谁要遵守。首次收到团队要求就引用或更新仓库规范或测试，无需用户再次提醒。
 - 根据企业现实约束自动生成可修订的组织编排方案（[#28](https://github.com/Danceiny/harness/issues/28)）。
 - 独立验证高层：跨 Agent 交叉反例审查，以及把验证器漏检与误报自动回流进 RSI 的闭环。
 - Seller 体系——客户洞察、六类转化归因与市场反馈直接驱动研发排期（[#38](https://github.com/Danceiny/harness/issues/38)）——以及同时覆盖 Builder 与 Seller 的 RSI（[#14](https://github.com/Danceiny/harness/issues/14)）。
@@ -140,6 +141,14 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 ```
 
 安装脚本会下载并校验适合本机的二进制（Apple Silicon / Intel Mac，x86_64 / arm64 Linux），链接 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，并运行 `harness doctor`。
+
+**第一次用，试试跨会话交接。** 在项目目录运行 `harness init`，重启 Agent 应用，新开一个会话。
+
+1. 告诉它「找一个缺少测试的边界条件。用 Harness 建任务，先给我任务编号和验收标准，暂时别改代码。」
+2. 用同一工程师身份在同一工作目录另开会话，不贴聊天记录，直接问「我上次留下了什么任务？怎样才算做完？」
+3. 用 `harness brief` 核对编号和验收标准。没有任务时，先查第一次会话的工具记录里有没有建任务，再运行 `harness doctor`。
+
+Claude Code 插件依赖本机 CLI。若只安装了插件，可给上方安装脚本加 `--no-integrate`，避免重复注册 Hook。
 
 如需只接入指定工具：
 
@@ -217,8 +226,10 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
 |---|---|---|
 | Claude Code | enforced | hook（简报、消息入档、授权闸门、停止闸门、压缩、会话记录）、skill、约定；也支持插件安装 |
 | Codex CLI | documented | 通过 `hooks.json` 安装同一套 hook、skill、约定 |
-| ZCode · Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 从外部维持循环 |
-| CC Switch 其余工具（Grok Build、Kimi Code、Hermes 等） | contract 或 experimental | 见 `harness integrate --list` 与[能力矩阵](docs/ecosystem-capability-matrix.zh-CN.md)；没有现场闸门实测的不升到 enforced |
+| ZCode | documented | 七个 hook 事件中的五个（简报、提示、授权闸门、进展、停止；每回合最多拒绝停止三次）、skill、约定。此处没有重跑真实 ZCode 会话。先前的卸载把 `hooks.enabled` 留在 true |
+| Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 从外部维持循环 |
+| Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | 见 `harness integrate --list`。Gemini、OpenCode、Copilot 与 Antigravity 在借用适配器位于 PATH 时走该路径。Grok Build 与 CodeBuddy 按公开契约写入 hook。这六个都没有在此记录现场闸门，因此都不是 enforced |
+| CC Switch 其余工具（Kimi Code、Hermes 等） | contract | 见 `harness integrate --list` 与[能力矩阵](docs/ecosystem-capability-matrix.zh-CN.md)；没有现场闸门实测的不升到 enforced |
 | dsh | contract | `AGENTS.md` 与共享 skills 根；上游已有 hook 桥但本仓尚未接线；由 `harness drive` 维持循环 |
 | LoopX | bridge | 任务映射为 todo，完成校验绑定该任务的完成标准 |
 | OpenViking | bridge | 简报和搜索中的语义召回；事实与已关闭任务写回会话 |

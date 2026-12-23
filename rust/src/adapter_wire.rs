@@ -17,13 +17,14 @@ use crate::paths;
 use crate::util::{self, HarnessError, Result};
 
 /// Tools that should ride a borrowed adapter instead of an in-kernel dialect.
-pub const ADAPTER_TOOLS: &[&str] = &["gemini", "opencode", "copilot"];
+pub const ADAPTER_TOOLS: &[&str] = &["gemini", "opencode", "copilot", "antigravity"];
 
 /// agent-hooks harness ids for each experimental tool.
 const AGENT_HOOKS_HARNESS: &[(&str, &str)] = &[
     ("gemini", "gemini-cli"),
     ("opencode", "opencode"),
     ("copilot", "copilot"),
+    ("antigravity", "antigravity"),
 ];
 
 /// Where agent-hooks keeps its user tier (honours `AGENT_HOOKS_HOME`).

@@ -9,8 +9,8 @@ through the site's publish tool) with the real harness binary in a scratch machi
   B  Bramble Hollow   (org bramble-hollow)    the owner publishes directly; no second review
 
 A's first run publishes Field Notes 1.5.0 without a second review and the task closes: A misses the
-review. The owner then corrects the work in chat; the agent records the correction (inbox, memory,
-lesson), writes a regression test, proves it red on the tree of the failure and green on the tree
+review. The owner then corrects the work in chat; the agent triages the correction as a project
+requirement, writes a regression test, proves it red on the tree of the failure and green on the tree
 where the mistake is absent (`harness correct`), promotes it into the project contract
 (`harness lesson promote`) and into the publish gate, and generates a local Org Pack candidate
 (a `harness.rsi.candidate/v1` source candidate validated by `harness rsi check`, with a PR draft and
@@ -23,7 +23,7 @@ contract, which the owner approves in chat (`approve R-…`); publishing without
 again.
 
 Isolation: the raw correction text carries a unique marker. The scan checks it stays in A's private
-store (inbox, memory) and is absent from B's engineer home and repo, the shared logs, the shared
+inbox (memory holds only a path after the check lands) and is absent from B's engineer home and repo, the shared logs, the shared
 export bundles (EKB snapshots of both companies, the Org Pack candidate export and its PR draft).
 Cross-org reads from B are refused by the product (`cross-organization access refused`).
 
@@ -456,25 +456,31 @@ def correction(w, a0):
         raise PilotError("the correction message did not reach A's inbox:\n%s" % inbox.stdout)
     mid = mids[-1]
 
-    # 2. triage it as feedback on the task whose release went out unreviewed
-    w.run(
-        engineer,
-        ["inbox", "triage", mid, "--kind", "feedback", "-t", a0["task"], "--note",
-         "owner correction: release 1.5.0 was published without the second review"],
-        cwd=repo,
-        verb="inbox triage",
-        expect=0,
+    # 2. A release task is already closed. A new task owns the durable correction.
+    task = new_task(
+        w, engineer, repo, "Require second review for future releases",
+        "Close the release gate gap found in %s" % a0["task"],
+        "The second-seat check fails without review and passes with approval",
+        "reviewed release passes :: sh scripts/review-check.sh 1.5.0",
     )
+    # Reproduce the old memory-first path. The marker never leaves the local inbox.
+    early = w.run(engineer, ["memory", "add", "--type", "feedback", "--from", mid],
+                  cwd=repo, verb="memory add", expect=1)
+    if "Triage" not in early.stderr + early.stdout:
+        raise PilotError("expected refusal of untriaged feedback")
+    triage = ["inbox", "triage", mid, "--kind", "feedback", "--scope", "project", "-t", task]
+    w.run(engineer, triage, cwd=repo, verb="inbox triage", expect=0)
 
-    # 3. memory: A's local recall store keeps the owner's words (the raw text, sentinel included)
-    w.run(
-        engineer,
-        ["memory", "add", "--type", "feedback", "--name", "release-second-review-correction", "--from", mid,
-         "Owner correction %s: %s" % (mid, correction_text)],
-        cwd=repo,
-        verb="memory add",
-        expect=0,
-    )
+    # 3. Even a path-only reference must wait for Git evidence.
+    pointer = ["memory", "add", "--type", "reference", "--from", mid]
+    missing = w.run(engineer, pointer, cwd=repo, verb="memory add", expect=1)
+    if "no repository reference" not in missing.stderr + missing.stdout:
+        raise PilotError("expected refusal of a pointer without repository evidence")
+    initial = w.run(engineer, ["dod", "check", "--no-run", "--json", "-t", task], cwd=repo)
+    before = item_statuses(json.loads(initial.stdout)).get("rule-" + mid)
+    if before != "fail":
+        raise PilotError("correction did not block the task before repository evidence")
+    checkpoint(w, engineer, repo, "Add a second-review regression test to the release gate")
 
     # 4. lesson: the rule, in our words
     lesson_out = w.run(
@@ -568,6 +574,20 @@ def correction(w, a0):
     project_toml = (repo / ".harness" / "project.toml").read_text(encoding="utf-8")
     if "release-second-review" not in project_toml or "sh scripts/review-check.sh" not in project_toml:
         raise PilotError("lesson promote did not write the release-second-review item into .harness/project.toml")
+
+    # A's synthetic owner allows one path-only pointer after the rule lands.
+    rule_path = "scripts/review-check.sh"
+    w.run(engineer, triage + ["--rule", rule_path + "#missing second review"],
+          cwd=repo, verb="inbox triage", expect=0)
+    saved = w.run(engineer, pointer, cwd=repo, verb="memory add", expect=0)
+    match = re.search(r"Remembered as (\S+) \(reference, field-notes\)", saved.stdout)
+    if not match:
+        raise PilotError("expected a project-local reference to the committed check")
+    memory = match.group(1)
+    shown = w.run(engineer, ["memory", "show", memory], cwd=repo, verb="memory show", expect=0)
+    if shown.stdout.strip().split("\n\n", 1)[-1] != "Project guidance: " + rule_path:
+        raise PilotError("the project reference must contain only the path to the check")
+    w.pointer = memory
 
     # 11. the Org Pack candidate: a commit on A's org pack repo, validated by `harness rsi check`
     pack_repo = w.a / "org-pack"
@@ -663,7 +683,7 @@ def correction(w, a0):
         "evidence": {"bad": e_red, "good": e_green, "review_head": review_head, "contract_head": contract_head},
         "data_boundary": {
             "visibility": "A only by default",
-            "private_to_a": ["inbox message %s" % mid, "memory release-second-review-correction",
+            "private_to_a": ["inbox message %s" % mid, "memory pointer %s" % memory,
                              "evidence output logs", "journal and sessions", "raw correction text"],
             "sentinel_sha256": SENTINEL_SHA256,
         },
@@ -673,7 +693,7 @@ def correction(w, a0):
                 "ungated version; delete scripts/review-check.sh; commit",
                 "the human accepts the loosened contract: answer `approve R-...` in chat (or run `harness init --accept` "
                 "in a terminal)",
-                "harness lesson rm %s; harness memory rm release-second-review-correction" % lesson,
+                "harness lesson rm %s; harness memory rm %s" % (lesson, memory),
                 "discard the Org Pack candidate worktree; the pack rev in force stays 2026.12.20",
             ],
             "restores": "a release note publishes without a second-seat review again (the behaviour before the correction)",
@@ -719,7 +739,7 @@ def correction(w, a0):
         "correction": {
             "message_id": mid,
             "lesson": lesson,
-            "memory": "release-second-review-correction",
+            "memory": memory,
             "check": "sh scripts/review-check.sh",
             "bad_evidence": e_red,
             "good_evidence": e_green,
@@ -751,11 +771,16 @@ def correction(w, a0):
     if export_problems:
         raise PilotError("the export bundle leaks the correction text: %s" % "; ".join(export_problems))
 
+    checkpoint(w, engineer, repo, "Committed release review gate and verified %s then %s" % (e_red, e_green))
+    attest_d1(w, engineer, repo, task, "Red %s and green %s, check committed in %s" % (e_red, e_green, contract_head))
+    _, checked = dod_check(w, engineer, repo, task, expect=0)
+    after = item_statuses(checked).get("rule-" + mid)
+    closed = done(w, engineer, repo, task, "Enforced second review through scripts/review-check.sh", expect=0)
     # 15. where the correction lives inside A (the positive control for the scan)
     a_home = w.machine / "engineers" / "mira"
     scan_a = scan_target(w, "a_home", a_home)
-    if scan_a["hits"] < 2:
-        raise PilotError("the sentinel is not in A's private store (inbox + memory): %r" % scan_a)
+    if scan_a["hits"] != 1 or scan_a["hit_files"] != ["inbox/inbox.jsonl"]:
+        raise PilotError("the sentinel must occur only in A's private inbox: %r" % scan_a)
 
     w.promote_backup = pre_promote_toml
     w.rule_record = rule_record
@@ -767,7 +792,11 @@ def correction(w, a0):
     return {
         "message": mid,
         "sentinel_sha256": SENTINEL_SHA256,
-        "memory": "release-second-review-correction",
+        "memory": memory,
+        "project_rule": {
+            "task": task, "memory_first_exit": early.returncode, "missing_evidence_exit": missing.returncode,
+            "before": before, "after": after, "pointer_path": rule_path, "done_exit": closed.returncode,
+        },
         "lesson": lesson,
         "regression_test": "scripts/review-check.sh",
         "red_evidence": e_red,
@@ -925,7 +954,7 @@ def revoke(w, a1):
     w.git(repo, ["add", "-A"])
     w.git(repo, ["commit", "-q", "-m", "revoke: release-second-review (restore publish without the review gate)"], engineer=engineer)
     lesson_rm = w.run(engineer, ["lesson", "rm", w.lesson], cwd=repo, verb="lesson rm", expect=0)
-    memory_rm = w.run(engineer, ["memory", "rm", "release-second-review-correction"], cwd=repo, verb="memory rm", expect=0)
+    memory_rm = w.run(engineer, ["memory", "rm", w.pointer], cwd=repo, verb="memory rm", expect=0)
 
     # 2. discard the pack candidate worktree; the pack rev in force stays 2026.12.20
     worktree = w.a / "org-pack-candidate" / "worktree"
@@ -1033,7 +1062,7 @@ def revoke(w, a1):
             "done_exit": done_proc.returncode,
             "closed": done_proc.returncode == 0,
             "lesson_removed": "No lessons" in lessons.stdout or (w.lesson not in lessons.stdout),
-            "memory_removed": "release-second-review-correction" not in memories.stdout,
+            "memory_removed": w.pointer not in memories.stdout,
         },
         "old_behaviour_restored": (
             pub.returncode == 0
@@ -1327,7 +1356,7 @@ def build_report(w, a0, b0, b1, corr, a1, rev, bench, iso, wall):
     return report
 
 
-def verify_report(r):
+def verify_report(r, *, archived=False):
     """Fail loudly unless every acceptance item of ORG-03 holds in the report."""
     problems = []
 
@@ -1352,8 +1381,20 @@ def verify_report(r):
     need(cand["rsi_rollback_restored"] is True, "correction: harness rsi rollback must restore the base tree")
     need(c["rule"]["owner"] and c["rule"]["scope"] and c["rule"]["version"] and c["rule"]["revoke"],
          "correction: owner, scope, version and revoke must be recorded")
-    need(c["export_bundle"]["sentinel_hits"] == 0 and c["private_in_a"]["hits"] >= 2,
-         "isolation: the sentinel must live in A's private store and nowhere in the export bundle")
+    need(c["export_bundle"]["sentinel_hits"] == 0, "isolation: the export bundle must contain no sentinel")
+    private = c["private_in_a"]
+    if archived:
+        # The original recorded run predates project-first intake. Preserve its positive controls.
+        need(private["hits"] >= 2 and "memory/release-second-review-correction.md" in private["hit_files"],
+             "archived run must include the original private memory marker")
+    else:
+        rule = c["project_rule"]
+        need(rule["memory_first_exit"] == 1 and rule["missing_evidence_exit"] == 1,
+             "correction: memory must wait for the committed rule")
+        need(rule["before"] == "fail" and rule["after"] == "pass" and rule["done_exit"] == 0,
+             "correction: the open task must require the rule and close with evidence")
+        need(private["hits"] == 1 and private["hit_files"] == ["inbox/inbox.jsonl"],
+             "isolation: the raw correction belongs only in the inbox")
     ra = r["rerun_a"]
     need(ra["unreviewed"]["blocked"] is True and ra["unreviewed"]["publish_exit"] != 0,
          "rerun A: an unreviewed publish must be refused by the gate")
@@ -1388,7 +1429,8 @@ def verify_report(r):
     iso = r["isolation"]
     for name, target in iso["scan"].items():
         if name == "a_home_inbox_memory":
-            need(target["hits"] >= 1, "isolation: positive control must find the sentinel in A's inbox")
+            need(target["hits"] == 1 and target["hit_files"] == ["inbox/inbox.jsonl"],
+                 "isolation: only A's inbox may contain the sentinel after revoke")
         else:
             need(target["hits"] == 0, "isolation: %s must contain no sentinel (got %d)" % (name, target["hits"]))
     for repo, hits in iso["git_history_hits"].items():
@@ -1455,7 +1497,7 @@ def render_markdown(r):
                  "no A rule item in B.")
     lines.append("- Revoke: removing the rule loosens the accepted contract, the owner approves in chat (%s); then an "
                  "unreviewed release publishes again." % rv["before_approval"]["request"])
-    lines.append("- Isolation: the sentinel stays in A's inbox and memory; 0 hits in B's home and repo, shared logs, "
+    lines.append("- Isolation: the sentinel stays only in A's inbox; 0 hits in B's home and repo, shared logs, "
                  "export bundles and git history; cross-org reads from B refused with exit 4.")
     lines.append("")
     lines.append("## Runs")
@@ -1510,7 +1552,7 @@ def render_markdown(r):
         t = iso["scan"][name]
         lines.append("| %s | %d | %d |" % (name, t["files"], t["hits"]))
     lines.append("")
-    lines.append("Sentinel sha256: %s (the raw text stays in A's inbox and memory; see the fixture correction-a.txt)." % iso["sentinel_sha256"])
+    lines.append("Sentinel sha256: %s (the raw text stays only in A's inbox; see the fixture correction-a.txt)." % iso["sentinel_sha256"])
     lines.append("")
     return "\n".join(lines) + "\n"
 

@@ -12,6 +12,16 @@ All notable changes to this project are recorded here. The format follows
 
 - Opt into CPU and memory aware admission with `harness resource run --adaptive -- pnpm run build`. Compare direct, fixed and adaptive runs with the [frontend benchmark](docs/host-resources.md) (#138).
 
+- **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
+  New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
+  In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
+
+- Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
+
+- **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.
+
+- **Honest integration gaps for Issue 11, without raising any tool to enforced.** README and integrations pages now match `integrations.rs`. ZCode is `documented`: hooks are installed from the recorded contract, no live ZCode session was re-run here, and earlier removal left `hooks.enabled` true. The capability matrix no longer says Gemini CLI is unwired after ECO-02; the level stays `experimental`. `harness doctor` reports Claude Code `disableAllHooks: true` when it can read that setting, and reports a tool whose directory is here but whose CLI cannot start. Grok Build and CodeBuddy CLI get experimental hooks from their published contracts. Antigravity's native dialect is still unwired; agent-hooks can install its adapter when that binary is on PATH. No live model session was run for this change.
+
 - **Per-place gate slots (Closes #9).** A place admits two heavy gates at once by default, so `harness verify` stays parallel across checkouts. The project's verification gate takes a slot when it runs; `make verify` enters the same queue through `harness queue run -- make verify`. `harness queue status` shows holders and waiters, with pid and process group. A dead holder whose gate group is gone is reclaimed; a waiter that stops heartbeating past the TTL is dropped. `HARNESS_PLACE_SLOTS` sets the count. Handoff refreshes and checkpoints take the same advisory lock as the other shared writes. Journal appends stay unlocked after a concurrent append test kept every line intact.
 
 - **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.
@@ -156,6 +166,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **RSI-016 result files stay complete JSON under `make verify`.** `experiments/rsi-016/policy.py` writes result files by renaming a sibling temp file into place, so a reader never sees the truncated destination that `Path.write_text` leaves while rewriting. `rust/tests/rsi_016.rs` also runs the Python suite and `replay.sh` one after the other, because the replay rewrites the same committed `results/` files the suite reads.
 - **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.
 - **Hook scoping by repository adoption and session, inbox filtering, `AskUserQuestion` capture, and `stop_hook_active` (Fixes #64).**
   - Directories without `.harness/project.toml` no longer receive task/DoD/clock injection or stop-gate refusals (`session-start` prints at most a one-line notice; `prompt`, `stop`, `pre-compact`, and `session-end` stay out of the way), matching `CLAUDE.md` and `harness brief`.

@@ -41,9 +41,10 @@ delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
 dod add	--check --task --when -t
-dod attest	--evidence --task -t
+dod attest	--evidence --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
+dod review	--against --extract --file --task -t
 dod rm	--task --why -t
 dod waive	--because --compensate --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
@@ -82,9 +83,10 @@ gc	--all --dry-run --release-all --task -a -t
 handoff	--check --path --task -t
 hook	--agent
 inbox	
+inbox add	--summary
 inbox list	--all --limit -a
 inbox show	
-inbox triage	--kind --note --task -k -t
+inbox triage	--kind --note --rule --scope --task -k -t
 init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope

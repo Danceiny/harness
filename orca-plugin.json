@@ -2,9 +2,13 @@
   "manifestVersion": 2,
   "id": "harness",
   "name": "Harness",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "license": "MIT",
-  "description": "Give coding agents shared acceptance criteria, evidence and handoffs. Install the full Harness CLI and resume work across agents in Orca.",
+  "description": "Turn AI agents into an engineering team. Escalate exceptions with a recommendation, challenge claims with evidence and reuse lessons as team checks.",
+  "cover": {
+    "path": "orca/assets/cover.jpg",
+    "alt": "Three robotic arms build one cube. Escalate exceptions, challenge claims and reuse lessons. ByteStyle: Always Day 1. Mean review: proof over praise."
+  },
   "engines": {
     "orca": ">=1.4.247"
   },

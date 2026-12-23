@@ -84,7 +84,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 **`disableAllHooks`。** 若 Claude Code 能在设置里读到 `disableAllHooks: true`，它不运行 hook，包括 harness 装上的那些。从 Claude Code 2.1.353 起，用户设置里的 `true` 优先于项目的 `.claude/settings.json`；`settings.local.json` 仍可覆盖。`harness doctor` 在能读到用户设置、用户 `settings.local.json` 或本仓库 Claude 设置中的该键时报告它。hook 已安装却被这项关掉时，并没有在强制。
 
-**发现。** 磁盘上有工具目录，就足以让 `harness integrate --list` 说该工具在这里。若该工具的 CLI 也在磁盘上，但 `--version` 起不来，`--list` 和 `harness doctor` 会写明 CLI 起不来，因此这次发现不当成可用安装。只有目录、没有 CLI 二进制时，仍记为在这里。
+**发现。** 磁盘上有工具目录，就足以让 `harness integrate --list` 说该工具在这里。若该工具的 CLI 也在磁盘上，但 `--version` 起不来，`--list` 和 `harness doctor` 会写明 CLI 起不来，因此这次发现不当成可用安装。`harness doctor` 保留这条警告，并且不再把该工具报成已接入或 OK，包括 hook 已经写好的情况。只有目录、没有 CLI 二进制时，仍记为在这里。
 
 ## Codex CLI — `documented`
 

@@ -206,3 +206,13 @@ python3 experiments/rsi-005/loop.py list --state-dir "$HARNESS_HOME/state"
   `experiments/rsi-009` 的历史样本导入临时 home，让 `select` 真正从队列选题。
 - **没有新增 harness CLI 命令**：循环完全是现有子命令之上的脚本；`rust/tests/docs.rs` 对新文档与
   归档产物里的 `harness …` 提及照常校验。
+
+## RSI-015（#90）：在预留前执行的时机策略
+
+`loop.py` 另有一个**默认关闭**的时机策略开关：`--timing-policy off|on`（或轮次定义里的
+`timing_policy`），配套 `--timing FILE`（#86 时机案例）、`--timing-map FILE`（显式候选映射，
+`harness.rsi015.policy/v1`）、`--now`（固定时钟）、`--events`（#88 时钟事件）、`--deferral-state`、
+`--started`。关闭时原 #22 路径逐字节不变；打开后 `select` 在构建候选、`economics reserve` 与任何
+付费调用之前检查真实 `evolve queue --timing --json` 决定、#88 暂缓触发状态、授权、绝对余额上限、
+人工暂停与父轮建议，首位暂缓时选择下一个符合条件且有方案的候选，全都暂缓时正常结束并报告下次复查
+时间、信号与负责人。详见 [`experiments/rsi-015/README.md`](../rsi-015/README.md)。

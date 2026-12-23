@@ -78,6 +78,7 @@ def parse(args):
         "--reason", "--target", "--event", "--plan", "--out", "--bins", "--only", "--spec", "--rsi",
         "--target-dir", "--repeats", "--fold", "--manifest", "--channel", "--who", "--for", "--why",
         "--by", "--need", "--recommend", "--summary", "-m", "-t", "--evidence", "--message", "--task",
+        "--timing",
         "-C", "--cwd", "--pricing", "--effective", "--slots", "--explore", "--events", "--baseline",
     }
     i = 0
@@ -160,7 +161,7 @@ def handle_task(args, opts, positional, store, cfg):
     return 1
 
 
-def handle_economics(args, opts, positional, store, cfg):
+def handle_economics(args, opts, positional, store, cfg, flags=()):
     sub = positional[1] if len(positional) > 1 else ""
     round_id = opts.get("--round") or opts.get("--id")
     rounds = store["rounds"]
@@ -172,6 +173,21 @@ def handle_economics(args, opts, positional, store, cfg):
             return 0
         if round_id in rounds:
             out_json(rounds[round_id])
+            return 0
+        if "--uncapped" in flags:
+            budget = {
+                "id": round_id,
+                "currency": "USD",
+                "token_cap": None,
+                "cost_ceiling_micro": None,
+                "split": {"rsi": 50, "seller": 10, "org": 40},
+                "pricing_version": "stub",
+                "capped": False,
+            }
+            rounds[round_id] = budget
+            store["calls"].setdefault(round_id, {})
+            save(store)
+            out_json(budget)
             return 0
         if "--tokens" in opts or "--cost" in opts:
             tokens = int(opts.get("--tokens", 0) or 0)
@@ -197,6 +213,18 @@ def handle_economics(args, opts, positional, store, cfg):
         out_json({"ok": False, "reason": "no_round", "detail": f"no round {round_id}"})
         return 2
     calls = store["calls"].setdefault(round_id, {})
+    if not budget.get("capped", True):
+        if sub == "reserve":
+            out_json({
+                "ok": False,
+                "reason": "replay_only",
+                "detail": f"round {round_id} has no declared cap — it is replay-only",
+                "replay_only": True,
+            })
+            return 2
+        if sub == "settle":
+            out_json({"ok": False, "reason": "replay_only", "detail": f"round {round_id} is replay-only"})
+            return 2
     share = budget["split"].get("rsi", 0) / 100.0
     token_cap = int((budget["token_cap"] or 0) * share)
     cost_cap = int((budget["cost_ceiling_micro"] or 0) * share)
@@ -224,6 +252,8 @@ def handle_economics(args, opts, positional, store, cfg):
             return 2
         calls[call] = {
             "call_id": call,
+            "candidate": opts.get("--candidate", ""),
+            "run": opts.get("--run", ""),
             "status": "reserved",
             "tokens": requested,
             "cost_micro": 0,
@@ -291,6 +321,8 @@ def handle_economics(args, opts, positional, store, cfg):
         calls_out = [
             {
                 "call_id": c["call_id"],
+                "candidate": c.get("candidate", ""),
+                "run": c.get("run", ""),
                 "status": c["status"],
                 "tokens": c["tokens"],
                 "cost_micro": c["cost_micro"],
@@ -300,6 +332,7 @@ def handle_economics(args, opts, positional, store, cfg):
         ]
         out_json({
             "round": round_id,
+            "capped": budget.get("capped", True),
             "token_cap": budget["token_cap"],
             "cost_ceiling_micro": budget["cost_ceiling_micro"],
             "sessions": [{
@@ -559,12 +592,28 @@ def main():
     if top == "task":
         return handle_task(args, opts, positional, store, cfg)
     if top == "economics":
-        return handle_economics(args, opts, positional, store, cfg)
+        return handle_economics(args, opts, positional, store, cfg, flags)
     if top == "ask":
         return handle_ask(args, opts, positional, store, cfg)
     if top == "rsi":
         return handle_rsi(args, opts, positional, store, cfg)
-    if top == "evolve" and positional[1:] == ["queue", "--json"]:
+    if top == "evolve" and positional[1:2] == ["queue"]:
+        # RSI-015: a test may supply a real-shaped queue snapshot (`queue`) and the real
+        # `evolve queue --timing FILE --json` output (`queue_timing`) in the stub config. With no
+        # snapshot the empty queue is served, as before.
+        if "--timing" in opts:
+            if isinstance(cfg.get("queue_timing"), dict):
+                out_json(cfg["queue_timing"])
+                return 0
+            if isinstance(cfg.get("queue"), dict):
+                out_json(cfg["queue"])
+                return 0
+        if isinstance(cfg.get("queue"), dict):
+            out_json(cfg["queue"])
+            return 0
+        if "--timing" in opts:
+            sys.stderr.write("stub: no queue_timing snapshot in rsi-005-stub.json\n")
+            return 1
         out_json({"ranked": [], "suppressed": []})
         return 0
     if top == "checkpoint":

@@ -168,7 +168,7 @@ tool generate
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	
-verify	--task -t
+verify	--task --whole -t
 version	
 whoami	
 worker	

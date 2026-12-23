@@ -3420,6 +3420,10 @@ struct Evaluation<'a> {
     /// Receipts this pass added: the only entries [`Evaluation::finish`] merges into the file.
     new_receipts: Map<String, Value>,
     changed: Option<Option<Vec<String>>>,
+    /// Run the whole gate, whatever is remembered.
+    whole: bool,
+    /// Receipts a red run of the whole gate contradicts: [`Evaluation::finish`] takes them out.
+    disproved: Vec<String>,
 }
 
 impl<'a> Evaluation<'a> {
@@ -3489,6 +3493,8 @@ impl<'a> Evaluation<'a> {
             cache,
             new_receipts: Map::new(),
             changed: None,
+            whole: false,
+            disproved: Vec::new(),
         })
     }
 
@@ -3532,6 +3538,123 @@ impl<'a> Evaluation<'a> {
                 .iter()
                 .any(|path| when.iter().any(|pattern| util::glob_match(path, pattern))),
         }
+    }
+
+    /// What decides each part's answer on this tree, as a cache key, in the parts' order. A part answers
+    /// for the files it reads; a file no part reads could matter to any, so it is in every key. None
+    /// when the tree cannot be listed: the whole gate runs.
+    fn part_keys(&self, root: &Path, gate: &str, parts: &[config::GatePart]) -> Option<Vec<String>> {
+        // More than one repository has no one tree to read the parts from.
+        if parts.is_empty() || self.repos.len() != 1 || !self.repos[0].rel.is_empty() {
+            return None;
+        }
+        let files = util::git_tree_files(root, &self.content)?;
+        let mut read: Vec<String> = vec![String::new(); parts.len()];
+        for (path, entry) in &files {
+            let by: Vec<bool> = parts.iter().map(|part| part.covers(path)).collect();
+            let unread = !by.contains(&true);
+            for (text, reads) in read.iter_mut().zip(by) {
+                if reads || unread {
+                    text.push_str(entry);
+                    text.push('\0');
+                }
+            }
+        }
+        Some(
+            parts
+                .iter()
+                .zip(read)
+                .map(|(part, read)| {
+                    util::digest(&format!("part\0{gate}\0{}\0{read}", part.run.trim()), 24)
+                })
+                .collect(),
+        )
+    }
+
+    /// The verification gate: the whole command, or only the parts whose files changed since each
+    /// passed. Nothing remembered for any part, or a changed file no part reads, runs the whole command.
+    fn gate(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        timeout_minutes: Option<f64>,
+    ) -> Result<ItemResult> {
+        let whole = util::digest(&format!("{}\0{}", command, self.content), 24);
+        let known = !self.content.is_empty() && self.cache.contains_key(&whole);
+        if !self.run || (known && !self.whole) {
+            return self.command(project, item_id, text, source, command, timeout_minutes);
+        }
+        let parts = contract::gate_parts(project, command);
+        let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        let stale: Vec<usize> = (0..keys.len())
+            .filter(|&index| self.whole || !self.cache.contains_key(&keys[index]))
+            .collect();
+        if stale.len() == keys.len() {
+            if self.whole {
+                self.cache.remove(&whole);
+            }
+            let outcome = self.command(project, item_id, text, source, command, timeout_minutes)?;
+            if outcome.status == "pass" {
+                for key in &keys {
+                    self.remember(key, &outcome.evidence, item_id);
+                }
+            } else {
+                self.disproved.push(whole);
+                self.disproved.extend(keys);
+            }
+            return Ok(outcome);
+        }
+        let mut evidence = keys
+            .iter()
+            .filter_map(|key| self.cache.get(key)?.get("evidence")?.as_str())
+            .next_back()
+            .unwrap_or("")
+            .to_string();
+        let mut failed: Vec<(String, ItemResult)> = Vec::new();
+        let mut ran: Vec<&str> = Vec::new();
+        if !stale.is_empty() {
+            let slot = crate::place_slots::admit(&project.root, command, &self.task.id)?;
+            for &index in &stale {
+                let part = &parts[index];
+                let label = format!("{item_id}:{}", part.id.trim());
+                let env = slot.child_env();
+                let outcome =
+                    self.execute(project, &label, text, source, &part.run, timeout_minutes, &env)?;
+                ran.push(part.id.trim());
+                evidence = outcome.evidence.clone();
+                // Every part runs, whatever another says: a red one hides no other.
+                if outcome.status == "pass" {
+                    self.remember(&keys[index], &outcome.evidence, &label);
+                } else {
+                    failed.push((part.id.trim().to_string(), outcome));
+                }
+            }
+        }
+        if let Some((_, first)) = failed.first() {
+            let names: Vec<&str> = failed.iter().map(|(id, _)| id.as_str()).collect();
+            let detail = format!("part {}: {}", names.join(", "), first.detail);
+            return Ok(result(item_id, text, source, "fail", &detail, &first.evidence));
+        }
+        self.remember(&whole, &evidence, item_id);
+        let kept: Vec<&str> = (0..keys.len())
+            .filter(|index| !stale.contains(index))
+            .map(|index| parts[index].id.trim())
+            .collect();
+        let detail = format!(
+            "ran {}; unchanged since they passed: {}",
+            if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
+            kept.join(", ")
+        );
+        Ok(result(item_id, text, source, "pass", &detail, &evidence))
+    }
+
+    fn remember(&mut self, key: &str, evidence: &str, item_id: &str) {
+        let receipt = json!({"at": util::iso(util::now()), "evidence": evidence, "item": item_id});
+        self.cache.insert(key.to_string(), receipt.clone());
+        self.new_receipts.insert(key.to_string(), receipt);
     }
 
     fn command(
@@ -3578,9 +3701,6 @@ impl<'a> Evaluation<'a> {
                 "",
             ));
         }
-        let timeout = timeout_minutes
-            .filter(|minutes| *minutes != 0.0)
-            .map(|minutes| minutes * 60.0);
         // The project's verification gate is the heavy command. Sibling checkouts of one place
         // share a small number of slots; a cached pass never takes one.
         let slot = if item_id == "verify" {
@@ -3596,6 +3716,37 @@ impl<'a> Evaluation<'a> {
             .as_ref()
             .map(|guard| guard.child_env())
             .unwrap_or_default();
+        let outcome = self.execute(
+            project,
+            item_id,
+            text,
+            source,
+            command,
+            timeout_minutes,
+            &slot_env,
+        )?;
+        drop(slot);
+        if outcome.status == "pass" && !key.is_empty() {
+            self.remember(&key, &outcome.evidence, item_id);
+        }
+        Ok(outcome)
+    }
+
+    /// Run one command, recorded as evidence, and say how it went.
+    #[allow(clippy::too_many_arguments)]
+    fn execute(
+        &self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        timeout_minutes: Option<f64>,
+        env: &[(String, String)],
+    ) -> Result<ItemResult> {
+        let timeout = timeout_minutes
+            .filter(|minutes| *minutes != 0.0)
+            .map(|minutes| minutes * 60.0);
         let meta = evidence::run_recorded_env(
             project,
             &CommandSpec::Shell(command.to_string()),
@@ -3605,15 +3756,9 @@ impl<'a> Evaluation<'a> {
             &[],
             false,
             None,
-            &slot_env,
+            env,
         )?;
-        drop(slot);
         if meta.exit_code == 0 {
-            if !key.is_empty() {
-                let receipt = json!({"at": meta.started, "evidence": meta.id, "item": item_id});
-                self.cache.insert(key.clone(), receipt.clone());
-                self.new_receipts.insert(key, receipt);
-            }
             return Ok(ItemResult {
                 id: item_id.to_string(),
                 text: text.to_string(),
@@ -3647,13 +3792,14 @@ impl<'a> Evaluation<'a> {
     }
 
     fn finish(&self, root: &Path) -> Result<()> {
-        if self.new_receipts.is_empty() {
+        if self.new_receipts.is_empty() && self.disproved.is_empty() {
             return Ok(());
         }
         // Merge this pass's receipts into what is on disk under the lock, so a session in a sibling
         // worktree (or the same checkout) that wrote meanwhile keeps its entries too.
         let fallback = legacy_seed(root, "dod-cache.json")?.unwrap_or_else(|| json!({}));
         let fresh = self.new_receipts.clone();
+        let disproved = self.disproved.clone();
         util::update_json(
             &workspace_state_dir(root).join("dod-cache.json"),
             fallback,
@@ -3663,6 +3809,7 @@ impl<'a> Evaluation<'a> {
                     *value = json!({});
                 }
                 if let Some(book) = value.as_object_mut() {
+                    book.retain(|key, _| !disproved.contains(key));
                     for (key, receipt) in fresh {
                         book.insert(key, receipt);
                     }
@@ -3921,7 +4068,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             ));
         } else {
             let minutes = cfg.gates.timeout_minutes as f64;
-            results.push(ev.command(
+            results.push(ev.gate(
                 &project,
                 "verify",
                 text_of("verify"),
@@ -3980,7 +4127,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "",
             ));
         } else {
-            results.push(ev.command(
+            results.push(ev.gate(
                 &repo_project,
                 &format!("verify{}", suffix),
                 text_of("verify"),
@@ -4377,8 +4524,9 @@ fn session_non_empty(session: &str) -> Option<&str> {
     }
 }
 
-/// Run the verification gate, recorded as evidence and remembered for this tree.
-pub fn run_verify(root: &Path, task: Option<&Task>) -> Result<ItemResult> {
+/// Run the verification gate, recorded as evidence and remembered for this tree. `whole` runs the whole
+/// command, whatever was remembered.
+pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemResult> {
     let command = gate_for(root)?;
     if command.is_empty() {
         bail!("no verification command: set [gates] verify in .harness/project.toml");
@@ -4397,7 +4545,8 @@ pub fn run_verify(root: &Path, task: Option<&Task>) -> Result<ItemResult> {
         }
     };
     let mut ev = Evaluation::new(root, task, true)?;
-    let outcome = ev.command(
+    ev.whole = whole;
+    let outcome = ev.gate(
         &project,
         "verify",
         "The project's verification passes on this tree",
@@ -7087,17 +7236,138 @@ mod tests {
         assert_eq!(gate_for(&root).unwrap(), "test -f app.txt");
     }
 
+    /// A gate of two parts that write down each run: `docs` reads docs/, `code` everything else but
+    /// NOTES, which no part reads.
+    fn sandbox_of_parts(prefix: &str) -> (Home, PathBuf, PathBuf) {
+        let (home, root) = sandbox(prefix);
+        let log = root.parent().unwrap().join("runs.log");
+        let say = |what: &str| format!("echo {what} >> {}; test ! -e {what}.red", log.display());
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/a.md"), "a\n").unwrap();
+        std::fs::write(root.join("NOTES"), "n\n").unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            format!(
+                "[project]\nid = \"demo\"\n[gates]\nverify = \"{}\"\n\
+                 [[gates.part]]\nid = \"docs\"\nrun = \"{}\"\nreads = [\"docs/**\"]\n\
+                 [[gates.part]]\nid = \"code\"\nrun = \"{}\"\n\
+                 reads = [\"**\", \"!docs/**\", \"!NOTES\"]\n",
+                say("whole"),
+                say("docs"),
+                say("code")
+            ),
+        )
+        .unwrap();
+        commit(&root);
+        (home, root, log)
+    }
+
+    /// The gate's status, and what it ran.
+    fn verified(root: &Path, log: &Path, whole: bool) -> (String, String) {
+        let _ = std::fs::remove_file(log);
+        let outcome = run_verify(root, None, whole).unwrap();
+        let ran = std::fs::read_to_string(log).unwrap_or_default();
+        (outcome.status, ran.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
+    fn pair(status: &str, ran: &str) -> (String, String) {
+        (status.to_string(), ran.to_string())
+    }
+
+    #[test]
+    fn the_gate_runs_only_the_parts_whose_files_changed() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-");
+        // Nothing is remembered: the whole gate, and its pass is a pass of every part.
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        assert_eq!(verified(&root, &log, false), pair("pass", ""));
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        assert_eq!(verified(&root, &log, false), pair("pass", ""));
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "code"));
+        // A new file, and one that is gone, are changes too.
+        std::fs::write(root.join("docs/new.md"), "n\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        std::fs::remove_file(root.join("docs/a.md")).unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        // No part reads NOTES, so nobody has said what it can break.
+        std::fs::write(root.join("NOTES"), "changed\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        assert_eq!(verified(&root, &log, true), pair("pass", "whole"));
+        // `harness done` decides by the same gate.
+        std::fs::write(root.join("docs/new.md"), "again\n").unwrap();
+        let mut task = Task::default();
+        task.root = root.to_string_lossy().into_owned();
+        let _ = std::fs::remove_file(&log);
+        let results = evaluate(&root, &task, true).unwrap();
+        assert!(results.iter().any(|item| item.id == "verify" && item.status == "pass"));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs");
+    }
+
+    #[test]
+    fn a_red_part_is_red_until_it_passes_and_hides_no_other() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-red-");
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        // `docs.red` is a file `code` reads: one part is red, the other still runs and is kept.
+        std::fs::write(root.join("docs.red"), "").unwrap();
+        // Every part is stale here, so the whole gate runs and, being its own command, passes.
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("fail", "docs"));
+        assert_eq!(verified(&root, &log, false), pair("fail", "docs"));
+        let outcome = run_verify(&root, None, false).unwrap();
+        assert!(outcome.detail.starts_with("part docs: exit 1"), "{}", outcome.detail);
+        std::fs::remove_file(root.join("docs.red")).unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+    }
+
+    #[test]
+    fn a_red_run_of_the_whole_gate_takes_back_what_was_remembered() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-whole-");
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        // Something outside the tree breaks the gate; the tree is the same.
+        std::fs::write(root.join(".git/info/exclude"), "whole.red\n").unwrap();
+        std::fs::write(root.join("whole.red"), "").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", ""));
+        assert_eq!(verified(&root, &log, true), pair("fail", "whole"));
+        assert_eq!(verified(&root, &log, false), pair("fail", "whole"));
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("fail", "whole"));
+    }
+
+    #[test]
+    fn parts_nobody_accepted_skip_nothing() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-contract-");
+        let file = root.join(".harness/project.toml");
+        let with_parts = std::fs::read_to_string(&file).unwrap();
+        let without = &with_parts[..with_parts.find("[[gates.part]]").unwrap()];
+        std::fs::write(&file, without).unwrap();
+        commit(&root);
+        contract::review(&Project::new(&root), "", "").unwrap();
+        std::fs::write(&file, &with_parts).unwrap();
+        commit(&root);
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        contract::accept(&Project::new(&root), "tty").unwrap();
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+    }
+
     #[test]
     fn run_verify_runs_the_gate_and_records_it() {
         let (_home, root) = sandbox("tasks-runverify-");
-        let outcome = run_verify(&root, None).unwrap();
+        let outcome = run_verify(&root, None, false).unwrap();
         assert_eq!(outcome.status, "pass");
         assert!(outcome.evidence.starts_with("E-"));
         std::fs::remove_file(root.join("app.txt")).unwrap();
-        let outcome = run_verify(&root, None).unwrap();
+        let outcome = run_verify(&root, None, false).unwrap();
         assert_eq!(outcome.status, "fail");
         let quiet = util::TempDir::new("runverify-").unwrap();
-        assert!(run_verify(quiet.path(), None).is_err());
+        assert!(run_verify(quiet.path(), None, false).is_err());
     }
 
     // --- closing ------------------------------------------------------------------------------------

@@ -1035,6 +1035,23 @@ pub fn git_content_id(root: &Path, exclude: &str) -> String {
     content_id(root, exclude, false)
 }
 
+/// Every file of a tree by its path, with git's own line for it (mode, kind, id, path): the same line is
+/// the same file. None when git cannot list it.
+pub fn git_tree_files(root: &Path, tree: &str) -> Option<Vec<(String, String)>> {
+    if tree.is_empty() {
+        return None;
+    }
+    let listed = git_raw(root, &["ls-tree", "-r", "-z", "--full-tree", tree], GIT_TIMEOUT, &[]);
+    if listed.code != 0 {
+        return None;
+    }
+    String::from_utf8_lossy(&listed.out)
+        .split('\0')
+        .filter(|line| !line.is_empty())
+        .map(|line| Some((line.split_once('\t')?.1.to_string(), line.to_string())))
+        .collect()
+}
+
 /// [`git_content_id`] for a reader: the same id, and nothing written to the repository. Naming a
 /// tree makes git store its objects; here they go to a scratch directory that is removed.
 pub fn git_content_id_unwritten(root: &Path, exclude: &str) -> String {

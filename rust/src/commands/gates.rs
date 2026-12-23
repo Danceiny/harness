@@ -942,13 +942,20 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         task = tasks::resolve(args.given("task").unwrap_or_default()).ok();
     }
     let root = workspace_of(task.as_ref(), &project);
-    let result = tasks::run_verify(&root, task.as_ref())?;
+    let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
     say(&format!(
         "{} verify [{}] {}",
         mark_of(&result.status),
         result.evidence,
         result.detail.split('\n').next().unwrap_or("")
     ));
+    if let Some(why) = Project::new(&root)
+        .config()
+        .ok()
+        .and_then(|config| config.gates.parts().err())
+    {
+        say(&format!("  the whole gate ran, no part of it is used: {why}"));
+    }
     if result.status != "pass" {
         let mut parts = result.detail.splitn(2, '\n');
         let _first = parts.next();

@@ -43,6 +43,7 @@ fn empty_terms() -> Map<String, Value> {
     terms.insert("items".to_string(), Value::Object(Map::new()));
     terms.insert("rules".to_string(), Value::Object(Map::new()));
     terms.insert("core".to_string(), empty_core());
+    terms.insert("parts".to_string(), Value::Array(Vec::new()));
     terms
 }
 
@@ -145,6 +146,9 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         Value::Array(listed(&config.core.dependency)),
     );
     terms.insert("core".to_string(), Value::Object(core));
+    // Unusable parts are no parts: the whole gate runs.
+    let parts = config.gates.parts().unwrap_or_default();
+    terms.insert("parts".to_string(), serde_json::json!(parts));
     sort_keys(Value::Object(terms))
 }
 
@@ -311,6 +315,27 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             }
         ));
     }
+    // Parts let the gate leave out what did not change. Whether their `reads` name every file that
+    // matters cannot be told from the text, so any new or rewritten set is asked about.
+    let (was, is) = (parts_of(old), parts_of(new));
+    if !old_verify.is_empty() && !is.is_empty() && was != is {
+        let told: Vec<String> = is
+            .iter()
+            .map(|part| {
+                let text = |key: &str| part.get(key).and_then(Value::as_str).unwrap_or("");
+                let reads: Vec<&str> = part
+                    .get("reads")
+                    .and_then(Value::as_array)
+                    .map(|globs| globs.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                format!("`{}` (`{}`) reads {}", text("id"), text("run"), reads.join(", "))
+            })
+            .collect();
+        out.push(format!(
+            "verification may skip a part while the files it reads stay the same: {}",
+            told.join("; ")
+        ));
+    }
     for name in new
         .get("disable")
         .and_then(Value::as_array)
@@ -395,6 +420,23 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         }
     }
     out
+}
+
+fn parts_of(terms: &Value) -> Vec<Value> {
+    terms.get("parts").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// The parts the gate `command` may be verified by, as accepted. Empty when another command is the
+/// gate here (the engineer's own, say): the parts are of the project's.
+pub fn gate_parts(project: &Project, command: &str) -> Vec<config::GatePart> {
+    let terms = in_force(project);
+    if terms.get("verify").and_then(Value::as_str) != Some(command.trim()) {
+        return Vec::new();
+    }
+    terms
+        .get("parts")
+        .and_then(|parts| serde_json::from_value(parts.clone()).ok())
+        .unwrap_or_default()
 }
 
 /// `Some(a) == Some(b)` the way Python compares `dict.get` results: None is not "".
@@ -488,6 +530,9 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     put(&mut terms, "items", Value::Object(items));
     put(&mut terms, "rules", Value::Object(rules));
     put(&mut terms, "core", Value::Object(core));
+    let (was, is) = (parts_of(old), parts_of(new));
+    let parts = if old_verify.is_empty() || is.is_empty() { is } else { was };
+    put(&mut terms, "parts", Value::Array(parts));
     Value::Object(terms)
 }
 
@@ -1855,4 +1900,40 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn letting_the_gate_skip_a_part_is_a_question_and_taking_it_back_is_not() {
+        let terms = |parts: Value| serde_json::json!({"verify": "make test", "parts": parts});
+        let docs = |reads: &str| serde_json::json!([{"id": "docs", "run": "make docs", "reads": [reads]}]);
+        let none = terms(serde_json::json!([]));
+        let some = terms(docs("docs/**"));
+        let asked = weakenings(&none, &some);
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].contains("`docs` (`make docs`) reads docs/**"), "{asked:?}");
+        assert_eq!(weakenings(&some, &terms(docs("docs/*.md"))).len(), 1);
+        assert!(weakenings(&some, &some).is_empty());
+        assert!(weakenings(&some, &none).is_empty());
+        assert_eq!(strictest(&none, &some)["parts"], none["parts"]);
+        assert_eq!(strictest(&some, &terms(docs("x")))["parts"], some["parts"]);
+        // A record from before parts were known accepted none.
+        assert_eq!(weakenings(&serde_json::json!({"verify": "make test"}), &some).len(), 1);
+    }
+
+    #[test]
+    fn one_bad_part_leaves_no_part_in_the_contract() {
+        let part = |id: &str, run: &str, reads: &[&str]| config::GatePart {
+            id: id.into(),
+            run: run.into(),
+            reads: reads.iter().map(|glob| glob.to_string()).collect(),
+        };
+        let good = part("docs", "make docs", &["docs/**"]);
+        let mut config = ProjectConfig::default();
+        config.gates.part = vec![good.clone()];
+        assert_eq!(parts_of(&extract(&config, vec![], vec![])).len(), 1);
+        for bad in [good.clone(), part("", "x", &["a"]), part("x", " ", &["a"]), part("x", "x", &["!a"])] {
+            config.gates.part = vec![good.clone(), bad];
+            assert!(config.gates.parts().is_err());
+            assert!(parts_of(&extract(&config, vec![], vec![])).is_empty());
+        }
+    }
 }

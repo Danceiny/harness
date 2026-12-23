@@ -10,6 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
+  New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
+  In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
+
 - Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
 
 - **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.

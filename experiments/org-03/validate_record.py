@@ -131,7 +131,7 @@ def validate(record, sentinel=None):
         text = json.dumps(record, sort_keys=True, ensure_ascii=False)
         need(sentinel not in text,
              "data_boundary: the raw correction text (sentinel) leaked into the record; keep the raw text in "
-             "A's inbox and memory and record only its sha256")
+             "A's inbox and record only its sha256")
     return problems
 
 

@@ -3660,6 +3660,26 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
 
+    // Unlike pending messages, accepted obligations follow their task across sessions.
+    for message in inbox::for_task_in(&paths::home(), &task.id)
+        .iter()
+        .filter(|m| m.scope == "project")
+    {
+        let error = crate::project_rules::verify(root, message).err();
+        let detail = error.as_ref().map(|why| format!(
+            "{why}. Repeat `harness inbox triage {} --kind {} --task {} --scope project --rule 'AGENTS.md#literal text'` with all references",
+            message.id, message.kind, task.id
+        )).unwrap_or_default();
+        results.push(result(
+            &format!("rule-{}", message.id),
+            "Project rule is available in Git",
+            "generic",
+            if error.is_some() { "fail" } else { "pass" },
+            &detail,
+            "",
+        ));
+    }
+
     for (item_id, text) in BUILTIN_ITEMS {
         match item_id {
             "acceptance" => {

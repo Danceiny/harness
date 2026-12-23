@@ -22,4 +22,7 @@ This repository is the harness itself. If you are an agent changing it:
   command line (`rust/command-line.txt`, written from the grammar) with those options, and links must resolve.
 - Text loaded into every session (`rust/data/contract.md`, `rust/data/skill/SKILL.md`) has a size budget.
   Method goes into a playbook.
+- If a correction applies to future contributors, update or cite the narrowest tracked guidance or
+  regression test on first occurrence. Keep private conversation out of Git. See
+  [how to record shared rules](docs/concepts.md#shared-rules).
 - State integration levels honestly: what was run, against what.

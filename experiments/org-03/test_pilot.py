@@ -418,12 +418,12 @@ def test_replay_end_to_end(report, report_path, stdout, out):
     assert rv["old_behaviour_restored"] is True
     assert rv["old_behaviour"]["publish_exit"] == 0 and rv["old_behaviour"]["missed_review"] is True
     assert rv["old_behaviour"]["lesson_removed"] is True and rv["old_behaviour"]["memory_removed"] is True
-    # isolation: the sentinel is in A's inbox and memory, nowhere else; cross-org probes refused
+    # Only the inbox has the raw correction. Memory carries a pointer until revocation.
     iso = report["isolation"]
     a_home = iso["scan"]["a_home_inbox_memory"]
-    assert a_home["hits"] >= 1 and "inbox/inbox.jsonl" in a_home["hit_files"]
-    assert iso["positive_control"]["after_correction"]["hits"] >= 2
-    assert "memory/release-second-review-correction.md" in iso["positive_control"]["after_correction"]["hit_files"]
+    assert a_home["hits"] == 1 and a_home["hit_files"] == ["inbox/inbox.jsonl"]
+    assert iso["positive_control"]["after_correction"]["hits"] == 1
+    assert iso["positive_control"]["after_correction"]["hit_files"] == ["inbox/inbox.jsonl"]
     for name in ("a_reviewer_home", "a_repo", "a_pack_repo", "b_home", "b_repo", "shared_logs", "export_bundles",
                  "machine_roster"):
         assert iso["scan"][name]["hits"] == 0, "%s: %s" % (name, iso["scan"][name])
@@ -449,11 +449,22 @@ def test_replay_end_to_end(report, report_path, stdout, out):
     return "replay: A missed->blocked->published; B 0 extra approvals; revoke restores old behaviour; 0 sentinel leaks"
 
 
+def test_project_first_correction(report):
+    c = report["correction"]
+    rule = c["project_rule"]
+    assert rule["task"] != report["baseline_a"]["task"]
+    assert rule["memory_first_exit"] == 1 and rule["missing_evidence_exit"] == 1
+    assert rule["before"] == "fail" and rule["after"] == "pass" and rule["done_exit"] == 0
+    assert rule["pointer_path"] == c["regression_test"] == "scripts/review-check.sh"
+    assert c["memory"] and report["revoke"]["old_behaviour"]["memory_removed"]
+    return "memory first refused, correction task held until committed check, path-only pointer revoked"
+
+
 def test_recorded_report_matches_invariants(tmp, bin_path, fresh_report=None):
     assert os.path.isfile(RESULTS), "results/report.json is missing; run pilot.py --out experiments/org-03/results"
     assert os.path.isfile(RESULTS_MD), "results/report.md is missing"
     report = json.loads(read(RESULTS))
-    pilot.verify_report(report)
+    pilot.verify_report(report, archived=True)
     text = read(RESULTS) + read(RESULTS_MD)
     for marker in ("/private/", "/var/folders", "/Users/", "/tmp/", SENTINEL):
         assert marker not in text, "the recorded report carries %r" % marker
@@ -566,6 +577,7 @@ def main(argv=None):
         results.append(("test_replay_end_to_end",
                         test_replay_end_to_end(fresh_report, os.path.join(replay_out, "report.json"), proc.stdout,
                                                replay_out)))
+        results.append(("test_project_first_correction", test_project_first_correction(fresh_report)))
         results.append(("test_recorded_report_matches_invariants",
                         test_recorded_report_matches_invariants(tmp, bin_path, fresh_report)))
     except AssertionError as exc:

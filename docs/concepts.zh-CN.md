@@ -214,7 +214,7 @@ harness handoff --check    # is it portable?
 
 ## 收件箱：前台
 
-人在一次对话里说话；工作有很多任务。没有结构的话，一条消息会被执行、执行一半、或遗忘。所以每条消息都会入档（`M-1`、`M-2`、……），且在 Agent 可以停止之前必须**归类（triage）**：
+人在一次对话里说话；工作有很多任务。没有结构的话，一条消息会被执行、执行一半、或遗忘。提示词钩子会记录每条消息（`M-1`、`M-2`、……），Agent 停止前必须逐条**归类（triage）**。没有钩子时，用 `harness inbox add --summary "<脱敏摘要>"` 补录，归类时使用返回的编号。
 
 ```sh
 harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also retry on 429"
@@ -226,13 +226,45 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `change` | 已有任务的定义变了 | 更新它的完成标准 |
 | `question` | 他们想要一个答案 | 回答它 |
 | `decision` | 他们对悬而未决的事做了决定 | 记入交接 |
-| `feedback` | 他们希望工作怎么做 | `harness memory add --type feedback --from M-7 …` |
+| `feedback` | 他们希望工作怎么做 | 指定 `--scope personal`、`--scope task` 或 `--scope project` |
 | `stop` | 停止或切换 | 任务暂停，Agent 可以停止 |
 | `other` | 都不是 | — |
 
 仅仅是一条批准（`approve R-…`）的消息会自行归类。
 
 归类是停止闸门读取的内容：没有类别的消息会卡住停止。`harness inbox triage M-7 --kind task` 没有 `--task` 会被拒绝（退出 1），而不是记成已归类却没有任务；在该规则之前写入、没有关联任务的 `task` 记录会留在 `harness inbox list` 里，像未归类的消息一样卡住停止。
+
+### 记录共享规则
+
+收到任务、决定、变更或反馈时先判断谁要遵守。旧记录无需迁移。收件箱在截断正文前用中英文词组识别团队规则及反复执行的工程约束，单独记录待复核标记。标记可跨会话保留。识别可能漏报或误报，不能代替对原意的复核。
+
+`harness inbox list --all` 可查看候选及例外。候选被当作个人或本次要求时，用 `--note` 解释原因。普通变更不能跳过范围。用 `harness task new` 的 `--from` 关联候选时，先按项目规则跟踪。混合消息将共享部分关联项目，单次部分写入本次完成标准，个人部分单独补录脱敏摘要。不要把整条混合消息存为偏好。
+
+在已接入仓库，`harness memory add --type feedback` 需要 `--from` 引用本检出已归类的个人偏好。带候选标记的原消息即使改了范围，也不能直接写进记忆。确需索引且已获准时，提交并核验项目依据后才可执行 `harness memory add --type reference --from M-8`，仅保存仓库内的路径。不要附加正文、名称或跨项目选项。
+
+- **个人偏好**（`personal`）如汇报风格，获准后可写入个人记忆。
+- **本次要求**（`task`）如这次限定测试范围，写进关联任务的完成标准。
+- **项目规则**（`project`）对后续贡献者也成立，首次提出时就写入 Git。`change`、`decision` 或 `task` 引入长期要求时也可指定此范围。
+
+例如，用户要求每次新增导出字段都更新示例。先将这项要求关联到手头任务，也可以用 `--task <id>` 指定任务。
+
+```sh
+harness inbox triage M-8 --kind feedback --scope project
+```
+
+先查最贴近当前模块的规范和测试。已有规则就修复缺失的入口或检查。新规则只写一处，说明适用条件、例外和验证方法。规则正文放在自动生成区之外，原话、个人信息和凭据留在仓库外。规则冲突时请负责人决策。引用缺失或失效时任务无法完成。
+
+提交后重新归类，一次列出全部引用。给每个参数加引号，避免 shell 解释特殊字符。
+
+```sh
+harness inbox triage M-8 --kind feedback --scope project --rule 'AGENTS.md>docs/export.md#Update export examples' --rule 'tests/export.rs#examples_match'
+```
+
+路径相对于仓库根目录。规范引用从 `AGENTS.md` 或 `CLAUDE.md` 开始，也可从模块内的同名文件开始。每个 `>` 前面的文件都要写有下一个路径。规则就在入口里时，只需 `--rule 'AGENTS.md#Update export examples'`。`#` 后是最后一个文件中实际存在的连续文本。可直接引用 `tests/` 下的测试等检查。任务会在已提交版本（`HEAD`）、暂存区和工作区分别核对引用。
+
+引用有效只能证明规则有据可查。运行对应测试，故意让示例过期，确认检查能拦截。另用空白记忆和全新克隆验证第二款工具能否找到要求，分别记录这两项结果。
+
+迁移旧反馈时，只在本地审阅获准使用的记录。先去重、确认要求仍有效，再逐条补录脱敏摘要，优先引用已有规范。不要整批导入记忆。转交或移除项目引用时用 `--note` 说明原因。检查在同一工程师的本地目录里跨会话跟随任务，未采集的消息和工具自己的私有写入不可见，覆盖率应标为未知。导出任务不会携带待处理的归类记录，交接前先提交规范。其他人要在默认分支获得规则，还需合并并更新检出。
 
 ## 模型分层、委派与驱动
 
@@ -255,10 +287,11 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 
 ## 记忆与教训
 
-**记忆**是应该比对话活得更久的东西：人是谁、他们希望怎么做事情、不在代码里的约束、东西放在哪。每条事实一个 Markdown 文件，由工程师拥有——而不是模型或 Agent 工具。
+**记忆**归工程师所有，每个 Markdown 文件存放一条事实，如个人偏好或[共享规则](#记录共享规则)的索引。其他贡献者清空记忆后也应当能从 Git 找到项目要求。
 
 ```sh
-harness memory add --type feedback "Reports to the owner: conclusion first, no ticket numbers in the first paragraph"
+harness inbox triage M-9 --kind feedback --scope personal
+harness memory add --type feedback --from M-9 "Use concise replies"
 harness memory search deploy
 ```
 

@@ -259,7 +259,7 @@ By default an entry suffices and missing readback is labeled. With strict checks
 
 Before the first tool call, an adopted host can capture a direct request through its prompt hook. Use the same session for the CLI or attach the original message with `--from`. Title, goal and initial acceptance text also supply hints. Inference covers some direct English and Chinese requests for Feishu documents, sending email, deploying a site and creating a named local file. For unambiguous targets use repeatable `--expect` at task creation.
 
-A remote requirement needs a successful write event on this task. An exact URL also checks the target. A pasted link, manual entry or read cannot satisfy it. Inspect the provider before retrying a missing receipt, especially for mail. A local file must be nonempty, differ from its initial contents and pass independent review. A requirement never authorizes a send or publish.
+A request to create a Feishu document requires a create event. Updating an existing document does not count. A remote requirement needs a successful write event on this task. An exact URL also checks the target. A pasted link, manual entry or read cannot satisfy it. Inspect the provider before retrying a missing receipt, especially for mail. A local file must be nonempty, differ from its initial contents and pass independent review. A requirement never authorizes a send or publish.
 
 ```sh
 harness task new "Release" --due 2h --dod "Preview available" --expect ui=https://preview.example.org/app --expect feishu

@@ -15,6 +15,9 @@ pub fn validate(spec: &str, policies: &remote::Policies) -> Result<()> {
     let (kind, url) = spec
         .split_once('=')
         .map_or((spec, None), |(kind, target)| (kind, Some(target)));
+    if spec == "feishu:create" {
+        return Ok(());
+    }
     if kind == "file" {
         if !url.is_some_and(|path| {
             Path::new(path).is_absolute()
@@ -54,7 +57,7 @@ pub fn infer(text: &str) -> Vec<String> {
     // Anchor on an action to distinguish a request from discussion of a workflow.
     static ACTION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-        r"(?i)^(?:请|麻烦|帮我|给我|直接|务必|尽快|再|并|然后|同时|please\s+|and\s+|then\s+|\s)*(?:把.{1,20}?)?(?P<verb>创建|新建|生成|更新|修改|写入|同步到|发布到|发送|发出|寄出|发一封|上线|发布|部署|交付|导出|保存|另存为|输出|(?:create|write|update|publish|send|deploy|deliver|save|export)\b)"
+        r"(?i)^(?:请|麻烦|帮我|给我|直接|务必|尽快|再|并|然后|同时|please\s+|and\s+|then\s+|\s)*(?:把.{1,20}?)?(?P<verb>开一个|开一份|建一个|建一份|创建|新建|生成|更新|修改|写入|同步到|发布到|发送|发出|寄出|发一封|上线|发布|部署|交付|导出|保存|另存为|输出|(?:create|write|update|publish|send|deploy|deliver|save|export)\b)"
     ).unwrap()
     });
     static DOC: LazyLock<Regex> = LazyLock::new(|| {
@@ -106,6 +109,14 @@ pub fn infer(text: &str) -> Vec<String> {
             .find_iter(part)
             .map(|m| m.as_str().trim_end_matches('.'))
             .collect();
+        if matches!(
+            verb.as_str(),
+            "开一个" | "开一份" | "建一个" | "建一份" | "创建" | "新建" | "create"
+        ) && DOC.is_match(part)
+        {
+            out.push("feishu:create".to_string());
+            continue;
+        }
         let kind = match verb.as_str() {
             "发送" | "发出" | "寄出" | "发一封" | "send" if MAIL.is_match(part) => {
                 Some("mail")
@@ -232,8 +243,11 @@ fn gap(task: &Task, spec: &str) -> Option<String> {
     let (provider, target) = spec
         .split_once('=')
         .map_or((spec, None), |(p, url)| (p, Some(url)));
+    let create = provider == "feishu:create";
+    let provider = if create { "feishu" } else { provider };
     let written = task.outputs.values().any(|item| {
-        item.source == "tool"
+        (!create || item.created_here)
+            && item.source == "tool"
             && item.provider == provider
             && !item.url.is_empty()
             && target.is_none_or(|url| item.url == url)
@@ -258,7 +272,9 @@ mod tests {
 
     #[test]
     fn expected_direct_requests_only() {
+        assert_eq!(infer("开一个飞书文档，把报告贴进去。"), ["feishu:create"]);
         for ordinary in [
+            "你到飞书文档看一下",
             "如何更新飞书文档？",
             "不要更新飞书文档",
             "修复发送邮件的问题",
@@ -338,6 +354,21 @@ mod tests {
             )
             .unwrap();
             assert_eq!(gaps(&task).len(), missing);
+        }
+        task.expected = vec!["feishu:create".into()];
+        assert_eq!(gaps(&task).len(), 1);
+        for source in ["create", "tool"] {
+            remote::register(
+                &mut task.outputs,
+                &policies,
+                "feishu",
+                doc,
+                source,
+                None,
+                false,
+            )
+            .unwrap();
+            assert!(gaps(&task).is_empty());
         }
     }
 

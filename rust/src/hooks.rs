@@ -1638,7 +1638,7 @@ fn post_tool(run: &mut Run) -> Result<()> {
                         policies,
                         &event.provider,
                         &event.url,
-                        "tool",
+                        if event.create { "create" } else { "tool" },
                         event.revision.clone(),
                         event.read,
                     )

@@ -25,6 +25,8 @@ pub struct Output {
     pub provider: String,
     pub url: String,
     pub source: String,
+    #[serde(default)]
+    pub created_here: bool,
     pub recorded: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
@@ -183,7 +185,7 @@ pub fn register(
 ) -> Result<bool> {
     let url=match permalink(kind,url,policies){
         Some(url)=>url,
-        None if source=="tool" && !read=>String::new(),
+        None if matches!(source,"tool"|"create") && !read=>String::new(),
         None=>bail!("Supply a stable HTTPS entry for {kind} on an allowed host. Do not use a temporary access link."),
     };
     let key = util::digest(&format!("{kind}\n{url}"), 64);
@@ -205,12 +207,15 @@ pub fn register(
                 }
             }
         }
+        let created_here =
+            source == "create" || catalog.get(&key).is_some_and(|old| old.created_here);
         catalog.insert(
             key,
             Output {
                 provider: kind.into(),
                 url,
-                source: source.into(),
+                created_here,
+                source: if source == "create" { "tool" } else { source }.into(),
                 recorded: util::iso(util::now()),
                 revision,
                 read_back: false,
@@ -232,6 +237,7 @@ pub fn revision(raw: &str) -> Option<String> {
 }
 
 pub struct Event {
+    pub create: bool,
     pub provider: String,
     pub read: bool,
     pub url: String,
@@ -291,6 +297,7 @@ pub fn observe(policies: &Policies, tool: &str, input: &Value, response: &Value)
             .or_else(|| body["threadId"].as_str())
             .filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric()));
         return Some(Event {
+            create: false,
             provider: "mail".into(),
             read: tool.ends_with("read_email"),
             url: thread
@@ -299,6 +306,7 @@ pub fn observe(policies: &Policies, tool: &str, input: &Value, response: &Value)
             revision: revision(id),
         });
     }
+    let mut create = false;
     let (provider, read) = if let Some(pair) = policies.iter().find_map(|(name, p)| {
         if p.writes.iter().any(|t| t == tool) {
             Some((name.as_str(), false))
@@ -325,6 +333,7 @@ pub fn observe(policies: &Policies, tool: &str, input: &Value, response: &Value)
         if ops.next().is_some() {
             return None;
         }
+        create = &action[1] == "create";
         ("feishu", &action[1] == "fetch")
     } else {
         return None;
@@ -340,6 +349,7 @@ pub fn observe(policies: &Policies, tool: &str, input: &Value, response: &Value)
         .map(|n| n.to_string())
         .or_else(|| target["revision_id"].as_str().and_then(revision));
     Some(Event {
+        create,
         provider: provider.into(),
         url: url.into(),
         revision,

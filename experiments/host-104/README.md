@@ -80,6 +80,7 @@ change (macOS arm64, Python 3.14; the exact run is recorded in the PR evidence).
 | `fixtures/watcher.py` | watcher stand-in: records which paths it would watch, excluding generated trees |
 | `fixtures/browser.py` | browser stand-in: holds a profile directory, writes `Cookies` and a `Downloads` directory |
 | `fixtures/port_free.py` | exit 0 when a local port can be bound; used as the recorded cleanup of a port lease |
+| `fixtures/stop_group.py` | stop a process group an owner started (SIGTERM, wait, SIGKILL; zombies count as gone); the recorded cleanup of a dev-server/watcher/browser lease |
 | `tests/test_host104.py` | 22 tests covering every row of the acceptance table above |
 | `bench.py` | measured vs simulated vs unknown comparison (warm builds, idle processes, crashed reclaim) |
 | `replay.sh` | one command: runs the tests and the bench, prints an assertable last line |

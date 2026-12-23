@@ -7,9 +7,9 @@ nothing scans the host for processes to kill. The rules:
 
 * A resource is registered as a lease with its task, its checkout (`root`), and its
   environment (`--env`). The same port or profile name in two environments is two things.
-* A port is allocated only when no other live lease in the same checkout holds it for the
-  same environment and no listener is bound to it. A listener held by another environment's
-  lease is refused, never shared.
+* A port is leased only when no live lease in this project holds it (any environment or
+  checkout) and no listener is bound to it. A port held for another environment or checkout
+  is refused, never shared.
 * A browser profile lives at `<checkout>/.harness/local/browser/<task>/<env>/profile`, so
   two tasks, checkouts or environments never read each other's cookies.
 * Reclaiming (`harness gc`) never touches a lease with an active consumer: a live process,

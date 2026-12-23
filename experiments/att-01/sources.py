@@ -1,11 +1,11 @@
 """ATT-01 read-only source adapter: map what needs a human from the real `harness` binary.
 
 Reads only these commands (never a write command):
-  harness auth list
+  harness auth list --json
   harness auth show <id>
   harness task list --json
   harness dod check --json --no-run -t <task>   (run against a private copy of HARNESS_HOME, see below)
-  harness evidence list -t <task>
+  harness evidence list -t <task> --json
 
 Why `dod check` runs against a copy: on current main, `harness dod check --no-run` records the
 last verdicts in `<HARNESS_HOME>/engineers/<name>/projects/<project>/checkouts/<checkout>/dod-last.json`
@@ -79,7 +79,16 @@ def _make_event(task, kind, scope, request, owner, deadline, delay_cost, recomme
 # --- pure parsers -----------------------------------------------------------------------------
 
 def parse_auth_list(text):
-    """Pending request lines: `R-... [pending] scenario/scope — what`."""
+    """Use the snapshot fields. Retain legacy transcript support for offline replays."""
+    if text.lstrip().startswith("{"):
+        rows = json.loads(text).get("requests")
+        keys = ("id", "state", "scenario", "scope", "what", "task", "created")
+        if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or any(not isinstance(row.get(k), str) for k in keys)
+            or not re.fullmatch(r"R-\d{8}-[0-9a-f]+", row["id"]) for row in rows
+        ):
+            raise ValueError("invalid authorization snapshot")
+        return rows
     requests = []
     for line in text.splitlines():
         line = line.strip()
@@ -232,9 +241,9 @@ def approval_event(request, show=None, tasks_by_id=None):
     scope = request.get("scope", "")
     what = request.get("what", "")
     info = show or {}
-    task_id = info.get("task", "")
+    task_id = request.get("task", info.get("task", ""))
     task = (tasks_by_id or {}).get(task_id) if task_id else None
-    asked = info.get("asked", "")
+    asked = request.get("created", info.get("asked", ""))
     deadline = task.get("deadline") if isinstance(task, dict) else None
     delay_cost = "approval pending since %s: %s" % (asked, what) if asked else "approval pending: %s" % what
     recommendation = (
@@ -415,7 +424,7 @@ def read_harness_events(binary, cwd, harness_home, now, home=None):
     try:
         # 1. Pending authorization requests (project-scoped, like the human's `harness auth list`).
         auth_text = None
-        code, out, err = runner.run(["auth", "list"])
+        code, out, err = runner.run(["auth", "list", "--json"])
         if code is None:
             problems.append("auth list could not run: %s" % err.strip())
         elif code != 0:
@@ -494,9 +503,21 @@ def read_harness_events(binary, cwd, harness_home, now, home=None):
                                 related["streams"]["dod"].append(task_id)
                             except ValueError as error:
                                 problems.append("dod check %s unreadable: %s" % (task_id, error))
-                    code, out, err = runner.run(["evidence", "list", "-t", task_id])
+                    code, out, err = runner.run(["evidence", "list", "-t", task_id, "--json"])
                     if code == 0:
-                        evidence_lists[task_id] = out
+                        if out.lstrip().startswith("{"):
+                            try:
+                                rows = json.loads(out).get("evidence")
+                                if not isinstance(rows, list) or any(
+                                    not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                                    or not EVIDENCE_ID.fullmatch(row["id"]) for row in rows
+                                ):
+                                    raise ValueError("invalid evidence snapshot")
+                                evidence_lists[task_id] = "\n".join(row["id"] for row in rows)
+                            except ValueError as error:
+                                problems.append("evidence list %s unreadable: %s" % (task_id, error))
+                        else:
+                            evidence_lists[task_id] = out
                     else:
                         problems.append("evidence list %s exited %s: %s" % (
                             task_id, code, _one_line(err or out)))

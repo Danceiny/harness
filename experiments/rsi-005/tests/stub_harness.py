@@ -455,7 +455,12 @@ def handle_rsi(args, opts, positional, store, cfg):
         out.mkdir(parents=True, exist_ok=True)
         cand_arm = next(a for a in plan["arms"] if a["label"] == "candidate")
         expect = next(c for c in plan["comparisons"] if c["kind"] != "aa")["expect"]
-        decision = behaviors.get("compare", {}).get(candidate_id, "candidate-better")
+        # The plan names the candidate; no candidate argument is passed to `rsi compare`.
+        decision = next((value for name, value in behaviors.get("compare", {}).items()
+                         if name in json.dumps(plan)), "candidate-better")
+        if isinstance(decision, list):  # one per attempt: compare, compare-2, ...
+            tail = out.name.rpartition("-")[2]
+            decision = decision[min(int(tail) if tail.isdigit() else 1, len(decision)) - 1]
         runs = []
         for arm in plan["arms"]:
             for n in range(1, plan["runs"] + 1):

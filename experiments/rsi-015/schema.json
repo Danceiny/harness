@@ -43,7 +43,12 @@
               "question": { "type": "string", "minLength": 1 },
               "max_tokens": { "type": "integer", "minimum": 1 },
               "max_cost_micro": { "type": "integer", "minimum": 0 },
-              "stop_if": { "type": "string", "minLength": 1 }
+              "stop_if": { "type": "string", "minLength": 1 },
+              "max_attempts": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many comparisons may run while none is conclusive, inside the same caps (default 1)"
+              }
             }
           },
           "plan": {

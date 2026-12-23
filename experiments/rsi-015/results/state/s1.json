@@ -16,6 +16,7 @@
       "detail": "Start with the smallest reversible step.",
       "via": "now",
       "pilot": null,
+      "parent_suggested": false,
       "plan": {
         "patch": "experiments/rsi-005/patches/brief-budget.patch",
         "allowed_paths": [

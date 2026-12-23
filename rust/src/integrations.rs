@@ -1963,7 +1963,7 @@ pub const TOOLS: [ToolDef; 25] = [
         name: "grok",
         title: "Grok Build",
         level: "experimental",
-        summary: "Claude-like hooks exist; not wired here. Skill and AGENTS.md only until a live gate is recorded",
+        summary: "hooks in ~/.grok/hooks/harness.json from the published contract; experimental until a live gate is recorded",
         scopes: &["user", "project"],
         default_scope: "user",
     },
@@ -1971,7 +1971,7 @@ pub const TOOLS: [ToolDef; 25] = [
         name: "antigravity",
         title: "Antigravity CLI",
         level: "experimental",
-        summary: "hooks.json exists on this family of installs; not wired here. AGENTS.md contract until a live gate is recorded",
+        summary: "native hooks.json is not wired (JSON stdout dialect, named groups); borrowed adapter when agent-hooks is on PATH; skill + AGENTS.md always",
         scopes: &["user", "project"],
         default_scope: "user",
     },
@@ -2019,7 +2019,7 @@ pub const TOOLS: [ToolDef; 25] = [
         name: "codebuddy",
         title: "CodeBuddy CLI",
         level: "experimental",
-        summary: "hooks documented upstream; not wired here. Skill and AGENTS.md only until a live gate is recorded",
+        summary: "Claude-shaped hooks in ~/.codebuddy/settings.json from the published contract; experimental until a live gate is recorded",
         scopes: &["user", "project"],
         default_scope: "user",
     },
@@ -2222,6 +2222,29 @@ pub fn actions(name: &str, scope: &str, project: Option<&Project>) -> Vec<Action
             let _ = scope;
             vec![Action::Contract(InstructionBlock::new(agents_md(project)))]
         }
+        "grok" => vec![
+            Action::Hooks(HooksFile::with_backups(
+                project.root.join(".grok").join("hooks").join("harness.json"),
+                "grok",
+                scope,
+                &CLAUDE_EVENTS,
+                project.local_dir().join("backups"),
+            )),
+            Action::Contract(InstructionBlock::new(agents_md(project))),
+        ],
+        "codebuddy" => vec![
+            Action::Hooks(HooksFile::with_backups(
+                project
+                    .root
+                    .join(".codebuddy")
+                    .join("settings.json"),
+                "codebuddy",
+                scope,
+                &CLAUDE_EVENTS,
+                project.local_dir().join("backups"),
+            )),
+            Action::Contract(InstructionBlock::new(agents_md(project))),
+        ],
         _ => vec![Action::Contract(InstructionBlock::new(agents_md(project)))],
     }
 }
@@ -2264,9 +2287,20 @@ fn user_actions(name: &str) -> Vec<Action> {
         "minimax" => vec![Action::Skill(SkillFile::new(
             paths::user_home().join(".minimax").join("skills"),
         ))],
-        "grok" => vec![Action::Skill(SkillFile::new(
-            paths::user_home().join(".grok").join("skills"),
-        ))],
+        "grok" => vec![
+            Action::Hooks(HooksFile::new(
+                paths::user_home()
+                    .join(".grok")
+                    .join("hooks")
+                    .join("harness.json"),
+                "grok",
+                "user",
+                &CLAUDE_EVENTS,
+            )),
+            Action::Skill(SkillFile::new(
+                paths::user_home().join(".grok").join("skills"),
+            )),
+        ],
         "openclaw" => vec![Action::Skill(SkillFile::new(
             paths::user_home().join(".openclaw").join("skills"),
         ))],
@@ -2279,9 +2313,17 @@ fn user_actions(name: &str) -> Vec<Action> {
         "oh-my-pi" => vec![Action::Skill(SkillFile::new(
             paths::user_home().join(".omp").join("agent").join("skills"),
         ))],
-        "codebuddy" => vec![Action::Skill(SkillFile::new(
-            paths::user_home().join(".codebuddy").join("skills"),
-        ))],
+        "codebuddy" => vec![
+            Action::Hooks(HooksFile::new(
+                paths::user_home().join(".codebuddy").join("settings.json"),
+                "codebuddy",
+                "user",
+                &CLAUDE_EVENTS,
+            )),
+            Action::Skill(SkillFile::new(
+                paths::user_home().join(".codebuddy").join("skills"),
+            )),
+        ],
         "workbuddy" => vec![Action::Skill(SkillFile::new(
             paths::user_home().join(".workbuddy").join("skills"),
         ))],
@@ -2381,9 +2423,29 @@ pub fn notes(name: &str, scope: &str) -> Vec<String> {
         "qoder" | "minimax" | "openclaw" | "hermes" | "pi" | "oh-my-pi" | "kimi" | "workbuddy" => {
             vec![skill_tool_note(name)]
         }
-        "grok" | "antigravity" | "codebuddy" => vec![
-            "Experimental: this tool has a hook surface, but harness has not wired it and has not \
-             recorded a live gate. Until then only the skill and the AGENTS.md contract are installed."
+        "grok" => vec![
+            "Experimental: hooks are written from Grok Build's published contract and have not been \
+             exercised against a live Grok session here. SessionStart and an allowing UserPromptSubmit \
+             discard hook stdout, so the session brief does not arrive that way. Project hooks stay \
+             silent until the folder is trusted (`/hooks-trust` or `--trust`). A stop can be refused \
+             at most eight times in one turn. An irreversible action is refused and a request is filed; \
+             Grok's own permission prompt is not the approval."
+                .to_string(),
+            skill_tool_note(name),
+        ],
+        "codebuddy" => vec![
+            "Experimental: hooks are written from CodeBuddy's published contract and have not been \
+             exercised against a live CodeBuddy session here. After `harness integrate codebuddy`, \
+             review the entries in CodeBuddy's `/hooks` panel; changes do not apply until they are \
+             approved there. Hooks are still Beta upstream."
+                .to_string(),
+            skill_tool_note(name),
+        ],
+        "antigravity" => vec![
+            "Experimental: the native hooks.json contract needs a JSON stdout dialect (exit 2 is an \
+             execution failure and fails open), named hook groups, and camelCase payloads. harness \
+             has not added that dialect. When agent-hooks is on PATH, integrate asks it to install \
+             its Antigravity adapter. No live gate has been recorded."
                 .to_string(),
             skill_tool_note(name),
         ],
@@ -2625,6 +2687,145 @@ pub fn present(name: &str) -> String {
     }
 }
 
+/// When the tool's directory or app is here but its CLI cannot start, say so.
+///
+/// Discovery still reports the directory: that is how `integrate` finds a tool to wire.
+/// A missing CLI is not the same as a CLI that is present and cannot start. Only a
+/// candidate that exists (on PATH, or a known shim, including a broken symlink) is probed
+/// with `--version`. No model is called.
+pub fn cli_cannot_start(name: &str) -> String {
+    if present(name).is_empty() {
+        return String::new();
+    }
+    let mut candidates = Vec::new();
+    for program in cli_programs(name) {
+        if let Some(path) = which(program) {
+            candidates.push(path);
+        } else if let Some(path) = path_entry(program) {
+            candidates.push(path);
+        }
+    }
+    for shim in cli_shims(name) {
+        if fs::symlink_metadata(&shim).is_ok() {
+            candidates.push(shim);
+        }
+    }
+    if candidates.is_empty() {
+        return String::new();
+    }
+    let mut reasons = Vec::new();
+    for path in &candidates {
+        match cli_start_problem(path) {
+            None => return String::new(),
+            Some(reason) => reasons.push(format!("{}: {reason}", path.display())),
+        }
+    }
+    format!("found, but the CLI cannot start ({})", reasons.join("; "))
+}
+
+fn cli_programs(name: &str) -> &'static [&'static str] {
+    match name {
+        "claude" => &["claude"],
+        "codex" => &["codex"],
+        "zcode" => &["zcode"],
+        "qoder" => &["qoder"],
+        "minimax" => &["minimax"],
+        "dsh" => &["dsh"],
+        "gemini" => &["gemini"],
+        "opencode" => &["opencode"],
+        "copilot" => &["copilot"],
+        "grok" => &["grok"],
+        "antigravity" => &["agy"],
+        "openclaw" => &["openclaw"],
+        "hermes" => &["hermes"],
+        "pi" => &["pi"],
+        "oh-my-pi" => &["omp"],
+        "kimi" => &["kimi"],
+        "codebuddy" => &["codebuddy"],
+        "loopx" => &["loopx"],
+        _ => &[],
+    }
+}
+
+fn cli_shims(name: &str) -> Vec<PathBuf> {
+    let home = paths::user_home();
+    match name {
+        "qoder" => vec![home.join(".qoder").join("entry").join("qoder")],
+        "grok" => vec![home.join(".grok").join("bin").join("grok")],
+        "hermes" => vec![home.join(".hermes").join("hermes-agent").join("hermes")],
+        "codebuddy" => vec![
+            home.join(".codebuddy").join("bin").join("buddycn"),
+            home.join(".codebuddy").join("bin").join("codebuddy"),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// A PATH entry that exists even when it is a broken symlink (`which` skips those).
+fn path_entry(program: &str) -> Option<PathBuf> {
+    let search = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&search) {
+        let dir = if dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            dir
+        };
+        let candidate = dir.join(program);
+        if fs::symlink_metadata(&candidate).is_ok() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn cli_start_problem(path: &Path) -> Option<String> {
+    let link = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => return Some("missing".to_string()),
+    };
+    if link.file_type().is_symlink() && fs::metadata(path).is_err() {
+        return Some("broken symlink".to_string());
+    }
+    if !is_executable(path) {
+        return Some("not executable".to_string());
+    }
+    let (code, _, err) = util::capture(
+        &util::strings(&[&path.to_string_lossy(), "--version"]),
+        Path::new("."),
+        Duration::from_secs(4),
+        &[],
+    );
+    if code == 0 {
+        None
+    } else if code == 124 || err.contains("timed out") || err.contains("timeout") {
+        Some("`--version` did not finish".to_string())
+    } else {
+        Some(format!("`--version` exited {code}"))
+    }
+}
+
+/// Where Claude Code has `disableAllHooks: true`, when those files can be read.
+pub fn claude_hooks_disabled(project: Option<&Project>) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut paths = vec![
+        claude_home().join("settings.json"),
+        claude_home().join("settings.local.json"),
+    ];
+    if let Some(project) = project {
+        paths.push(project.root.join(".claude").join("settings.json"));
+        paths.push(project.root.join(".claude").join("settings.local.json"));
+    }
+    for path in paths {
+        let Ok(Some(data)) = util::read_json(&path) else {
+            continue;
+        };
+        if data.get("disableAllHooks") == Some(&Value::Bool(true)) {
+            found.push(short(&path));
+        }
+    }
+    found
+}
+
 /// Borrowed hook adapters on PATH (never vendored into the kernel).
 pub fn borrowed_hook_adapters() -> Vec<String> {
     let mut found = Vec::new();
@@ -2644,7 +2845,7 @@ pub fn borrowed_hook_adapters() -> Vec<String> {
 /// Things worth showing in `harness doctor` that need no action.
 pub fn facts(name: &str) -> Vec<String> {
     match name {
-        "gemini" | "opencode" | "copilot" => {
+        "gemini" | "opencode" | "copilot" | "antigravity" => {
             let adapters = borrowed_hook_adapters();
             if adapters.is_empty() {
                 vec![
@@ -3057,9 +3258,14 @@ pub fn cmd_integrate(
                 item.title
             ));
             let suffix = if present(item.name).is_empty() {
-                " (not found here)"
+                " (not found here)".to_string()
             } else {
-                ""
+                let problem = cli_cannot_start(item.name);
+                if problem.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({problem})")
+                }
             };
             say(&format!("{:<15} {:<12} {}{}", "", "", item.summary, suffix));
         }
@@ -3204,7 +3410,7 @@ pub fn cmd_integrate(
             }
         }
     }
-    // Borrowed adapter path for Gemini / OpenCode / Copilot — never a new in-kernel dialect.
+    // Borrowed adapter path for Gemini / OpenCode / Copilot / Antigravity — never a new in-kernel dialect.
     let adapter_tools: Vec<&str> = plans
         .iter()
         .map(|row| row.item.name)
@@ -3880,18 +4086,72 @@ mod tests {
     }
 
     #[test]
-    fn grok_integrate_writes_the_skill_and_no_hooks() {
+    fn grok_integrate_writes_its_own_hook_file_and_leaves_foreign_hooks() {
         let mut world = World::new("integ-grok");
-        fs::create_dir_all(world.user.join(".grok")).unwrap();
+        let hooks = world.user.join(".grok").join("hooks");
+        fs::create_dir_all(&hooks).unwrap();
+        let foreign = hooks.join("orca-status.json");
+        fs::write(&foreign, "{\"hooks\":{}}\n").unwrap();
+        let before = fs::read(&foreign).unwrap();
         let code = world.integrate(&["grok"]);
         assert_eq!(code, 0, "{:?} {:?}", world.out, world.err);
-        let skill = world.user.join(".grok").join("skills").join("harness").join("SKILL.md");
+        let skill = world
+            .user
+            .join(".grok")
+            .join("skills")
+            .join("harness")
+            .join("SKILL.md");
         assert!(skill.is_file(), "grok skill missing");
-        assert!(
-            !world.user.join(".grok").join("hooks").exists(),
-            "harness must not invent Grok hook files"
-        );
+        let ours = hooks.join("harness.json");
+        let text = fs::read_to_string(&ours).unwrap();
+        assert!(text.contains("--agent grok"), "{text}");
+        assert!(text.contains("Stop"), "{text}");
+        assert_eq!(fs::read(&foreign).unwrap(), before, "foreign Grok hooks stay");
         assert_eq!(tool("grok").unwrap().level, "experimental");
+    }
+
+    #[test]
+    fn codebuddy_integrate_merges_hooks_into_settings() {
+        let mut world = World::new("integ-codebuddy");
+        let dir = world.user.join(".codebuddy");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("settings.json"),
+            "{\n  \"theme\": \"dark\",\n  \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"echo foreign\"}]}]}\n}\n",
+        )
+        .unwrap();
+        let code = world.integrate(&["codebuddy"]);
+        assert_eq!(code, 0, "{:?} {:?}", world.out, world.err);
+        let text = fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(text.contains("\"theme\""), "{text}");
+        assert!(text.contains("echo foreign"), "{text}");
+        assert!(text.contains("--agent codebuddy"), "{text}");
+        assert_eq!(tool("codebuddy").unwrap().level, "experimental");
+    }
+
+    #[test]
+    fn a_directory_without_a_startable_cli_is_not_reported_as_usable() {
+        let mut world = World::new("integ-cli-down");
+        let bin = world.user.join(".codebuddy").join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(world.user.join("missing-app"), bin.join("buddycn")).unwrap();
+        let empty = world.home.dir.path().join("empty-path");
+        fs::create_dir_all(&empty).unwrap();
+        world.home.set_more("PATH", empty.to_str().unwrap());
+        assert!(!present("codebuddy").is_empty());
+        let problem = cli_cannot_start("codebuddy");
+        assert!(problem.contains("cannot start"), "{problem}");
+        assert!(problem.contains("broken symlink"), "{problem}");
+        let code = world.run(IntegrateArgs {
+            list: true,
+            ..IntegrateArgs::default()
+        });
+        assert_eq!(code.unwrap(), 0);
+        assert!(
+            world.out.iter().any(|line| line.contains("cannot start")),
+            "{:?}",
+            world.out
+        );
     }
 
     #[test]

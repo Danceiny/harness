@@ -46,7 +46,8 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 | Cursor | 此处忽略 | 产品选择；不在本全景的安装集合里 |
 | Qoder / MiniMax / AGENTS.md | `contract` | 需要强制时配外层 runner |
 | dsh | `contract` | 运行时：`AGENTS.md`、skills 根、无头 JSON、官方 Claude/Codex hook 桥。此处未证明真实闸门——见[集成](integrations.zh-CN.md#dsh--contract) |
-| Grok Build / Antigravity / CodeBuddy | `experimental` | 存在 hook 面；harness 尚未接线。见[能力矩阵](ecosystem-capability-matrix.zh-CN.md) |
+| Grok Build / CodeBuddy | `experimental` | 按公开契约写入 hook；没有现场闸门。见[集成](integrations.zh-CN.md) |
+| Antigravity CLI | `experimental` | 原生 hooks.json 未接线；agent-hooks 在 PATH 上时走借用适配器。见[集成](integrations.zh-CN.md) |
 | Kimi Code / Hermes / OpenClaw / Pi / Oh My Pi / WorkBuddy | `contract` | 出现在 `integrate --list`；在记录到真实闸门之前只用 skill 和 `AGENTS.md` |
 | Claude Desktop | `coexist` | 与 Claude Code 不同；CC Switch 管理它的 provider |
 

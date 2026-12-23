@@ -314,8 +314,10 @@ you     approve R-20260301-a1b2c3
 |---|---|---|
 | Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
-| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
+| ZCode | enforced | Five of its seven hook events (brief, prompt, auth gate, progress, stop; a stop is refused at most three times per turn), skill, contract |
+| Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | Named on `harness integrate --list`. Gemini, OpenCode, Copilot and Antigravity use a borrowed adapter when one is on PATH. Grok Build and CodeBuddy get hooks from their published contracts. None is enforced: no live gate has been recorded here for these six |
+| Other CC Switch tools (Kimi Code, Hermes, …) | contract | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
 | dsh | contract | `AGENTS.md` and shared skills root; upstream hook bridges exist and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by its Definition of Done |
 | OpenViking | bridge | Semantic recall in brief and search; facts and closed tasks committed as sessions |

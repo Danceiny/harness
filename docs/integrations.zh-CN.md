@@ -78,6 +78,10 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 当你在交互式会话中时，不可撤销操作会变成 Claude Code 自己的权限提示；在那里允许即算批准。在无头运行中，或你离开时，操作被拒绝并提交请求——没人会点的提示会挂住整个运行。
 
+**`disableAllHooks`。** 若 Claude Code 能在设置里读到 `disableAllHooks: true`，它不运行 hook，包括 harness 装上的那些。从 Claude Code 2.1.353 起，用户设置里的 `true` 优先于项目的 `.claude/settings.json`；`settings.local.json` 仍可覆盖。`harness doctor` 在能读到用户设置、用户 `settings.local.json` 或本仓库 Claude 设置中的该键时报告它。hook 已安装却被这项关掉时，并没有在强制。
+
+**发现。** 磁盘上有工具目录，就足以让 `harness integrate --list` 说该工具在这里。若该工具的 CLI 也在磁盘上，但 `--version` 起不来，`--list` 和 `harness doctor` 会写明 CLI 起不来，因此这次发现不当成可用安装。只有目录、没有 CLI 二进制时，仍记为在这里。
+
 ## Codex CLI — `documented`
 
 **安装**（user 范围）：六个 hook 写入 `~/.codex/hooks.json`，约定写入 `~/.codex/AGENTS.md`，skill 放在 `~/.codex/skills/harness`。
@@ -89,9 +93,15 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 **已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
 
-## ZCode、Qoder、MiniMax Code，以及任何读取 `AGENTS.md` 的工具 — `contract`
+## ZCode — `enforced`
 
-**安装：** 在工具有 skills 目录的位置安装 skill（`~/.zcode/skills`、`~/.qoder/skills`、`~/.minimax/skills`，共享的工具用 `~/.agents/skills`）；`--scope project` 时，把约定写入仓库的 `AGENTS.md`（Qoder 另加规则文件）。
+**安装**（user 范围）：`~/.zcode/cli/config.json` 里五个 hook（会话简报、提示、工具前、工具后、停止），约定写入 `~/.zcode/AGENTS.md`，skill 放在 `~/.zcode/skills/harness`。`PermissionRequest` 与 `PostToolUseFailure` 未接入。每回合最多拒绝停止三次。接入会把 `hooks.enabled` 设为 true。
+
+级别沿用已经记录的接线。这次改动没有重跑真实 ZCode 会话。先前的卸载把 `hooks.enabled` 留在 true，没有逐字节还原。
+
+## Qoder、MiniMax Code，以及任何读取 `AGENTS.md` 的工具 — `contract`
+
+**安装：** 在工具有 skills 目录的位置安装 skill（`~/.qoder/skills`、`~/.minimax/skills`，共享的工具用 `~/.agents/skills`）；`--scope project` 时，把约定写入仓库的 `AGENTS.md`（Qoder 另加规则文件）。
 
 这些工具中没有任何东西强制约定：Agent 只是被*告知*如何工作，忽视指令的模型可以无视它。需要强制时从外部驱动——见下文。
 
@@ -185,12 +195,20 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 
 工作区之外，`[notify] command` 可接任何程序——见[配置](configuration.zh-CN.md#通知触达人类)。
 
-## Gemini CLI、OpenCode、GitHub Copilot — `experimental`
+## Gemini CLI、OpenCode、GitHub Copilot、Antigravity CLI — `experimental`
 
-列出来是为了让 `harness integrate --list` 说真话：每个都有公开的 hook 或插件面，但 harness **不**为它们自带新的内核方言。`harness integrate gemini|opencode|copilot` 仍会安装共享 skill，且当 **agent-hooks** 或 **agentseam** 在 PATH 上时还会运行 `adapter_wire::wire`（本地 hook → `harness hook auto`，然后运行该适配器的安装器）。来自 agent-hooks 的 hook 载荷在 `hooks::normalize_borrowed_payload` 中归一化。级别保持 `experimental`，直到此处记录到针对真实 CLI 的端到端运行。OpenCode 的进程内插件由 agent-hooks 的分阶段插件桥覆盖——不是设置合并。
+列出来是为了让 `harness integrate --list` 说真话：每个都有公开的 hook 或插件面，但 harness **不**为它们自带新的内核方言。`harness integrate gemini|opencode|copilot|antigravity` 仍会安装共享 skill，且当 **agent-hooks** 或 **agentseam** 在 PATH 上时还会运行 `adapter_wire::wire`（本地 hook → `harness hook auto`，然后运行该适配器的安装器）。Antigravity 只通过 agent-hooks 安装：它的原生 `hooks.json` 需要 JSON stdout 方言、具名分组和 camelCase 载荷，且 exit 2 会被当成执行失败并放行。不会让 agentseam 安装 Antigravity。来自 agent-hooks 的 hook 载荷在 `hooks::normalize_borrowed_payload` 中归一化。级别保持 `experimental`，直到此处记录到针对真实 CLI 的端到端运行。OpenCode 的进程内插件由 agent-hooks 的分阶段插件桥覆盖——不是设置合并。
 
 一次针对 Gemini CLI 0.74.1 与 OpenCode 2.6.5 的共用适配演练（同一个交接任务；借用适配器不在本机 PATH 上，用标注的替身代替）见
 [ECO-02](../experiments/eco-02/README.md)。级别保持 `experimental`：没有跑真实 CLI 回合。
+
+## Grok Build 与 CodeBuddy CLI — `experimental`
+
+**Grok Build。** user 范围写入 `~/.grok/hooks/harness.json`，并安装 `~/.grok/skills` 下的 skill。project 范围写入 `.grok/hooks/harness.json`。`~/.grok/hooks` 里的其他文件（包括 Orca 的）保持不动。公开契约接受用 exit 2 拒绝工具和拦住停止。载荷使用 camelCase；harness 把这些键抄到 hook 读取器已有的名字上，并把 Grok 的工具名映射到闸门读取的名字（`run_terminal_command` → `Bash`，`search_replace` → `Edit`）。不可撤销操作会被拒绝并提交请求；Grok 自己的权限提示不算批准。SessionStart 的 stdout 被忽略，放行的 UserPromptSubmit 也会丢掉 stdout，因此会话简报不会经这些 hook 到达。项目 hook 需要目录信任。每回合最多拒绝停止八次。此处没有跑真实 Grok 会话。
+
+**CodeBuddy CLI。** user 范围把 hook 合并进 `~/.codebuddy/settings.json` 并安装 skill。project 范围写入 `.codebuddy/settings.json`。公开契约接近 Claude：exit 2 会拦截，SessionStart 的 stdout 作为上下文。接入后要在 CodeBuddy 的 `/hooks` 面板批准这些条目。上游 hook 仍是 Beta。此处没有跑真实 CodeBuddy 会话。
+
+两者都保持 `experimental`。都没有升到 `documented` 或 `enforced`。
 
 ## CC Switch 的其他 Agent 工具
 

@@ -95,8 +95,10 @@ See the [implementation architecture](architecture.md) and [state paths](../rust
 |---|---|---|
 | Claude Code | enforced | Hooks (brief, message log, authorization gate, stop gate, compaction, transcript), skill, contract; also a plugin |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode · Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
-| Other CC Switch tools (Grok Build, Kimi Code, Hermes, …) | contract or experimental | Named on `harness integrate --list`; see [the capability matrix](ecosystem-capability-matrix.md). None raised to enforced without a live gate |
+| ZCode | enforced | Five of seven hook events, skill, contract. This page did not re-run a live ZCode session |
+| Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
+| Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | Named on `harness integrate --list`; see [the capability matrix](ecosystem-capability-matrix.md). None raised to enforced without a live gate |
+| Other CC Switch tools (Kimi Code, Hermes, …) | contract | Named on `harness integrate --list`; see [the capability matrix](ecosystem-capability-matrix.md) |
 | dsh | contract | `AGENTS.md` and the shared skills root; Claude/Codex hook bridges exist upstream and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by the task's Definition of Done |
 | OpenViking | bridge | Semantic recall in the brief and in search; facts and closed tasks are committed as sessions |

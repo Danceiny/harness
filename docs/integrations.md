@@ -127,6 +127,17 @@ When you are present in an interactive session, an irreversible action becomes C
 prompt; allowing it there counts as the approval. In headless runs, or when you have been away, it is refused
 and a request is filed instead — a prompt nobody will click would hang the run.
 
+**`disableAllHooks`.** If Claude Code can read `disableAllHooks: true` in its settings, it does not run
+hooks, including the ones harness installed. From Claude Code 2.1.353, a user `true` wins over a project
+`.claude/settings.json`; `settings.local.json` can still override. `harness doctor` reports the key when it
+can read it in the user settings, the user `settings.local.json`, or this repository's Claude settings.
+Hooks that are installed and then silenced this way are not enforcing anything.
+
+**Discovery.** A tool directory on disk is enough for `harness integrate --list` to say the tool is here.
+If a CLI for that tool is also on disk and `--version` cannot start, `--list` and `harness doctor` say
+the CLI cannot start, so that find is not treated as a usable install. A directory with no CLI binary
+is still listed as present.
+
 ## Codex CLI — `documented`
 
 **Installs** (user scope): six hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
@@ -143,9 +154,19 @@ Two things to know:
 session end to end. Treat it as built to the published contract until you have seen it work on your machine;
 `harness doctor` tells you whether the hooks file is in place and current.
 
-## ZCode, Qoder, MiniMax Code, and anything that reads `AGENTS.md` — `contract`
+## ZCode — `enforced`
 
-**Installs:** the skill in the tool's skills directory where it has one (`~/.zcode/skills`, `~/.qoder/skills`,
+**Installs** (user scope): five hooks in `~/.zcode/cli/config.json` (session brief, prompt, before a tool,
+after a tool, stop), the contract in `~/.zcode/AGENTS.md`, the skill at `~/.zcode/skills/harness`.
+`PermissionRequest` and `PostToolUseFailure` are not wired. A stop is refused at most three times in one
+turn. Integrating sets `hooks.enabled` to true.
+
+The level is the one already recorded for this wiring. This change did not re-run a live ZCode session.
+Earlier removal left `hooks.enabled` true rather than restoring the file byte for byte.
+
+## Qoder, MiniMax Code, and anything that reads `AGENTS.md` — `contract`
+
+**Installs:** the skill in the tool's skills directory where it has one (`~/.qoder/skills`,
 `~/.minimax/skills`, and `~/.agents/skills` for tools that share it); with `--scope project`, the contract in
 the repository's `AGENTS.md` (and a rule file for Qoder).
 
@@ -299,19 +320,42 @@ under harness.
 Outside a workspace, `[notify] command` takes any program — see
 [configuration](configuration.md#notify-reaching-the-human).
 
-## Gemini CLI, OpenCode, GitHub Copilot — `experimental`
+## Gemini CLI, OpenCode, GitHub Copilot, Antigravity CLI — `experimental`
 
 Listed so `harness integrate --list` tells the truth: each has a public hook or plugin surface, but
-harness does **not** ship a new in-kernel dialect for them. `harness integrate gemini|opencode|copilot`
+harness does **not** ship a new in-kernel dialect for them. `harness integrate gemini|opencode|copilot|antigravity`
 still installs the shared skill, and when **agent-hooks** or **agentseam** is on PATH it also runs
 `adapter_wire::wire` (local hooks → `harness hook auto`, then the adapter's installer for that
-harness). Hook payloads from agent-hooks are normalized in `hooks::normalize_borrowed_payload`.
+harness). Antigravity is installed only through agent-hooks: its native `hooks.json` needs a JSON
+stdout dialect, named groups, and camelCase payloads, and exit 2 is an execution failure that fails
+open. agentseam is not asked to install Antigravity. Hook payloads from agent-hooks are normalized
+in `hooks::normalize_borrowed_payload`.
 Level stays `experimental` until a live end-to-end run against the real CLI is recorded here.
 OpenCode's in-process plugins are covered by agent-hooks' staged plugin bridge — not by settings merge.
 
 A shared-adapter rehearsal on Gemini CLI 0.74.1 and OpenCode 2.6.5 (one handed-over task, the
 borrowed adapter replaced by a labeled stand-in because it is not on PATH here) is in
 [ECO-02](../experiments/eco-02/README.md). Level stays `experimental`: no live CLI turn was run.
+
+## Grok Build and CodeBuddy CLI — `experimental`
+
+**Grok Build.** User scope writes `~/.grok/hooks/harness.json` and the skill under `~/.grok/skills`.
+Project scope writes `.grok/hooks/harness.json`. Other files in `~/.grok/hooks`, including Orca's,
+are left alone. The published contract accepts exit 2 for a denied tool and a blocked stop. Payloads
+use camelCase; harness copies those keys onto the names its hook reader already uses, and maps
+Grok's tool names onto the names the gate reads (`run_terminal_command` → `Bash`,
+`search_replace` → `Edit`). An irreversible action is refused and a request is filed; Grok's own
+permission prompt is not the approval. SessionStart stdout is ignored, and an allowing
+UserPromptSubmit discards stdout, so the session brief does not arrive through those hooks.
+Project hooks need folder trust. A stop can be refused at most eight times in one turn.
+No live Grok session was run here.
+
+**CodeBuddy CLI.** User scope merges hooks into `~/.codebuddy/settings.json` and installs the skill.
+Project scope writes `.codebuddy/settings.json`. The published contract is Claude-shaped: exit 2
+blocks, and SessionStart stdout is context. After integrate, approve the entries in CodeBuddy's
+`/hooks` panel. Hooks are Beta upstream. No live CodeBuddy session was run here.
+
+Both stay `experimental`. Neither was raised to `documented` or `enforced`.
 
 ## CC Switch's other agent tools
 

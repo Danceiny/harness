@@ -30,11 +30,35 @@ pub fn cmd_memory_add(args: &Args) -> Result<i32> {
         let Some(project) = project.as_ref() else {
             bail!("--from needs a project (the message log is per project)");
         };
-        let message = inbox::get(project, origin)?;
+        let Some(message) = inbox::messages(project).into_iter().find(|m| m.id == origin) else {
+            bail!("{origin} is not in this checkout's inbox");
+        };
         source = message.id.clone();
-        if text.is_empty() {
-            text = message.text.clone();
+        match message.scope.as_str() {
+            "personal" if !message.rule_candidate => {
+                if text.is_empty() {
+                    text = message.text.clone();
+                }
+            }
+            "project" => {
+                if args.opt("type") != "reference" || !text.is_empty() || args.flag("everywhere") || !args.opt("name").is_empty() {
+                    bail!("Keep shared rules in Git. For an authorized project-local pointer only, use `harness memory add --type reference --from {origin}` without text or name.");
+                }
+                if let Err(reason) = crate::project_rules::verify(&project.root, &message) {
+                    bail!("Project evidence required before a reference: {reason}");
+                }
+                // Never copy the message, its private parts or the quoted rule into a memory.
+                let paths: Vec<_> = message.rules.iter().filter_map(|r| r.split_once('#'))
+                    .filter_map(|(chain, _)| chain.rsplit('>').next()).collect();
+                text = format!("Project guidance: {}", paths.join(", "));
+            }
+            _ => bail!("Triage {origin} first. Keep task instructions local to the task. Separate personal preferences from possible shared rules before saving."),
         }
+    } else if project.is_some() && args.opt("type") == "feedback" {
+        bail!("Triage feedback first. Use --from M-n for an authorized personal preference. Keep shared rules in Git.");
+    }
+    if project.is_some() && crate::rule_intake::candidate(&text) {
+        bail!("{}", crate::rule_intake::ADVICE);
     }
     let project_id = scope_of(project.as_ref(), args.flag("everywhere"))
         .unwrap_or_else(|| EVERYWHERE.to_string());
@@ -72,7 +96,7 @@ pub fn cmd_memory_list(args: &Args) -> Result<i32> {
     let scope = scope_of(project.as_ref(), args.flag("all"));
     let listed = memory::memories(scope.as_deref(), args.opt("type"));
     if listed.is_empty() {
-        say("Nothing remembered yet. `harness memory add --type feedback \"<rule; why; when>\"`");
+        say("Nothing remembered yet. Keep shared rules in Git. Use memory for personal preferences and pointers.");
     }
     for meta in &listed {
         say(&format!(
@@ -338,7 +362,7 @@ mod tests {
         assert_eq!(result.unwrap(), 0);
         assert_eq!(
             out_of(&cell),
-            "Nothing remembered yet. `harness memory add --type feedback \"<rule; why; when>\"`"
+            "Nothing remembered yet. Keep shared rules in Git. Use memory for personal preferences and pointers."
         );
         let (result, _cell) = run(&home, || {
             cmd_memory_add(&args(

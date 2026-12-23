@@ -52,6 +52,12 @@ pub struct Message {
     pub task: String,
     pub note: String,
     pub triaged_at: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub scope: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rule_candidate: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -70,6 +76,9 @@ impl Default for Message {
             task: String::new(),
             note: String::new(),
             triaged_at: String::new(),
+            scope: String::new(),
+            rule_candidate: false,
+            rules: Vec::new(),
             rest: Map::new(),
         }
     }
@@ -122,6 +131,9 @@ fn replay(path: &Path) -> Vec<Message> {
                 task: String::new(),
                 note: String::new(),
                 triaged_at: String::new(),
+                scope: String::new(),
+                rule_candidate: event["rule_candidate"].as_bool().unwrap_or(false),
+                rules: Vec::new(),
                 rest: Map::new(),
             };
             // A re-logged id keeps its first position, as a Python dict would.
@@ -139,6 +151,15 @@ fn replay(path: &Path) -> Vec<Message> {
                 message.task = field("task");
                 message.note = field("note");
                 message.triaged_at = field("at");
+                message.scope = field("scope");
+                message.rules = event
+                    .get("rules")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect();
             }
         }
     }
@@ -181,6 +202,8 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
     let fingerprint = util::digest(text, util::DEFAULT_DIGEST_LENGTH);
     let path = inbox_path();
     let dir = util::realpath(&project.root).to_string_lossy().into_owned();
+    // Evaluate before truncating. Keep just the signal even when inbox text storage is off.
+    let rule_candidate = crate::rule_intake::candidate(text);
     let (ident, at, kept) = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let all = replay(&path);
@@ -204,7 +227,7 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
         let ident = format!("M-{}", number);
         let at = util::iso(util::now());
         let kept = util::truncate(text, limit);
-        let record = util::object(vec![
+        let mut record = util::object(vec![
             ("ev", Value::String("msg".to_string())),
             ("id", Value::String(ident.clone())),
             ("at", Value::String(at.clone())),
@@ -214,6 +237,9 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
             ("source", Value::String(source.to_string())),
             ("dir", Value::String(dir.clone())),
         ]);
+        if rule_candidate {
+            record["rule_candidate"] = Value::Bool(true);
+        }
         util::append_jsonl(&path, &record)?;
         (ident, at, kept)
     };
@@ -221,6 +247,7 @@ pub fn add(project: &Project, text: &str, session: &str, source: &str) -> Result
         id: ident,
         at,
         text: kept,
+        rule_candidate,
         digest: fingerprint,
         session: session.to_string(),
         source: source.to_string(),
@@ -240,8 +267,27 @@ pub fn triage(
     task: &str,
     note: &str,
 ) -> Result<Message> {
+    triage_scoped(project, ident, kind, task, note, "", &[])
+}
+
+/// Scope and all references are one replacement, recorded with the triage event.
+pub fn triage_scoped(
+    project: &Project,
+    ident: &str,
+    kind: &str,
+    task: &str,
+    note: &str,
+    scope: &str,
+    rules: &[String],
+) -> Result<Message> {
     if !KINDS.contains(&kind) {
         bail!("kind must be one of: {}", KINDS.join(", "));
+    }
+    if !rules.is_empty() && scope != "project" {
+        bail!("--rule requires --scope project");
+    }
+    if matches!(scope, "task" | "project") && task.is_empty() {
+        bail!("--scope {scope} needs a task in hand or --task <id>");
     }
     let path = inbox_path();
     let mut message = {
@@ -250,6 +296,23 @@ pub fn triage(
         let Some(found) = messages.iter().position(|message| message.id == ident) else {
             bail!("no message {} (see `harness inbox list`)", ident);
         };
+        let prior = &messages[found];
+        if prior.source == "manual" && matches!(kind, "stop" | "decision") {
+            bail!("a manual summary cannot stand for a human decision or stop");
+        }
+        if prior.rule_candidate && scope != "project" && kind != "stop"
+            && (note.trim().is_empty() || (matches!(kind, "task" | "change" | "feedback" | "decision") && scope.is_empty()))
+        {
+            bail!("{ident}: {}", crate::rule_intake::ADVICE);
+        }
+        if prior.scope == "project"
+            && (scope != "project"
+                || prior.task != task
+                || prior.rules.iter().any(|r| !rules.contains(r)))
+            && note.trim().is_empty()
+        {
+            bail!("keep all project rules for {ident} or explain the change with --note");
+        }
         // New work is a task record, not a label: a message triaged as `task` names the task it
         // became (issue #41). `harness task new --from M-n` links it in one step; `--task <id>`
         // links one that already exists.
@@ -259,7 +322,7 @@ pub fn triage(
             );
         }
         let moment = util::now();
-        let record = util::object(vec![
+        let mut record = util::object(vec![
             ("ev", Value::String("triage".to_string())),
             ("id", Value::String(ident.to_string())),
             ("at", Value::String(util::iso(moment))),
@@ -267,6 +330,10 @@ pub fn triage(
             ("task", Value::String(task.to_string())),
             ("note", Value::String(note.to_string())),
         ]);
+        if !scope.is_empty() {
+            record["scope"] = Value::String(scope.into());
+            record["rules"] = serde_json::json!(rules);
+        }
         util::append_jsonl(&path, &record)?;
         messages.swap_remove(found)
     };
@@ -285,6 +352,8 @@ pub fn triage(
     message.kind = kind.to_string();
     message.task = task.to_string();
     message.note = note.to_string();
+    message.scope = scope.into();
+    message.rules = rules.to_vec();
     Ok(message)
 }
 

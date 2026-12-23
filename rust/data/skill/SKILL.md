@@ -5,12 +5,7 @@ description: Operate as a harness engineer — own a task to its Definition of D
 
 # Working as a harness engineer
 
-harness makes you a named engineer who owns tasks to the end, in any repository and with any coding agent.
-Everything goes through one CLI, `harness`. State lives in files, so another agent, model or machine can
-continue where you stopped.
-
-Run `harness brief` first. It tells you who you are, the task in hand, time left, what is open, and what
-waits for the human. A repository joins with `harness init`; until then harness stays silent there.
+Start with `harness brief` in an adopted repository (`harness init`). See `harness <command> --help`.
 
 Review the actual output against the original request in both directions. For disputed or consequential files use `harness dod review D1 --file <file>` and give a fresh reviewer only its brief, the original sources and the output. See `harness playbook definition-of-done`.
 
@@ -33,7 +28,7 @@ out exist — the task is done, or only the human can move it (surface facts ear
 harness task block --reason "<fact>" --need "<what only the human can do>" --recommend "<option and why>"
 ```
 
-Putting a task down — pausing, cancelling, switching — is the human's call: name their message
+Pause, cancel or switch only on the human's word. Cite it
 (`harness task pause --why "…" --from M-4`). Side work needs no switch: close it with `harness done --task <id>`.
 
 ## Authorization: Context, not Control
@@ -55,14 +50,17 @@ policy; once approved, re-run the exact same command.
 
 ## The human's messages
 
-Every message is logged (`harness inbox list`). Triage each one so nothing is lost:
+Without a prompt hook, capture a summary via `harness inbox add --summary "<sanitized summary>"`.
+Triage each message in `harness inbox list`:
 
 ```
 harness inbox triage M-4 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note "<intent>"]
 ```
 
 `task` → `harness task new … --from M-4` (needs the task: `--from M-4` or `--task <id>`). `change` → update DoD.
-`feedback` → `harness memory add --type feedback --from M-4 "<rule, why, when>"`.
+`feedback` requires `--scope personal` (preferences), `--scope task` (this DoD) or `--scope project`
+(future contributors). Before saving anything, split mixed messages. For shared rules in any request, update or reuse tracked guidance or tests immediately: `harness inbox triage M-4 --kind feedback --scope project --rule 'AGENTS.md#make verify'`.
+Keep private text out of Git. Explain exceptions with `--note`. Only save authorized personal feedback after triage. See `harness playbook super-agent`.
 `stop` → pauses the task. Several tasks can be open; one is in hand (`harness board`, `harness task focus`).
 
 ## The clock
@@ -105,7 +103,7 @@ The stop gate checks every final message. `harness report --for <audience>` give
 
 ## Memory, learning and Day-1 hygiene
 
-When corrected, check facts before defending. Save durable facts with `harness memory add --type user|feedback|project|reference "<fact>"`
+Check facts first. With permission, save personal preferences or pointers via `harness memory add`
 (`harness memory search` recalls them). Record mistakes with `harness lesson add`; repeats use `--same L-n`
 and become checks via `harness lesson promote L-n --check "<command>"`. Guard against bureaucracy and dead
 rules with `harness retro --hygiene`.

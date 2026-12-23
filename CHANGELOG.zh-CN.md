@@ -8,6 +8,8 @@
 
 ### Added
 
+- **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
+
 - **复核交付文件。** 用 `harness dod review D1 --file result.pdf` 在已有人工验收项上发起独立复核。可用 `--against` 和 `--extract` 查看文字增删。任一输入文件变化后需重新验收。
 
 - **Issue 11 上现在就能诚实补上的缺口，没有把任何工具升到 enforced。** README 与集成页的级别与 `integrations.rs` 一致。ZCode 现为 `documented`：hook 按已记录契约安装，此处没有重跑真实 ZCode 会话，先前的卸载把 `hooks.enabled` 留在 true。能力矩阵在 ECO-02 之后不再写 Gemini CLI 尚未接线；级别仍是 `experimental`。`harness doctor` 在能读到 Claude Code 的 `disableAllHooks: true` 时报告它，并在目录在但 CLI 起不来时如实报告。Grok Build 与 CodeBuddy CLI 按公开契约接入 experimental hook。Antigravity 的原生方言仍未接线；agent-hooks 在 PATH 上时可安装其适配器。这次改动没有跑现场模型会话。

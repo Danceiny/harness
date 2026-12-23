@@ -10,11 +10,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- Opt into CPU and memory aware admission with `harness resource run --adaptive -- pnpm run build`. Compare direct, fixed and adaptive runs with the [frontend benchmark](docs/host-resources.md) (#138).
-
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
+
+- Opt into CPU and memory aware admission with `harness resource run --adaptive -- pnpm run build`. Compare direct, fixed and adaptive runs with the [frontend benchmark](docs/host-resources.md) (#138).
 
 - Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
 

@@ -8,9 +8,9 @@
 
 ### Added
 
-- 通过 `harness resource run --adaptive -- pnpm run build` 按 CPU 和内存压力调整前台并发。用[前端基准](docs/host-resources.zh-CN.md)对比直跑、固定限流和自适应调度（#138）。
-
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
+
+- 通过 `harness resource run --adaptive -- pnpm run build` 按 CPU 和内存压力调整前台并发。用[前端基准](docs/host-resources.zh-CN.md)对比直跑、固定限流和自适应调度（#138）。
 
 - 先写业务含义，重要编号紧跟其后。短回答里单独出现的数字接口编号也会触发检查。已有用户重新运行安装程序即可更新由 Harness 管理的指令。
 

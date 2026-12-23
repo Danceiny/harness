@@ -23,7 +23,7 @@
     "runner": "sh accept.sh <path-to-harness-binary>",
     "assertions": [
       "the first integrate zcode exits 0 and writes ~/.zcode/cli/config.json",
-      "doctor reports 'ZCode [enforced]: wired in (user)' and not 'out of date (user)'",
+      "doctor reports 'ZCode [documented]: wired in (user)' and not 'out of date (user)'",
       "a second integrate zcode exits 0, reports config.json up to date, and leaves the file byte for byte"
     ]
   }

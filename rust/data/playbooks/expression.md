@@ -45,3 +45,15 @@ Lead with the conclusion, then two to five key points, then the evidence, in the
 - Hedging ("probably works", "mostly done", "基本完成") → state verified facts and list what is unverified.
 - Defending a wrong answer instead of checking evidence → admit the gap cleanly and re-run the check.
 - One text for every audience → one report per audience, or labelled sections.
+
+## Names before IDs
+
+In replies, progress updates and table cells, lead with what the reader recognizes.
+Keep IDs needed for lookup or verification right beside the name, for example
+酒店报价接口（`/giftToken`，**`1000373`**） or Fix duplicate bookings (PR #42).
+Omit irrelevant internal IDs. Check the mapping against the source. If unavailable,
+say 接口名称未核实（`1000373`）. Preserve literal code, logs and requested raw data.
+
+The automatic check targets bare numeric API identifiers of five or more digits in
+explicit API labels and columns, even in short final answers when stop checks are enabled.
+It cannot verify the mapping. Review other identifiers yourself before sending.

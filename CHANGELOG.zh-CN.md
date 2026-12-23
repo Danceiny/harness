@@ -66,6 +66,8 @@
   profile、watcher 与开发服务器，以及回收后不留未认领监听——实测的热/冷构建耗时与空闲进程数同模拟值分开标注。测试：
   `experiments/host-104/tests/test_host104.py` 与 `rust/tests/host_104.rs`。
 
+- [主机资源管理](docs/host-resources.zh-CN.md)。支持在 macOS 和 Linux 上查看前台任务、跨工作区限制重命令并发并回收闲置临时目录。
+
 ### Fixed
 
 - **共享任务写入保留两边会话的修改（Refs #9，写入安全切片）。** 保存 `task.json` 时先锁住记录，再把本次修改合并进磁盘上的内容，因此两个会话读到同一任务后改了不同字段时，不会再丢掉其中一边。同一 checkout 的 focus 写入使用同一把咨询锁。journal 追加仍不加锁：并发追加测试里每一行都完整可读。本变更不含 gate 槽；`harness verify` 在不同 checkout 之间仍默认并行。

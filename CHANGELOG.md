@@ -130,6 +130,8 @@ All notable changes to this project are recorded here. The format follows
   warm-vs-cold build times and idle-process counts separated from simulated ones. Tests:
   `experiments/host-104/tests/test_host104.py` and `rust/tests/host_104.rs`.
 
+- [Host resources](docs/host-resources.md). Inspect foreground jobs, limit concurrent heavy commands across checkouts and reclaim idle managed scratch on macOS and Linux.
+
 ### Fixed
 
 - **Shared task writes keep both sessions' edits (Refs #9, write-safety slice).** Saving `task.json` now locks the record and merges this writer's changes onto what is on disk, so two sessions that loaded the same task and changed different fields no longer lose one side. Same-checkout focus writes take the same advisory lock. Journal appends stay unlocked: a concurrent append test kept every line intact. Gate slots are not part of this change; `harness verify` stays parallel across checkouts.

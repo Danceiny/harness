@@ -4,7 +4,6 @@
 //! `[archive] command`, or built-in `lark-cli` when `backend = "lark-cli"`.
 
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -507,7 +506,7 @@ fn run_shell(
     let payload = input.to_string();
     let feed = std::thread::spawn(move || {
         if let Some(mut pipe) = stdin.take() {
-            let _ = pipe.write_all(payload.as_bytes());
+            let _ = util::feed(&mut pipe, payload.as_bytes());
         }
     });
     let mut stdout_pipe = child.stdout.take();

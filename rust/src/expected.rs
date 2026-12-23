@@ -67,7 +67,7 @@ pub fn infer(text: &str) -> Vec<String> {
     static MAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)邮件|\be-?mail\b").unwrap());
     static UI: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)前端|页面|网站|站点|(?:^|[^a-z])ui(?:$|[^a-z])|\b(?:frontend|site|website)\b",
+            r"(?i)^\s*(?:(?:the|a|an|our|new|updated|preview|production|staging)\s+|这个|新版|新的|线上|预览|该)*(?:前端|页面|网站|站点|ui(?:$|[^a-z])|(?:frontend|site|website)\b)",
         )
         .unwrap()
     });
@@ -121,7 +121,9 @@ pub fn infer(text: &str) -> Vec<String> {
             "发送" | "发出" | "寄出" | "发一封" | "send" if MAIL.is_match(part) => {
                 Some("mail")
             }
-            "上线" | "发布" | "部署" | "deploy" | "publish" if UI.is_match(part) => {
+            "上线" | "发布" | "部署" | "deploy" | "publish"
+                if UI.is_match(&part[action.get(0).unwrap().end()..]) =>
+            {
                 Some("ui")
             }
             "创建" | "新建" | "生成" | "更新" | "修改" | "写入" | "同步到" | "发布到"
@@ -280,6 +282,9 @@ mod tests {
             "修复发送邮件的问题",
             "更新飞书文档的测试用例",
             "发布流程优化",
+            "Publish release notes with the site gate green",
+            "Publish notes on the website",
+            "发布文章到网站",
             "Create a draft email",
             "Review the deployment workflow",
             "Do not deploy the site",

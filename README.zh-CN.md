@@ -225,8 +225,10 @@ harness Not run: this cannot be undone — force-pushing a protected branch rewr
 |---|---|---|
 | Claude Code | enforced | hook（简报、消息入档、授权闸门、停止闸门、压缩、会话记录）、skill、约定；也支持插件安装 |
 | Codex CLI | documented | 通过 `hooks.json` 安装同一套 hook、skill、约定 |
-| ZCode · Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 从外部维持循环 |
-| CC Switch 其余工具（Grok Build、Kimi Code、Hermes 等） | contract 或 experimental | 见 `harness integrate --list` 与[能力矩阵](docs/ecosystem-capability-matrix.zh-CN.md)；没有现场闸门实测的不升到 enforced |
+| ZCode | documented | 七个 hook 事件中的五个（简报、提示、授权闸门、进展、停止；每回合最多拒绝停止三次）、skill、约定。此处没有重跑真实 ZCode 会话。先前的卸载把 `hooks.enabled` 留在 true |
+| Qoder · MiniMax Code · 任何读 `AGENTS.md` 的工具 | contract | skill 和约定；由 `harness drive` 从外部维持循环 |
+| Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | 见 `harness integrate --list`。Gemini、OpenCode、Copilot 与 Antigravity 在借用适配器位于 PATH 时走该路径。Grok Build 与 CodeBuddy 按公开契约写入 hook。这六个都没有在此记录现场闸门，因此都不是 enforced |
+| CC Switch 其余工具（Kimi Code、Hermes 等） | contract | 见 `harness integrate --list` 与[能力矩阵](docs/ecosystem-capability-matrix.zh-CN.md)；没有现场闸门实测的不升到 enforced |
 | dsh | contract | `AGENTS.md` 与共享 skills 根；上游已有 hook 桥但本仓尚未接线；由 `harness drive` 维持循环 |
 | LoopX | bridge | 任务映射为 todo，完成校验绑定该任务的完成标准 |
 | OpenViking | bridge | 简报和搜索中的语义召回；事实与已关闭任务写回会话 |

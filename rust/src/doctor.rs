@@ -520,6 +520,25 @@ pub fn run(project: Option<&Project>) -> Report {
                 .push(format!("  --   {label}: not found on this machine"));
             continue;
         }
+        let cli_problem = integrations::cli_cannot_start(item.name);
+        if !cli_problem.is_empty() {
+            report.add(
+                WARN,
+                format!("{label}: {} — {cli_problem}", row.present),
+                "repair or reinstall the CLI; a directory alone does not mean the tool can run",
+            );
+        }
+        if item.name == "claude" {
+            for path in integrations::claude_hooks_disabled(project) {
+                report.add(
+                    WARN,
+                    format!(
+                        "Claude Code disableAllHooks is true in {path}: harness hooks do not run"
+                    ),
+                    "set disableAllHooks to false in that file, or remove the key, then start a new session",
+                );
+            }
+        }
         let wired = integrations::wiring(item, &row.states);
         let named = |wanted: &str| -> Vec<String> {
             wired
@@ -1071,6 +1090,55 @@ mod tests {
                 .any(|line| line.contains("1 lease(s) to give back") && line.contains("harness gc")),
             "{:?}",
             lines(&report)
+        );
+    }
+
+    #[test]
+    fn disable_all_hooks_is_reported_from_a_scratch_claude_settings_file() {
+        let mut home = Home::new("doctor-hooks-");
+        let user = home.dir.path().join("user");
+        let claude = user.join(".claude");
+        fs::create_dir_all(&claude).unwrap();
+        home.set_more("HOME", user.to_str().unwrap());
+        home.set_more("CLAUDE_CONFIG_DIR", claude.to_str().unwrap());
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        fs::write(
+            claude.join("settings.json"),
+            "{\n  \"disableAllHooks\": true\n}\n",
+        )
+        .unwrap();
+        let report = run(None);
+        let text = lines(&report).join("\n");
+        assert!(
+            text.contains("disableAllHooks is true") && text.contains("harness hooks do not run"),
+            "{text}"
+        );
+        fs::write(claude.join("settings.json"), "{\n  \"disableAllHooks\": false\n}\n").unwrap();
+        let report = run(None);
+        let text = lines(&report).join("\n");
+        assert!(
+            !text.contains("disableAllHooks is true"),
+            "false must not warn: {text}"
+        );
+    }
+
+    #[test]
+    fn a_broken_cli_is_reported_instead_of_a_usable_find() {
+        let mut home = Home::new("doctor-cli-");
+        let user = home.dir.path().join("user");
+        let bin = user.join(".codebuddy").join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        home.set_more("HOME", user.to_str().unwrap());
+        let empty = home.dir.path().join("empty-path");
+        fs::create_dir_all(&empty).unwrap();
+        home.set_more("PATH", empty.to_str().unwrap());
+        std::os::unix::fs::symlink(user.join("missing-app"), bin.join("buddycn")).unwrap();
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        let report = run(None);
+        let text = lines(&report).join("\n");
+        assert!(
+            text.contains("CodeBuddy CLI") && text.contains("cannot start"),
+            "{text}"
         );
     }
 }

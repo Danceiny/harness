@@ -1,0 +1,66 @@
+{
+  "schema": "harness.eco02.deferral/v1",
+  "note": "One deferred capability for ECO-02: do NOT build a native in-kernel hook dialect for Gemini CLI / OpenCode; wait for the borrowed adapter to be proven live. The record field names follow RSI-014 (#88) harness.rsi014.deferral/v1; the timing file is the input of `harness evolve queue --timing` (RSI-013, #86). source: synthetic: eco-02 assumption; human_minutes are unknown, never 0.",
+  "record": {
+    "schema": "harness.rsi014.deferral/v1",
+    "id": "D-eco02-01",
+    "org": "harness",
+    "candidate_id": "external:eco02-defer-native-dialect",
+    "hypothesis_version": "v1",
+    "owner": "harness ecosystem owner",
+    "started_at": "2026-12-22T11:11:00Z",
+    "waiting_for": "the borrowed hook adapter (agent-hooks / agentseam) installed on PATH and proven live for Gemini CLI and OpenCode",
+    "trigger": "agent-hooks or agentseam is installed and a live gate is recorded, OR a customer is blocked on a stop gate in Gemini CLI or OpenCode",
+    "next_review_at": "2026-12-29T11:11:00Z",
+    "wait_cap_at": "2027-01-05T11:11:00Z",
+    "review_budget": {"max_reviews": 3, "max_cost_micro": 0, "per_review_micro": 0, "wait_per_hour_micro": 0},
+    "fallback": "keep the borrowed-adapter path and the in-house adapter glue; do not build a new in-kernel dialect",
+    "fallback_executor": "harness ecosystem owner",
+    "status": "strategic_wait",
+    "cadence_days": 7
+  },
+  "customer_block_early_trigger": "A customer or internal team blocked on a stop gate or authorization gate in Gemini CLI or OpenCode triggers an immediate review (delivery_harm), before the scheduled review date.",
+  "timing": {
+    "as_of": "2026-12-22T11:11:00Z",
+    "cases": [
+      {
+        "id": "external:eco02-defer-native-dialect",
+        "version": "v1",
+        "hypothesis": "Defer building a native in-kernel hook dialect for Gemini CLI and OpenCode; keep the borrowed-adapter path.",
+        "evidence": ["experiments/eco-02/README.md"],
+        "authorization": "required",
+        "signal": "none",
+        "reconsider_if": "A customer is blocked on a stop gate in Gemini CLI or OpenCode, or the borrowed adapter is installed and passes a live run.",
+        "costs": {
+          "human_minutes": {
+            "save": {"unknown": "no measured independent-integration baseline"},
+            "delay": {"unknown": "no measured baseline"},
+            "review": {"unknown": "no measured baseline"},
+            "basis": "unknown: no measured baseline; not 0"
+          }
+        },
+        "wait": {
+          "owner": "harness ecosystem owner",
+          "trigger": "agent-hooks or agentseam is installed and a live gate is recorded, or a customer is blocked",
+          "review_at": "2026-12-29T11:11:00Z",
+          "fallback": "Keep the borrowed-adapter path and the in-house adapter glue."
+        }
+      },
+      {
+        "id": "external:eco02-customer-blocked",
+        "version": "v1",
+        "hypothesis": "A customer is blocked on a stop gate in Gemini CLI or OpenCode today.",
+        "evidence": ["experiments/eco-02/README.md"],
+        "authorization": "required",
+        "signal": "delivery_harm",
+        "reconsider_if": "The customer's block is resolved by a reversible route that does not need the stop gate.",
+        "wait": {
+          "owner": "harness ecosystem owner",
+          "trigger": "a customer is blocked",
+          "review_at": "2026-12-29T11:11:00Z",
+          "fallback": "Keep the borrowed-adapter path."
+        }
+      }
+    ]
+  }
+}

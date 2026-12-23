@@ -309,6 +309,10 @@ harness). Hook payloads from agent-hooks are normalized in `hooks::normalize_bor
 Level stays `experimental` until a live end-to-end run against the real CLI is recorded here.
 OpenCode's in-process plugins are covered by agent-hooks' staged plugin bridge — not by settings merge.
 
+A shared-adapter rehearsal on Gemini CLI 0.74.1 and OpenCode 2.6.5 (one handed-over task, the
+borrowed adapter replaced by a labeled stand-in because it is not on PATH here) is in
+[ECO-02](../experiments/eco-02/README.md). Level stays `experimental`: no live CLI turn was run.
+
 ## CC Switch's other agent tools
 
 CC Switch currently manages 19 tools. `harness integrate --list` names each of them. Tools that

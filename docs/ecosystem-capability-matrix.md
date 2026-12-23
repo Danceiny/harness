@@ -19,6 +19,11 @@ A re-measured matrix and a live two-version Claude Code upgrade drill (2026-12-2
 [ECO-01](../experiments/eco-01/capability-matrix.md): that page marks each cell measured /
 documented / unknown with versions and raw results.
 
+A shared-adapter rehearsal on two tools with native hooks — Gemini CLI 0.74.1 and OpenCode 2.6.5,
+both `experimental`, through the borrowed-adapter path — is in
+[ECO-02](../experiments/eco-02/README.md): one handed-over task, a stand-in adapter, a cost table
+whose independent baseline is unknown, and the keep-or-exit decision. Levels stay `experimental`.
+
 Coexist tools keep their own job:
 
 | Tool | Owns | harness does not |

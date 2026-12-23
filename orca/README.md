@@ -2,7 +2,11 @@
 
 ![Turn AI agents into an engineering team. Three robotic arms assemble one orange cube.](assets/cover.jpg)
 
-Give the team a shared Definition of Done. Decide which actions need your approval. When a mistake recurs, promote the lesson into a shared rule or regression test.
+Give the team a shared Definition of Done. Put [ByteStyle-inspired principles](../docs/principles.md) and candid review into practice.
+
+- **Escalate exceptions.** Report bad news first. Explain what you tried and recommend a decision.
+- **Challenge claims.** Be tough on the claim and respectful to the engineer. Look for a counterexample before accepting a fix.
+- **Reuse lessons.** Turn that counterexample into a regression test the next agent can run.
 
 **How many fixes can you confidently accept in half an hour?**
 

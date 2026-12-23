@@ -4,10 +4,10 @@
   "name": "Harness",
   "version": "0.2.1",
   "license": "MIT",
-  "description": "Turn AI agents into an engineering team. Set a shared Definition of Done, reserve key decisions for people and turn recurring mistakes into team playbooks.",
+  "description": "Turn AI agents into an engineering team. Escalate exceptions with a recommendation, challenge claims with evidence and reuse lessons as team checks.",
   "cover": {
     "path": "orca/assets/cover.jpg",
-    "alt": "Turn AI agents into an engineering team. Three robotic arms assemble one orange cube. You set the goal. The team builds, verifies and learns."
+    "alt": "Three robotic arms build one cube. Escalate exceptions, challenge claims and reuse lessons. ByteStyle: Always Day 1. Mean review: proof over praise."
   },
   "engines": {
     "orca": ">=1.4.247"

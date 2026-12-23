@@ -11,6 +11,18 @@ name = "harness"
 verify = "make verify"
 timeout_minutes = 30
 
+# While nothing but the documentation changed since a pass, only what reads it runs again. The
+# documentation is held to the binary, so that part reads everything.
+[[gates.part]]
+id = "docs"
+run = "make docs-check"
+reads = ["**"]
+
+[[gates.part]]
+id = "code"
+run = "make verify"
+reads = ["**", "!docs/**", "!*.md"]
+
 # Extra Definition-of-Done items for every task in this repository.
 # `when` limits an item to changes that touch matching paths.
 [[dod.item]]

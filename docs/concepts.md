@@ -98,11 +98,40 @@ A repository joins with `harness init`, which writes `.harness/project.toml` —
 
 - `[gates] verify` — the one command that says "this tree is good". `init` finds it (`make verify`,
   `npm run test`, `cargo test`, `go test ./...`, `pytest`, …) and you can change it.
+- `[[gates.part]]` — a part of that command, and the files it reads: see below.
 - `[[dod.item]]` — extra Definition-of-Done items for every task here.
 - `[tools.<name>]` — the project's operations, runnable with `harness x <name>`.
 - `[[auth.rule]]` — project-specific irreversible actions.
 
 Until a repository has this file, harness is silent there: no hook says or blocks anything.
+
+**Verify only what a change can break.** Name the parts of the gate and what each one reads:
+
+```toml
+[gates]
+verify = "make verify"
+
+[[gates.part]]
+id = "web"
+run = "make test-web"
+reads = ["web/**", "api/schema.json"]
+
+[[gates.part]]
+id = "rest"
+run = "make test-rest"
+reads = ["**", "!web/**"]
+```
+
+The first `harness verify` in a checkout runs `make verify`; its pass counts for every part. After that a part
+runs again only when a file it reads differs from the tree it last passed on. `harness verify`,
+`harness dod check` and `harness done` all decide this way. The comparison is by content, not against a branch.
+
+- A changed file that no part reads runs the whole command. So does a change that touches every part.
+- `reads` must name everything that can change the part's answer, shared code and fixtures too. harness cannot
+  check that. Start from `**` and leave out with `!` what you know does not matter.
+- Files git ignores, and tools outside the repository, are not seen. `harness verify --whole` runs everything,
+  and if it fails, what was remembered for this tree is dropped. Keep the whole command in CI.
+- Adding or changing parts lets the gate skip work, so it is a question for the human like any other weakening.
 
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
 is ignored and reported. And it cannot quietly loosen itself: the engineer remembers the contract it accepted

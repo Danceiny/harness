@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "harness",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Turn AI agents into an engineering team. Resume work across sessions, challenge claims with evidence, and pass decisions to the next agent.",
   "author": {
     "name": "Danceiny",

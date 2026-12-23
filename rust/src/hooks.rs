@@ -2146,15 +2146,19 @@ fn stop(run: &mut Run) -> Result<()> {
             // The shape is judged at every stop. A message that fails again is the same wall, and
             // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
             state.stop.lint_blocks += 1;
-            let text = format!(
-                "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
-                 first, the key points in bold, the evidence after.",
-                problems
-                    .iter()
-                    .map(|problem| format!("- {}", problem))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
+            let text = if problems.len() == 1 && problems[0].starts_with("Name the API") {
+                problems[0].clone()
+            } else {
+                format!(
+                    "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
+                     first, the key points in bold, the evidence after.",
+                    problems
+                        .iter()
+                        .map(|problem| format!("- {}", problem))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
+            };
             refuse_stop(
                 run,
                 &mut state,
@@ -2331,7 +2335,7 @@ fn report_problems(run: &Run, cfg: &config::EngineerConfig) -> Result<Vec<String
         800
     };
     if report::width(message) as i64 <= budget {
-        return Ok(Vec::new());
+        return Ok(report::identifier_problems(message));
     }
     report::lint(message, Some(rules), None)
 }
@@ -4464,7 +4468,19 @@ mod tests {
     }
 
     #[test]
-    fn a_short_answer_is_never_linted() {
+    fn short_answers_require_named_apis() {
+        let mut world = world();
+        let bad = world.hook("stop", json!({"last_assistant_message": "接口 1000373"}));
+        assert!(bad.stderr.contains("1000373"), "{}", bad.stderr);
+        let good = world.hook(
+            "stop",
+            json!({"last_assistant_message": "酒店报价接口（**`1000373`**）"}),
+        );
+        assert_eq!(good.code, 0);
+    }
+
+    #[test]
+    fn short_answers_skip_layout_checks() {
         let mut world = world();
         let outcome = world.hook(
             "stop",

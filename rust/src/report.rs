@@ -432,6 +432,72 @@ pub fn lead_of(text: &str) -> String {
     String::new()
 }
 
+/// Only flag numbers in an explicit API context. The writer must verify the name.
+pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
+    static BARE: OnceLock<Regex> = OnceLock::new();
+    let bare = BARE.get_or_init(|| Regex::new(
+        r"(?i)^(?:(?:调用|使用|请求|call +)?(?:携程)?(?:接口|api|endpoint)(?:编号|号| *id)?[ ：:#]*([0-9]{5,})|([0-9]{5,}) *(?:接口|api\b))(?:$|[^0-9a-z./-])"
+    ).expect("API identifier"));
+    let mut columns = std::collections::HashSet::new();
+    let mut in_table = false;
+    for line in strip_fences(text).lines() {
+        let row = line.trim().trim_matches('|');
+        let header = !in_table;
+        in_table = row.contains('|');
+        if !in_table {
+            columns.clear();
+        }
+        for (i, cell) in row.split('|').enumerate() {
+            let clean = cell.replace(['`', '*'], "");
+            let clean = clean.trim();
+            if header && in_table
+                && (clean.ends_with("接口")
+                    || clean.ends_with("接口编号")
+                    || matches!(
+                        clean.to_ascii_lowercase().as_str(),
+                        "api" | "api id" | "endpoint"
+                    ))
+            {
+                columns.insert(i);
+            }
+            let number = if clean.len() >= 5
+                && clean.bytes().all(|b| b.is_ascii_digit())
+                && columns.contains(&i)
+            {
+                Some(clean)
+            } else {
+                bare.captures(clean)
+                    .and_then(|c| c.get(1).or_else(|| c.get(2)))
+                    .map(|m| m.as_str())
+            };
+            if let Some(id) = number {
+                return vec![format!("Name the API before {id}. Put useful IDs immediately after the name in parentheses. If unknown, say so; never guess.")];
+            }
+        }
+    }
+    Vec::new()
+}
+
+#[test]
+fn readable_api_ids() {
+    for bad in [
+        "调用接口 `1000373` 获取报价",
+        "API ID: 1000373",
+        "|阶段|携程接口|\n|---|---|\n|详情|**`1000373`**|",
+    ] {
+        assert_eq!(identifier_problems(bad).len(), 1);
+    }
+    for good in [
+        "酒店报价接口（`/giftToken`，**`1000373`**）",
+        "20261223",
+        "金额 | 数量\n---|---\n酒店 | 1000373",
+        "```\n接口 1000373\n```",
+        "接口名称未核实（1000373）",
+    ] {
+        assert!(identifier_problems(good).is_empty(), "{good}");
+    }
+}
+
 /// Problems with the shape of a report; empty when it is a pyramid. `cfg` or `budget` left out fall
 /// back to the engineer's settings (and the built-in zeros), as the Python's `or` chains do.
 pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Result<Vec<String>> {
@@ -448,6 +514,7 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
     if body.is_empty() {
         return Ok(vec!["the report is empty".to_string()]);
     }
+    problems.extend(identifier_problems(body));
     let prose = strip_fences(body);
     let lead = lead_of(&prose);
     let lead_max = if cfg.lead_max_chars != 0 {

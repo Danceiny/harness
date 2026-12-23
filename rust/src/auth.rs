@@ -17,14 +17,14 @@
 //!
 //! The threat model is an over-eager agent, not an adversary with a shell: these
 //! are tripwires and a memory, not a sandbox.
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use fancy_regex::Regex as FancyRegex;
+use fancy_regex::{Assertion, Expr, Regex as FancyRegex};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
@@ -388,6 +388,31 @@ impl<'a> Match<'a> {
     }
 }
 
+/// Reject an impossible built-in match before running the backtracking VM. A
+/// concatenation needs all its literal parts, an alternative needs any branch.
+/// Unknown constructs (including repetitions and lookarounds) impose no filter.
+/// Only the original regex can confirm a match.
+fn possible(expr: &Expr, text: &str, anchored: bool) -> bool {
+    match expr {
+        Expr::Alt(branches) => branches
+            .iter()
+            .any(|branch| possible(branch, text, anchored)),
+        Expr::Concat(parts) => {
+            let (parts, anchored) = match parts.as_slice() {
+                [Expr::Assertion(Assertion::StartText), rest @ ..] => (rest, true),
+                rest => (rest, anchored),
+            };
+            parts
+                .iter()
+                .enumerate()
+                .all(|(i, part)| possible(part, text, anchored && i == 0))
+        }
+        Expr::Literal { val, casei: false } if anchored => text.starts_with(val),
+        Expr::Literal { val, casei: false } => text.contains(val),
+        _ => true,
+    }
+}
+
 /// One tripwire, as a person wrote it, compiled.
 #[derive(Clone)]
 pub struct Rule {
@@ -395,6 +420,7 @@ pub struct Rule {
     pub scenario: String,
     pub decision: String,
     command: Option<FancyRegex>,
+    filter: Option<std::sync::Arc<Expr>>,
     unless: Option<FancyRegex>,
     targets: Vec<FancyRegex>,
     pub detect: String,
@@ -445,11 +471,18 @@ impl Rule {
                 }
             })
             .collect();
+        let command = compile(optional_text("command").as_deref())?;
+        let filter = command
+            .as_ref()
+            .filter(|_| source == "built-in")
+            .and_then(|re| Expr::parse_tree(re.as_str()).ok())
+            .map(|tree| std::sync::Arc::new(tree.expr));
         Ok(Rule {
             id: string("id", "").trim().to_string(),
             scenario: string("scenario", "").trim().to_string(),
             decision: string("decision", ASK).trim().to_lowercase(),
-            command: compile(optional_text("command").as_deref())?,
+            command,
+            filter,
             unless: compile(optional_text("unless").as_deref())?,
             targets: targets.into_iter().flatten().collect(),
             detect: string("detect", "").trim().to_string(),
@@ -463,7 +496,12 @@ impl Rule {
         })
     }
 
-    fn on_segment(&self, segment: &Segment, context: &Context) -> Option<Match<'_>> {
+    fn on_segment(
+        &self,
+        segment: &Segment,
+        context: &Context,
+        text: &OnceCell<String>,
+    ) -> Option<Match<'_>> {
         let (mut target, mut basis) = (String::new(), String::new());
         if !self.detect.is_empty() {
             // A detector that cannot read a command asks about it; it never waves it on.
@@ -481,12 +519,18 @@ impl Rule {
             basis = hit.basis;
         } else {
             let command = self.command.as_ref()?;
-            if !trips(command, &segment.text()) {
+            let rendered = text.get_or_init(|| segment.text());
+            if self
+                .filter
+                .as_ref()
+                .is_some_and(|expr| !possible(expr, rendered, false))
+                || !trips(command, rendered)
+            {
                 return None;
             }
         }
         if let Some(unless) = &self.unless {
-            if exempts(unless, &segment.text()) {
+            if exempts(unless, text.get_or_init(|| segment.text())) {
                 return None;
             }
         }
@@ -1003,9 +1047,10 @@ pub fn classify<'a>(
     }
 
     for segment in segments {
+        let text = OnceCell::new();
         let mut waved = false;
         for rule in &exempt {
-            if rule.on_segment(segment, context).is_some() {
+            if rule.on_segment(segment, context, &text).is_some() {
                 note_exemption(rule, &mut exempted);
                 waved = true;
                 break;
@@ -1015,7 +1060,7 @@ pub fn classify<'a>(
             continue;
         }
         for rule in &live {
-            if let Some(found_match) = rule.on_segment(segment, context) {
+            if let Some(found_match) = rule.on_segment(segment, context, &text) {
                 found.push(found_match);
             }
         }
@@ -1306,7 +1351,11 @@ fn authority() -> Authority {
 /// Cheap on purpose: only a word that spells a path under the home is resolved,
 /// so a command with thousands of arguments costs no file-system calls.
 fn in_home(word: &str, segment: &Segment, spellings: &[String]) -> String {
-    let value = shell::expand(word, Some(&segment.variables));
+    let value = if word.starts_with('~') || word.contains('$') {
+        shell::expand(word, Some(&segment.variables))
+    } else {
+        word.to_owned()
+    };
     if value.is_empty() || value.contains('$') || value.contains('`') {
         return String::new();
     }
@@ -1318,10 +1367,11 @@ fn in_home(word: &str, segment: &Segment, spellings: &[String]) -> String {
         value = shell::join_path(&segment.cwd, &value);
     }
     value = shell::normpath(&value);
-    if !spellings
-        .iter()
-        .any(|spelling| value == *spelling || value.starts_with(&format!("{}/", spelling)))
-    {
+    if !spellings.iter().any(|spelling| {
+        value
+            .strip_prefix(spelling.as_str())
+            .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+    }) {
         return String::new();
     }
     shell::realpath(&value)
@@ -1384,7 +1434,7 @@ fn basename(path: &str) -> &str {
 /// The arguments of a `harness` invocation, or None when the command is something else.
 fn harness_words(segment: &Segment) -> Option<Vec<String>> {
     let name = segment.name();
-    let mut args: Vec<String> = segment.args().to_vec();
+    let mut args = segment.args();
     if name != "harness" && name != "harness.py" {
         static PYTHON: OnceLock<Regex> = OnceLock::new();
         let is_python = PYTHON
@@ -1395,7 +1445,7 @@ fn harness_words(segment: &Segment) -> Option<Vec<String>> {
         if !(is_python && runs_harness) {
             return None;
         }
-        args = args[1..].to_vec();
+        args = &args[1..];
     }
     let mut words = Vec::new();
     let mut index = 0;
@@ -1497,12 +1547,8 @@ fn touches_authority(segment: &Segment, held: &Authority) -> String {
     let mut whole: i64 = -1;
     let mut whole_path = String::new();
     for (index, word) in args.iter().enumerate() {
-        let mut pieces: Vec<&str> = vec![word.as_str()];
-        let tail = word.split_once('=').map(|(_, tail)| tail).unwrap_or(word);
-        if tail != word {
-            pieces.push(tail);
-        }
-        for piece in pieces {
+        let tail = word.split_once('=').map(|(_, tail)| tail);
+        for piece in std::iter::once(word.as_str()).chain(tail) {
             let path = in_home(piece, segment, &held.spellings);
             let hit = guarded(&path, held);
             if !hit.is_empty() {
@@ -4763,6 +4809,34 @@ mod tests {
         );
         assert_eq!(decide_at(&work, "git push -f origin staging").action, ASK);
         assert_eq!(decide_at(&work, "git push -f origin main").action, ASK);
+    }
+
+    #[test]
+    fn built_in_filter_keeps_anchored_and_unanchored_matches() {
+        let _home = Home::new("auth-filter-");
+        let policy = load_policy(None, true);
+        for text in [
+            "echo data > /dev/sda",
+            "dd if=test of=/dev/disk1",
+            "git -C dir send-email patch",
+            "pnpm publish",
+            "curl https://hooks.slack.com/services/example",
+        ] {
+            let mut matched = false;
+            for rule in &policy.rules {
+                if let Some(pattern) = &rule.command {
+                    if trips(pattern, text) {
+                        matched = true;
+                        assert!(
+                            possible(rule.filter.as_ref().unwrap(), text, false),
+                            "{} filtered out {text}",
+                            rule.id
+                        );
+                    }
+                }
+            }
+            assert!(matched, "no rule exercised for {text}");
+        }
     }
 
     #[test]

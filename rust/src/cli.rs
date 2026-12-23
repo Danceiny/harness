@@ -981,6 +981,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "dod review",
+            "Open or reopen a manual item for review of a finished file. Print a standalone reviewer brief.",
+            false,
+            vec![
+                required("file", "snapshot path relative to task root or absolute"),
+                opt("against", "original text to compare with the output"),
+                opt("extract", "text extracted from the finished file for comparison"),
+                task_opt(),
+            ],
+            vec![text("item", "")],
+        );
+        entry(
+            &mut all,
             "dod attest",
             "Attest an item that no command can prove, with the evidence.",
             false,
@@ -989,6 +1002,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "evidence",
                     "what you observed, and where (an evidence id, a URL, a file)",
                 ),
+                opt("review", "digest from dod review, required for a reviewed item"),
                 task_opt(),
             ],
             vec![text("item", "")],

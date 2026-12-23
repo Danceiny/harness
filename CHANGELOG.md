@@ -22,6 +22,10 @@ All notable changes to this project are recorded here. The format follows
 
 - The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
 
+### Changed
+
+- **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
+
 ## [0.2.4] - 2026-12-23
 
 ### Added

@@ -237,7 +237,9 @@ fi
 HARNESS="$WORK/harness"
 
 fetch() {  # fetch URL DEST
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 --retry-delay 2 "$1" -o "$2" && return 0
+  if command -v curl >/dev/null 2>&1; then
+    # Some curl versions exit zero after a failed file:// transfer with --retry.
+    curl -fsSL --retry 3 --retry-delay 2 "$1" -o "$2" && [ -s "$2" ] && return 0
   elif command -v wget >/dev/null 2>&1; then wget -q "$1" -O "$2" && return 0
   else die "curl or wget is required to download a release (or build it: --source)"
   fi

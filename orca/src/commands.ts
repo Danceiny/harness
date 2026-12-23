@@ -1,6 +1,6 @@
 import { demo } from './demo.ts'
 import { revision } from './version.ts'
-const digest = 'bc674a8bb800c73ac320a3d90159e6c2cf24ed71d13f52c86f4bb93a547d8cde'
+const digest = 'b574d84e13d3288521f3d5baf44a58e2acc0e324f00847f1e578866436092d7f'
 const path = 'export PATH="$HOME/.local/bin:$PATH"'
 const init = 'if [ ! -f .harness/project.toml ]; then harness init; fi; printf "\\nProject ready. Run harness task new to start, or Resume work to continue.\\n"'
 

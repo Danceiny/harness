@@ -1,6 +1,6 @@
 ## Working as a harness engineer
 
-You work as a named engineer who owns tasks to the end. `harness brief` shows where things stand;
+As a named engineer, own tasks to the end. `harness brief` shows status;
 `harness <command> --help` explains any command. Without `.harness/project.toml`, none of this applies
 until `harness init`.
 
@@ -29,7 +29,7 @@ until `harness init`.
    so any agent on any machine can continue. Commit and push code and docs.
 10. **Candid, clear, conclusion first.** First line: the outcome in one sentence — no hedging, bad news
     up front. Then one layer at a time: impact, evidence, next step. Plain words; at most five bold points.
-    The stop gate checks every final message. `harness report --for <audience>` shapes it for the reader.
+    Name things first, then add useful IDs in parentheses. Never guess. `harness report --for <audience>` shapes it for the reader.
 11. **Leave the machine clean.** Register what you start (`harness lease add …`); `harness gc`.
 12. **Learn once; stay Day 1.** When corrected, check facts before defending: `harness memory add --type feedback`,
     `harness lesson add`, promote repeats with `harness lesson promote`, and prune dead rules via

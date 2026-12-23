@@ -1,6 +1,6 @@
 # ECO-01 · 为 #11 建能力矩阵，实测一次上游升级（issue #27）
 
-**当前级别**：下面 2026-12-22 的实测记录把 ZCode 标为 `enforced`。当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true。`harness doctor` 现在在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。
+**当前级别**：下面 2026-12-22 的实测记录把 ZCode 标为 `enforced`。当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true。`harness doctor` 现在在能读到 Claude Code 的 `disableAllHooks` 设置时报告它。当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`；这三行仍是 2026-12-22 的实测记录。
 
 **结论**：按 `docs/integrations.md` 的分级盘点了 CC Switch 当前支持的 19 个工具（另加 Orca、CC Switch 两个共存工具），每个单元格标明实测 / 文档 / 未知，见 [capability-matrix.md](capability-matrix.md)（中文：[capability-matrix.zh-CN.md](capability-matrix.zh-CN.md)）。选 RSI 已在用的 **Claude Code CLI** 做了真实升级演练：两个固定版本 **2.1.352** 与 **2.1.353**（本机已签名的原生二进制，sha256 见下）在同一临时机器里跑**同一个真实任务**（把 `retry.backoff` 封顶 8 秒），两版都：保留原有外部 `Stop`/`SessionStart` hook、合并 7 个 harness hook、拒绝未完成 DoD 的停止（exit 2）、`stop_hook_active` 时放行（exit 0）、注入带在办任务的简报、实时调用 `harness dod check` 记证据并关闭任务、无双重停止门；回退与卸载也实测通过。**实测发现一处上游行为变化**：2.1.353 起用户设置 `disableAllHooks: true` 优先于项目 `.claude/settings.json`（2.1.352 会被项目 `false` 覆盖）——对 harness 的含义是用户关掉 hooks 时 harness 的 Claude hook 从 2.1.353 起会被静默，`harness doctor` 目前不检查该键。
 

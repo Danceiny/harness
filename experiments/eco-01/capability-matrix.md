@@ -2,7 +2,7 @@
 
 [简体中文](capability-matrix.zh-CN.md)
 
-**Current state:** this 2026-12-22 record marked ZCode `enforced`. Current code and docs call ZCode `documented` because no live ZCode session was re-run and earlier removal left `hooks.enabled` true. `harness doctor` now reports Claude Code `disableAllHooks` when it can read that setting.
+**Current state:** this 2026-12-22 record marked ZCode `enforced`. Current code and docs call ZCode `documented` because no live ZCode session was re-run and earlier removal left `hooks.enabled` true. `harness doctor` now reports Claude Code `disableAllHooks` when it can read that setting. Current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`; those ECO-01 rows remain the 2026-12-22 measurement.
 
 Issue [#11](https://github.com/Danceiny/harness/issues/11) asks harness to cover every agent tool
 [CC Switch](https://github.com/farion1231/cc-switch) manages; issue

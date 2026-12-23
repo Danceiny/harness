@@ -12,3 +12,6 @@ The test uses isolated home and project directories. It launches the configured 
 with the official client SDK, checks the task and evidence, and verifies the saved checkpoint.
 For desktop directory distribution confirm [local MCP eligibility](https://developers.openai.com/plugins/deploy/desktop-only)
 with OpenAI and validate the packaged workflow in the desktop client before submitting.
+
+With Codex CLI 0.177.4, run `python3 test_install.py` to install a fresh ZIP in a disposable
+local marketplace and verify that the app server actually discovers all four tools.

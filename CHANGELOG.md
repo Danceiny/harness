@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Verify only what a change can break.** Name the parts of the gate and the files each reads (`[[gates.part]]`).
+  `harness verify` and `harness done` then run again only the parts whose files changed since they passed. A changed
+  file no part reads runs the whole gate; so does `harness verify --whole`. Adding or changing a part asks the human.
+
 ## [0.2.6] - 2026-12-23
 
 - Show the task title, check or requested action before its ID in human-readable output. Use the JSON views of task, evidence and approval lists for automation. Short replies and report tables now flag unexplained IDs beyond numeric APIs.

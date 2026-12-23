@@ -1292,7 +1292,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "verify",
             "Run the project's verification gate, recorded as evidence.",
             false,
-            vec![task_opt()],
+            vec![
+                flag("whole", "run the whole command, whatever passed before"),
+                task_opt(),
+            ],
             vec![],
         );
         entry(

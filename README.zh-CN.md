@@ -4,7 +4,7 @@
 - **承诺（Promise）：** 给我一个想法。我帮你把它做出来，找到客户，卖出去，并持续改进。
 - **机制（Mechanism）：** 投入 Token，沉淀能力，复利增长。
 
-[English](README.md) · [核心命题](#瓶颈不再是写出来) · [系统架构](#公司的运转闭环) · [今天能跑什么](#今天能跑起来什么与正在建什么) · [安装](#安装) · [一分钟上手](#一分钟上手) · [支持的工具](#支持的工具) · [文档](docs/README.zh-CN.md)
+[English](README.md) · [第一幕](#第一幕) · [核心命题](#瓶颈不再是写出来) · [系统架构](#公司的运转闭环) · [今天能跑什么](#今天能跑起来什么与正在建什么) · [安装](#安装) · [支持的工具](#支持的工具) · [文档](docs/README.zh-CN.md)
 
 **这个修复，你敢上线吗？** 点一次付款正常，再点一次却扣了两笔。换个会话，不贴聊天记录，看看接手的人能否找到失败证据、复用原测试，说清楚还缺哪项验证。
 
@@ -13,6 +13,61 @@
 今天装上 `harness`（0.2），你先拿到的是这套体系里已经跑起来的第一块：一位有名有姓的工程师席位。它和现有编程 Agent 配合工作，用机器可核对的完成标准管住交付，在不可撤销的操作前停下来等你拍板，留下绑定具体提交的证据，并在会话结束时写下可直接交接的记录。
 
 macOS 和 Linux 单个静态 Rust 二进制，所有状态存在普通文件里。没有常驻服务，没有数据库，不需要额外账号。
+
+## 第一幕
+
+承诺从这一刻开始：一个想法变成一份人可以验收的工作。今天，这份工作是一个编程任务。你只给出目标和你不肯交出去的边界。席位把其余的事收成契约、绑在提交上的证据，以及下一场会话打得开的交接。
+
+顾客点了两次 Pay。你只说一句：
+
+> 给支付客户端加重试。3 小时内要。同一笔订单不能扣两次。
+
+席位把「做完」写成机器能核对的标准。重试测试必须通过，幂等也必须单独评审：单元测试变绿，并不能证明「扣款成功但响应超时」之后不会再扣一次。
+
+下面假设仓库已经接入、stop hook 已启用，并且项目里有 `make test-retry`。请换成你自己的验证命令。这段对白展示的是一次运行的形状。
+
+```text
+你      给支付客户端加重试。3 小时内要。
+        同一笔订单不能扣两次。
+agent   harness task new "Add retry to the payment client" --due 3h \
+            --dod "The same order is not charged twice" \
+            --check "Retry tests pass :: make test-retry"
+        ……干活……
+agent   （试图停下来）
+harness Do not stop here. Task T-…-add-retry is not done — due in 2h10m [sprint].
+        - D2 Retry tests pass — exit 1 — `make test-retry` … FAILED test_backoff
+agent   ……修复、提交、推送……
+agent   harness done --summary "Payment client retries three times; one order, one charge"
+harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three times; one order, one charge
+          evidence: E-20260301-9d8892
+```
+
+你审查这份记录：
+
+| 审查问题 | 在仓库里运行 |
+|---|---|
+| 还有什么未完成，或谁在等我拍板？ | `harness brief` |
+| 哪些验收条件还没过？ | `harness dod check` |
+| 具体跑了什么命令，对应哪个提交？ | `harness evidence show E-20260301-9d8892`（换成实际输出的编号） |
+
+当 Agent 伸手去做一件不能撤销的事时，席位会停下来等你：
+
+```text
+agent   git push --force origin main
+harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
+你      approve R-20260301-a1b2c3
+```
+
+关掉这场会话。用同一位工程师、在同一工作目录另开一场，问还剩什么、怎样才算做完。`harness brief` 从交接里回答，无需再贴第一场聊天。
+
+这就是 **做出来**：一个想法变成了人可以验收的已核对工作，下一场会话还能接着干。**找到客户**、**卖出去**、**持续改进**仍在[路线图](#今天能跑起来什么与正在建什么)上。要把这个席位接到你的仓库，先看[安装](#安装)，然后：
+
+```sh
+cd 你的仓库
+harness init                      # 自动识别验证命令（make verify、npm test、cargo test……）
+git add .harness && git commit -m "adopt harness"
+```
 
 ## 瓶颈不再是「写出来」
 
@@ -182,47 +237,6 @@ Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate`
 [配置说明](docs/configuration.zh-CN.md) · [命令手册](docs/cli.zh-CN.md)。
 `docs/` 下的每一页都提供英文与简体中文两个版本，带双语链接的完整索引见
 [docs/README.zh-CN.md](docs/README.zh-CN.md) · [docs/README.md](docs/README.md)。
-
-## 一分钟上手
-
-```sh
-cd 你的仓库
-harness init                      # 自动识别验证命令（make verify、npm test、cargo test……）
-git add .harness && git commit -m "adopt harness"
-```
-
-在仓库中启动 Agent（下面假设已启用 stop hook，且项目有 `make test-retry`；请替换为自己项目的测试命令）：
-
-```text
-你      给支付客户端加重试。3 小时内要。
-agent   harness task new "Add retry to the payment client" --due 3h \
-            --dod "Idempotency reviewed" --check "Retry tests pass :: make test-retry"
-        ……干活……
-agent   （试图停下来）
-harness Do not stop here. Task T-…-add-retry is not done — due in 2h10m [sprint].
-        - D2 Retry tests pass — exit 1 — `make test-retry` … FAILED test_backoff
-agent   ……修复、提交、推送……
-agent   harness done --summary "Payment client retries three times, idempotently"
-harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three times, idempotently
-          evidence: E-20260301-9d8892
-```
-
-注意这里把「幂等性评审」单独列成了一条验收项：单元测试通过本身，并不能证明“扣款成功但响应超时后重试”不会造成重复扣款。
-
-| 审查问题 | 在仓库里运行 |
-|---|---|
-| 还有什么未完成，或谁在等我拍板？ | `harness brief` |
-| 哪些验收条件还没过？ | `harness dod check` |
-| 具体跑了什么命令，对应哪个提交？ | `harness evidence show E-20260301-9d8892`（换成实际输出的编号） |
-
-当 Agent 触及不可撤销的操作时，闸门会拦下来问你：
-
-```text
-agent   git push --force origin main
-harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-你      approve R-20260301-a1b2c3
-```
 
 ## 支持的工具
 

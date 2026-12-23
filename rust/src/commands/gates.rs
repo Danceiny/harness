@@ -37,6 +37,7 @@ use crate::leases;
 use crate::paths::{self, Project};
 use crate::retro;
 use crate::shell;
+use crate::snapshot;
 use crate::tasks::{self, Task};
 use crate::tools;
 use crate::util::{self, HarnessError, Result};
@@ -206,6 +207,14 @@ fn request_line(request: &Value) -> String {
     )
 }
 
+/// One document for another program: its schema first, then its fields.
+fn say_json(schema: &str, fields: Vec<(&str, Value)>) -> Result<i32> {
+    let mut all = vec![("schema", Value::String(schema.to_string()))];
+    all.extend(fields);
+    say(&auth::python_json(&util::object(all), false, false, Some(2)));
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     let project = maybe_project();
     let states: &[&str] = if args.flag("all") { &[] } else { &["pending"] };
@@ -217,6 +226,10 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
         },
         states,
     )?;
+    if args.flag("json") {
+        let requests = listed.iter().map(snapshot::request).collect();
+        return say_json(snapshot::REQUESTS, vec![("requests", Value::Array(requests))]);
+    }
     if listed.is_empty() {
         say(&format!(
             "No {}requests.",
@@ -442,6 +455,10 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
 
 pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     let request = auth::get_request(&args.first(""))?;
+    if args.flag("json") {
+        say_json(snapshot::REQUEST, vec![("request", snapshot::request(&request))])?;
+        return Ok(auth::exit_code(&text_of(&request, "state")));
+    }
     say(&request_line(&request));
     let task = text_of(&request, "task");
     say(&format!(
@@ -1211,6 +1228,9 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
         _ => 20,
     };
     let listed = evidence::entries(&project, limit, args.given("task").unwrap_or_default());
+    if args.flag("json") {
+        return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(listed))]);
+    }
     if listed.is_empty() {
         say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
     }
@@ -1237,6 +1257,31 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     let project = project()?;
     let found = evidence::load_anywhere(&project, &args.first(""))?;
     let meta = &found.evidence;
+    if args.flag("json") {
+        let record = serde_json::to_value(meta).map_err(|error| HarnessError::new(error.to_string()))?;
+        let log = Path::new(&meta.path.clone().unwrap_or_default()).join("output.log");
+        let output = if args.flag("log") {
+            std::fs::read(&log)
+                .map(|bytes| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
+                .unwrap_or(Value::Null) // no log is not an empty log
+        } else if log.is_file() {
+            Value::String(evidence::tail(&log, evidence::TAIL_LINES_FAIL))
+        } else {
+            Value::Null
+        };
+        return say_json(
+            snapshot::EVIDENCE,
+            vec![
+                ("evidence", record),
+                (
+                    "recorded_by",
+                    found.engineer.clone().map(Value::String).unwrap_or(Value::Null),
+                ),
+                ("output", output),
+                ("output_complete", Value::Bool(args.flag("log"))),
+            ],
+        );
+    }
     say(&evidence::receipt(meta));
     for key in [
         "label", "task", "cwd", "started", "branch", "engineer", "platform",
@@ -2804,6 +2849,17 @@ pub fn cmd_ask_add(args: &Args) -> Result<i32> {
 pub fn cmd_ask_list(args: &Args) -> Result<i32> {
     let task = task_ref(args)?.id;
     let listed = asks::load(&task)?;
+    if args.flag("json") {
+        let asks = listed
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| HarnessError::new(error.to_string()))?;
+        return say_json(
+            snapshot::ASKS,
+            vec![("task", Value::String(task)), ("asks", Value::Array(asks))],
+        );
+    }
     if listed.is_empty() {
         say(&format!("No asks recorded for {}.", task));
         return Ok(EXIT_OK);

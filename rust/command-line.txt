@@ -6,7 +6,7 @@ ask
 ask add	--by --for --task --who --why -t
 ask answer	--task -t
 ask board	
-ask list	--task -t
+ask list	--json --task -t
 ask reply	
 ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
@@ -19,14 +19,14 @@ auth codex-reply	--binding
 auth deny	--note
 auth grant	--all-projects --expires --like --note --project --scope
 auth grants	
-auth list	--all --everywhere -a
+auth list	--all --everywhere --json -a
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t
 auth revoke	
-auth show	
+auth show	--json
 auth wait	--timeout
 auth withdraw	--why
-board	--team
+board	--json --team
 bootstrap	--write
 brief	--mode --source
 channel	
@@ -67,8 +67,8 @@ engineer default
 engineer list	
 engineer remove	--yes
 evidence	
-evidence list	--limit --task -t
-evidence show	--log
+evidence list	--json --limit --task -t
+evidence show	--json --log
 evolve	
 evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
 evolve list	--kind

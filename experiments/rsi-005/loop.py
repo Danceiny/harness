@@ -25,6 +25,7 @@ tokens). The economics ledger, caps, dedupe, task, journal, ask and git worktree
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -42,7 +43,7 @@ DEFAULT_REPO = HERE.parent.parent
 STATE_SCHEMA = "harness.rsi005.state/v1"
 REJECTION_SCHEMA = "harness.rsi005.rejection/v1"
 STEPS = ["plan", "select", "candidate", "compare", "reverify", "decide", "next"]
-TERMINAL = {"awaiting_owner", "stopped_no_qualified_candidate", "stopped_budget", "error"}
+TERMINAL = {"awaiting_owner", "stopped_no_qualified_candidate", "stopped_budget", "error", "pilot_stopped"}
 STOP_TEXT = {
     "stopped_budget": "round stopped: economics budget would be exceeded",
     "stopped_human_pause": "round stopped: human pause",
@@ -51,7 +52,18 @@ STOP_TEXT = {
 }
 
 
+_FIXED_NOW = ""
+
+
+def set_fixed_now(value):
+    """Pin the loop's own clock for a fixed-clock run (RSI-015 `--now`)."""
+    global _FIXED_NOW
+    _FIXED_NOW = value or ""
+
+
 def now_iso():
+    if _FIXED_NOW:
+        return _FIXED_NOW
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -103,6 +115,26 @@ class StopRound(Exception):
         self.need = need
         self.recommend = recommend
         self.extra = extra or {}
+
+
+class ScheduleEnd(Exception):
+    """RSI-015: the timing policy ended this scheduling without starting a candidate.
+
+    A deferred candidate (or a missing mapping, an exhausted budget, no candidate) is not a
+    failure: the scheduling ends normally, nothing is reserved, the task stays open, and the
+    next trigger re-evaluates at the current clock.
+    """
+
+    def __init__(self, outcome, reason, detail="", extra=None):
+        super().__init__(reason)
+        self.outcome = outcome
+        self.reason = reason
+        self.detail = detail
+        self.extra = extra or {}
+
+    @property
+    def status(self):
+        return f"scheduled_{self.outcome}"
 
 
 def find_cargo():
@@ -187,8 +219,64 @@ class Context:
         self.env.pop("HARNESS_NOW", None)
         self.crash_after = args.crash_after or ""
         self.crash_after_reserve = bool(args.crash_after_reserve)
+        # RSI-015 (#90): the switchable timing policy. OFF by default; with it OFF none of the
+        # attributes below are read and the original #22 path runs unchanged.
+        flag = getattr(args, "timing_policy", None)
+        self.timing_policy = (flag or round_def.get("timing_policy") or "off").lower()
+        if self.timing_policy not in ("off", "on"):
+            raise LoopError(f"unknown --timing-policy {self.timing_policy!r}; expected off or on")
+        self.timing_file = getattr(args, "timing", "") or round_def.get("timing", "") or ""
+        self.timing_map = getattr(args, "timing_map", "") or round_def.get("timing_map", "") or ""
+        self.fixed_now = getattr(args, "now", "") or ""
+        self.events_file = getattr(args, "events", "") or ""
+        self.deferral_state_path = Path(
+            getattr(args, "deferral_state", "") or (self.state_dir / "deferrals.json")
+        ).expanduser().resolve()
+        self.started_path = Path(
+            getattr(args, "started", "") or (self.state_dir / "started.json")
+        ).expanduser().resolve()
+        self.model = self.config.get("ledger_model", "sonnet")
+        if self.fixed_now:
+            # A fixed-clock run made by `--now` (RSI-015): the harness ledger/task timestamps and
+            # the loop's own event timestamps follow it.
+            self.env["HARNESS_NOW"] = self.fixed_now
+            set_fixed_now(self.fixed_now)
+        self._policy = None
+        self.pilot = None
         self.state_path = self.state_dir / f"{round_def['id']}.json"
         self.state = self.load_state()
+        self.restore_selection()
+
+    @property
+    def policy_on(self):
+        return self.timing_policy == "on"
+
+    def policy(self):
+        """The RSI-015 timing policy module, loaded on first use (only when the policy is ON)."""
+        if self._policy is None:
+            path = HERE.parent / "rsi-015" / "policy.py"
+            if not path.is_file():
+                raise LoopError(f"timing policy module not found at {path}")
+            spec = importlib.util.spec_from_file_location("rsi015_policy", str(path))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self._policy = module
+        return self._policy
+
+    def policy_now(self):
+        return self.fixed_now or now_iso()
+
+    def restore_selection(self):
+        """Re-apply a persisted selection so a resume uses the selected candidate, not rank 1."""
+        selected = self.state.get("selected_candidate")
+        if self.policy_on and isinstance(selected, dict) and isinstance(selected.get("plan"), dict):
+            plan = dict(selected["plan"])
+            plan.setdefault("id", selected.get("candidate_id"))
+            merged = dict(self.round_def.get("candidate") or {})
+            merged.update(plan)
+            self.round_def["candidate"] = merged
+            if selected.get("pilot"):
+                self.pilot = selected["pilot"]
 
     def econ_round_id(self):
         return self.round_def.get("economics_round_id") or f"econ-{self.round_def['id']}"
@@ -462,7 +550,7 @@ def budget_snapshot(ctx):
     }
 
 
-def reserve_call(ctx, step, call_id, candidate_id, tokens):
+def reserve_call(ctx, step, call_id, candidate_id, tokens, cost_micro=None):
     args = [
         "economics",
         "reserve",
@@ -482,6 +570,9 @@ def reserve_call(ctx, step, call_id, candidate_id, tokens):
         str(tokens),
         "--json",
     ]
+    if cost_micro is not None:
+        # RSI-015 pilot: bound the reservation's cost estimate by the pilot's absolute cap too.
+        args[-1:-1] = ["--cost", f"{int(cost_micro) / 1_000_000:.6f}"]
     res = ctx.harness_call(args, cwd=ctx.scratch_repo)
     data = parse_json(res["stdout"]) or {}
     if res["code"] == 0 and data.get("ok"):
@@ -499,6 +590,9 @@ def reserve_call(ctx, step, call_id, candidate_id, tokens):
             recommend="start a new round with a larger absolute budget",
             extra={"reconcile": ledger_reconcile(ctx), "requested_tokens": tokens, "step": step},
         )
+    if reason == "replay_only" and ctx.policy_on:
+        # RSI-015: no absolute caps declared -> offline replay only, never dispatch a paid call.
+        raise ScheduleEnd("offline_only", "economics round is replay-only", detail=detail)
     raise LoopError(f"economics reserve failed ({res['code']}): {detail or res['stdout'].strip()}")
 
 
@@ -651,20 +745,27 @@ def step_plan(ctx):
     created = False
     if shown["code"] != 0:
         caps = ctx.round_def["budget"]
-        res = ctx.harness_call(
-            [
-                "economics",
-                "round",
-                "--id",
-                econ_id,
-                "--tokens",
-                str(caps["tokens"]),
-                "--cost",
-                str(caps["cost_usd"]),
-                "--json",
-            ],
-            cwd=ctx.scratch_repo,
-        )
+        if ctx.policy_on and (caps.get("tokens") in (None, "", 0) or caps.get("cost_usd") in (None, "", 0)):
+            # RSI-015: no absolute token and cost caps -> a replay-only round; the policy then
+            # ends scheduling offline and never dispatches a paid task.
+            res = ctx.harness_call(
+                ["economics", "round", "--id", econ_id, "--uncapped", "--json"], cwd=ctx.scratch_repo
+            )
+        else:
+            res = ctx.harness_call(
+                [
+                    "economics",
+                    "round",
+                    "--id",
+                    econ_id,
+                    "--tokens",
+                    str(caps["tokens"]),
+                    "--cost",
+                    str(caps["cost_usd"]),
+                    "--json",
+                ],
+                cwd=ctx.scratch_repo,
+            )
         if res["code"] != 0:
             raise LoopError(f"economics round failed: {(res['stderr'] or res['stdout']).strip()}")
         shown = ctx.harness_call(["economics", "round", "--id", econ_id, "--json"], cwd=ctx.scratch_repo)
@@ -673,6 +774,7 @@ def step_plan(ctx):
     ctx.state["budget"] = {
         "economics_round": econ_id,
         "created": created,
+        "capped": budget.get("capped"),
         "caps": {"tokens": budget.get("token_cap"), "cost_usd": (budget.get("cost_ceiling_micro") or 0) / 1_000_000},
         "cost_ceiling_micro": budget.get("cost_ceiling_micro"),
         "split": budget.get("split"),
@@ -690,7 +792,135 @@ def step_plan(ctx):
     }
 
 
+# --- RSI-015 timing policy (issue #90): schedule BEFORE candidate/reserve/paid call ---------------
+
+
+def load_started(path):
+    """Candidates that already started once: {candidate_id: {round_id, status}}. Never redone."""
+    value = read_json(path, {})
+    if isinstance(value, dict) and isinstance(value.get("started"), dict):
+        return value["started"]
+    return value if isinstance(value, dict) else {}
+
+
+def record_started(path, candidate_id, entry):
+    doc = read_json(path, {})
+    if not (isinstance(doc, dict) and isinstance(doc.get("started"), dict)):
+        doc = {"schema": "harness.rsi015.started/v1", "started": {}}
+    doc["started"][candidate_id] = entry
+    write_json(path, doc)
+
+
+def load_events(path):
+    if not path:
+        return []
+    doc = read_json(path)
+    if isinstance(doc, list):
+        return doc
+    if isinstance(doc, dict) and isinstance(doc.get("events"), list):
+        return doc["events"]
+    raise LoopError(f"cannot read timing events file {path}")
+
+
+def timing_policy_eval(ctx):
+    """Evaluate the timing policy at the current clock: real queue + timing, mapping, budget,
+    pause, parent suggestion, deferral state and events. Returns the decision record."""
+    policy = ctx.policy()
+    res = ctx.harness_call(["evolve", "queue", "--json"], cwd=ctx.scratch_repo)
+    queue_doc = parse_json(res["stdout"])
+    timing_error = ""
+    if not ctx.timing_file:
+        timing_error = "no --timing FILE given: there is no #86 timing decision to read"
+        queue_doc = queue_doc if isinstance(queue_doc, dict) else {}
+    else:
+        timing_path = Path(ctx.timing_file)
+        timing_path = timing_path if timing_path.is_absolute() else (ctx.repo / timing_path)
+        if not timing_path.is_file():
+            timing_error = f"timing file not found: {timing_path}"
+        else:
+            tres = ctx.harness_call(
+                ["evolve", "queue", "--timing", str(timing_path.resolve()), "--json"], cwd=ctx.scratch_repo
+            )
+            parsed = parse_json(tres["stdout"])
+            if tres["code"] != 0 or not isinstance(parsed, dict):
+                timing_error = "evolve queue --timing failed: " + (
+                    tres["stderr"].strip() or tres["stdout"].strip() or f"exit {tres['code']}"
+                )[:400]
+            else:
+                queue_doc = parsed
+                queue_doc.setdefault("queue_ranked", [
+                    e.get("id") for e in (queue_doc.get("ranked") or [])[:5] if isinstance(e, dict)
+                ])
+    mapping_doc, gaps = policy.load_mapping(ctx.timing_map)
+    reconcile = ledger_reconcile(ctx)
+    pause = detect_pause(ctx)
+    # Parent round's suggestion: a mismatch is reported, never silently allowed.
+    parent_check = {"parent": ctx.round_def.get("parent_experiment", ""), "match": None}
+    parent_state = read_json(ctx.state_dir / f"{ctx.round_def.get('parent_experiment', '')}.json")
+    if isinstance(parent_state, dict) and parent_state.get("next_hypothesis"):
+        suggested = parent_state.get("next_hypothesis")
+        parent_check["parent_next_hypothesis"] = suggested
+        parent_check["this_hypothesis"] = ctx.round_def.get("hypothesis", "")
+        parent_check["match"] = suggested == ctx.round_def.get("hypothesis")
+    elif ctx.round_def.get("parent_experiment", "").startswith("rsi-005"):
+        parent_check["match"] = False
+        parent_check["note"] = "parent round state has no next_hypothesis to compare"
+    state_doc = policy.load_deferral_state(str(ctx.deferral_state_path))
+    started = load_started(ctx.started_path)
+    decision = policy.select(
+        queue_doc or {},
+        timing_error,
+        mapping_doc,
+        gaps,
+        ctx.round_def,
+        reconcile,
+        pause,
+        parent_check,
+        started,
+        state_doc,
+        load_events(ctx.events_file),
+        ctx.policy_now(),
+        model=ctx.model,
+    )
+    policy.save_deferral_state(str(ctx.deferral_state_path), state_doc)
+    decision["queue_ranked"] = [
+        e.get("id") for e in ((queue_doc or {}).get("ranked") or [])[:5] if isinstance(e, dict)
+    ] if isinstance(queue_doc, dict) else []
+    decision["queue_command_exit"] = res["code"]
+    decision["queue_raw"] = {
+        "ranked": [
+            {"id": e.get("id"), "slot": "ranked", "kind": e.get("kind"), "score": e.get("score"),
+             "hypothesis": (e.get("plan") or {}).get("hypothesis")}
+            for e in ((queue_doc or {}).get("ranked") or []) if isinstance(e, dict)
+        ],
+        "exploration": [
+            {"id": e.get("id"), "slot": "exploration", "kind": e.get("kind"), "score": e.get("score"),
+             "hypothesis": (e.get("plan") or {}).get("hypothesis")}
+            for e in ((queue_doc or {}).get("exploration") or []) if isinstance(e, dict)
+        ],
+        "reopened": [
+            {"id": e.get("id"), "slot": "reopened", "kind": e.get("kind"), "score": e.get("score"),
+             "hypothesis": (e.get("plan") or {}).get("hypothesis")}
+            for e in ((queue_doc or {}).get("reopened") or []) if isinstance(e, dict)
+        ],
+    }
+    timing = (queue_doc or {}).get("timing") if isinstance(queue_doc, dict) else None
+    decision["timing"] = {
+        "as_of": (timing or {}).get("as_of") if isinstance(timing, dict) else None,
+        "decisions": [
+            {k: row.get(k) for k in ("id", "version", "decision", "reason", "next", "authorization", "signal")}
+            for row in ((timing or {}).get("decisions") or []) if isinstance(row, dict)
+        ] if isinstance(timing, dict) else [],
+        "error": timing_error,
+    }
+    return decision
+
+
 def step_select(ctx):
+    return step_select_original(ctx)
+
+
+def step_select_original(ctx):
     res = ctx.harness_call(["evolve", "queue", "--json"], cwd=ctx.scratch_repo)
     queue = parse_json(res["stdout"])
     ranked = []
@@ -714,6 +944,188 @@ def step_select(ctx):
         "queue_command_exit": res["code"],
         "queue_ranked": ranked,
         "queue_note": "the scratch home holds no historical signals, so the round's hypothesis comes from the parent next_hypothesis; the real queue command is still recorded",
+    }
+
+
+def _record_pilot_step(ctx, step, call_id, reserved_tokens, settle):
+    """RSI-015: record one pilot step's measured usage and whether an absolute cap was hit."""
+    progress = ctx.state.setdefault("pilot_progress", {
+        "question": ctx.pilot.get("question"),
+        "max_tokens": ctx.pilot.get("max_tokens"),
+        "max_cost_micro": ctx.pilot.get("max_cost_micro"),
+        "stop_if": ctx.pilot.get("stop_if"),
+        "stop_after_step": ctx.pilot.get("stop_after_step", "compare"),
+        "steps": [],
+    })
+    usage = settle.get("usage") or {}
+    tokens = int(usage.get("input", 0) or 0) + int(usage.get("output", 0) or 0)
+    progress["steps"].append({
+        "step": step,
+        "call_id": call_id,
+        "reserved_tokens": reserved_tokens,
+        "usage": settle.get("usage"),
+        "tokens": tokens,
+        "cost_micro": settle.get("cost_micro") or 0,
+    })
+    spent_tokens = sum(int(s.get("tokens") or 0) for s in progress["steps"])
+    spent_cost = sum(int(s.get("cost_micro") or 0) for s in progress["steps"])
+    max_tokens = int(ctx.pilot.get("max_tokens") or 0)
+    max_cost = int(ctx.pilot.get("max_cost_micro") or 0)
+    progress["spent"] = {"tokens": spent_tokens, "cost_micro": spent_cost}
+    progress["cap_reached"] = spent_tokens >= max_tokens or spent_cost >= max_cost
+    ctx.state["pilot_progress"] = progress
+    ctx.save()
+    if progress["cap_reached"]:
+        stop_reason = "cap_reached"
+        reason = "pilot reached its cap: %d/%d tokens, %d/%d micro-USD" % (spent_tokens, max_tokens, spent_cost, max_cost)
+    else:
+        stop_reason = "question_answered" if step == ctx.pilot.get("stop_after_step", "compare") else ""
+        reason = ""
+    if stop_reason:
+        ctx.state["pilot_stop"] = {
+            "candidate_id": ctx.round_def["candidate"]["id"],
+            "stopped": True,
+            "stop_reason": stop_reason,
+            "cap": {"max_tokens": max_tokens, "max_cost_micro": max_cost},
+            "spent": {"tokens": spent_tokens, "cost_micro": spent_cost},
+            "step": step,
+            "question": ctx.pilot.get("question"),
+            "stop_if": ctx.pilot.get("stop_if"),
+            "detail": reason,
+        }
+        ctx.save()
+        ctx.trigger("pilot_stopped", candidate_id=ctx.state["pilot_stop"]["candidate_id"],
+                    stop_reason=stop_reason, spent=ctx.state["pilot_stop"]["spent"],
+                    cap=ctx.state["pilot_stop"]["cap"])
+
+
+def _pilot_may_reserve(ctx, step, requested_tokens):
+    """A pilot reserves only inside its remaining absolute caps; returns the cost cap or None.
+
+    A reserve that would exceed a cap is never made: the scheduling ends as `pilot_cap`.
+    """
+    if not (ctx.policy_on and ctx.pilot):
+        return None
+    progress = ctx.state.get("pilot_progress") or {}
+    spent = progress.get("spent") or {"tokens": 0, "cost_micro": 0}
+    max_tokens = int(ctx.pilot.get("max_tokens") or 0)
+    max_cost = int(ctx.pilot.get("max_cost_micro") or 0)
+    remaining_tokens = max_tokens - int(spent.get("tokens") or 0)
+    remaining_cost = max_cost - int(spent.get("cost_micro") or 0)
+    if int(requested_tokens) > remaining_tokens or remaining_cost <= 0:
+        detail = "%s reserve of %s tokens exceeds the remaining pilot cap %s tokens / %s micro-USD" % (
+            step, requested_tokens, remaining_tokens, remaining_cost)
+        ctx.state["pilot_stop"] = {
+            "candidate_id": ctx.round_def["candidate"]["id"],
+            "stopped": True,
+            "stop_reason": "cap_would_be_exceeded",
+            "cap": {"max_tokens": max_tokens, "max_cost_micro": max_cost},
+            "spent": spent,
+            "step": step,
+            "reservation": {"status": "not_reserved", "call_id": f"{ctx.round_def['id']}:{step}", "detail": detail},
+            "settlement": {"reason": "not_dispatched"},
+        }
+        ctx.save()
+        ctx.trigger("pilot_stopped", candidate_id=ctx.state["pilot_stop"]["candidate_id"],
+                    stop_reason="cap_would_be_exceeded", spent=spent, cap=ctx.state["pilot_stop"]["cap"])
+        raise ScheduleEnd("pilot_cap", "pilot cap would be exceeded", detail=detail,
+                          extra={"pilot_stop": ctx.state["pilot_stop"]})
+    return remaining_cost
+
+
+SCHEDULE_END_TEXT = {
+    "pilot_cap": "scheduling ended: pilot cap would be exceeded",
+    "deferred_this_round": "scheduling ended: deferred to next review",
+    "no_candidate": "scheduling ended: no candidate",
+    "no_eligible_candidate": "scheduling ended: no eligible candidate",
+    "budget_insufficient": "scheduling ended: budget insufficient",
+    "human_pause": "scheduling ended: human pause",
+    "authorization_required": "scheduling ended: authorization required",
+    "missing_mapping": "scheduling ended: missing candidate mapping",
+    "missing_evidence": "scheduling ended: missing key evidence",
+    "offline_only": "scheduling ended: offline replay only (no absolute caps)",
+    "expired_requires_owner": "scheduling ended: deferred item expired, fallback executor decides",
+}
+
+
+def step_select_policy(ctx):
+    """RSI-015 selection: run the timing policy BEFORE building any candidate or reserving."""
+    decision = timing_policy_eval(ctx)
+    ctx.state["timing_policy"] = "on"
+    ctx.state["timing_decision"] = decision
+    ctx.state["skipped_candidates"] = decision.get("skipped", [])
+    ctx.save()
+    if decision.get("outcome") != "selected" or not decision.get("selected"):
+        ctx.state["selected_candidate"] = None
+        ctx.save()
+        raise ScheduleEnd(
+            decision.get("outcome", "no_candidate"),
+            f"timing policy outcome {decision.get('outcome')}",
+            detail=decision.get("detail", ""),
+            extra={"timing_decision": decision, "next_review": decision.get("next_review")},
+        )
+    chosen = decision["selected"]
+    plan = dict(chosen.get("plan") or {})
+    plan.setdefault("id", chosen["candidate_id"])
+    merged = dict(ctx.round_def.get("candidate") or {})
+    merged.update(plan)
+    ctx.round_def["candidate"] = merged
+    ctx.pilot = chosen.get("pilot")
+    ctx.state["selected_candidate"] = {
+        "candidate_id": chosen["candidate_id"],
+        "queue_id": chosen.get("queue_id"),
+        "timing_case_id": chosen.get("timing_case_id"),
+        "slot": chosen.get("slot"),
+        "decision": chosen.get("decision"),
+        "reason": chosen.get("reason"),
+        "via": chosen.get("via"),
+        "pilot": chosen.get("pilot"),
+        "plan": plan,
+    }
+    ctx.state["candidate_id"] = chosen["candidate_id"]
+    ctx.save()
+    ctx.trigger(
+        "timing_selected",
+        candidate_id=chosen["candidate_id"],
+        queue_id=chosen.get("queue_id"),
+        decision=chosen.get("decision"),
+        via=chosen.get("via"),
+        skipped=[
+            {"candidate_id": s.get("candidate_id"), "queue_id": s.get("queue_id"), "reason": s.get("reason")}
+            for s in decision.get("skipped", [])
+        ],
+    )
+    selected_from = ctx.round_def.get("selected_from", "experiment plan")
+    parent = ctx.round_def.get("parent_experiment", "")
+    parent_match = (decision.get("checks", {}).get("parent") or {}).get("match")
+    if parent_match is not None:
+        selected_from = f"{parent} next_hypothesis ({'matched' if parent_match else 'mismatch'})"
+    return {
+        "selected_from": selected_from,
+        "hypothesis": ctx.round_def["hypothesis"],
+        "candidate_id": chosen["candidate_id"],
+        "queue_id": chosen.get("queue_id"),
+        "timing_case_id": chosen.get("timing_case_id"),
+        "slot": chosen.get("slot"),
+        "decision": chosen.get("decision"),
+        "timing_reason": chosen.get("reason"),
+        "via": chosen.get("via"),
+        "pilot": chosen.get("pilot"),
+        "parent_experiment": parent,
+        "parent_next_hypothesis_match": parent_match,
+        "parent_hypothesis_warning": "parent_hypothesis_mismatch" in (decision.get("warnings") or []),
+        "queue_command_exit": decision.get("queue_command_exit"),
+        "queue_ranked": decision.get("queue_ranked", []),
+        "queue_raw": decision.get("queue_raw", {}),
+        "timing": decision.get("timing", {}),
+        "timing_policy": "on",
+        "skipped_candidates": decision.get("skipped", []),
+        "evaluated": decision.get("evaluated", []),
+        "next_review": decision.get("next_review"),
+        "exploration_slot_preserved": decision.get("exploration_slot_preserved"),
+        "checks": decision.get("checks", {}),
+        "warnings": decision.get("warnings", []),
+        "queue_note": "the real evolve queue --timing output drove the selection; the candidate was chosen before any reserve",
     }
 
 
@@ -747,7 +1159,20 @@ def step_candidate(ctx):
             "idempotent_replay_of_completed_candidate_step": True,
         }
 
-    reserve = reserve_call(ctx, "candidate", call_id, candidate_id, cand_def["reserve_tokens"])
+    pilot_cap_micro = _pilot_may_reserve(ctx, "candidate", cand_def["reserve_tokens"])
+
+    reserve = reserve_call(ctx, "candidate", call_id, candidate_id, cand_def["reserve_tokens"],
+                           cost_micro=pilot_cap_micro)
+    if ctx.policy_on:
+        # RSI-015: the candidate has started (a reservation is held): a later scheduling must
+        # never start the same candidate a second time, even if this round is interrupted.
+        existing_started = load_started(ctx.started_path)
+        if candidate_id not in existing_started:
+            record_started(ctx.started_path, candidate_id, {
+                "round_id": round_id,
+                "status": "started",
+                "at": now_iso(),
+            })
     ctx.state["steps"]["candidate"] = {
         "status": "reserved",
         "idempotency_key": ctx.step_key("candidate"),
@@ -900,6 +1325,8 @@ def step_candidate(ctx):
 
     usage = cand_def.get("proposal_usage", {})
     settle = settle_call(ctx, call_id, usage, f"{round_id}:candidate:settle")
+    if ctx.policy_on and ctx.pilot:
+        _record_pilot_step(ctx, "candidate", call_id, cand_def["reserve_tokens"], settle)
     submission = {
         "key": key,
         "round_id": round_id,
@@ -941,7 +1368,9 @@ def step_compare(ctx):
     plan_path = ctx.artifacts / "compare-plan.json"
 
     call_id = f"{round_id}:compare"
-    reserve = reserve_call(ctx, "compare", call_id, candidate_id, compare_def.get("reserve_tokens", 15000))
+    pilot_cap_micro = _pilot_may_reserve(ctx, "compare", compare_def.get("reserve_tokens", 15000))
+    reserve = reserve_call(ctx, "compare", call_id, candidate_id, compare_def.get("reserve_tokens", 15000),
+                           cost_micro=pilot_cap_micro)
     ctx.state["steps"]["compare"] = {
         "status": "reserved",
         "idempotency_key": ctx.step_key("compare"),
@@ -1031,7 +1460,7 @@ def step_compare(ctx):
             }
         )
     outcomes = candidate_comparison.get("outcomes") or []
-    return {
+    result = {
         "plan_path": str(plan_path),
         "report_path": str(report_path),
         "exit_code": res["code"],
@@ -1053,6 +1482,12 @@ def step_compare(ctx):
             "note": "deterministic offline fake agent; usage is simulated (fixture-declared), not a model call",
         },
     }
+    if ctx.policy_on and ctx.pilot:
+        # RSI-015: a pilot records actual usage after each step and stops at its absolute cap or
+        # once the question is answered (the registered stop condition).
+        _record_pilot_step(ctx, "compare", call_id, compare_def.get("reserve_tokens", 15000),
+                           {"usage": usage if tokens_known and runs else None, "cost_micro": (settle or {}).get("cost_micro") or 0})
+    return result
 
 
 def step_reverify(ctx):
@@ -1439,6 +1874,16 @@ def step_next(ctx):
             }
     result["task_close"] = task_close
     state["result"] = result
+    if ctx.policy_on:
+        # RSI-015: this candidate has started (submitted, compared, reverified); a later
+        # scheduling must not redo it.
+        record_started(ctx.started_path, ctx.round_def["candidate"]["id"], {
+            "round_id": round_id,
+            "status": state.get("status"),
+            "outcome": outcome,
+            "decision": decision,
+            "at": finished,
+        })
     return {
         "outcome": outcome,
         "decision": decision,
@@ -1550,6 +1995,66 @@ def finalize_stop(ctx, stop, step):
     ctx.save()
 
 
+def finalize_schedule_end(ctx, end, step):
+    """RSI-015: a scheduling that ends without starting a candidate (deferred, no candidate,
+    budget insufficient, human pause, missing mapping...). Nothing is reserved or blocked; the
+    record says what happened and the next review time, trigger and owner when there is one."""
+    state = ctx.state
+    status = end.status
+    state["status"] = status
+    state["resume_from"] = step
+    state["scheduling"] = {
+        "at": now_iso(),
+        "status": status,
+        "outcome": end.outcome,
+        "step": step,
+        "reason": end.reason,
+        "detail": end.detail,
+        "next_review": (end.extra or {}).get("next_review"),
+        "timing_decision": (end.extra or {}).get("timing_decision"),
+    }
+    if end.extra:
+        state["scheduling"].update({k: v for k, v in end.extra.items() if k != "timing_decision"})
+    entry = state["steps"].get(step, {})
+    if entry.get("status") != "done":
+        entry["status"] = "scheduled_end"
+        entry["idempotency_key"] = entry.get("idempotency_key") or ctx.step_key(step)
+        entry["schedule_end"] = state["scheduling"]
+        entry["updated_at"] = now_iso()
+        state["steps"][step] = entry
+    state.setdefault("schedulings", []).append({
+        "at": now_iso(),
+        "status": status,
+        "outcome": end.outcome,
+        "detail": end.detail,
+        "next_review": state["scheduling"].get("next_review"),
+    })
+    try:
+        snap = budget_snapshot(ctx)
+        state.setdefault("budget", {}).update(snap)
+        state["cost"] = {
+            "tokens": snap.get("committed_tokens", 0),
+            "cost_micro": snap.get("committed_cost_micro", 0),
+            "cost_usd": round((snap.get("committed_cost_micro") or 0) / 1_000_000, 6),
+            "token_cap": snap.get("token_cap"),
+            "cost_ceiling_micro": snap.get("cost_ceiling_micro"),
+            "rsi_share_tokens": snap.get("rsi_share_tokens"),
+            "rsi_share_cost_micro": snap.get("rsi_share_cost_micro"),
+        }
+    except Exception as error:  # noqa: BLE001 - ending must not fail because of a summary call
+        state["cost_error"] = str(error)
+    if step == "select":
+        # A scheduling that ended before a candidate started consumes no experiment slot and
+        # leaves the next hypothesis it would have tried recorded.
+        hypotheses = ctx.round_def.get("next_hypothesis", {})
+        if isinstance(hypotheses, dict):
+            state["next_hypothesis"] = hypotheses.get("accepted")
+        elif isinstance(hypotheses, str):
+            state["next_hypothesis"] = hypotheses
+    state["updated_at"] = now_iso()
+    ctx.save()
+
+
 def drive(ctx):
     state = ctx.state
     if state["status"] in TERMINAL:
@@ -1588,6 +2093,27 @@ def drive(ctx):
             continue
         pause = detect_pause(ctx)
         if pause.get("paused"):
+            if ctx.policy_on:
+                # RSI-015: a human pause ends the scheduling (distinct from deferred/no candidate);
+                # no candidate is built and nothing is reserved.
+                decision = {
+                    "schema": "harness.rsi015.decision/v1",
+                    "at": ctx.policy_now(),
+                    "policy": "on",
+                    "outcome": "human_pause",
+                    "selected": None,
+                    "skipped": [],
+                    "evaluated": [],
+                    "next_review": None,
+                    "detail": pause.get("reason", "human pause is set"),
+                }
+                ctx.state["timing_decision"] = decision
+                ctx.save()
+                finalize_schedule_end(
+                    ctx, ScheduleEnd("human_pause", "human pause is set",
+                                     detail=pause.get("reason", ""), extra={"pause": pause}), step)
+                print(f"scheduling ended: human pause: {pause.get('reason')}")
+                return 2
             stop = StopRound(
                 "stopped_human_pause",
                 "human pause flag is set",
@@ -1602,7 +2128,63 @@ def drive(ctx):
         state["resume_from"] = step
         ctx.save()
         try:
-            result = STEP_FUNCS[step](ctx)
+            if step == "select" and ctx.policy_on:
+                result = step_select_policy(ctx)
+            else:
+                result = STEP_FUNCS[step](ctx)
+        except ScheduleEnd as end:
+            if end.outcome == "pilot_cap":
+                # A pilot that cannot reserve another step inside its absolute caps has stopped:
+                # it is a terminal pilot outcome, not a retryable pause.
+                stop_record = ctx.state.get("pilot_stop") or {}
+                progress = ctx.state.get("pilot_progress") or {}
+                state["result"] = {
+                    "outcome": "pilot",
+                    "decision": "cap_would_be_exceeded",
+                    "candidate_id": ctx.round_def["candidate"]["id"],
+                    "pilot": ctx.pilot,
+                    "pilot_stop": stop_record,
+                    "pilot_progress": progress,
+                    "not_adopted": True,
+                    "adopted": False,
+                    "merged": False,
+                    "requires_owner_authorization": True,
+                }
+                state["status"] = "pilot_stopped"
+                state["resume_from"] = None
+                state["scheduling"] = {
+                    "at": now_iso(),
+                    "status": "pilot_stopped",
+                    "outcome": "pilot_cap",
+                    "stop_reason": "cap_would_be_exceeded",
+                    "detail": end.detail,
+                    "spent": stop_record.get("spent"),
+                    "cap": stop_record.get("cap"),
+                    "step": step,
+                    "next_review": None,
+                }
+                state.setdefault("schedulings", []).append(dict(state["scheduling"]))
+                state["cost"] = {
+                    "tokens": (stop_record.get("spent") or {}).get("tokens", 0),
+                    "cost_micro": (stop_record.get("spent") or {}).get("cost_micro", 0),
+                    "cost_usd": round(((stop_record.get("spent") or {}).get("cost_micro", 0) or 0) / 1_000_000, 6),
+                    "note": "pilot actual ledger spend, bounded by the registered pilot caps",
+                }
+                state["updated_at"] = now_iso()
+                ctx.save()
+                print(f"pilot stopped: cap_would_be_exceeded at step {step}: {end.detail}")
+                return 0
+            finalize_schedule_end(ctx, end, step)
+            print(f"{SCHEDULE_END_TEXT.get(end.outcome, 'scheduling ended')}: {end.outcome}")
+            if end.detail:
+                print(f"  detail: {end.detail}")
+            next_review = (end.extra or {}).get("next_review")
+            if next_review:
+                print(
+                    f"  next review: {next_review.get('at')} owner={next_review.get('owner')} "
+                    f"signal={next_review.get('signal')}"
+                )
+            return 0
         except SimulatedCrash as crash:
             state.setdefault("interruptions", []).append(
                 {"at": now_iso(), "point": crash.point, "simulated": True, "resume_from": step, "step": step}
@@ -1618,6 +2200,58 @@ def drive(ctx):
                 print(f"  detail: {stop.detail}")
             return 2
         ctx.mark_step(step, result)
+        if ctx.policy_on and ctx.pilot:
+            # RSI-015: a pilot stops at its absolute cap or once the question is answered.
+            stop_record = ctx.state.get("pilot_stop")
+            progress = ctx.state.get("pilot_progress") or {}
+            if isinstance(stop_record, dict) and stop_record.get("stopped") and (
+                step == ctx.pilot.get("stop_after_step", "compare") or progress.get("cap_reached")
+            ):
+                state["result"] = {
+                    "outcome": "pilot",
+                    "decision": stop_record.get("stop_reason", "pilot_stopped"),
+                    "candidate_id": ctx.round_def["candidate"]["id"],
+                    "pilot": ctx.pilot,
+                    "pilot_stop": stop_record,
+                    "pilot_progress": progress,
+                    "not_adopted": True,
+                    "adopted": False,
+                    "merged": False,
+                    "requires_owner_authorization": True,
+                    "note": "a pilot decision runs only the registered small experiment and stops at its cap or once the question is answered; adoption, merge and authorization stay in the original flow",
+                }
+                state["status"] = "pilot_stopped"
+                state["resume_from"] = None
+                try:
+                    state["cost"] = {
+                        "tokens": progress.get("spent", {}).get("tokens", 0),
+                        "cost_micro": progress.get("spent", {}).get("cost_micro", 0),
+                        "cost_usd": round((progress.get("spent", {}).get("cost_micro", 0) or 0) / 1_000_000, 6),
+                        "note": "pilot actual ledger spend (reserve + settle), bounded by the registered pilot caps",
+                    }
+                except Exception:  # noqa: BLE001
+                    pass
+                next_note = ctx.round_def.get("next_hypothesis")
+                if isinstance(next_note, dict):
+                    state["next_hypothesis"] = next_note.get("accepted")
+                elif isinstance(next_note, str):
+                    state["next_hypothesis"] = next_note
+                state["scheduling"] = {
+                    "at": now_iso(),
+                    "status": "pilot_stopped",
+                    "outcome": "pilot_stopped",
+                    "stop_reason": stop_record.get("stop_reason"),
+                    "spent": progress.get("spent"),
+                    "cap": stop_record.get("cap"),
+                    "next_review": None,
+                }
+                state.setdefault("schedulings", []).append(dict(state["scheduling"]))
+                ctx.save()
+                print(
+                    f"pilot stopped: {stop_record.get('stop_reason')} at step {step}; "
+                    f"spent={progress.get('spent')} cap={stop_record.get('cap')}"
+                )
+                return 0
         if ctx.crash_after and ctx.crash_after == step:
             next_step = STEPS[index + 1] if index + 1 < len(STEPS) else None
             state.setdefault("interruptions", []).append(
@@ -1722,6 +2356,13 @@ def cmd_status(args, config):
             print(f"  cost={state['cost']}")
         if state.get("next_hypothesis"):
             print(f"  next_hypothesis={state['next_hypothesis']}")
+        if state.get("scheduling"):
+            sched = state["scheduling"]
+            print(f"  scheduling: outcome={sched.get('outcome')} next_review={(sched.get('next_review') or {}).get('at')} "
+                  f"owner={(sched.get('next_review') or {}).get('owner')} signal={(sched.get('next_review') or {}).get('signal')}")
+        if state.get("selected_candidate"):
+            print(f"  selected_candidate={state['selected_candidate'].get('candidate_id')} "
+                  f"slot={state['selected_candidate'].get('slot')} via={state['selected_candidate'].get('via')}")
     return 0
 
 
@@ -1757,6 +2398,21 @@ def main(argv=None):
         action="store_true",
         help="simulate a crash after the economics reserve call, before settle (debug/test)",
     )
+
+    # RSI-015 (#90): the switchable timing policy. `--timing-policy off` (the default) runs the
+    # original #22 path unchanged.
+    run_parser.add_argument(
+        "--timing-policy",
+        default="",
+        choices=["", "off", "on"],
+        help="RSI-015 timing policy before candidate/reserve/paid calls (default off: original RSI-005 path)",
+    )
+    run_parser.add_argument("--timing", default="", help="RSI-015: the #86 timing cases file (as_of + cases)")
+    run_parser.add_argument("--timing-map", default="", help="RSI-015: candidate -> queue/timing mapping (harness.rsi015.policy/v1)")
+    run_parser.add_argument("--now", default="", help="RSI-015: fixed clock instant (RFC 3339 with offset)")
+    run_parser.add_argument("--events", default="", help="RSI-015: #88 clock events file (JSON list or {events: [...]})")
+    run_parser.add_argument("--deferral-state", default="", help="RSI-015: persisted deferral state file (default <state-dir>/deferrals.json)")
+    run_parser.add_argument("--started", default="", help="RSI-015: candidates that already started (default <state-dir>/started.json)")
 
     status_parser = sub.add_parser("status", parents=[common])
     status_parser.add_argument("--round", required=True)

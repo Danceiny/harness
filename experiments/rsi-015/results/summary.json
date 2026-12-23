@@ -1,0 +1,926 @@
+{
+  "schema": "harness.rsi015.demo/v1",
+  "provenance": {
+    "real": [
+      "evolve queue --timing (real binary, isolated HARNESS_HOME)",
+      "economics round/reserve/settle/reconcile (real binary, real ledger files)",
+      "RSI-014 deferral clock/engine (experiments/rsi-014)",
+      "policy selection (experiments/rsi-015/policy.py)"
+    ],
+    "simulated": [
+      "candidate proposal token usage is fixture-declared (no model call)",
+      "no rsi compare / rsi reverify is run by this scheduling demo",
+      "effective deliveries reflect only what the ledger was told (see effective_deliveries)"
+    ]
+  },
+  "protocol": {
+    "schema": "harness.rsi015.protocol/v1",
+    "candidate_a": "cand_rsi015_a_doc_fix",
+    "candidate_b": "cand_rsi015_b_explore",
+    "queue_id_a": "Q-edb47abb",
+    "queue_id_b": "Q-f03f9710",
+    "hypothesis": "A bounded source candidate is only started when the timing policy says now (or the #88 trigger is met); a deferred candidate is skipped before any reserve.",
+    "economics_round": "econ-rsi015-demo",
+    "model": "sonnet",
+    "round_tokens": 60000,
+    "round_cost_usd": 0.6,
+    "candidate_reserve_tokens": 15000,
+    "candidate_usage": {
+      "input": 12000,
+      "output": 2000,
+      "cache_read": 0,
+      "cache_write": 0
+    },
+    "now_s1": "2026-12-22T10:00:00Z",
+    "now_s2": "2026-12-22T10:05:00Z",
+    "now_s3": "2026-12-23T08:05:00Z",
+    "now_s4": "2026-12-23T08:05:00Z",
+    "next_review_at": "2026-12-23T09:00:00Z",
+    "trigger_signal": "upstream release notes show the cached schema index",
+    "owner": "rsi-owner",
+    "provenance": "synthetic-isolated-demo"
+  },
+  "schedulings": [
+    {
+      "scheduling": "s1",
+      "at": "2026-12-22T10:00:00Z",
+      "decision_outcome": "selected",
+      "outcome_detail": "",
+      "selected": {
+        "candidate_id": "cand_rsi015_b_explore",
+        "queue_id": "Q-f03f9710",
+        "slot": "exploration",
+        "decision": "now",
+        "reason": "now",
+        "via": "now",
+        "reservation": {
+          "call_id": "s1:candidate",
+          "candidate": "cand_rsi015_b_explore",
+          "tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "reservation": "R-s1:candidate",
+          "real": true
+        },
+        "settlement": {
+          "call_id": "s1:candidate",
+          "reason": "settled",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "cost_micro": 66000,
+          "cost_kind": "estimate",
+          "event_id": "s1:candidate:settle",
+          "real": true
+        }
+      },
+      "skipped": [
+        {
+          "candidate_id": "cand_rsi015_a_doc_fix",
+          "queue_id": "Q-edb47abb",
+          "slot": "ranked",
+          "decision": "wait",
+          "reason": "wait",
+          "detail": "savings exceed delay and review",
+          "next_review": {
+            "at": "2026-12-23T09:00:00Z",
+            "owner": "rsi-owner",
+            "signal": "upstream release notes show the cached schema index",
+            "fallback": "start immediately with the current reader",
+            "fallback_executor": "tech-lead",
+            "candidate_id": "cand_rsi015_a_doc_fix"
+          }
+        }
+      ],
+      "next_review": null,
+      "timing_decisions": [
+        {
+          "id": "Q-edb47abb",
+          "decision": "wait",
+          "reason": "savings exceed delay and review",
+          "authorization": "granted",
+          "signal": "none"
+        },
+        {
+          "id": "Q-f03f9710",
+          "decision": "now",
+          "reason": "delay and review outweigh savings",
+          "authorization": "granted",
+          "signal": "none"
+        }
+      ],
+      "reconcile_before": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 0,
+        "committed_cost_micro": 0,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 0,
+        "rsi_committed_cost_micro": 0,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 0,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [],
+        "dedupe": {
+          "raw_events": 0,
+          "unique_calls": 0,
+          "kept_events": 0,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      },
+      "reservations": [
+        {
+          "call_id": "s1:candidate",
+          "candidate": "cand_rsi015_b_explore",
+          "tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "reservation": "R-s1:candidate",
+          "real": true
+        }
+      ],
+      "settlements": [
+        {
+          "call_id": "s1:candidate",
+          "reason": "settled",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "cost_micro": 66000,
+          "cost_kind": "estimate",
+          "event_id": "s1:candidate:settle",
+          "real": true
+        }
+      ],
+      "effective_deliveries": [],
+      "human_minutes": {
+        "measured": 0.0,
+        "source": "no operator action required for this scheduling (automated)"
+      },
+      "simulated_usage": [
+        {
+          "step": "candidate",
+          "candidate_id": "cand_rsi015_b_explore",
+          "provenance": "simulated-fixture-declared",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "note": "no model is called; the proposal usage is fixture-declared (as in RSI-005)"
+        }
+      ],
+      "measured_usage": {
+        "tokens": 14000,
+        "cost_micro": 66000,
+        "source": "real economics ledger (reserved + settled call)"
+      },
+      "next_step": {
+        "action": "candidate started; this scheduling demo does not run compare/reverify/adopt (adoption, merge and authorization stay in the original flow)",
+        "hypothesis": "A bounded source candidate is only started when the timing policy says now (or the #88 trigger is met); a deferred candidate is skipped before any reserve.",
+        "next_hypothesis": null
+      },
+      "reconcile_after": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 14000,
+        "committed_cost_micro": 66000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 14000,
+        "rsi_committed_cost_micro": 66000,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 14000,
+            "committed_cost_micro": 66000
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 1,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [
+          {
+            "call_id": "s1:candidate",
+            "candidate": "cand_rsi015_b_explore",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s1:candidate:settle"
+          }
+        ],
+        "dedupe": {
+          "raw_events": 1,
+          "unique_calls": 1,
+          "kept_events": 1,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      }
+    },
+    {
+      "scheduling": "s2",
+      "at": "2026-12-22T10:05:00Z",
+      "decision_outcome": "deferred_this_round",
+      "outcome_detail": "1 candidate(s) deferred to next review",
+      "selected": null,
+      "skipped": [
+        {
+          "candidate_id": "cand_rsi015_a_doc_fix",
+          "queue_id": "Q-edb47abb",
+          "slot": "ranked",
+          "decision": "wait",
+          "reason": "wait",
+          "detail": "savings exceed delay and review",
+          "next_review": {
+            "at": "2026-12-23T09:00:00Z",
+            "owner": "rsi-owner",
+            "signal": "upstream release notes show the cached schema index",
+            "fallback": "start immediately with the current reader",
+            "fallback_executor": "tech-lead",
+            "candidate_id": "cand_rsi015_a_doc_fix"
+          }
+        },
+        {
+          "candidate_id": "cand_rsi015_b_explore",
+          "queue_id": "Q-f03f9710",
+          "slot": "exploration",
+          "decision": "skip",
+          "reason": "already_started",
+          "detail": "already started in s1 (started); a second scheduling does not redo it",
+          "next_review": null
+        }
+      ],
+      "next_review": {
+        "at": "2026-12-23T09:00:00Z",
+        "owner": "rsi-owner",
+        "signal": "upstream release notes show the cached schema index",
+        "fallback": "start immediately with the current reader",
+        "fallback_executor": "tech-lead",
+        "candidate_id": "cand_rsi015_a_doc_fix",
+        "waiting_candidates": [
+          "cand_rsi015_a_doc_fix"
+        ]
+      },
+      "timing_decisions": [
+        {
+          "id": "Q-edb47abb",
+          "decision": "wait",
+          "reason": "savings exceed delay and review",
+          "authorization": "granted",
+          "signal": "none"
+        },
+        {
+          "id": "Q-f03f9710",
+          "decision": "now",
+          "reason": "delay and review outweigh savings",
+          "authorization": "granted",
+          "signal": "none"
+        }
+      ],
+      "reconcile_before": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 14000,
+        "committed_cost_micro": 66000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 14000,
+        "rsi_committed_cost_micro": 66000,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 14000,
+            "committed_cost_micro": 66000
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 1,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [
+          {
+            "call_id": "s1:candidate",
+            "candidate": "cand_rsi015_b_explore",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s1:candidate:settle"
+          }
+        ],
+        "dedupe": {
+          "raw_events": 1,
+          "unique_calls": 1,
+          "kept_events": 1,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      },
+      "reservations": [],
+      "settlements": [],
+      "effective_deliveries": [],
+      "human_minutes": {
+        "measured": 0.0,
+        "source": "no operator action required for this scheduling (automated)"
+      },
+      "simulated_usage": [],
+      "measured_usage": {
+        "tokens": 0,
+        "cost_micro": 0,
+        "source": "real economics ledger (settled calls)"
+      },
+      "next_step": {
+        "action": "wait until next review; no worker, no reserve, no experiment slot consumed",
+        "next_review_at": "2026-12-23T09:00:00Z",
+        "trigger_signal": "upstream release notes show the cached schema index",
+        "owner": "rsi-owner",
+        "fallback": "start immediately with the current reader",
+        "fallback_executor": "tech-lead",
+        "candidate_id": "cand_rsi015_a_doc_fix"
+      },
+      "reconcile_after": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 14000,
+        "committed_cost_micro": 66000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 14000,
+        "rsi_committed_cost_micro": 66000,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 14000,
+            "committed_cost_micro": 66000
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 1,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [
+          {
+            "call_id": "s1:candidate",
+            "candidate": "cand_rsi015_b_explore",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s1:candidate:settle"
+          }
+        ],
+        "dedupe": {
+          "raw_events": 1,
+          "unique_calls": 1,
+          "kept_events": 1,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      }
+    },
+    {
+      "scheduling": "s3",
+      "at": "2026-12-23T08:05:00Z",
+      "decision_outcome": "selected",
+      "outcome_detail": "",
+      "selected": {
+        "candidate_id": "cand_rsi015_a_doc_fix",
+        "queue_id": "Q-edb47abb",
+        "slot": "ranked",
+        "decision": "now",
+        "reason": "re_review_passed",
+        "via": "re_review",
+        "reservation": {
+          "call_id": "s3:candidate",
+          "candidate": "cand_rsi015_a_doc_fix",
+          "tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "reservation": "R-s3:candidate",
+          "real": true
+        },
+        "settlement": {
+          "call_id": "s3:candidate",
+          "reason": "settled",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "cost_micro": 66000,
+          "cost_kind": "estimate",
+          "event_id": "s3:candidate:settle",
+          "real": true
+        }
+      },
+      "skipped": [
+        {
+          "candidate_id": "cand_rsi015_b_explore",
+          "queue_id": "Q-f03f9710",
+          "slot": "exploration",
+          "decision": "skip",
+          "reason": "already_started",
+          "detail": "already started in s1 (started); a second scheduling does not redo it",
+          "next_review": null
+        }
+      ],
+      "next_review": null,
+      "timing_decisions": [
+        {
+          "id": "Q-edb47abb",
+          "decision": "now",
+          "reason": "one attempt unblocks others",
+          "authorization": "granted",
+          "signal": "unblocks_others"
+        },
+        {
+          "id": "Q-f03f9710",
+          "decision": "now",
+          "reason": "delay and review outweigh savings",
+          "authorization": "granted",
+          "signal": "none"
+        }
+      ],
+      "reconcile_before": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 14000,
+        "committed_cost_micro": 66000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 14000,
+        "rsi_committed_cost_micro": 66000,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 14000,
+            "committed_cost_micro": 66000
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 1,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [
+          {
+            "call_id": "s1:candidate",
+            "candidate": "cand_rsi015_b_explore",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s1:candidate:settle"
+          }
+        ],
+        "dedupe": {
+          "raw_events": 1,
+          "unique_calls": 1,
+          "kept_events": 1,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      },
+      "reservations": [
+        {
+          "call_id": "s3:candidate",
+          "candidate": "cand_rsi015_a_doc_fix",
+          "tokens": 15000,
+          "estimate_cost_micro": 45000,
+          "reservation": "R-s3:candidate",
+          "real": true
+        }
+      ],
+      "settlements": [
+        {
+          "call_id": "s3:candidate",
+          "reason": "settled",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "cost_micro": 66000,
+          "cost_kind": "estimate",
+          "event_id": "s3:candidate:settle",
+          "real": true
+        }
+      ],
+      "effective_deliveries": [],
+      "human_minutes": {
+        "measured": 0.0,
+        "source": "no operator action required for this scheduling (automated)"
+      },
+      "simulated_usage": [
+        {
+          "step": "candidate",
+          "candidate_id": "cand_rsi015_a_doc_fix",
+          "provenance": "simulated-fixture-declared",
+          "usage": {
+            "input": 12000,
+            "output": 2000,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "note": "no model is called; the proposal usage is fixture-declared (as in RSI-005)"
+        }
+      ],
+      "measured_usage": {
+        "tokens": 14000,
+        "cost_micro": 66000,
+        "source": "real economics ledger (reserved + settled call)"
+      },
+      "next_step": {
+        "action": "candidate started; this scheduling demo does not run compare/reverify/adopt (adoption, merge and authorization stay in the original flow)",
+        "hypothesis": "A bounded source candidate is only started when the timing policy says now (or the #88 trigger is met); a deferred candidate is skipped before any reserve.",
+        "next_hypothesis": null
+      },
+      "reconcile_after": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 28000,
+        "committed_cost_micro": 132000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 28000,
+        "rsi_committed_cost_micro": 132000,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 28000,
+            "committed_cost_micro": 132000
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 2,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [
+          {
+            "call_id": "s1:candidate",
+            "candidate": "cand_rsi015_b_explore",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s1:candidate:settle"
+          },
+          {
+            "call_id": "s3:candidate",
+            "candidate": "cand_rsi015_a_doc_fix",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s3:candidate:settle"
+          }
+        ],
+        "dedupe": {
+          "raw_events": 2,
+          "unique_calls": 2,
+          "kept_events": 2,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      }
+    },
+    {
+      "scheduling": "s4",
+      "at": "2026-12-23T08:05:00Z",
+      "decision_outcome": "no_eligible_candidate",
+      "outcome_detail": "cand_rsi015_a_doc_fix=already_started, cand_rsi015_b_explore=already_started",
+      "selected": null,
+      "skipped": [
+        {
+          "candidate_id": "cand_rsi015_a_doc_fix",
+          "queue_id": "Q-edb47abb",
+          "slot": "ranked",
+          "decision": "skip",
+          "reason": "already_started",
+          "detail": "already started in s3 (started); a second scheduling does not redo it",
+          "next_review": null
+        },
+        {
+          "candidate_id": "cand_rsi015_b_explore",
+          "queue_id": "Q-f03f9710",
+          "slot": "exploration",
+          "decision": "skip",
+          "reason": "already_started",
+          "detail": "already started in s1 (started); a second scheduling does not redo it",
+          "next_review": null
+        }
+      ],
+      "next_review": null,
+      "timing_decisions": [
+        {
+          "id": "Q-edb47abb",
+          "decision": "now",
+          "reason": "one attempt unblocks others",
+          "authorization": "granted",
+          "signal": "unblocks_others"
+        },
+        {
+          "id": "Q-f03f9710",
+          "decision": "now",
+          "reason": "delay and review outweigh savings",
+          "authorization": "granted",
+          "signal": "none"
+        }
+      ],
+      "reconcile_before": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 28000,
+        "committed_cost_micro": 132000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 28000,
+        "rsi_committed_cost_micro": 132000,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 28000,
+            "committed_cost_micro": 132000
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 2,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [
+          {
+            "call_id": "s1:candidate",
+            "candidate": "cand_rsi015_b_explore",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s1:candidate:settle"
+          },
+          {
+            "call_id": "s3:candidate",
+            "candidate": "cand_rsi015_a_doc_fix",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s3:candidate:settle"
+          }
+        ],
+        "dedupe": {
+          "raw_events": 2,
+          "unique_calls": 2,
+          "kept_events": 2,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      },
+      "reservations": [],
+      "settlements": [],
+      "effective_deliveries": [],
+      "human_minutes": {
+        "measured": 0.0,
+        "source": "no operator action required for this scheduling (automated)"
+      },
+      "simulated_usage": [],
+      "measured_usage": {
+        "tokens": 0,
+        "cost_micro": 0,
+        "source": "real economics ledger (settled calls)"
+      },
+      "next_step": {
+        "action": "nothing dispatched this scheduling",
+        "detail": "cand_rsi015_a_doc_fix=already_started, cand_rsi015_b_explore=already_started"
+      },
+      "reconcile_after": {
+        "capped": true,
+        "token_cap": 60000,
+        "cost_ceiling_micro": 600000,
+        "committed_tokens": 28000,
+        "committed_cost_micro": 132000,
+        "held_tokens": 0,
+        "held_cost_micro": 0,
+        "rsi_share_tokens": 30000,
+        "rsi_share_cost_micro": 300000,
+        "rsi_committed_tokens": 28000,
+        "rsi_committed_cost_micro": 132000,
+        "sessions": [
+          {
+            "session": "rsi",
+            "token_cap": 30000,
+            "cost_ceiling_micro": 300000,
+            "committed_tokens": 28000,
+            "committed_cost_micro": 132000
+          },
+          {
+            "session": "seller",
+            "token_cap": 6000,
+            "cost_ceiling_micro": 60000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          },
+          {
+            "session": "org",
+            "token_cap": 24000,
+            "cost_ceiling_micro": 240000,
+            "committed_tokens": 0,
+            "committed_cost_micro": 0
+          }
+        ],
+        "settled_calls": 2,
+        "reserved_calls": 0,
+        "effective_deliveries": 0,
+        "calls": [
+          {
+            "call_id": "s1:candidate",
+            "candidate": "cand_rsi015_b_explore",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s1:candidate:settle"
+          },
+          {
+            "call_id": "s3:candidate",
+            "candidate": "cand_rsi015_a_doc_fix",
+            "status": "settled",
+            "tokens": null,
+            "cost_micro": 66000,
+            "event_id": "s3:candidate:settle"
+          }
+        ],
+        "dedupe": {
+          "raw_events": 2,
+          "unique_calls": 2,
+          "kept_events": 2,
+          "duplicate_events": 0,
+          "retries": 0,
+          "voided": 0,
+          "findings": []
+        }
+      }
+    }
+  ],
+  "effective_deliveries_note": "no candidate was reverified by this scheduling demo, so the ledger holds 0 effective deliveries; a started candidate is reported under selected, not as a qualified delivery",
+  "human_minutes_total": {
+    "measured": 0.0,
+    "source": "no operator action required for this scheduling demo (automated); review minutes are recorded on the deferral clock records in #88 terms, not claimed as human time here"
+  },
+  "checks": {
+    "s1_a_deferred_b_starts": true,
+    "s2_no_new_evidence_b_not_redone_a_not_reserved": true,
+    "s3_a_review_passed_a_starts_exactly_once": true,
+    "s4_duplicate_trigger_starts_nothing": true
+  },
+  "caveats": [],
+  "all_ok": true
+}

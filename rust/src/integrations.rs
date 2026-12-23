@@ -721,22 +721,59 @@ impl HooksFile {
             return;
         };
         let mut switch_only = false;
+        let mut restore_switch = false;
         if self.process {
-            let Some(events) = hooks.get_mut("events").and_then(Value::as_object_mut) else {
-                return;
+            let events_empty = match hooks.get_mut("events").and_then(Value::as_object_mut) {
+                Some(events) => {
+                    strip_table(events);
+                    events.is_empty()
+                }
+                None => true,
             };
-            strip_table(events);
-            if events.is_empty() {
+            if events_empty {
                 hooks.remove("events");
                 // Nothing is left but the switch harness turned on: the whole table goes, so the
                 // backup can give back byte for byte what the file was.
                 switch_only = hooks.len() == 1 && hooks.contains_key("enabled");
             }
+            // Foreign hooks or other keys remain: put `hooks.enabled` back to the pre-install
+            // value. Leaving the switch true would keep the file claiming hooks are on after
+            // harness's entries are gone.
+            restore_switch = !switch_only && !hooks.is_empty();
         } else {
             strip_table(hooks);
         }
+        if restore_switch {
+            self.restore_zcode_enabled(hooks);
+        }
         if switch_only || hooks.is_empty() {
             data.remove("hooks");
+        }
+    }
+
+    /// Put ZCode's `hooks.enabled` back to what the file held before harness first touched it.
+    fn restore_zcode_enabled(&self, hooks: &mut Map<String, Value>) {
+        let backup = self.backup_path();
+        if let Ok(Some(text)) = read_exact(&backup) {
+            if let Ok(held) = parse_json_file(&backup, &text) {
+                match held
+                    .get("hooks")
+                    .and_then(Value::as_object)
+                    .and_then(|table| table.get("enabled"))
+                {
+                    Some(value) => {
+                        hooks.insert("enabled".to_string(), value.clone());
+                    }
+                    None => {
+                        hooks.remove("enabled");
+                    }
+                }
+                return;
+            }
+        }
+        // Integrate turned the switch on. With no pre-install copy, do not leave it true.
+        if hooks.get("enabled") == Some(&Value::Bool(true)) {
+            hooks.insert("enabled".to_string(), Value::Bool(false));
         }
     }
 
@@ -1898,7 +1935,7 @@ pub const TOOLS: [ToolDef; 25] = [
         name: "zcode",
         title: "ZCode",
         level: "documented",
-        summary: "session brief, message log, authorization gate and stop gate hooks (five of its seven events; a stop is refused at most three times per turn); skill; contract. Not exercised end to end here; earlier removal left hooks.enabled true",
+        summary: "session brief, message log, authorization gate and stop gate hooks (five of its seven events; a stop is refused at most three times per turn); skill; contract. Not exercised end to end here; uninstall restores hooks.enabled",
         scopes: &["user", "project"],
         default_scope: "user",
     },
@@ -4908,6 +4945,56 @@ mod tests {
         assert_eq!(stop.len(), 2, "someone else's hook keeps its place");
         assert_eq!(stop[0], orca_hook());
         assert_eq!(our_commands(&world.zcode_config).len(), 5);
+    }
+
+    #[test]
+    fn zcode_remove_restores_hooks_enabled_when_foreign_hooks_remain() {
+        let mut world = World::new("integ-zcode-enabled");
+        fs::create_dir_all(world.zcode_config.parent().unwrap()).unwrap();
+        let original = json!({
+            "storage": {"dir": "~/Library/zcode"},
+            "theme": "midnight",
+            "hooks": {
+                "enabled": false,
+                "timeoutMs": 30000,
+                "events": {"Stop": [orca_hook()]},
+            },
+        });
+        fs::write(
+            &world.zcode_config,
+            dump_json(&original, &Indent::Spaces(2)),
+        )
+        .unwrap();
+        world.integrate(&["zcode"]);
+        let wired = util::read_json(&world.zcode_config).unwrap().unwrap();
+        assert_eq!(wired["hooks"]["enabled"], json!(true));
+        world.speak_as_human();
+        world
+            .run(IntegrateArgs {
+                tools: vec!["zcode".to_string()],
+                remove: true,
+                ..IntegrateArgs::default()
+            })
+            .unwrap();
+        let config = util::read_json(&world.zcode_config).unwrap().unwrap();
+        assert_eq!(
+            config["hooks"]["events"]["Stop"].as_array().unwrap(),
+            &vec![orca_hook()],
+            "someone else's hook stays"
+        );
+        assert_eq!(
+            our_commands(&world.zcode_config).len(),
+            0,
+            "harness hooks are gone"
+        );
+        assert_eq!(
+            config["hooks"]["enabled"],
+            json!(false),
+            "pre-install hooks.enabled is restored when foreign hooks remain"
+        );
+        assert_eq!(config["hooks"]["timeoutMs"], json!(30000));
+        assert_eq!(config["theme"], "midnight");
+        assert_eq!(config["storage"]["dir"], "~/Library/zcode");
     }
 
     #[test]

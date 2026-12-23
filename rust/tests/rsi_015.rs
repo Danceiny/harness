@@ -60,8 +60,8 @@ fn the_rsi015_tests_hold() {
     assert_eq!(passed, total, "not every RSI-015 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 32,
-        "expected at least 32 RSI-015 tests, got {passed}:\n{stdout}"
+        passed >= 38,
+        "expected at least 38 RSI-015 tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_first_deferred_next_eligible_selected_with_reason_and_exploration_kept",
@@ -84,6 +84,12 @@ fn the_rsi015_tests_hold() {
         "test_crash_after_reserve_resumes_without_double_reserve_or_settle",
         "test_pilot_runs_only_registered_step_and_stops_at_question_or_cap",
         "test_pilot_token_cap_stops_before_a_step_would_exceed_it",
+        "test_a_mapping_cannot_grant_what_the_timing_decision_does_not",
+        "test_the_parents_suggestion_is_first_among_the_eligible",
+        "test_pilot_retries_an_inconclusive_comparison_and_settles_each_attempt",
+        "test_pilot_without_an_answer_says_so_and_closes_its_task",
+        "test_pilot_retry_never_passes_the_cap",
+        "test_pilot_resumes_after_a_crash_without_a_second_charge",
         "test_three_scheduling_demo_a_deferred_b_starts_then_no_redo_then_a_once",
         "test_real_evolve_queue_timing_is_read_only_and_matches_policy_selection",
     ] {

@@ -59,7 +59,7 @@ Issue [#11](https://github.com/Danceiny/harness/issues/11) 要求 harness 支持
 | GitHub Copilot CLI | Hybrid | `experimental` | unknown here: `copilot` not on PATH | documented | documented: Copilot hooks。`harness integrate copilot` 安装共享 skill；当 agent-hooks 或 agentseam 在 PATH 上时，再走指向 `harness hook auto` 的借用适配器。没有真实 Copilot 回合 | unknown | skill path |
 | WorkBuddy | Coexist | `contract` | measured: `WorkBuddy.app` present | unknown: desktop app, no CLI probed | unknown | unknown | unknown |
 | CodeBuddy CLI | Coexist | `experimental` | measured: `~/.codebuddy` and `CodeBuddy CN.app`; CLI not on PATH。目录在但 CLI 起不来时会如实报告 | unknown here | documented: 按公开契约把 hook 合并进 `~/.codebuddy/settings.json`；需要 `/hooks` 批准；上游仍是 Beta。没有现场闸门 | unknown | documented: 卸载去掉 harness hook，保留外部 hook |
-| ZCode | Coexist | `documented` | unknown here: `zcode` not on PATH this round | documented | 按已记录契约安装 hook；此处未重跑真实 ZCode 会话，因此不是 `enforced` | documented | measured: integrate tests。先前的卸载把 `hooks.enabled` 留在 true |
+| ZCode | Coexist | `documented` | unknown here: `zcode` not on PATH this round | documented | 按已记录契约安装 hook；此处未重跑真实 ZCode 会话，因此不是 `enforced` | documented | measured: integrate tests。卸载会还原 `hooks.enabled` |
 | Qoder CLI | Coexist | `contract` | measured: `qoder` 1.1.89 | documented: `-p`; not driven here | unknown: no harness stop gate | unknown | skill path |
 
 Orca 不在 CC Switch 的 19 个工具里，保持 `coexist`。2026-12-20 的面板探测记录在[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)。
@@ -90,7 +90,7 @@ Orca 不在 CC Switch 的 19 个工具里，保持 `coexist`。2026-12-20 的面
 
 ## #11 的适配顺序
 
-1. 保持 Claude Code `enforced`。在此处记录到真实 ZCode 会话之前，ZCode 保持 `documented`。先前的卸载把 `hooks.enabled` 留在 true。不要在 Orca 或任何同类 harness 旁边再加第二个停止权威。
+1. 保持 Claude Code `enforced`。在此处记录到真实 ZCode 会话之前，ZCode 保持 `documented`。卸载会还原 `hooks.enabled`。不要在 Orca 或任何同类 harness 旁边再加第二个停止权威。
 2. Codex：跑一次真实会话，只有在闸门确实触发时才升级为 `enforced`。
 3. 当 agent-hooks 或 agentseam 在 PATH 上时，为 Gemini CLI、OpenCode、Copilot、Antigravity 借用适配器——这些工具已有 hook。Grok Build 与 CodeBuddy 按公开契约写入 hook。不要为每个厂商在内核里长出一套新方言。在记录到现场闸门之前，级别保持 `experimental`。
 4. Kimi Code、Hermes、OpenClaw、Pi、Oh My Pi、MiniMax、Qoder、dsh、WorkBuddy 保持 `contract` + `harness drive`，直到记录到真实闸门。

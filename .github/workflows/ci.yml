@@ -58,7 +58,9 @@ jobs:
   macos:
     name: verify and installer (macOS)
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-latest
+    # Exercise both macOS architectures. Keep PRs runnable when the ARM pool
+    # is saturated, and verify the merged commit on Apple Silicon.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

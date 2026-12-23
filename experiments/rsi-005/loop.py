@@ -947,45 +947,68 @@ def step_select_original(ctx):
     }
 
 
-def _record_pilot_step(ctx, step, call_id, reserved_tokens, settle):
-    """RSI-015: record one pilot step's measured usage and whether an absolute cap was hit."""
+PILOT_ANSWERS = ("candidate-better", "candidate-worse", "no-difference")
+
+
+def _record_pilot_step(ctx, step, call_id, reserved_tokens, settle, answer=""):
+    """RSI-015: record one pilot call's usage and stop at an answer, a cap or the last attempt.
+
+    `answer` is what the call concluded; empty means it settled nothing. Unknown usage counts as
+    the whole reservation: a cap must hold even when the call did not report what it spent.
+    """
     progress = ctx.state.setdefault("pilot_progress", {
         "question": ctx.pilot.get("question"),
         "max_tokens": ctx.pilot.get("max_tokens"),
         "max_cost_micro": ctx.pilot.get("max_cost_micro"),
+        "max_attempts": ctx.pilot.get("max_attempts", 1),
         "stop_if": ctx.pilot.get("stop_if"),
         "stop_after_step": ctx.pilot.get("stop_after_step", "compare"),
         "steps": [],
     })
-    usage = settle.get("usage") or {}
-    tokens = int(usage.get("input", 0) or 0) + int(usage.get("output", 0) or 0)
+    if any(entry.get("call_id") == call_id for entry in progress["steps"]):
+        return  # resumed after the record was written
+    usage = settle.get("usage")
+    max_tokens = int(ctx.pilot.get("max_tokens") or 0)
+    max_cost = int(ctx.pilot.get("max_cost_micro") or 0)
+    if isinstance(usage, dict):
+        # The ledger's own total: cached tokens count.
+        tokens = sum(int(usage.get(kind, 0) or 0) for kind in ("input", "output", "cache_read", "cache_write"))
+        cost = int(settle.get("cost_micro") or 0)
+    else:
+        tokens = int(reserved_tokens)
+        cost = max_cost - sum(int(s.get("cost_micro") or 0) for s in progress["steps"])
     progress["steps"].append({
         "step": step,
         "call_id": call_id,
         "reserved_tokens": reserved_tokens,
-        "usage": settle.get("usage"),
+        "usage": usage,
+        "usage_known": isinstance(usage, dict),
         "tokens": tokens,
-        "cost_micro": settle.get("cost_micro") or 0,
+        "cost_micro": cost,
+        "answer": answer,
     })
     spent_tokens = sum(int(s.get("tokens") or 0) for s in progress["steps"])
     spent_cost = sum(int(s.get("cost_micro") or 0) for s in progress["steps"])
-    max_tokens = int(ctx.pilot.get("max_tokens") or 0)
-    max_cost = int(ctx.pilot.get("max_cost_micro") or 0)
     progress["spent"] = {"tokens": spent_tokens, "cost_micro": spent_cost}
     progress["cap_reached"] = spent_tokens >= max_tokens or spent_cost >= max_cost
-    ctx.state["pilot_progress"] = progress
-    ctx.save()
-    if progress["cap_reached"]:
+    last_step = step == ctx.pilot.get("stop_after_step", "compare")
+    attempts = sum(1 for s in progress["steps"] if s["step"] == step)
+    stop_reason, reason = "", ""
+    if last_step and answer:
+        stop_reason = "question_answered"
+    elif progress["cap_reached"]:
         stop_reason = "cap_reached"
         reason = "pilot reached its cap: %d/%d tokens, %d/%d micro-USD" % (spent_tokens, max_tokens, spent_cost, max_cost)
-    else:
-        stop_reason = "question_answered" if step == ctx.pilot.get("stop_after_step", "compare") else ""
-        reason = ""
+    elif last_step and attempts >= int(ctx.pilot.get("max_attempts", 1)):
+        stop_reason = "attempts_exhausted"
+        reason = "no conclusive comparison in %d attempt(s)" % attempts
     if stop_reason:
         ctx.state["pilot_stop"] = {
             "candidate_id": ctx.round_def["candidate"]["id"],
             "stopped": True,
             "stop_reason": stop_reason,
+            "answer": answer,
+            "attempts": attempts,
             "cap": {"max_tokens": max_tokens, "max_cost_micro": max_cost},
             "spent": {"tokens": spent_tokens, "cost_micro": spent_cost},
             "step": step,
@@ -993,13 +1016,13 @@ def _record_pilot_step(ctx, step, call_id, reserved_tokens, settle):
             "stop_if": ctx.pilot.get("stop_if"),
             "detail": reason,
         }
-        ctx.save()
         ctx.trigger("pilot_stopped", candidate_id=ctx.state["pilot_stop"]["candidate_id"],
                     stop_reason=stop_reason, spent=ctx.state["pilot_stop"]["spent"],
                     cap=ctx.state["pilot_stop"]["cap"])
+    ctx.save()
 
 
-def _pilot_may_reserve(ctx, step, requested_tokens):
+def _pilot_may_reserve(ctx, step, requested_tokens, call_id):
     """A pilot reserves only inside its remaining absolute caps; returns the cost cap or None.
 
     A reserve that would exceed a cap is never made: the scheduling ends as `pilot_cap`.
@@ -1007,6 +1030,8 @@ def _pilot_may_reserve(ctx, step, requested_tokens):
     if not (ctx.policy_on and ctx.pilot):
         return None
     progress = ctx.state.get("pilot_progress") or {}
+    if any(entry.get("call_id") == call_id for entry in progress.get("steps") or []):
+        return None  # resumed: this call is already settled, and it is not taken twice
     spent = progress.get("spent") or {"tokens": 0, "cost_micro": 0}
     max_tokens = int(ctx.pilot.get("max_tokens") or 0)
     max_cost = int(ctx.pilot.get("max_cost_micro") or 0)
@@ -1022,7 +1047,7 @@ def _pilot_may_reserve(ctx, step, requested_tokens):
             "cap": {"max_tokens": max_tokens, "max_cost_micro": max_cost},
             "spent": spent,
             "step": step,
-            "reservation": {"status": "not_reserved", "call_id": f"{ctx.round_def['id']}:{step}", "detail": detail},
+            "reservation": {"status": "not_reserved", "call_id": call_id, "detail": detail},
             "settlement": {"reason": "not_dispatched"},
         }
         ctx.save()
@@ -1098,6 +1123,8 @@ def step_select_policy(ctx):
     selected_from = ctx.round_def.get("selected_from", "experiment plan")
     parent = ctx.round_def.get("parent_experiment", "")
     parent_match = (decision.get("checks", {}).get("parent") or {}).get("match")
+    if chosen.get("parent_suggested"):
+        parent_match = True
     if parent_match is not None:
         selected_from = f"{parent} next_hypothesis ({'matched' if parent_match else 'mismatch'})"
     return {
@@ -1159,7 +1186,7 @@ def step_candidate(ctx):
             "idempotent_replay_of_completed_candidate_step": True,
         }
 
-    pilot_cap_micro = _pilot_may_reserve(ctx, "candidate", cand_def["reserve_tokens"])
+    pilot_cap_micro = _pilot_may_reserve(ctx, "candidate", cand_def["reserve_tokens"], call_id)
 
     reserve = reserve_call(ctx, "candidate", call_id, candidate_id, cand_def["reserve_tokens"],
                            cost_micro=pilot_cap_micro)
@@ -1326,7 +1353,8 @@ def step_candidate(ctx):
     usage = cand_def.get("proposal_usage", {})
     settle = settle_call(ctx, call_id, usage, f"{round_id}:candidate:settle")
     if ctx.policy_on and ctx.pilot:
-        _record_pilot_step(ctx, "candidate", call_id, cand_def["reserve_tokens"], settle)
+        _record_pilot_step(ctx, "candidate", call_id, cand_def["reserve_tokens"], settle,
+                           answer="candidate-built")
     submission = {
         "key": key,
         "round_id": round_id,
@@ -1359,16 +1387,34 @@ def step_candidate(ctx):
 
 
 def step_compare(ctx):
+    """One comparison; a pilot repeats an inconclusive one inside its registered attempts and caps."""
+    while True:
+        result = _compare_once(ctx)
+        if not (ctx.policy_on and ctx.pilot) or ctx.state.get("pilot_stop") or \
+                ctx.pilot.get("stop_after_step", "compare") != "compare":
+            return result
+
+
+def _compare_attempt(ctx):
+    """1 for the first comparison. A resumed pilot repeats its last call only if that one stopped it."""
+    if not (ctx.policy_on and ctx.pilot):
+        return 1
+    done = sum(1 for s in (ctx.state.get("pilot_progress") or {}).get("steps", []) if s["step"] == "compare")
+    return max(1, done if ctx.state.get("pilot_stop") else done + 1)
+
+
+def _compare_once(ctx):
     round_id = ctx.round_def["id"]
     cand_def = ctx.round_def["candidate"]
     candidate_id = cand_def["id"]
     compare_def = ctx.round_def.get("compare", {})
-    out_dir = ctx.artifacts / "compare"
+    attempt = _compare_attempt(ctx)
+    out_dir = ctx.artifacts / ("compare" if attempt == 1 else f"compare-{attempt}")
     report_path = out_dir / "report.json"
     plan_path = ctx.artifacts / "compare-plan.json"
 
-    call_id = f"{round_id}:compare"
-    pilot_cap_micro = _pilot_may_reserve(ctx, "compare", compare_def.get("reserve_tokens", 15000))
+    call_id = f"{round_id}:compare" if attempt == 1 else f"{round_id}:compare:{attempt}"
+    pilot_cap_micro = _pilot_may_reserve(ctx, "compare", compare_def.get("reserve_tokens", 15000), call_id)
     reserve = reserve_call(ctx, "compare", call_id, candidate_id, compare_def.get("reserve_tokens", 15000),
                            cost_micro=pilot_cap_micro)
     ctx.state["steps"]["compare"] = {
@@ -1442,7 +1488,7 @@ def step_compare(ctx):
             usage[field] += int(run_usage.get(field, 0) or 0)
     settle = None
     if tokens_known and runs:
-        settle = settle_call(ctx, call_id, usage, f"{round_id}:compare:settle")
+        settle = settle_call(ctx, call_id, usage, f"{call_id}:settle")
     else:
         settle = {"reason": "usage_unknown", "note": "the simulated agent did not report usage; compare charge is unknown"}
     comparisons = report.get("comparisons") or []
@@ -1483,10 +1529,12 @@ def step_compare(ctx):
         },
     }
     if ctx.policy_on and ctx.pilot:
-        # RSI-015: a pilot records actual usage after each step and stops at its absolute cap or
-        # once the question is answered (the registered stop condition).
+        # RSI-015: only a comparison above the noise answers the question; `reverify`, or a report
+        # without runs, settles what it spent and leaves the question open.
+        answer = result["decision"] if runs and result["decision"] in PILOT_ANSWERS else ""
         _record_pilot_step(ctx, "compare", call_id, compare_def.get("reserve_tokens", 15000),
-                           {"usage": usage if tokens_known and runs else None, "cost_micro": (settle or {}).get("cost_micro") or 0})
+                           {"usage": usage if tokens_known and runs else None, "cost_micro": (settle or {}).get("cost_micro") or 0},
+                           answer=answer)
     return result
 
 
@@ -1699,6 +1747,44 @@ def step_decide(ctx):
     return result
 
 
+def close_round_task(ctx, task_id, note, summary_line):
+    """Checkpoint, attest D1 against the round's state file, done."""
+    cp = ctx.harness_call(["checkpoint", "-m", note, "-t", task_id], cwd=ctx.scratch_repo)
+    att = ctx.harness_call(
+        ["dod", "attest", "D1", "--evidence", str(ctx.state_path), "-t", task_id],
+        cwd=ctx.scratch_repo,
+    )
+    done = ctx.harness_call(
+        ["done", "--no-sync", "--summary", summary_line, "-t", task_id],
+        cwd=ctx.scratch_repo,
+    )
+    return {
+        "checkpoint_exit": cp["code"],
+        "attest_exit": att["code"],
+        "done_exit": done["code"],
+        "done_out": (done["stdout"] + done["stderr"]).strip()[-400:],
+        "summary": summary_line,
+    }
+
+
+def close_pilot_task(ctx, stop_record):
+    """RSI-015: a stopped pilot is finished work; its task must not stay open."""
+    task_id = ctx.state.get("task_id")
+    if not task_id:
+        return None
+    existing = task_show(ctx, task_id)
+    if existing and existing.get("state") == "done":
+        return {"already_done": True, "summary": existing.get("summary", "")}
+    unblock_task(ctx, "pilot finished; closing the task record")
+    round_id = ctx.round_def["id"]
+    reason = stop_record.get("stop_reason")
+    ctx.save()  # the state file is the evidence
+    return close_round_task(
+        ctx, task_id, f"pilot {round_id} complete: {reason}",
+        f"RSI-015 pilot {round_id}: candidate {ctx.round_def['candidate']['id']} stopped ({reason}); "
+        f"answer={stop_record.get('answer') or 'none'}; not adopted")
+
+
 def step_next(ctx):
     round_id = ctx.round_def["id"]
     result = ctx.state.get("result") or {}
@@ -1853,25 +1939,8 @@ def step_next(ctx):
                     f"RSI-005 {round_id}: candidate {state['candidate_id']} rejected by reverify "
                     f"({decision}); rejection recorded, not adopted"
                 )
-            cp = ctx.harness_call(
-                ["checkpoint", "-m", f"round {round_id} complete: {outcome}; next hypothesis recorded", "-t", task_id],
-                cwd=ctx.scratch_repo,
-            )
-            att = ctx.harness_call(
-                ["dod", "attest", "D1", "--evidence", str(ctx.state_path), "-t", task_id],
-                cwd=ctx.scratch_repo,
-            )
-            done = ctx.harness_call(
-                ["done", "--no-sync", "--summary", summary_line, "-t", task_id],
-                cwd=ctx.scratch_repo,
-            )
-            task_close = {
-                "checkpoint_exit": cp["code"],
-                "attest_exit": att["code"],
-                "done_exit": done["code"],
-                "done_out": (done["stdout"] + done["stderr"]).strip()[-400:],
-                "summary": summary_line,
-            }
+            task_close = close_round_task(
+                ctx, task_id, f"round {round_id} complete: {outcome}; next hypothesis recorded", summary_line)
     result["task_close"] = task_close
     state["result"] = result
     if ctx.policy_on:
@@ -2171,6 +2240,7 @@ def drive(ctx):
                     "note": "pilot actual ledger spend, bounded by the registered pilot caps",
                 }
                 state["updated_at"] = now_iso()
+                state["result"]["task_close"] = close_pilot_task(ctx, stop_record)
                 ctx.save()
                 print(f"pilot stopped: cap_would_be_exceeded at step {step}: {end.detail}")
                 return 0
@@ -2232,8 +2302,11 @@ def drive(ctx):
                 except Exception:  # noqa: BLE001
                     pass
                 next_note = ctx.round_def.get("next_hypothesis")
+                if stop_record.get("stop_reason") != "question_answered":
+                    next_note = None  # nothing was learned: neither follow-up applies
                 if isinstance(next_note, dict):
-                    state["next_hypothesis"] = next_note.get("accepted")
+                    negative = stop_record.get("answer") in ("candidate-worse", "no-difference")
+                    state["next_hypothesis"] = next_note.get("rejected" if negative else "accepted")
                 elif isinstance(next_note, str):
                     state["next_hypothesis"] = next_note
                 state["scheduling"] = {
@@ -2246,6 +2319,7 @@ def drive(ctx):
                     "next_review": None,
                 }
                 state.setdefault("schedulings", []).append(dict(state["scheduling"]))
+                state["result"]["task_close"] = close_pilot_task(ctx, stop_record)
                 ctx.save()
                 print(
                     f"pilot stopped: {stop_record.get('stop_reason')} at step {step}; "

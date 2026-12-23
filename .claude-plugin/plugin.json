@@ -9,6 +9,7 @@
   "homepage": "https://github.com/Danceiny/harness",
   "repository": "https://github.com/Danceiny/harness",
   "license": "MIT",
+  "types": "./hooks/types.d.ts",
   "keywords": [
     "harness",
     "definition-of-done",

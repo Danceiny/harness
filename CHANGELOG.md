@@ -12,6 +12,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A panel in Claude Code.** With the plugin, `/harness-board` shows what waits for you and what the task in hand
+  still lacks; one line above the prompt says it in short. It can draft an approval; only you can send it. Run in
+  a real terminal client; the desktop, VS Code and mobile apps are unverified.
+
+- **JSON for a panel or an app.** `harness board --json` is one snapshot of open and closed tasks, their last
+  verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
+  take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
+
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.
@@ -23,6 +31,8 @@ All notable changes to this project are recorded here. The format follows
 - The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
 
 ### Changed
+
+- **`harness doctor` does not call a tool wired in when its CLI cannot start.** A directory on disk can still be found, and the warning that the CLI cannot start stays. Doctor no longer also reports that tool as wired in or OK, including when hooks are already in place. Integration levels are unchanged.
 
 - **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
 

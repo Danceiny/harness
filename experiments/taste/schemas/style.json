@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.taste.style/v1",
+  "title": "Taste style record: identity, aliases, exclusion terms, features and provenance (Taste RSI T01, issue #141)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "display_name",
+    "aliases",
+    "exclusion_terms",
+    "features",
+    "related_styles",
+    "provenance"
+  ],
+  "properties": {
+    "schema": { "const": "harness.taste.style/v1" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "Stable style id, kebab-case, e.g. glassmorphism or liquid-glass"
+    },
+    "display_name": { "type": "string", "minLength": 1 },
+    "aliases": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Surface names that count as this style when matched in a title or description"
+    },
+    "exclusion_terms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Terms that must NOT count as this style (other materials, literal objects, typos, other styles)"
+    },
+    "exclusion_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["term", "reason", "example"],
+        "properties": {
+          "term": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 },
+          "example": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "description", "observable", "proves_rendered_effect"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "kind": {
+            "enum": ["css_declaration", "rendered_effect", "visual_trait"],
+            "description": "css_declaration: present in source/CSS; rendered_effect: only observable in a rendered probe; visual_trait: observed in a human/label judgement of the rendered result"
+          },
+          "description": { "type": "string", "minLength": 1 },
+          "css_property": { "type": "string", "minLength": 1 },
+          "observable": { "type": "string", "minLength": 1 },
+          "proves_rendered_effect": {
+            "type": "boolean",
+            "description": "Only a rendered_effect feature (or a rendered probe) may be true; a css_declaration alone is never proof of the rendered effect"
+          }
+        }
+      }
+    },
+    "rendered_only_note": { "type": "string", "minLength": 1 },
+    "related_styles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "relation", "note"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "relation": { "enum": ["separate", "alias_of", "ancestor_of", "variant_of"] },
+          "note": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["defined_by", "version", "defined_at", "synthetic"],
+      "properties": {
+        "defined_by": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "defined_at": { "$ref": "#/$defs/instant" },
+        "synthetic": { "type": "boolean" },
+        "notes": { "type": "string", "minLength": 1 }
+      }
+    },
+    "synthetic": { "type": "boolean", "default": false },
+    "freshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["review_after"],
+      "properties": {
+        "review_after": { "$ref": "#/$defs/instant" }
+      }
+    }
+  },
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  }
+}

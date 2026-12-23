@@ -14,6 +14,15 @@ All notable changes to this project are recorded here. The format follows
   `harness verify` and `harness done` then run again only the parts whose files changed since they passed. A changed
   file no part reads runs the whole gate; so does `harness verify --whole`. Adding or changing a part asks the human.
 
+### Changed
+
+- **Red lines ask every time.** `money`, `data-loss`, `exposure` and `publish` never become standing: not after three
+  approvals, not with `always`, not with `harness auth grant`, and one click in the tool's own prompt is not
+  enough. **If you relied on it:** `disable`, `decision = "allow"` and `mode = "allow"` no longer switch these
+  off; take one exact target off the line with `[[reclassify]]`, and it still asks. Older grants on a red line
+  are kept but not honoured; `harness doctor` names them. Your own rules can be red too: `level = "red"`.
+- **A force-push or delete of several protected branches names them all.** Only the first was shown.
+
 ## [0.2.6] - 2026-12-23
 
 - Show the task title, check or requested action before its ID in human-readable output. Use the JSON views of task, evidence and approval lists for automation. Short replies and report tables now flag unexplained IDs beyond numeric APIs.

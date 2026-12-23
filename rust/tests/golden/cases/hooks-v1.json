@@ -607,6 +607,41 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
+              "command": "mail -s 'Release 1' boss@example.com"
+            },
+            "tool_use_id": "t1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-native-prompt-red-line",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "push it"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
               "command": "git push --force origin main"
             },
             "tool_use_id": "t1"
@@ -716,7 +751,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a1"
           }
@@ -727,7 +762,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a1"
           }
@@ -738,7 +773,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a2"
           }
@@ -749,7 +784,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a2"
           }
@@ -760,7 +795,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a3"
           }
@@ -771,7 +806,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a3"
           }
@@ -782,7 +817,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a9"
           }
@@ -843,6 +878,44 @@
     },
     {
       "id": "hooks-v1/chat-approve-always",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mail -s 'Release 1' boss@example.com"
+            },
+            "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R always"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/chat-approve-always-red-line",
       "steps": [
         {
           "argv": [

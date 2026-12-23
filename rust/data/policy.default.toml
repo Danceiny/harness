@@ -18,9 +18,12 @@ auto_after = 3
 # ----------------------------------------------------------------------------
 # Scenarios. mode: "ask" (default) | "deny" (never, even with a grant) |
 # "allow" (treat as undoable on this engineer, e.g. a sandbox-only machine).
+# level: "red" asks every time: it never becomes standing, and an overlay can
+# forbid it but not switch it off. Without one, approvals are remembered.
 # ----------------------------------------------------------------------------
 
 [scenario.money]
+level = "red"
 title = "Real money moves"
 about = "Paying, purchasing, refunding or transferring real money or crypto; buying cloud capacity or domains."
 
@@ -29,14 +32,17 @@ title = "A message reaches a real person"
 about = "Email, SMS, chat or social posts delivered to people outside the conversation: customers, vendors, colleagues, the public."
 
 [scenario.data-loss]
+level = "red"
 title = "Data or history is destroyed"
 about = "Deleting or overwriting data, infrastructure or shared git history that has no backup."
 
 [scenario.exposure]
+level = "red"
 title = "Private data or credentials are exposed"
 about = "Making private code or data public, or sending secrets off the machine."
 
 [scenario.publish]
+level = "red"
 title = "Something is published and cannot be recalled"
 about = "Releasing a package or app version to a public registry or store."
 

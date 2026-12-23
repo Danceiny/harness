@@ -5138,7 +5138,7 @@ mod tests {
         let (_result, cell) = run_in(&root, || cmd_clock(&args("clock", &[], &[])));
         let text = out_of(&cell);
         assert!(
-            text.contains(&format!("Task: {task} — Add retry")),
+            text.contains(&format!("Task: Add retry ({task})")),
             "{text}"
         );
         assert!(text.contains("due in 3h"), "{text}");

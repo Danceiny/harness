@@ -8,7 +8,7 @@ scratch `settings.json` before `harness integrate claude`:
 
   1. setup / init / integrate claude; foreign hooks kept, 7 harness hooks merged in;
   2. deterministic hook probes through the installed commands: Stop refuses with an open DoD
-     (exit 2), `stop_hook_active: true` releases (exit 0); a force-push PreToolUse is refused (exit 2);
+     (exit 2), `stop_hook_active: true` releases (exit 0; later versions refuse here too); a force-push PreToolUse is refused (exit 2);
   3. the live task: `claude -p ... --output-format stream-json --include-hook-events` on the wiring;
      the model edits retry.py, runs `harness dod check`, checkpoints, triages the human message;
   4. post-run state: DoD, evidence ids, session/transcript kept, journal, hook events from the stream;

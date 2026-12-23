@@ -69,7 +69,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "hello\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo hello\n",
+          "out": "hello\n\necho hello (<ID:E>) PASS <DUR> @d7f2c4626d\n",
           "err": ""
         }
       ],
@@ -86,7 +86,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "smoke\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo smoke\n",
+          "out": "smoke\n\nsmoke \u2014 echo smoke (<ID:E>) PASS <DUR> @d7f2c4626d\n",
           "err": ""
         }
       ],
@@ -103,7 +103,7 @@
         {
           "step": 2,
           "exit": 3,
-          "out": "out\nerr\n\n<ID:E> FAIL(3) <DUR> @d7f2c4626d  sh -c 'echo out; echo err >&2; exit 3'\n",
+          "out": "out\nerr\n\nsh -c 'echo out; echo err >&2; exit 3' (<ID:E>) FAIL(3) <DUR> @d7f2c4626d\n",
           "err": ""
         }
       ],
@@ -137,7 +137,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "kept\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo kept\n",
+          "out": "kept\n\necho kept (<ID:E>) PASS <DUR> @d7f2c4626d\n",
           "err": ""
         }
       ],
@@ -154,19 +154,19 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "one\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo one\n",
+          "out": "one\n\necho one (<ID:E>) PASS <DUR> @d7f2c4626d\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "two\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo two\n",
+          "out": "two\n\necho two (<ID:E>) PASS <DUR> @d7f2c4626d\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "<ID:E> 2026-12-18T10:00:00Z exit=0 <DUR> @d7f2c4626d9b  \u2014 echo one\n<ID:E> 2026-12-18T10:00:00Z exit=0 <DUR> @d7f2c4626d9b  \u2014 echo two\n",
+          "out": " \u2014 echo one (<ID:E>) 2026-12-18T10:00:00Z exit=0 <DUR> @d7f2c4626d9b\n \u2014 echo two (<ID:E>) 2026-12-18T10:00:00Z exit=0 <DUR> @d7f2c4626d9b\n",
           "err": ""
         }
       ],
@@ -200,13 +200,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "receipt\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo receipt\n",
+          "out": "receipt\n\necho receipt (<ID:E>) PASS <DUR> @d7f2c4626d\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "<ID:E> PASS <DUR> @d7f2c4626d  echo receipt\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.2.0 / python 3.12.14\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nreceipt\n(the end of the output; `harness evidence show <ID:E> --log` prints all of it)\n",
+          "out": "echo receipt (<ID:E>) PASS <DUR> @d7f2c4626d\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.4.0 / rust 1.96.0\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nreceipt\n(the end of the output; `harness evidence show <ID:E> --log` prints all of it)\n",
           "err": ""
         }
       ],
@@ -223,13 +223,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "full\n\n<ID:E> PASS <DUR> @d7f2c4626d  echo full\n",
+          "out": "full\n\necho full (<ID:E>) PASS <DUR> @d7f2c4626d\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "<ID:E> PASS <DUR> @d7f2c4626d  echo full\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.2.0 / python 3.12.14\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nfull\n",
+          "out": "echo full (<ID:E>) PASS <DUR> @d7f2c4626d\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.4.0 / rust 1.96.0\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nfull\n",
           "err": ""
         }
       ],
@@ -292,7 +292,7 @@
         {
           "step": 4,
           "exit": 0,
-          "out": "hello from the tool\n\n<ID:E> PASS <DUR> @d7f2c4626d+dirty  echo hello from the tool\n",
+          "out": "hello from the tool\n\nx-hello \u2014 echo hello from the tool (<ID:E>) PASS <DUR> @d7f2c4626d+dirty\n",
           "err": ""
         }
       ],
@@ -332,7 +332,7 @@
         {
           "step": 4,
           "exit": 3,
-          "out": "Waiting for the human: <ID:R> [pending] data-loss/prod-migrate#<FP> \u2014 Apply the migrations\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R>` as a message of its own in the chat, or run `harness auth approve <ID:R>` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "Waiting for the human: Apply the migrations (<ID:R>) [pending] data-loss/prod-migrate#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R>` as a message of its own in the chat, or run `harness auth approve <ID:R>` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": ""
         }
       ],

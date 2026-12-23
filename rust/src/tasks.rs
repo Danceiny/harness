@@ -858,6 +858,23 @@ fn merge_task_record(baseline: Option<&Value>, ours: &Value, disk: &Value) -> Va
     }
 }
 
+impl Task {
+    pub fn named(&self) -> String {
+        format!("{} ({})", self.title, self.id)
+    }
+}
+
+/// Human-facing reference. Only look up local task keys, never arbitrary paths.
+pub fn named_reference(id: &str) -> String {
+    let title = id.strip_prefix("T-")
+        .filter(|key| !key.is_empty() && !key.contains(['/', '\\']))
+        .and_then(|_| load(id).ok())
+        .map(|task| util::one_line(&task.title, 100))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Unknown task".to_string());
+    format!("{title} ({id})")
+}
+
 pub fn load(task_id: &str) -> Result<Task> {
     let path = task_dir(task_id).join(TASK_FILE);
     let Some(value) = util::read_json(&path)? else {

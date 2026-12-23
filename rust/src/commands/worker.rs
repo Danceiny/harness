@@ -832,13 +832,12 @@ mod tests {
         let (code, _, _) = probe("claude", "S-claude", &human_only);
         assert_eq!(code, 2);
         // Withdraw the request so the second tool starts from the same clean state.
-        let (code, out, err) = cli(&["auth", "list"]);
+        let (code, out, err) = cli(&["auth", "list", "--json"]);
         assert_eq!(code, 0, "{err}");
-        let request = out
-            .lines()
-            .find_map(|line| line.split_whitespace().find(|word| word.starts_with("R-")))
+        let listed: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let request = listed["requests"][0]["id"]
+            .as_str()
             .expect("a request id in auth list")
-            .trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-')
             .to_string();
         let (code, _, err) = cli(&[
             "auth",

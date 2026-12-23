@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-23
+
+- Show the task title, check or requested action before its ID in human-readable output. Use the JSON views of task, evidence and approval lists for automation. Short replies and report tables now flag unexplained IDs beyond numeric APIs.
+
 ### Changed
 
 - **The stop gate judges every stop of a turn.** On Claude Code it refused once and let the next stop through,
@@ -734,7 +738,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3

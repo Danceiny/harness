@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-23
+
+- 先写任务标题、检查内容或审批事项，再列编号。自动化脚本可读取任务、证据和审批列表的 JSON 输出。短回答和报告表格也会检查缺少说明的任务编号、提交哈希、UUID 等。
+
 ### Changed
 
 - **停止闸门判定同一回合里的每次停止。** 此前在 Claude Code 上只拒绝一次，下一次停止因为带有 `stop_hook_active` 就被放行。现在只有上限能结束回合：没有进展的拒绝三次，同一批未完成项拒绝十次，或一个回合内拒绝十二次（新增 `[stop] max_blocks_per_turn`）。随后任务变为停滞并通知你。进展指未完成项变化、代码树变化或出现新证据，单独一次 `ls` 不再算数。未复核的交付文件也计入同样的上限。等待正在运行的子 Agent 或检查时，每次等待可以暂停一次。
@@ -277,7 +281,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Danceiny/harness/compare/v0.2.2...v0.2.3

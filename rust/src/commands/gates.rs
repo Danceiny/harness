@@ -198,12 +198,12 @@ fn decide(
 
 fn request_line(request: &Value) -> String {
     format!(
-        "{} [{}] {}/{} — {}",
+        "{} ({}) [{}] {}/{}",
+        util::one_line(&text_of(request, "what"), 90),
         text_of(request, "id"),
         text_of(request, "state"),
         text_of(request, "scenario"),
-        text_of(request, "scope"),
-        util::one_line(&text_of(request, "what"), 90)
+        text_of(request, "scope")
     )
 }
 
@@ -467,7 +467,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         if task.is_empty() {
             String::new()
         } else {
-            format!("  task: {}", task)
+            format!("  task: {}", tasks::named_reference(&task))
         }
     ));
     let reason = text_of(&request, "reason");
@@ -536,7 +536,7 @@ fn approval_help(request: &Value) {
 }
 
 fn report_wait(request: &Value) -> i32 {
-    let id = text_of(request, "id");
+    let id = request_line(request);
     let state = text_of(request, "state");
     match state.as_str() {
         "approved" => say(&format!("Approved: {}. Do it now.", id)),
@@ -697,9 +697,9 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         args.flag("always"),
     )?;
     say(&format!(
-        "Approved {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&outcome.request, "what"), 100)
+        "Approved {} ({})",
+        util::one_line(&text_of(&outcome.request, "what"), 100),
+        args.first("")
     ));
     announce(&outcome);
     Ok(EXIT_OK)
@@ -709,9 +709,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
     let via = crate::commands::human("Denying")?;
     let outcome = decide(&args.first(""), false, &via, false, args.opt("note"), false)?;
     say(&format!(
-        "Denied {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&outcome.request, "what"), 100)
+        "Denied {} ({})",
+        util::one_line(&text_of(&outcome.request, "what"), 100),
+        args.first("")
     ));
     Ok(EXIT_OK)
 }
@@ -722,9 +722,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
 pub fn cmd_auth_withdraw(args: &Args) -> Result<i32> {
     let request = auth::withdraw(&args.first(""), args.opt("why"))?;
     say(&format!(
-        "Withdrawn {} — {}",
-        args.first(""),
-        util::one_line(&text_of(&request, "what"), 100)
+        "Withdrawn {} ({})",
+        util::one_line(&text_of(&request, "what"), 100),
+        args.first("")
     ));
     say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.");
     Ok(EXIT_OK)
@@ -1236,7 +1236,9 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
     }
     for entry in &listed {
         say(&format!(
-            "{} {} exit={} {}s @{} {} — {}",
+            "{} — {} ({}) {} exit={} {}s @{}",
+            text_of(entry, "label"),
+            text_of(entry, "command"),
             text_of(entry, "id"),
             text_of(entry, "at"),
             py_number(&field_or_zero(entry, "exit_code")),
@@ -1245,9 +1247,7 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
                 "-".to_string()
             } else {
                 text_of(entry, "head")
-            },
-            text_of(entry, "label"),
-            text_of(entry, "command")
+            }
         ));
     }
     Ok(EXIT_OK)
@@ -2948,7 +2948,7 @@ pub fn cmd_ask_board(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     for (task, ask) in &board {
-        say(&format!("{} — {} [{}]", task.id, task.title, task.state));
+        say(&format!("{} ({}) [{}]", task.title, task.id, task.state));
         for line in asks::render(&task.id, ask).lines().skip(1) {
             say(line);
         }
@@ -3693,7 +3693,7 @@ mod command_tests {
         sandbox
             .human("auth deny", &[&id])
             .ends_with("auth deny", EXIT_OK)
-            .says(&format!("Denied {}", id));
+            .says(&format!("Denied Publish 1.0 to the registry ({})", id));
         sandbox
             .run("auth show", &[&id], &[])
             .ends_with("auth show after deny", auth::EXIT_DENY);
@@ -4017,7 +4017,7 @@ mod command_tests {
         assert!(listing.out.contains(&evidence_id), "{}", listing.out);
         let shown = sandbox
             .ok("evidence show", &["evidence", "show", &evidence_id])
-            .says(&format!("{} PASS", evidence_id))
+            .says(&format!("({}) PASS", evidence_id))
             .says("label: probe")
             .says("\nthe-last-line\n");
         assert!(
@@ -4471,7 +4471,7 @@ mod command_tests {
                 &[],
             )
             .ends_with("withdraw", EXIT_OK)
-            .says(&format!("Withdrawn {}", id));
+            .says(&format!("Withdrawn Publish 1.0 to the registry ({})", id));
         assert!(auth::pending(None).unwrap().is_empty());
         sandbox
             .run("auth show", &[&id], &[])
@@ -4583,7 +4583,7 @@ mod command_tests {
         assert!(sent.out.contains("[asked]"), "{}", sent.out);
         sandbox
             .ok("ask board", &["ask", "board"])
-            .says(&format!("{} — {}", task.id, task.title))
+            .says(&format!("{} ({})", task.title, task.id))
             .says("what: Ask for the staging token");
         sandbox
             .ok(

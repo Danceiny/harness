@@ -2190,13 +2190,13 @@ fn stop(run: &mut Run) -> Result<()> {
             };
             let mut text = format!(
                 "{} {} task(s) are waiting in the queue and nothing is in hand.{} Next by priority: \
-                 {} \"{}\" ({}, {}). Take it: `harness task focus {}`. Stop instead only if the \
+                 {} ({}, {}, {}). Take it: `harness task focus {}`. Stop instead only if the \
                  human asked for no more than what you just did — then say so in your reply.",
                 MARK,
                 runnable.len(),
                 waiting_on,
-                first.id,
                 util::truncate(&first.title, 60),
+                first.id,
                 tasks::priority(&first, None),
                 crate::clock::line(Some(brief::times_of(&first)), None)?,
                 first.id
@@ -2215,8 +2215,8 @@ fn stop(run: &mut Run) -> Result<()> {
             // The shape is judged at every stop. A message that fails again is the same wall, and
             // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
             state.stop.lint_blocks += 1;
-            let text = if problems.len() == 1 && problems[0].starts_with("Name the API") {
-                problems[0].clone()
+            let text = if problems.iter().all(|p| p.starts_with("Explain what ")) {
+                problems.join("\n")
             } else {
                 format!(
                     "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \

@@ -21,6 +21,8 @@ done
 for entry in .codex/AGENTS.md .claude/CLAUDE.md .zcode/AGENTS.md; do
   grep -q 'Keep this instruction' "$HOME/$entry"
   test "$(grep -c 'Project rules first' "$HOME/$entry")" = 1
+  grep -q 'regression test for checkable rules' "$HOME/$entry"
+  grep -q 'show a violation fails' "$HOME/${entry%/*}/skills/harness/SKILL.md"
   grep -q -- '--scope project' "$HOME/${entry%/*}/skills/harness/SKILL.md"
 done
 "$bin" init --verify "sh tests/sample.sh"

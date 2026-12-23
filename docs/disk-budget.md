@@ -1,5 +1,7 @@
 # Disk budgets and independently recoverable evidence
 
+[简体中文](disk-budget.zh-CN.md)
+
 **RFC · proposed v1.** Read with [host resources](host-resources.md). Only the compiler profile change and the reference tests ship on this branch. The rules below require separate implementation and rollout.
 
 ## 1. What is expensive
@@ -81,3 +83,12 @@ Restore to a new private tree with no absolute paths, parent traversal, duplicat
 4. **Evidence canary.** Dual-write a bounded sample only with space reserved for both copies. Compare 100% of restored bytes, modes and exit records. Inject missing chunks, corrupt manifests, overlapping GC, older-record expiry and interrupted index append. Back out by stopping new object writes, retaining dual readers and materializing object-only records under a separate budget before downgrading. Never discard the sole verified copy.
 
 Use separate switches for observation, admission, eviction and evidence writes. On rollback stop new mutations, drain existing writers, reconcile quarantine and retain diagnostics. Record policy version, decision, reason, anonymous pool ID, bytes and latency. Keep paths, command lines and evidence contents out of metrics. Review the top denied workloads and unexplained disk growth weekly.
+
+## 9. Reproduce the reference tests
+
+Run from the repository root in a private temporary directory for the executable. The model enumerates 41 free-space values × 16 × 16 request pairs × two orders. It also checks multi-pool rejection, overflow, pressure recovery, compact overwrites, misaligned insertions and incomplete or corrupt object sets. It uses tiny chunks and exact bytes as abstract keys. It cannot establish filesystem locking, crash durability, throughput or real savings.
+
+```sh
+d=$(mktemp -d) || exit 1
+rustc --test --edition 2021 experiments/disk-budget/model.rs -o "$d/model" && "$d/model"
+```

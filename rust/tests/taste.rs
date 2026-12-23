@@ -144,3 +144,129 @@ fn the_taste_replay_runs_end_to_end() {
         "{stdout}"
     );
 }
+
+// --- T08 (#148): isolated personal preference, actual exposure and professional judgment -------
+
+#[test]
+fn the_taste_preference_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T08 preference tests");
+        return;
+    };
+    let script = root().join("experiments/taste/preference/tests/test_preference.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/preference/tests/test_preference.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste preference tests:"))
+        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
+    let counts = summary
+        .trim_start_matches("taste preference tests: ")
+        .trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(
+        passed, total,
+        "not every Taste T08 preference test passed: {summary}"
+    );
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 56,
+        "expected at least 56 Taste T08 preference tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_refuses_unauthorized_preference_write",
+        "test_refuses_unauthorized_exposure_write",
+        "test_unauthorized_brief_reads_only_the_current_call_constraints",
+        "test_cross_user_isolation",
+        "test_cross_project_isolation",
+        "test_public_sample_isolation",
+        "test_public_sample_exposure_never_counts_for_a_user",
+        "test_four_kinds_are_stored_separately_and_never_rewritten",
+        "test_explicit_requirement_is_never_rewritten_as_inferred_and_vice_versa",
+        "test_task_constraint_only_applies_to_its_task",
+        "test_brief_orders_explicit_first_task_second_project_standard_third_inferred_last",
+        "test_generated_but_not_shown_never_counts_as_exposure",
+        "test_selected_modified_rejected_do_not_add_to_exposure_score",
+        "test_exposure_decays_exponentially_with_the_half_life",
+        "test_effective_confidence_decays_and_drops_on_rejection",
+        "test_one_rejection_does_not_lower_the_professional_judgment_of_the_work",
+        "test_professional_score_is_unknown_without_a_judgment_not_zero",
+        "test_brand_consistency_is_not_fatigue_by_itself",
+        "test_exposure_alone_without_rejection_is_not_fatigue",
+        "test_expired_preference_stops_influencing_the_brief",
+        "test_revoked_preference_stops_influencing_the_brief_immediately",
+        "test_reexplore_clears_suppression_and_opens_a_low_confidence_exploration_window",
+        "test_second_rejection_after_re_exploration_decays_the_inferred_preference",
+        "test_route_personal_is_user_scoped_only",
+        "test_route_task_is_a_task_constraint_for_the_current_brief_only",
+        "test_route_project_is_a_project_standard_shared_with_the_project",
+        "test_route_with_no_scope_stays_in_the_current_brief_only",
+        "test_route_project_a_never_appears_in_project_b_brief",
+        "test_replay_is_deterministic_and_prints_the_assertable_summary",
+        "test_synthetic_samples_validate_and_pass_the_private_data_scanner",
+        "test_t01_records_remain_compatible_and_reusable",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_preference_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T08 preference replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/preference/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/preference/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-preference-ok "),
+        "the replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=56/56"), "unexpected test count: {last}");
+    assert!(last.contains("scenarios="), "missing scenario count: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    for line in [
+        "ok - scenario deterministic store digest=",
+        "ok - scenario users isolated ",
+        "ok - scenario projects isolated proj-a!=proj-b",
+        "ok - scenario unauthorized brief uses current call only",
+        "ok - scenario shown-only exposure score=",
+        "ok - scenario professional judgment independent score=",
+        "ok - scenario brand consistency not fatigue ",
+        "ok - scenario expiry+revoke+reexplore ok ",
+        "ok - scenario public sample isolated",
+        "ok - scenario cli_brief items=",
+    ] {
+        assert!(stdout.contains(line), "missing {line:?} in:\n{stdout}");
+    }
+}

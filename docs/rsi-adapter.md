@@ -324,6 +324,18 @@ fold it into `harness evolve queue --json` or score it with `--manual`. The loop
 its dry run uses synthetic data, keeps the market-validation TODO open and never treats a trial as a
 purchase; no Rust core command changed.
 
+A customer trial window can enter the queue the same way: the SELL-08 trial-window sample
+([`experiments/sell-08/`](../experiments/sell-08/README.md)) reuses the SELL-07 opportunity id,
+audience, channel and trial action, records the window start/end with its timezone, prep and
+re-verify minutes, what a missed window costs and the smallest reversible alternative, and keeps
+first qualified delivery, reuse and payment apart (an unknown amount is `unknown`, never 0). The
+same opportunity is enqueued once as an `evolve queue` entry (`source_kind = trial-window`, unknown
+estimates, null score); a window closing before the next review re-evaluates now and schedules the
+reversible trial (or hands it to the owner), while a window with room and a verifiable upstream
+change defers the full build. Its `experiments/sell-08/samples/timing.json` replays the same facts
+through `harness evolve queue --timing`. Synthetic data only: no publishing, customer contact,
+telemetry or purchase is claimed.
+
 ## When to start (RSI-013)
 
 A high score tells you which proposal to examine first. To ask whether it pays to start now, run

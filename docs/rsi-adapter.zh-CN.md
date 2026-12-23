@@ -189,6 +189,8 @@ harness 不实现 GEPA、OPRO、ACE 或 RRSI 搜索。当那些**输出**携带�
 
 市场反馈轮次也可以喂给队列：SELL-07 反馈闭环（[`experiments/sell-07/`](../experiments/sell-07/README.md)）把一轮的漏斗结果映射到一个动作（认知缺口 → 改文案；发布失败 → 改上手引导；真实交付失败 → 作为 #25 的候选；没有需求证据 → 暂停扩张），当走的是真实交付失败分支且 Builder 接受工程建议时，会产出一个候选（`harness.sell.feedback.candidate/v1`），它的 `evolve_entry` 具有 `evolve queue` 条目的形状（`source_kind = repeated-failure`，记录无法估计时为未知预算），以便 RSI 折叠进 `harness evolve queue --json` 或用 `--manual` 打分。该闭环仅离线运行：试运行使用合成数据，保留市场验证 TODO，绝不把试用当作购买；没有改动任何 Rust 核心命令。
 
+客户试用窗口也可以同样进入队列：SELL-08 试用窗口样例（[`experiments/sell-08/`](../experiments/sell-08/README.md)）复用 SELL-07 的机会 id、受众、渠道和试用动作，记录观察窗口起止与时区、准备与复验耗时、错过窗口会失去什么和最小可回退替代动作，并把首次合格交付、再次使用和付费分开记（未知金额写 `unknown`，绝不写 0）。同一机会只入队一次，条目形状同 `evolve queue`（`source_kind = trial-window`，估算未知，分数为 null）；窗口在下次复查前结束就立即重评并安排可回退小试验（或交负责人），窗口尚有余量且上游有可核对改动则暂缓完整开发。它的 `experiments/sell-08/samples/timing.json` 用 `harness evolve queue --timing` 回放同一批窗口事实。仅合成数据：不发布、不联系客户、无遥测、不宣称已付费。
+
 ## 何时开工（RSI-013）
 
 排在第一的提案，今天值得动手吗？在仓库根目录运行

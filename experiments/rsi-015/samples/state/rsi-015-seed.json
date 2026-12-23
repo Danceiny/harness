@@ -1,0 +1,18 @@
+{
+  "schema": "harness.rsi005.state/v1",
+  "round_id": "rsi-015-seed",
+  "round_number": 0,
+  "title": "seed round that ranked the D1 walls and named candidate A next",
+  "parent_experiment": "rsi-014",
+  "hypothesis": "Ranking the D1 walls and deferring the expensive one names the next experiment.",
+  "candidate_id": "cand_rsi015_seed",
+  "status": "awaiting_owner",
+  "resume_from": null,
+  "steps": {},
+  "result": {
+    "outcome": "accepted",
+    "decision": "accept"
+  },
+  "next_hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+  "next_round": "rsi-015-a"
+}

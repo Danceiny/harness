@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.rsi015.mapping/v1",
+  "title": "RSI-015 explicit candidate mapping (issue #90): real queue ids to round plans, #86 timing cases and #88 deferral records",
+  "type": "object",
+  "required": ["schema", "candidates", "pilots"],
+  "properties": {
+    "schema": { "const": "harness.rsi015.mapping/v1" },
+    "note": { "type": "string" },
+    "candidates": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/candidateRow" }
+    },
+    "pilots": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pilotRow" }
+    }
+  },
+  "$defs": {
+    "pilotBlock": {
+      "type": "object",
+      "required": ["question", "max_tokens", "max_cost_micro", "stop_if"],
+      "properties": {
+        "question": { "type": "string", "minLength": 1 },
+        "max_tokens": { "type": "integer", "minimum": 1 },
+        "max_cost_micro": { "type": "integer", "minimum": 1 },
+        "stop_if": { "type": "string", "minLength": 1 },
+        "max_attempts": { "type": "integer", "minimum": 1, "default": 2 },
+        "simulated_attempts": {
+          "type": "array",
+          "description": "Fixture-declared outcome and usage for each bounded attempt, in order",
+          "items": {
+            "type": "object",
+            "required": ["outcome", "usage"],
+            "properties": {
+              "outcome": { "enum": ["failed", "no_answer", "answer"] },
+              "usage": {
+                "type": "object",
+                "required": ["input", "output"],
+                "properties": {
+                  "input": { "type": "integer", "minimum": 0 },
+                  "output": { "type": "integer", "minimum": 0 },
+                  "cache_read": { "type": "integer", "minimum": 0 },
+                  "cache_write": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "answer": { "type": "string" },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "candidateRow": {
+      "type": "object",
+      "required": ["queue_id", "candidate_id", "round_id", "deferral_id"],
+      "properties": {
+        "queue_id": { "type": "string", "minLength": 1, "description": "Real queue id (Q-...) or external:<id>" },
+        "queue_kind": { "enum": ["ranked", "exploration", "external"] },
+        "candidate_id": { "type": "string", "minLength": 1 },
+        "round_id": { "type": "string", "minLength": 1 },
+        "deferral_id": { "type": "string", "minLength": 1, "description": "RSI-014 (#88) deferral record id" },
+        "timing_id": { "type": "string", "description": "Defaults to queue_id" },
+        "owner": { "type": "string" },
+        "title": { "type": "string" },
+        "hypothesis": { "type": "string", "description": "Compared with the parent round's next_hypothesis" }
+      }
+    },
+    "pilotRow": {
+      "allOf": [
+        { "$ref": "#/$defs/candidateRow" },
+        {
+          "type": "object",
+          "required": ["pilot", "hypothesis"],
+          "properties": {
+            "queue_id": { "type": "string", "pattern": "^external:.+$" },
+            "pilot": { "$ref": "#/$defs/pilotBlock" }
+          }
+        }
+      ]
+    }
+  }
+}

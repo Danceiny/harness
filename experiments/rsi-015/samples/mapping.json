@@ -1,0 +1,80 @@
+{
+  "schema": "harness.rsi015.mapping/v1",
+  "note": "Explicit mapping from real queue ids (Q-…) to candidate plans in rounds.json, #86 timing case ids and #88 deferral record ids. Every queue id used for dispatch must appear here; a missing entry is refused, never defaulted.",
+  "candidates": [
+    {
+      "queue_id": "Q-508b3387",
+      "queue_kind": "ranked",
+      "candidate_id": "cand_rsi015_a",
+      "round_id": "rsi-015-a",
+      "deferral_id": "D-rsi015-a",
+      "timing_id": "Q-508b3387",
+      "owner": "rsi-owner",
+      "title": "candidate A (ranked 1)",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a"
+    },
+    {
+      "queue_id": "Q-9e2334f7",
+      "queue_kind": "ranked",
+      "candidate_id": "cand_rsi015_b",
+      "round_id": "rsi-015-b",
+      "deferral_id": "D-rsi015-b",
+      "timing_id": "Q-9e2334f7",
+      "owner": "rsi-owner",
+      "title": "candidate B (ranked 2)",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 2× on T-harness-20261223-rsi015-b"
+    },
+    {
+      "queue_id": "Q-d43636eb",
+      "queue_kind": "exploration",
+      "candidate_id": "cand_rsi015_e",
+      "round_id": "rsi-015-e",
+      "deferral_id": "D-rsi015-e",
+      "timing_id": "Q-d43636eb",
+      "owner": "rsi-owner",
+      "title": "candidate E (exploration slot)",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 2× on T-harness-20261223-rsi015-e"
+    }
+  ],
+  "pilots": [
+    {
+      "candidate_id": "cand_rsi015_pilot",
+      "queue_id": "external:rsi015-pilot",
+      "round_id": "rsi-015-pilot",
+      "deferral_id": "D-rsi015-pilot",
+      "timing_id": "external:rsi015-pilot",
+      "owner": "rsi-owner",
+      "pilot": {
+        "question": "Does one bounded local check answer whether the D1 wall needs a check?",
+        "max_tokens": 1200,
+        "max_cost_micro": 6000,
+        "stop_if": "Stop after one answer or when either limit is reached.",
+        "max_attempts": 2,
+        "simulated_attempts": [
+          {
+            "outcome": "failed",
+            "usage": {
+              "input": 400,
+              "output": 100,
+              "cache_read": 0,
+              "cache_write": 0
+            },
+            "note": "simulated first attempt: the bounded check did not produce an answer"
+          },
+          {
+            "outcome": "answer",
+            "usage": {
+              "input": 350,
+              "output": 150,
+              "cache_read": 0,
+              "cache_write": 0
+            },
+            "answer": "One bounded check answers it: the D1 wall needs a check, not a full experiment.",
+            "note": "simulated second attempt: the registered small experiment produced its answer"
+          }
+        ]
+      },
+      "hypothesis": "a bounded local check answers whether the D1 wall needs a check"
+    }
+  ]
+}

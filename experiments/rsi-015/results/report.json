@@ -1,0 +1,1006 @@
+{
+  "schema": "harness.rsi015.report/v1",
+  "provenance": {
+    "selection_policy": "real harness binary: evolve queue --timing + the RSI-015 policy over the #88 deferral world and the real economics ledger, fixed clock per schedule",
+    "ledger": "real economics ledger (capped rounds, reserve, settle, dedupe, reconcile) in a scratch HARNESS_HOME",
+    "usage": "simulated: fixture-declared proposal and pilot usage, fake compare agent; measured: ledger caps, reservations, settlements, reconcile and effective deliveries"
+  },
+  "schedules": [
+    {
+      "schedule": 1,
+      "at": "2026-12-23T00:00:00Z",
+      "decisions": [
+        {
+          "round": "rsi-015-a",
+          "exit": 2,
+          "status": "stopped_deferred",
+          "selected": "cand_rsi015_b",
+          "selected_kind": "candidate",
+          "stop_reason": null,
+          "detail": "",
+          "next_review_at": null,
+          "skipped": [
+            {
+              "queue_id": "Q-508b3387",
+              "reason": "deferred",
+              "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-24T00:00:00Z"
+            },
+            {
+              "queue_id": "Q-d43636eb",
+              "reason": "deferred",
+              "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-25T00:00:00Z"
+            }
+          ]
+        }
+      ],
+      "selection": {
+        "schema": "harness.rsi015.selection/v1",
+        "at": "2026-12-23T00:00:00Z",
+        "stop_reason": null,
+        "stopped": false,
+        "detail": "",
+        "selected": {
+          "queue_id": "Q-9e2334f7",
+          "candidate_id": "cand_rsi015_b",
+          "round_id": "rsi-015-b",
+          "queue_kind": "ranked",
+          "kind": "candidate",
+          "title": "candidate B (ranked 2)",
+          "exploration_slot_retained": false,
+          "parent_relation": "parent_suggestion_skipped"
+        },
+        "parent": {
+          "round_id": "rsi-015-seed",
+          "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+          "suggested_candidate_id": "cand_rsi015_a",
+          "relation": "parent_suggestion_skipped"
+        },
+        "skipped": [
+          {
+            "queue_id": "Q-508b3387",
+            "reason": "deferred",
+            "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-24T00:00:00Z"
+          },
+          {
+            "queue_id": "Q-d43636eb",
+            "reason": "deferred",
+            "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-25T00:00:00Z"
+          }
+        ],
+        "candidates": [
+          {
+            "queue_id": "Q-508b3387",
+            "queue_kind": "ranked",
+            "position": 0,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_a",
+            "round_id": "rsi-015-a",
+            "role": "candidate",
+            "title": "candidate A (ranked 1)",
+            "decision": "skip",
+            "skip_reason": "deferred",
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "wait",
+                "reason": "savings exceed delay and review",
+                "next": "rsi-owner: review on Relevant evidence about the D1 wall on task A arrives and a review meets the trigger. or by 2026-12-24T00:00:00Z. Fallback: Start the full experiment for candidate A now.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": {
+                  "owner": "rsi-owner",
+                  "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+                  "review_at": "2026-12-24T00:00:00Z",
+                  "fallback": "Start the full experiment for candidate A now."
+                }
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-a",
+                "state": "strategic_wait",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 24000,
+                "next_review_at": "2026-12-24T00:00:00Z",
+                "wait_cap_at": "2026-12-30T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+                "fallback": "Start the full experiment for candidate A now.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "relevant evidence about the D1 wall on task A",
+                "reviews_used": 0
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": true
+              }
+            }
+          },
+          {
+            "queue_id": "Q-9e2334f7",
+            "queue_kind": "ranked",
+            "position": 1,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_b",
+            "round_id": "rsi-015-b",
+            "role": "candidate",
+            "title": "candidate B (ranked 2)",
+            "decision": "selected",
+            "skip_reason": null,
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "now",
+                "reason": "delay and review outweigh savings",
+                "next": "Start with the smallest reversible step.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": null
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-b",
+                "state": "trigger_met",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 48500,
+                "next_review_at": "2026-12-28T00:00:00Z",
+                "wait_cap_at": "2026-12-28T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "The trigger signal for candidate B arrives.",
+                "fallback": "Close the deferral and start candidate B.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "the trigger signal for candidate B",
+                "reviews_used": 1
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": false
+              }
+            }
+          },
+          {
+            "queue_id": "Q-d43636eb",
+            "queue_kind": "exploration",
+            "position": 2,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_e",
+            "round_id": "rsi-015-e",
+            "role": "candidate",
+            "title": "candidate E (exploration slot)",
+            "decision": "skip",
+            "skip_reason": "deferred",
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "wait",
+                "reason": "savings exceed delay and review",
+                "next": "rsi-owner: review on A relevant change arrives for the exploration candidate E. or by 2026-12-25T00:00:00Z. Fallback: Start the exploration experiment for candidate E.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": {
+                  "owner": "rsi-owner",
+                  "trigger": "A relevant change arrives for the exploration candidate E.",
+                  "review_at": "2026-12-25T00:00:00Z",
+                  "fallback": "Start the exploration experiment for candidate E."
+                }
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-e",
+                "state": "strategic_wait",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 24000,
+                "next_review_at": "2026-12-25T00:00:00Z",
+                "wait_cap_at": "2026-12-31T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "A relevant change arrives for the exploration candidate E.",
+                "fallback": "Start the exploration experiment for candidate E.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "a relevant change for exploration candidate E",
+                "reviews_used": 0
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": false
+              }
+            }
+          }
+        ],
+        "next_review_at": null,
+        "signals": [],
+        "owners": [],
+        "reservation": {
+          "made": false,
+          "note": "the selection policy reserves nothing; the chosen candidate reserves in step_candidate"
+        },
+        "waiting": {
+          "occupies_worker": false,
+          "reserves_balance": false,
+          "spends_experiment_opportunity": false
+        }
+      },
+      "triggers": [
+        {
+          "round": "rsi-015-a",
+          "trigger": 1,
+          "exit": 2,
+          "status": "stopped_deferred",
+          "resume_from": "select",
+          "duplicate": false
+        },
+        {
+          "round": "rsi-015-b",
+          "trigger": 1,
+          "exit": 75,
+          "status": "running",
+          "resume_from": "candidate",
+          "duplicate": false
+        },
+        {
+          "round": "rsi-015-b",
+          "trigger": 2,
+          "exit": 0,
+          "status": "awaiting_owner",
+          "resume_from": null,
+          "duplicate": false
+        },
+        {
+          "round": "rsi-015-b",
+          "trigger": 3,
+          "exit": 0,
+          "status": "awaiting_owner",
+          "resume_from": null,
+          "duplicate": true
+        }
+      ],
+      "reservations": [
+        {
+          "round": "rsi-015-b",
+          "call_id": "rsi-015-b:candidate",
+          "status": "settled",
+          "tokens": 15000,
+          "cost_micro": 45000
+        },
+        {
+          "round": "rsi-015-b",
+          "call_id": "rsi-015-b:compare",
+          "status": "settled",
+          "tokens": 15000,
+          "cost_micro": 45000
+        }
+      ],
+      "settlements": [
+        {
+          "round": "rsi-015-b",
+          "call_id": "rsi-015-b:candidate",
+          "status": "settled",
+          "tokens": 14000,
+          "cost_micro": 66000,
+          "event_id": "rsi-015-b:candidate:settle"
+        },
+        {
+          "round": "rsi-015-b",
+          "call_id": "rsi-015-b:compare",
+          "status": "settled",
+          "tokens": 13200,
+          "cost_micro": 54000,
+          "event_id": "rsi-015-b:compare:settle"
+        }
+      ],
+      "effective_deliveries": [
+        "rsi-015-b:cand_rsi015_b"
+      ],
+      "human_minutes": 0.0,
+      "next_step": "Review B's owner-decision ask; A stays deferred until 2026-12-24T00:00:00Z (owner rsi-owner, signal: relevant evidence about the D1 wall on task A)."
+    },
+    {
+      "schedule": 2,
+      "at": "2026-12-23T12:00:00Z",
+      "decisions": [
+        {
+          "round": "rsi-015-a",
+          "exit": 2,
+          "status": "stopped_deferred",
+          "selected": null,
+          "selected_kind": null,
+          "stop_reason": "deferred",
+          "detail": "every remaining candidate is deferred; no worker held, no balance reserved, no experiment opportunity spent",
+          "next_review_at": "2026-12-24T00:00:00Z",
+          "signals": [
+            "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+            "A relevant change arrives for the exploration candidate E."
+          ],
+          "owners": [
+            "rsi-owner"
+          ],
+          "skipped": [
+            {
+              "queue_id": "Q-508b3387",
+              "reason": "deferred",
+              "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-24T00:00:00Z"
+            },
+            {
+              "queue_id": "Q-9e2334f7",
+              "reason": "already_completed",
+              "detail": "this candidate's round already finished; it is not started twice"
+            },
+            {
+              "queue_id": "Q-d43636eb",
+              "reason": "deferred",
+              "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-25T00:00:00Z"
+            }
+          ]
+        }
+      ],
+      "selection": {
+        "schema": "harness.rsi015.selection/v1",
+        "at": "2026-12-23T12:00:00Z",
+        "stop_reason": "deferred",
+        "stopped": true,
+        "detail": "every remaining candidate is deferred; no worker held, no balance reserved, no experiment opportunity spent",
+        "selected": null,
+        "skipped": [
+          {
+            "queue_id": "Q-508b3387",
+            "reason": "deferred",
+            "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-24T00:00:00Z"
+          },
+          {
+            "queue_id": "Q-9e2334f7",
+            "reason": "already_completed",
+            "detail": "this candidate's round already finished; it is not started twice"
+          },
+          {
+            "queue_id": "Q-d43636eb",
+            "reason": "deferred",
+            "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-25T00:00:00Z"
+          }
+        ],
+        "candidates": [
+          {
+            "queue_id": "Q-508b3387",
+            "queue_kind": "ranked",
+            "position": 0,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_a",
+            "round_id": "rsi-015-a",
+            "role": "candidate",
+            "title": "candidate A (ranked 1)",
+            "decision": "skip",
+            "skip_reason": "deferred",
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "wait",
+                "reason": "savings exceed delay and review",
+                "next": "rsi-owner: review on Relevant evidence about the D1 wall on task A arrives and a review meets the trigger. or by 2026-12-24T00:00:00Z. Fallback: Start the full experiment for candidate A now.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": {
+                  "owner": "rsi-owner",
+                  "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+                  "review_at": "2026-12-24T00:00:00Z",
+                  "fallback": "Start the full experiment for candidate A now."
+                }
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-a",
+                "state": "strategic_wait",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 36000,
+                "next_review_at": "2026-12-24T00:00:00Z",
+                "wait_cap_at": "2026-12-30T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+                "fallback": "Start the full experiment for candidate A now.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "relevant evidence about the D1 wall on task A",
+                "reviews_used": 0
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": true
+              }
+            }
+          },
+          {
+            "queue_id": "Q-9e2334f7",
+            "queue_kind": "ranked",
+            "position": 1,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_b",
+            "round_id": "rsi-015-b",
+            "role": "candidate",
+            "title": "candidate B (ranked 2)",
+            "decision": "skip",
+            "skip_reason": "already_completed",
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "now",
+                "reason": "delay and review outweigh savings",
+                "next": "Start with the smallest reversible step.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": null
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-b",
+                "state": "trigger_met",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 60500,
+                "next_review_at": "2026-12-28T00:00:00Z",
+                "wait_cap_at": "2026-12-28T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "The trigger signal for candidate B arrives.",
+                "fallback": "Close the deferral and start candidate B.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "the trigger signal for candidate B",
+                "reviews_used": 1
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": false
+              }
+            }
+          },
+          {
+            "queue_id": "Q-d43636eb",
+            "queue_kind": "exploration",
+            "position": 2,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_e",
+            "round_id": "rsi-015-e",
+            "role": "candidate",
+            "title": "candidate E (exploration slot)",
+            "decision": "skip",
+            "skip_reason": "deferred",
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "wait",
+                "reason": "savings exceed delay and review",
+                "next": "rsi-owner: review on A relevant change arrives for the exploration candidate E. or by 2026-12-25T00:00:00Z. Fallback: Start the exploration experiment for candidate E.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": {
+                  "owner": "rsi-owner",
+                  "trigger": "A relevant change arrives for the exploration candidate E.",
+                  "review_at": "2026-12-25T00:00:00Z",
+                  "fallback": "Start the exploration experiment for candidate E."
+                }
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-e",
+                "state": "strategic_wait",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 36000,
+                "next_review_at": "2026-12-25T00:00:00Z",
+                "wait_cap_at": "2026-12-31T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "A relevant change arrives for the exploration candidate E.",
+                "fallback": "Start the exploration experiment for candidate E.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "a relevant change for exploration candidate E",
+                "reviews_used": 0
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": false
+              }
+            }
+          }
+        ],
+        "next_review_at": "2026-12-24T00:00:00Z",
+        "signals": [
+          "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+          "A relevant change arrives for the exploration candidate E."
+        ],
+        "owners": [
+          "rsi-owner"
+        ],
+        "reservation": {
+          "made": false,
+          "note": "stopped before any reservation; no token held, no experiment opportunity spent"
+        },
+        "waiting": {
+          "occupies_worker": false,
+          "reserves_balance": false,
+          "spends_experiment_opportunity": false
+        },
+        "expired": false,
+        "expired_candidates": [],
+        "fallbacks": []
+      },
+      "triggers": [
+        {
+          "round": "rsi-015-b",
+          "trigger": 4,
+          "exit": 0,
+          "status": "awaiting_owner",
+          "resume_from": null,
+          "duplicate": true
+        },
+        {
+          "round": "rsi-015-a",
+          "trigger": 2,
+          "exit": 2,
+          "status": "stopped_deferred",
+          "resume_from": "select",
+          "duplicate": false
+        }
+      ],
+      "reservations": [],
+      "settlements": [],
+      "effective_deliveries": [],
+      "human_minutes": 0.0,
+      "next_step": "Wait for the next review at 2026-12-24T00:00:00Z (signal: relevant evidence about the D1 wall on task A arrives and a review meets the trigger; owner rsi-owner)."
+    },
+    {
+      "schedule": 3,
+      "at": "2026-12-24T00:30:00Z",
+      "decisions": [
+        {
+          "round": "rsi-015-a",
+          "exit": 0,
+          "status": "awaiting_owner",
+          "selected": "cand_rsi015_a",
+          "selected_kind": "candidate",
+          "stop_reason": null,
+          "detail": "",
+          "next_review_at": null,
+          "signals": [],
+          "owners": [],
+          "skipped": [
+            {
+              "queue_id": "Q-9e2334f7",
+              "reason": "already_completed",
+              "detail": "this candidate's round already finished; it is not started twice"
+            },
+            {
+              "queue_id": "Q-d43636eb",
+              "reason": "deferred",
+              "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-25T00:00:00Z"
+            }
+          ]
+        }
+      ],
+      "selection": {
+        "schema": "harness.rsi015.selection/v1",
+        "at": "2026-12-24T00:30:00Z",
+        "stop_reason": null,
+        "stopped": false,
+        "detail": "",
+        "selected": {
+          "queue_id": "Q-508b3387",
+          "candidate_id": "cand_rsi015_a",
+          "round_id": "rsi-015-a",
+          "queue_kind": "ranked",
+          "kind": "candidate",
+          "title": "candidate A (ranked 1)",
+          "exploration_slot_retained": false,
+          "parent_relation": "matches_parent"
+        },
+        "parent": {
+          "round_id": "rsi-015-seed",
+          "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+          "suggested_candidate_id": "cand_rsi015_a",
+          "relation": "matches_parent"
+        },
+        "skipped": [
+          {
+            "queue_id": "Q-9e2334f7",
+            "reason": "already_completed",
+            "detail": "this candidate's round already finished; it is not started twice"
+          },
+          {
+            "queue_id": "Q-d43636eb",
+            "reason": "deferred",
+            "detail": "#86 timing says wait: savings exceed delay and review; #88 state strategic_wait until 2026-12-25T00:00:00Z"
+          }
+        ],
+        "candidates": [
+          {
+            "queue_id": "Q-508b3387",
+            "queue_kind": "ranked",
+            "position": 0,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_a",
+            "round_id": "rsi-015-a",
+            "role": "candidate",
+            "title": "candidate A (ranked 1)",
+            "decision": "selected",
+            "skip_reason": null,
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "now",
+                "reason": "latest start reached",
+                "next": "Start the full experiment for candidate A now.",
+                "authorization": "granted",
+                "hypothesis_version": "v2",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": {
+                  "owner": "rsi-owner",
+                  "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+                  "review_at": "2026-12-24T00:00:00Z",
+                  "fallback": "Start the full experiment for candidate A now."
+                }
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-a",
+                "state": "trigger_met",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 49000,
+                "next_review_at": "2026-12-29T00:00:00Z",
+                "wait_cap_at": "2026-12-30T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+                "fallback": "Start the full experiment for candidate A now.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "relevant evidence about the D1 wall on task A",
+                "reviews_used": 1
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": true
+              }
+            }
+          },
+          {
+            "queue_id": "Q-9e2334f7",
+            "queue_kind": "ranked",
+            "position": 1,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_b",
+            "round_id": "rsi-015-b",
+            "role": "candidate",
+            "title": "candidate B (ranked 2)",
+            "decision": "skip",
+            "skip_reason": "already_completed",
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "now",
+                "reason": "delay and review outweigh savings",
+                "next": "Start with the smallest reversible step.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": null
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-b",
+                "state": "trigger_met",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 73000,
+                "next_review_at": "2026-12-28T00:00:00Z",
+                "wait_cap_at": "2026-12-28T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "The trigger signal for candidate B arrives.",
+                "fallback": "Close the deferral and start candidate B.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "the trigger signal for candidate B",
+                "reviews_used": 1
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": false
+              }
+            }
+          },
+          {
+            "queue_id": "Q-d43636eb",
+            "queue_kind": "exploration",
+            "position": 2,
+            "mapped": true,
+            "candidate_id": "cand_rsi015_e",
+            "round_id": "rsi-015-e",
+            "role": "candidate",
+            "title": "candidate E (exploration slot)",
+            "decision": "skip",
+            "skip_reason": "deferred",
+            "checks": {
+              "role": "candidate",
+              "timing": {
+                "present": true,
+                "decision": "wait",
+                "reason": "savings exceed delay and review",
+                "next": "rsi-owner: review on A relevant change arrives for the exploration candidate E. or by 2026-12-25T00:00:00Z. Fallback: Start the exploration experiment for candidate E.",
+                "authorization": "granted",
+                "hypothesis_version": "v1",
+                "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+                "pilot": null,
+                "wait": {
+                  "owner": "rsi-owner",
+                  "trigger": "A relevant change arrives for the exploration candidate E.",
+                  "review_at": "2026-12-25T00:00:00Z",
+                  "fallback": "Start the exploration experiment for candidate E."
+                }
+              },
+              "deferral": {
+                "present": true,
+                "deferral_id": "D-rsi015-e",
+                "state": "strategic_wait",
+                "expired": false,
+                "expired_reasons": [],
+                "cost_spent_micro": 48500,
+                "next_review_at": "2026-12-25T00:00:00Z",
+                "wait_cap_at": "2026-12-31T00:00:00Z",
+                "latest_start_at": null,
+                "owner": "rsi-owner",
+                "trigger": "A relevant change arrives for the exploration candidate E.",
+                "fallback": "Start the exploration experiment for candidate E.",
+                "fallback_executor": "rsi-owner",
+                "waiting_for": "a relevant change for exploration candidate E",
+                "reviews_used": 0
+              },
+              "authorization": {
+                "value": "granted",
+                "granted": true,
+                "problem": null
+              },
+              "parent": {
+                "present": true,
+                "parent_round": "rsi-015-seed",
+                "suggestion": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+                "matches": false
+              }
+            }
+          }
+        ],
+        "next_review_at": null,
+        "signals": [],
+        "owners": [],
+        "reservation": {
+          "made": false,
+          "note": "the selection policy reserves nothing; the chosen candidate reserves in step_candidate"
+        },
+        "waiting": {
+          "occupies_worker": false,
+          "reserves_balance": false,
+          "spends_experiment_opportunity": false
+        }
+      },
+      "triggers": [
+        {
+          "round": "rsi-015-a",
+          "trigger": 3,
+          "exit": 0,
+          "status": "awaiting_owner",
+          "resume_from": null,
+          "duplicate": false
+        },
+        {
+          "round": "rsi-015-a",
+          "trigger": 4,
+          "exit": 0,
+          "status": "awaiting_owner",
+          "resume_from": null,
+          "duplicate": true
+        }
+      ],
+      "reservations": [
+        {
+          "round": "rsi-015-a",
+          "call_id": "rsi-015-a:candidate",
+          "status": "settled",
+          "tokens": 15000,
+          "cost_micro": 45000
+        },
+        {
+          "round": "rsi-015-a",
+          "call_id": "rsi-015-a:compare",
+          "status": "settled",
+          "tokens": 15000,
+          "cost_micro": 45000
+        }
+      ],
+      "settlements": [
+        {
+          "round": "rsi-015-a",
+          "call_id": "rsi-015-a:candidate",
+          "status": "settled",
+          "tokens": 14000,
+          "cost_micro": 66000,
+          "event_id": "rsi-015-a:candidate:settle"
+        },
+        {
+          "round": "rsi-015-a",
+          "call_id": "rsi-015-a:compare",
+          "status": "settled",
+          "tokens": 13200,
+          "cost_micro": 54000,
+          "event_id": "rsi-015-a:compare:settle"
+        }
+      ],
+      "effective_deliveries": [
+        "rsi-015-a:cand_rsi015_a"
+      ],
+      "human_minutes": 0.0,
+      "next_step": "Review A's owner-decision ask; E stays deferred until 2026-12-25T00:00:00Z. Adoption and merge remain with the owner (rsi adopt filed the ask, nothing merged)."
+    }
+  ],
+  "pilot": {
+    "at": "2026-12-23T00:00:00Z",
+    "attempts": [
+      {
+        "attempt": 1,
+        "outcome": "failed",
+        "tokens": 500,
+        "cost_micro": 2700,
+        "event_id": "rsi-015-pilot:pilot:1"
+      },
+      {
+        "attempt": 2,
+        "outcome": "answer",
+        "tokens": 500,
+        "cost_micro": 3300,
+        "event_id": "rsi-015-pilot:pilot:2"
+      }
+    ],
+    "reservations": [
+      {
+        "round": "rsi-015-pilot",
+        "call_id": "rsi-015-pilot:pilot:1",
+        "status": "settled",
+        "tokens": 500,
+        "cost_micro": 1500
+      },
+      {
+        "round": "rsi-015-pilot",
+        "call_id": "rsi-015-pilot:pilot:2",
+        "status": "settled",
+        "tokens": 500,
+        "cost_micro": 1500
+      }
+    ],
+    "settlements": [
+      {
+        "round": "rsi-015-pilot",
+        "call_id": "rsi-015-pilot:pilot:1",
+        "status": "settled",
+        "tokens": 500,
+        "cost_micro": 2700,
+        "event_id": "rsi-015-pilot:pilot:1:settle"
+      },
+      {
+        "round": "rsi-015-pilot",
+        "call_id": "rsi-015-pilot:pilot:2",
+        "status": "settled",
+        "tokens": 500,
+        "cost_micro": 3300,
+        "event_id": "rsi-015-pilot:pilot:2:settle"
+      }
+    ],
+    "limits": {
+      "max_tokens": 1200,
+      "max_cost_micro": 6000,
+      "remaining_tokens": 200,
+      "remaining_cost_micro": 0,
+      "max_attempts": 2,
+      "spent_tokens": 1000,
+      "spent_cost_micro": 6000
+    },
+    "final_status": "pilot_complete",
+    "next_step": "The registered pilot answered the D1 question; a full experiment needs its own round and the owner's decision (nothing was adopted or merged)."
+  },
+  "totals": {
+    "rounds_started": 2,
+    "reservations": 4,
+    "settled_tokens": 54400,
+    "settled_cost_micro": 240000,
+    "effective_deliveries": 2,
+    "human_minutes": 0.0
+  },
+  "simulated_vs_measured": {
+    "simulated": [
+      "proposal usage (candidate reserve/settle) is fixture-declared in samples/rounds.json",
+      "compare usage (4 runs) is the deterministic fake agent's stream-json envelope",
+      "pilot usage is fixture-declared in samples/mapping.json (simulated_attempts)"
+    ],
+    "measured": [
+      "economics ledger: caps, reservations, settlements, committed tokens and micro-USD (real binary)",
+      "reconcile: effective deliveries and cost per effective delivery (real binary)",
+      "human minutes: 0 (automated rounds; the owner-decision review is pending and not counted)"
+    ]
+  }
+}

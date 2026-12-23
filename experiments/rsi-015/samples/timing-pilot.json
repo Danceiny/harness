@@ -1,0 +1,101 @@
+{
+  "as_of": "2026-12-23T00:00:00Z",
+  "cases": [
+    {
+      "id": "Q-508b3387",
+      "version": "v1",
+      "authorization": "granted",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+      "evidence": [
+        "experiments/rsi-015/samples/home/engineers/default/journal/2026-12.jsonl#stall:D1"
+      ],
+      "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+      "costs": {
+        "human_minutes": {
+          "save": 60,
+          "delay": 10,
+          "review": 15,
+          "basis": "Illustrative: avoid 60 minutes of rework, spend 10 minutes coordinating and 15 reviewing fresh evidence."
+        }
+      },
+      "wait": {
+        "owner": "rsi-owner",
+        "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+        "review_at": "2026-12-24T00:00:00Z",
+        "fallback": "Start the full experiment for candidate A now."
+      }
+    },
+    {
+      "id": "Q-9e2334f7",
+      "version": "v1",
+      "authorization": "granted",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 2× on T-harness-20261223-rsi015-b",
+      "evidence": [
+        "experiments/rsi-015/samples/home/engineers/default/journal/2026-12.jsonl#stall:D1"
+      ],
+      "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+      "costs": {
+        "human_minutes": {
+          "save": 10,
+          "delay": 5,
+          "review": 5,
+          "basis": "Illustrative: the saving ties the delay plus review, so a bounded check could change the decision."
+        }
+      },
+      "pilot": {
+        "question": "Does one bounded local check answer whether the D1 wall needs a check?",
+        "max_tokens": 1200,
+        "max_cost_micro": 6000,
+        "stop_if": "Stop after one answer or when either limit is reached."
+      }
+    },
+    {
+      "id": "Q-d43636eb",
+      "version": "v1",
+      "authorization": "granted",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 2× on T-harness-20261223-rsi015-e",
+      "evidence": [
+        "experiments/rsi-015/samples/home/engineers/default/journal/2026-12.jsonl#stall:D1"
+      ],
+      "reconsider_if": "New evidence or a changed cost basis overturns this advice.",
+      "costs": {
+        "human_minutes": {
+          "save": 30,
+          "delay": 10,
+          "review": 5,
+          "basis": "Illustrative: the saving exceeds waiting plus review, so waiting wins."
+        }
+      },
+      "wait": {
+        "owner": "rsi-owner",
+        "trigger": "A relevant change arrives for the exploration candidate E.",
+        "review_at": "2026-12-25T00:00:00Z",
+        "fallback": "Start the exploration experiment for candidate E."
+      }
+    },
+    {
+      "id": "external:rsi015-pilot",
+      "version": "v1",
+      "authorization": "granted",
+      "hypothesis": "a bounded local check answers whether the D1 wall needs a check",
+      "evidence": [
+        "experiments/rsi-015/samples/home/engineers/default/journal/2026-12.jsonl#stall:D1"
+      ],
+      "reconsider_if": "The check answer arrives or the registered token or cost limit is reached.",
+      "costs": {
+        "human_minutes": {
+          "save": 10,
+          "delay": 5,
+          "review": 5,
+          "basis": "Illustrative: the saving ties the delay plus review, so a bounded check could change the decision."
+        }
+      },
+      "pilot": {
+        "question": "Does one bounded local check answer whether the D1 wall needs a check?",
+        "max_tokens": 1200,
+        "max_cost_micro": 6000,
+        "stop_if": "Stop after one answer or when either limit is reached."
+      }
+    }
+  ]
+}

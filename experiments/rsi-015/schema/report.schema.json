@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.rsi015.report/v1",
+  "title": "RSI-015 three-schedule demonstration report (issue #90): decisions, skipped candidates, reservations, settlements, effective deliveries, human minutes, next step",
+  "type": "object",
+  "required": ["schema", "provenance", "schedules", "totals"],
+  "properties": {
+    "schema": { "const": "harness.rsi015.report/v1" },
+    "provenance": {
+      "type": "object",
+      "required": ["selection_policy", "ledger", "usage"],
+      "properties": {
+        "selection_policy": { "type": "string", "description": "How decisions were made (real binary, fixed clock)" },
+        "ledger": { "type": "string" },
+        "usage": { "type": "string", "description": "Simulated vs measured usage statement" }
+      }
+    },
+    "schedules": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["schedule", "at", "decisions", "triggers", "reservations", "settlements", "effective_deliveries", "human_minutes", "next_step"],
+        "properties": {
+          "schedule": { "type": "integer", "minimum": 1 },
+          "at": { "type": "string" },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["round", "exit", "status", "selected", "skipped"],
+              "properties": {
+                "round": { "type": "string" },
+                "exit": { "type": "integer" },
+                "status": { "type": "string" },
+                "selected": { "type": ["string", "null"] },
+                "stop_reason": { "type": ["string", "null"] },
+                "detail": { "type": "string" },
+                "next_review_at": { "type": ["string", "null"] },
+                "skipped": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["queue_id", "reason"],
+                    "properties": {
+                      "queue_id": { "type": "string" },
+                      "reason": { "type": "string" },
+                      "detail": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "decision": { "type": ["object", "null"], "description": "The raw selection policy document (harness.rsi015.selection/v1) of the last evaluated round" },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["round", "trigger", "exit", "status"],
+              "properties": {
+                "round": { "type": "string" },
+                "trigger": { "type": "integer", "minimum": 1 },
+                "exit": { "type": "integer" },
+                "status": { "type": "string" },
+                "resume_from": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "reservations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["round", "call_id", "status", "tokens"],
+              "properties": {
+                "round": { "type": "string" },
+                "call_id": { "type": "string" },
+                "status": { "type": "string" },
+                "tokens": { "type": ["integer", "null"] },
+                "cost_micro": { "type": ["integer", "null"] }
+              }
+            }
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["round", "call_id", "status", "tokens", "cost_micro"],
+              "properties": {
+                "round": { "type": "string" },
+                "call_id": { "type": "string" },
+                "status": { "type": "string" },
+                "tokens": { "type": ["integer", "null"] },
+                "cost_micro": { "type": ["integer", "null"] },
+                "event_id": { "type": "string" }
+              }
+            }
+          },
+          "effective_deliveries": { "type": "array", "items": { "type": "string" } },
+          "human_minutes": { "type": "number", "minimum": 0 },
+          "next_step": { "type": "string" }
+        }
+      }
+    },
+    "pilot": {
+      "type": "object",
+      "description": "The registered small experiment (先试) on the real ledger: bounded attempts, settle each, stop at the answer or the limit",
+      "properties": {
+        "at": { "type": "string" },
+        "attempts": { "type": "array", "items": { "type": "object" } },
+        "reservations": { "type": "array", "items": { "type": "object" } },
+        "settlements": { "type": "array", "items": { "type": "object" } },
+        "limits": { "type": "object" },
+        "final_status": { "type": "string" },
+        "next_step": { "type": "string" }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "required": ["rounds_started", "reservations", "settled_tokens", "settled_cost_micro", "effective_deliveries", "human_minutes"],
+      "properties": {
+        "rounds_started": { "type": "integer", "minimum": 0 },
+        "reservations": { "type": "integer", "minimum": 0 },
+        "settled_tokens": { "type": "integer", "minimum": 0 },
+        "settled_cost_micro": { "type": "integer", "minimum": 0 },
+        "effective_deliveries": { "type": "integer", "minimum": 0 },
+        "human_minutes": { "type": "number", "minimum": 0 }
+      }
+    },
+    "simulated_vs_measured": {
+      "type": "object",
+      "properties": {
+        "simulated": { "type": "array", "items": { "type": "string" } },
+        "measured": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

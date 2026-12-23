@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.rsi015.pilot-ledger/v1",
+  "title": "RSI-015 registered-pilot ledger (issue #90): one bounded attempt per entry, idempotent on event_id",
+  "type": "object",
+  "required": ["schema", "attempts"],
+  "properties": {
+    "schema": { "const": "harness.rsi015.pilot-ledger/v1" },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event_id", "candidate_id", "outcome", "tokens", "cost_micro"],
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1, "description": "Dedupe key: a repeat never adds a second attempt" },
+          "candidate_id": { "type": "string", "minLength": 1 },
+          "outcome": { "enum": ["failed", "no_answer", "answer"] },
+          "tokens": { "type": "integer", "minimum": 1 },
+          "cost_micro": { "type": "integer", "minimum": 0 },
+          "answer": { "type": "string" }
+        }
+      }
+    }
+  }
+}

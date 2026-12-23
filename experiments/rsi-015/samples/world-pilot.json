@@ -1,0 +1,122 @@
+{
+  "schema": "harness.rsi014.world/v1",
+  "name": "rsi-015 pilot: A waiting, B pilot-only, E waiting, the registered pilot's trigger met",
+  "as_of": "2026-12-23T00:00:00Z",
+  "org": "harness",
+  "deferrals": [
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi015-a",
+      "org": "harness",
+      "candidate_id": "Q-508b3387",
+      "hypothesis_version": "v1",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "relevant evidence about the D1 wall on task A",
+      "trigger": "Relevant evidence about the D1 wall on task A arrives and a review meets the trigger.",
+      "next_review_at": "2026-12-24T00:00:00Z",
+      "wait_cap_at": "2026-12-30T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 3,
+        "max_cost_micro": 100000,
+        "per_review_micro": 500,
+        "wait_per_hour_micro": 1000
+      },
+      "fallback": "Start the full experiment for candidate A now.",
+      "fallback_executor": "rsi-owner"
+    },
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi015-b",
+      "org": "harness",
+      "candidate_id": "Q-9e2334f7",
+      "hypothesis_version": "v1",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-21T00:00:00Z",
+      "waiting_for": "the trigger signal for candidate B",
+      "trigger": "The trigger signal for candidate B arrives.",
+      "next_review_at": "2026-12-22T00:00:00Z",
+      "wait_cap_at": "2026-12-28T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 3,
+        "max_cost_micro": 100000,
+        "per_review_micro": 500,
+        "wait_per_hour_micro": 1000
+      },
+      "fallback": "Close the deferral and start candidate B.",
+      "fallback_executor": "rsi-owner"
+    },
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi015-e",
+      "org": "harness",
+      "candidate_id": "Q-d43636eb",
+      "hypothesis_version": "v1",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "a relevant change for exploration candidate E",
+      "trigger": "A relevant change arrives for the exploration candidate E.",
+      "next_review_at": "2026-12-25T00:00:00Z",
+      "wait_cap_at": "2026-12-31T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 3,
+        "max_cost_micro": 100000,
+        "per_review_micro": 500,
+        "wait_per_hour_micro": 1000
+      },
+      "fallback": "Start the exploration experiment for candidate E.",
+      "fallback_executor": "rsi-owner"
+    },
+    {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi015-pilot",
+      "org": "harness",
+      "candidate_id": "external:rsi015-pilot",
+      "hypothesis_version": "v1",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T00:00:00Z",
+      "waiting_for": "the bounded check to be asked once",
+      "trigger": "The bounded local check is registered and its trigger is met.",
+      "next_review_at": "2026-12-24T00:00:00Z",
+      "wait_cap_at": "2026-12-30T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 3,
+        "max_cost_micro": 100000,
+        "per_review_micro": 500,
+        "wait_per_hour_micro": 1000
+      },
+      "fallback": "Skip the bounded pilot and leave the D1 wall for a full experiment.",
+      "fallback_executor": "rsi-owner"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-22T10:00:00Z",
+      "event_id": "ev-rsi015-b-review",
+      "kind": "review",
+      "deferral_id": "D-rsi015-b",
+      "trigger_met": true,
+      "observed": "the trigger signal for B arrived",
+      "changes": [
+        "trigger_signal:B"
+      ],
+      "rerun_experiment": false
+    },
+    {
+      "at": "2026-12-22T12:00:00Z",
+      "event_id": "ev-rsi015-pilot-review",
+      "kind": "review",
+      "deferral_id": "D-rsi015-pilot",
+      "trigger_met": true,
+      "observed": "the bounded check is registered",
+      "changes": [
+        "pilot_registered:rsi015"
+      ],
+      "rerun_experiment": false
+    }
+  ]
+}

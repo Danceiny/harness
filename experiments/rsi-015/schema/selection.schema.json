@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.rsi015.selection/v1",
+  "title": "RSI-015 selection policy decision (issue #90): which candidate starts, which are skipped, and why",
+  "type": "object",
+  "required": [
+    "schema",
+    "at",
+    "stop_reason",
+    "stopped",
+    "detail",
+    "selected",
+    "skipped",
+    "candidates",
+    "reservation",
+    "waiting"
+  ],
+  "properties": {
+    "schema": { "const": "harness.rsi015.selection/v1" },
+    "at": { "$ref": "#/$defs/instant" },
+    "stop_reason": {
+      "description": "null when a candidate was selected; otherwise the distinct stop reason",
+      "enum": ["deferred", "no_candidate", "budget", "manual_pause", "refused", null]
+    },
+    "stopped": { "type": "boolean" },
+    "detail": { "type": "string" },
+    "refused_reason": { "type": "string", "description": "Named cause when stop_reason is refused" },
+    "selected": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["queue_id", "candidate_id", "round_id", "queue_kind", "kind", "exploration_slot_retained", "parent_relation"],
+          "properties": {
+            "queue_id": { "type": "string", "minLength": 1 },
+            "candidate_id": { "type": "string", "minLength": 1 },
+            "round_id": { "type": "string", "minLength": 1 },
+            "queue_kind": { "enum": ["ranked", "exploration", "external"] },
+            "kind": { "enum": ["candidate", "pilot"] },
+            "title": { "type": "string" },
+            "exploration_slot_retained": { "type": "boolean" },
+            "parent_relation": { "enum": ["matches_parent", "parent_suggestion_skipped"] },
+            "pilot": { "type": "object", "description": "The registered small experiment when kind is pilot" }
+          }
+        }
+      ]
+    },
+    "parent": {
+      "type": "object",
+      "required": ["round_id", "suggestion", "suggested_candidate_id", "relation"],
+      "properties": {
+        "round_id": { "type": "string" },
+        "suggestion": { "type": "string" },
+        "suggested_candidate_id": { "type": ["string", "null"] },
+        "relation": { "enum": ["matches_parent", "parent_suggestion_skipped"] }
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["queue_id", "reason", "detail"],
+        "properties": {
+          "queue_id": { "type": "string" },
+          "reason": {
+            "enum": [
+              "deferred",
+              "deferral_expired",
+              "already_completed",
+              "not_selected",
+              "authorization_required",
+              "timing_stop",
+              "owner_review",
+              "pilot_only",
+              "pilot_exhausted",
+              "pilot_unregistered",
+              "pilot_invalid",
+              "pilot_not_advised",
+              "missing_evidence",
+              "missing_mapping",
+              "manual_pause",
+              "budget",
+              "budget_error",
+              "ineligible"
+            ]
+          },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["queue_id", "queue_kind", "position", "decision"],
+        "properties": {
+          "queue_id": { "type": "string" },
+          "queue_kind": { "enum": ["ranked", "exploration", "external"] },
+          "position": { "type": "integer", "minimum": 0 },
+          "mapped": { "type": "boolean" },
+          "candidate_id": { "type": ["string", "null"] },
+          "round_id": { "type": ["string", "null"] },
+          "role": { "enum": ["candidate", "pilot"] },
+          "decision": { "enum": ["eligible", "selected", "skip", "refused"] },
+          "skip_reason": { "type": ["string", "null"] },
+          "refused_reason": { "type": "string" },
+          "checks": {
+            "type": "object",
+            "description": "Evidence used per candidate: timing, deferral, authorization, parent, pilot",
+            "properties": {
+              "timing": { "type": "object" },
+              "deferral": { "type": "object" },
+              "authorization": { "type": "object" },
+              "parent": { "type": "object" },
+              "pilot": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "next_review_at": { "oneOf": [{ "$ref": "#/$defs/instant" }, { "type": "null" }] },
+    "signals": { "type": "array", "items": { "type": "string" } },
+    "owners": { "type": "array", "items": { "type": "string" } },
+    "expired": { "type": "boolean" },
+    "expired_candidates": { "type": "array", "items": { "type": "string" } },
+    "fallbacks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "fallback": { "type": ["string", "null"] },
+          "fallback_executor": { "type": ["string", "null"] },
+          "expired_reasons": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "budget_kind": { "enum": ["over_budget", "replay_only"] },
+    "pause": { "type": "object" },
+    "reservation": {
+      "type": "object",
+      "required": ["made", "note"],
+      "properties": {
+        "made": { "const": false, "description": "The selection policy itself never reserves; the chosen round does" },
+        "note": { "type": "string" }
+      }
+    },
+    "waiting": {
+      "type": "object",
+      "required": ["occupies_worker", "reserves_balance", "spends_experiment_opportunity"],
+      "properties": {
+        "occupies_worker": { "const": false },
+        "reserves_balance": { "const": false },
+        "spends_experiment_opportunity": { "const": false }
+      }
+    }
+  },
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "RFC 3339 instant with a timezone offset"
+    }
+  }
+}

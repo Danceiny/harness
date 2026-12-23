@@ -1,0 +1,182 @@
+{
+  "schema": "harness.rsi005.rounds/v1",
+  "base_sha": "cb505175c0f8cdbafaeee90572414bfe340c5d3c",
+  "holdout_spec": "experiments/rsi-011/holdout/holdout.json",
+  "rsi_dir": "rsi",
+  "ledger_model": "sonnet",
+  "timing_policy": {
+    "enabled": true,
+    "mapping": "experiments/rsi-015/samples/mapping.json",
+    "timing_file": "experiments/rsi-015/samples/timing-schedule1.json",
+    "deferral_world": "experiments/rsi-015/samples/world-schedule1.json",
+    "parent_state_dir": "experiments/rsi-015/samples/state"
+  },
+  "rounds": [
+    {
+      "id": "rsi-015-a",
+      "number": 1,
+      "title": "RSI-015 cand_rsi015_a",
+      "parent_experiment": "rsi-015-seed",
+      "selected_from": "rsi-015 selection policy (evolve queue + timing + deferral)",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 3× on T-harness-20261223-rsi015-a",
+      "candidate": {
+        "key": "mapped",
+        "id": "cand_rsi015_a",
+        "patch": "experiments/rsi-005/patches/brief-budget.patch",
+        "allowed_paths": [
+          "rust/src/brief.rs",
+          "rust/src/config.rs",
+          "docs/configuration.md"
+        ],
+        "hypothesis": "raise the default session brief budget from 1500 to 2000 so the resumed brief keeps its tail",
+        "prep": "auto",
+        "reserve_tokens": 15000,
+        "proposal_usage": {
+          "input": 12000,
+          "output": 2000,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      "budget": {
+        "tokens": 60000,
+        "cost_usd": 0.6
+      },
+      "compare": {
+        "runs": 2,
+        "reserve_tokens": 15000,
+        "expectation": {
+          "item": "task_done",
+          "direction": "up"
+        }
+      },
+      "next_hypothesis": {
+        "accepted": "Re-examine the D1 wall after candidate A's experiment.",
+        "rejected": "Re-examine the D1 wall after candidate A's experiment."
+      }
+    },
+    {
+      "id": "rsi-015-b",
+      "number": 2,
+      "title": "RSI-015 cand_rsi015_b",
+      "parent_experiment": "rsi-015-seed",
+      "selected_from": "rsi-015 selection policy (evolve queue + timing + deferral)",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 2× on T-harness-20261223-rsi015-b",
+      "candidate": {
+        "key": "mapped",
+        "id": "cand_rsi015_b",
+        "patch": "experiments/rsi-005/patches/brief-budget.patch",
+        "allowed_paths": [
+          "rust/src/brief.rs",
+          "rust/src/config.rs",
+          "docs/configuration.md"
+        ],
+        "hypothesis": "raise the default session brief budget from 1500 to 2000 so the resumed brief keeps its tail",
+        "prep": "auto",
+        "reserve_tokens": 15000,
+        "proposal_usage": {
+          "input": 12000,
+          "output": 2000,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      "budget": {
+        "tokens": 60000,
+        "cost_usd": 0.6
+      },
+      "compare": {
+        "runs": 2,
+        "reserve_tokens": 15000,
+        "expectation": {
+          "item": "task_done",
+          "direction": "up"
+        }
+      },
+      "next_hypothesis": {
+        "accepted": "After B, check whether the wall recurs on task B.",
+        "rejected": "After B, re-examine the wall on task B."
+      }
+    },
+    {
+      "id": "rsi-015-e",
+      "number": 3,
+      "title": "RSI-015 cand_rsi015_e",
+      "parent_experiment": "rsi-015-seed",
+      "selected_from": "rsi-015 selection policy (evolve queue + timing + deferral)",
+      "hypothesis": "a check for `D1` (task item D1 was open) removes the stop-gate wall met 2× on T-harness-20261223-rsi015-e",
+      "candidate": {
+        "key": "mapped",
+        "id": "cand_rsi015_e",
+        "patch": "experiments/rsi-005/patches/brief-budget.patch",
+        "allowed_paths": [
+          "rust/src/brief.rs",
+          "rust/src/config.rs",
+          "docs/configuration.md"
+        ],
+        "hypothesis": "raise the default session brief budget from 1500 to 2000 so the resumed brief keeps its tail",
+        "prep": "auto",
+        "reserve_tokens": 15000,
+        "proposal_usage": {
+          "input": 12000,
+          "output": 2000,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      "budget": {
+        "tokens": 60000,
+        "cost_usd": 0.6
+      },
+      "compare": {
+        "runs": 2,
+        "reserve_tokens": 15000,
+        "expectation": {
+          "item": "task_done",
+          "direction": "up"
+        }
+      },
+      "next_hypothesis": {
+        "accepted": "After the exploration experiment, re-rank the queue.",
+        "rejected": "After the exploration experiment, re-rank the queue."
+      }
+    },
+    {
+      "id": "rsi-015-pilot",
+      "number": 4,
+      "mode": "pilot",
+      "title": "RSI-015 pilot cand_rsi015_pilot",
+      "parent_experiment": "rsi-015-seed",
+      "selected_from": "rsi-015 selection policy (evolve queue + timing + deferral)",
+      "hypothesis": "a bounded local check answers whether the D1 wall needs a check",
+      "candidate": {
+        "key": "mapped",
+        "id": "cand_rsi015_pilot",
+        "patch": "experiments/rsi-005/patches/brief-budget.patch",
+        "allowed_paths": [
+          "rust/src/brief.rs",
+          "rust/src/config.rs",
+          "docs/configuration.md"
+        ],
+        "hypothesis": "a bounded local check answers whether the D1 wall needs a check",
+        "prep": "auto",
+        "reserve_tokens": 1200,
+        "proposal_usage": {
+          "input": 350,
+          "output": 150,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      "budget": {
+        "tokens": 20000,
+        "cost_usd": 0.1
+      },
+      "next_hypothesis": {
+        "answer": "The bounded check answered the D1 question; review the answer before a full experiment.",
+        "limit_reached": "The registered pilot hit its limit without an answer; a larger experiment needs a new round.",
+        "accepted": "The bounded check answered the D1 question; review the answer before a full experiment."
+      }
+    }
+  ]
+}

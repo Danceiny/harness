@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.
+
 - **Per-place gate slots (Closes #9).** A place admits two heavy gates at once by default, so `harness verify` stays parallel across checkouts. The project's verification gate takes a slot when it runs; `make verify` enters the same queue through `harness queue run -- make verify`. `harness queue status` shows holders and waiters, with pid and process group. A dead holder whose gate group is gone is reclaimed; a waiter that stops heartbeating past the TTL is dropped. `HARNESS_PLACE_SLOTS` sets the count. Handoff refreshes and checkpoints take the same advisory lock as the other shared writes. Journal appends stay unlocked after a concurrent append test kept every line intact.
 
 - **[Orca plugin](orca/README.md).** Install the full CLI, set up detected agents and initialize or resume a workspace from the sidebar. The CLI and plugin share one release tag.

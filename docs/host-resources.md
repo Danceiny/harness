@@ -129,3 +129,5 @@ slot admission. The single-worker control differs by just 6% and CPU increased 1
 A tighter budget reduced peak RSS but delayed completion. Initial two-slot trials also
 regressed on tiny commands. Other jobs were active and host time jumped during the test
 session. These small samples cannot establish a universal speedup or predict VPS performance.
+
+See the [disk budget RFC](disk-budget.md) for the proposed protocol and rollout gates.

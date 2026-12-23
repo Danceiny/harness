@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Rule references now recognize named Python tests in `test_*.py` and `*_test.py` alongside the code.
+
 - The agent instructions now ask for a regression test when a shared rule can be checked automatically. Verify that a violation fails.
 
 - **Project rules first (#163).** Review possible shared requirements before triage or recall storage.

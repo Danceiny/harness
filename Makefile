@@ -15,7 +15,7 @@ verify: ## everything a change must pass (what CI runs)
 test: verify ## the same as verify
 
 rust-test: ## the Rust binary: unit tests, the golden corpus, the documentation
-	cd rust && cargo test --workspace --all-targets --no-fail-fast
+	sh scripts/rust-test.sh
 
 install-test: ## the installer, run for real in a home of its own (FAST=1 skips the source builds)
 	cd rust && cargo build --locked

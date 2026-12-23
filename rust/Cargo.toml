@@ -38,6 +38,11 @@ toml_edit = "0.25"
 [profile.dev]
 debug = 0
 
+# The tests start the binary thousands of times, and an unoptimized regex engine made each start cost
+# most of a second. Only the dependencies: this crate still compiles as fast as before.
+[profile.dev.package."*"]
+opt-level = 3
+
 [profile.test]
 debug = 0
 

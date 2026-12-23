@@ -12,7 +12,6 @@
 //! before it is written, a backup is kept beside it, and a file harness cannot read is left as it is.
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write as _;
 #[cfg(test)]
 use std::os::unix::fs::symlink;
 use std::os::unix::fs::PermissionsExt;
@@ -3570,10 +3569,10 @@ fn run_with_stdin(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| error.to_string())?;
-    let mut stdin = child.stdin.take().expect("just piped");
+    let stdin = child.stdin.take().expect("just piped");
     let input = input.to_vec();
     let write = std::thread::spawn(move || {
-        let _ = stdin.write_all(&input);
+        let _ = util::feed(stdin, &input);
     });
     let deadline = Instant::now() + timeout;
     let status = loop {

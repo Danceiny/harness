@@ -18,7 +18,21 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **The hooks answer faster.** The built-in tripwire patterns are compiled when a command first needs them,
+  and one that cannot match how the command begins is not compiled. Release build on a 4-core Linux machine:
+  before a tool call 83 ms to 40 ms, on a message 80 ms to 23 ms. Your own rules are still compiled, and
+  mistakes in them reported, when the policy is read. A pattern that cannot be compiled counts as tripped.
+- **`make verify` uses every core.** `scripts/rust-test.sh` deals the unit tests out to several processes, runs
+  the other test programs beside them, and fails if a listed unit test did not run. Dependencies are optimized
+  in debug builds. The same tests took 132 s instead of about 1,130 s on that machine. `HARNESS_TEST_JOBS`
+  limits it; under `harness resource run` it keeps to the budget it was given.
 - **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
+
+### Fixed
+
+- **A command that does not read its input no longer ends harness.** When the task-recall bridge was not on
+  PATH, or a notify or archive command ended early, a closed pipe could kill `harness done` after the task was
+  closed: the notification, the archive and the closing report were lost without a message.
 
 ## [0.2.4] - 2026-12-23
 

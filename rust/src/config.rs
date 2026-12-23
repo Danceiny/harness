@@ -310,6 +310,8 @@ pub struct StopConfig {
     /// After this many refusals without progress the task is marked stalled, the human is told, and the session may stop.
     pub max_blocks_without_progress: i64,
     pub max_blocks_same_gaps: i64,
+    /// Whatever the reasons, one turn is refused no more often than this.
+    pub max_blocks_per_turn: i64,
     /// With nothing in hand and tasks waiting, a stop is refused once with the next task named.
     pub advance_queue: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
@@ -322,6 +324,7 @@ impl Default for StopConfig {
             enforce: true,
             max_blocks_without_progress: 3,
             max_blocks_same_gaps: 10,
+            max_blocks_per_turn: 12,
             advance_queue: true,
             rest: Map::new(),
         }
@@ -1462,6 +1465,7 @@ mod tests {
         assert_eq!(config.runners["claude"].command[0], "claude");
         assert_eq!(config.auth.auto_after, 3);
         assert_eq!(config.stop.max_blocks_same_gaps, 10);
+        assert_eq!(config.stop.max_blocks_per_turn, 12);
         assert_eq!(config.retention.evidence_days, EVIDENCE_FLOOR_DAYS);
         let project = ProjectConfig::default();
         assert_eq!(project.state.dir, ".harness/tasks");

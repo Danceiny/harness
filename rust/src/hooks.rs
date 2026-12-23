@@ -233,13 +233,6 @@ impl Run {
     fn driven(&self) -> bool {
         std::env::var("HARNESS_DRIVEN").is_ok_and(|value| value == "1")
     }
-
-    fn stop_hook_active(&self) -> bool {
-        self.payload
-            .get("stop_hook_active")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    }
 }
 
 /// What one invocation produced, before it is written to the streams.
@@ -683,9 +676,12 @@ struct StopState {
     /// Digest of the open items: the same wall again?
     signature: String,
     same: i64,
-    /// Refusals with no tool call in between: pushing against a wall.
+    /// Refusals with no progress in between: pushing against a wall.
     idle: i64,
-    tools: i64,
+    /// What the work looked like at the last refusal ([`progress_of`]): the same means no progress.
+    progress: String,
+    /// The background work the turn was last let go to wait for: one release for each wait.
+    waited: String,
     /// Refusals for the shape of the final message: counted for the record, never a free pass.
     lint_blocks: i64,
     /// Refusals for claims with no run behind them: one teaches, two nag.
@@ -699,7 +695,7 @@ struct StopState {
     /// When the human last spoke in this session: a task closed since then is the turn's outcome.
     prompted: String,
     nudged: bool,
-    /// Refusals of this turn, whatever the wall: the ZCode ceiling counts them.
+    /// Refusals of this turn, whatever the wall: the ceilings of a turn count them.
     refused: i64,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     rest: Map<String, Value>,
@@ -1838,11 +1834,8 @@ fn stop(run: &mut Run) -> Result<()> {
     }
     quiet("housekeeping", || auth::settle_native(&run.session));
     // An active retry may end with a plain blocker report, never with the same unchecked link.
-    let message = run
-        .payload
-        .get("last_assistant_message")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let message = run.text("last_assistant_message");
+    let message = message.as_str();
     let mut state = load_session(run);
     let task = session_task(run, &state)?;
     if let Some(task) = task.as_ref() {
@@ -1851,19 +1844,15 @@ fn stop(run: &mut Run) -> Result<()> {
     if let Some(project) = run.project.as_ref() {
         if let Ok(config) = project.config() {
             if let Some(reason) = crate::remote::gap(&state.outputs, &config.delivery, message) {
-                if run.zcode {
-                    refuse_stop(
-                        run,
-                        &mut state,
-                        None,
-                        vec![reason],
-                        vec!["remote-delivery".into()],
-                        "remote-delivery",
-                    )?;
-                } else {
-                    run.refuse(&reason);
-                }
-                return Ok(());
+                let mark = format!("remote-delivery:{}", util::digest(&reason, 8));
+                return refuse_stop(
+                    run,
+                    &mut state,
+                    task.as_ref(),
+                    vec![reason],
+                    vec![mark],
+                    "remote-delivery",
+                );
             }
         }
     }
@@ -1871,7 +1860,8 @@ fn stop(run: &mut Run) -> Result<()> {
     if !files.is_empty() {
         let producer = crate::delivery::producer(&run.session);
         let project = run.project.as_ref().expect("adopted");
-        let gap = if let Some(mut task) = task.clone().filter(|t| t.state == "active") {
+        let held = task.as_ref().filter(|task| task.state == "active");
+        let gap = if let Some(mut task) = held.cloned() {
             crate::delivery::require(&mut task, &files, &producer)?
         } else {
             let closed = tasks::all_tasks()?;
@@ -1886,29 +1876,33 @@ fn stop(run: &mut Run) -> Result<()> {
             (!covered).then(||"Output review missing. Start a task for the files before handing them off, or report the blocker without links.".to_string())
         };
         if let Some(reason) = gap {
-            if run.zcode {
-                refuse_stop(
-                    run,
-                    &mut state,
-                    None,
-                    vec![reason],
-                    vec!["output-review".into()],
-                    "output-review",
-                )?;
-            } else {
-                run.refuse(&reason);
-            }
-            return Ok(());
+            // The names go into the mark: when the turn ends unreviewed, the human reads them.
+            let names = files
+                .iter()
+                .filter_map(|file| file.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mark = format!("output-review {}:{}", names, util::digest(&reason, 8));
+            return refuse_stop(
+                run,
+                &mut state,
+                held,
+                vec![reason],
+                vec![mark],
+                "output-review",
+            );
         }
     }
-    if run.stop_hook_active() {
-        // The agent is already continuing because a previous Stop hook blocked this turn: release
-        // instead of looping forever.
-        journal::log(
-            "stop.release",
-            run.project.as_ref(),
-            vec![("why", Value::String("stop_hook_active".to_string()))],
-        );
+    // Whether the tool is already continuing after a refusal (`stop_hook_active`) changes nothing
+    // here: this stop is judged like the first, and the limits in `refuse_stop` end the loop.
+    let waits = background_waits(run);
+    if !waits.is_empty() && state.stop.waited != waits && crate::claims::claims(message).is_empty()
+    {
+        // Not the end of the work: what runs in the background wakes this session again.
+        state.stop.waited = waits;
+        save_session(run, &mut state)?;
+        journal::log("stop.wait", run.project.as_ref(), vec![]);
         return Ok(());
     }
     let mut reasons: Vec<String> = Vec::new();
@@ -2343,9 +2337,10 @@ fn turn_ends_note() -> String {
 /// Refuse — unless this is the same wall again and again, which is where pushing ends and telling
 /// begins.
 ///
-/// The limits ([stop] max_blocks_without_progress, max_blocks_same_gaps) are the
-/// way out on purpose: an agent that cannot close its task must end up in front
-/// of the human as "stalled", not in a loop.
+/// The limits ([stop] max_blocks_without_progress, max_blocks_same_gaps, max_blocks_per_turn) are
+/// the way out on purpose: an agent that cannot close its task must end up in front of the human as
+/// "stalled", not in a loop. The tool's own ceiling is no substitute: Claude Code ends a turn after
+/// eight continuations in a row, and any tool call starts that count over.
 fn refuse_stop(
     run: &mut Run,
     state: &mut SessionState,
@@ -2364,7 +2359,8 @@ fn refuse_stop(
     sorted.sort();
     let signature = util::digest(&sorted.join("|"), util::DEFAULT_DIGEST_LENGTH);
     let same = previous.signature == signature;
-    let idle_continuous = same && previous.tools == state.tools;
+    let progress = progress_of(run, task, state.tools);
+    let idle_continuous = same && previous.progress == progress;
     let stop_state = StopState {
         signature,
         same: if same { previous.same + 1 } else { 1 },
@@ -2373,7 +2369,8 @@ fn refuse_stop(
         } else {
             1
         },
-        tools: state.tools,
+        progress,
+        waited: previous.waited,
         lint_blocks: previous.lint_blocks,
         claims_blocks: previous.claims_blocks,
         core_blocks: previous.core_blocks,
@@ -2396,9 +2393,18 @@ fn refuse_stop(
     } else {
         10
     };
+    let turn_limit = if cfg.stop.max_blocks_per_turn != 0 {
+        cfg.stop.max_blocks_per_turn
+    } else {
+        12
+    };
     if stop_state.idle > idle_limit || stop_state.same > same_limit {
-        stall(run, task, &sorted, stop_state.same)?;
-        return Ok(());
+        let why = format!("stopped {} times against the same open items", stop_state.same);
+        return stall(run, task, &sorted, &why);
+    }
+    if stop_state.refused > turn_limit {
+        let why = format!("stopped {} times in one turn; still open", stop_state.refused);
+        return stall(run, task, &sorted, &why);
     }
     let mut fields = vec![
         (
@@ -2422,11 +2428,66 @@ fn refuse_stop(
     Ok(())
 }
 
+/// What the work looks like now, as one digest: the commit, the tree, the task's evidence. A tool
+/// call that changes none of them (`ls`) is not progress. Where git cannot say, the count of tool
+/// calls stands in.
+fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
+    let Some(project) = run.project.as_ref() else {
+        return format!("tools:{tools}");
+    };
+    let root = match task {
+        Some(task) if !task.root.is_empty() => PathBuf::from(&task.root),
+        _ => project.root.clone(),
+    };
+    let tree = match task {
+        Some(task) => tasks::content_unwritten(&root, task),
+        None => util::git_content_id_unwritten(&root, ""),
+    };
+    if tree.is_empty() {
+        return format!("tools:{tools}");
+    }
+    let runs = task.map_or(0, |task| {
+        crate::evidence::entries(project, 0, &task.id).len()
+    });
+    util::digest(
+        &format!("{}\0{}\0{}", util::git_head(&root), tree, runs),
+        util::DEFAULT_DIGEST_LENGTH,
+    )
+}
+
+/// The background work this session is woken by, as one digest of its ids; empty when there is none.
+///
+/// An agent, a workflow or a remote session reports when it ends. A shell command counts only when
+/// it is harness running a check: any other may be a server that never ends, and waiting for one
+/// would be a way around the gate.
+fn background_waits(run: &Run) -> String {
+    let Some(work) = run.payload.get("background_tasks").and_then(Value::as_array) else {
+        return String::new();
+    };
+    let mut ids: Vec<&str> = Vec::new();
+    for item in work {
+        let field = |name: &str| item.get(name).and_then(Value::as_str).unwrap_or_default();
+        let wakes = match field("type") {
+            "subagent" | "workflow" | "cloud session" => true,
+            "shell" => auth::runs_a_check(field("command"), &run.cwd),
+            _ => false,
+        };
+        if wakes && field("status") == "running" && !field("id").is_empty() {
+            ids.push(field("id"));
+        }
+    }
+    if ids.is_empty() {
+        return String::new();
+    }
+    ids.sort_unstable();
+    util::digest(&ids.join("|"), util::DEFAULT_DIGEST_LENGTH)
+}
+
 /// The same wall, again and again: stop pushing, tell the human.
-fn stall(run: &Run, task: Option<&Task>, marks: &[String], times: i64) -> Result<()> {
+fn stall(run: &Run, task: Option<&Task>, marks: &[String], what: &str) -> Result<()> {
     let why = format!(
-        "stopped {} times against the same open items: {}",
-        times,
+        "{}: {}",
+        what,
         marks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
     );
     if let Some(task) = task.filter(|task| task.state == "active") {
@@ -2725,7 +2786,7 @@ fn when_broken(run: &mut Run, error: &str) {
                 run.err.clear();
                 run.refuse(&format!("{} Not run: {}", MARK, decision.reason));
             }
-            "stop" if is_adopted(run) && !run.delegated() && !run.stop_hook_active() => {
+            "stop" if is_adopted(run) && !run.delegated() => {
                 run.err.clear();
                 let mut state = load_session(run);
                 refuse_stop(
@@ -3481,11 +3542,22 @@ mod tests {
         let delivery = json!({"last_assistant_message":"Draft [file](final%20report.pdf)","stop_hook_active":true});
         assert_eq!(world.hook("stop", delivery.clone()).code, 2);
         let id = world.make_task("Deliver report", "", &["Title correct"], &[]);
-        for _ in 0..4 {
+        let sink = world.notify_sink();
+        for _ in 0..3 {
             let r = world.hook("stop", delivery.clone());
             assert_eq!(r.code, 2);
             assert!(r.stderr.contains("Output review pending"), "{}", r.stderr);
         }
+        // No review and no progress: the turn ends in front of the human, with the file named.
+        assert_eq!(world.hook("stop", delivery.clone()).code, 0);
+        assert_eq!(tasks::load(&id).unwrap().state, "stalled");
+        let events = world.sink_events(&sink);
+        assert_eq!(events.len(), 1);
+        assert!(
+            events[0].to_string().contains("final report.pdf"),
+            "{}",
+            events[0]
+        );
         let mut task = tasks::load(&id).unwrap();
         assert_eq!(task.dod.len(), 2);
         let digest = task.dod[1].review.as_ref().unwrap().digest.clone();
@@ -4607,6 +4679,7 @@ mod tests {
         let mut codes = Vec::new();
         for round in 0..6 {
             codes.push(world.hook("stop", json!({})).code);
+            fs::write(world.repo().join("retry.txt"), format!("attempt {round}")).unwrap();
             world.hook(
                 "post-tool",
                 json!({"tool_name": "Bash", "tool_use_id": format!("u{}", round)}),
@@ -5725,10 +5798,10 @@ mod tests {
     }
 
     #[test]
-    fn stop_hook_active_releases_instead_of_looping() {
+    fn a_stop_that_follows_a_refusal_is_judged_like_the_first() {
         let mut world = world();
         let task = world.make_task("Add retry", "2h", &["Retries proven"], &[]);
-        // First stop (stop_hook_active = false) refuses as expected.
+        let sink = world.notify_sink();
         let first = world.hook(
             "stop",
             json!({"stop_hook_active": false, "last_assistant_message": "Not done yet."}),
@@ -5740,25 +5813,93 @@ mod tests {
             "stop refusal names the session-local detach exit: {}",
             first.stderr
         );
+        // `ls` between two stops is a tool call, not progress.
+        let mut codes = Vec::new();
+        for round in 0..3 {
+            world.hook(
+                "post-tool",
+                json!({"tool_name": "Bash", "tool_use_id": format!("ls{round}"), "tool_input": {"command": "ls"}}),
+            );
+            codes.push(
+                world
+                    .hook(
+                        "stop",
+                        json!({"stop_hook_active": true, "last_assistant_message": "Still open."}),
+                    )
+                    .code,
+            );
+        }
+        assert_eq!(codes, [2, 2, 0], "three refusals in all, then the human hears");
+        assert_eq!(tasks::load(&task).unwrap().state, "stalled");
+        let events = world.sink_events(&sink);
+        assert_eq!(events.len(), 1, "one notice: {events:?}");
+        assert_eq!(events[0]["kind"], "stalled");
+    }
 
-        // Re-entered stop with stop_hook_active = true releases cleanly without stalling the task.
-        let second = world.hook(
-            "stop",
-            json!({"stop_hook_active": true, "last_assistant_message": "Not taking that task."}),
-        );
-        assert_eq!(
-            (second.code, second.stdout.as_str(), second.stderr.as_str()),
-            (0, "", ""),
-            "stop_hook_active=true must not loop: {}",
-            second.stderr
-        );
-        assert_eq!(tasks::load(&task).unwrap().state, "active");
+    #[test]
+    fn detach_still_lets_a_session_go_after_a_refusal() {
+        let mut world = world();
+        world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        assert_eq!(world.hook("stop", json!({})).code, 2);
+        let project = Project::new(world.repo());
+        let mut state = read_session_state(&project, "S1");
+        state.detached.push("*".to_string());
+        write_session_state(&project, "S1", &mut state).unwrap();
+        let released = world.hook("stop", json!({"stop_hook_active": true}));
+        assert_eq!(released.code, 0, "{}", released.stderr);
+    }
 
-        // Even with a broken project.toml, stop_hook_active=true does not loop.
+    #[test]
+    fn a_broken_project_file_holds_a_continued_turn_too_but_never_forever() {
+        let mut world = world();
+        world.make_task("Add retry", "2h", &["Retries proven"], &[]);
         fs::write(world.repo().join(".harness/project.toml"), "[gates\nverify = \n").unwrap();
         config::forget();
-        let broken_active = world.hook("stop", json!({"stop_hook_active": true}));
-        assert_eq!(broken_active.code, 0, "{}", broken_active.stderr);
+        let codes: Vec<i32> = (0..4)
+            .map(|_| world.hook("stop", json!({"stop_hook_active": true})).code)
+            .collect();
+        assert_eq!(codes, [2, 2, 2, 0]);
+    }
+
+    #[test]
+    fn a_turn_has_a_ceiling_whatever_the_reasons() {
+        let mut world = world();
+        world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        let mut codes = Vec::new();
+        for round in 0..13 {
+            // Every stop meets another set of gaps and a changed tree: progress by every measure.
+            let path = world.repo().join("work.txt");
+            fs::write(&path, format!("round {round}")).unwrap();
+            let task = tasks::focused_in(&world.repo()).unwrap();
+            let mut task = tasks::load(&task.id).unwrap();
+            tasks::dod_add(&mut task, &format!("Also {round}"), "", &[]).unwrap();
+            codes.push(world.hook("stop", json!({"stop_hook_active": round > 0})).code);
+        }
+        assert_eq!(codes[..12], [2; 12]);
+        assert_eq!(codes[12], 0, "the thirteenth ends the turn");
+    }
+
+    #[test]
+    fn waiting_for_work_that_wakes_the_session_is_not_a_stall() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        let stop = |id: &str, kind: &str, command: &str, message: &str| {
+            json!({"last_assistant_message": message, "background_tasks": [
+                {"id": id, "type": kind, "status": "running", "command": command}
+            ]})
+        };
+        let waiting = "The review is running; I continue when it reports.";
+        let agent = stop("a1", "subagent", "", waiting);
+        assert_eq!(world.hook("stop", agent.clone()).code, 0);
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        assert_eq!(world.hook("stop", agent).code, 2, "the same wait counts once");
+        let gate = stop("b1", "shell", "harness verify", waiting);
+        assert_eq!(world.hook("stop", gate).code, 0);
+        // A server that never ends wakes nobody, and a finished claim is not a wait.
+        let server = stop("b2", "shell", "npm run dev", waiting);
+        assert_eq!(world.hook("stop", server).code, 2);
+        let claim = stop("a2", "subagent", "", "All done and deployed.");
+        assert_eq!(world.hook("stop", claim).code, 2);
     }
 }
 

@@ -146,17 +146,25 @@ fn mentions(text: &str, source: &str, resolved: &str, next: &str) -> bool {
         })
 }
 
+fn python_test_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"))
+}
+
 // Outside a conventional test directory, require a named test, not an
 // arbitrary match in production source. Running the check remains a separate gate.
 fn named_test(path: &str, text: &str, name: &str) -> bool {
     static RUST: OnceLock<Regex> = OnceLock::new();
     static GO: OnceLock<Regex> = OnceLock::new();
+    static PYTHON: OnceLock<Regex> = OnceLock::new();
     let pattern = if path.ends_with(".rs") {
         RUST.get_or_init(|| Regex::new(
             r"(?m)^\s*#\[(?:\w+::)*test(?:\([^\]\n]*\))?\]\s*(?:#\[[^\]]+\]\s*)*(?:async\s+)?fn\s+(\w+)\s*\("
         ).unwrap())
     } else if path.ends_with("_test.go") {
         GO.get_or_init(|| Regex::new(r"(?m)^\s*func\s+(Test\w*)\s*\(").unwrap())
+    } else if python_test_file(path) {
+        PYTHON.get_or_init(|| Regex::new(r"(?m)^[ \t]*(?:async\s+)?def\s+(test_\w+)\s*\(").unwrap())
     } else {
         return false;
     };
@@ -174,7 +182,11 @@ fn check(root: &Path, rule: &str) -> Result<(), String> {
         || first.starts_with("scripts/")
         || matches!(first, ".harness/project.toml" | "Makefile");
     if !entry
-        && (chain.contains('>') || !(test || first.ends_with(".rs") || first.ends_with("_test.go")))
+        && (chain.contains('>')
+            || !(test
+                || first.ends_with(".rs")
+                || first.ends_with("_test.go")
+                || python_test_file(first)))
     {
         return Err(
             "start with AGENTS.md or CLAUDE.md, or cite a test or project check directly".into(),
@@ -321,10 +333,24 @@ mod tests {
             "func TestExamples(t *testing.T) {}",
         )
         .unwrap();
+        let python = "class ExportTest:\n    def test_example_matches_export_fields(self): pass\n    def helper(self): pass\n    # def test_removed(self): pass\n";
+        for path in ["test_catalog.py", "src/catalog_test.py", "src/catalog.py"] {
+            fs::write(repo.join(path), python).unwrap();
+        }
         commit(&repo);
+        check(&repo, "test_catalog.py#test_example_matches_export_fields").unwrap();
+        check(
+            &repo,
+            "src/catalog_test.py#test_example_matches_export_fields",
+        )
+        .unwrap();
         check(&repo, "src/lib.rs#check_examples").unwrap();
         check(&repo, "src/api_test.go#TestExamples").unwrap();
         for rule in [
+            "test_catalog.py#test_example",
+            "test_catalog.py#test_removed",
+            "test_catalog.py#helper",
+            "src/catalog.py#test_example_matches_export_fields",
             "src/lib.rs#helper",
             "src/lib.rs#check",
             "src/api_test.go#TestExample",

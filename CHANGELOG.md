@@ -24,6 +24,12 @@ All notable changes to this project are recorded here. The format follows
   in debug builds. The same tests took 132 s instead of about 1,130 s on that machine. `HARNESS_TEST_JOBS`
   limits it; under `harness resource run` it keeps to the budget it was given.
 
+### Fixed
+
+- **ZCode uninstall restores `hooks.enabled`.** Removing harness took its hooks out and left `hooks.enabled` true
+  when other hooks remained, so the file still claimed hooks were on. Uninstall now puts the switch back to the
+  pre-install value. ZCode stays `documented`; no live ZCode session was re-run.
+
 ## [0.2.5] - 2026-12-23
 
 ### Added

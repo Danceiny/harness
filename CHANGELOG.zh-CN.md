@@ -12,6 +12,10 @@
 - **hook 响应更快。** 内置绊线的正则改为命令用到时才编译，与命令开头对不上的不编译。4 核 Linux 机器上的 release 版：工具调用前从 83 ms 降到 40 ms，收到消息时从 80 ms 降到 23 ms。你自己写的规则仍在读取策略时编译并报告错误。无法编译的正则按触发处理。
 - **`make verify` 用上全部核心。** `scripts/rust-test.sh` 把单元测试分给多个进程，其他测试程序同时运行；列出的单元测试有任何一项没跑就失败。debug 构建会优化依赖。同一台机器上，同样的测试从约 1130 秒降到 132 秒。可用 `HARNESS_TEST_JOBS` 限制并发；在 `harness resource run` 下遵守分到的预算。
 
+### Fixed
+
+- **卸载 ZCode 时还原 `hooks.enabled`。** 此前卸掉 harness 自己的 hook 后，若文件里仍有其他 hook，`hooks.enabled` 会留在 true，看起来像 hook 仍开着。现在卸载会把开关还原为接入前的值。ZCode 仍是 `documented`；此处没有重跑真实 ZCode 会话。
+
 ## [0.2.5] - 2026-12-23
 
 ### Added

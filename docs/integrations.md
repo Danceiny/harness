@@ -175,8 +175,8 @@ after a tool, stop), the contract in `~/.zcode/AGENTS.md`, the skill at `~/.zcod
 turn. Integrating sets `hooks.enabled` to true.
 
 Hooks are installed from the recorded contract. This change did not re-run a live ZCode session, so the
-level is `documented`, not `enforced`. Earlier removal left `hooks.enabled` true rather than restoring
-the file byte for byte.
+level is `documented`, not `enforced`. Uninstall restores `hooks.enabled` to the pre-install value,
+including when other hooks remain in the file.
 
 ## Qoder, MiniMax Code, and anything that reads `AGENTS.md` — `contract`
 

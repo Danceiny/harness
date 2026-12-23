@@ -1,0 +1,118 @@
+{
+  "schema": "harness.rsi015.deferrals/v1",
+  "engine": {
+    "schema": "harness.rsi014.state/v1",
+    "org": "rsi-015",
+    "deferrals": {
+      "D-rsi015-cand_rsi015_a_doc_fix": {
+        "record": {
+          "schema": "harness.rsi014.deferral/v1",
+          "id": "D-rsi015-cand_rsi015_a_doc_fix",
+          "org": "rsi-015",
+          "candidate_id": "cand_rsi015_a_doc_fix",
+          "hypothesis_version": "v1",
+          "owner": "rsi-owner",
+          "started_at": "2026-12-22T10:00:00Z",
+          "waiting_for": "trigger: upstream release notes show the cached schema index",
+          "trigger": "upstream release notes show the cached schema index",
+          "next_review_at": "2026-12-25T00:00:00Z",
+          "wait_cap_at": "2026-12-25T00:00:00Z",
+          "cadence_days": 7,
+          "review_budget": {
+            "max_reviews": 3,
+            "max_cost_micro": 10000,
+            "per_review_micro": 500,
+            "wait_per_hour_micro": 0
+          },
+          "fallback": "start immediately with the current reader",
+          "fallback_executor": "tech-lead",
+          "state": "trigger_met",
+          "reviews_used": 1,
+          "excluded_seconds": 0.0,
+          "tracked_at": null,
+          "state_seconds": {},
+          "expired_at": null,
+          "expired_reasons": [],
+          "handoff_task": null
+        },
+        "original_started_at": "2026-12-22T10:00:00Z",
+        "original_wait_cap_at": "2026-12-25T00:00:00Z",
+        "reviews": [
+          {
+            "at": "2026-12-23T08:05:00Z",
+            "event_id": "demo-ev-2",
+            "observed": "upstream note arrived; recheck passed",
+            "changes": [
+              "upstream note"
+            ],
+            "trigger_met": true,
+            "rerun_experiment": false,
+            "rerun_requested": false
+          }
+        ],
+        "extensions": [],
+        "decisions": []
+      }
+    },
+    "tasks": [],
+    "journal": [
+      {
+        "at": "2026-12-23T08:00:00Z",
+        "event_id": "demo-ev-1",
+        "event": "signal",
+        "deferral_id": "D-rsi015-cand_rsi015_a_doc_fix",
+        "outcome": "recheck_due_immediately",
+        "signal_kind": "relevant_change",
+        "detail": "upstream release notes show the cached schema index",
+        "window": null,
+        "expired_reasons": [],
+        "handoff_task": null,
+        "next_review_at": "2026-12-23T08:00:00Z"
+      },
+      {
+        "at": "2026-12-23T08:05:00Z",
+        "event_id": "demo-ev-2",
+        "event": "review",
+        "deferral_id": "D-rsi015-cand_rsi015_a_doc_fix",
+        "outcome": "trigger_met",
+        "reviews_used": 1,
+        "trigger_met": true,
+        "rerun_experiment": false,
+        "next_review_at": "2026-12-25T00:00:00Z",
+        "cost_spent_micro": 500,
+        "expired_reasons": []
+      }
+    ],
+    "seen_event_ids": [
+      "demo-ev-1",
+      "demo-ev-2"
+    ]
+  },
+  "by_candidate": {
+    "cand_rsi015_a_doc_fix": "D-rsi015-cand_rsi015_a_doc_fix"
+  },
+  "records": {
+    "D-rsi015-cand_rsi015_a_doc_fix": {
+      "schema": "harness.rsi014.deferral/v1",
+      "id": "D-rsi015-cand_rsi015_a_doc_fix",
+      "org": "rsi-015",
+      "candidate_id": "cand_rsi015_a_doc_fix",
+      "hypothesis_version": "v1",
+      "owner": "rsi-owner",
+      "started_at": "2026-12-22T10:00:00Z",
+      "waiting_for": "trigger: upstream release notes show the cached schema index",
+      "trigger": "upstream release notes show the cached schema index",
+      "next_review_at": "2026-12-23T09:00:00Z",
+      "wait_cap_at": "2026-12-25T00:00:00Z",
+      "cadence_days": 7,
+      "review_budget": {
+        "max_reviews": 3,
+        "max_cost_micro": 10000,
+        "per_review_micro": 500,
+        "wait_per_hour_micro": 0
+      },
+      "fallback": "start immediately with the current reader",
+      "fallback_executor": "tech-lead"
+    }
+  }
+}

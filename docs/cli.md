@@ -48,7 +48,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout (→ [the session brief](concepts.md#the-session-brief)) |
-| `harness board` | Every open task, by severity class then priority; `--team` adds every engineer on this machine, read-only |
+| `harness board` | Every open task, by severity class then priority; `--team` adds every engineer on this machine, read-only; `--json` is one [snapshot for another program](#json-for-another-program) |
 | `harness clock` | How much time is left, and what that changes |
 | `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
@@ -80,7 +80,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness inbox add --summary "<summary>"` | Capture a sanitized local summary without hooks. It cannot authorize a stop or decision. |
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open. New feedback requires `--scope personal`, `--scope task` or `--scope project`. Use repeatable `--rule` for [shared rules](concepts.md#shared-rules) |
 | `harness ask add` | Record what somebody else has to do, as a draft |
-| `harness ask list` | The task's asks, oldest first |
+| `harness ask list` | The task's asks, oldest first (`--json`) |
 | `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine |
 | `harness ask answer` | Record what was done or said in answer |
 | `harness ask reply` | Answer a peer ask in this engineer's mailbox; the reply goes back to the asker |
@@ -99,10 +99,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
-| `harness evidence list` | Recent runs |
+| `harness evidence list` | Recent runs (`--json`) |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
-| `harness evidence show` | One run: what, where, on which commit, and the end of its output (`--log` for all) |
+| `harness evidence show` | One run: what, where, on which commit, and the end of its output (`--log` for all, `--json`) |
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
 
@@ -114,8 +114,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
 | `harness auth wait` | agent | Block until a request is answered |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
-| `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked) |
-| `harness auth show` | anyone | One request. Exit 0 approved, 3 waiting, 4 denied or gone |
+| `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
+| `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
 | `harness auth approve` | human | Approve a request; `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
@@ -300,3 +300,30 @@ harness economics settle --round round-1 --call c1 --input 40000 --output 4000 -
 harness economics round --id round-1 --effective rsi-run-1:cand-1
 harness economics reconcile --round round-1 --offline --events events.json
 ```
+
+## JSON for another program
+
+A panel or an app reads harness through these, never through the files:
+
+| Command | `schema` |
+|---|---|
+| `harness board --json` | `harness.board/v1` |
+| `harness auth list --json` · `harness auth show <id> --json` | `harness.auth.requests/v1` · `harness.auth.request/v1` |
+| `harness ask list --json` | `harness.asks/v1` |
+| `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
+
+They run no check and write nothing, in the repository or in the engineer home. `harness dod check` is not
+one of them: even with `--no-run` it journals, and it files the follow-up of an expired waiver. New fields may
+appear under the same schema; a field that goes away or changes meaning gets a new version.
+
+The board covers this engineer's work in every project: `requests` waiting for the human, open `asks`, `open`
+tasks by priority and the last twenty `closed`. Each task carries the last verdict of every item:
+
+- `status` is `pass`, `fail`, `skip`, `waived` or `unchecked`. An expired waiver is `fail`.
+- `tree` says what those verdicts are worth now: `same` tree as when they were reached, `changed` since,
+  `unknown` (git did not answer), `unchecked` (no verdict yet), or `recorded` for a closed task. Show a pass as a
+  pass only when `tree` is `same` or `recorded`. It compares repository content and nothing else, such as
+  a message that arrived since.
+
+A record that cannot be read is an error with no JSON, not a shorter board. Output may hold private project
+text, commands and paths.

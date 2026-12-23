@@ -3253,16 +3253,30 @@ pub fn block_with_evidence(
 /// directories, and stopping at two hundred repositories. A root with no repository records an
 /// empty list, and the task says so in its history.
 pub fn baselines(root: &Path) -> Vec<Baseline> {
+    repo_paths(root)
+        .iter()
+        .map(|relative| {
+            if relative.is_empty() {
+                baseline_record(root, "")
+            } else {
+                baseline_record(&root.join(relative), relative)
+            }
+        })
+        .collect()
+}
+
+/// The repositories [`baselines`] records, by their path below the root ("" is the root itself).
+fn repo_paths(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if is_repo_root(root) {
-        out.push(baseline_record(root, ""));
+        out.push(String::new());
     }
     let mut visits = 0usize;
     walk_repos(root, root, 0, &mut out, &mut visits);
     out
 }
 
-fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Baseline>, visits: &mut usize) {
+fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, visits: &mut usize) {
     if depth >= WALK_DEPTH || out.len() >= WALK_LIMIT || *visits >= WALK_VISITS {
         return;
     }
@@ -3295,7 +3309,7 @@ fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Baseline>, vi
                 .strip_prefix(root)
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            out.push(baseline_record(&child, &relative));
+            out.push(relative);
         }
         walk_repos(root, &child, depth + 1, out, visits);
     }
@@ -4426,7 +4440,13 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
         "content": content,
         "results": results
             .iter()
-            .map(|r| json!({"id": r.id, "status": r.status}))
+            .map(|r| json!({
+                "id": r.id,
+                "status": r.status,
+                "text": r.text,
+                "source": r.source,
+                "evidence": r.evidence,
+            }))
             .collect::<Vec<_>>(),
     });
     // One task only: replace the record, under the lock, so concurrent writers in this checkout
@@ -4452,6 +4472,42 @@ pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
         return None;
     }
     Some(data)
+}
+
+/// The tree identity [`evaluate`] would key this task's verdicts by now, for a reader: no check
+/// runs and nothing is written, in the repository or in the engineer home. Empty when git cannot say.
+pub fn content_unwritten(root: &Path, task: &Task) -> String {
+    let mut paths: Vec<String> = task
+        .baselines
+        .iter()
+        .map(|record| record.path.clone())
+        .collect();
+    for found in repo_paths(root) {
+        if !paths.contains(&found) {
+            paths.push(found);
+        }
+    }
+    let mut parts: Vec<(String, String)> = Vec::new();
+    for relative in paths {
+        let path = root.join(&relative);
+        let exclude = Project::new(&path)
+            .config()
+            .map(|config| config.state.dir.clone())
+            .unwrap_or_default();
+        let id = util::git_content_id_unwritten(&path, &exclude);
+        if id.is_empty() {
+            return String::new();
+        }
+        parts.push((relative, id));
+    }
+    match parts.as_slice() {
+        [(path, id)] if path.is_empty() => id.clone(),
+        _ => parts
+            .iter()
+            .map(|(path, id)| format!("{path}\u{0}{id}"))
+            .collect::<Vec<_>>()
+            .join("\u{0}"),
+    }
 }
 
 pub fn gaps(results: &[ItemResult]) -> Vec<&ItemResult> {

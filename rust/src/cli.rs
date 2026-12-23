@@ -578,7 +578,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "board",
             "Every open task, by priority; --team adds every engineer on this machine.",
             false,
-            vec![flag("team", "every engineer on this machine, read-only")],
+            vec![
+                flag("team", "every engineer on this machine, read-only"),
+                flag("json", "one snapshot for another program: tasks, requests and asks of this engineer"),
+            ],
             vec![],
         );
 
@@ -1168,6 +1171,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 flag("all", "include answered requests").with_short('a'),
                 flag("everywhere", "every project"),
+                flag("json", ""),
             ],
             vec![],
         );
@@ -1176,7 +1180,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth show",
             "Show a request. Exit 0 approved, 3 waiting, 4 denied or gone.",
             false,
-            vec![],
+            vec![flag("json", "")],
             vec![text("id", "")],
         );
         entry(
@@ -1293,7 +1297,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "evidence list",
             "Recent runs.",
             false,
-            vec![int("limit", "20", ""), task_opt()],
+            vec![int("limit", "20", ""), task_opt(), flag("json", "")],
             vec![],
         );
         entry(
@@ -1301,7 +1305,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "evidence show",
             "One run.",
             false,
-            vec![flag("log", "print the full output")],
+            vec![flag("log", "print the full output"), flag("json", "")],
             vec![text("id", "")],
         );
 
@@ -1915,7 +1919,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "ask list",
             "The task's asks, oldest first.",
             false,
-            vec![task_opt()],
+            vec![task_opt(), flag("json", "")],
             vec![],
         );
         entry(

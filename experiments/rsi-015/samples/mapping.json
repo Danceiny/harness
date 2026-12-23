@@ -1,0 +1,67 @@
+{
+  "schema": "harness.rsi015.policy/v1",
+  "description": "Isolated RSI-015 demo mapping: A is the ranked candidate that waits; B is the exploration pick that starts first.",
+  "candidates": [
+    {
+      "candidate_id": "cand_rsi015_a_doc_fix",
+      "queue_id": "Q-edb47abb",
+      "authorization": {
+        "status": "granted"
+      },
+      "plan": {
+        "patch": "experiments/rsi-005/patches/brief-budget.patch",
+        "allowed_paths": [
+          "rust/src/brief.rs",
+          "rust/src/config.rs",
+          "docs/configuration.md"
+        ],
+        "hypothesis": "raise the default session brief budget so the resumed brief keeps its tail",
+        "target": "source:rust/src/brief.rs",
+        "prep": "auto",
+        "reserve_tokens": 15000,
+        "proposal_usage": {
+          "input": 12000,
+          "output": 2000,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "deferral": {
+          "owner": "rsi-owner",
+          "wait_cap_at": "2026-12-25T00:00:00Z",
+          "cadence_days": 7,
+          "max_reviews": 3,
+          "max_cost_micro": 10000,
+          "per_review_micro": 500,
+          "wait_per_hour_micro": 0,
+          "fallback": "start immediately with the current reader",
+          "fallback_executor": "tech-lead"
+        }
+      }
+    },
+    {
+      "candidate_id": "cand_rsi015_b_explore",
+      "queue_id": "Q-f03f9710",
+      "authorization": {
+        "status": "granted"
+      },
+      "plan": {
+        "patch": "experiments/rsi-005/patches/brief-budget.patch",
+        "allowed_paths": [
+          "rust/src/brief.rs",
+          "rust/src/config.rs",
+          "docs/configuration.md"
+        ],
+        "hypothesis": "a small exploration candidate that is eligible immediately",
+        "target": "source:rust/src/brief.rs",
+        "prep": "auto",
+        "reserve_tokens": 15000,
+        "proposal_usage": {
+          "input": 12000,
+          "output": 2000,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      }
+    }
+  ]
+}

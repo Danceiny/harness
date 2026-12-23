@@ -1,0 +1,15 @@
+{
+  "schema": "idv.contract/v1",
+  "version": "v1",
+  "task": "quote-1",
+  "environment": "local",
+  "verifier": "verifier",
+  "max_age_seconds": 300,
+  "offline_budget": {"model_calls": 0, "external_calls": 0, "rounds": 2},
+  "case": {"guests": 2, "currency": "CNY"},
+  "required": {
+    "web": {"source": "runtime", "severity": "critical", "depends": []},
+    "api": {"source": "runtime", "severity": "critical", "depends": []},
+    "quote": {"source": "browser", "severity": "critical", "depends": ["web", "api"], "expected": 200}
+  }
+}

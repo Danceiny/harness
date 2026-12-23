@@ -1,0 +1,76 @@
+{
+  "contract": {
+    "case": {
+      "currency": "CNY",
+      "guests": 2
+    },
+    "environment": "local",
+    "max_age_seconds": 300,
+    "offline_budget": {
+      "external_calls": 0,
+      "model_calls": 0,
+      "rounds": 2
+    },
+    "required": {
+      "api": {
+        "depends": [],
+        "severity": "critical",
+        "source": "runtime"
+      },
+      "quote": {
+        "depends": [
+          "web",
+          "api"
+        ],
+        "expected": 200,
+        "severity": "critical",
+        "source": "browser"
+      },
+      "web": {
+        "depends": [],
+        "severity": "critical",
+        "source": "runtime"
+      }
+    },
+    "schema": "idv.contract/v1",
+    "task": "quote-1",
+    "verifier": "verifier",
+    "version": "v1"
+  },
+  "contract_version": "v1",
+  "file_sha256": "0097648ef66bc9edf3b4e00a43fb49b8213a8b0a7c3f0f899c238a9a8d9962e8",
+  "frozen_at": "2026-12-23T12:00:00Z",
+  "pin": "98e372a7cfb72b8214f17a78d821fb5ba59e88fd1a2d3947f96fbbb1e3e6136d",
+  "pins": {
+    "depends": {
+      "api": [],
+      "quote": [
+        "web",
+        "api"
+      ],
+      "web": []
+    },
+    "expected_quote": 200,
+    "max_age_seconds": 300,
+    "offline_budget": {
+      "external_calls": 0,
+      "model_calls": 0,
+      "rounds": 2
+    },
+    "severity": {
+      "api": "critical",
+      "quote": "critical",
+      "web": "critical"
+    },
+    "sources": {
+      "api": "runtime",
+      "quote": "browser",
+      "web": "runtime"
+    },
+    "task": "quote-1"
+  },
+  "reason": "initial freeze of the two-repo quote acceptance contract for the offline pilot (simulated verifier)",
+  "schema": "idv.freeze/v1",
+  "signer": "simulated-independent-verifier",
+  "signer_role": "independent verifier"
+}

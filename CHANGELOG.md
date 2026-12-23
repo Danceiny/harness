@@ -23,6 +23,8 @@ All notable changes to this project are recorded here. The format follows
   `max_attempts` (default 1) and the same caps, which now count cached tokens and unknown usage, and its task is
   closed when it stops. Tested offline; no model was called.
 
+- **Independent delivery verification pilot, V01–V05 (Refs #123–#127).** `experiments/idv/` adds a verifier side (`verifier/`: frozen contract record with amend-by-version, 12 synthetic holdout cases and answer key, simulated read-only probe, two-round offline blind runner, Chinese delivery summary and recorded results) and keeps the executor side (`pilot.py`: manifest-bound pins, three-state verdicts, invalidation propagation and `recheck_only` keeping `first_failure`). `rust/tests/idv_pilot.rs` runs the public regression, the verifier tests and the blind run in `make verify`. Offline synthetic pilot: signer, probe and clock are simulated, not a real acceptance sign-off.
+
 ### Changed
 
 - **Red lines ask every time.** `money`, `data-loss`, `exposure` and `publish` never become standing: not after three

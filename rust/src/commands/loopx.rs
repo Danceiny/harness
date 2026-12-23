@@ -280,7 +280,8 @@ mod tests {
             .lines()
             .next()
             .unwrap()
-            .split(" — ")
+            .trim_end_matches(')')
+            .rsplit(" (")
             .next()
             .unwrap()
             .to_string();

@@ -54,6 +54,13 @@ Keep IDs needed for lookup or verification right beside the name, for example
 Omit irrelevant internal IDs. Check the mapping against the source. If unavailable,
 say 接口名称未核实（`1000373`）. Preserve literal code, logs and requested raw data.
 
-The automatic check targets bare numeric API identifiers of five or more digits in
-explicit API labels and columns, even in short final answers when stop checks are enabled.
-It cannot verify the mapping. Review other identifiers yourself before sending.
+Hide the identifiers and read the text again. Can the reader tell what changed,
+what was tested, and what needs approval? Use the task title, check label or command,
+and the requested action. For example, write 修复重复下单（T-shop-20261223-retry）,
+下单回归测试（E-20261223-f0b123） and 发布订单修复（R-20261223-a1b2c3）.
+Keep literal approval replies and commands copyable on their own line.
+
+The checker flags common unexplained references in replies and table cells, including
+task, evidence and approval IDs, UUIDs, hashes, tickets, HTTP errors, enum values and
+numeric ID fields. It cannot know every private format or verify names. Apply the
+same rule to unfamiliar identifiers and to progress messages before sending.

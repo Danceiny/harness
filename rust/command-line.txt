@@ -13,6 +13,9 @@ ask withdraw	--task --why -t
 auth	
 auth approve	--always --note --once
 auth check	--json --path --tool
+auth codex	
+auth codex-dialog	
+auth codex-reply	--binding
 auth deny	--note
 auth grant	--all-projects --expires --like --note --project --scope
 auth grants	

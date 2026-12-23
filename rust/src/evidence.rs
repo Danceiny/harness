@@ -677,7 +677,7 @@ pub fn tail(log_path: &Path, lines: usize) -> String {
     }
 }
 
-/// One line a report can carry: id, verdict, duration, commit, command.
+/// One line a report can carry: check, evidence id, verdict, duration and commit.
 pub fn receipt(meta: &Evidence) -> String {
     let verdict = if meta.exit_code == 0 {
         "PASS".to_string()
@@ -686,14 +686,16 @@ pub fn receipt(meta: &Evidence) -> String {
     } else {
         format!("FAIL({})", meta.exit_code)
     };
+    let command = util::one_line(&meta.command, 120);
+    let label = util::one_line(&meta.label, 80);
+    let check = if label.is_empty() || label == command {
+        command
+    } else {
+        format!("{label} — {command}")
+    };
     format!(
-        "{} {} {:.1}s @{}{}  {}",
-        meta.id,
-        verdict,
-        meta.duration_s,
-        head_or_nogit(meta),
-        dirty_mark(meta),
-        util::one_line(&meta.command, 120)
+        "{} ({}) {} {:.1}s @{}{}",
+        check, meta.id, verdict, meta.duration_s, head_or_nogit(meta), dirty_mark(meta)
     )
 }
 
@@ -1544,24 +1546,22 @@ mod tests {
         let head10: String = head.chars().take(10).collect();
         let passed_receipt = receipt(&passed);
         assert!(
-            passed_receipt.starts_with(&format!("{} PASS ", passed.id)),
+            passed_receipt.contains(&format!("true ({}) PASS ", passed.id)),
             "{}",
             passed_receipt
         );
         assert!(
-            passed_receipt.contains(&format!("s @{}  ", head10)),
+            passed_receipt.ends_with(&format!("s @{}", head10)),
             "{}",
             passed_receipt
         );
-        assert!(passed_receipt.ends_with("  true"), "{}", passed_receipt);
         let failed_receipt = receipt(&failed);
         assert!(
-            failed_receipt.starts_with(&format!("{} FAIL(3) ", failed.id)),
+            failed_receipt.contains(&format!("exit 3 ({}) FAIL(3) ", failed.id)),
             "{}",
             failed_receipt
         );
-        assert!(failed_receipt.contains(&format!("@{}  ", head10)));
-        assert!(failed_receipt.ends_with("  exit 3"), "{}", failed_receipt);
+        assert!(failed_receipt.ends_with(&format!("@{}", head10)));
     }
 
     #[test]

@@ -1177,6 +1177,30 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth codex",
+            "Read a repository-bound Codex decision card or its receipt as JSON.",
+            false,
+            vec![],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "auth codex-dialog",
+            "Ask the macOS desktop user once about a declared publication at HEAD.",
+            false,
+            vec![],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "auth codex-reply",
+            "Registered Codex host only: record a bound, one-time human choice.",
+            false,
+            vec![required("binding", "the binding from the displayed card")],
+            vec![text("id", ""), text("choice", "").with_choices(&["approve", "deny"])],
+        );
+        entry(
+            &mut all,
             "auth show",
             "Show a request. Exit 0 approved, 3 waiting, 4 denied or gone.",
             false,

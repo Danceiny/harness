@@ -177,6 +177,16 @@ fn reading_changes_no_file() {
     assert_eq!(board["requests"][0]["what"], "Publish 1.0");
     assert!(board["requests"][0].get("fingerprint").is_none());
     assert_eq!(board["asks"][0]["who"], "ops");
+    let task_id = board["open"][0]["id"].as_str().unwrap();
+    for (args, name, id) in [
+        (["task", "list"], "Add retry", task_id),
+        (["auth", "list"], "Publish 1.0", request),
+        (["evidence", "list"], "echo the-output", evidence),
+    ] {
+        let output = world.ok(&args);
+        let row = output.lines().find(|line| line.contains(id)).unwrap();
+        assert!(row.split_once(id).unwrap().0.contains(name), "{row}");
+    }
     let listed = world.json(&["auth", "list", "--json"], 0);
     assert_eq!(listed["requests"], board["requests"]);
     let shown = world.json(&["auth", "show", request, "--json"], 3);
@@ -203,7 +213,9 @@ fn reading_changes_no_file() {
 fn what_cannot_be_read_is_an_error_and_not_an_empty_board() {
     let world = World::new("damaged");
     let made = world.ok(&["task", "new", "Add retry", "--dod", "Reviewed"]);
-    let id = made.split_whitespace().next().unwrap();
+    let record = world.json(&["task", "show", "--json"], 0);
+    let id = record["id"].as_str().unwrap();
+    assert!(made.starts_with(&format!("Add retry ({id})")));
     let engineer = world.base.join("home/engineers/default");
     std::fs::write(engineer.join("tasks").join(id).join("task.json"), "{ not json").unwrap();
     let out = world.run(&["board", "--json"]);

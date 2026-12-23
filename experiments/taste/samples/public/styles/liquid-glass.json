@@ -1,0 +1,94 @@
+{
+  "schema": "harness.taste.style/v1",
+  "id": "liquid-glass",
+  "display_name": "Liquid Glass (Apple)",
+  "aliases": [
+    "liquid glass",
+    "Liquid Glass",
+    "apple liquid glass",
+    "iOS 26 liquid glass"
+  ],
+  "exclusion_terms": [
+    "glassmorphism",
+    "glass morphism",
+    "glass of water",
+    "eyeglasses",
+    "drinking glass",
+    "liquid glass cleaner",
+    "liquid glass bottle"
+  ],
+  "exclusion_rules": [
+    {
+      "term": "glassmorphism",
+      "reason": "glassmorphism is its own style id and must not be counted as liquid-glass",
+      "example": "glassmorphism CSS card"
+    },
+    {
+      "term": "liquid glass cleaner",
+      "reason": "literal product name, not the UI style",
+      "example": "liquid glass cleaner spray"
+    },
+    {
+      "term": "glass of water",
+      "reason": "literal object",
+      "example": "glass of water illustration"
+    }
+  ],
+  "features": [
+    {
+      "id": "refraction-lensing",
+      "kind": "rendered_effect",
+      "description": "Rendered refraction / lensing of underlying content (distinct from frosted blur); only observable in a rendered probe",
+      "observable": "rendered pixels from render probe",
+      "proves_rendered_effect": true
+    },
+    {
+      "id": "specular-edge",
+      "kind": "rendered_effect",
+      "description": "Specular highlight / dynamic edge gleam following the surface curvature",
+      "observable": "rendered pixels from render probe",
+      "proves_rendered_effect": true
+    },
+    {
+      "id": "backdrop-blur",
+      "kind": "css_declaration",
+      "description": "CSS backdrop blur may be present, but it is shared with glassmorphism and is not proof of liquid glass",
+      "css_property": "backdrop-filter",
+      "observable": "computed style / stylesheet declaration",
+      "proves_rendered_effect": false
+    },
+    {
+      "id": "translucent-alpha-background",
+      "kind": "css_declaration",
+      "description": "Semi-transparent background color with alpha",
+      "css_property": "background-color",
+      "observable": "computed style color with alpha < 1",
+      "proves_rendered_effect": false
+    },
+    {
+      "id": "liquid-surface-look",
+      "kind": "visual_trait",
+      "description": "Human/label judgment that the surface reads as a refractive liquid glass lens",
+      "observable": "human label / curated visual trait",
+      "proves_rendered_effect": false
+    }
+  ],
+  "rendered_only_note": "Liquid Glass 的区别在渲染效果（折射/透镜与高光边缘），不能只靠 `backdrop-filter` 声明判定；只由 rendered_effect 特征或 render_probe 观测确认。",
+  "related_styles": [
+    {
+      "id": "glassmorphism",
+      "relation": "separate",
+      "note": "Glassmorphism and Liquid Glass are separate style ids: they may be compared side by side, but Liquid Glass is never folded into the glassmorphism count or trend."
+    }
+  ],
+  "provenance": {
+    "defined_by": "Taste RSI T01 (#141), Danceiny/harness",
+    "version": "1.0.0",
+    "defined_at": "2026-12-23T17:00:00Z",
+    "synthetic": true,
+    "notes": "Apple's Liquid Glass was introduced in 2025; listed as its own style id in T01 so later collectors never merge it into glassmorphism."
+  },
+  "freshness": {
+    "review_after": "2027-06-30T00:00:00Z"
+  }
+}

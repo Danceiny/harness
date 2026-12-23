@@ -272,7 +272,7 @@ pub fn render(
     )];
     match task {
         Some(task) => {
-            lines.push(format!("Task: {} — {}", task.id, task.title));
+            lines.push(format!("Task: {} ({})", task.title, task.id));
             match state.deadline {
                 Some(deadline) => lines.push(format!(
                     "Due: {} — {}",
@@ -654,7 +654,7 @@ mod tests {
         let text = render(Some(&task), None, None, true).unwrap();
         assert!(text.contains("(2026-01-01T01:00:00Z)"), "{}", text);
         assert!(
-            text.contains("Task: T-20260101-add-retry — Add retry"),
+            text.contains("Task: Add retry (T-20260101-add-retry)"),
             "{}",
             text
         );

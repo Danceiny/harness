@@ -4,7 +4,7 @@
 
 This repository is the harness itself. If you are an agent changing it:
 
-- `make verify` is the gate: `cargo test --workspace --all-targets --no-fail-fast`: the unit tests,
+- `make verify` is the gate: `scripts/rust-test.sh`, every Rust test in as many processes as there are cores: the unit tests,
   the golden corpus replayed through the real binary, and the documentation held to the binary's
   command line. Every part runs, whatever another part says. It needs a Rust toolchain (1.85 or later),
   `git` and `ps`, nothing else. `tests/installer.sh` runs the installer for real, in a home of its own

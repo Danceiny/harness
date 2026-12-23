@@ -6,6 +6,10 @@
 
 [简体中文](README.zh-CN.md) · [Why](#the-bottleneck-is-no-longer-building) · [Architecture](#the-company-loop) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Sixty seconds](#sixty-seconds) · [Works with](#works-with) · [Docs](docs/README.md)
 
+**Would you ship this fix?** One tap works. A retry charges twice. Change sessions and see whether the next engineer can find the failed check, reuse it and explain what still blocks release.
+
+[Inspect the demo](orca/handoff.sh) · [Try it in Orca](orca/README.md) · From this checkout, run `sh orca/handoff.sh --try`. The scripted replay uses real CLI evidence in a temporary checkout. If the CLI is missing it downloads a verified demo release. No model or payment account needed.
+
 Install `harness` today (0.2) and you get the first working seat of that system: a named engineer
 that runs alongside your coding agent, holds tasks to a machine-checked Definition of Done, gates
 irreversible actions behind human approval, records commit-bound evidence, and leaves a portable

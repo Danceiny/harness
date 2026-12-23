@@ -2,28 +2,39 @@
 
 ![Turn AI agents into an engineering team. Three robotic arms assemble one orange cube.](assets/cover.jpg)
 
-Give the team a shared Definition of Done. Put [ByteStyle-inspired principles](../docs/principles.md) and candid review into practice.
+## Two taps. One charge?
 
-- **Escalate exceptions.** Report bad news first. Explain what you tried and recommend a decision.
-- **Challenge claims.** Be tough on the claim and respectful to the engineer. Look for a counterexample before accepting a fix.
-- **Reuse lessons.** Turn that counterexample into a regression test the next agent can run.
+Open **Harness → Run the double-charge demo** and confirm the temporary run. If the button is missing in your installed release, run this from the repository root on macOS or Linux with Git:
 
-**How many fixes can you confidently accept in half an hour?**
+```sh
+sh orca/handoff.sh --try
+```
 
-Keep dispatching work and reviewing diffs in Orca. Give your agents a shared definition of done with Harness. The sidebar installs the full CLI on the workspace host and opens it in the current workspace.
+The [script](handoff.sh) uses your existing CLI. If missing, `--try` permits a temporary v0.2.3 download with installer and archive checksum checks. Omit the flag to stay offline. The replay runs in a disposable checkout with its own home. No agent configuration changes, model calls or payment API.
 
-Imagine a checkout bug. A customer taps Pay twice. The agent reports a green build. Did the ledger actually record just one charge?
+| Check | Before | After the handoff | Expected |
+| --- | ---: | ---: | ---: |
+| Single tap | 1 | 1 | 1 |
+| Same order twice | **2** | **1** | 1 |
+| Two different orders | 2 | 2 | 2 |
 
-- **Agree on the outcome.** Require one charge for a retry and two for distinct orders. Include concurrent retries if they matter.
-- **Check the evidence.** Have the agent record the test command and result with `harness prove`. A passing build alone leaves the payment question open.
-- **Keep the decision.** Configure approval rules for sensitive actions such as production deployment. Check the integration level with `harness doctor` before relying on enforcement.
-- **Change agents without repeating the brief.** Save a checkpoint. In the same checkout, switch agents and choose **Resume work**. Ask the next agent which cases still need a test. Keep the regression test in the repository for future changes.
+**Challenge the claim.** A single payment works, yet a retry fails. The first session records the failed check and recommends holding the rollout.
 
-Try this on two similar fixes, one with your usual workflow and one with Harness. Count the minutes you spend explaining, checking and chasing corrections, including setup. Did you accept more work in the same time without missing a regression? This is a trial you can run. The plugin does not measure your time or decide whether to merge.
+**Reuse the lesson.** A second session recovers the handoff and failure ID, changes the fixture to count distinct orders and runs the same test. The two sessions are scripted. The CLI creates the evidence on your machine.
+
+**Escalate the exception.** Ask the audience, “Can we ship now?” Sequential retries pass. Concurrent requests remain untested. The next engineer knows what to check before asking for approval.
+
+## Try it with your own agents
+
+1. In an initialized checkout ask the first agent: “Record the smallest failing case with `harness prove`. Leave a checkpoint with the next check. Stop before editing.”
+2. Switch agents in the same checkout using the same engineer home. Choose **Review handoff & evidence**. Ask “Which claim failed? Give me the evidence ID and one untested case.” Compare the answer with the terminal.
+3. After the fix, ask the second agent to run the original check again. Keep the regression test in the repository. Count how many times you had to restate the goal.
+
+This is how the [team principles](../docs/principles.md) show up in a review. The panel opens a terminal. It cannot read its output or approve a release.
 
 ## Install and start
 
-1. In Orca 1.4.247+ install **Harness** by Danceiny from Community Plugins once listed. For a local checkout run `orca plugin install .` at the repository root. Review the trusted worker, workspace read and terminal access request.
+1. In Orca 1.4.247+ install **Harness** by Danceiny from Community Plugins. For a local checkout run `orca plugin install .` at the repository root. Review the trusted worker, workspace read and terminal access request.
 2. Open **Harness** in a trusted macOS or Linux workspace with a POSIX shell. Choose **Install full release** (curl, tar and SHA-256 tools) or **Build from source** (Git and Rust 1.85+). Both use the plugin's release tag. Check the host before confirming, including on SSH. If already installed, use **Check installation**.
 3. Watch the new Harness terminal for the actual result. Setup installs the command, creates an engineer and wires detected agent tools for this OS user across projects. Add `~/.local/bin` to PATH, restart agents and review Codex hooks with `/hooks`.
 4. Choose **Initialize project** once per workspace root and review the generated files. **Open full CLI** shows all commands. **Resume work** opens the task brief.
@@ -37,3 +48,5 @@ The worker runs fixed commands in fresh terminals and does not read their output
 Use a single tag matching the Cargo package version, both plugin manifests and `orca/src/version.ts`. Update the installer digest in `orca/src/commands.ts` when install.sh changes. Mirror the skill from rust/data/skill into skills/harness as a regular file. The distribution test checks these invariants. Keep generated experiment binaries out of Git.
 
 Run `orca plugin types .`, `npx -p typescript@5.9.3 tsc -p orca`, `orca plugin check .`, `orca plugin test .` and, after committing, `orca plugin release-entry .`. After the tag and release assets exist, run `cd orca && node smoke.mjs && node smoke.mjs --source` with Node 24+ and rustup. These tests use temporary homes.
+
+Edit the fixture in `orca/handoff.sh`, then run `node orca/embed-demo.mjs` to refresh the worker copy. Run `node orca/demo-smoke.mjs` with the CLI on PATH or add `--download` to exercise temporary installation. Both paths use Node 24+ for the test runner only.

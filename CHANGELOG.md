@@ -16,6 +16,10 @@ All notable changes to this project are recorded here. The format follows
   New feedback needs `--scope personal|task|project`. The task checks committed `--rule` references.
   In adopted projects, feedback memories require a personal source via `--from`. Old triage stays valid.
 
+### Changed
+
+- **README first act.** The opening demo now tells the payment-retry story as the first working seat of the company loop: the goal, a machine-checked definition of done, commit-bound evidence, a human decision on an irreversible action, and a handoff the next session can open. Install stays after the roadmap.
+
 ## [0.2.4] - 2026-12-23
 
 ### Added

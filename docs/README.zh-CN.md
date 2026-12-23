@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-先从 [README](../README.zh-CN.md) 开始：为什么人类注意力是瓶颈、Builder、Seller、独立验证和 RSI 如何衔接、以及如何安装并在六十秒内跑通一个任务。接入细节见[工程师接入指南](engineering-start.zh-CN.md) · [Engineering setup](engineering-start.md)。组织模型见 [Org](org.zh-CN.md)。
+先从 [README](../README.zh-CN.md) 开始：公司闭环的第一幕、为什么人类注意力是瓶颈、Builder、Seller、独立验证和 RSI 如何衔接，以及如何安装。接入细节见[工程师接入指南](engineering-start.zh-CN.md) · [Engineering setup](engineering-start.md)。组织模型见 [Org](org.zh-CN.md)。
 
 | 页面 | 什么时候读 |
 |---|---|

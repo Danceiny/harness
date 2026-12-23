@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Independent delivery verification pilot, V01–V05 (Refs #123–#127).** `experiments/idv/` adds a verifier side (`verifier/`: frozen contract record with amend-by-version, 12 synthetic holdout cases and answer key, simulated read-only probe, two-round offline blind runner, Chinese delivery summary and recorded results) and keeps the executor side (`pilot.py`: manifest-bound pins, three-state verdicts, invalidation propagation and `recheck_only` keeping `first_failure`). `rust/tests/idv_pilot.rs` runs the public regression, the verifier tests and the blind run in `make verify`. Offline synthetic pilot: signer, probe and clock are simulated, not a real acceptance sign-off.
+
 - Write the name first and keep useful IDs beside it. Final replies can now flag bare numeric API IDs even in short answers. Run the installer again to update managed instructions.
 
 - **Review a finished file.** `harness dod review D1 --file result.pdf` opens a manual acceptance item for independent review. Optional `--against` and `--extract` show word changes. The review expires if any input changes.

@@ -1,8 +1,10 @@
 # Independent delivery verification pilot
 
-[简体中文](README.zh-CN.md) · [Backlog with dependencies and acceptance criteria](backlog.json) · [Draft contract](contract.json)
+[简体中文](README.zh-CN.md) · [Backlog with dependencies and acceptance criteria](backlog.json) · [Frozen contract](contract.json) · [Verifier area](verifier/README.md)
 
-Base 906ee78, December 23, 2026. V01–V05 have started. Estimates and thresholds are proposals. The release owner needs to know which promise lacks proof, who can fix it and when a decision is necessary. Run in shadow mode without changing merge, deployment or closure decisions.
+Base 906ee78, December 23, 2026; V01–V05 implemented on `codex/idv-pilot` (merged with main 72448a6). Estimates and thresholds are proposals. The release owner needs to know which promise lacks proof, who can fix it and when a decision is necessary. Run in shadow mode without changing merge, deployment or closure decisions.
+
+**Status: V01–V05 are implemented and offline-verified; the pilot is not a real independent acceptance.** Signer identity, probe, clock and pins are simulated; the blind test is an offline synthetic holdout run from the same repository. V06+ (#128–#132) are not started.
 
 ## First delivery report
 
@@ -35,14 +37,32 @@ Divide all human reading, approval, follow-up, review and rework minutes by time
 
 Expand only with at least 20% lower minutes, interval supporting improvement, no decline in timely correct count, no higher false acceptance rate, zero critical misses and at most 25% higher fees per correct delivery. Missing cost or inconclusive intervals require review. A 50% saving remains aspirational. Stop immediately on critical false acceptance, disclosure or release interference. Narrow to high-risk cases if quality improves with more work. Stop if effort increases without quality gains. Expansion authorizes another experiment only.
 
+## Verifier and executor split
+
+- **Verifier side** (`verifier/`): the frozen contract record (`frozen-contract.json`, written by `freeze.py`), the 12 holdout cases and answer key (`holdout/`), the simulated read-only probe (`probe.py`), the blind runner (`blind.py`, `blind.sh`), the human report (`report.py`) and the recorded results (`results/`).
+- **Executor side** (`pilot.py`, `fixture.py`, `contract.json`, `samples/`): sees only a claim, a contract, pins `(digest(contract), digest(manifest))` and a manifest, and returns an `idv.report/v1` report. It never reads `verifier/`; `blind.py` runs `evaluate` in a fresh temporary directory holding only `pilot.py`, `contract.json`, `fixture.py` and a thin driver.
+
+## Status of V01–V05
+
+| Item | Issue | How the acceptance is met |
+|---|---|---|
+| V01 freeze contract | #123 | `verifier/frozen-contract.json` records version `v1`, `sha256(contract.json)`, signer role `independent verifier` (name simulated), fixed `frozen_at`, reason and the pinned criteria (task, expected quote 200, severity, sources, max_age 300 s, offline budget). `freeze.py freeze` refuses to overwrite; `--amend --reason ... --version vN+1` writes a new version and keeps the old record. `freeze.py check` fails when `contract.json` or the frozen record was modified; a modified contract yields `insufficient`, `reason: binding`. Limits and failure samples are in `verifier/README.md`. |
+| V02 holdout and probe | #124 | `verifier/holdout/cases.json` has 12 synthetic cases built from the same two-repo fixture: 3 valid (normal, edge of max_age, redeployed-fixed), 3 errors (wrong API revision, wrong quote, incompatible pair), 6 insufficient (missing, stale, wrong environment, conflicting duplicates, self-certified, replaced contract). The answer key is read only by `verifier/blind.py`; a test runs `evaluate` in an executor-only copy without `verifier/` and gets the same report. `verifier/probe.py` is the simulated read-only probe. |
+| V03 claim, manifest, observations | #125 | `manifest.json` (`idv.manifest/v1`) is pinned separately from observations; `pins = (digest(contract), digest(manifest))` and the claim's `targets` must equal the pinned manifest. `samples/` holds versioned claim (v1 legacy and v2), manifest, report, recheck and unevaluated examples with parsing tests. Changing a target SHA, a manifest field, an observation or the contract changes the digest or fails binding. Reports carry evidence ids and digests only, no raw source/actor/environment text. |
+| V04 verdicts and invalidation | #126 | Three states with priority fail > insufficient > pass; dependency propagation; a version change invalidates only bound checks (api and the dependent quote; web stays pass); missing evidence never passes; evaluation is read-only and keeps `closed_state_unchanged: true`; `recheck_only(report, fixed_versions)` re-runs only `recheck` items and preserves `first_failure`. |
+| V05 report and blind test | #127 | `verifier/report.py` prints the Chinese summary (conditions, expected, observed, verdict and action; overall conclusion; minimal recheck scope; who handles it) plus paired JSON. `verifier/blind.py` / `blind.sh` run the 12 cases twice in fresh isolated processes, compare to the key, and run the repair scenario. Results: 12/12 in round 1, 12/12 in round 2, both rounds agree, repair scenario passes (`idv-blind-ok cases=12 rounds=2 hits=24/24`); recorded in `verifier/results/blind-round1.json`, `blind-round2.json`, `blind-summary.json` and `repair.json`. |
+
 ## Local replay
 
-Run here with Python 3.10+ and Git.
+Run from this directory with Python 3.9+ and Git. Standard library only.
 
 ```sh
-python3 -B pilot.py
-python3 -B pilot.py --fixed
-python3 -B -m unittest -v
+python3 -B verifier/freeze.py check
+sh verifier/blind.sh
+python3 -B verifier/tests/test_verifier.py
+python3 -B -m unittest -v test_pilot
 ```
 
-Two temporary repos simulate deployment and pricing with a fixed clock. No real browser or deployment. In real trials the verifier retains the contract digest before implementation and the target digest at delivery. Demo pins are generated in process and identity strings are simulated. Public regressions cannot count toward blind acceptance. V01 awaits verifier sign-off. Independent reviewers must hold V02 answers and run V05 twice outside this repository.
+`sh verifier/blind.sh` prints `idv-blind-ok cases=12 rounds=2 hits=24/24` only when all 24 verdicts match the key, both rounds agree and the repair scenario passes; otherwise it exits non-zero. Public regression (`test_pilot.py`, 4 tests) and the blind run are reported separately: public samples never count as blind.
+
+Two temporary repos simulate deployment and pricing with a fixed clock. No real browser or deployment. In real trials the verifier retains the contract digest before implementation and the target digest at delivery. Demo pins are generated in process and identity strings are simulated. Public regressions cannot count toward blind acceptance. The signer here is simulated: this is not a real independent acceptance sign-off. Independent reviewers must hold V02 answers and run V05 twice outside this repository.

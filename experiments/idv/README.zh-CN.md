@@ -1,6 +1,8 @@
 # Harness 独立验收试点 · 第一轮决策稿
 
-2026-12-23 · 基于 Danceiny/harness 主线 906ee78 · V01–V05 已启动，尚未验收，工期和阈值均为建议值
+2026-12-23 · 基于 Danceiny/harness 主线 906ee78 · V01–V05 已在 `codex/idv-pilot` 实现并离线验证（已合并主线 72448a6），尚未真实独立验收，工期和阈值均为建议值
+
+**状态：V01–V05 已实现并通过离线验证；这不是真实的独立验收。** 签定身份、探针、时钟和摘要均为模拟；盲测是在同一仓库内运行的离线合成留出集。V06+（#128–#132）尚未开始。
 
 **先做一张能被另一位工程师复验的交付单。** 首位用户是同时管理多个编码 Agent、负责跨仓库发布的工程负责人。他要知道哪条承诺未被证明、由谁补证、是否需要自己介入。首期只读，原有合并、部署和关闭流程照常运行。
 
@@ -57,14 +59,32 @@
 - 建议扩大条件为 C 的人类分钟数下降至少 20%，区间支持改善，按时正确数不降，误放率不升，零严重误放，单件正确交付费用增幅不超过 25%。费用缺失或区间跨零时不扩大，复核一次后再决定。上轮 50% 节省是远期目标。
 - 任何严重误放、数据外泄或干扰真实发布立即停用旁路，保留脱敏复盘。若误放改善但人力增加，先缩到高风险任务。若既无质量收益又增加人力，停止开发该方案。达到扩大条件也只允许下一轮试验，强制门禁另行决策。
 
+## 验收方与执行方分工
+
+- **验收方（`verifier/`）**：冻结契约记录（`frozen-contract.json`，由 `freeze.py` 写入）、12 例留出集与答案（`holdout/`）、模拟只读探针（`probe.py`）、盲测脚本（`blind.py`、`blind.sh`）、人读交付单（`report.py`）与结果记录（`results/`）。
+- **执行方（`pilot.py`、`fixture.py`、`contract.json`、`samples/`）**：只看到声明、契约、摘要 `(digest(contract), digest(manifest))` 和目标清单，返回 `idv.report/v1`。执行方不读取 `verifier/`；`blind.py` 在仅含 `pilot.py`、`contract.json`、`fixture.py` 与一个薄驱动的全新临时目录中运行 `evaluate`。
+
+## V01–V05 状态
+
+| 项 | Issue | 验收如何满足 |
+|---|---|---|
+| V01 冻结契约 | #123 | `verifier/frozen-contract.json` 记录版本 `v1`、`sha256(contract.json)`、签定角色 `independent verifier`（姓名模拟）、固定 `frozen_at`、原因与所钉条件（任务、预期报价 200、严重度、来源、max_age 300 秒、离线预算）。`freeze.py freeze` 拒绝覆盖；`--amend --reason ... --version vN+1` 写新版本并保留旧记录。`freeze.py check` 在 `contract.json` 或冻结记录被改动时失败；被改动的契约返回 `insufficient`、`reason: binding`。剩余限制与失败样本见 `verifier/README.md`。 |
+| V02 留出集与探针 | #124 | `verifier/holdout/cases.json` 用同一双仓样例构造 12 例：3 正常（正常、有效期边界、重新部署修复）、3 明确错误（后端版本错、报价错、前后端不兼容）、6 证据不足（缺失、过期、错环境、冲突重复、同人自签、契约被替换）。答案只由 `verifier/blind.py` 读取；测试在不含 `verifier/` 的执行方副本中运行 `evaluate` 得到同一报告。`verifier/probe.py` 为模拟只读探针。 |
+| V03 声明、清单与观察 | #125 | `manifest.json`（`idv.manifest/v1`）与观察分开保存并单独钉住；`pins = (digest(contract), digest(manifest))`，声明中的 `targets` 必须等于被钉清单。`samples/` 保存版本化声明（v1 兼容与 v2）、清单、报告、复查与未评估样例及解析测试。改动目标 SHA、清单字段、观察或契约会改变摘要或绑定失败。报告只含证据 ID 与摘要，不含来源/身份/环境原文。 |
+| V04 判定与失效传播 | #126 | 三态优先级 不通过 > 证据不足 > 通过；依赖传播；版本变化只失效相关条件（后端与依赖它的报价，前端保持通过）；缺证不能通过；判定只读并保持 `closed_state_unchanged: true`；`recheck_only(report, fixed_versions)` 只重跑 `recheck` 项并保留 `first_failure`。 |
+| V05 交付单与盲测 | #127 | `verifier/report.py` 输出中文摘要（条件/期望/独立观察/判定与动作、总体结论、最小复查范围、谁处理）与配套 JSON。`verifier/blind.py` / `blind.sh` 在全新隔离进程中跑两轮 12 例，对照答案并运行修复场景。结果：第 1 轮 12/12、第 2 轮 12/12，两轮一致，修复场景通过（`idv-blind-ok cases=12 rounds=2 hits=24/24`）；记录于 `verifier/results/blind-round1.json`、`blind-round2.json`、`blind-summary.json` 与 `repair.json`。 |
+
 ## 本地复现
 
-[English](README.md) · [契约草案](contract.json)。在本目录用 Python 3.10+ 和 Git 运行：
+[English](README.md) · [契约](contract.json)。在本目录用 Python 3.9+ 和 Git 运行（仅标准库）：
 
 ```sh
-python3 -B pilot.py
-python3 -B pilot.py --fixed
-python3 -B -m unittest -v
+python3 -B verifier/freeze.py check
+sh verifier/blind.sh
+python3 -B verifier/tests/test_verifier.py
+python3 -B -m unittest -v test_pilot
 ```
 
-演示用两份临时仓库、模拟部署和模拟报价，无浏览器或真实发布。时间为固定的模拟秒数。验收方应在实现前独立保存契约摘要，交付时另存目标清单摘要。演示在同一进程生成摘要，身份是样例标签，无法证明来源可信。公开回归样例不能充当独立盲测。V01 仍需验收方确认；V02、V05 的留出集与两轮盲测由独立验收方在仓库外保管和执行。
+`sh verifier/blind.sh` 仅在 24 次判定全部命中、两轮一致且修复场景通过时输出 `idv-blind-ok cases=12 rounds=2 hits=24/24`，否则非零退出。公开回归（`test_pilot.py`，4 项）与盲测分开报告：公开样例永不计入盲测。
+
+演示用两份临时仓库、模拟部署和模拟报价，无浏览器或真实发布。时间为固定的模拟秒数。验收方应在实现前独立保存契约摘要，交付时另存目标清单摘要。演示在同一进程生成摘要，身份是样例标签，无法证明来源可信。公开回归样例不能充当独立盲测。此处的签定身份为模拟，不构成真实独立验收；V02、V05 的留出集与两轮盲测仍需独立验收方在仓库外保管和执行。

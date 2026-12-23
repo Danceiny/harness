@@ -1,5 +1,6 @@
 {
   "schema": "idv.contract/v1",
+  "version": "v1",
   "task": "quote-1",
   "environment": "local",
   "verifier": "verifier",

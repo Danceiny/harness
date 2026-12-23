@@ -1,10 +1,52 @@
-"""Public twin-repo replay. The browser and deployment are local simulations."""
+"""Public twin-repo replay. The browser and deployment are local simulations.
 
+The holdout scenarios are built from the same payloads, the same quote rule and the same
+observation shape, through the pure helpers below. revision() gives a deterministic
+synthetic SHA for a repository payload, so the synthetic scenarios need no git and no
+clock; sample() additionally commits the payloads into two temporary git repositories to
+show the target checks passing for real.
+"""
+
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+
+
+def revision(repo, payload):
+    """Deterministic synthetic commit SHA for a repository payload (offline model)."""
+    label = ",".join("%s=%s" % (key, payload[key]) for key in sorted(payload))
+    return hashlib.sha256(("idv:%s:%s" % (repo, label)).encode()).hexdigest()[:40]
+
+
+PAYLOADS = {
+    "web": {"guests": 2},
+    "web_usd": {"guests": 2, "currency": "USD"},
+    "api": {"rate": 100, "currency": "CNY"},
+    "api_old": {"rate": 100},
+    "api_120": {"rate": 120, "currency": "CNY"},
+}
+
+
+def revisions():
+    """Name -> synthetic revision for each payload variant."""
+    return {
+        name: revision("web" if name.startswith("web") else "api", payload)
+        for name, payload in PAYLOADS.items()
+    }
+
+
+def payload_by_revision():
+    """Synthetic revision -> payload, used by the simulated read-only probe."""
+    return {revision("web" if name.startswith("web") else "api", payload): payload
+            for name, payload in PAYLOADS.items()}
+
+
+def quote(web_payload, api_payload):
+    """The browser quote: guests times the deployed API rate."""
+    return web_payload["guests"] * api_payload["rate"]
 
 
 def sample(fixed=False):
@@ -47,7 +89,7 @@ def sample(fixed=False):
         web, api = (json.loads(git(repo, "show", deployed[repo] + ":data.json"))
                     for repo in ("web", "api"))
         readings = [("web", deployed["web"]), ("api", deployed["api"]),
-                    ("quote", web["guests"] * api["rate"])]
+                    ("quote", quote(web, api))]
         return {
             "schema": "idv.claim/v1", "task": "quote-1", "environment": "local", "builder": "builder",
             "targets": targets,

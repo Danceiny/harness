@@ -607,7 +607,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             let _ = crate::hooks::attach_session(&project, &session, &task.id);
         }
     }
-    say(&format!("{} — {}", task.id, task.title));
+    say(&format!("{} ({})", task.title, task.id));
     say(&format!(
         "  {} {} · {}",
         task.state,
@@ -689,8 +689,8 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
         },
     )?;
     say(&format!(
-        "fork {} — {} (parent {})",
-        child.id, child.title, parent.id
+        "fork {} ({}) (parent {} ({}))",
+        child.title, child.id, parent.title, parent.id
     ));
     say(&format!(
         "  handoff: {}",
@@ -841,8 +841,8 @@ pub fn cmd_task_inquire(args: &Args) -> Result<i32> {
             .collect::<Vec<_>>(),
     )?;
     say(&format!(
-        "inquiry {} — {} (on closed {})",
-        child.id, child.title, parent.id
+        "inquiry {} ({}) (on closed {} ({}))",
+        child.title, child.id, parent.title, parent.id
     ));
     if child.context_tasks.len() > 1 {
         say(&format!("  context tasks: {}", child.context_tasks.join(", ")));
@@ -963,8 +963,8 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
     };
     let imported = bundle::import(&path, args.opt("to"), root.as_deref(), &cwd)?;
     say(&format!(
-        "Imported {} — {} ({})",
-        imported.task.id, imported.task.title, imported.task.state
+        "Imported {} ({}) [{}]",
+        imported.task.title, imported.task.id, imported.task.state
     ));
     say(&format!("  owner: {}", imported.task.owner));
     say(&format!("  home: {}", imported.home.display()));
@@ -1021,8 +1021,9 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
             )
         };
         say(&format!(
-            "{} {} [{} {}{}] {} — {}",
+            "{} {} ({}) [{} {}{}] {}",
             if task.id == focus { "*" } else { " " },
+            task.title,
             task.id,
             task.state,
             tasks::priority(task, Some(moment)),
@@ -1031,8 +1032,7 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
             } else {
                 format!(" · {}", task.severity)
             },
-            when,
-            task.title
+            when
         ));
     }
     Ok(EXIT_OK)
@@ -1047,7 +1047,7 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
-    say(&format!("{} — {}", task.id, task.title));
+    say(&format!("{} ({})", task.title, task.id));
     say(&format!(
         "State: {} {} · {}",
         task.state,
@@ -2047,8 +2047,8 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     following.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment), &mut ladders));
     if let Some(next) = following.first() {
         say(&format!(
-            "Next by priority: {} — {} (`harness task focus {}`)",
-            next.id, next.title, next.id
+            "Next by priority: {} ({}) (`harness task focus {}`)",
+            next.title, next.id, next.id
         ));
     }
     say(
@@ -2584,7 +2584,8 @@ mod tests {
         out.lines()
             .next()
             .unwrap_or("")
-            .split(" — ")
+            .trim_end_matches(')')
+            .rsplit(" (")
             .next()
             .unwrap_or("")
             .to_string()
@@ -2937,7 +2938,7 @@ mod tests {
         });
         assert_ok(&result);
         let out = out_of(&cell);
-        assert!(out.contains(&format!("Imported {task_id}")), "{out}");
+        assert!(out.contains(&format!("Imported Add retry ({task_id})")), "{out}");
         assert!(out.contains("evidence: 0 written, 0 already present"), "{out}");
         assert!(tasks::task_dir(&task_id).join(tasks::TASK_FILE).is_file());
         assert!(out.contains("harness task focus"), "{out}");

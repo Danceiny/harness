@@ -280,8 +280,8 @@ pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
         lines.push(String::new());
         lines.push("## Facts on record (use these; do not restate from memory)".to_string());
         lines.push(format!(
-            "- Task: {} — {} [{}]",
-            task.id, task.title, task.state
+            "- Task: {} ({}) [{}]",
+            task.title, task.id, task.state
         ));
         if !task.goal.is_empty() {
             lines.push(format!("- Goal: {}", task.goal));
@@ -321,11 +321,11 @@ pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
                     entry.label.as_str()
                 };
                 lines.push(format!(
-                    "- Evidence {}: exit {}, {} — `{}`",
-                    entry.id,
-                    code,
+                    "- Evidence: {} — `{}` ({}) exit {}",
                     label,
-                    util::one_line(&entry.command, 80)
+                    util::one_line(&entry.command, 80),
+                    entry.id,
+                    code
                 ));
             }
             if let Some(change) = facts.change.as_deref() {
@@ -432,14 +432,31 @@ pub fn lead_of(text: &str) -> String {
     String::new()
 }
 
-/// Only flag numbers in an explicit API context. The writer must verify the name.
+/// Check each reference independently. Markdown decoration and generic field names
+/// do not explain an ID. Never infer a business meaning from the ID itself.
 pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
-    static BARE: OnceLock<Regex> = OnceLock::new();
-    let bare = BARE.get_or_init(|| Regex::new(
-        r"(?i)^(?:(?:调用|使用|请求|call +)?(?:携程)?(?:接口|api|endpoint)(?:编号|号| *id)?[ ：:#]*([0-9]{5,})|([0-9]{5,}) *(?:接口|api\b))(?:$|[^0-9a-z./-])"
-    ).expect("API identifier"));
-    let mut columns = std::collections::HashSet::new();
+    static IDS: OnceLock<Regex> = OnceLock::new();
+    static FIELD: OnceLock<Regex> = OnceLock::new();
+    static COMMAND: OnceLock<Regex> = OnceLock::new();
+    let ids = IDS.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?x)(?-u:\b)(?:[TERM]-[a-zA-Z0-9_-]+|",
+            r"(?i:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{7,64}|",
+            r"(?:PR|issue)\s*\#?\d+|HTTP\s+[45]\d\d|(?:status|code)\s*=\s*\d+)|",
+            r"[A-Z]{2,12}-\d+|[a-zA-Z]{2,16}[_-][A-Za-z0-9_-]{6,}|[0-9]{5,}|[A-Za-z0-9]{12,})(?-u:\b)|\#\d+"
+        ))
+        .expect("identifier formats")
+    });
+    let field = FIELD.get_or_init(|| Regex::new(
+        r"(?i)(?:^|\s)(?:api|endpoint|id|uuid|sha|pr|issue|commit|task|evidence|approval|request|order|ticket|error|status)(?:\s*(?:id|number|code))?$|(?:接口|订单|任务|证据|审批|工单|错误|状态|用户|请求|提交|记录)(?:号|编号|码|id)?$"
+    ).expect("identifier field"));
+    let command = COMMAND.get_or_init(|| {
+        Regex::new(r"(?:^|\x60)(?:harness |approve |deny |git (?:show|checkout|revert) )[^\x60]*$")
+            .expect("literal command")
+    });
+    let mut columns = Vec::new();
     let mut in_table = false;
+    let mut problems = Vec::new();
     for line in strip_fences(text).lines() {
         let row = line.trim().trim_matches('|');
         let header = !in_table;
@@ -447,39 +464,159 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
         if !in_table {
             columns.clear();
         }
-        for (i, cell) in row.split('|').enumerate() {
-            let clean = cell.replace(['`', '*'], "");
-            let clean = clean.trim();
-            if header && in_table
-                && (clean.ends_with("接口")
-                    || clean.ends_with("接口编号")
-                    || matches!(
-                        clean.to_ascii_lowercase().as_str(),
-                        "api" | "api id" | "endpoint"
-                    ))
-            {
-                columns.insert(i);
+        for (i, raw) in row.split('|').enumerate() {
+            let cell = raw.replace(['*', '`'], "");
+            let cell = cell.trim();
+            if header && in_table && field.is_match(cell) {
+                columns.push(i);
             }
-            let number = if clean.len() >= 5
-                && clean.bytes().all(|b| b.is_ascii_digit())
-                && columns.contains(&i)
-            {
-                Some(clean)
-            } else {
-                bare.captures(clean)
-                    .and_then(|c| c.get(1).or_else(|| c.get(2)))
-                    .map(|m| m.as_str())
-            };
-            if let Some(id) = number {
-                return vec![format!("Name the API before {id}. Put useful IDs immediately after the name in parentheses. If unknown, say so; never guess.")];
+            for m in ids.find_iter(cell) {
+                let id = m.as_str();
+                let before = &cell[..m.start()];
+                let after = &cell[m.end()..];
+                if before.ends_with('/')
+                    || before.ends_with('.')
+                    || after.starts_with('/')
+                    || command.is_match(raw.split_once(id).map_or("", |(p, _)| p))
+                {
+                    continue;
+                }
+                let prefix =
+                    before.trim_end_matches([' ', ':', '：', '#', '=', '(', '（', '[', '【']);
+                let numeric = id.bytes().all(|b| b.is_ascii_digit());
+                let explicit = field.is_match(prefix)
+                    || columns.contains(&i)
+                    || after.starts_with("接口")
+                    || after.starts_with(" API");
+                if numeric && !explicit {
+                    continue;
+                }
+                if id.bytes().all(|b| b.is_ascii_alphanumeric())
+                    && id.len() >= 12
+                    && !id.bytes().all(|b| b.is_ascii_hexdigit())
+                    && id.bytes().filter(u8::is_ascii_digit).count() < 3
+                {
+                    continue;
+                }
+                if !numeric
+                    && !id.contains(|c: char| c.is_ascii_digit())
+                    && !(explicit
+                        && (7..=64).contains(&id.len())
+                        && id.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    continue;
+                }
+                let context = prefix
+                    .rsplit(['。', '，', '；', ',', ';', '!', '?', '！', '？'])
+                    .next()
+                    .unwrap_or("")
+                    .trim();
+                let label = field.replace(context, "");
+                let label = label.trim_matches(|c: char| !c.is_alphanumeric());
+                let generic = ids.is_match(label)
+                    || matches!(
+                        label.to_ascii_lowercase().as_str(),
+                        "" | "see"
+                            | "use"
+                            | "the"
+                            | "check"
+                            | "run"
+                            | "please"
+                            | "passed"
+                            | "failed"
+                            | "done"
+                            | "is"
+                            | "the task is"
+                            | "task id"
+                            | "see task"
+                            | "本次"
+                            | "当前"
+                            | "这是"
+                            | "已提交"
+                            | "已创建"
+                            | "等待"
+                            | "测试通过"
+                            | "任务编号为"
+                            | "审批编号为"
+                            | "证据编号为"
+                            | "请看"
+                            | "见"
+                            | "参见"
+                            | "查看"
+                            | "调用"
+                            | "使用"
+                            | "请求"
+                            | "携程"
+                            | "编号"
+                            | "已完成"
+                            | "结果"
+                            | "通过"
+                            | "请批准"
+                            | "call"
+                    );
+                // A path and the ID may share one parenthesis after a name.
+                let grouped = before.rsplit_once(['(', '（']).is_some_and(|(name, rest)| {
+                    !rest.contains([')', '）']) && rest.contains('/') && !name.trim().is_empty()
+                });
+                if generic && !grouped {
+                    problems.push(format!("Explain what {id} refers to first, then put it in parentheses. If unknown, say so. Never guess."));
+                    if problems.len() == 4 {
+                        return problems;
+                    }
+                }
             }
         }
     }
-    Vec::new()
+    problems
 }
 
 #[test]
-fn readable_api_ids() {
+fn readable_identifiers() {
+    for bad in [
+        "任务T-demo-20261223-fix未完成",
+        "证据：E-20261223-abc123",
+        "R-20261223-abc123 等待审批",
+        "aB9012cX345678",
+        "订单号 1000373",
+    ] {
+        assert!(!identifier_problems(bad).is_empty(), "{bad}");
+    }
+    for id in [
+        "T-harness-20261223-567e43c3",
+        "E-20261223-a6a65a",
+        "R-20261223-cd9a2e",
+        "PR #168",
+        "#168",
+        "72448a6",
+        "HTTP 429",
+        "status=3",
+        "ABC-123",
+        "ord_a8912bf",
+        "550e8400-e29b-41d4-a716-446655440000",
+    ] {
+        assert!(
+            !identifier_problems(&format!("**`{id}`**")).is_empty(),
+            "{id}"
+        );
+        assert!(
+            identifier_problems(&format!("订单取消（`{id}`）")).is_empty(),
+            "{id}"
+        );
+    }
+    for good in [
+        "`approve R-20261223-cd9a2e`",
+        "https://example.org/72448a6",
+        "2026-12-23",
+        "10,000 元",
+        "release-notes",
+        "Retry payment (PR #168)",
+    ] {
+        assert!(identifier_problems(good).is_empty(), "{good}");
+    }
+    assert_eq!(
+        identifier_problems("任务 T-123，证据 E-123，审批 R-123").len(),
+        3
+    );
     for bad in [
         "调用接口 `1000373` 获取报价",
         "API ID: 1000373",
@@ -1034,12 +1171,12 @@ mod tests {
         let lines: Vec<&str> = text.split('\n').collect();
         assert!(lines.contains(&"## Facts on record (use these; do not restate from memory)"));
         for expected in [
-            "- Task: T-1 — Add retry [active]",
+            "- Task: Add retry (T-1) [active]",
             "- Goal: Payments survive a flaky gateway",
             "- Conclusion on record: Retries are live",
             "- DoD D1: PASS — Three attempts with jitter [E-1]",
             "- DoD D2: FAIL — Idempotency reviewed — exit 3 — `make idem` last lines",
-            "- Evidence E-1: exit 0, verify — `echo ok`",
+            "- Evidence: verify — `echo ok` (E-1) exit 0",
             "- Change: 1 file changed, 1 insertion(+)",
         ] {
             assert!(

@@ -98,7 +98,7 @@ harness drive                                   # hold a headless agent on the t
 
 First line: the outcome, in one sentence — bad news up front, no hedging ("probably", "mostly done", "基本完成").
 Give concrete facts, impact and next steps. Skip jargon and filler; at most five bold points.
-Name things first, then add useful IDs in parentheses. Never guess. `harness report --for <audience>` gives the shape
+Name things first, then add useful IDs in parentheses. Explain IDs. Never guess. `harness report --for <audience>` gives the shape
 (programmer, architect, quality, lead, product-logic, product-design, visual, business); `harness report lint <file>` checks a draft.
 
 ## Memory, learning and Day-1 hygiene

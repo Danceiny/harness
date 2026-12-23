@@ -64,16 +64,16 @@ pub fn render_meta(task: &Task) -> String {
     let mut lines = vec![META_BEGIN.to_string()];
     lines.push("| | |".to_string());
     lines.push("|---|---|".to_string());
-    lines.push(format!("| Task | `{}` |", task.id));
+    lines.push(format!("| Task | {} (`{}`) |", util::one_line(&task.title, 100).replace('|', "\\|"), task.id));
     if let Some(parent) = &task.parent {
-        lines.push(format!("| Parent | `{}` |", parent));
+        lines.push(format!("| Parent | {} |", tasks::named_reference(parent).replace('|', "\\|")));
     }
     if !task.related.is_empty() {
         lines.push(format!(
             "| Related | {} |",
             task.related
                 .iter()
-                .map(|id| format!("`{id}`"))
+                .map(|id| tasks::named_reference(id).replace('|', "\\|"))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -83,7 +83,7 @@ pub fn render_meta(task: &Task) -> String {
             "| Context tasks | {} |",
             task.context_tasks
                 .iter()
-                .map(|id| format!("`{id}`"))
+                .map(|id| tasks::named_reference(id).replace('|', "\\|"))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -93,7 +93,7 @@ pub fn render_meta(task: &Task) -> String {
             "| Forks | {} |",
             task.forks
                 .iter()
-                .map(|id| format!("`{id}`"))
+                .map(|id| tasks::named_reference(id).replace('|', "\\|"))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -395,7 +395,7 @@ pub fn multi_inquiry_context(task_ids: &[String]) -> Result<String> {
     let mut parts = Vec::new();
     for id in task_ids {
         let task = tasks::load(id)?;
-        let mut block = format!("#### `{}` — {}", task.id, task.title);
+        let mut block = format!("#### {} (`{}`)", task.title, task.id);
         if !task.summary.is_empty() {
             block.push_str(&format!("\n**Conclusion:** {}", task.summary));
         }
@@ -872,7 +872,7 @@ mod tests {
     fn the_managed_block_carries_the_task_record() {
         let world = World::new();
         let block = split_block(&fs::read_to_string(world.path()).unwrap()).1;
-        assert!(block.contains(&format!("| Task | `{}` |", world.task.id)));
+        assert!(block.contains(&format!("| Task | {} (`{}`) |", world.task.title, world.task.id)));
         assert!(block.contains("| State | active · P1 |"));
         assert!(block.contains("**Goal** — Payments survive a flaky gateway"));
         assert!(block.contains("**Definition of Done**"));

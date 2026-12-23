@@ -283,7 +283,7 @@ class Sandbox:
             extra={"HARNESS_HUMAN_CHANNEL": "test"},
         )
         for line in result.stdout.splitlines():
-            token = line.split(" — ", 1)[0].strip()
+            token = line.rsplit(" (", 1)[-1].rstrip(")").split(" — ", 1)[0].strip()
             if token.startswith("T-"):
                 self.tasks[token] = checkout
                 return token

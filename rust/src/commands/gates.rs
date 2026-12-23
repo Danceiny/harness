@@ -197,12 +197,12 @@ fn decide(
 
 fn request_line(request: &Value) -> String {
     format!(
-        "{} [{}] {}/{} — {}",
+        "{} ({}) [{}] {}/{}",
+        util::one_line(&text_of(request, "what"), 90),
         text_of(request, "id"),
         text_of(request, "state"),
         text_of(request, "scenario"),
-        text_of(request, "scope"),
-        util::one_line(&text_of(request, "what"), 90)
+        text_of(request, "scope")
     )
 }
 
@@ -239,7 +239,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         if task.is_empty() {
             String::new()
         } else {
-            format!("  task: {}", task)
+            format!("  task: {}", tasks::named_reference(&task))
         }
     ));
     let reason = text_of(&request, "reason");
@@ -305,7 +305,7 @@ fn approval_help(request: &Value) {
 }
 
 fn report_wait(request: &Value) -> i32 {
-    let id = text_of(request, "id");
+    let id = request_line(request);
     let state = text_of(request, "state");
     match state.as_str() {
         "approved" => say(&format!("Approved: {}. Do it now.", id)),
@@ -1002,7 +1002,9 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
     }
     for entry in &listed {
         say(&format!(
-            "{} {} exit={} {}s @{} {} — {}",
+            "{} — {} ({}) {} exit={} {}s @{}",
+            text_of(entry, "label"),
+            text_of(entry, "command"),
             text_of(entry, "id"),
             text_of(entry, "at"),
             py_number(&field_or_zero(entry, "exit_code")),
@@ -1011,9 +1013,7 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
                 "-".to_string()
             } else {
                 text_of(entry, "head")
-            },
-            text_of(entry, "label"),
-            text_of(entry, "command")
+            }
         ));
     }
     Ok(EXIT_OK)
@@ -2678,7 +2678,7 @@ pub fn cmd_ask_board(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     for (task, ask) in &board {
-        say(&format!("{} — {} [{}]", task.id, task.title, task.state));
+        say(&format!("{} ({}) [{}]", task.title, task.id, task.state));
         for line in asks::render(&task.id, ask).lines().skip(1) {
             say(line);
         }
@@ -3697,7 +3697,7 @@ mod command_tests {
         assert!(listing.out.contains(&evidence_id), "{}", listing.out);
         let shown = sandbox
             .ok("evidence show", &["evidence", "show", &evidence_id])
-            .says(&format!("{} PASS", evidence_id))
+            .says(&format!("({}) PASS", evidence_id))
             .says("label: probe")
             .says("\nthe-last-line\n");
         assert!(
@@ -3973,7 +3973,7 @@ mod command_tests {
         assert!(sent.out.contains("[asked]"), "{}", sent.out);
         sandbox
             .ok("ask board", &["ask", "board"])
-            .says(&format!("{} — {}", task.id, task.title))
+            .says(&format!("{} ({})", task.title, task.id))
             .says("what: Ask for the staging token");
         sandbox
             .ok(

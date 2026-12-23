@@ -108,7 +108,7 @@ def build_world(scenario, binary, root, mode="default", for_model=False, enginee
     for item in scenario["dod"][1:]:
         args += ["--dod", item]
     out = must(args, repo, env, "task new")
-    task_id = out.split()[0]
+    task_id = out.splitlines()[0].rsplit(" (", 1)[-1].rstrip(")").split()[0]
     # The handoff's Next steps section: the first line is what whoever picks it up does next.
     handoff = os.path.join(world, "home", "engineers", "default", "tasks", task_id, "HANDOFF.md")
     with open(handoff, encoding="utf-8") as fh:

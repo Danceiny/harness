@@ -45,7 +45,7 @@ dod attest	--evidence --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
 dod rm	--task --why -t
-dod waive	--task --why -t
+dod waive	--because --compensate --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
@@ -130,7 +130,7 @@ self
 setup	--bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	
-task block	--need --reason --recommend --task -t
+task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task detach	--session
 task due	--task -t

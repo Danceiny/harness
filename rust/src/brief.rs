@@ -160,12 +160,36 @@ pub fn dod_line(task: &Task) -> String {
     text
 }
 
+/// Waived items that carry an expiry, compensating control or class (or whose waiver has expired),
+/// as one line: `Waived: D1 waived until <when> (because <class>; compensate: <control>)`. Empty
+/// when the task has no such waiver, so a plain waiver leaves the brief unchanged.
+pub fn waiver_line(task: &Task) -> String {
+    let moment = util::now();
+    let shown: Vec<String> = task
+        .dod
+        .iter()
+        .filter(|item| {
+            item.status == "waived"
+                && (!item.waived_until.is_empty()
+                    || !item.waive_because.is_empty()
+                    || !item.waive_compensate.is_empty())
+        })
+        .map(|item| format!("{} {}", item.id, tasks::waiver_state_text(item, moment)))
+        .collect();
+    if shown.is_empty() {
+        String::new()
+    } else {
+        format!("Waived: {}", shown.join("; "))
+    }
+}
+
 /// What "done" means for this task, in its own words: the items still open.
 pub fn acceptance_line(task: &Task, limit: usize) -> String {
+    let moment = util::now();
     let still_open: Vec<&crate::tasks::Item> = task
         .dod
         .iter()
-        .filter(|item| item.status == "open")
+        .filter(|item| item.status == "open" || tasks::waiver_expired(item, moment))
         .collect();
     if still_open.is_empty() {
         return if task.dod.is_empty() {
@@ -402,6 +426,10 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             ));
         }
         body.push(format!("  {}", dod_line(task)));
+        let waived = waiver_line(task);
+        if !waived.is_empty() {
+            body.push(format!("  {}", waived));
+        }
         let accept = acceptance_line(task, 5);
         if !accept.is_empty() {
             body.push(format!("  {}", accept));
@@ -433,8 +461,11 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
                     format!(" · recommended: {}", blocked.recommend)
                 };
                 body.push(format!(
-                    "  Blocked: {} — needs: {}{} (if the human has answered: `harness task unblock`)",
-                    blocked.reason, blocked.need, rec
+                    "  Blocked: {} — needs: {}{}{} (if the human has answered: `harness task unblock`)",
+                    blocked.reason,
+                    blocked.need,
+                    rec,
+                    tasks::blocked_evidence_text(blocked)
                 ));
             }
         }
@@ -645,6 +676,10 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
             ));
         }
         must.push(format!("  {}", dod_line(task)));
+        let waived = waiver_line(task);
+        if !waived.is_empty() {
+            must.push(format!("  {}", util::one_line(&waived, 160)));
+        }
         let accept = acceptance_line(task, 5);
         if !accept.is_empty() {
             must.push(format!("  {}", trim_items(&accept, 48)));
@@ -662,10 +697,11 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                     format!(" · recommended: {}", blocked.recommend)
                 };
                 must.push(format!(
-                    "  Blocked: {} — needs: {}{} (if the human has answered: `harness task unblock`)",
+                    "  Blocked: {} — needs: {}{}{} (if the human has answered: `harness task unblock`)",
                     util::one_line(&blocked.reason, 120),
                     util::one_line(&blocked.need, 120),
-                    util::one_line(&rec, 120)
+                    util::one_line(&rec, 120),
+                    util::one_line(&tasks::blocked_evidence_text(blocked), 160)
                 ));
             }
         }
@@ -1208,8 +1244,11 @@ pub fn board(project: &Project) -> Result<String> {
                 format!(" · recommended: {}", blocked.recommend)
             };
             lines.push(format!(
-                "    blocked: {} — needs: {}{}",
-                blocked.reason, blocked.need, rec
+                "    blocked: {} — needs: {}{}{}",
+                blocked.reason,
+                blocked.need,
+                rec,
+                tasks::blocked_evidence_text(blocked)
             ));
         }
     } else {
@@ -1233,7 +1272,11 @@ pub fn board(project: &Project) -> Result<String> {
     } else {
         for task in &open_tasks {
             let extra = match &task.blocked {
-                Some(blocked) => format!(" — needs: {}", blocked.need),
+                Some(blocked) => format!(
+                    " — needs: {}{}",
+                    blocked.need,
+                    tasks::blocked_evidence_text(blocked)
+                ),
                 None => String::new(),
             };
             let state = clock::status(Some(times_of(task)), Some(moment))?;
@@ -1593,6 +1636,45 @@ mod tests {
     }
 
     #[test]
+    fn the_brief_shows_a_time_bounded_waiver_and_reopens_it_after_expiry() {
+        let mut first = world();
+        let project = first.project();
+        let mut task = first.make_task("Rotate the leaked key", "3h");
+        tasks::dod_waive_with(
+            &mut task,
+            "D1",
+            "secret-scan gate blocks plaintext",
+            "2h",
+            "key rotated within 24h",
+            "exposure",
+        )
+        .unwrap();
+        let line = "Waived: D1 waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)";
+        let brief = session_brief(&project, "").unwrap();
+        assert!(brief.contains(line), "{brief}");
+        let trimmed = session_brief_mode(&project, "", "trimmed").unwrap();
+        assert!(trimmed.contains(line), "{trimmed}");
+        // Before the expiry the item is not listed as still to prove; after it, it is.
+        assert!(!brief.contains("Still to prove"), "{brief}");
+        first.advance("2026-12-18T12:00:01Z");
+        let brief = session_brief(&project, "").unwrap();
+        assert!(
+            brief.contains("Waived: D1 waiver expired 2026-12-18T12:00:00Z (compensate: key rotated within 24h; original why: secret-scan gate blocks plaintext)"),
+            "{brief}"
+        );
+        assert!(brief.contains("Still to prove: D1"), "{brief}");
+        // A plain waiver leaves the brief as it was: no Waived line.
+        drop(first);
+        let second = world();
+        let plain_project = second.project();
+        let mut plain = second.make_task("Add retry", "3h");
+        tasks::dod_waive(&mut plain, "D1", "not this week").unwrap();
+        let plain_brief = session_brief(&plain_project, "").unwrap();
+        assert!(!plain_brief.contains("Waived:"), "{plain_brief}");
+        assert!(!plain_brief.contains("Still to prove"), "{plain_brief}");
+    }
+
+    #[test]
     fn the_board_lists_an_incident_p1_before_a_hygiene_p0_and_keeps_each_class_visible() {
         let world = world();
         let project = world.project();
@@ -1918,6 +2000,35 @@ mod tests {
             "{}",
             board_rec
         );
+        // A blocker that records what was tried and why a human is needed shows both, untouched
+        // when they are empty (the checks just above matched the plain lines).
+        tasks::block_with_evidence(
+            &mut task,
+            "The secret-scan gate refuses plaintext",
+            "the release owner's approval of the prod key",
+            "",
+            &[
+                "checked the repo's encrypted secrets store".to_string(),
+                "asked the platform owner for a staging key".to_string(),
+            ],
+            "only the release owner can approve the prod key",
+        )
+        .unwrap();
+        let evidence = "tried: checked the repo's encrypted secrets store; asked the platform owner for a staging key · why-human: only the release owner can approve the prod key";
+        let brief_ev = session_brief(&project, "").unwrap();
+        assert!(
+            brief_ev.contains(&format!(
+                "Blocked: The secret-scan gate refuses plaintext — needs: the release owner's approval of the prod key · {evidence}"
+            )),
+            "{}",
+            brief_ev
+        );
+        let board_ev = super::board(&project).unwrap();
+        assert!(board_ev.contains(evidence), "{}", board_ev);
+        let trimmed_ev = session_brief_mode(&project, "", "trimmed").unwrap();
+        assert!(trimmed_ev.contains(evidence), "{}", trimmed_ev);
+        let handoff_block = handoff::render_meta(&task);
+        assert!(handoff_block.contains(evidence), "{}", handoff_block);
         world.advance("2026-12-18T10:00:01Z");
     }
 

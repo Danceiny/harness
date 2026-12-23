@@ -52,7 +52,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness task focus` | 在当前检出拿起一个任务（每个检出一个手头任务：兄弟工作树各有各的）。让另一个活动任务让位由人决定：`--from M-n` 指名他们如此说的消息 |
 | `harness task detach` | 把当前会话（`HARNESS_SESSION` 或 `--session`）从任务上解绑，不改变全局任务状态 |
 | `harness task pause` | 放下任务；它留在看板上。人的决定：在终端，或用 `--from M-n` |
-| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值 |
+| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值。高于阶梯最低级的任务还必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么只有人能推进>"` |
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外 |
 | `harness task due` | 设置或清除截止时间 |
@@ -65,7 +65,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness dod add` | 添加验收项，可选带 `--check <command>` |
 | `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
 | `harness dod attest` | 为命令无法证明的项做书面证明，带 `--evidence` |
-| `harness dod waive` | 豁免一项，记入档案，带 `--why` |
+| `harness dod waive` | 豁免一项，记入档案，带 `--why`；可选 `--until <when>`（到期后重新打开该项并留下一个后续任务）、`--compensate "<control>"` 和 `--because <class>`（优先级阶梯上的等级） |
 | `harness dod check` | 评估所有项。只有全部通过才退出 0；`--json` 供工具使用 |
 | `harness done` | 关闭任务：运行整套完成标准，仅在通过时关闭 |
 | `harness checkpoint` | 在任务交接中记录进展（`--sync` 仅为兼容保留；不会提交任何东西） |

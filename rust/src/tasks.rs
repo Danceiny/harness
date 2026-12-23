@@ -15,7 +15,7 @@
 //!
 //! The board is the engineer's: the task in hand (`focus`), the index and "tasks elsewhere" all
 //! live next to the task records, so one engineer sees every task of every repository in one place.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -34,7 +34,7 @@ use crate::journal;
 use crate::leases;
 use crate::paths::{self, Project};
 use crate::task_recall;
-use crate::util::{self, HarnessError, Result};
+use crate::util::{self, HarnessError, Moment, Result};
 
 pub const STATES: [&str; 7] = [
     "queued",
@@ -76,7 +76,7 @@ const WALK_VISITS: usize = 20_000;
 // --- records -------------------------------------------------------------------------------------------
 
 /// One task: the record in `task.json`, in the order it stores its keys.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Task {
     pub id: String,
@@ -157,6 +157,15 @@ pub struct Task {
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+    /// The on-disk record this copy was read from or last wrote. Not stored in `task.json`.
+    #[serde(skip)]
+    pub loaded: Option<Value>,
+}
+
+impl PartialEq for Task {
+    fn eq(&self, other: &Self) -> bool {
+        serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+    }
 }
 
 /// A root cause that lives above the task's layer: recorded so the stop gate refuses a fix that
@@ -332,6 +341,7 @@ impl Default for Task {
             severity: String::new(),
             severity_evidence: String::new(),
             rest: Map::new(),
+            loaded: None,
         }
     }
 }
@@ -360,6 +370,17 @@ pub struct Item {
     /// The commit the attestation was made on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    /// When a time-bounded waiver expires (ISO 8601 UTC): after that moment the item re-opens
+    /// itself. Omitted when empty so older records stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub waived_until: String,
+    /// The compensating control that holds while the item is waived. Omitted when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub waive_compensate: String,
+    /// The ladder class the waiver is recorded under (`incident`, `exposure`, `gate`, `hygiene`).
+    /// Omitted when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub waive_because: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -376,6 +397,9 @@ impl Default for Item {
             why: String::new(),
             at: String::new(),
             head: None,
+            waived_until: String::new(),
+            waive_compensate: String::new(),
+            waive_because: String::new(),
             rest: Map::new(),
         }
     }
@@ -390,6 +414,14 @@ pub struct Blocked {
     /// Recommended option or default action when escalating candidly; omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub recommend: String,
+    /// Paths already tried inside the engineer's own authority before escalating, one per entry;
+    /// omitted when empty so older records stay byte-identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tried: Vec<String>,
+    /// Why none of the tried paths can resolve it — what only the human can give; omitted when
+    /// empty so older records stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why_human: String,
     pub since: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -401,6 +433,8 @@ impl Default for Blocked {
             reason: String::new(),
             need: String::new(),
             recommend: String::new(),
+            tried: Vec::new(),
+            why_human: String::new(),
             since: String::new(),
             rest: Map::new(),
         }
@@ -653,6 +687,134 @@ fn prune_cache(book: &mut Map<String, Value>) {
     *book = pairs.into_iter().rev().take(CACHE_RECEIPTS).rev().collect();
 }
 
+/// Three-way merge of one JSON value: keep the disk side when this writer did not change it.
+fn merge_json(baseline: &Value, ours: &Value, disk: &Value) -> Value {
+    if ours == baseline {
+        return disk.clone();
+    }
+    if disk == baseline || disk == ours {
+        return ours.clone();
+    }
+    match (baseline, ours, disk) {
+        (Value::Object(base), Value::Object(ours), Value::Object(disk)) => {
+            Value::Object(merge_object(base, ours, disk))
+        }
+        (Value::Array(base), Value::Array(ours), Value::Array(disk)) => {
+            Value::Array(merge_array(base, ours, disk))
+        }
+        _ => ours.clone(),
+    }
+}
+
+fn merge_object(
+    baseline: &Map<String, Value>,
+    ours: &Map<String, Value>,
+    disk: &Map<String, Value>,
+) -> Map<String, Value> {
+    let mut merged = disk.clone();
+    let mut keys: HashSet<String> = baseline.keys().cloned().collect();
+    keys.extend(ours.keys().cloned());
+    keys.extend(disk.keys().cloned());
+    for key in keys {
+        match (baseline.get(&key), ours.get(&key), disk.get(&key)) {
+            (_, None, Some(disk_value)) => {
+                if baseline.get(&key) == Some(disk_value) {
+                    merged.remove(&key);
+                }
+            }
+            (Some(base), Some(ours_value), Some(disk_value)) => {
+                merged.insert(key, merge_json(base, ours_value, disk_value));
+            }
+            (_, Some(ours_value), Some(disk_value)) if ours_value == disk_value => {
+                merged.insert(key, disk_value.clone());
+            }
+            (_, Some(ours_value), _) => {
+                merged.insert(key, ours_value.clone());
+            }
+            _ => {}
+        }
+    }
+    merged
+}
+
+fn record_id(value: &Value) -> Option<&str> {
+    value.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())
+}
+
+fn merge_array(baseline: &[Value], ours: &[Value], disk: &[Value]) -> Vec<Value> {
+    let keyed = baseline
+        .iter()
+        .chain(ours)
+        .chain(disk)
+        .all(|item| record_id(item).is_some())
+        && !(baseline.is_empty() && ours.is_empty() && disk.is_empty());
+    if keyed {
+        return merge_keyed_array(baseline, ours, disk);
+    }
+    let mut merged = disk.to_vec();
+    for item in baseline {
+        if !ours.iter().any(|ours_item| ours_item == item) {
+            if let Some(index) = merged.iter().position(|disk_item| disk_item == item) {
+                merged.remove(index);
+            }
+        }
+    }
+    for item in ours {
+        if !baseline.iter().any(|base_item| base_item == item)
+            && !merged.iter().any(|disk_item| disk_item == item)
+        {
+            merged.push(item.clone());
+        }
+    }
+    merged
+}
+
+fn merge_keyed_array(baseline: &[Value], ours: &[Value], disk: &[Value]) -> Vec<Value> {
+    let index = |items: &[Value]| -> HashMap<String, Value> {
+        items
+            .iter()
+            .filter_map(|item| record_id(item).map(|id| (id.to_string(), item.clone())))
+            .collect()
+    };
+    let base = index(baseline);
+    let ours_map = index(ours);
+    let disk_map = index(disk);
+    let mut order: Vec<String> = Vec::new();
+    for item in disk.iter().chain(ours).chain(baseline) {
+        if let Some(id) = record_id(item) {
+            if !order.iter().any(|seen| seen == id) {
+                order.push(id.to_string());
+            }
+        }
+    }
+    let mut merged = Vec::new();
+    for id in order {
+        match (base.get(&id), ours_map.get(&id), disk_map.get(&id)) {
+            (_, None, Some(disk_item)) => {
+                if base.get(&id) != Some(disk_item) {
+                    merged.push(disk_item.clone());
+                }
+            }
+            (Some(base_item), Some(ours_item), Some(disk_item)) => {
+                merged.push(merge_json(base_item, ours_item, disk_item));
+            }
+            (_, Some(ours_item), Some(disk_item)) if ours_item == disk_item => {
+                merged.push(disk_item.clone());
+            }
+            (_, Some(ours_item), _) => merged.push(ours_item.clone()),
+            (_, None, None) => {}
+        }
+    }
+    merged
+}
+
+fn merge_task_record(baseline: Option<&Value>, ours: &Value, disk: &Value) -> Value {
+    match baseline {
+        Some(baseline) => merge_json(baseline, ours, disk),
+        None => ours.clone(),
+    }
+}
+
 pub fn load(task_id: &str) -> Result<Task> {
     let path = task_dir(task_id).join(TASK_FILE);
     let Some(value) = util::read_json(&path)? else {
@@ -662,21 +824,32 @@ pub fn load(task_id: &str) -> Result<Task> {
             home_relative(&paths::tasks_dir())
         );
     };
-    serde_json::from_value(value)
-        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))
+    let mut task: Task = serde_json::from_value(value.clone())
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    task.loaded = Some(value);
+    Ok(task)
 }
 
 fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     if touch {
         task.updated = util::iso(util::now());
     }
-    let value =
+    let ours =
         serde_json::to_value(&*task).map_err(|error| HarnessError::new(error.to_string()))?;
-    util::write_json(
-        &task_dir(&task.id).join(TASK_FILE),
-        &value,
-        util::DEFAULT_MODE,
-    )?;
+    let path = task_dir(&task.id).join(TASK_FILE);
+    let baseline = task.loaded.clone();
+    let merged = {
+        let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+        let merged = match util::read_json(&path)? {
+            Some(disk) => merge_task_record(baseline.as_ref(), &ours, &disk),
+            None => ours,
+        };
+        util::write_json(&path, &merged, util::DEFAULT_MODE)?;
+        merged
+    };
+    *task = serde_json::from_value(merged.clone())
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    task.loaded = Some(merged);
     handoff::refresh(task)?;
     index(task);
     Ok(())
@@ -705,11 +878,13 @@ pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
             if !child.is_dir() {
                 continue;
             }
-            let value = util::read_json(&child.join(TASK_FILE))?;
+            let path = child.join(TASK_FILE);
+            let value = util::read_json(&path)?;
             if let Some(value) = value {
-                let task: Task = serde_json::from_value(value).map_err(|error| {
-                    HarnessError::new(format!("{}: {}", child.join(TASK_FILE).display(), error))
+                let mut task: Task = serde_json::from_value(value.clone()).map_err(|error| {
+                    HarnessError::new(format!("{}: {}", path.display(), error))
                 })?;
+                task.loaded = Some(value);
                 if !task.id.is_empty() {
                     found.push(task);
                 }
@@ -933,6 +1108,7 @@ pub fn get_focus() -> String {
 
 pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
     let path = focus_file_for(root);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     if task_id.is_empty() {
         util::atomic_write(&path, "", util::DEFAULT_MODE)?;
     } else {
@@ -941,7 +1117,9 @@ pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
     // The checkout now has a record of its own: the old single file that named this checkout's
     // task has nothing left to say, and no other checkout ever trusted it.
     if !legacy_focus_for(root).is_empty() {
-        let _ = fs::remove_file(legacy_focus_file());
+        let legacy = legacy_focus_file();
+        let _legacy_guard = util::locked(&legacy, util::LOCK_TIMEOUT)?;
+        let _ = fs::remove_file(legacy);
     }
     Ok(())
 }
@@ -1037,17 +1215,20 @@ fn clear_focus_for(task: &Task) -> Result<()> {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
-            if !name.starts_with("focus-") {
+            if !name.starts_with("focus-") || name.ends_with(".lock") {
                 continue;
             }
+            let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
             if read_focus_text(&path).as_deref() == Some(task.id.as_str()) {
                 // An empty record, not a removal: it keeps the old single `tasks/focus` masked.
                 util::atomic_write(&path, "", util::DEFAULT_MODE)?;
             }
         }
     }
+    let legacy = legacy_focus_file();
+    let _legacy_guard = util::locked(&legacy, util::LOCK_TIMEOUT)?;
     if legacy_focus_id() == task.id {
-        let _ = fs::remove_file(legacy_focus_file());
+        let _ = fs::remove_file(&legacy);
     }
     Ok(())
 }
@@ -1243,6 +1424,119 @@ pub fn severity_text(task: &Task) -> String {
     } else {
         format!("{} — {}", task.severity, task.severity_evidence)
     }
+}
+
+/// The ladder's lowest class (last in the list, `hygiene` by default).
+pub fn lowest_class(ladder: &[String]) -> &str {
+    ladder.last().map(String::as_str).unwrap_or("hygiene")
+}
+
+/// Whether `severity` names a class above the ladder's lowest (`incident`, `exposure`, `gate` by
+/// default). Empty severity, the lowest class itself, or a class the ladder no longer lists is not
+/// above it — those tasks block as they always did.
+pub fn severity_above_lowest(severity: &str, ladder: &[String]) -> bool {
+    let class = severity.trim().to_lowercase();
+    !class.is_empty()
+        && class != lowest_class(ladder)
+        && ladder.iter().any(|known| *known == class)
+}
+
+/// What a blocker above the ladder's lowest class must show: at least one `--tried` path and a
+/// non-empty `--why-human`. Returns the flags still missing, in the order they are asked for.
+pub fn block_evidence_missing(
+    severity: &str,
+    ladder: &[String],
+    tried: &[String],
+    why_human: &str,
+) -> Vec<&'static str> {
+    if !severity_above_lowest(severity, ladder) {
+        return Vec::new();
+    }
+    let mut missing = Vec::new();
+    if !tried.iter().any(|entry| !entry.trim().is_empty()) {
+        missing.push("--tried");
+    }
+    if why_human.trim().is_empty() {
+        missing.push("--why-human");
+    }
+    missing
+}
+
+/// Refuse a blocker above the ladder's lowest class that does not say what was already tried and
+/// why only a human can move it. Naming the missing flags and the class that requires them.
+pub fn validate_block_evidence(
+    ladder: &[String],
+    severity: &str,
+    tried: &[String],
+    why_human: &str,
+) -> Result<()> {
+    let missing = block_evidence_missing(severity, ladder, tried, why_human);
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let lowest = lowest_class(ladder);
+    let class = severity.trim().to_lowercase();
+    let example = if missing.len() == 2 {
+        "`--tried \"<path already tried inside your authority>\" --why-human \"<why none of them can resolve it — what only the human can give>\""
+    } else if missing[0] == "--tried" {
+        "`--tried \"<path already tried inside your authority>\"`"
+    } else {
+        "`--why-human \"<why none of the tried paths can resolve it — what only the human can give>\"`"
+    };
+    bail!(
+        "a blocker above {lowest} must say what was already tried inside your authority and why \
+         only a human can move it (this task is `{class}`): add {example}"
+    );
+}
+
+/// The tried paths and why-human of a blocker as one suffix for the lines that show a blocked
+/// task: empty when neither is recorded, so records written before them stay byte-identical.
+pub fn blocked_evidence_text(blocked: &Blocked) -> String {
+    let mut parts = Vec::new();
+    if !blocked.tried.is_empty() {
+        parts.push(format!("tried: {}", blocked.tried.join("; ")));
+    }
+    if !blocked.why_human.is_empty() {
+        parts.push(format!("why-human: {}", blocked.why_human));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", parts.join(" · "))
+    }
+}
+
+/// What the stop gate refuses a blocked task above the ladder's lowest class for when its blocker
+/// does not say what was already tried or why only a human can move it. `None` when the block
+/// carries both, or the task states no severity or sits at the lowest class (which keep the old
+/// rule: a block only has to have asked somebody).
+pub fn block_evidence_gate_problem(task: &Task) -> Option<String> {
+    let blocked = task.blocked.as_ref()?;
+    let ladder = ladder_of(task);
+    let missing = block_evidence_missing(&task.severity, &ladder, &blocked.tried, &blocked.why_human);
+    if missing.is_empty() {
+        return None;
+    }
+    let lowest = lowest_class(&ladder);
+    let class = task.severity.trim().to_lowercase();
+    let flags = if missing.len() == 2 {
+        "--tried \"<path already tried inside your authority>\" --why-human \"<why none of them can resolve it — what only the human can give>\""
+    } else if missing[0] == "--tried" {
+        "--tried \"<path already tried inside your authority>\""
+    } else {
+        "--why-human \"<why none of the tried paths can resolve it — what only the human can give>\""
+    };
+    let names = if missing.len() == 2 {
+        "--tried or --why-human".to_string()
+    } else {
+        missing[0].to_string()
+    };
+    let need = util::one_line(&blocked.need, 120);
+    Some(format!(
+        "blocked as `{class}` on “{need}” without {names}: a blocker above {lowest} must say what \
+         was already tried inside your authority and why only a human can move it — run `harness \
+         task block --reason \"<fact>\" --need \"{need}\" {flags}`"
+    ))
 }
 
 /// The ladder as one line for the session brief: the classes, highest first, and the rule that
@@ -1583,6 +1877,7 @@ fn spawn_lineage(
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
+        loaded: None,
     };
     if kind == LineageKind::Inquiry {
         child.context_tasks = inquiry_context_ids(parent, extra_context)?;
@@ -1905,6 +2200,7 @@ pub fn create(
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
+        loaded: None,
     };
     for text in dod {
         if text.contains(" :: ") {
@@ -1993,6 +2289,9 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         why: String::new(),
         at: String::new(),
         head: None,
+        waived_until: String::new(),
+        waive_compensate: String::new(),
+        waive_because: String::new(),
         rest: Map::new(),
     };
     task.dod.push(item.clone());
@@ -2095,27 +2394,259 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
 }
 
 pub fn dod_waive(task: &mut Task, item_id: &str, why: &str) -> Result<Item> {
+    dod_waive_with(task, item_id, why, "", "", "")
+}
+
+/// Waive one of the task's own items, on the record, with an optional expiry (`until`: the same
+/// durations, wall-clock times and ISO dates `--due` takes), a compensating control (`compensate`)
+/// and the ladder class it is recorded under (`because`). A plain waiver (`--why` only) is what it
+/// always was; an expiry in the past is refused, and an unknown class is refused listing the
+/// ladder's classes. When the expiry passes the item re-opens itself ([`waiver_expired`]) and
+/// [`record_expired_waivers`] leaves one follow-up task.
+pub fn dod_waive_with(
+    task: &mut Task,
+    item_id: &str,
+    why: &str,
+    until: &str,
+    compensate: &str,
+    because: &str,
+) -> Result<Item> {
     if why.trim().is_empty() {
         bail!("a waiver needs --why: it is shown in the handoff and the final report");
     }
+    let moment = util::now();
+    let waived_until = if until.trim().is_empty() {
+        String::new()
+    } else {
+        let expiry = util::parse_when(until, Some(moment))?;
+        if expiry <= moment {
+            bail!(
+                "--until {} is not in the future (now {}): a waiver is time-bounded from now on",
+                until.trim(),
+                util::iso(moment)
+            );
+        }
+        util::iso(expiry)
+    };
+    let because = because.trim().to_lowercase();
+    if !because.is_empty() {
+        let ladder = ladder_of(task);
+        if !ladder.iter().any(|known| *known == because) {
+            bail!(
+                "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
+                because.trim(),
+                ladder.join(", ")
+            );
+        }
+    }
+    let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
     let item = &mut task.dod[at];
     item.status = "waived".to_string();
     item.why = util::one_line(why, 240);
-    item.at = util::iso(util::now());
+    item.at = util::iso(moment);
+    item.waived_until = waived_until;
+    item.waive_compensate = compensate;
+    item.waive_because = because;
+    // A follow-up recorded for an earlier expiry is kept while that task is still open; a closed
+    // or vanished one is dropped so a later expiry leaves a fresh follow-up.
+    if let Some(existing) = item
+        .rest
+        .get("waive_followup")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    {
+        let still_open = load(&existing)
+            .map(|other| OPEN_STATES.contains(&other.state.as_str()))
+            .unwrap_or(false);
+        if !still_open {
+            item.rest.remove("waive_followup");
+        }
+    }
     let item = item.clone();
-    note(task, &format!("dod.waive {}: {}", item.id, item.why));
+    let mut line = format!("dod.waive {}: {}", item.id, item.why);
+    if !item.waived_until.is_empty() {
+        line.push_str(&format!(" (until {})", item.waived_until));
+    }
+    note(task, &line);
     save(task)?;
-    journal::log(
-        "dod.waive",
-        project_of(task).as_ref(),
-        vec![
-            ("task", Value::String(task.id.clone())),
-            ("item", Value::String(item.id.clone())),
-            ("why", Value::String(item.why.clone())),
-        ],
-    );
+    let mut fields = vec![
+        ("task", Value::String(task.id.clone())),
+        ("item", Value::String(item.id.clone())),
+        ("why", Value::String(item.why.clone())),
+    ];
+    if !item.waived_until.is_empty() {
+        fields.push(("until", Value::String(item.waived_until.clone())));
+    }
+    if !item.waive_compensate.is_empty() {
+        fields.push(("compensate", Value::String(item.waive_compensate.clone())));
+    }
+    if !item.waive_because.is_empty() {
+        fields.push(("because", Value::String(item.waive_because.clone())));
+    }
+    journal::log("dod.waive", project_of(task).as_ref(), fields);
     Ok(item)
+}
+
+/// Whether a waived item's expiry has passed at `moment`. A waiver without `waived_until` — and a
+/// record whose `waived_until` is not an ISO 8601 time — never expires.
+pub fn waiver_expired(item: &Item, moment: Moment) -> bool {
+    item.status == "waived"
+        && !item.waived_until.is_empty()
+        && util::parse_iso(&item.waived_until).is_ok_and(|until| moment >= until)
+}
+
+/// A waiver's expiry, class and compensating control as one suffix for the lines that show a
+/// waived item: `waived until <when> (because <class>; compensate: <control>)`, leaving out the
+/// parenthetical parts that are empty. Empty when the waiver carries none of the three, so a plain
+/// `harness dod waive --why` reads exactly as it did before.
+pub fn waiver_text(item: &Item) -> String {
+    if item.waived_until.is_empty()
+        && item.waive_because.is_empty()
+        && item.waive_compensate.is_empty()
+    {
+        return String::new();
+    }
+    let mut text = if item.waived_until.is_empty() {
+        "waived".to_string()
+    } else {
+        format!("waived until {}", item.waived_until)
+    };
+    let mut parts = Vec::new();
+    if !item.waive_because.is_empty() {
+        parts.push(format!("because {}", item.waive_because));
+    }
+    if !item.waive_compensate.is_empty() {
+        parts.push(format!("compensate: {}", item.waive_compensate));
+    }
+    if !parts.is_empty() {
+        text.push_str(&format!(" ({})", parts.join("; ")));
+    }
+    text
+}
+
+/// How an expired waiver reads in the verdict detail and the lines that show the item:
+/// `waiver expired <when> (compensate: <control or "none recorded">; original why: <why>)`.
+pub fn waiver_expired_text(item: &Item) -> String {
+    format!(
+        "waiver expired {} (compensate: {}; original why: {})",
+        item.waived_until,
+        if item.waive_compensate.is_empty() {
+            "none recorded"
+        } else {
+            item.waive_compensate.as_str()
+        },
+        item.why
+    )
+}
+
+/// How a waived item reads at `moment`: [`waiver_text`] while in force (empty for a plain waiver),
+/// [`waiver_expired_text`] once the expiry has passed.
+pub fn waiver_state_text(item: &Item, moment: Moment) -> String {
+    if waiver_expired(item, moment) {
+        waiver_expired_text(item)
+    } else {
+        waiver_text(item)
+    }
+}
+
+/// The title of the follow-up an expired waiver leaves: `Re-check waiver <item> on <task>`.
+pub fn waiver_followup_title(task_id: &str, item_id: &str) -> String {
+    format!("Re-check waiver {} on {}", item_id, task_id)
+}
+
+/// Record the follow-up of every expired waiver of `task`, once: a queued task (never the focused
+/// one) titled `Re-check waiver <item> on <task>`, whose acceptance is that the waived item is
+/// fixed or the waiver renewed. Its id is kept on the item (`rest.waive_followup`) and the expiry
+/// is journalled (`dod.waive_expired`). Calling it again — or from another command — creates
+/// nothing: an item that already names an open follow-up, or an open task already carrying the
+/// same title, is left as it is. Returns the follow-ups found or created.
+///
+/// [`evaluate`] stays read-only and only reports the expiry as a failed verdict; this is called
+/// where the task record may be written: `harness dod check`, `harness done` and the stop gate.
+pub fn record_expired_waivers(task: &mut Task) -> Result<Vec<String>> {
+    let moment = util::now();
+    let expired: Vec<(usize, Item)> = task
+        .dod
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| waiver_expired(item, moment))
+        .map(|(index, item)| (index, item.clone()))
+        .collect();
+    if expired.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found: Vec<String> = Vec::new();
+    let mut changed = false;
+    for (index, item) in expired {
+        let title = waiver_followup_title(&task.id, &item.id);
+        let recorded = item
+            .rest
+            .get("waive_followup")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let existing = all_tasks()?;
+        let open = existing.iter().find(|other| {
+            other.id != task.id
+                && OPEN_STATES.contains(&other.state.as_str())
+                && (other.title == title || (!recorded.is_empty() && other.id == recorded))
+        });
+        let followup_id = match open {
+            Some(other) => other.id.clone(),
+            None => {
+                let (cwd, root) = if task.root.is_empty() {
+                    (cwd_root(), None)
+                } else {
+                    let root = PathBuf::from(&task.root);
+                    (root.clone(), Some(root))
+                };
+                let goal = format!(
+                    "The waiver of {} on {} expired at {}; fix the item or renew the waiver with \
+                     a new expiry and compensating control.",
+                    item.id, task.id, item.waived_until
+                );
+                let dod = ["the waived item is fixed or the waiver renewed"];
+                let created = create(
+                    &cwd,
+                    root.as_deref(),
+                    &title,
+                    &goal,
+                    "",
+                    None,
+                    true,
+                    &dod,
+                    &[],
+                    &[],
+                    Some(false),
+                )?;
+                created.id
+            }
+        };
+        if recorded != followup_id {
+            task.dod[index]
+                .rest
+                .insert("waive_followup".to_string(), Value::String(followup_id.clone()));
+            changed = true;
+            journal::log(
+                "dod.waive_expired",
+                project_of(task).as_ref(),
+                vec![
+                    ("task", Value::String(task.id.clone())),
+                    ("item", Value::String(item.id.clone())),
+                    ("until", Value::String(item.waived_until.clone())),
+                    ("followup", Value::String(followup_id.clone())),
+                ],
+            );
+        }
+        if !found.contains(&followup_id) {
+            found.push(followup_id);
+        }
+    }
+    if changed {
+        save(task)?;
+    }
+    Ok(found)
 }
 
 pub fn dod_attest(task: &mut Task, item_id: &str, evidence_text: &str) -> Result<Item> {
@@ -2254,7 +2785,12 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
     task.owner = target_id.clone();
     note(task, &format!("transferred from {previous} to {to}"));
     let value = serde_json::to_value(&*task).map_err(|error| HarnessError::new(error.to_string()))?;
-    util::write_json(&target_dir.join(TASK_FILE), &value, util::DEFAULT_MODE)?;
+    let moved = target_dir.join(TASK_FILE);
+    {
+        let _guard = util::locked(&moved, util::LOCK_TIMEOUT)?;
+        util::write_json(&moved, &value, util::DEFAULT_MODE)?;
+    }
+    task.loaded = Some(value);
     // Refresh the handoff's managed block in the target home, without rewriting what a person wrote.
     let handoff_path = target_dir.join(handoff::FILE);
     if handoff_path.is_file() {
@@ -2444,13 +2980,44 @@ pub fn block(task: &mut Task, reason: &str, need: &str) -> Result<()> {
 }
 
 pub fn block_with(task: &mut Task, reason: &str, need: &str, recommend: &str) -> Result<()> {
+    block_with_evidence(task, reason, need, recommend, &[], "")
+}
+
+/// [`block_with`] plus what a blocker above the ladder's lowest class must show: the paths already
+/// tried inside the engineer's own authority (`tried`, one per entry) and why none of them can
+/// resolve it — what only the human can give (`why_human`). A task with no severity, or at the
+/// ladder's lowest class, may leave both empty, exactly as before.
+pub fn block_with_evidence(
+    task: &mut Task,
+    reason: &str,
+    need: &str,
+    recommend: &str,
+    tried: &[String],
+    why_human: &str,
+) -> Result<()> {
     if reason.trim().is_empty() || need.trim().is_empty() {
         bail!("blocking needs --reason (the fact) and --need (what only the human can provide)");
     }
+    let tried: Vec<String> = tried
+        .iter()
+        .map(|entry| {
+            let line = util::one_line(entry, 300);
+            if line.is_empty() {
+                bail!(
+                    "--tried needs a path already tried inside your authority (got an empty value)"
+                );
+            }
+            Ok(line)
+        })
+        .collect::<Result<Vec<String>>>()?;
+    let why_human = util::one_line(why_human, 300);
+    validate_block_evidence(&ladder_of(task), &task.severity, &tried, &why_human)?;
     let blocked = Blocked {
         reason: util::one_line(reason, 300),
         need: util::one_line(need, 300),
         recommend: util::one_line(recommend, 300),
+        tried,
+        why_human,
         since: util::iso(util::now()),
         rest: Map::new(),
     };
@@ -2471,6 +3038,21 @@ pub fn block_with(task: &mut Task, reason: &str, need: &str, recommend: &str) ->
     ];
     if !blocked.recommend.is_empty() {
         fields.push(("recommend", Value::String(blocked.recommend.clone())));
+    }
+    if !blocked.tried.is_empty() {
+        fields.push((
+            "tried",
+            Value::Array(
+                blocked
+                    .tried
+                    .iter()
+                    .map(|entry| Value::String(entry.clone()))
+                    .collect(),
+            ),
+        ));
+    }
+    if !blocked.why_human.is_empty() {
+        fields.push(("why_human", Value::String(blocked.why_human.clone())));
     }
     journal::log("task.state", project_of(task).as_ref(), fields);
     Ok(())
@@ -3295,11 +3877,27 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes))?);
     }
 
+    let moment = util::now();
     for item in &task.dod {
         if item.status == "waived" {
-            results.push(result(
-                &item.id, &item.text, "task", "waived", &item.why, "",
-            ));
+            if waiver_expired(item, moment) {
+                results.push(result(
+                    &item.id,
+                    &item.text,
+                    "task",
+                    "fail",
+                    &waiver_expired_text(item),
+                    "",
+                ));
+            } else {
+                let detail = waiver_text(item);
+                let detail = if detail.is_empty() {
+                    item.why.clone()
+                } else {
+                    format!("{} — {}", detail, item.why)
+                };
+                results.push(result(&item.id, &item.text, "task", "waived", &detail, ""));
+            }
         } else if !item.check.is_empty() {
             if !ev.applies(&item.when) {
                 results.push(result(
@@ -4627,6 +5225,128 @@ mod tests {
     }
 
     #[test]
+    fn a_blocker_above_hygiene_must_show_what_was_tried_and_why_a_human_is_needed() {
+        let (_home, root) = sandbox("tasks-");
+        let mut task = new_task(&root, "Rotate the leaked key", NewTask::default());
+        amend(
+            &mut task,
+            "severity exposure",
+            &[
+                ("severity", Value::String("exposure".to_string())),
+                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+            ],
+        )
+        .unwrap();
+        let tried = vec!["checked the repository's encrypted secrets store".to_string()];
+        // Without --tried, without --why-human: refused, naming the flag and the class.
+        let error = block_with_evidence(&mut task, "need the gate", "the release key", "", &[], "only the release owner has it")
+            .unwrap_err();
+        assert!(
+            error.message.contains("--tried")
+                && error.message.contains("hygiene")
+                && error.message.contains("exposure"),
+            "{}",
+            error.message
+        );
+        assert_eq!(task.state, "active", "a refused block changes nothing");
+        let error = block_with_evidence(&mut task, "need the gate", "the release key", "", &tried, "")
+            .unwrap_err();
+        assert!(
+            error.message.contains("--why-human") && error.message.contains("hygiene"),
+            "{}",
+            error.message
+        );
+        // A whitespace-only --tried entry is refused too.
+        let error = block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "",
+            &["   ".to_string()],
+            "only the release owner has it",
+        )
+        .unwrap_err();
+        assert!(error.message.contains("--tried"), "{}", error.message);
+        let error = block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "",
+            &[String::new()],
+            "only the release owner has it",
+        )
+        .unwrap_err();
+        assert!(error.message.contains("--tried"), "{}", error.message);
+        // With both, the block is accepted and both are stored.
+        block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "rotate through staging",
+            &tried,
+            "only the release owner can approve the prod key",
+        )
+        .unwrap();
+        let blocked = load(&task.id).unwrap().blocked.unwrap();
+        assert_eq!(blocked.tried, tried);
+        assert_eq!(blocked.why_human, "only the release owner can approve the prod key");
+        assert_eq!(blocked.recommend, "rotate through staging");
+        // At the lowest class, or with no severity, the old call needs neither.
+        for class in ["hygiene", ""] {
+            let mut plain = new_task(&root, "Tidy docs", NewTask::default());
+            amend(
+                &mut plain,
+                "severity",
+                &[("severity", Value::String(class.to_string()))],
+            )
+            .unwrap();
+            block(&mut plain, "The vendor console wants a login", "the vendor login").unwrap();
+            let record = load(&plain.id).unwrap();
+            let blocked = record.blocked.unwrap();
+            assert!(blocked.tried.is_empty() && blocked.why_human.is_empty(), "{class}");
+            assert_eq!(record.state, "blocked");
+        }
+        // Neither new key is written when empty: old records and hygiene blocks keep their shape.
+        let raw = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(raw.contains("\"tried\""), "{raw}");
+        assert!(raw.contains("\"why_human\""), "{raw}");
+        for class in ["hygiene", ""] {
+            let plain = all_tasks()
+                .unwrap()
+                .into_iter()
+                .find(|other| other.title == "Tidy docs" && other.severity == class)
+                .unwrap();
+            let raw = std::fs::read_to_string(task_dir(&plain.id).join(TASK_FILE)).unwrap();
+            assert!(!raw.contains("\"tried\""), "{raw}");
+            assert!(!raw.contains("\"why_human\""), "{raw}");
+        }
+        // A record written before the new fields existed still loads.
+        let mut old: Value = serde_json::from_str(&raw).unwrap();
+        if let Some(blocked) = old.get_mut("blocked").and_then(Value::as_object_mut) {
+            blocked.remove("tried");
+            blocked.remove("why_human");
+        }
+        let loaded: Task = serde_json::from_value(old).unwrap();
+        let loaded_blocked = loaded.blocked.unwrap();
+        assert!(loaded_blocked.tried.is_empty() && loaded_blocked.why_human.is_empty());
+
+        // A custom ladder: the class above the lowest is whatever the ladder puts there.
+        let custom = vec!["blocker".to_string(), "nitty".to_string()];
+        assert!(severity_above_lowest("blocker", &custom));
+        assert!(!severity_above_lowest("nitty", &custom));
+        assert!(!severity_above_lowest("", &custom));
+        assert!(!severity_above_lowest("unknown", &custom));
+        let error = validate_block_evidence(&custom, "blocker", &[], "").unwrap_err();
+        assert!(
+            error.message.contains("above nitty") && error.message.contains("--tried"),
+            "{}",
+            error.message
+        );
+        // A ladder no longer listing the task's class treats it as below the lowest.
+        assert!(!severity_above_lowest("incident", &custom));
+    }
+
+    #[test]
     fn cancelling_clears_the_focus_and_a_pause_can_hold_the_queue() {
         let (_home, root) = sandbox("tasks-");
         let mut task = new_task(&root, "Spike", NewTask::default());
@@ -4883,6 +5603,177 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" | ");
         assert!(history.contains("dod.waive"), "{}", history);
+    }
+
+    #[test]
+    fn a_time_bounded_waiver_stores_its_expiry_control_and_class() {
+        let (mut home, root) = sandbox("tasks-waive-bound-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        // A plain waiver writes none of the new fields: the record stays as it always was.
+        dod_waive(&mut task, "D1", "not this week").unwrap();
+        let raw = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
+        assert!(!raw.contains("waived_until"), "{raw}");
+        assert!(!raw.contains("waive_compensate"), "{raw}");
+        assert!(!raw.contains("waive_because"), "{raw}");
+        // A past expiry and an unknown class are refused.
+        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "");
+        assert!(past.unwrap_err().message.contains("not in the future"));
+        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent");
+        let message = unknown.unwrap_err().message;
+        assert!(message.contains("unknown --because"), "{message}");
+        assert!(message.contains("incident, exposure, gate, hygiene"), "{message}");
+        // A time-bounded waiver stores and shows its expiry, control and class.
+        let item = dod_waive_with(
+            &mut task,
+            "D1",
+            "secret-scan gate blocks plaintext",
+            "2h",
+            "key rotated within 24h",
+            "exposure",
+        )
+        .unwrap();
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        assert_eq!(item.waive_compensate, "key rotated within 24h");
+        assert_eq!(item.waive_because, "exposure");
+        assert_eq!(
+            waiver_text(&item),
+            "waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"
+        );
+        let loaded = load(&task.id).unwrap();
+        let stored = &loaded.dod[0];
+        assert_eq!(stored.waived_until, "2026-12-18T12:00:00Z");
+        assert_eq!(stored.waive_because, "exposure");
+        let results = evaluate(&root, &loaded, true).unwrap();
+        let verdict = verdicts(&results, "D1");
+        assert_eq!(verdict.status, "waived");
+        assert!(
+            verdict.detail.contains("waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"),
+            "{}",
+            verdict.detail
+        );
+        assert!(verdict.detail.contains("secret-scan gate blocks plaintext"), "{}", verdict.detail);
+        let journaled = journal::tail(20, &["dod.waive"], "");
+        let last = journaled.last().expect("a dod.waive journal line");
+        assert_eq!(last["until"], "2026-12-18T12:00:00Z");
+        assert_eq!(last["compensate"], "key rotated within 24h");
+        assert_eq!(last["because"], "exposure");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn an_expired_waiver_reopens_its_item_and_leaves_one_followup() {
+        let (mut home, root) = sandbox("tasks-waive-expire-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        let id = task.id.clone();
+        dod_waive_with(
+            &mut task,
+            "D1",
+            "secret-scan gate blocks plaintext",
+            "2h",
+            "key rotated within 24h",
+            "exposure",
+        )
+        .unwrap();
+        // Before the expiry the item is waived and the task may close.
+        let before = evaluate(&root, &task, true).unwrap();
+        assert_eq!(verdicts(&before, "D1").status, "waived");
+        assert!(gaps(&before).iter().all(|gap| gap.id != "D1"));
+        assert!(record_expired_waivers(&mut task).unwrap().is_empty());
+        // After it, the item re-opens as a failure naming the expiry, the control and the why.
+        at(&mut home, "2026-12-18T12:00:01Z");
+        let after = evaluate(&root, &task, true).unwrap();
+        let verdict = verdicts(&after, "D1");
+        assert_eq!(verdict.status, "fail");
+        for expected in [
+            "waiver expired 2026-12-18T12:00:00Z",
+            "compensate: key rotated within 24h",
+            "original why: secret-scan gate blocks plaintext",
+        ] {
+            assert!(verdict.detail.contains(expected), "{expected} missing: {}", verdict.detail);
+        }
+        assert!(gaps(&after).iter().any(|gap| gap.id == "D1"));
+        // The first look leaves exactly one follow-up task, queued — not the focused one.
+        let created = record_expired_waivers(&mut task).unwrap();
+        assert_eq!(created.len(), 1);
+        let followup_id = created[0].clone();
+        let followup = load(&followup_id).unwrap();
+        assert_eq!(followup.title, format!("Re-check waiver D1 on {}", id));
+        assert_eq!(followup.state, "queued");
+        assert_eq!(focused_in(&root).unwrap().id, id);
+        assert_eq!(followup.dod.len(), 1);
+        assert!(followup.dod[0].text.contains("fixed or the waiver renewed"), "{}", followup.dod[0].text);
+        let stored = load(&id).unwrap();
+        assert_eq!(
+            stored.dod[0].rest.get("waive_followup").and_then(Value::as_str),
+            Some(followup_id.as_str())
+        );
+        // A second look — evaluate again, then record again — creates nothing more.
+        let _ = evaluate(&root, &stored, true).unwrap();
+        let mut again = stored;
+        assert_eq!(record_expired_waivers(&mut again).unwrap(), vec![followup_id.clone()]);
+        let matching = all_tasks()
+            .unwrap()
+            .into_iter()
+            .filter(|other| other.title == format!("Re-check waiver D1 on {}", id))
+            .count();
+        assert_eq!(matching, 1, "exactly one follow-up task");
+        let expired_logs = journal::tail(50, &["dod.waive_expired"], "")
+            .into_iter()
+            .filter(|record| record["task"] == id.as_str())
+            .count();
+        assert_eq!(expired_logs, 1, "the expiry is journalled once");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn an_old_task_record_without_waiver_fields_loads_and_waives_as_before() {
+        let (mut home, root) = sandbox("tasks-waive-old-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Add retry",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        dod_waive(&mut task, "D1", "no load rig this week").unwrap();
+        // Strip every new key from the record, as an older binary wrote it.
+        let path = task_dir(&task.id).join(TASK_FILE);
+        let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for item in value["dod"].as_array_mut().unwrap() {
+            let object = item.as_object_mut().unwrap();
+            object.remove("waived_until");
+            object.remove("waive_compensate");
+            object.remove("waive_because");
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        let loaded = load(&task.id).unwrap();
+        assert!(loaded.dod[0].waived_until.is_empty());
+        assert!(loaded.dod[0].waive_compensate.is_empty());
+        assert!(loaded.dod[0].waive_because.is_empty());
+        assert!(waiver_text(&loaded.dod[0]).is_empty());
+        let results = evaluate(&root, &loaded, true).unwrap();
+        assert_eq!(verdicts(&results, "D1").status, "waived");
+        assert_eq!(verdicts(&results, "D1").detail, "no load rig this week");
+        assert!(record_expired_waivers(&mut loaded.clone()).unwrap().is_empty());
+        at(&mut home, "");
     }
 
     #[test]
@@ -7031,5 +7922,153 @@ mod tests {
             "",
             "a deleted root's legacy focus must not leak into an unrelated repo"
         );
+    }
+
+    fn wait_for_file(path: &Path) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !path.is_file() {
+            if std::time::Instant::now() > deadline {
+                panic!("{} did not appear", path.display());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn spawn_test_child(test: &str, vars: &[(&str, &str)]) -> std::process::Child {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", test, "--nocapture"])
+            .env("HARNESS_NOW", "")
+            .stdin(std::process::Stdio::null());
+        for (key, value) in vars {
+            command.env(key, value);
+        }
+        command.spawn().expect("spawn the test child")
+    }
+
+    #[test]
+    fn concurrent_saves_of_one_task_keep_both_writers_fields() {
+        if let Ok(role) = std::env::var("HARNESS_TASK_SAVE_CHILD") {
+            let id = std::env::var("HARNESS_TASK_SAVE_ID").expect("task id");
+            let barrier = PathBuf::from(std::env::var("HARNESS_TASK_SAVE_BARRIER").expect("barrier"));
+            let mut task = load(&id).unwrap();
+            std::fs::write(barrier.join(format!("ready-{role}")), b"1").unwrap();
+            wait_for_file(&barrier.join("go"));
+            if role == "goal" {
+                task.goal = "goal-from-a".to_string();
+                note(&mut task, "note-from-a");
+            } else {
+                task.summary = "summary-from-b".to_string();
+                note(&mut task, "note-from-b");
+            }
+            save(&mut task).unwrap();
+            return;
+        }
+
+        let (_home, root) = sandbox("tasks-save-merge-");
+        let task = new_task(&root, "Merge writes", NewTask::default());
+        let barrier = root.join("save-barrier");
+        std::fs::create_dir_all(&barrier).unwrap();
+        let test = "tasks::tests::concurrent_saves_of_one_task_keep_both_writers_fields";
+        let mut first = spawn_test_child(
+            test,
+            &[
+                ("HARNESS_TASK_SAVE_CHILD", "goal"),
+                ("HARNESS_TASK_SAVE_ID", &task.id),
+                ("HARNESS_TASK_SAVE_BARRIER", barrier.to_str().unwrap()),
+            ],
+        );
+        let mut second = spawn_test_child(
+            test,
+            &[
+                ("HARNESS_TASK_SAVE_CHILD", "summary"),
+                ("HARNESS_TASK_SAVE_ID", &task.id),
+                ("HARNESS_TASK_SAVE_BARRIER", barrier.to_str().unwrap()),
+            ],
+        );
+        wait_for_file(&barrier.join("ready-goal"));
+        wait_for_file(&barrier.join("ready-summary"));
+        std::fs::write(barrier.join("go"), b"1").unwrap();
+        assert!(first.wait().unwrap().success(), "goal writer");
+        assert!(second.wait().unwrap().success(), "summary writer");
+
+        let merged = load(&task.id).unwrap();
+        assert_eq!(merged.goal, "goal-from-a");
+        assert_eq!(merged.summary, "summary-from-b");
+        let notes: Vec<&str> = merged.history.iter().map(|entry| entry.what.as_str()).collect();
+        assert!(notes.contains(&"note-from-a"), "{notes:?}");
+        assert!(notes.contains(&"note-from-b"), "{notes:?}");
+    }
+
+    #[test]
+    fn two_loaded_copies_of_one_task_keep_both_saves() {
+        let (_home, root) = sandbox("tasks-save-copies-");
+        let task = new_task(&root, "Two copies", NewTask::default());
+        let mut first = load(&task.id).unwrap();
+        let mut second = load(&task.id).unwrap();
+        first.goal = "goal-from-first".to_string();
+        second.summary = "summary-from-second".to_string();
+        save(&mut first).unwrap();
+        save(&mut second).unwrap();
+        let merged = load(&task.id).unwrap();
+        assert_eq!(merged.goal, "goal-from-first");
+        assert_eq!(merged.summary, "summary-from-second");
+    }
+
+    #[test]
+    fn a_held_focus_lock_blocks_the_same_checkout_write() {
+        if let Ok(lock) = std::env::var("HARNESS_FOCUS_HOLD") {
+            use std::os::unix::io::AsRawFd;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .open(&lock)
+                .unwrap();
+            let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            assert_eq!(taken, 0);
+            let ready = PathBuf::from(std::env::var("HARNESS_FOCUS_READY").unwrap());
+            std::fs::write(ready, b"1").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            return;
+        }
+
+        let (_home, root) = sandbox("tasks-focus-lock-");
+        let task = new_task(&root, "Focus lock", NewTask::default());
+        let other = new_task(
+            &root,
+            "Other focus",
+            NewTask {
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
+        let focus = focus_file_for(&root);
+        let lock = PathBuf::from(format!("{}.lock", focus.display()));
+        let ready = root.join("focus-hold-ready");
+        let mut holder = spawn_test_child(
+            "tasks::tests::a_held_focus_lock_blocks_the_same_checkout_write",
+            &[
+                ("HARNESS_FOCUS_HOLD", lock.to_str().unwrap()),
+                ("HARNESS_FOCUS_READY", ready.to_str().unwrap()),
+            ],
+        );
+        wait_for_file(&ready);
+        let started = std::time::Instant::now();
+        let error = set_focus_in(&root, &other.id).unwrap_err();
+        let waited = started.elapsed();
+        let _ = holder.kill();
+        let _ = holder.wait();
+        assert!(
+            error.to_string().contains("another harness process holds"),
+            "{error}"
+        );
+        assert!(
+            waited >= std::time::Duration::from_secs(14),
+            "the write waited for the held lock, not skipped it: {waited:?}"
+        );
+        assert_eq!(get_focus_in(&root), task.id);
+        set_focus_in(&root, &other.id).unwrap();
+        assert_eq!(get_focus_in(&root), other.id);
     }
 }

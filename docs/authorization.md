@@ -282,14 +282,38 @@ is `incident > exposure > gate > hygiene`, highest first): a higher class outran
   Reporting the gate as a blocker while such a path exists is a failure to look for it.
 - **Only when no path satisfies both:** take the higher class and record an exception — the fact that sets
   the class, the gate it overrides, the paths that were tried, the compensating control, an expiry and a
-  follow-up task. The exception is a record a person can audit, not a silent override.
+  follow-up task. The exception is a record a person can audit, not a silent override: a time-bounded waiver
+  (`harness dod waive <item> --why "<why>" --until <when> --compensate "<control>" --because <class>`) whose
+  expiry re-opens the waived item and leaves one follow-up task.
 - A `gate`-class task is a process gate of its own; it never outranks an `exposure` or an `incident`.
 
 The ladder, the task's `severity` and its fact are shown in `harness task show`, the session brief (which
 prints the ladder and this rule) and the handoff. A task above the ladder's lowest class cannot be created or
-edited without `--severity-evidence "<the fact>"`. Enforcing the exception fields on `harness task block`
-(`--tried`, `--why-human`) and `harness dod waive` (`--until`, `--compensate`) is the next slice and is not
-built yet (→ [concepts: priority ladder and severity](concepts.md#task)).
+edited without `--severity-evidence "<the fact>"`, and cannot be blocked with `harness task block` without at
+least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of
+them can resolve it — what only the human can give>"`: the command refuses the block naming the missing flag,
+and the stop gate refuses a stop on such a blocked task (counting like any other refusal toward the stall
+limit) until both are recorded and an ask has been sent. A task with no severity or at the ladder's lowest
+class blocks with `--reason` and `--need` as before. The tried paths and the why-human are stored on the
+blocker, omitted when empty so old records stay byte-identical, and shown in `harness task show`, the session
+brief, the handoff and `harness board`.
+
+The exception on a Definition-of-Done item is `harness dod waive <item> --why "<why>"` with three optional
+flags: `--until <when>` (the expiry; the same durations, clock times and ISO dates `--due` takes — a past
+moment is refused), `--compensate "<control>"` (the compensating control that holds while the item is waived)
+and `--because <class>` (the ladder class the waiver is recorded under; a class not on the ladder is refused).
+The fields are stored on the item (`waived_until`, `waive_compensate`, `waive_because`), omitted when empty so
+old records and plain waivers stay byte-identical. A waiver with `--until` re-opens itself once the moment has
+passed: `evaluate` returns the item as a failing verdict whose detail says `waiver expired <when>` with the
+compensating control and the original why, so `harness dod check` exits non-zero, `harness done` cannot close
+the task and the stop gate refuses to let the agent stop. The first time an expiry is seen — in `harness dod
+check`, `harness done` or the stop gate — one queued follow-up task `Re-check waiver <item> on <task>` is
+created (never the focused task, and never twice: the id is kept on the item and an open task with that title
+is reused), and `dod.waive_expired` is journalled. `harness task show`, `harness dod list`, the session brief,
+the handoff and the closure line show a time-bounded waiver as `waived until <when> (because <class>;
+compensate: <control>)` (leaving out empty parts) or `waiver expired <when>` after expiry; `harness record`
+counts waived items by class from the closure line. A plain `harness dod waive <item> --why "<why>"` is
+unchanged (→ [concepts: priority ladder and severity](concepts.md#task)).
 
 ## What an agent cannot claim
 

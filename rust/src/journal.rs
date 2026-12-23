@@ -142,4 +142,50 @@ mod tests {
             "the journal lives in the engineer home"
         );
     }
+
+    #[test]
+    fn concurrent_appends_keep_every_line_intact() {
+        if std::env::var("HARNESS_JOURNAL_CHILD").is_ok() {
+            let project = Project::new(std::env::temp_dir());
+            for index in 0..40 {
+                log(
+                    "task.state",
+                    Some(&project),
+                    vec![("n", Value::from(index))],
+                );
+            }
+            return;
+        }
+
+        let home = Home::new("journal-concurrent-");
+        let mut children = Vec::new();
+        for _ in 0..4 {
+            children.push(
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "journal::tests::concurrent_appends_keep_every_line_intact",
+                        "--nocapture",
+                    ])
+                    .env("HARNESS_HOME", home.machine())
+                    .env("HARNESS_JOURNAL_CHILD", "1")
+                    .spawn()
+                    .unwrap(),
+            );
+        }
+        for mut child in children {
+            assert!(child.wait().unwrap().success());
+        }
+        let events = tail(1000, &["task.state"], "");
+        assert_eq!(events.len(), 160, "every concurrent append is one readable line");
+        let directory = paths::journal_dir();
+        for entry in std::fs::read_dir(&directory).unwrap().flatten() {
+            let text = std::fs::read_to_string(entry.path()).unwrap();
+            for (number, line) in text.lines().enumerate() {
+                serde_json::from_str::<Value>(line).unwrap_or_else(|error| {
+                    panic!("{}:{} torn line: {error}: {line}", entry.path().display(), number + 1)
+                });
+            }
+        }
+    }
 }

@@ -211,10 +211,12 @@ harness 第一次看到检出时会接受它找到的内容：没有更早的东
 门禁（流程检查、场景门禁、完成标准项）与任务的 `severity` 可能冲突。默认裁决是项目的**优先级阶梯**（`.harness/project.toml` 中的 `[priority] ladder`；默认 `incident > exposure > gate > hygiene`，从高到低）：较高级压过较低级。
 
 - **为防止较高级伤害而存在的较低级门禁不算冲突。** 阻止明文凭据的密钥扫描门禁、阻止未审计支付路径的资金路径场景检查——它们守的正是较高级所指的伤害。先找同时满足两者的路径（例如把凭据放进仓库已有的加密存储，而不是门禁拒绝的明文文件）。在存在这样的路径时仍反复把门禁报告为阻塞，是没有去找这条路。
-- **只有在不存在同时满足两者的路径时：** 按较高级处理并记录一条例外——设定等级的事实、被越过的门禁、尝试过的路径、补偿控制、到期时间和后续任务。例外是可供人审计的记录，不是静默越过。
+- **只有在不存在同时满足两者的路径时：** 按较高级处理并记录一条例外——设定等级的事实、被越过的门禁、尝试过的路径、补偿控制、到期时间和后续任务。例外是可供人审计的记录，不是静默越过：它是一条有期限的豁免（`harness dod waive <item> --why "<why>" --until <when> --compensate "<control>" --because <class>`），到期后会重新打开被豁免的项并留下一个后续任务。
 - `gate` 级任务本身就是流程门禁；它永远不会压过 `exposure` 或 `incident`。
 
-阶梯、任务的 `severity` 及其事实会显示在 `harness task show`、会话简报（打印阶梯和这条规则）和交接中。高于阶梯最低级的任务缺少 `--severity-evidence "<事实>"` 时不能创建或修改。在 `harness task block`（`--tried`、`--why-human`）和 `harness dod waive`（`--until`、`--compensate`）上强制例外字段属于下一批工作，尚未实现（→ [概念：优先级阶梯与 severity](concepts.zh-CN.md#任务)）。
+阶梯、任务的 `severity` 及其事实会显示在 `harness task show`、会话简报（打印阶梯和这条规则）和交接中。高于阶梯最低级的任务缺少 `--severity-evidence "<事实>"` 时不能创建或修改；调用 `harness task block` 时也必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么它们都无法解决——只有人能提供什么>"`：缺少时命令拒绝阻塞并点名缺少的标志，停止闸门也会拒绝让 Agent 基于这样的阻塞停下（与其他拒绝一样计入停滞上限），直到两者都已记录且请示已发出。没有 severity 或处于阶梯最低级的任务仍只需 `--reason` 与 `--need`。尝试过的路径和 why-human 存在阻塞记录上，为空时不写入，旧记录保持字节一致，并显示在 `harness task show`、会话简报、交接和 `harness board` 中。
+
+完成标准项上的例外是 `harness dod waive <item> --why "<why>"` 加三个可选标志：`--until <when>`（到期时间；与 `--due` 相同的时长、时钟时间和 ISO 日期——过去的时刻会被拒绝）、`--compensate "<control>"`（豁免期间生效的补偿控制）和 `--because <class>`（豁免所属的阶梯等级；不在阶梯上的等级会被拒绝）。这些字段保存在该项上（`waived_until`、`waive_compensate`、`waive_because`），为空时不写入，旧记录和普通豁免保持字节一致。带 `--until` 的豁免在时刻过去后自行重新打开：`evaluate` 将该项返回为失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭任务、停止闸门拒绝让 Agent 停下。首次看到到期时——在 `harness dod check`、`harness done` 或停止闸门中——会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`（绝不会成为聚焦任务，也绝不重复：id 记在该项上，已存在同标题的打开任务时复用它），并记录 `dod.waive_expired` 日志。`harness task show`、`harness dod list`、会话简报、交接和关闭记录将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`（省略空的部分），到期后显示 `waiver expired <when>`；`harness record` 从关闭记录按等级统计豁免项。普通的 `harness dod waive <item> --why "<why>"` 行为不变（→ [概念：优先级阶梯与 severity](concepts.zh-CN.md#任务)）。
 
 ## Agent 不能声称什么
 

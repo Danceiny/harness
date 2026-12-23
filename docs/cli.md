@@ -56,7 +56,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task focus` | Take a task in hand in the current checkout (one task in hand per checkout: a sibling worktree keeps its own). Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
 | `harness task detach` | Detach the current session (`HARNESS_SESSION` or `--session`) from a task without changing global task state |
 | `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
-| `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default |
+| `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default. A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline |
@@ -69,7 +69,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
 | `harness dod attest` | Attest an item no command can prove, with `--evidence` |
-| `harness dod waive` | Waive an item, on the record, with `--why` |
+| `harness dod waive` | Waive an item, on the record, with `--why`; optional `--until <when>` (the waiver re-opens the item and leaves a follow-up task when it expires), `--compensate "<control>"` and `--because <class>` (a class on the priority ladder) |
 | `harness dod check` | Evaluate every item. Exit 0 only when all pass; `--json` for tools |
 | `harness done` | Close the task: runs the whole Definition of Done and closes only if it passes |
 | `harness checkpoint` | Note progress in the task's handoff (`--sync` is kept for compatibility; nothing is committed) |

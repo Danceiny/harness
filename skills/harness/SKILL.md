@@ -42,11 +42,11 @@ Pause, cancel or switch only on the human's word. Cite it
 harness auth request <scenario> --what "<what happens, to what>" [--scope <target>] [--command "<exact command>"]
 ```
 
-Scenarios: `money`, `external-message`, `data-loss`, `exposure`, `publish`, `owner-decision`
+Scenarios: `external-message`, `owner-decision`, red lines `money`, `data-loss`, `exposure`, `publish`
 (`harness auth policy` lists them with tripwires). Exit 0 go, 3 wait (work on unblocked items or take the
 reversible route), 4 denied. The human answers in chat (`approve R-…`) or terminal. Three consecutive
-approvals for the same scope become a standing grant. Never run `harness auth approve` yourself or edit
-policy; once approved, re-run the exact same command.
+approvals of one thing become a standing grant; red lines always ask.
+Never run `harness auth approve` or edit policy; once approved, re-run the exact same command.
 
 ## The human's messages
 

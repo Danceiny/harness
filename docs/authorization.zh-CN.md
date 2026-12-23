@@ -72,7 +72,7 @@ harness Not run: this cannot be undone — Data or history is destroyed — Forc
 - 你通过 `[notify]` 渠道收到通知。没有配置时，Agent 会被告知，并且必须在回复中说明有请求在等待。
 - 系统会告诉 Agent **继续做**不需要这个答复的工作，并说明按任务截止时间计算等多久值得（见[时钟](concepts.zh-CN.md#时钟)）。
 
-在 Claude Code 中，当你在会话里时，同样的事情会变成原生权限提示：在那里允许就是批准。
+在 Claude Code 中，当你在会话里时，不属于[红线](#红线)的问题会变成原生权限提示：在那里允许就是批准。
 
 ## 答复
 
@@ -87,7 +87,7 @@ harness auth approve R-20260301-a1b2c3
 harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 ```
 
-或原生提示。
+不属于红线的，也可以用原生提示。
 
 - **在聊天里**，决定必须是整条消息：`approve R-…`、`deny R-…`，后面可选 `once` 或 `always`（`批准`、`同意`、`拒绝` 等也可用）。「approve R-… 然后部署」不算批准，系统会告诉你。「聊天只答复在它所在项目中提出的请求。没人正在输入的会话——无头运行、另一个 Agent 启动的 worker——永远不算你。`[auth] chat_approval = false` 可关闭聊天批准。
 - **在终端里**，命令必须由你运行。当 shell 属于 Agent 工具时 harness 以退出码 4 拒绝——见 [Agent 不能做什么](#agent-不能做什么)。
@@ -113,11 +113,11 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 
 | 规则说 | 长期授权覆盖 | 内置适用于 |
 |---|---|---|
-| 无（`standing = "command"`） | 恰好这条命令，从这个目录运行 | 一切破坏、暴露、发布或付款的操作 |
+| 无（`standing = "command"`） | 恰好这条命令，从这个目录运行 | 你声明的事项：`owner-decision` |
 | `standing = "target"` | 发给同一接收方的任何消息 | 邮件、短信、聊天 webhook、消息连接器——文本每次都不同，接收方才是关键 |
 | `standing = "rule"` | 规则能抓住的任何东西 | 无：每条规则由你自行选择 |
 
-所以，从同一包目录连续批准三次 `npm publish` 后不再询问；从另一个包首次发布仍会询问。连续三次批准发给 `ops@example.com` 的邮件后，对该地址不再询问；发给他人的邮件仍会询问。
+连续三次批准发给 `ops@example.com` 的邮件后，对该地址不再询问；发给他人的邮件仍会询问。
 
 - 拒绝会重置计数。
 - 在聊天里 `approve R-… once`，或 `harness auth approve <id> --once`，让这次批准不计入连续次数（「可以，但继续问」）。
@@ -128,18 +128,39 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 
 阈值由你决定：默认 `auto_after = 3`，可以按场景配置，`0` 表示「总是询问」。
 
+### 红线
+
+四类场景是**红线**：`money`、`data-loss`、`exposure` 和 `publish`。连续批准对它们不起作用：
+
+- 每次都问。批准多少次、用 `always` 或 `harness auth grant`，都不会变成长期授权；
+- 在 Claude Code 自带的提示里点一下不够，要用 `approve R-…` 或在终端里答复；
+- 不能按类关闭。对它们写 `disable`、`decision = "allow"`、`mode = "allow"` 或调低 `level` 都会被忽略，`harness doctor` 会指出来。`mode = "deny"` 有效。
+
+你可以在 `policy.toml` 里把一个确切目标移出红线：
+
+```toml
+[[reclassify]]
+rule = "data-loss.git-force-push-protected"
+target = "develop"                      # as the scope shows it: protected-branch:develop#…
+reason = "a branch only I use"
+```
+
+移出后仍然会问，但连续三次同意会像其他问题一样被记住。它对你的所有仓库生效。规则没有目标，或者只想指某个目录下的某条命令时，写完整范围，包括指纹。`harness doctor` 会列出每一条。
+
+旧版本留下的、覆盖红线的长期授权会保留，但不再生效；`harness doctor` 会点名并给出删除命令。你自己的场景和规则、仓库的规则也可以设成红线：`level = "red"`。仓库只能把问题升为红线，不能降低。
+
 ### 自行编写的授权
 
 当你知道自己会批准什么时，一次说清楚，范围按你的本意：
 
 ```sh
 harness auth grant external-message --scope email --expires 7d      # every mail, this project, for a week
-harness auth grant publish --scope package-registry                 # every package publish in this project
+harness auth grant owner-decision --scope copy-text                 # every such decision in this project
 harness auth grant --like R-20260301-a1b2c3                         # exactly what that request asked for
-harness auth grant data-loss --scope database --project shop        # every checkout of the project "shop"
+harness auth grant external-message --scope sms --project shop      # every checkout of the project "shop"
 ```
 
-你写的授权覆盖该标签下的所有请求（`harness auth policy` 显示每条规则的标签）。它在你所在的项目生效，除非用 `--project` 指定其他项目或使用 `--all-projects`；`harness doctor` 列出到处生效的授权。
+红线不接受长期授权。你写的授权覆盖该标签下的所有请求（`harness auth policy` 显示每条规则的标签）。它在你所在的项目生效，除非用 `--project` 指定其他项目或使用 `--all-projects`；`harness doctor` 列出到处生效的授权。
 
 ## 调整它
 
@@ -152,8 +173,8 @@ disable = ["external-message.chat-webhook"]
 [defaults]
 auto_after = 3
 
-# Money is never automatic for this engineer.
-[scenario.money]
+# Messages are never automatic for this engineer.
+[scenario.external-message]
 auto_after = 0
 
 # This engineer never publishes.
@@ -190,9 +211,10 @@ command = 'hooks\.slack\.com/services/T000/B000/'
 | `scope` | 请求归属的标签，也是你写的授权所命名的标签。 |
 | `standing` | 靠计数产生的授权覆盖什么：`"command"`（默认）、`"target"` 或 `"rule"`——见上表。 |
 | `target`, `target_input` | 对 `standing = "target"`，接收方写在哪里：带一个捕获组的正则表达式，以及连接器工具输入的键。 |
+| `level` | `"red"` 表示每次都问；不写则由场景决定。两者取更严的。 |
 | `decision` | `"ask"`（默认）、`"deny"` 或 `"allow"`——豁免，把匹配的简单命令从计算中移除，且不影响该行其他部分。 |
 
-一行触发的所有规则都会计入——你的、项目的和内置的。豁免是唯一能移除一条规则的东西，而且只有你能写：仓库在 `.harness/project.toml` 的 `[[auth.rule]]` 下添加绊线，项目规则只能 ask 或 deny。
+一行触发的所有规则都会计入——你的、项目的和内置的。豁免是唯一能移除一条规则的东西（红线除外），而且只有你能写：仓库在 `.harness/project.toml` 的 `[[auth.rule]]` 下添加绊线，项目规则只能 ask 或 deny。
 
 `harness auth check -- <command>` 显示一条命令会被如何分类而不提交任何东西——把整条命令行作为单个带引号的参数传入以测试 `&&`、管道和重定向。当策略文件无法加载或包含不得不忽略的内容时，`harness doctor` 会失败。
 

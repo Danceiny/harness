@@ -321,7 +321,7 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
@@ -332,7 +332,7 @@
         }
       ],
       "after": {
-        "$ROOT/engineer/auth.json": "{\n  \"requests\": {\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"git push --force origin main\",\n      \"command\": \"git push --force origin main\",\n      \"fingerprint\": \"d20c97f7d0825f2f\",\n      \"rule\": \"data-loss.git-force-push-protected\",\n      \"reason\": \"Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\",\n      \"origin\": \"tripwire\",\n      \"state\": \"pending\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"\",\n      \"via\": \"\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"t1\",\n      \"notified\": false\n    }\n  },\n  \"streaks\": {},\n  \"grants\": [],\n  \"agents\": []\n}\n"
+        "$ROOT/engineer/auth.json": "{\n  \"requests\": {\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"git push --force origin main\",\n      \"command\": \"git push --force origin main\",\n      \"fingerprint\": \"d20c97f7d0825f2f\",\n      \"rule\": \"data-loss.git-force-push-protected\",\n      \"reason\": \"Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\",\n      \"level\": \"red\",\n      \"origin\": \"tripwire\",\n      \"state\": \"pending\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"\",\n      \"via\": \"\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"t1\",\n      \"notified\": false\n    }\n  },\n  \"streaks\": {},\n  \"grants\": [],\n  \"agents\": []\n}\n"
       }
     },
     "hooks-v1/pre-tool-same-action-one-request": {
@@ -386,7 +386,7 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
@@ -398,7 +398,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 Data or history is destroyed \\u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
           "err": ""
         }
       ],
@@ -455,7 +455,7 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
@@ -467,7 +467,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 Data or history is destroyed \\u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
           "err": ""
         },
         {
@@ -479,7 +479,7 @@
         {
           "step": 5,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 Data or history is destroyed \\u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
           "err": ""
         },
         {
@@ -491,13 +491,13 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 Data or history is destroyed \\u2014 Force-pushing a protected branch rewrites history other people build on. (scenario data-loss, scope protected-branch:main#<FP>). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
           "err": ""
         },
         {
           "step": 8,
           "exit": 0,
-          "out": "[harness] That approval was the third in a row: data-loss / protected-branch:main#<FP> is now a standing grant (<ID:G>).\n",
+          "out": "[harness] That approval was the third in a row: external-message / email:boss@example.com is now a standing grant (<ID:G>).\n",
           "err": ""
         },
         {
@@ -508,7 +508,7 @@
         }
       ],
       "after": {
-        "$ROOT/engineer/auth.json": "{\n  \"requests\": {\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"git push --force origin main\",\n      \"command\": \"git push --force origin main\",\n      \"fingerprint\": \"d20c97f7d0825f2f\",\n      \"rule\": \"data-loss.git-force-push-protected\",\n      \"reason\": \"Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\",\n      \"origin\": \"native\",\n      \"state\": \"used\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"2026-12-18T10:00:00Z\",\n      \"via\": \"native\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"a1\",\n      \"notified\": false\n    },\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"git push --force origin main\",\n      \"command\": \"git push --force origin main\",\n      \"fingerprint\": \"d20c97f7d0825f2f\",\n      \"rule\": \"data-loss.git-force-push-protected\",\n      \"reason\": \"Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\",\n      \"origin\": \"native\",\n      \"state\": \"used\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"2026-12-18T10:00:00Z\",\n      \"via\": \"native\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"a2\",\n      \"notified\": false\n    },\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"git push --force origin main\",\n      \"command\": \"git push --force origin main\",\n      \"fingerprint\": \"d20c97f7d0825f2f\",\n      \"rule\": \"data-loss.git-force-push-protected\",\n      \"reason\": \"Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\",\n      \"origin\": \"native\",\n      \"state\": \"used\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"2026-12-18T10:00:00Z\",\n      \"via\": \"native\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"a3\",\n      \"notified\": false\n    }\n  },\n  \"streaks\": {\n    \"data-loss|demo@<PLACE>|protected-branch:main#<FP>\": 0\n  },\n  \"grants\": [\n    {\n      \"id\": \"<ID:G>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"origin\": \"tripwire\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"source\": \"auto\",\n      \"after\": 3,\n      \"what\": \"git push --force origin main\",\n      \"note\": \"after 3 approvals in a row\",\n      \"expires\": \"\",\n      \"uses\": 1,\n      \"last_used\": \"2026-12-18T10:00:00Z\"\n    }\n  ],\n  \"agents\": []\n}\n"
+        "$ROOT/engineer/auth.json": "{\n  \"requests\": {\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"external-message\",\n      \"scope\": \"email:boss@example.com\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"mail -s 'Release 1' boss@example.com\",\n      \"command\": \"mail -s 'Release 1' boss@example.com\",\n      \"fingerprint\": \"88d9eba6bb6c51dd\",\n      \"rule\": \"external-message.mail\",\n      \"reason\": \"A message reaches a real person \u2014 Sending email to a real address.\",\n      \"level\": \"scenario\",\n      \"origin\": \"native\",\n      \"state\": \"used\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"2026-12-18T10:00:00Z\",\n      \"via\": \"native\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"a1\",\n      \"notified\": false\n    },\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"external-message\",\n      \"scope\": \"email:boss@example.com\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"mail -s 'Release 1' boss@example.com\",\n      \"command\": \"mail -s 'Release 1' boss@example.com\",\n      \"fingerprint\": \"88d9eba6bb6c51dd\",\n      \"rule\": \"external-message.mail\",\n      \"reason\": \"A message reaches a real person \u2014 Sending email to a real address.\",\n      \"level\": \"scenario\",\n      \"origin\": \"native\",\n      \"state\": \"used\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"2026-12-18T10:00:00Z\",\n      \"via\": \"native\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"a2\",\n      \"notified\": false\n    },\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"external-message\",\n      \"scope\": \"email:boss@example.com\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"mail -s 'Release 1' boss@example.com\",\n      \"command\": \"mail -s 'Release 1' boss@example.com\",\n      \"fingerprint\": \"88d9eba6bb6c51dd\",\n      \"rule\": \"external-message.mail\",\n      \"reason\": \"A message reaches a real person \u2014 Sending email to a real address.\",\n      \"level\": \"scenario\",\n      \"origin\": \"native\",\n      \"state\": \"used\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"2026-12-18T10:00:00Z\",\n      \"via\": \"native\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"a3\",\n      \"notified\": false\n    }\n  },\n  \"streaks\": {\n    \"external-message|demo@<PLACE>|email:boss@example.com\": 0\n  },\n  \"grants\": [\n    {\n      \"id\": \"<ID:G>\",\n      \"scenario\": \"external-message\",\n      \"scope\": \"email:boss@example.com\",\n      \"project\": \"demo@<PLACE>\",\n      \"origin\": \"tripwire\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"source\": \"auto\",\n      \"after\": 3,\n      \"what\": \"mail -s 'Release 1' boss@example.com\",\n      \"note\": \"after 3 approvals in a row\",\n      \"expires\": \"\",\n      \"uses\": 1,\n      \"last_used\": \"2026-12-18T10:00:00Z\"\n    }\n  ],\n  \"agents\": []\n}\n"
       }
     },
     "hooks-v1/chat-approve": {
@@ -545,14 +545,14 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 A message reaches a real person \u2014 Sending email to a real address.\nRequest <ID:R> (scenario external-message, scope email:boss@example.com) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
@@ -1128,6 +1128,52 @@
           "step": 4,
           "exit": 0,
           "out": "",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "hooks-v1/pre-tool-native-prompt-red-line": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 2,
+          "out": "",
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+        }
+      ],
+      "after": {}
+    },
+    "hooks-v1/chat-approve-always-red-line": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 2,
+          "out": "",
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] request <ID:R> is on a red line: it is approved one at a time and never becomes standing. Approve it without `always` \u2014 nothing changed.\n[harness] Waiting for the human's approval: <ID:R> (data-loss: git push --force origin main).\n",
           "err": ""
         }
       ],

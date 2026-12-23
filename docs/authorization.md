@@ -86,8 +86,8 @@ harness Not run: this cannot be undone — Data or history is destroyed — Forc
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
   given the task's deadline (see [the clock](concepts.md#the-clock)).
 
-In Claude Code, when you are present in the session, the same thing is a native permission prompt: allowing
-it there is the approval.
+In Claude Code, when you are present in the session, a question that is not a [red line](#red-lines) is a native
+permission prompt: allowing it there is the approval.
 
 ## Answering
 
@@ -102,7 +102,7 @@ harness auth approve R-20260301-a1b2c3
 harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 ```
 
-or the native prompt.
+or, for what is not a red line, the native prompt.
 
 - **In the chat**, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
@@ -148,12 +148,11 @@ Being asked the same question every day teaches people to click yes without read
 
 | The rule says | A standing grant covers | Built in for |
 |---|---|---|
-| nothing (`standing = "command"`) | exactly this command, run from this directory | everything that destroys, exposes, publishes or pays |
+| nothing (`standing = "command"`) | exactly this command, run from this directory | what you declare: `owner-decision` |
 | `standing = "target"` | any message to the same recipient | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point |
 | `standing = "rule"` | anything the rule catches | nothing: it is yours to choose, per rule |
 
-So three approved releases of `npm publish` from the same package directory stop asking; the first publish
-from another package asks. Three approved mails to `ops@example.com` stop asking for that address; a mail to
+Three approved mails to `ops@example.com` stop asking for that address; a mail to
 anyone else asks.
 
 - A denial resets the count.
@@ -172,18 +171,44 @@ anyone else asks.
 
 The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `0` for "always ask".
 
+### Red lines
+
+Four scenarios are **red lines**: `money`, `data-loss`, `exposure` and `publish`. Counting is not for them:
+
+- they ask every time. No number of approvals, no `always` and no `harness auth grant` makes one standing;
+- one click in Claude Code's own prompt is not enough. You answer with `approve R-…` or in a terminal;
+- they cannot be switched off as a class. `disable`, `decision = "allow"`, `mode = "allow"` and a lower `level`
+  are ignored for them, and `harness doctor` says so. `mode = "deny"` works.
+
+One exact target can be taken off the line, by you, in `policy.toml`:
+
+```toml
+[[reclassify]]
+rule = "data-loss.git-force-push-protected"
+target = "develop"                      # as the scope shows it: protected-branch:develop#…
+reason = "a branch only I use"
+```
+
+It still asks, and three yeses in a row are then remembered like any other question. It holds in every
+repository of yours. When a rule names no target, or to mean one command in one directory only, write the
+whole scope, fingerprint included. `harness doctor` lists every such entry.
+
+A standing grant from an earlier version that covers a red line is kept and no longer honoured; `harness
+doctor` names it with the command that removes it. Your own scenarios and rules, and a repository's rules, can
+be red too: `level = "red"`. A repository can raise a question to a red line, never lower one.
+
 ### Grants you write yourself
 
 When you already know what you will approve, say it once, as widely as you mean it:
 
 ```sh
 harness auth grant external-message --scope email --expires 7d      # every mail, this project, for a week
-harness auth grant publish --scope package-registry                 # every package publish in this project
+harness auth grant owner-decision --scope copy-text                 # every such decision in this project
 harness auth grant --like R-20260301-a1b2c3                         # exactly what that request asked for
-harness auth grant data-loss --scope database --project shop        # every checkout of the project "shop"
+harness auth grant external-message --scope sms --project shop      # every checkout of the project "shop"
 ```
 
-A grant you write covers everything filed under its label (`harness auth policy` shows each rule's). It holds
+A red line takes no grant. A grant you write covers everything filed under its label (`harness auth policy` shows each rule's). It holds
 in the project you are standing in unless you name another with `--project` or say `--all-projects`;
 `harness doctor` lists the grants that hold everywhere.
 
@@ -199,8 +224,8 @@ disable = ["external-message.chat-webhook"]
 [defaults]
 auto_after = 3
 
-# Money is never automatic for this engineer.
-[scenario.money]
+# Messages are never automatic for this engineer.
+[scenario.external-message]
 auto_after = 0
 
 # This engineer never publishes.
@@ -237,10 +262,11 @@ A rule needs an `id` and one way of recognising the action:
 | `scope` | The label a request is filed under, and what a grant you write names. |
 | `standing` | What a grant made by counting covers: `"command"` (default), `"target"` or `"rule"` — see the table above. |
 | `target`, `target_input` | Where the recipient is written, for `standing = "target"`: regular expressions with one group, and the keys of a connector tool's input. |
+| `level` | `"red"` asks every time; without it the scenario decides. The stricter of the two holds. |
 | `decision` | `"ask"` (default), `"deny"`, or `"allow"` — an exemption, which takes the simple command it matches out of the reckoning and nothing else on the line. |
 
 All the rules a line trips count — yours, the project's and the built-ins. An exemption is the only thing that
-takes one away, and only you can write one: a repository adds tripwires in `.harness/project.toml` under
+takes one away, except a red line, and only you can write one: a repository adds tripwires in `.harness/project.toml` under
 `[[auth.rule]]`, and project rules can only ask or deny.
 
 `harness auth check -- <command>` shows how a command would be classified without filing anything — pass the

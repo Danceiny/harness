@@ -1314,7 +1314,9 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     } else {
         None
     };
-    let native = preview.action == auth::ASK && native_prompt_ok(run);
+    // One click in the tool's own prompt is too little for a red line: that is answered in words.
+    let native =
+        preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -1345,8 +1347,17 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         ));
         return Ok(());
     }
+    refuse_until_answered(run, &decision, task.as_ref())
+}
+
+/// The call does not run now: say which request waits, who was told, and what to do meanwhile.
+fn refuse_until_answered(
+    run: &mut Run,
+    decision: &auth::Decision,
+    task: Option<&Task>,
+) -> Result<()> {
     let budget = crate::clock::wait_budget(crate::clock::mode_for(
-        crate::clock::status(task.as_ref().map(brief::times_of), None)?.remaining,
+        crate::clock::status(task.map(brief::times_of), None)?.remaining,
     ));
     let request = &decision.request;
     let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
@@ -1371,7 +1382,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
             format!(
                 "{} Not run: {}{}.",
                 MARK,
-                lead_of(&decision),
+                lead_of(decision),
                 decision.reason.trim_end_matches(['.', ' '])
             ),
             format!(
@@ -2623,6 +2634,7 @@ fn permission_request(run: &mut Run) -> Result<()> {
         None
     };
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
+    let red = preview.level == auth::RED;
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -2631,12 +2643,15 @@ fn permission_request(run: &mut Run) -> Result<()> {
         &run.session,
         task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
         &run.text("tool_use_id"),
-        true,
+        !red,
         tool_input.as_ref(),
         &run.cwd,
         Some(&segments),
         Some(preview),
     )?;
+    if red && decision.action == auth::ASK {
+        return refuse_until_answered(run, &decision, task.as_ref());
+    }
     match decision.action.as_str() {
         auth::DENY => run.refuse(&format!("{} Not run: {}", MARK, decision.reason)),
         auth::ASK => run.say_json(json!({"hookSpecificOutput": {
@@ -4825,7 +4840,7 @@ mod tests {
         world.hook("prompt", json!({"prompt": "push it"}));
         let outcome = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "t1"}),
             "claude",
             &[],
         );
@@ -4845,6 +4860,28 @@ mod tests {
     }
 
     #[test]
+    fn a_red_line_is_never_left_to_one_click() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "push it"}));
+        for (event, agent) in [("pre-tool", "claude"), ("permission-request", "zcode")] {
+            let outcome = world.hook_as(
+                event,
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": event}),
+                agent,
+                &[],
+            );
+            assert!(
+                !outcome.stdout.contains("\"ask\""),
+                "{}: {}",
+                event,
+                outcome.stdout
+            );
+            let said = format!("{}{}", outcome.stdout, outcome.stderr);
+            assert!(said.contains(&format!("approve {}", request_id())), "{}", said);
+        }
+    }
+
+    #[test]
     fn a_native_prompt_the_human_allowed_counts_as_an_approval() {
         let mut world = world();
         world.hook("prompt", json!({"prompt": "push it"}));
@@ -4853,13 +4890,13 @@ mod tests {
             let tool_use = format!("t{}", round);
             world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             );
             said = Some(world.hook_as(
                 "post-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             ));
@@ -4869,7 +4906,7 @@ mod tests {
         assert_eq!(auth::grants(None).unwrap().len(), 1);
         let silent = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t9"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "t9"}),
             "claude",
             &[],
         );
@@ -4884,13 +4921,13 @@ mod tests {
             let tool_use = format!("a{}", round);
             world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             );
             world.hook_as(
                 "post-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             );
@@ -4898,7 +4935,7 @@ mod tests {
         assert_eq!(auth::streaks().unwrap().len(), 1);
         world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "declined"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "declined"}),
             "claude",
             &[],
         );
@@ -4923,7 +4960,7 @@ mod tests {
         ] {
             let outcome = world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": name}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": name}),
                 "claude",
                 &env,
             );
@@ -4942,7 +4979,7 @@ mod tests {
         world.advance("2026-12-18T13:00:00Z");
         let outcome = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "t1"}),
             "claude",
             &[],
         );
@@ -5011,7 +5048,7 @@ mod tests {
         world.hook("prompt", json!({"prompt": "push it"}));
         let asked = world.hook_as(
             "permission-request",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "p1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "p1"}),
             "zcode",
             &[],
         );
@@ -5265,13 +5302,13 @@ mod tests {
             let tool_use = format!("t{}", round);
             world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "zcode",
                 &[("ZCODE_SESSION_ID", "z1")],
             );
             said = Some(world.hook_as(
                 "post-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "zcode",
                 &[("ZCODE_SESSION_ID", "z1")],
             ));

@@ -10,6 +10,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **Red lines ask every time.** `money`, `data-loss`, `exposure` and `publish` never become standing: not after three
+  approvals, not with `always`, not with `harness auth grant`, and one click in the tool's own prompt is not
+  enough. **If you relied on it:** `disable`, `decision = "allow"` and `mode = "allow"` no longer switch these
+  off; take one exact target off the line with `[[reclassify]]`, and it still asks. Older grants on a red line
+  are kept but not honoured; `harness doctor` names them. Your own rules can be red too: `level = "red"`.
+- **A force-push or delete of several protected branches names them all.** Only the first was shown.
+
 - **The stop gate judges every stop of a turn.** On Claude Code it refused once and let the next stop through,
   because `stop_hook_active` was set. Now the limits alone end a turn: three refusals without progress, ten
   against the same items, or twelve in one turn (new: `[stop] max_blocks_per_turn`). The task then stalls and you

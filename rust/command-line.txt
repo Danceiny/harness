@@ -83,7 +83,7 @@ evolve settle	--check --run
 formal	
 formal check	
 formal init	
-gc	--all --dry-run --release-all --task -a -t
+gc	--all --auto --dry-run --release-all --task -a -t
 handoff	--check --path --task -t
 hook	--agent
 inbox	

@@ -1950,6 +1950,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("all", "every project").with_short('a'),
                 flag("release_all", "release every lease, expired or not").with_long("release-all"),
                 flag("dry_run", "").with_long("dry-run"),
+                flag("auto", "only what is due without anybody asking, as the hooks do"),
                 task_opt(),
             ],
             vec![],

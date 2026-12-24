@@ -36,6 +36,15 @@ All notable changes to this project are recorded here. The format follows
   refused. Older records are shown as not verified and keep working. An artifact that could not be kept is listed
   with the reason instead of vanishing. Whoever can write the store can still rebuild the whole chain: quote a
   seal elsewhere to show that (→ [architecture](docs/architecture.md#evidence-is-sealed-in-a-chain)).
+- **What a session leaves running is given back by itself (#182).** Hooks register the background processes,
+  containers and worktrees a Claude Code session starts, for the task in hand, and the end of the session gives them
+  back. After a crash the next hook does. Only what can be proven to be the session's is taken: daemons that may
+  serve others are listed as unknown, and a worktree with work in it stays. **If you relied on it:** a server started
+  with `nohup … &` now ends with its session (`harness lease add process <pid> --ttl 3d` keeps it), and a lease you
+  registered for a process, container or worktree is given back when its time is up, without `harness gc`.
+  `[resources] auto_reclaim = false` turns this off (→ [leases](docs/concepts.md#leases-and-reclamation)).
+- **A warning when the machine runs short (#182).** Once, when a disk is 90% full or the load reaches 2 per core,
+  with the task whose registered things hold the most. `[resources]` has the thresholds.
 - **Work follows a LayerFS Branch, not the path it is mounted at.** In a LayerFS Workspace mounted on this
   computer, approvals and the accepted contract cover the whole LayerFS project, and the task in hand stays with
   its Branch when the Branch is mounted somewhere else. A Workspace harness cannot identify waits for your
@@ -71,6 +80,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
+  signal when a lease named it. It is refused under every identity now, as is any process that runs the command
+  itself. Stopping a leased process also stops what it started.
 - **Connector tools are asked about like the command line (#232).** Merging a pull or merge request through a
   connector now asks as `gh pr merge` does, and is remembered per repository. So do messages sent with Feishu/Lark's
   `im_v1_message_create`, Twilio's `CreateMessage`, Resend, Postmark and Brevo, and sending a saved draft. For Feishu

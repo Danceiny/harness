@@ -139,6 +139,18 @@ pub fn proc_stat(pid: u32) -> Option<(String, i32, String, String)> {
     ))
 }
 
+/// The processor time a process has used so far, in clock ticks, from Linux's /proc.
+pub fn proc_ticks(pid: u32) -> Option<u64> {
+    let text = std::fs::read_to_string(proc_root().join(pid.to_string()).join("stat")).ok()?;
+    let fields: Vec<&str> = text[text.rfind(')')? + 1..].split_whitespace().collect();
+    Some(fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?)
+}
+
+/// A shell, or a program that only starts another one.
+pub fn is_shell(command: &str) -> bool {
+    SHELLS.contains(&name(command).to_lowercase().as_str())
+}
+
 /// (parent pid, start time, name) from Linux's /proc, or None.
 fn from_proc(pid: u32) -> Option<(u32, String, String)> {
     proc_stat(pid)

@@ -30,6 +30,12 @@
 - **优先级写明理由，人定的顺序有效（#185）。** `harness task new` 和 `harness task edit` 新增 `--why-urgent`、`--why-important` 和 `--harm now|possible`；看板会指出缺少理由的任务。`harness task order` 记录人说过的顺序，只有正在发生的损害能排到它前面。新消息或截止时间让任务前移时，下一次提示会说明。**如果你依赖旧行为：** 条件相同的任务，现在人最近提到的排在前面，以前是最早创建的在前。
 - **`harness retro` 显示检查占用的时间比例（#185）。** 从现在起统计每个回合，工具的 hook 要能报告回合结束。
 
+### Changed
+
+- **另一组织的同伴邮件不再进来（#29，ORG-02）。** worker 不再向另一组织的 worker 发请示、读取、回复它的同伴邮件，brief 里也不再出现：对它执行 `harness ask send --channel engineer` 被拒绝（退出码 4，请示仍是草稿）；另一组织留在邮箱里的邮件不列出，`harness brief` 只说扣下了几条；对它执行 `harness ask reply` 被拒绝（退出码 4）。没有 worker 记录的工程师没有组织，邮件照旧可读（→ [worker 记录](docs/worker-record.zh-CN.md#三条保证)）。
+- **`harness worker use` 自己找到会话（#29）。** `HARNESS_SESSION` 为空时（例如 Agent 自己运行的命令），这一步记录该 Agent 的 session-start hook 为命令上方的 Agent 进程记下的会话。找不到时这一步不记会话并明说，绝不猜（→ [worker 记录](docs/worker-record.zh-CN.md#命令)）。
+- **一次交付，两边同时记账（#29）。** `harness worker deliver` 把它的交付键在 worker 的轮次里标为有效（`harness economics reconcile` 计数的地方）；该轮次不存在时拒绝交付。无论 `worker deliver` 与 `harness economics round --effective` 谁先，一个键只标一次（→ [经济](docs/economics.zh-CN.md#轮次预算预留结算对账a3-记账)）。
+
 ### Fixed
 
 - **无论 Agent 怎么写路径，你的批准记录都受保护。** 设置了 `HARNESS_HOME` 时，命令可以写入 `$HARNESS_HOME/engineers/<名字>/auth.json`，等于自己批准自己；程序里写 `~/.harness/…/secret-leases.json` 可以给自己放行凭据。现在两种都会被拒绝。

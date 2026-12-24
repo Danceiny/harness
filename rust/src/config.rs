@@ -37,6 +37,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "notify",
     "archive",
     "retention",
+    "resources",
     "auth",
     "stop",
     "memory",
@@ -252,6 +253,24 @@ impl Default for Retention {
         Self {
             evidence_days: EVIDENCE_FLOOR_DAYS,
         }
+    }
+}
+
+/// What sessions leave behind, and when the machine is short of something ([`crate::reclaim`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Resources {
+    /// Give back processes, containers and worktrees by itself once their session or time is over.
+    pub auto_reclaim: bool,
+    /// Say so once when a file system harness works on is this full; 0 never does.
+    pub disk_percent: f64,
+    /// Say so once when the five-minute load per core is this high; 0 never does.
+    pub load_per_core: f64,
+}
+
+impl Default for Resources {
+    fn default() -> Self {
+        Self { auto_reclaim: true, disk_percent: 90.0, load_per_core: 2.0 }
     }
 }
 
@@ -529,6 +548,7 @@ pub struct EngineerConfig {
     pub run: RunConfig,
     pub task_recall: TaskRecallConfig,
     pub update: UpdateConfig,
+    pub resources: Resources,
     /// Channel grades by domain × stack (P5–P9 profiles).
     #[serde(default)]
     pub profiles: Vec<GradeProfile>,
@@ -604,6 +624,7 @@ impl Default for EngineerConfig {
             auth: AuthConfig::default(),
             environments: Environments::default(),
             update: UpdateConfig::default(),
+            resources: Resources::default(),
             stop: StopConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty

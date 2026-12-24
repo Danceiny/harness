@@ -251,6 +251,8 @@ pub struct Facts {
     pub evidence: Vec<EvidenceFacts>,
     /// `git diff --shortstat <base>...HEAD` of the task's change; trimmed at render, `None` when there is none.
     pub change: Option<String>,
+    /// What was decided, assumed and changed on the way, a line each.
+    pub record: Vec<String>,
 }
 
 /// The shape of a report for one audience, pre-filled with the facts on record.
@@ -290,8 +292,9 @@ pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
             lines.push(format!("- Conclusion on record: {}", task.summary));
         }
         if let Some(facts) = facts {
+            lines.extend(facts.record.iter().map(|line| format!("- {}", line)));
             for result in &facts.results {
-                let detail = if !result.detail.is_empty() && result.status != "pass" {
+                let detail = if !result.detail.is_empty() && (result.status != "pass" || result.detail.starts_with("attested")) {
                     format!(" — {}", util::one_line(&result.detail, 100))
                 } else {
                     String::new()
@@ -1176,6 +1179,7 @@ mod tests {
         let dir = TempDir::new("report-facts-").expect("scratch directory");
         let _env = Env::set(&[("HARNESS_HOME", dir.path().join("home").to_str().unwrap())]);
         let facts = Facts {
+            record: vec!["Decided: jitter → yes (Li Si)".to_string()],
             task: Some(TaskFacts {
                 id: "T-1".to_string(),
                 title: "Add retry".to_string(),
@@ -1214,6 +1218,7 @@ mod tests {
             "- Task: Add retry (T-1) [active]",
             "- Goal: Payments survive a flaky gateway",
             "- Conclusion on record: Retries are live",
+            "- Decided: jitter → yes (Li Si)",
             "- DoD D1: PASS — Three attempts with jitter [E-1]",
             "- DoD D2: FAIL — Idempotency reviewed — exit 3 — `make idem` last lines",
             "- Evidence: verify — `echo ok` (E-1) exit 0",

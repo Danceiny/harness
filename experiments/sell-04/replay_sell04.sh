@@ -247,7 +247,7 @@ else
   [ -n "$EV_MEASURE" ] || EV_MEASURE="E-unrecorded"
   h checkpoint -t "$T_MEASURE" -m "Measured parallel verify contention with $EV_MEASURE; next: draft the seller demo"
   handoff_check "$T_MEASURE"
-  h dod attest D1 -t "$T_MEASURE" --evidence "measure_parallel_verify.sh summary contention_reproduced=yes; $EV_MEASURE"
+  h dod attest D1 -t "$T_MEASURE" --evidence "measure_parallel_verify.sh summary contention_reproduced=yes; $EV_MEASURE" --quote "contention_reproduced=yes"
   h done -t "$T_MEASURE" --summary "Measured parallel verify contention; evidence $EV_MEASURE"
   say "step_measure=done task=$T_MEASURE evidence=$EV_MEASURE"
 fi
@@ -282,8 +282,8 @@ PY
   git commit -q -m "sell-04: demo draft cites $EV_DEMO" || true
   h checkpoint -t "$T_DEMO" -m "Demo draft demo/demo-draft.md checked with $EV_DEMO; next: ask the owner to authorize the simulated trial"
   handoff_check "$T_DEMO"
-  h dod attest D1 -t "$T_DEMO" --evidence "demo/demo-draft.md checked by check_demo_draft.sh; $EV_DEMO"
-  h dod attest D2 -t "$T_DEMO" --evidence "$EV_DEMO"
+  h dod attest D1 -t "$T_DEMO" --evidence "demo/demo-draft.md checked by check_demo_draft.sh; $EV_DEMO" --quote "demo_draft=valid"
+  h dod attest D2 -t "$T_DEMO" --evidence "$EV_DEMO" --quote "evidence_cited=yes"
   h done -t "$T_DEMO" --summary "Seller demo draft written, checked and citing $EV_DEMO"
   say "step_demo=done task=$T_DEMO evidence=$EV_DEMO"
 fi
@@ -346,8 +346,8 @@ open(out, "w", encoding="utf-8").write(json.dumps(doc, indent=2) + "\n")
 PY
   h checkpoint -t "$T_TRIAL" -m "Simulated trial passed (3 scripted reviewers), evidence $EV_TRIAL; simulated only, user validation not started"
   handoff_check "$T_TRIAL"
-  h dod attest D1 -t "$T_TRIAL" --evidence "trial_simulate.sh result: simulated_trial=pass reviewers=3 real_users=0; $EV_TRIAL"
-  h dod attest D2 -t "$T_TRIAL" --evidence "trial result experiments/sell-04/pack/domains/custom/seller-workflow/results/trial-result.json; $EV_TRIAL"
+  h dod attest D1 -t "$T_TRIAL" --evidence "trial_simulate.sh result: simulated_trial=pass reviewers=3 real_users=0; $EV_TRIAL" --quote "simulated_trial=pass"
+  h dod attest D2 -t "$T_TRIAL" --evidence "trial result experiments/sell-04/pack/domains/custom/seller-workflow/results/trial-result.json; $EV_TRIAL" --quote "simulated_trial=pass reviewers=3"
   h done -t "$T_TRIAL" --summary "Simulated trial passed with 3 offline reviewers; evidence $EV_TRIAL"
   say "step_trial=done task=$T_TRIAL evidence=$EV_TRIAL ask=$ASK_ID"
 fi

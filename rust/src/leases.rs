@@ -55,6 +55,23 @@ pub struct Lease {
     /// When the leased pid started; a later process with the same number never matches.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started: Option<String>,
+    /// A hook found it ([`crate::reclaim`]); nobody asked for it to be held.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
+    /// The session that started it, for one a hook found.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub session: String,
+    /// `<pid> <start>` of the agent that session ran in; empty when it could not be told.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub agent: String,
+    /// Its session has ended.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ended: bool,
+    /// When giving it back by itself last failed, and why.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tried: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kept: String,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -76,6 +93,12 @@ impl Default for Lease {
             engineer: String::new(),
             env: String::new(),
             started: None,
+            auto: false,
+            session: String::new(),
+            agent: String::new(),
+            ended: false,
+            tried: String::new(),
+            kept: String::new(),
             rest: Map::new(),
         }
     }
@@ -120,7 +143,7 @@ fn decode(record: Value) -> Result<Lease> {
 ///
 /// Linux's /proc is read where there is one: a slim container has no `ps`, and
 /// BusyBox's cannot print a start time. Elsewhere `ps` tells.
-fn process_start(pid: u32) -> String {
+pub(crate) fn process_start(pid: u32) -> String {
     if let Some((state, _parent, started, _name)) = lineage::proc_stat(pid) {
         return if state == "Z" || state == "X" {
             String::new()
@@ -176,6 +199,44 @@ pub fn add_in(
     note: &str,
     env: &str,
 ) -> Result<Lease> {
+    let lease = build(project, kind, reference, ttl, task, cleanup, note, env)?;
+    store(project, lease)
+}
+
+/// Register what a hook found a session has started: held until that session is over. `repository` is
+/// the one a worktree belongs to, which need not be the project's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_found(
+    project: &Project,
+    kind: &str,
+    reference: &str,
+    task: &str,
+    note: &str,
+    session: &str,
+    agent: &str,
+    repository: Option<&Path>,
+) -> Result<Lease> {
+    let mut lease = build(Some(project), kind, reference, "", task, "", note, "")?;
+    lease.auto = true;
+    lease.session = session.to_string();
+    lease.agent = agent.to_string();
+    if let Some(repository) = repository {
+        lease.root = repository.to_string_lossy().into_owned();
+    }
+    store(Some(project), lease)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build(
+    project: Option<&Project>,
+    kind: &str,
+    reference: &str,
+    ttl: &str,
+    task: &str,
+    cleanup: &str,
+    note: &str,
+    env: &str,
+) -> Result<Lease> {
     if !KINDS.contains(&kind) {
         bail!("kind must be one of: {}", KINDS.join(", "));
     }
@@ -215,14 +276,14 @@ pub fn add_in(
         engineer: config::load_engineer()?.engineer.id,
         env: env.to_string(),
         started: None,
-        rest: Map::new(),
+        ..Lease::default()
     };
     match kind {
         "process" => {
             if reference.is_empty() || !reference.chars().all(|char| char.is_ascii_digit()) {
                 bail!("a process lease takes a pid, got {:?}", reference);
             }
-            let started = process_start(reference.parse().expect("digits checked just above"));
+            let started = reference.parse().map(process_start).unwrap_or_default();
             if started.is_empty() {
                 bail!("no running process with pid {}", reference);
             }
@@ -244,6 +305,10 @@ pub fn add_in(
         }
         _ => {}
     }
+    Ok(lease)
+}
+
+fn store(project: Option<&Project>, lease: Lease) -> Result<Lease> {
     util::update_json(
         &paths::leases_file(),
         serde_json::json!({}),
@@ -252,14 +317,18 @@ pub fn add_in(
             if !leases.is_object() {
                 *leases = serde_json::json!({});
             }
-            leases
-                .as_object_mut()
-                .expect("just made it an object")
-                .insert(
-                    lease.id.clone(),
-                    serde_json::to_value(&lease)
-                        .map_err(|error| HarnessError::new(error.to_string()))?,
-                );
+            let book = leases.as_object_mut().expect("just made it an object");
+            // Somebody says how long to hold it: that replaces what a hook assumed.
+            book.retain(|_, other| {
+                other["auto"] != Value::Bool(true)
+                    || other["kind"] != lease.kind.as_str()
+                    || other["ref"] != lease.reference.as_str()
+            });
+            book.insert(
+                lease.id.clone(),
+                serde_json::to_value(&lease)
+                    .map_err(|error| HarnessError::new(error.to_string()))?,
+            );
             Ok(())
         },
     )?;
@@ -268,12 +337,61 @@ pub fn add_in(
         project,
         vec![
             ("lease", Value::String(lease.id.clone())),
-            ("lease_kind", Value::String(kind.to_string())),
+            ("lease_kind", Value::String(lease.kind.clone())),
             ("ref", Value::String(lease.reference.clone())),
-            ("task", Value::String(task.to_string())),
+            ("task", Value::String(lease.task.clone())),
         ],
     );
     Ok(lease)
+}
+
+/// Change some leases in place, under the lock.
+fn change(edit: impl Fn(&mut Map<String, Value>)) -> Result<()> {
+    util::update_json(&paths::leases_file(), serde_json::json!({}), util::DEFAULT_MODE, |leases| {
+        for lease in leases.as_object_mut().into_iter().flat_map(|book| book.values_mut()) {
+            if let Some(fields) = lease.as_object_mut() {
+                edit(fields);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The session is over: what a hook registered for it is due.
+pub(crate) fn end_session(session: &str) -> Result<()> {
+    if session.is_empty() || !all_leases(None, "")?.iter().any(|lease| lease.auto && lease.session == session) {
+        return Ok(());
+    }
+    change(|lease| {
+        if lease.get("auto") == Some(&Value::Bool(true)) && lease.get("session").and_then(Value::as_str) == Some(session) {
+            lease.insert("ended".to_string(), Value::Bool(true));
+        }
+    })
+}
+
+/// Its session is still at work: a lease a hook made does not run out under it.
+pub(crate) fn renew(lease: &Lease) -> Result<()> {
+    let whole = util::parse_duration(DEFAULT_TTL)?;
+    if expires_in(lease)? > whole / 2 {
+        return Ok(());
+    }
+    let until = util::iso(util::now() + whole);
+    change(|other| {
+        if other.get("id").and_then(Value::as_str) == Some(&lease.id) {
+            other.insert("expires".to_string(), Value::String(until.clone()));
+        }
+    })
+}
+
+/// Giving it back by itself failed: say why in the list, and rest before the next try.
+pub(crate) fn put_off(id: &str, why: &str) -> Result<()> {
+    let now = util::iso(util::now());
+    change(|lease| {
+        if lease.get("id").and_then(Value::as_str) == Some(id) {
+            lease.insert("tried".to_string(), Value::String(now.clone()));
+            lease.insert("kept".to_string(), Value::String(util::one_line(why, 200)));
+        }
+    })
 }
 
 /// Every lease, oldest first, of this project (when given) and this task (when named).
@@ -303,22 +421,24 @@ pub fn get(lease_id: &str) -> Result<Lease> {
     decode(record)
 }
 
+/// Past its time to live; a time nobody can read is past.
+pub(crate) fn expired(lease: &Lease) -> bool {
+    util::parse_iso(&lease.expires).map_or(true, |expires| expires <= util::now())
+}
+
+/// The leased process still runs: the same one, not a later one with its number.
+pub(crate) fn process_alive(lease: &Lease) -> bool {
+    let started = lease.reference.parse().map(process_start).unwrap_or_default();
+    !started.is_empty() && Some(&started) == lease.started.as_ref()
+}
+
 /// What the lease holds right now: is it still there, how big, is it due.
 pub fn describe(lease: &Lease) -> LeaseInfo {
     let mut info = LeaseInfo::default();
-    info.expired = match util::parse_iso(&lease.expires) {
-        Ok(expires) => expires <= util::now(),
-        Err(_) => true,
-    };
+    info.expired = expired(lease);
     match lease.kind.as_str() {
         "process" => {
-            let started = lease
-                .reference
-                .parse::<u32>()
-                .ok()
-                .map(process_start)
-                .unwrap_or_default();
-            info.alive = !started.is_empty() && Some(&started) == lease.started.as_ref();
+            info.alive = process_alive(lease);
             info.detail = if info.alive {
                 "running".to_string()
             } else {
@@ -357,7 +477,7 @@ fn file_size(path: &Path) -> u64 {
 /// The `tasks` module checks leases for its own Definition of Done, so it cannot
 /// be loaded here (that would be a cycle); the record it reads is read directly.
 /// Tasks belong to the engineer now: the record lives in the engineer home, never in a repository.
-fn task_closed(lease: &Lease) -> bool {
+pub(crate) fn task_closed(lease: &Lease) -> bool {
     if lease.task.is_empty() {
         return false;
     }
@@ -392,7 +512,7 @@ pub fn due(
         } else if task_closed(&lease) {
             format!("task {} is closed", lease.task)
         } else {
-            String::new()
+            crate::reclaim::over(&lease).unwrap_or_default()
         };
         if !reason.is_empty() {
             out.push((lease, info, reason));
@@ -457,7 +577,25 @@ fn may_delete(lease: &Lease, path: &Path) -> String {
     "it is outside the workspace, the harness home and the temp directories".to_string()
 }
 
-/// Stop the leased pid — unless the number has moved on to someone else.
+/// Why harness signals this process under no identity, root's included; None when it may.
+fn never_signalled(pid: u32) -> Option<String> {
+    if pid <= 1 {
+        return Some(format!("not allowed to signal pid {pid}"));
+    }
+    let (above, stop) = lineage::walk(None, lineage::describe);
+    if pid == std::process::id() || above.iter().any(|one| one.0 == pid) {
+        return Some(format!("pid {pid} runs this command; left alone"));
+    }
+    // More above than anyone reads: this one could be among them.
+    (stop == lineage::Stop::Depth).then(|| format!("cannot tell whether pid {pid} runs this command"))
+}
+
+/// Still the process that was seen: neither gone nor another one with its number.
+fn same(one: &(u32, String)) -> bool {
+    process_start(one.0) == one.1
+}
+
+/// Stop the leased pid and what it started — unless the number has moved on to someone else.
 fn stop_process(lease: &Lease) -> (bool, String) {
     let Ok(pid) = lease.reference.parse::<libc::pid_t>() else {
         return (false, format!("{} is not a process id", lease.reference));
@@ -472,22 +610,40 @@ fn stop_process(lease: &Lease) -> (bool, String) {
             format!("pid {} now belongs to another process; left alone", pid),
         );
     }
+    if let Some(why) = never_signalled(pid as u32) {
+        return (false, why);
+    }
+    // Each with its start time: a number that moves on meanwhile is not signalled either.
+    let mut family = vec![(pid as u32, started)];
     for (signal, grace) in [(libc::SIGTERM, 5.0f64), (libc::SIGKILL, 2.0)] {
-        // SAFETY: signalling the pid recorded in this engineer's own lease.
-        let signalled = unsafe { libc::kill(pid, signal) };
-        if signalled != 0 {
-            let error = std::io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::ESRCH) {
-                return (true, "stopped".to_string());
+        if same(&family[0]) {
+            for child in crate::reclaim::descendants(pid as u32) {
+                let begun = process_start(child);
+                if !begun.is_empty() && !family.iter().any(|one| one.0 == child) {
+                    family.push((child, begun));
+                }
             }
+        }
+        // The leased one first: it may start its children again.
+        for (at, one) in family.iter().enumerate() {
+            if !same(one) || (at > 0 && never_signalled(one.0).is_some()) {
+                continue;
+            }
+            // SAFETY: signalling the pid recorded in this engineer's own lease, or one it started.
+            if unsafe { libc::kill(one.0 as libc::pid_t, signal) } == 0 || at > 0 {
+                continue;
+            }
+            let error = std::io::Error::last_os_error();
             if error.raw_os_error() == Some(libc::EPERM) {
                 return (false, format!("not allowed to signal pid {}", pid));
             }
-            return (false, format!("could not signal pid {}: {}", pid, error));
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return (false, format!("could not signal pid {}: {}", pid, error));
+            }
         }
         let until = Instant::now() + Duration::from_secs_f64(grace);
         while Instant::now() < until {
-            if process_start(pid as u32).is_empty() {
+            if !family.iter().any(same) {
                 return (true, "stopped".to_string());
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -581,6 +737,15 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !path.exists() {
         return (true, "already gone".to_string());
+    }
+    // A commit only this checkout knows would be lost with it, and git does not mind.
+    let (detached, _, _) = util::git(path, &["symbolic-ref", "-q", "HEAD"]);
+    if detached != 0 {
+        let (code, refs, _) =
+            util::git(path, &["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)"]);
+        if code != 0 || refs.trim().is_empty() {
+            return (false, "it is on a commit no branch or tag holds".to_string());
+        }
     }
     *freed = util::dir_size(path);
     let root = if lease.root.is_empty() {
@@ -1293,6 +1458,60 @@ mod tests {
         }
         assert!(!running(sleeper.pid()));
         assert!(listed(&project).is_empty());
+    }
+
+    #[test]
+    fn the_first_process_and_what_runs_this_command_are_never_signalled() {
+        assert_eq!(never_signalled(1).unwrap(), "not allowed to signal pid 1");
+        assert!(never_signalled(0).is_some());
+        assert!(never_signalled(std::process::id()).is_some());
+        // SAFETY: asks for this process's parent.
+        let parent = unsafe { libc::getppid() } as u32;
+        let (_home, _repo, project) = sandbox("leases-above-");
+        let lease = add(Some(&project), "process", &parent.to_string(), "", "", "", "").unwrap();
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && running(parent), "{message}");
+        assert!(add(Some(&project), "process", "99999999999999", "", "", "", "").is_err());
+    }
+
+    #[test]
+    fn stopping_a_process_stops_what_it_started() {
+        let (_home, _repo, project) = sandbox("leases-family-");
+        let (_, out, _) = util::capture(
+            &util::strings(&[
+                "sh",
+                "-c",
+                "sh -c 'sleep 60 & echo $!; wait' >\"$0\" 2>&1 & echo $!; sleep 1; cat \"$0\"",
+                project.root.join("child.pid").to_str().unwrap(),
+            ]),
+            &std::env::temp_dir(),
+            util::GIT_TIMEOUT,
+            &[],
+        );
+        let pids: Vec<u32> = out.lines().map(|line| line.parse().unwrap()).collect();
+        let _child = Sleeper(pids[1]);
+        assert!(running(pids[0]) && running(pids[1]));
+        let lease = add(Some(&project), "process", &pids[0].to_string(), "", "", "", "").unwrap();
+        assert!(release(&lease.id, None).unwrap().0);
+        assert!(!running(pids[0]) && !running(pids[1]));
+    }
+
+    #[test]
+    fn a_worktree_on_a_commit_nothing_else_holds_is_kept() {
+        let (home, repo, project) = sandbox("leases-detached-");
+        let tree = home.dir.path().join("detached");
+        let shown = tree.to_str().unwrap();
+        testutil::git(&repo, &["git", "worktree", "add", "-q", "--detach", shown]);
+        testutil::git(
+            &tree,
+            &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "only here"],
+        );
+        let lease = add(Some(&project), "worktree", shown, "", "", "", "").unwrap();
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && tree.is_dir(), "{message}");
+        testutil::git(&tree, &["git", "branch", "held"]);
+        assert!(release(&lease.id, None).unwrap().0);
+        assert!(!tree.exists());
     }
 
     #[test]

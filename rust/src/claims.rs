@@ -20,8 +20,10 @@ use std::time::SystemTime;
 use regex::Regex;
 
 use crate::evidence::{self, Evidence};
+use crate::inbox::Message;
 use crate::paths::Project;
-use crate::tasks::Task;
+use crate::requirements;
+use crate::tasks::{self, Task};
 use crate::util::{self};
 
 /// One sentence of a final message that says an outcome is reached, with what its line cites.
@@ -190,7 +192,7 @@ pub fn claims(message: &str) -> Vec<Claim> {
 }
 
 /// The repositories a task's evidence can be filed under: its root, and every repository under it.
-fn projects(task: &Task) -> Vec<Project> {
+pub(crate) fn projects(task: &Task) -> Vec<Project> {
     let mut out = Vec::new();
     if task.root.is_empty() {
         return out;
@@ -238,12 +240,11 @@ fn proves_nothing(command: &str) -> bool {
     !segments.is_empty() && segments.iter().all(|one| PROVES_NOTHING.contains(&one.name()))
 }
 
-/// The human's own words that `text` names, quoted, so that whoever reads the record sees what was
-/// taken for a yes. None when it names no message.
-pub fn human_word(text: &str, task: &Task, project: &Project) -> util::Result<Option<String>> {
+/// The human's own messages that `text` names, each said since the task began.
+fn human_messages(text: &str, task: &Task, project: &Project) -> util::Result<Vec<Message>> {
     static ID: OnceLock<Regex> = OnceLock::new();
     let ids = ID.get_or_init(|| Regex::new(MESSAGE_ID).expect("the message id pattern compiles"));
-    let mut quoted = Vec::new();
+    let mut said = Vec::new();
     for id in found(ids, text) {
         let message = crate::inbox::get(project, &id)?;
         if message.source == "manual" {
@@ -252,16 +253,44 @@ pub fn human_word(text: &str, task: &Task, project: &Project) -> util::Result<Op
         if util::parse_iso(&message.at)? < util::parse_iso(&task.created)? {
             crate::bail!("{id} was said before this task existed: it confirms nothing about it");
         }
-        quoted.push(format!("{id}: \u{201c}{}\u{201d}", util::one_line(&message.text, 120)));
+        said.push(message);
     }
-    Ok((!quoted.is_empty()).then(|| quoted.join("; ")))
+    Ok(said)
+}
+
+fn as_quoted(said: &[Message]) -> String {
+    let quoted: Vec<String> = said
+        .iter()
+        .map(|message| format!("{}: \u{201c}{}\u{201d}", message.id, util::one_line(&message.text, 120)))
+        .collect();
+    quoted.join("; ")
+}
+
+/// The human's own words that `text` names, quoted, so that whoever reads the record sees what was
+/// taken for a yes. None when it names no message.
+pub fn human_word(text: &str, task: &Task, project: &Project) -> util::Result<Option<String>> {
+    let said = human_messages(text, task, project)?;
+    Ok((!said.is_empty()).then(|| as_quoted(&said)))
+}
+
+fn squeezed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether a run's output, or the command itself, holds the words.
+fn shows(run: &Evidence, words: &str) -> bool {
+    let log = run.path.as_ref().map(|path| Path::new(path).join("output.log"));
+    let output = log.and_then(|log| std::fs::read(log).ok()).unwrap_or_default();
+    squeezed(&run.command).contains(words) || squeezed(&String::from_utf8_lossy(&output)).contains(words)
 }
 
 /// The evidence of an item no command decides, checked: it names a run of this task's repositories
-/// that passed, or the human's own message. An agent's word alone is not evidence. Returns the text
-/// to keep, with the human's words quoted.
-pub fn attestation(text: &str, task: &Task, project: &Project) -> util::Result<String> {
-    let mut passed = false;
+/// that passed, or the human's own message. An agent's word alone is not evidence, nor is a message
+/// that says no, or one the human has since changed the requirement after. `quote` is the words in
+/// the message or the run that show the item; from `module` up a run is cited with them, so that a
+/// green run about something else does not pass for this. Returns the text to keep, with the words.
+pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
+    let mut passed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
     for id in found(&rules().evidence, text) {
         let Some((_, meta)) = find(task, &id) else {
@@ -274,13 +303,53 @@ pub fn attestation(text: &str, task: &Task, project: &Project) -> util::Result<S
         } else if proves_nothing(&meta.command) {
             weak.push(format!("{id} is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60)));
         } else {
-            passed = true;
+            passed.push(meta);
         }
     }
-    if let Some(quoted) = human_word(text, task, project)? {
-        return Ok(format!("{} [the human, {quoted}]", text.trim()));
+    let quote = squeezed(quote);
+    let holds = |message: &Message| !quote.is_empty() && squeezed(&message.text).contains(&quote);
+    let mut said = human_messages(text, task, project)?;
+    if !quote.is_empty() && !said.iter().any(holds) && !passed.iter().any(|run| shows(run, &quote)) {
+        crate::bail!("\u{201c}{quote}\u{201d} is in none of what is cited: quote the words as they stand in the message, the command or its output");
     }
-    if passed {
+    let last_change = requirements::changes(task).pop();
+    for message in &said {
+        if let Some((clause, about)) = requirements::denial(&message.text, item) {
+            if about {
+                crate::bail!("{} says \u{201c}{clause}\u{201d}: that is about this item, and it is not a yes. Do what is missing, then cite the run or the human's next message", message.id);
+            }
+            if !holds(message) || requirements::denial(&quote, item).is_some() {
+                crate::bail!("{} also says \u{201c}{clause}\u{201d}. Add `--quote \"<the words that confirm this item>\"`, or cite something else", message.id);
+            }
+        }
+        if let Some(change) = last_change.as_ref().filter(|change| !text.contains(&change.id)) {
+            if util::parse_iso(&change.at)? > util::parse_iso(&message.at)? {
+                crate::bail!("{} was said before {} changed the requirement (\u{201c}{}\u{201d}). Cite something newer, or name {} too when it does not touch this item",
+                    message.id, change.id, util::one_line(&change.text, 80), change.id);
+            }
+        }
+    }
+    // A message that changed the requirement confirms nothing, unless its words that do are quoted.
+    said.retain(|message| {
+        let confirms = message.kind != "change" || holds(message);
+        if !confirms {
+            weak.push(format!("{} changed the requirement, it does not confirm the result", message.id));
+        }
+        confirms
+    });
+    if !said.is_empty() {
+        return Ok(format!("{} [the human, {}]", text.trim(), as_quoted(&said)));
+    }
+    if let Some(run) = passed.first() {
+        if !quote.is_empty() {
+            return Ok(format!("{} [\u{201c}{}\u{201d}]", text.trim(), util::one_line(&quote, 120)));
+        }
+        if tasks::layer_rank(&task.layer) >= tasks::layer_rank("module") {
+            crate::bail!(
+                "{} passed `{}`. Say where it shows \u{201c}{}\u{201d}: add `--quote \"<the words in its output, such as the name of the test>\"` (asked from P6 up)",
+                run.id, util::one_line(&run.command, 60), util::one_line(item, 80)
+            );
+        }
         return Ok(text.trim().to_string());
     }
     crate::bail!(
@@ -897,7 +966,7 @@ mod tests {
     #[test]
     fn an_attestation_names_a_run_that_can_fail_or_the_humans_own_words() {
         let world = world("attestation-");
-        let rests = |text: &str| attestation(text, &world.task, &world.project);
+        let rests = |text: &str| attestation(text, "", "the limit holds", &world.task, &world.project);
         assert!(rests("looks good to me").is_err());
         assert!(rests("see E-20260101-abcdef").is_err(), "no such run");
         let (red, idle, green) = (
@@ -916,6 +985,38 @@ mod tests {
         assert!(rests(&format!("agreed, {word}")).unwrap().contains("60 a minute"));
         let summary = said("manual", "they are fine with it");
         assert!(rests(&format!("agreed, {summary}")).is_err(), "an agent wrote that one");
+    }
+
+    #[test]
+    fn an_attestation_is_about_the_item_and_newer_than_the_last_change() {
+        let mut world = world("attestation-item-");
+        let item = "满减订单按比例退";
+        let rests = |world: &World, text: &str, quote: &str| {
+            attestation(text, quote, item, &world.task, &world.project).map_err(|error| error.message)
+        };
+        let said = |world: &World, text: &str| {
+            crate::inbox::add(&world.project, text, "S1", "prompt").unwrap().unwrap().id
+        };
+        let untested = said(&world, "整体可以，满减没测");
+        assert!(rests(&world, &untested, "").unwrap_err().contains("not a yes"));
+        assert!(rests(&world, &untested, "整体可以").is_err(), "a yes to the rest is not one to this");
+        let mixed = said(&world, "满减看过了，可以。导出还没好");
+        assert!(rests(&world, &mixed, "").unwrap_err().contains("--quote"));
+        assert!(rests(&world, &mixed, "满减看过了，可以").is_ok());
+        assert!(rests(&world, &mixed, "满减全对").unwrap_err().contains("none of what is cited"));
+
+        let run = prove(&world, "printf 'partial_discount ok' && test -d .").id;
+        assert!(rests(&world, &run, "").is_ok(), "small work is not asked for the words");
+        world.task.layer = "module".into();
+        assert!(rests(&world, &run, "").unwrap_err().contains("P6"));
+        assert!(rests(&world, &run, "partial_discount ok").unwrap().contains("partial_discount ok"));
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let change = said(&world, "满减改成先退现金");
+        crate::inbox::triage(&world.project, &change, "change", &world.task.id, "").unwrap();
+        assert!(rests(&world, &mixed, "满减看过了，可以").unwrap_err().contains(&change));
+        assert!(rests(&world, &format!("{mixed}, {change} is about the order only"), "满减看过了，可以").is_ok());
+        assert!(rests(&world, &change, "").unwrap_err().contains("does not confirm"));
     }
 
     #[test]

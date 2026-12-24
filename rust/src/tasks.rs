@@ -1803,6 +1803,22 @@ pub fn relate(task: &mut Task, reference: &str) -> Result<()> {
     Ok(())
 }
 
+/// A task that comes due when a release should be looked at, related to the one that shipped it.
+pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
+    let signal = util::one_line(signal, 140);
+    if signal.is_empty() {
+        bail!("say what to look at and what it should be: `harness task watch \"refund complaints stay under 5 a day\" --in 7d`");
+    }
+    let title = format!("{}{}", crate::fundamentals::WATCH, signal);
+    let goal = format!("See whether {} did what it was for", shipped.named());
+    let mut task = create(
+        Path::new(&shipped.root), Some(Path::new(&shipped.root)), &title, &goal, when, Some(false), true,
+        &[&signal], &[], &[], Some(false),
+    )?;
+    relate(&mut task, &shipped.id)?;
+    Ok(task)
+}
+
 /// Ordered task ids whose conclusions and inquiry archives feed an inquire prefix.
 pub fn inquiry_context_ids(parent: &Task, extra: &[&str]) -> Result<Vec<String>> {
     let mut ids = Vec::new();
@@ -2395,7 +2411,9 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         bail!("a Definition-of-Done item needs text");
     }
     let number = {
-        let used: HashSet<String> = task.dod.iter().map(|item| item.id.clone()).collect();
+        // A removed item keeps its number: the history and the evidence still speak of it.
+        let live = task.dod.iter().map(|item| item.id.clone());
+        let used: HashSet<String> = live.chain(task.removed.iter().map(|gone| gone.id.clone())).collect();
         let mut number = 1;
         while used.contains(&format!("D{}", number)) {
             number += 1;
@@ -4264,6 +4282,11 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         results.push(owners_result(task, &cfg.owners, ev.changed()));
     }
 
+    // The basics this layer, this change or this incident asks for.
+    let changed = ev.changed();
+    let others = all_tasks().unwrap_or_default();
+    results.extend(crate::fundamentals::results(task, &changed, &others));
+
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the
     // Python did: the gate still runs against the root, the git items are skipped.
@@ -4395,7 +4418,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             continue;
         }
         let _ = leases::forget_gone(&project, &task.id);
-        let held = leases::held_for(&project, &task.id)?;
+        // What a hook registered goes with its session, not with the task: the worktree the work is in must
+        // not have to be removed before the work can be finished.
+        let mut held = leases::held_for(&project, &task.id)?;
+        held.retain(|lease| !lease.auto);
         results.push(if held.is_empty() {
             result(item_id, text, "generic", "pass", "", "")
         } else {
@@ -4471,6 +4497,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
 
     let moment = util::now();
+    let mut changes: Option<Vec<crate::inbox::Message>> = None;
     for item in &task.dod {
         if item.status == "waived" {
             if waiver_expired(item, moment) {
@@ -4521,7 +4548,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 &format!("review pending or output changed; inspect with harness dod review {} --file <finished-file>", item.id), ""));
         } else if item.status == "attested" {
             let changed = crate::claims::altered(&item.evidence, task);
-            let (status, detail) = if changed.is_empty() {
+            let since = changes.get_or_insert_with(|| crate::requirements::changes(task));
+            let (status, detail) = if let Some(change) = crate::requirements::changed_since(&item.at, since) {
+                ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
+            } else if changed.is_empty() {
                 ("pass", format!("attested: {}", util::one_line(&item.evidence, 140)))
             } else {
                 ("fail", format!("attested, but it {}", changed.join("; ")))
@@ -4558,6 +4588,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
+        .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))
         .collect();
     results.retain(|item| {
         // A per-repository verdict carries its repository as a suffix: `pushed@api`.

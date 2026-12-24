@@ -42,6 +42,15 @@ All notable changes to this project are recorded here. The format follows
   refused. Older records are shown as not verified and keep working. An artifact that could not be kept is listed
   with the reason instead of vanishing. Whoever can write the store can still rebuild the whole chain: quote a
   seal elsewhere to show that (→ [architecture](docs/architecture.md#evidence-is-sealed-in-a-chain)).
+- **What a session leaves running is given back by itself (#182).** Hooks register the background processes,
+  containers and worktrees a Claude Code session starts, for the task in hand, and the end of the session gives them
+  back. After a crash the next hook does. Only what can be proven to be the session's is taken: daemons that may
+  serve others are listed as unknown, and a worktree with work in it stays. **If you relied on it:** a server started
+  with `nohup … &` now ends with its session (`harness lease add process <pid> --ttl 3d` keeps it), and a lease you
+  registered for a process, container or worktree is given back when its time is up, without `harness gc`.
+  `[resources] auto_reclaim = false` turns this off (→ [leases](docs/concepts.md#leases-and-reclamation)).
+- **A warning when the machine runs short (#182).** Once, when a disk is 90% full or the load reaches 2 per core,
+  with the task whose registered things hold the most. `[resources]` has the thresholds.
 - **Work follows a LayerFS Branch, not the path it is mounted at.** In a LayerFS Workspace mounted on this
   computer, approvals and the accepted contract cover the whole LayerFS project, and the task in hand stays with
   its Branch when the Branch is mounted somewhere else. A Workspace harness cannot identify waits for your
@@ -90,6 +99,9 @@ All notable changes to this project are recorded here. The format follows
   included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
   still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
   `engineer.toml`.
+- **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
+  signal when a lease named it. It is refused under every identity now, as is any process that runs the command
+  itself. Stopping a leased process also stops what it started.
 - **A killed `harness verify` no longer keeps its gate slot (Refs #103).** The gate inherited the read end of its own
   output pipe, so once harness was killed it could block on a full pipe and hold the slot forever. Its writes
   now fail instead of blocking, so it can finish and free the slot. A gate that is still running keeps it.
@@ -102,6 +114,33 @@ All notable changes to this project are recorded here. The format follows
   `im_v1_message_create`, Twilio's `CreateMessage`, Resend, Postmark and Brevo, and sending a saved draft. For Feishu
   three approvals count for that recipient. **If this is too much:** `disable = ["shared-change.pull-request-merge"]`
   switches merges off, on the command line too.
+
+- **Connector calls are weighed by what they are given (#250).** Pushing a file to `main` through GitHub's or GitLab's
+  connector, `kubectl` and Helm tools with a production context, and `DROP TABLE` sent to Supabase or Neon now ask as
+  the same command does, with the same red lines and grants. Your own branch, other clusters and reads still run
+  (→ [connector tools](docs/authorization.md#connector-tools)). **If this is too much:** list a sandbox project or
+  connector under `[environments] local`.
+
+- **Engineering basics are asked for by layer, out of the box.** A rollback plan from P6 up or when a change touches
+  migrations or infrastructure; a recorded decision and a look after release from P7; the teams affected from P8; who
+  moves and what retires at P9. `harness task watch` leaves the look after release as a task of its own.
+  (→ [engineering basics](docs/fundamentals.md)). **If this is too much:** `[dod] disable`, item by item.
+- **From question to sign-off.** `harness ask add … --default` records a question somebody else decides and what is done
+  meanwhile; the report then says who decided it, or that it was assumed. `harness task card` shows the requirement on
+  one page. From P6 up a task says who it is for and what it leaves out. A task that fixes a defect shows one command
+  failing, then passing.
+- **Changed: `harness dod attest` reads what it is given.** A message that says the item is untested no longer signs it
+  off. From P6 up a run is cited with `--quote`, the words that show the item. When a later message changes the
+  requirement, what was attested before it opens again.
+- **Incidents.** `harness incident` opens one and asks the human to declare it. While it is declared, for at most four
+  hours, steps approved beforehand with `harness auth grant --incident` run without asking. Red lines still ask.
+- **Production by hand now asks.** Changing rows, structure or sessions of a production database, and printing a
+  production pod's environment or a secret, used to run. **If this is too much:** `disable =
+  ["shared-change.sql-production"]`.
+- **Changed: a standing grant for `kubectl rollout` or `helm rollback` covers one action on one workload.** Grants made
+  before named only the namespace, so these ask again.
+- Fixed: a removed acceptance item's number is no longer given to the next one, and `harness report` shows what an
+  attested item rests on.
 
 ## [0.2.7] - 2026-12-23
 

@@ -31,6 +31,7 @@ use crate::config::{self, Tool};
 use crate::evidence::{self, CommandSpec};
 use crate::rsi;
 use crate::hooks;
+use crate::inbox;
 use crate::integrations;
 use crate::journal;
 use crate::leases;
@@ -835,6 +836,7 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
     for grant in &listed {
         let reach = match text_of(grant, "source").as_str() {
             _ if !policy.honours(grant) => "not honoured: a red line asks every time",
+            _ if auth::for_incident(grant) => "exactly this, only while an incident is declared",
             "manual" => "everything under this scope",
             "auto" | "human" => "exactly this",
             _ => "exactly this",
@@ -922,7 +924,7 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
                 "--like copies what one request asked for; it takes no scenario, --scope or --project"
             );
         }
-        auth::add_grant("", "", "", args.opt("note"), &expires, like)?
+        auth::add_grant_for("", "", "", args.opt("note"), &expires, like, args.flag("incident"))?
     } else {
         let scenario = args.opt("scenario");
         if scenario.is_empty() {
@@ -943,7 +945,7 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
                  --project <id> or --all-projects"
             );
         };
-        auth::add_grant(
+        auth::add_grant_for(
             scenario,
             if args.opt("scope").is_empty() {
                 auth::WILDCARD
@@ -954,6 +956,7 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
             args.opt("note"),
             &expires,
             "",
+            args.flag("incident"),
         )?
     };
     say(&format!(
@@ -1774,6 +1777,7 @@ fn report_facts(
             })
             .collect(),
         change: None,
+        record: crate::requirements::record(task),
     };
     let base = tasks::change_base(&project.root, task);
     if !base.is_empty() {
@@ -2815,6 +2819,22 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
                 format!(" [{}]", lease.env)
             }
         ));
+        if lease.auto {
+            say(&format!(
+                "    registered by a hook{}; given back when session {} is over",
+                if lease.note.is_empty() { String::new() } else { format!(" ({})", lease.note) },
+                lease.session
+            ));
+        }
+        if !lease.kept.is_empty() {
+            say(&format!("    kept: {}", lease.kept));
+        }
+    }
+    for (pid, name, session) in crate::reclaim::unknown()? {
+        say(&format!(
+            "unknown   process {pid} ({name}) — session {session} started it, and it may serve others: \
+             harness leaves it alone (`harness lease add process {pid}` takes it on)"
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -2876,6 +2896,13 @@ pub fn cmd_queue_run(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_gc(args: &Args) -> Result<i32> {
+    if args.flag("auto") {
+        if args.flag("dry_run") || args.flag("release_all") || !args.opt("task").is_empty() {
+            bail!("--auto decides by itself what is due: it takes no other option");
+        }
+        crate::reclaim::run(&mut |line| say(line))?;
+        return Ok(EXIT_OK);
+    }
     let project = if args.flag("all") {
         None
     } else {
@@ -3069,13 +3096,14 @@ pub fn cmd_ask_add(args: &Args) -> Result<i32> {
     } else {
         Some(args.opt("by"))
     };
-    let ask = asks::add(
+    let ask = asks::question(
         &task,
         &args.first(""),
         args.opt("who"),
         args.opt("needed_for"),
         args.opt("why"),
         by,
+        args.opt("default"),
     )?;
     say(&asks::render(&task, &ask));
     say(&format!(
@@ -3155,7 +3183,11 @@ pub fn cmd_ask_answer(args: &Args) -> Result<i32> {
     let task = task_ref(args)?.id;
     let id = args.first("");
     let what = args.positionals.get(1).cloned().unwrap_or_default();
-    let answered = asks::answer(&task, &id, &what)?;
+    let from = args.opt("from");
+    if !from.is_empty() {
+        inbox::get(&project()?, from)?;
+    }
+    let answered = asks::answer_from(&task, &id, &what, from)?;
     let what_was = answered
         .answer
         .as_ref()
@@ -4268,6 +4300,23 @@ mod command_tests {
             "the lease was given back"
         );
         let _ = server.kill();
+    }
+
+    #[test]
+    fn what_a_hook_registered_does_not_hold_the_task_open() {
+        let mut sandbox = Sandbox::new("gates-auto-lease-");
+        let made = sandbox.new_task("Work in a worktree", &["x"]);
+        let project = sandbox.project();
+        let status = || {
+            let task = crate::tasks::load(&made.id).unwrap();
+            let items = crate::tasks::evaluate(&project.root, &task, false).unwrap();
+            items.into_iter().find(|item| item.id == "leases").unwrap().status
+        };
+        let id = "e".repeat(64);
+        leases::add_found(&project, "container", &id, &made.id, "", "S1", "", None).unwrap();
+        assert_eq!(status(), "pass");
+        leases::add(Some(&project), "container", &id, "", &made.id, "", "").unwrap();
+        assert_eq!(status(), "fail", "one held on purpose does");
     }
 
     #[test]

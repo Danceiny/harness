@@ -7,12 +7,11 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#182](https://github.com/Danceiny/harness/issues/182), [#104](https://github.com/Danceiny/harness/issues/104) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `95fa09e`, 2026-12-24 |
 
-**What an agent registers, it must give back before the task closes. What it forgets to register stays behind.** A
-lease is written by hand, and an expired one waits until somebody runs `harness gc`.
-[PR #253](https://github.com/Danceiny/harness/pull/253) registers and reclaims by hook. It is open and not merged, so
-this page describes `main` without it.
+**In Claude Code, what a session provably started is registered by hooks and given back when it ends or crashes.** In
+other agent tools no process can be tied to its session, so an agent leases it by hand. No live session and no real
+container engine has been tried yet ([PR #253](https://github.com/Danceiny/harness/pull/253)).
 
 ## Requirement and scope
 
@@ -30,16 +29,12 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   which task and checkout, until when (8 hours by default). A process is stored with its start time, so a reused pid
   never matches.
 - The Definition of Done has a `leases` item. A task cannot close while something it leased is still there.
+  What a hook registered does not hold it.
 - `harness gc` gives back what expired, what belongs to a closed task and what is already gone. A path is
   deleted only inside the workspace, the harness home or a temporary directory. A worktree goes through
   `git worktree remove`, which keeps one with uncommitted changes.
-- In a scratch run a process lease expired. The next prompt and the end of the session left the process running. The brief
-  asked for `harness gc`, and that command stopped it.
-- `stop_process` checks the start time, not who the process is. As root, a lease on process 1 would really signal it.
-
-### Target
-
-This follows #182 and the design in PR #253:
+- Hooks register and reclaim without anybody asking, as the table shows. The work runs in the background as
+  `harness gc --auto`; `[resources] auto_reclaim = false` turns it off.
 
 | When | What happens | Proof required |
 |---|---|---|
@@ -49,8 +44,12 @@ This follows #182 and the design in PR #253:
 | Expiry or a closed task | Leases made by hand are given back as well, except paths and those with a cleanup command | The lease itself |
 | Disk or load above a limit | One warning, naming the task whose registered things hold most | The measured value |
 
-What cannot be proven is listed as unknown and left alone. Process 1 and the ancestors of the running command are never
+What cannot be proven is named as unknown and left alone. Process 1 and the ancestors of the running command are never
 signalled, whoever runs it.
+
+### Target
+
+The same in every agent tool that can pass the session id on, seen in live sessions and with a real container engine.
 
 ### Decisions and alternatives
 
@@ -74,20 +73,19 @@ signalled, whoever runs it.
 
 | Part | File | Symbols |
 |---|---|---|
+| Finding what a session left, giving it back in the background, the warning | [reclaim.rs](../../rust/src/reclaim.rs) | `note_processes`, `note_command`, `kick`, `take_notice` |
 | The record, what is due, giving back | [leases.rs](../../rust/src/leases.rs) | `add_in`, `due`, `release`, `held_for` |
-| Safety of deletion and signals | [leases.rs](../../rust/src/leases.rs) | `may_delete`, `stop_process`, `release_worktree` |
+| Safety of deletion and signals | [leases.rs](../../rust/src/leases.rs) | `may_delete`, `stop_process`, `never_signalled`, `release_worktree` |
 | Process ancestry | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`, `proc_stat`, `alive` |
 | The item that holds a task | [tasks.rs](../../rust/src/tasks.rs) | `held_for`, `forget_gone` |
 | The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `stale_sessions` |
-| End of a session: no reclaiming yet | [hooks.rs](../../rust/src/hooks.rs) | `session_end` |
+| After a command, at a stop and at the end of a session | [hooks.rs](../../rust/src/hooks.rs) | `note_started`, `note_left`, `session_end` |
 
 ### What is left
 
-1. Registration, reclaiming, protection of process 1 and the warning (#182). All are in PR #253. Done when it is merged with
-   the golden lease cases passing as root.
-2. A live session per agent tool. The PR used a stand-in for the agent. Done when the end of one real session leaves nothing.
-3. A real container engine. Done when a started container is gone after the session, and one from another session is not.
-4. Browsers, watchers and dev servers of frontend work (#104). The leases with an environment name exist; its issue is open.
+1. A live session per agent tool. PR #253 used a stand-in for the agent. Done when the end of one real session leaves nothing.
+2. A real container engine. Done when a started container is gone after the session, and one from another session is not.
+3. Browsers, watchers and dev servers of frontend work (#104). The leases with an environment name exist; its issue is open.
 
 ## Evaluation
 
@@ -104,19 +102,20 @@ signalled, whoever runs it.
 
 | Case | Expected |
 |---|---|
-| `nohup server &`, then the session ends | The server is gone. Today it stays |
-| The agent is killed | The next hook of any session gives the server back |
+| `nohup server &`, then the session ends | The server is gone. Holds, with a stand-in for the agent |
+| The agent is killed | The next hook of any session gives the server back. Holds, with a stand-in |
 | Negative: a pid was reused by another program | Left alone, the record is dropped. Holds today |
 | Negative: a worktree with uncommitted changes | Kept, with the reason. Holds today |
-| Negative: a lease on process 1, run as root | Refused, no signal |
+| Negative: a lease on process 1, run as root | Refused, no signal. Holds |
 | A process of a sibling session | Not registered, not touched |
 | A disk passes the limit twice in an hour | One warning |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: the 26 tests of `leases`, the 13 of `lineage` and the 2 of `host_104` passed. The expired
-lease above was followed with the built binary, and `harness gc` kept an expired worktree that had an untracked file. The golden lease cases were **not** run: they include process 1, this
-machine works as root, and `main` has no protection. PR #253 reports its own tests, and none of them was repeated here.
+On 2026-12-24, on Linux as root, with PR #253 merged into `main`: `make verify` passed. It includes the golden lease cases,
+process 1 among them, and `rust/tests/reclaim.rs`, which starts a real server and worktree under a stand-in for the agent
+and then ends or crashes the session. Containers were tested on command lines and output only. On macOS only the parsing
+of the process list has a test.
 A past run on local stand-ins went from 9 idle registered processes to 0 after three tasks closed and
 `harness gc` ran ([HOST-104](../../experiments/host-104/README.md), 2026-12-23).
 
@@ -127,5 +126,5 @@ looks the same as one that belongs to the human.
 
 ## Open questions
 
-- Should a container be kept when data was written inside it? PR #253 removes it with the data and says so. Proposed: name
+- Should a container be kept when data was written inside it? Today it is removed with the data, and the documentation says so. Proposed: name
   the container in the note of the session that started it.

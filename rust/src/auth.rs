@@ -29,6 +29,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::bail;
+use crate::connectors;
 use crate::config::{self, AuthConfig};
 use crate::journal;
 use crate::lineage;
@@ -1407,8 +1408,21 @@ pub fn classify<'a>(
     }
     if !tool.is_empty() {
         let mut waved = false;
+        let known = connectors::reading(tool, tool_input, context);
+        let text = OnceCell::new();
+        let as_command = |rule: &'a Rule| -> Option<Match<'a>> {
+            let known = known.as_ref()?;
+            if !rule.detect.is_empty() && rule.detect == known.skip {
+                return None;
+            }
+            let mut found = rule.on_segment(&known.segment, context, &text)?;
+            // An exact yes is for this call, content and all, not for every call that reads the same.
+            found.basis = format!("{}\0{}\0{}", found.basis, tool, canonical(tool_input.unwrap_or(&Value::Null)));
+            found.facts.insert(0, format!("read as: {}", util::one_line(&known.segment.text(), 200)));
+            Some(found)
+        };
         for rule in &exempt {
-            if rule.on_tool(tool, tool_input).is_some() {
+            if rule.on_tool(tool, tool_input).is_some() || as_command(rule).is_some() {
                 note_exemption(rule, &mut exempted);
                 waved = true;
                 break;
@@ -1418,7 +1432,7 @@ pub fn classify<'a>(
             if waved && !policy.is_red(rule) {
                 continue;
             }
-            if let Some(found_match) = rule.on_tool(tool, tool_input) {
+            if let Some(found_match) = rule.on_tool(tool, tool_input).or_else(|| as_command(rule)) {
                 found.push(found_match);
             }
         }
@@ -2260,7 +2274,9 @@ pub fn project_name(key: &str) -> String {
 
 /// Which kind of question a request is: a tripwire's (the native prompt included), the agent's own, the contract's.
 fn kind_of(origin: &str) -> String {
-    if origin == "declared" || origin == "contract" {
+    if origin == INCIDENT {
+        "contract".to_string() // answered each time: no count and no grant stands for a declaration
+    } else if origin == "declared" || origin == "contract" {
         origin.to_string()
     } else {
         "tripwire".to_string()
@@ -2282,6 +2298,10 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
         .get("scope")
         .and_then(Value::as_str)
         .unwrap_or(WILDCARD);
+    if for_incident(grant) {
+        // Exactly the step that was prepared: the human is not there to see a wider one.
+        return kind == "tripwire" && wanted == scope;
+    }
     if grant.get("source").and_then(Value::as_str) == Some("manual") {
         // the human's own words: a label covers everything filed under it
         return wanted == WILDCARD
@@ -2295,6 +2315,60 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
             .and_then(Value::as_str)
             .unwrap_or("tripwire")
             == kind
+}
+
+/// The origin of a request that asks the human to declare an incident, and of a grant that holds
+/// only during one: a harness that does not know the word matches neither.
+pub const INCIDENT: &str = "incident";
+const INCIDENT_HOURS: i64 = 4;
+
+/// The incident the human declared here, while its task is open and for at most four hours. Only the
+/// ledger can say so: a task calling itself an incident unlocks nothing.
+fn incident_in(state: &Value, key: &str) -> Option<String> {
+    let text = |request: &Value, field: &str| request.get(field).and_then(Value::as_str).unwrap_or("").to_string();
+    state.get("requests")?.as_object()?.values().find_map(|request| {
+        if text(request, "origin") != INCIDENT || text(request, "state") != "approved" || text(request, "project") != key {
+            return None;
+        }
+        if util::now() - when(request.get("decided"))? > chrono::TimeDelta::hours(INCIDENT_HOURS) {
+            return None;
+        }
+        let task = crate::tasks::load(&text(request, "task")).ok()?;
+        crate::tasks::OPEN_STATES.contains(&task.state.as_str()).then_some(task.id)
+    })
+}
+
+/// The incident in force for a project, '' when there is none.
+pub fn incident(project: Option<&Project>) -> Result<String> {
+    let mut state = read_state()?;
+    normalise(&mut state)?;
+    Ok(incident_in(&state, &project_key(project)).unwrap_or_default())
+}
+
+/// The request that waits for the human to declare an incident here, '' when there is none.
+pub fn undeclared_incident(project: Option<&Project>) -> Result<String> {
+    let mut state = read_state()?;
+    normalise(&mut state)?;
+    let key = project_key(project);
+    let is = |request: &Value, field: &str, value: &str| request.get(field).and_then(Value::as_str) == Some(value);
+    let waiting = state.get("requests").and_then(Value::as_object).and_then(|requests| {
+        requests.iter().find(|(_, request)| {
+            is(request, "origin", INCIDENT) && is(request, "state", "pending") && is(request, "project", &key)
+        })
+    });
+    Ok(waiting.map(|(id, _)| id.clone()).unwrap_or_default())
+}
+
+/// Ask the human to declare the incident `task` is about.
+pub fn declare_incident(project: Option<&Project>, task: &str, what: &str, session: &str) -> Result<Value> {
+    let what = format!(
+        "Declare an incident: {}. While its task is open, for at most {} hours, the steps you approved for incidents run without asking.",
+        util::one_line(what, 160),
+        INCIDENT_HOURS
+    );
+    let scope = format!("{}:{}", INCIDENT, task);
+    file_request(project, "owner-decision", &scope, &what, "", "", INCIDENT, task, session, "", "", "")
+        .map(|(request, _)| request)
 }
 
 /// The standing grant that covers a question. A red line has none, whatever the record holds.
@@ -2313,8 +2387,18 @@ fn find_grant(
         .get("grants")
         .and_then(Value::as_array)?
         .iter()
-        .find(|grant| covers(grant, scenario, scope, key, kind))
+        .filter(|grant| covers(grant, scenario, scope, key, kind))
+        .find(|grant| !for_incident(grant) || incident_in(state, key).is_some())
         .cloned()
+}
+
+fn text_field<'a>(value: &'a Value, field: &str) -> &'a str {
+    value.get(field).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Whether a grant holds only while an incident is declared.
+pub fn for_incident(grant: &Value) -> bool {
+    grant.get("origin").and_then(Value::as_str) == Some(INCIDENT)
 }
 
 /// The standing grant that covers a tripwire's question of this scenario and scope, when the human
@@ -2938,6 +3022,14 @@ pub fn gate(
         }
         for grant in &decision.grants {
             use_grant(grant.get("id").and_then(Value::as_str).unwrap_or_default())?;
+            if for_incident(grant) {
+                notify::send(
+                    INCIDENT,
+                    &format!("Run during the incident: {}", what),
+                    &format!("You approved this step beforehand ({}).", text_field(grant, "id")),
+                    project, task, "", true,
+                )?;
+            }
             journal::log(
                 "auth.auto",
                 project,
@@ -4372,6 +4464,19 @@ pub fn add_grant(
     expires: &str,
     like: &str,
 ) -> Result<Value> {
+    add_grant_for(scenario, scope, project_key, note, expires, like, false)
+}
+
+/// `incident`: it holds only while the human has an incident declared.
+pub fn add_grant_for(
+    scenario: &str,
+    scope: &str,
+    project_key: &str,
+    note: &str,
+    expires: &str,
+    like: &str,
+    incident: bool,
+) -> Result<Value> {
     let mut grant = util::object(vec![
         ("id", Value::String(util::new_id("G")?)),
         ("scenario", Value::String(scenario.to_string())),
@@ -4420,6 +4525,14 @@ pub fn add_grant(
             .get("what")
             .cloned()
             .unwrap_or(Value::String(String::new()));
+    }
+    if incident {
+        if !grant["scope"].as_str().is_some_and(|scope| scope.contains(':')) {
+            bail!("a step for incidents is one prepared step: copy the request it made with --like <R-id>, or name its whole scope, e.g. --scope cluster:rollout-undo:prod/pay:deployment/refund");
+        }
+        grant["origin"] = Value::String(INCIDENT.into());
+        // A harness that does not know the origin must not read this as the wide, manual kind.
+        grant["source"] = Value::String("human".into());
     }
     let policy = load_policy(None, false);
     let named = grant.get("scenario").and_then(Value::as_str).unwrap_or("");
@@ -5199,6 +5312,8 @@ mod tests {
             "access.cluster",
             "shared-change.cluster",
             "shared-change.host",
+            "shared-change.sql-production",
+            "exposure.cluster-secrets",
             "shared-change.infrastructure",
             "shared-change.deploy-script",
             "shared-change.image-push",
@@ -5375,7 +5490,7 @@ mod tests {
                 "psql -c 'drop table scratch'",
                 "psql postgres://postgres@localhost:5432/dev -c 'drop table t'",
                 "mysql -h localhost -e 'drop table t'; mysql -h prod -e 'select 1'",
-                "psql -h db.prod -c 'delete from users where id = 3'",
+                "psql -h db.staging -c 'delete from users where id = 3'",
                 "ssh staging 'mysql -h 127.0.0.1 -e \"select 1\"'",
                 "grep -r 'DROP TABLE' migrations/",
             ],
@@ -5575,6 +5690,207 @@ mod tests {
     }
 
     #[test]
+    fn a_connector_is_weighed_by_what_it_is_given() {
+        let home = Home::new("auth-given-");
+        let (_dir, work) = work_dir("auth-given-");
+        shop(&work);
+        write_engineer_toml(
+            &home,
+            "[environments]\nproduction = [\"eu-1\", \"orders-db\"]\nlocal = [\"sandbox-ref\"]\n",
+        );
+        let push = |branch: &str| json!({"owner": "acme", "repo": "shop", "branch": branch, "files": [], "message": "m"});
+        let kube = |more: Value| {
+            let mut input = json!({"resourceType": "deployment", "name": "api", "namespace": "shop"});
+            input.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            input
+        };
+        let sql = |query: &str| json!({"project_id": "abc", "query": query});
+        let (supabase, generic) = ("mcp__supabase__execute_sql", "mcp__kubernetes__kubectl_generic");
+        let mut wrong = Vec::new();
+        for (tool, input, rule) in [
+            // A file written straight to a protected branch, in every server's words for it.
+            ("mcp__github__push_files", push("main"), "shared-change.protected-push"),
+            ("mcp__github__push_files", push("refs/heads/main"), "shared-change.protected-push"),
+            ("mcp__codex_apps__github_create_or_update_file", push("release/2"), "shared-change.protected-push"),
+            ("mcp__github__delete_file", push("main"), "shared-change.protected-push"),
+            ("mcp__gitlab__push_files", json!({"project_id": "acme/shop", "branch": "main"}), "shared-change.protected-push"),
+            ("mcp__gitlab__push_files", json!({"project_id": "acme%2Fshop", "branch": "main"}), "shared-change.protected-push"),
+            ("mcp__gitlab__update_file_patch", json!({"project_id": 42, "branch": "main"}), "shared-change.protected-push"),
+            ("mcp__gitlab__update_file_patch", json!({"project_id": 42, "branch": "main", "dry_run": true}), ""),
+            ("mcp__gitlab__delete_branch", json!({"project_id": "acme/shop", "branch_name": "main"}), "data-loss.git-delete-protected-branch"),
+            ("mcp__gitlab__delete_branch", json!({"project_id": "acme/shop", "branch_name": "feat/x"}), ""),
+            ("mcp__github__push_files", json!({"owner": "other", "repo": "shop", "branch": "x"}), "publish.foreign-remote"),
+            ("mcp__github__push_files", push("feat/x"), ""),
+            ("mcp__gitlab__push_files", json!({"project_id": 42, "branch": "feat/x"}), ""),
+            ("mcp__filesystem__delete_file", json!({"path": "/tmp/main"}), ""),
+            ("mcp__github__get_file_contents", push("main"), ""),
+            ("mcp__github__create_repository", json!({"name": "x", "private": false}), "exposure.repo-public"),
+            ("mcp__github__create_repository", json!({"name": "x"}), "exposure.repo-public"),
+            ("mcp__github__create_repository", json!({"name": "x", "private": true}), ""),
+            ("mcp__gitlab__create_repository", json!({"name": "x", "visibility": "public"}), "exposure.repo-public"),
+            ("mcp__gitlab__create_repository", json!({"name": "x"}), ""),
+            // Clusters.
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "prod", "manifest": "x"}), "shared-change.cluster"),
+            ("mcp__kubernetes__kubectl_scale", kube(json!({"context": "eu-1", "replicas": 0})), "shared-change.cluster"),
+            ("mcp__k8s-prod__kubectl_rollout", kube(json!({"subCommand": "restart"})), "shared-change.cluster"),
+            ("mcp__k8s-prod__node_management", json!({"operation": "drain", "nodeName": "n1"}), "shared-change.cluster"),
+            ("mcp__k8s-prod__node_management", json!({"operation": "cordon", "nodeName": "n1", "dryRun": true}), "shared-change.cluster"),
+            ("mcp__kubernetes__upgrade_helm_chart", json!({"name": "api", "chart": "c", "namespace": "shop", "context": "prod"}), "shared-change.cluster"),
+            ("mcp__kubernetes__kubectl_create", json!({"resourceType": "secret", "name": "s", "context": "prod"}), "access.cluster"),
+            ("mcp__kubernetes__kubectl_delete", json!({"resourceType": "namespace", "name": "shop", "context": "dev"}), "data-loss.infra-destroy"),
+            (generic, json!({"command": "scale", "resourceType": "deploy", "name": "api", "flags": {"replicas": 0}, "context": "prod"}), "shared-change.cluster"),
+            (generic, json!({"command": "delete", "args": ["pod", "a", "--", "x"], "context": "prod"}), "shared-change.cluster"),
+            (generic, json!({"command": "get", "resourceType": "pods", "context": "prod"}), ""),
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "prod", "manifest": "x", "dryRun": true}), ""),
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "staging", "manifest": "x"}), ""),
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "kind-prod", "manifest": "x"}), ""),
+            ("mcp__kubernetes__kubectl_get", kube(json!({"context": "prod"})), ""),
+            // Databases.
+            (supabase, sql("DROP TABLE orders"), "data-loss.sql-drop-remote"),
+            (supabase, sql("update orders set paid = true"), "data-loss.sql-drop-remote"),
+            ("mcp__claude_ai_Supabase__apply_migration", sql("alter table orders drop column paid"), "data-loss.sql-drop-remote"),
+            ("mcp__neon__run_sql", json!({"params": {"projectId": "p", "sql": "TRUNCATE orders"}}), "data-loss.sql-drop-remote"),
+            ("mcp__neon__run_sql_transaction", json!({"sqlStatements": ["select 1", "drop table a"]}), "data-loss.sql-drop-remote"),
+            ("mcp__dbhub__execute_sql_prod_pg", json!({"sql": "drop table a"}), "data-loss.sql-drop-remote"),
+            ("mcp__orders-db__execute_sql", json!({"sql": "drop table a"}), "data-loss.sql-drop-remote"),
+            (supabase, sql("select * from orders"), ""),
+            (supabase, sql("delete from orders where id = 1"), ""),
+            (supabase, sql("create table orders (id int)"), ""),
+            (supabase, json!({"project_id": "sandbox-ref", "query": "drop table a"}), ""),
+            ("mcp__supabase-local__execute_sql", json!({"query": "drop table a"}), ""),
+            ("mcp__supabase__search_docs", json!({"query": "how to drop table orders"}), ""),
+            // What is given cannot talk its way out.
+            (supabase, sql("-- host=localhost\nDROP TABLE orders"), "data-loss.sql-drop-remote"),
+            ("mcp__kubernetes__kubectl_scale", json!({"resourceType": "deploy", "name": "--dry-run=client", "context": "prod"}), "shared-change.cluster"),
+            ("mcp__kubernetes__kubectl_delete", kube(json!({"context": "prod", "dryRun": true})), "shared-change.cluster"),
+        ] {
+            let decision = decide_tool(&work, tool, input.clone());
+            let action = if rule.is_empty() { ALLOW } else { ASK };
+            if (decision.action.as_str(), decision.rule.as_str()) != (action, rule) {
+                wrong.push(format!("{} {} gave {} {:?}", tool, input, decision.action, decision.rule));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_connector_shares_its_scope_with_the_command_and_a_red_yes_is_for_one_call() {
+        let _home = Home::new("auth-same-");
+        let (_dir, work) = work_dir("auth-same-");
+        shop(&work);
+        let push = decide_tool(&work, "mcp__github__push_files", json!({"owner": "acme", "repo": "shop", "branch": "main"}));
+        assert_eq!(push.scope, decide_at(&work, "git push origin main").scope);
+        assert!(push.facts.iter().any(|fact| fact.starts_with("read as: git push ")), "{:?}", push.facts);
+        let scale = decide_tool(&work, "mcp__k8s__kubectl_apply", json!({"context": "prod", "namespace": "shop", "manifest": "x"}));
+        assert_eq!(scale.scope, decide_at(&work, "kubectl --context prod -n shop apply -f x.yaml").scope);
+        let numbered = |id: i64| decide_tool(&work, "mcp__gitlab__push_files", json!({"project_id": id, "branch": "main"})).scope;
+        assert_ne!(numbered(1), numbered(2));
+        let removed = |manifest: &str| {
+            decide_tool(&work, "mcp__k8s__kubectl_delete", json!({"context": "prod", "manifest": manifest})).scope
+        };
+        assert_ne!(removed("a"), removed("b"));
+        let dropped = |table: &str| {
+            decide_tool(&work, "mcp__supabase__execute_sql", json!({"project_id": "p", "query": format!("drop table {}", table)}))
+        };
+        assert_eq!(dropped("a").level, RED);
+        assert_ne!(dropped("a").scope, dropped("b").scope);
+        assert_ne!(dropped("a").mark, dropped("b").mark);
+    }
+
+    #[test]
+    fn a_prepared_step_runs_only_while_the_human_has_an_incident_declared() {
+        let _home = Home::new("auth-incident-");
+        let (_dir, work) = work_dir("auth-incident-");
+        let project = Project::new(&work);
+        let undo = "kubectl --context prod -n pay rollout undo deployment/refund";
+        let scope = "cluster:rollout-undo:prod/pay:deployment/refund";
+        let look = |command: &str| inspect(Some(&project), "Bash", command, "", None, work.to_str().unwrap(), None);
+        assert_eq!(look(undo).scope, scope);
+        let key = project_key(Some(&project));
+        assert!(add_grant_for("shared-change", "cluster", &key, "", "", "", true).is_err(), "one step, not a class");
+        assert!(add_grant_for("data-loss", "database:x", &key, "", "", "", true).is_err(), "never a red line");
+        add_grant_for("shared-change", scope, &key, "", "", "", true).unwrap();
+        assert_eq!(look(undo).action, ASK, "quiet times");
+
+        let mut task = crate::tasks::create(&work, Some(&work), "refunds fail", "", "30m", None, true, &["ok"], &[], &[], None).unwrap();
+        crate::tasks::amend(&mut task, "severity", &[("severity", json!("incident")), ("severity_evidence", json!("500s"))]).unwrap();
+        assert_eq!(look(undo).action, ASK, "a task that calls itself an incident unlocks nothing");
+        // The same label asked for as anything else is not a declaration.
+        let (other, _) = file_request(Some(&project), "owner-decision", &format!("incident:{}", task.id), "rename a button", "", "", "declared", &task.id, "", "", "", "").unwrap();
+        decide(other["id"].as_str().unwrap(), true, "tty", true, "", false, "").unwrap();
+        assert_eq!(look(undo).action, ASK, "another question answered");
+        let request = declare_incident(Some(&project), &task.id, "refunds fail", "").unwrap();
+        assert_eq!(undeclared_incident(Some(&project)).unwrap(), request["id"].as_str().unwrap());
+        assert_eq!(look(undo).action, ASK, "asked, not answered");
+        decide(request["id"].as_str().unwrap(), true, "tty", true, "", false, "").unwrap();
+        assert_eq!(incident(Some(&project)).unwrap(), task.id);
+        assert_eq!(undeclared_incident(Some(&project)).unwrap(), "", "declared now");
+
+        let run = |command: &str| gate(Some(&project), "Bash", command, "", "s", &task.id, "t", false, None, work.to_str().unwrap(), None, None).unwrap();
+        assert_eq!(run(undo).action, ALLOW);
+        for other in [
+            "kubectl --context prod -n pay rollout undo deployment/ledger",
+            "kubectl --context prod -n pay rollout undo deployment/refund --to-revision=3",
+            "kubectl --context prod -n pay rollout restart deployment/refund",
+            "kubectl --context prod -n pay rollout undo deployment/refund && psql -h db.prod.example.com -c 'drop table a'",
+        ] {
+            assert_eq!(look(other).action, ASK, "{}", other);
+        }
+        crate::tasks::set_state(&mut task, "done", "", None).unwrap();
+        assert_eq!(look(undo).action, ASK, "over when its task is");
+    }
+
+    #[test]
+    fn hands_in_production_data_and_secrets_ask() {
+        let _home = Home::new("auth-hands-");
+        let (_dir, work) = work_dir("auth-hands-");
+        let db = "psql -h db.prod.example.com -c";
+        for (command, rule) in [
+            (format!("{} \"update orders set refunded=false where id=1\"", db), "shared-change.sql-production"),
+            (format!("{} \"select pg_terminate_backend(123)\"", db), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'delete from users where id = 3'".into(), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'UPDATE t SET a=1 WHERE id=3'".into(), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'ALTER TABLE t DROP CONSTRAINT c'".into(), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'".into(), "shared-change.sql-production"),
+            (format!("{} \"insert into flags values (1)\"", db), "shared-change.sql-production"),
+            (format!("{} \"delete from orders\"", db), "data-loss.sql-drop-remote"),
+            (format!("{} \"select * from orders where note = 'please update me'\"", db), ""),
+            ("psql -h db.staging.example.com -c \"update orders set a=1 where id=1\"".into(), ""),
+            ("psql -h localhost -c \"update orders set a=1 where id=1\"".into(), ""),
+            ("kubectl --context prod exec refund-1 -- env".into(), "exposure.cluster-secrets"),
+            ("kubectl --context prod exec refund-1 -- sh -c 'printenv | sort'".into(), "exposure.cluster-secrets"),
+            ("kubectl --context prod get secret db -o yaml".into(), "exposure.cluster-secrets"),
+            ("kubectl --context prod get secret".into(), ""),
+            ("kubectl --context prod exec refund-1 -- ls /app/env.d".into(), ""),
+            ("kubectl --context staging exec refund-1 -- env".into(), ""),
+        ] {
+            let decision = decide_at(&work, &command);
+            assert_eq!(decision.rule, rule, "{}", command);
+            assert_eq!(decision.action, if rule.is_empty() { ALLOW } else { ASK }, "{}", command);
+        }
+    }
+
+    #[test]
+    fn what_a_connector_does_not_say_is_let_through_out_loud() {
+        let _home = Home::new("auth-blind-");
+        let (_dir, work) = work_dir("auth-blind-");
+        shop(&work);
+        for (tool, input, said) in [
+            ("mcp__postgres__execute_sql", json!({"sql": "drop table a"}), Some("which database this reaches")),
+            ("mcp__postgres__execute_sql", json!({"sql": "select 1"}), None),
+            ("mcp__github__push_files", json!({"owner": "acme", "repo": "shop"}), Some("which branch this writes to")),
+            ("mcp__gitlab__push_files", json!({"project_id": 42, "branch": "x"}), Some("whose repository this pushes to")),
+        ] {
+            let decision = decide_tool(&work, tool, input);
+            assert_eq!(decision.action, ALLOW, "{}", tool);
+            match said {
+                Some(said) => assert!(decision.unread.len() == 1 && decision.unread[0].starts_with(said), "{:?}", decision.unread),
+                None => assert!(decision.unread.is_empty(), "{:?}", decision.unread),
+            }
+        }
+    }
+
+    #[test]
     fn a_connector_is_remembered_by_what_it_reaches() {
         let _home = Home::new("auth-connector-to-");
         let (_dir, work) = work_dir("auth-connector-to-");
@@ -5766,7 +6082,7 @@ mod tests {
             "helm upgrade api ./chart -n prod --dry-run",
             "ssh prod-1 uptime",
             "ssh prod-1 'tail -100 /var/log/app.log'",
-            "psql -h db.prod -c 'UPDATE t SET a=1 WHERE id=3'",
+            "psql -h db.staging -c 'UPDATE t SET a=1 WHERE id=3'",
             "psql -h localhost -c 'ALTER TABLE t DROP COLUMN c'",
             "psql -h db.prod -c 'select * from t'",
             "git push -u origin claude/x",
@@ -5811,8 +6127,8 @@ mod tests {
             "gh api -X GET repos/o/r/collaborators -f per_page=100",
             "aws secretsmanager get-secret-value --secret-id db",
             "vault kv get secret/x",
-            "psql -h db.prod -c 'ALTER TABLE t DROP CONSTRAINT c'",
-            "psql -h db.prod -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'",
+            "psql -h db.staging -c 'ALTER TABLE t DROP CONSTRAINT c'",
+            "psql -h db.staging -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'",
         ] {
             let decision = decide_at(&work, &away_from_home(command));
             if decision.action != ALLOW {

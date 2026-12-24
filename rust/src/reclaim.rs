@@ -1,0 +1,1094 @@
+//! Leases nobody has to remember: what a session leaves running is registered by the hooks, and given
+//! back when the session is over.
+//!
+//! Registering rests on evidence, never on a guess:
+//!
+//! - a **process** carries this session's `HARNESS_SESSION` (and this `HARNESS_HOME`) in the environment it
+//!   was started with, and either still runs under the agent or was left behind by the shell that started
+//!   it. One that made itself a daemon (it leads its own process group) may serve others as well: a build
+//!   server, a terminal multiplexer. It is listed as unknown and left alone;
+//! - a **container** is the full id that `docker run -d` printed;
+//! - a **worktree** is one the command names, git lists, and the session is older than.
+//!
+//! Giving back happens in a process of its own (`harness gc --auto`), started by a hook when something is
+//! due: a hook has no time to wait for a server to stop. Whatever has a cleanup command, and every plain
+//! path, is left to `harness gc`: nothing proves here what those would touch.
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+#[cfg(not(test))]
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::config;
+use crate::journal;
+use crate::leases::{self, Lease};
+use crate::lineage;
+use crate::paths::{self, Project};
+use crate::shell::Segment;
+use crate::tasks;
+use crate::util::{self, Result};
+
+/// `off` stops the background part: nothing is given back and no pressure is reported by a hook.
+const SWITCH: &str = "HARNESS_HOUSEKEEPING";
+/// A lease that could not be given back is not tried again before this.
+const RETRY: chrono::TimeDelta = chrono::TimeDelta::hours(1);
+
+// --- the process table ----------------------------------------------------------------------------
+
+/// One process, as far as this module cares.
+#[derive(Debug, Clone, Default)]
+struct Proc {
+    pid: u32,
+    parent: u32,
+    /// It leads its own process group.
+    leader: bool,
+    name: String,
+    /// `HARNESS_SESSION` and `HARNESS_HOME` it was started with; empty when unset or unreadable.
+    session: String,
+    home: String,
+}
+
+type Table = HashMap<u32, Proc>;
+
+fn base_name(text: &str) -> String {
+    let base = text.rsplit('/').next().unwrap_or(text);
+    base.trim_start_matches('-').to_string()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn table() -> Table {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: reads this process's own user id.
+    let me = unsafe { libc::geteuid() };
+    let mut out = Table::new();
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
+            continue;
+        };
+        let Some((state, parent, _started, name)) = lineage::proc_stat(pid) else {
+            continue;
+        };
+        if state == "Z" || state == "X" {
+            continue;
+        }
+        let mut found = Proc {
+            pid,
+            parent: parent.max(0) as u32,
+            name: base_name(&name),
+            ..Proc::default()
+        };
+        if entry.metadata().is_ok_and(|meta| meta.uid() == me) {
+            // SAFETY: asks for the process group of a pid.
+            found.leader = unsafe { libc::getpgid(pid as libc::pid_t) } == pid as libc::pid_t;
+            for pair in std::fs::read(entry.path().join("environ")).unwrap_or_default().split(|byte| *byte == 0) {
+                let pair = String::from_utf8_lossy(pair);
+                if let Some(value) = pair.strip_prefix("HARNESS_SESSION=") {
+                    found.session = value.to_string();
+                } else if let Some(value) = pair.strip_prefix("HARNESS_HOME=") {
+                    found.home = value.to_string();
+                }
+            }
+        }
+        out.insert(pid, found);
+    }
+    out
+}
+
+/// `ps -E` puts the environment behind the command. macOS hides it for the programs it ships itself, so
+/// those are never recognized.
+#[cfg(target_os = "macos")]
+fn table() -> Table {
+    let (_, text, _) = util::capture(
+        &util::strings(&["ps", "-axwwE", "-o", "pid=,ppid=,pgid=,command="]),
+        Path::new("/"),
+        Duration::from_secs(5),
+        &[],
+    );
+    text.lines().filter_map(ps_line).map(|found| (found.pid, found)).collect()
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn ps_line(line: &str) -> Option<Proc> {
+    let mut words = line.split_whitespace();
+    let mut number = || words.next()?.parse::<u32>().ok();
+    let (pid, parent, group) = (number()?, number()?, number()?);
+    let rest: Vec<&str> = words.collect();
+    let value = |key: &str| {
+        let found = rest.iter().rev().find_map(|word| word.strip_prefix(key));
+        found.unwrap_or_default().to_string()
+    };
+    Some(Proc {
+        pid,
+        parent,
+        leader: group == pid,
+        name: base_name(rest.first()?),
+        session: value("HARNESS_SESSION="),
+        home: value("HARNESS_HOME="),
+    })
+}
+
+/// Everything below `pid`, itself first.
+fn family(children: &HashMap<u32, Vec<u32>>, pid: u32) -> Vec<u32> {
+    let mut out = vec![pid];
+    let mut at = 0;
+    while at < out.len() {
+        for child in children.get(&out[at]).into_iter().flatten() {
+            if !out.contains(child) {
+                out.push(*child);
+            }
+        }
+        at += 1;
+    }
+    out
+}
+
+fn children(table: &Table) -> HashMap<u32, Vec<u32>> {
+    let mut out: HashMap<u32, Vec<u32>> = HashMap::new();
+    for one in table.values() {
+        out.entry(one.parent).or_default().push(one.pid);
+    }
+    out
+}
+
+/// The processes `pid` started that are still below it, without itself.
+pub fn descendants(pid: u32) -> Vec<u32> {
+    family(&children(&table()), pid).split_off(1)
+}
+
+// --- whose is it ----------------------------------------------------------------------------------
+
+/// Where the system puts a process whose parent is gone.
+const REAPERS: [&str; 6] = ["systemd", "init", "launchd", "tini", "dumb-init", "docker-init"];
+
+/// The processes of one session, each the topmost of its family.
+#[derive(Debug, Default, PartialEq)]
+struct Sorted {
+    /// Below the agent: a call still running, in the background or beside this one.
+    running: Vec<u32>,
+    /// Left behind by the shell that started them.
+    detached: Vec<u32>,
+    /// The session started them and nothing says they are only its own.
+    unknown: Vec<u32>,
+}
+
+/// Sort the processes for which `mine` holds. `spared` is this process and everything above it.
+fn sort_out(table: &Table, mine: impl Fn(&Proc) -> bool, agent: Option<u32>, spared: &HashSet<u32>) -> Sorted {
+    let mut out = Sorted::default();
+    let mut seen = HashSet::new();
+    let mut pids: Vec<&Proc> = table.values().filter(|one| mine(one)).collect();
+    pids.sort_by_key(|one| one.pid);
+    for start in pids {
+        if spared.contains(&start.pid) || Some(start.pid) == agent {
+            continue;
+        }
+        // Up to the topmost of the family. A shell in between belongs to it although its own first
+        // environment does not say so: the mark came to its child from its exports.
+        let mut top = start;
+        for _ in 0..lineage::MAX_DEPTH {
+            let Some(above) = table.get(&top.parent) else { break };
+            if above.pid <= 1 || Some(above.pid) == agent || spared.contains(&above.pid) {
+                break;
+            }
+            if !mine(above) && !lineage::is_shell(&above.name) {
+                break;
+            }
+            top = above;
+        }
+        if !seen.insert(top.pid) {
+            continue;
+        }
+        let reaped = top.parent <= 1
+            || table.get(&top.parent).is_some_and(|above| REAPERS.contains(&above.name.as_str()));
+        if Some(top.parent) == agent {
+            out.running.push(top.pid);
+        } else if reaped && !top.leader {
+            out.detached.push(top.pid);
+        } else if !reaped && spared.contains(&top.parent) {
+            // Beside this command, in the call that runs it.
+        } else {
+            out.unknown.push(top.pid);
+        }
+    }
+    out
+}
+
+/// This process and everything above it.
+fn above_me() -> HashSet<u32> {
+    let mut out: HashSet<u32> = lineage::ancestors(None, lineage::describe).into_iter().map(|one| one.0).collect();
+    out.insert(std::process::id());
+    out
+}
+
+fn our_home() -> String {
+    std::env::var("HARNESS_HOME").unwrap_or_default()
+}
+
+/// Processes sessions of this home started and no lease holds, because nothing shows whose they are:
+/// (pid, name, session). For a list a person reads.
+pub fn unknown() -> Result<Vec<(u32, String, String)>> {
+    let table = table();
+    let home = our_home();
+    let sorted = sort_out(&table, |one| !one.session.is_empty() && one.home == home, None, &above_me());
+    let held: HashSet<String> = leases::all_leases(None, "")?.into_iter().map(|lease| lease.reference).collect();
+    let agent_below = |pid: u32| {
+        // A call of a live agent hangs below it; only what stands alone is of interest here.
+        let parent = table.get(&pid).map(|one| one.parent).unwrap_or(0);
+        parent > 1 && !table.get(&parent).is_some_and(|above| REAPERS.contains(&above.name.as_str()))
+    };
+    Ok(sorted
+        .unknown
+        .into_iter()
+        .filter(|pid| !held.contains(&pid.to_string()) && !agent_below(*pid))
+        .map(|pid| (pid, table[&pid].name.clone(), table[&pid].session.clone()))
+        .collect())
+}
+
+// --- registering ----------------------------------------------------------------------------------
+
+/// The session something is registered for.
+pub struct Owner<'a> {
+    pub project: &'a Project,
+    /// The session, normalized as `HARNESS_SESSION` holds it.
+    pub session: &'a str,
+    pub task: &'a str,
+}
+
+fn agent_mark() -> (Option<u32>, String) {
+    match lineage::runner(None, lineage::describe) {
+        Some((pid, _, _)) => (Some(pid), format!("{pid} {}", leases::process_start(pid))),
+        None => (None, String::new()),
+    }
+}
+
+fn agent_gone(mark: &str) -> bool {
+    let Some((pid, started)) = mark.split_once(' ') else {
+        return false; // never known: its session's end or the time to live decides
+    };
+    pid.parse().map(leases::process_start).unwrap_or_default() != started
+}
+
+/// Register the processes this session left running. `running` takes those still below the agent too: right
+/// when no call is in the foreground any more, or when the call that just returned was started in the
+/// background.
+pub fn note_processes(owner: &Owner, running: bool) -> Result<Vec<Lease>> {
+    if owner.session.is_empty() {
+        return Ok(Vec::new());
+    }
+    let table = table();
+    let home = our_home();
+    let mine = |one: &Proc| one.session == owner.session && one.home == home;
+    if !table.values().any(mine) {
+        return Ok(Vec::new());
+    }
+    let (agent, mark) = agent_mark();
+    let sorted = sort_out(&table, mine, agent, &above_me());
+    let mut found = sorted.detached;
+    if running {
+        found.extend(sorted.running);
+    }
+    let mut held = HashSet::new();
+    let below = children(&table);
+    for lease in leases::all_leases(None, "")? {
+        if lease.kind == "process" && leases::process_alive(&lease) {
+            if lease.auto && lease.session == owner.session {
+                leases::renew(&lease)?;
+            }
+            held.extend(family(&below, lease.reference.parse().unwrap_or(0)));
+        }
+    }
+    let mut out = Vec::new();
+    for pid in found {
+        if held.contains(&pid) || leases::process_start(pid).is_empty() {
+            continue;
+        }
+        out.push(register(owner, "process", &pid.to_string(), &table[&pid].name, &mark, None)?);
+    }
+    Ok(out)
+}
+
+fn register(owner: &Owner, kind: &str, reference: &str, what: &str, mark: &str, repo: Option<&Path>) -> Result<Lease> {
+    leases::add_found(owner.project, kind, reference, owner.task, what, owner.session, mark, repo)
+}
+
+/// What a finished command says it started: containers and worktrees. Returns the leases, and a line for
+/// each thing that could not be told.
+pub fn note_command(
+    owner: &Owner,
+    segments: &[Segment],
+    output: &str,
+    session_began: &str,
+) -> Result<(Vec<Lease>, Vec<String>)> {
+    let (mut made, mut unknown) = (Vec::new(), Vec::new());
+    let (ids, unsure) = containers(segments, output);
+    let trees: Vec<(PathBuf, PathBuf)> = segments.iter().filter_map(worktree_of).collect();
+    if ids.is_empty() && trees.is_empty() && !unsure {
+        return Ok((made, unknown));
+    }
+    let (_, mark) = agent_mark();
+    for id in ids {
+        made.push(register(owner, "container", &id, "", &mark, None)?);
+    }
+    if unsure {
+        unknown.push("the containers that command started: `harness lease add container <id>`".to_string());
+    }
+    let began = util::parse_iso(session_began).ok();
+    for (repo, path) in trees {
+        let shown = path.to_string_lossy().into_owned();
+        let known = leases::all_leases(None, "")?.iter().any(|lease| lease.reference == shown);
+        if known || !path.join(".git").is_file() {
+            continue; // git did not make it, or it is registered
+        }
+        // A command that failed because the worktree was there before is no proof.
+        let new = path
+            .join(".git")
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|made| began.is_some_and(|began| chrono::DateTime::<chrono::Utc>::from(made) >= began));
+        let listed = util::git(&repo, &["worktree", "list", "--porcelain"]).1.lines().any(|line| {
+            line.strip_prefix("worktree ")
+                .is_some_and(|one| util::realpath(Path::new(one)) == util::realpath(&path))
+        });
+        if new && listed {
+            made.push(register(owner, "worktree", &shown, "", &mark, Some(&repo))?);
+        } else {
+            unknown.push(format!("whether this session made the worktree {shown}: `harness lease add worktree {shown}`"));
+        }
+    }
+    Ok((made, unknown))
+}
+
+/// The full ids `docker run -d` printed, and whether containers were started that cannot be told. An id
+/// counts only when nothing else on the line could have printed it: removing somebody else's container is
+/// the one mistake that must not happen.
+fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
+    let mut started = 0usize;
+    let mut sure = true;
+    for segment in segments {
+        let compose = segment.name() == "docker-compose";
+        if !compose && !matches!(segment.name(), "docker" | "podman" | "nerdctl") {
+            continue;
+        }
+        let args = segment.args();
+        let mut words = args.iter().map(String::as_str).filter(|word| !word.starts_with('-'));
+        let mut verb = words.next().unwrap_or("");
+        if verb == "container" {
+            verb = words.next().unwrap_or("");
+        }
+        // Options in front of the verb take values: find the verb behind them.
+        if args.first().is_some_and(|word| word.starts_with('-')) {
+            verb = args.iter().map(String::as_str).find(|word| matches!(*word, "run" | "create" | "compose")).unwrap_or(verb);
+        }
+        let detached = |word: &String| {
+            word == "--detach"
+                || word == "--detach=true"
+                || (word.starts_with('-') && !word.starts_with("--") && word.contains('d') && word.len() <= 5)
+        };
+        if compose || verb == "compose" {
+            if args.iter().any(|word| word == "up") && args.iter().any(detached) {
+                started += 1;
+                sure = false;
+            }
+        } else if verb == "create" || (verb == "run" && args.iter().any(detached)) {
+            started += 1;
+            // Another engine, another machine, or an output that went elsewhere.
+            let first_is_verb = matches!(args.first().map(String::as_str), Some("run" | "create" | "container"));
+            sure &= segment.name() == "docker"
+                && first_is_verb
+                && segment.remote.is_empty()
+                && segment.redirects.is_empty()
+                && !segment.env.iter().any(|pair| pair.0.starts_with("DOCKER_"));
+        } else if !matches!(verb, "pull" | "build") {
+            sure = false; // it may print ids of its own
+        }
+    }
+    if started == 0 {
+        return (Vec::new(), false);
+    }
+    let ids: Vec<String> = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.len() == 64 && line.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+        .map(str::to_string)
+        .collect();
+    if sure && ids.len() == started {
+        (ids, false)
+    } else {
+        (Vec::new(), true)
+    }
+}
+
+/// The repository and the path of a `git worktree add`, when the command says both.
+fn worktree_of(segment: &Segment) -> Option<(PathBuf, PathBuf)> {
+    let git = crate::tripwires::git_command(segment);
+    if git.subcommand != "worktree" || git.args.first()? != "add" || !segment.remote.is_empty() {
+        return None;
+    }
+    let mut args = git.args[1..].iter();
+    let path = loop {
+        let word = args.next()?;
+        match word.as_str() {
+            "-b" | "-B" | "--reason" => drop(args.next()),
+            "--" => break args.next()?,
+            flag if flag.starts_with('-') => {}
+            _ => break word,
+        }
+    };
+    let path = crate::shell::resolve(path, segment);
+    if path.is_empty() || path.contains(['$', '`', '*']) {
+        return None;
+    }
+    let base = if git.directory.is_empty() { segment.cwd.clone() } else { git.directory };
+    let path = Path::new(&base).join(paths::expand_user(&path));
+    path.is_absolute().then(|| (PathBuf::from(base), util::realpath(&path)))
+}
+
+/// What the agent is told about new leases, so that it can say otherwise.
+pub fn told(made: &[Lease], unknown: &[String]) -> String {
+    let mut out = Vec::new();
+    if !made.is_empty() {
+        let what: Vec<String> = made
+            .iter()
+            .map(|lease| {
+                let reference = if lease.kind == "container" { &lease.reference[..12] } else { &lease.reference };
+                let named = if lease.note.is_empty() { String::new() } else { format!(" ({})", lease.note) };
+                format!("{} {reference}{named}", lease.kind)
+            })
+            .collect();
+        out.push(format!(
+            "Registered: {}. Given back when this session ends. To keep one longer: \
+             `harness lease add {} {} --ttl <time>`.",
+            what.join(", "),
+            made[0].kind,
+            made[0].reference
+        ));
+    }
+    if !unknown.is_empty() {
+        out.push(format!("Not registered, harness cannot tell {}.", unknown.join("; ")));
+    }
+    out.join(" ")
+}
+
+// --- giving back ----------------------------------------------------------------------------------
+
+/// Why this lease is to be given back without anybody asking, or None.
+pub fn over(lease: &Lease) -> Option<String> {
+    if !lease.cleanup.is_empty() || !matches!(lease.kind.as_str(), "process" | "container" | "worktree") {
+        return None;
+    }
+    if !lease.auto {
+        if leases::task_closed(lease) {
+            return Some(format!("task {} is closed", lease.task));
+        }
+        return leases::expired(lease).then(|| "expired".to_string());
+    }
+    if lease.ended {
+        Some("its session ended".to_string())
+    } else if lease.agent.is_empty() {
+        leases::expired(lease).then(|| "expired".to_string())
+    } else {
+        // While the agent lives the session does, however long it has been quiet.
+        agent_gone(&lease.agent).then(|| "the agent that started it is gone".to_string())
+    }
+}
+
+fn resting(lease: &Lease) -> bool {
+    util::parse_iso(&lease.tried).is_ok_and(|tried| util::now() - tried < RETRY)
+}
+
+fn due() -> Result<Vec<(Lease, String)>> {
+    Ok(leases::all_leases(None, "")?
+        .into_iter()
+        .filter(|lease| !resting(lease))
+        .filter_map(|lease| over(&lease).map(|why| (lease, why)))
+        .collect())
+}
+
+/// Give back what is due, one process at a time, and measure what presses. Prints one line for each.
+pub fn run(say: &mut dyn FnMut(&str)) -> Result<()> {
+    let Ok(_guard) = util::locked(&paths::home().join("reclaim"), Duration::ZERO) else {
+        return Ok(()); // another one is at it
+    };
+    let owed = if config::load_engineer()?.resources.auto_reclaim { due()? } else { Vec::new() };
+    for (lease, why) in owed {
+        let occupied = if lease.kind == "worktree" { lived_in(Path::new(&lease.reference))? } else { None };
+        let (ok, outcome) = match occupied {
+            Some(who) => (false, who),
+            None => match leases::release(&lease.id, None) {
+                Ok((ok, outcome, _)) => (ok, outcome),
+                Err(error) => (false, error.message),
+            },
+        };
+        if !ok {
+            leases::put_off(&lease.id, &outcome)?;
+        }
+        say(&format!(
+            "{} {} {}: {} ({why})",
+            if ok { "released" } else { "KEPT" },
+            lease.kind,
+            lease.reference,
+            outcome
+        ));
+    }
+    measure()
+}
+
+/// The directories the processes of this user work in, by pid.
+#[cfg(not(target_os = "macos"))]
+fn working_directories() -> Vec<(u32, PathBuf)> {
+    table().into_keys().filter_map(|pid| Some((pid, std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?))).collect()
+}
+
+#[cfg(target_os = "macos")]
+fn working_directories() -> Vec<(u32, PathBuf)> {
+    let (_, text, _) = util::capture(
+        &util::strings(&["lsof", "-w", "-d", "cwd", "-Fpn"]),
+        Path::new("/"),
+        Duration::from_secs(20),
+        &[],
+    );
+    let (mut pid, mut out) = (0, Vec::new());
+    for line in text.lines() {
+        if let Some(number) = line.strip_prefix('p') {
+            pid = number.parse().unwrap_or(0);
+        } else if let Some(path) = line.strip_prefix('n') {
+            out.push((pid, PathBuf::from(path)));
+        }
+    }
+    out
+}
+
+/// A process, or an open task, whose work is in this worktree.
+fn lived_in(path: &Path) -> Result<Option<String>> {
+    let path = util::realpath(path);
+    if let Some((pid, _)) = working_directories().into_iter().find(|(_, at)| at.starts_with(&path)) {
+        return Ok(Some(format!("process {pid} works there")));
+    }
+    Ok(tasks::all_tasks()?
+        .into_iter()
+        .filter(|task| !matches!(task.state.as_str(), "done" | "cancelled") && !task.root.is_empty())
+        .find(|task| util::realpath(Path::new(&task.root)).starts_with(&path))
+        .map(|task| format!("open task {} works there", task.id)))
+}
+
+/// Called at the end of a hook: start the background part when there is something for it.
+pub fn kick(root: Option<&Path>) -> Result<()> {
+    if std::env::var(SWITCH).is_ok_and(|value| value == "off") {
+        return Ok(());
+    }
+    let settings = config::load_engineer()?.resources;
+    let owed = settings.auto_reclaim && !due()?.is_empty();
+    if !crossed(root, &settings)? && !owed {
+        return Ok(());
+    }
+    #[cfg(test)]
+    return Ok(()); // the running program is the tests
+    #[cfg(not(test))]
+    {
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .args(["gc", "--auto"])
+            .current_dir(paths::home())
+            .env_remove("HARNESS_SESSION") // or it would look like something the session left
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // A session of its own: an agent tool that ends its hook's process group does not end this.
+        // SAFETY: `setsid` is async-signal-safe, and nothing else runs between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        command.spawn()?;
+        Ok(())
+    }
+}
+
+// --- pressure -------------------------------------------------------------------------------------
+
+fn pressure_file() -> PathBuf {
+    paths::home().join("pressure.json")
+}
+
+/// Used part of the fullest file system harness works on, in percent, and the five-minute load per core.
+fn readings(root: Option<&Path>) -> BTreeMap<&'static str, f64> {
+    let mut out = BTreeMap::new();
+    let home = paths::home();
+    let used = [Some(home.as_path()), root]
+        .into_iter()
+        .flatten()
+        .filter_map(crate::doctor::disk_space)
+        .map(|(size, free)| 100.0 * (size - free) as f64 / size as f64)
+        .fold(None, |most: Option<f64>, one| Some(most.map_or(one, |most| most.max(one))));
+    if let Some(used) = used {
+        out.insert("disk", used);
+    }
+    let mut load = [0f64; 3];
+    // SAFETY: getloadavg is given space for the three values it is asked for.
+    if unsafe { libc::getloadavg(load.as_mut_ptr(), 3) } == 3 {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        out.insert("cpu", load[1] / cores as f64);
+    }
+    out
+}
+
+fn crossed(root: Option<&Path>, settings: &config::Resources) -> Result<bool> {
+    note_readings(&readings(root), settings)
+}
+
+/// Remember which thresholds are crossed; true when one was not before. It counts as crossed until the
+/// value is a tenth below, so that one that hovers is not told again and again.
+fn note_readings(values: &BTreeMap<&'static str, f64>, settings: &config::Resources) -> Result<bool> {
+    let limits = [("disk", settings.disk_percent), ("cpu", settings.load_per_core)];
+    let known = util::read_json_or(&pressure_file(), json!({}))?;
+    let next = |book: &Value| {
+        let mut book = book.as_object().cloned().unwrap_or_default();
+        let mut new = false;
+        for (what, limit) in limits {
+            let value = values.get(what).copied().unwrap_or(0.0);
+            if limit <= 0.0 || value < limit * 0.9 {
+                book.remove(what);
+            } else if value >= limit && !book.contains_key(what) {
+                book.insert(what.to_string(), json!({"at": util::iso(util::now()), "value": value, "limit": limit}));
+                new = true;
+            }
+        }
+        (Value::Object(book), new)
+    };
+    if next(&known).0 == known {
+        return Ok(false);
+    }
+    let mut new = false;
+    util::update_json(&pressure_file(), json!({}), util::DEFAULT_MODE, |book| {
+        (*book, new) = next(book);
+        Ok(())
+    })?;
+    Ok(new)
+}
+
+/// Find who holds the most of what is short, and leave the line for the next hook to say.
+fn measure() -> Result<()> {
+    let known = util::read_json_or(&pressure_file(), json!({}))?;
+    let waiting = |what: &str| known.get(what).is_some_and(|entry| entry.get("notice").is_none());
+    let mut lines = BTreeMap::new();
+    if waiting("disk") {
+        lines.insert("disk", disk_line(&known["disk"], &disk_by_task()?));
+    }
+    if waiting("cpu") {
+        lines.insert("cpu", cpu_line(&known["cpu"], &cpu_by_task()?));
+    }
+    if lines.is_empty() {
+        return Ok(());
+    }
+    util::update_json(&pressure_file(), json!({}), util::DEFAULT_MODE, |book| {
+        for (what, line) in &lines {
+            if let Some(entry) = book.get_mut(*what) {
+                entry["notice"] = json!(line);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The lines nobody has been told yet; from here on they have.
+pub fn take_notice() -> Option<String> {
+    let path = pressure_file();
+    let untold = |entry: &Value| entry["told"] != json!(true) && entry["notice"].is_string();
+    let known = util::read_json(&path).ok()??;
+    if !known.as_object()?.values().any(untold) {
+        return None;
+    }
+    let mut out = Vec::new();
+    util::update_json(&path, json!({}), util::DEFAULT_MODE, |book| {
+        for entry in book.as_object_mut().into_iter().flat_map(|book| book.values_mut()) {
+            if untold(entry) {
+                out.push(entry["notice"].as_str().unwrap_or_default().to_string());
+                entry["told"] = json!(true);
+            }
+        }
+        Ok(())
+    })
+    .ok()?;
+    journal::log("pressure", None, vec![("notice", json!(out.join(" ")))]);
+    Some(out.join("\n"))
+}
+
+/// The task a lease counts for, and the most any task has.
+fn most(by_task: &BTreeMap<String, f64>) -> Option<(String, f64)> {
+    let (task, value) = by_task.iter().max_by(|a, b| a.1.total_cmp(b.1)).filter(|(_, value)| **value > 0.0)?;
+    let name = if task.is_empty() { "work without a task".to_string() } else { format!("task {task}") };
+    Some((name, *value))
+}
+
+fn disk_line(entry: &Value, by_task: &BTreeMap<String, f64>) -> String {
+    let who = match most(by_task) {
+        Some((name, bytes)) => format!(
+            "Of what is registered, {name} holds the most: {}. `harness gc --dry-run` shows what can go",
+            util::human_size(bytes as u64)
+        ),
+        None => "No task has a path or worktree registered".to_string(),
+    };
+    format!(
+        "Disk {:.0}% full (threshold {:.0}%). {who}; `harness resource disk` measures the checkouts.",
+        entry["value"].as_f64().unwrap_or(0.0),
+        entry["limit"].as_f64().unwrap_or(0.0)
+    )
+}
+
+fn cpu_line(entry: &Value, by_task: &BTreeMap<String, f64>) -> String {
+    let who = match most(by_task) {
+        Some((name, cores)) => format!(
+            "Of what is registered, {name} uses the most: {cores:.1} cores. `harness lease list` names its processes."
+        ),
+        None => "No registered process is using it.".to_string(),
+    };
+    format!(
+        "CPU load is {:.1} per core over five minutes (threshold {:.1}). {who}",
+        entry["value"].as_f64().unwrap_or(0.0),
+        entry["limit"].as_f64().unwrap_or(0.0)
+    )
+}
+
+fn disk_by_task() -> Result<BTreeMap<String, f64>> {
+    let mut out = BTreeMap::new();
+    for lease in leases::all_leases(None, "")? {
+        if matches!(lease.kind.as_str(), "path" | "worktree") {
+            *out.entry(lease.task.clone()).or_insert(0.0) += leases::describe(&lease).size.unwrap_or(0) as f64;
+        }
+    }
+    Ok(out)
+}
+
+/// Cores in use right now by the registered processes of each task, with everything below them.
+fn cpu_by_task() -> Result<BTreeMap<String, f64>> {
+    let held: Vec<Lease> = leases::all_leases(None, "")?
+        .into_iter()
+        .filter(|lease| lease.kind == "process" && leases::process_alive(lease))
+        .collect();
+    let mut out = BTreeMap::new();
+    if held.is_empty() {
+        return Ok(out);
+    }
+    let cores = cores_in_use();
+    let below = children(&table());
+    for lease in held {
+        let used: f64 = family(&below, lease.reference.parse().unwrap_or(0))
+            .iter()
+            .filter_map(|pid| cores.get(pid))
+            .sum();
+        *out.entry(lease.task).or_insert(0.0) += used;
+    }
+    Ok(out)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cores_in_use() -> HashMap<u32, f64> {
+    let ticks = || -> HashMap<u32, f64> {
+        table().into_keys().filter_map(|pid| Some((pid, lineage::proc_ticks(pid)? as f64))).collect()
+    };
+    let before = ticks();
+    let window = Duration::from_millis(500);
+    std::thread::sleep(window);
+    // SAFETY: reads a constant of the system.
+    let rate = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64 * window.as_secs_f64();
+    ticks()
+        .into_iter()
+        .filter_map(|(pid, after)| Some((pid, (after - before.get(&pid)?).max(0.0) / rate)))
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn cores_in_use() -> HashMap<u32, f64> {
+    let (_, text, _) = util::capture(
+        &util::strings(&["ps", "-axo", "pid=,pcpu="]),
+        Path::new("/"),
+        Duration::from_secs(5),
+        &[],
+    );
+    text.lines()
+        .filter_map(|line| {
+            let (pid, percent) = line.trim().split_once(' ')?;
+            Some((pid.parse().ok()?, percent.trim().parse::<f64>().ok()? / 100.0))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{self, Home};
+
+    fn proc(pid: u32, parent: u32, leader: bool, name: &str, session: &str) -> (u32, Proc) {
+        let home = String::new();
+        (pid, Proc { pid, parent, leader, name: name.into(), session: session.into(), home })
+    }
+
+    #[test]
+    fn a_process_is_sorted_by_what_shows_whose_it_is() {
+        let table: Table = [
+            proc(1, 0, true, "init", ""),
+            proc(10, 1, true, "claude", ""),
+            // A call in the foreground or background: the shell's own first environment has no mark.
+            proc(20, 10, true, "bash", ""),
+            proc(21, 20, false, "npm", "S1"),
+            proc(22, 21, false, "node", "S1"),
+            // `nohup server &`: its shell is gone.
+            proc(30, 1, false, "server", "S1"),
+            proc(31, 30, false, "worker", "S1"),
+            // A loop in a subshell.
+            proc(35, 1, false, "bash", ""),
+            proc(36, 35, false, "sleep", "S1"),
+            // Made itself a daemon.
+            proc(40, 1, true, "gradle", "S1"),
+            // Runs under something the session does not own.
+            proc(50, 1, true, "tmux", ""),
+            proc(51, 50, true, "bash", ""),
+            proc(52, 51, false, "vim", "S1"),
+            // Another session's, and nobody's.
+            proc(60, 1, false, "server", "S2"),
+            proc(61, 1, false, "server", ""),
+            // The hook itself, and a command beside it.
+            proc(70, 10, true, "sh", ""),
+            proc(71, 70, false, "harness", "S1"),
+            proc(72, 70, false, "tee", "S1"),
+        ]
+        .into();
+        let spared = HashSet::from([71, 70, 10, 1]);
+        let sorted = sort_out(&table, |one| one.session == "S1", Some(10), &spared);
+        assert_eq!(sorted, Sorted { running: vec![20], detached: vec![30, 35], unknown: vec![40, 51] });
+        // The agent unknown: nothing below it is taken.
+        let sorted = sort_out(&table, |one| one.session == "S1", None, &spared);
+        assert_eq!(sorted.running, Vec::<u32>::new());
+        assert_eq!(sorted.detached, vec![30, 35]);
+    }
+
+    #[test]
+    fn the_mark_is_read_from_what_ps_prints_behind_the_command() {
+        let found = ps_line("  42   1  41 /opt/bin/node server.js HOME=/h HARNESS_SESSION=S1 HARNESS_HOME=/x").unwrap();
+        assert_eq!((found.pid, found.parent, found.leader), (42, 1, false));
+        assert_eq!((found.name.as_str(), found.session.as_str(), found.home.as_str()), ("node", "S1", "/x"));
+        assert!(ps_line("  PID PPID").is_none());
+    }
+
+    #[test]
+    fn a_container_is_known_only_by_an_id_nothing_else_can_have_printed() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let read = |command: &str, output: &str| containers(&crate::shell::parse(command, "/r", None), output);
+        assert_eq!(read("docker run -d --name db postgres", &format!("{a}\n")), (vec![a.clone()], false));
+        assert_eq!(read("docker pull x && docker run -dit x", &format!("Pulled\n{a}\n")), (vec![a.clone()], false));
+        assert_eq!(read("docker run --rm x make test", "ok"), (vec![], false));
+        assert_eq!(read("docker ps -q --no-trunc", &a), (vec![], false));
+        for (command, output) in [
+            ("docker run -d x", String::new()),
+            ("docker run -d x", format!("{a}\n{b}\n")),
+            ("docker run -d x > /dev/null; docker ps -q --no-trunc", b.clone()),
+            ("docker stop old && docker run -d x", b.clone()),
+            ("docker -H tcp://far run -d x", a.clone()),
+            ("DOCKER_HOST=tcp://far docker run -d x", a.clone()),
+            ("ssh far docker run -d x", a.clone()),
+            ("podman run -d x", a.clone()),
+            ("docker compose up -d", String::new()),
+        ] {
+            assert_eq!(read(command, &output), (vec![], true), "{command}");
+        }
+    }
+
+    struct World {
+        project: Project,
+        home: Home,
+    }
+
+    fn world(prefix: &str) -> World {
+        let home = Home::new(prefix);
+        let repo = home.dir.path().join("repo");
+        testutil::repository(&repo);
+        std::fs::create_dir_all(paths::home()).unwrap();
+        std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
+        World { project: Project::new(&repo), home }
+    }
+
+    impl World {
+        fn owner<'a>(&'a self, session: &'a str) -> Owner<'a> {
+            Owner { project: &self.project, session, task: "T-1" }
+        }
+
+        fn command(&self, line: &str) -> (Vec<Lease>, Vec<String>) {
+            let segments = crate::shell::parse(line, self.project.root.to_str().unwrap(), None);
+            note_command(&self.owner("S1"), &segments, "", "2020-01-01T00:00:00Z").unwrap()
+        }
+
+        fn run(&self) -> Vec<String> {
+            let mut lines = Vec::new();
+            run(&mut |line| lines.push(line.to_string())).unwrap();
+            lines
+        }
+
+        fn worktree(&self, name: &str) -> PathBuf {
+            let tree = self.home.dir.path().join(name);
+            let shown = tree.to_str().unwrap();
+            testutil::git(&self.project.root, &["git", "worktree", "add", "-q", "-b", name, shown]);
+            tree
+        }
+    }
+
+    #[test]
+    fn a_worktree_the_session_made_goes_when_it_ends_unless_something_would_be_lost() {
+        let world = world("reclaim-tree-");
+        let clean = world.worktree("clean");
+        let dirty = world.worktree("dirty");
+        let lived = world.worktree("lived");
+        std::fs::write(dirty.join("new.txt"), "work").unwrap();
+        for name in ["clean", "dirty", "lived"] {
+            let (made, unknown) = world.command(&format!("git worktree add -b {name} ../{name} && ls"));
+            assert_eq!((made.len(), unknown.len()), (1, 0), "{name}: {unknown:?}");
+            assert_eq!((made[0].task.as_str(), made[0].auto), ("T-1", true));
+        }
+        assert!(world.command("git worktree add -b clean ../clean").0.is_empty(), "once");
+        assert_eq!(world.command("git worktree add ../nowhere").0.len(), 0);
+        let dir = tasks::task_dir("T-9");
+        std::fs::create_dir_all(&dir).unwrap();
+        let task = json!({"id": "T-9", "state": "active", "root": lived});
+        util::write_json(&dir.join("task.json"), &task, util::DEFAULT_MODE).unwrap();
+
+        assert!(world.run().is_empty(), "nothing is due while the session lasts");
+        leases::end_session("S2").unwrap();
+        assert!(world.run().is_empty(), "another session's end is not its end");
+        leases::end_session("S1").unwrap();
+        let lines = world.run().join("\n");
+        assert!(!clean.exists() && dirty.join("new.txt").is_file() && lived.is_dir(), "{lines}");
+        assert!(lines.contains("open task T-9 works there"), "{lines}");
+        let kept = leases::all_leases(None, "").unwrap();
+        assert!(kept.len() == 2 && kept.iter().all(|lease| !lease.kept.is_empty()));
+        assert!(due().unwrap().is_empty(), "not tried again at every hook");
+    }
+
+    #[test]
+    fn a_worktree_somebody_stands_in_is_kept() {
+        let world = world("reclaim-stood-in-");
+        let tree = world.worktree("stood");
+        world.command("git worktree add -b stood ../stood");
+        leases::end_session("S1").unwrap();
+        let mut someone = std::process::Command::new("sleep").arg("60").current_dir(&tree).spawn().unwrap();
+        let lines = world.run().join("\n");
+        someone.kill().unwrap();
+        someone.wait().unwrap();
+        assert!(tree.is_dir() && lines.contains(&format!("process {} works there", someone.id())), "{lines}");
+    }
+
+    #[test]
+    fn a_worktree_from_before_the_session_is_not_taken() {
+        let world = world("reclaim-old-tree-");
+        world.worktree("old");
+        let segments = crate::shell::parse("git worktree add ../old", world.project.root.to_str().unwrap(), None);
+        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", "2999-01-01T00:00:00Z").unwrap();
+        assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
+    }
+
+    #[test]
+    fn what_is_due_by_itself() {
+        let mut world = world("reclaim-due-");
+        world.home.set_more("HARNESS_NOW", "2026-01-01T00:00:00Z");
+        let me = std::process::id();
+        let alive = format!("{me} {}", leases::process_start(me));
+        let id = "c".repeat(64);
+        let found = |agent: &str| {
+            leases::add_found(&world.project, "container", &id, "", "", "S1", agent, None).unwrap()
+        };
+        assert!(over(&found(&alive)).is_none());
+        assert!(over(&found("999999999 tick 1")).unwrap().contains("is gone"), "a crashed session");
+        assert!(over(&found(&format!("{me} tick 1"))).is_some(), "its number belongs to another process now");
+        let live = found(&alive);
+        let blind = found("");
+        assert!(over(&blind).is_none());
+        let add = |kind: &str, reference: &str, cleanup: &str| {
+            leases::add(Some(&world.project), kind, reference, "1h", "", cleanup, "").unwrap()
+        };
+        let by_hand = add("container", "db", "");
+        assert!(over(&by_hand).is_none());
+        let (path, command) = (add("path", "build", ""), add("container", "web", "docker stop web"));
+        std::env::set_var("HARNESS_NOW", "2026-01-02T00:00:00Z");
+        assert!(over(&live).is_none(), "a quiet session is not over while its agent lives");
+        assert!(over(&blind).is_some() && over(&by_hand).is_some());
+        assert!(over(&path).is_none() && over(&command).is_none(), "left to `harness gc`");
+    }
+
+    #[test]
+    fn holding_something_by_hand_replaces_what_a_hook_assumed() {
+        let world = world("reclaim-by-hand-");
+        let id = "d".repeat(64);
+        leases::add_found(&world.project, "container", &id, "", "", "S1", "", None).unwrap();
+        leases::add(Some(&world.project), "container", &id, "3d", "", "", "").unwrap();
+        leases::end_session("S1").unwrap();
+        let held = leases::all_leases(None, "").unwrap();
+        assert_eq!((held.len(), held[0].auto), (1, false));
+        assert!(over(&held[0]).is_none());
+    }
+
+    /// The real process table: what a shell leaves behind, as `nohup … &` does. macOS hides the environment
+    /// of the programs it ships, `sleep` among them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_left_behind_is_registered_and_stopped_when_its_session_ends() {
+        let world = world("reclaim-process-");
+        let start = |session: &str, before: &str| -> u32 {
+            let line = format!("{before} sleep 60 >/dev/null 2>&1 & echo $!");
+            let env = vec![("HARNESS_SESSION".to_string(), session.to_string())];
+            let (_, out, _) =
+                util::capture(&util::strings(&["sh", "-c", &line]), &std::env::temp_dir(), util::GIT_TIMEOUT, &env);
+            out.trim().parse().unwrap()
+        };
+        let (mine, other, daemon) = (start("S1", "nohup"), start("S2", "nohup"), start("S1", "setsid"));
+        std::thread::sleep(Duration::from_millis(300)); // until each is the program it was started for
+        let made = note_processes(&world.owner("S1"), false).unwrap();
+        let pids: Vec<&str> = made.iter().map(|lease| lease.reference.as_str()).collect();
+        assert_eq!(pids, [mine.to_string()], "not the other session's, not the daemon");
+        assert!(note_processes(&world.owner("S1"), true).unwrap().is_empty(), "once");
+        assert!(unknown().unwrap().iter().any(|one| one.0 == daemon));
+
+        leases::end_session("S1").unwrap();
+        let lines = world.run();
+        assert!(lines.len() == 1 && lines[0].starts_with("released process"), "{lines:?}");
+        assert!(leases::process_start(mine).is_empty());
+        for left in [other, daemon] {
+            assert!(!leases::process_start(left).is_empty());
+            // SAFETY: ends a process this test started.
+            unsafe { libc::kill(left as libc::pid_t, libc::SIGKILL) };
+        }
+    }
+
+    #[test]
+    fn a_crossed_threshold_is_told_once_and_names_the_task_that_holds_most() {
+        let world = world("reclaim-pressure-");
+        for (task, size) in [("T-small", 10), ("T-big", 5000)] {
+            let path = world.project.root.join(task);
+            std::fs::create_dir(&path).unwrap();
+            std::fs::write(path.join("data"), vec![0u8; size]).unwrap();
+            leases::add(Some(&world.project), "path", task, "", task, "", "").unwrap();
+        }
+        let settings = config::Resources::default();
+        let at = |disk: f64| note_readings(&BTreeMap::from([("disk", disk), ("cpu", 0.1)]), &settings).unwrap();
+        assert!(!at(89.0));
+        assert!(at(93.0));
+        assert!(take_notice().is_none(), "not measured yet");
+        measure().unwrap();
+        let notice = take_notice().unwrap();
+        assert!(notice.contains("93% full") && notice.contains("task T-big"), "{notice}");
+        assert!(take_notice().is_none());
+        assert!(!at(95.0) && !at(88.0) && !at(91.0), "hovering is not news");
+        measure().unwrap();
+        assert!(take_notice().is_none());
+        assert!(!at(50.0) && at(92.0), "it is after it went away");
+        let off = config::Resources { disk_percent: 0.0, ..settings };
+        assert!(!note_readings(&BTreeMap::from([("disk", 99.0)]), &off).unwrap());
+
+        let busy = BTreeMap::from([("cpu", 3.0)]);
+        assert!(note_readings(&busy, &config::Resources::default()).unwrap());
+        measure().unwrap();
+        assert!(take_notice().unwrap().contains("No registered process"));
+        assert_eq!(most(&BTreeMap::from([("T-1".into(), 0.5), ("T-2".into(), 2.0)])).unwrap().0, "task T-2");
+    }
+}

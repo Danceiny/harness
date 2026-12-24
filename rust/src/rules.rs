@@ -185,7 +185,7 @@ mod tests {
             toml::from_str(crate::data::POLICY_DEFAULT).expect("policy.default.toml");
         assert_eq!(
             policy.rule.len(),
-            33,
+            35,
             "the number of built-in tripwires is a documented fact"
         );
         assert_eq!(policy.scenario.len(), 8);

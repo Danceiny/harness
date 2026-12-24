@@ -10,6 +10,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
+  changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
+  of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
+  Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
+- **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
+  `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
+  order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next
+  prompt says so. **If you relied on it:** between equal tasks the one the human spoke about last now comes first,
+  instead of the oldest.
+- **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
+  report the end of one.
 - **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
   hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
   says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and

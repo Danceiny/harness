@@ -55,11 +55,11 @@ the work.
 
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
-| 1. Engineering method | 16 | 1 | 8 | 7 | 0 | 0.4 |
+| 1. Engineering method | 16 | 2 | 7 | 7 | 0 | 0.4 |
 | 2. Harness and authorization | 7 | 4 | 3 | 0 | 0 | 0.3 |
 | 3. How to express | 2 | 1 | 1 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 7 | 4 | 0 | 0 | 0.3 |
-| **All** | **36** | **13** | **16** | **7** | **0** | |
+| **All** | **36** | **14** | **15** | **7** | **0** | |
 
 The counts are the rows below: M11, built in part, is counted under Partial. The table said 34 requirements
 and 11 built until 2026-12-20; it had not been recounted since H7 and X1 were built.
@@ -109,8 +109,8 @@ Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.js
 
 | # | Requirement | Today | How it becomes a mechanism | Release |
 |---|---|---|---|---|
-| M1 | Priority: urgent × important | **partial** — P0–P3 is computed and the board is ordered by it, but `important` is true by default, no reason is recorded, and nothing re-ranks when a message arrives. The priority playbook now ranks harm already happening above exposure that is only possible, asks for four sentences (happening, possible, the human's last order, next step), and says a human re-rank is executed; the board still does not apply that comparison | A task states why it is urgent and why it matters, and whether the harm is already happening or only possible. A new message, a deadline or a mode change re-ranks the board — happening harm first, then the human's stated order — and the next prompt says what moved and why | 0.4 |
-| M2 | Efficiency against quality: no over-verification | **partial** — a passed check is reused while the tree is unchanged; the *depth* of verification is advice | Every task carries a risk class (from the paths it touches); risk × time left selects the checks and caps the minutes spent verifying; `harness retro` shows the share of time that went to verification | 0.4 |
+| M1 | Priority: urgent × important | **built** — a task records why it is urgent and important and whether harm is under way; the board names what has no reason, and orders by harm under way, the human's stated order (`harness task order`), then severity and priority. A message, a deadline or stated harm re-ranks it, and the next prompt says what moved and why. A clock-mode change re-ranks only through the deadline behind it | A task states why it is urgent and why it matters, and whether the harm is already happening or only possible. A new message, a deadline or a mode change re-ranks the board — happening harm first, then the human's stated order — and the next prompt says what moved and why | 0.4 |
+| M2 | Efficiency against quality: no over-verification | **partial** — `[risk.low]` and `[risk.high]` set the least a change is checked by, from the paths it touches and what is at stake; `harness retro` shows the share of time that went to checks. Time left does not yet select checks or cap the minutes, and a project has to declare its levels | Every task carries a risk class (from the paths it touches); risk × time left selects the checks and caps the minutes spent verifying; `harness retro` shows the share of time that went to verification | 0.4 |
 | M3 | … and no tunnel vision | **advice** — the stall rule stops an agent that hits the same wall ten times; "widen before you dig" is a page | A hook counts tool calls and time on one branch; past a share of what is left, or after the same command fails three times, it requires a one-line checkpoint: goal, where this branch stands, the other routes | 0.4 |
 | M4 | Business architecture (Conway) | **advice** | The project declares which team owns which directory; a change that crosses two owners needs an owner map in its design note, and the stop gate refuses without it | 0.4 |
 | M5 | Technical architecture: domains, repositories, services, clusters | **advice** | Architecture rules become project checks that fire on the paths they protect ("the domain does not import infrastructure", "no table or column without an approval") — the gates hotel-be runs by hand, declared once | 0.4 |

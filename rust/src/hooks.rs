@@ -404,7 +404,11 @@ fn dispatch(run: &mut Run) -> Result<()> {
         "permission-request" => permission_request(run),
         "post-tool" => post_tool(run),
         "post-tool-failure" => post_tool_failure(run),
-        "stop" => stop(run),
+        "stop" => {
+            stop(run)?;
+            quiet("housekeeping", || turn_over(run));
+            Ok(())
+        }
         "pre-compact" => pre_compact(run),
         "session-end" => session_end(run),
         _ => Ok(()),
@@ -737,6 +741,9 @@ struct SessionState {
     pending_outputs: Vec<String>,
     id: String,
     tools: i64,
+    /// When the turn under way began; empty once it was let end.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    turn: String,
     stop: StopState,
     mode: String,
     agent: String,
@@ -1201,7 +1208,11 @@ fn prompt(run: &mut Run) -> Result<()> {
             }
         }
     }
+    if let Ok(moved) = crate::order::moved(task.as_ref().map_or("", |task| task.id.as_str())) {
+        notes.extend(moved.into_iter().take(3));
+    }
     let spoke = util::iso(util::now());
+    state.turn = spoke.clone();
     state.stop = StopState {
         prompted: spoke,
         ..StopState::default()
@@ -1887,11 +1898,7 @@ fn next_in_queue(
         })
         .collect();
     let moment = util::now();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    runnable.sort_by(|a, b| {
-        tasks::sort_key_cached(a, Some(moment), &mut ladders)
-            .cmp(&tasks::sort_key_cached(b, Some(moment), &mut ladders))
-    });
+    crate::order::sort(&mut runnable, moment);
     let first = runnable.first().cloned();
     Ok((runnable, first))
 }
@@ -2593,6 +2600,23 @@ fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
         &format!("{}\0{}\0{}", util::git_head(&root), tree, runs),
         util::DEFAULT_DIGEST_LENGTH,
     )
+}
+
+/// Put on record how long a turn took, once it is over: what [`crate::retro`] measures the time
+/// spent on verification against.
+fn turn_over(run: &Run) -> Result<()> {
+    if run.code != 0 || run.zc.is_some() || run.delegated() {
+        return Ok(());
+    }
+    let mut state = load_session(run);
+    let prompted = std::mem::take(&mut state.turn);
+    if prompted.is_empty() {
+        return Ok(());
+    }
+    save_session(run, &mut state)?;
+    let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
+    journal::log("turn", run.project.as_ref(), vec![("duration_s", Value::from(took))]);
+    Ok(())
 }
 
 /// The background work this session is woken by, as one digest of its ids; empty when there is none.

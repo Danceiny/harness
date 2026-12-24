@@ -614,6 +614,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("not_urgent", "").with_long("not-urgent"),
                 flag("important", "important (the default)"),
                 flag("not_important", "").with_long("not-important"),
+                opt("why_urgent", "why it cannot wait").with_long("why-urgent").with_value_name("REASON"),
+                opt("why_important", "why it matters").with_long("why-important").with_value_name("REASON"),
+                opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk").with_value_name("now|possible"),
                 append("origin", "M-n", "the human message it came from").with_long("from"),
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
@@ -899,6 +902,14 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("not_urgent", "").with_long("not-urgent"),
                 flag("important", ""),
                 flag("not_important", "").with_long("not-important"),
+                ArgSpec { default: None, ..opt("why_urgent", "why it cannot wait; empty clears it") }
+                    .with_long("why-urgent")
+                    .with_value_name("REASON"),
+                ArgSpec { default: None, ..opt("why_important", "why it matters; empty clears it") }
+                    .with_long("why-important")
+                    .with_value_name("REASON"),
+                ArgSpec { default: None, ..opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk; none") }
+                    .with_value_name("now|possible|none"),
                 ArgSpec {
                     default: None,
                     ..opt(
@@ -927,6 +938,25 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![],
+        );
+
+        entry(
+            &mut all,
+            "task order",
+            "Put the human's own order on the board, first to last. Harm under way still goes first.",
+            false,
+            vec![
+                opt("said", "the human message that said so (an agent needs one)")
+                    .with_long("from")
+                    .with_value_name("M-n"),
+                flag("clear", "go back to the computed order"),
+            ],
+            vec![PosSpec {
+                id: "tasks",
+                kind: PosKind::Many,
+                choices: &[],
+                help: "task ids, first to last",
+            }],
         );
 
         // --- definition of done ---
@@ -969,7 +999,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class.",
+            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
             false,
             vec![
                 required("why", ""),

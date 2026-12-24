@@ -150,7 +150,7 @@ task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task detach	--session
 task due	--task -t
-task edit	--goal --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent -t
+task edit	--goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
 task export	--out
 task focus	--from
@@ -158,7 +158,8 @@ task fork	--check --dod --due --goal --important --no-focus --not-important --no
 task import	--root --to
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
-task new	--check --dod --due --expect --from --goal --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent
+task new	--check --dod --due --expect --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent --why-important --why-urgent
+task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t
 task relate	

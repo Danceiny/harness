@@ -360,18 +360,55 @@ environment: the Sandbox's image, or this computer.
 - `--task` files the evidence under a task. It does not tick the task's `verify` item, which is checked where
   the task's files are mounted on this computer.
 
+### Check before a publish
+
+```sh
+harness verify --workspace box:b --publishable
+```
+
+It passes, and prints the command to run, only when that Commit may become main's next head:
+
+- the last verification of this tree passed, wherever it ran;
+- the project's contract is not weaker than the accepted one;
+- the Branch has taken in main's head. If main moved: `layerfs branch merge <project> <branch> main`, mount
+  again, verify again.
+
+The command names both ends: `layerfs branch publish <project> <branch> --at <Commit> --expected <main>`. A
+later Commit on the Branch does not go along, and LayerFS refuses when main moved after the check.
+
+Where harness's hooks run, the agent's own `layerfs branch publish` meets the same check, and no approval gets
+past it. After the check you are asked once per project, until
+[three approvals](authorization.md#continuous-authorization-three-in-a-row) make it standing. `--force` skips only the
+question whether main moved, and asks every time, as `layerfs store remove` and `layerfs project delete` do. A
+project with no `.harness/project.toml`, on the Branch or on main, is only asked about.
+
+What the agent runs through `layerfs workspace exec` is read by the same rules as a command here. A push that
+does not name its branch asks, because harness cannot see which branch is checked out in there. LayerFS's MCP
+tools `branch_publish`, `store_remove`, `project_delete` and `workspace_exec` are read as their commands when the
+server's name contains `layerfs`.
+
+**This is a check agents cooperate with, not a lock on main.** LayerFS does not know about it: a script, the
+SDK, a person at a terminal or an agent without harness's hooks publishes as before.
+
+### Files git ignores
+
 Inside a Workspace mounted on this computer, plain `harness verify`, `harness dod check` and the stop hook also
 see the files git ignores: a changed one runs the gate again, and so does a new LayerFS Commit. What the gate
 itself writes does not. Someone else's write to an ignored file while the gate runs cannot be told from the
 gate's own.
 
-**What was run.** LayerFS 2.0.0 built from source, on Linux, with `host` mounts and a Sandbox of the namespaces
+### What was run
+
+LayerFS 2.0.0 built from source, on Linux, with `host` mounts and a Sandbox of the namespaces
 backend: the same steps in both (pass, reuse, break an ignored dependency, commit it, repair it, weaken the
 contract), and in the Sandbox a gate that times out, which is stopped while the agent's own command goes on.
+The publish check ran in both too, through the binary's Claude Code hook with written events: no evidence, a
+weakened contract and a main that moved were refused, LayerFS refused the outdated command as well, and after a
+merge and a new verification the printed command published.
 For identity: two Branches of one project mounted at once, one moved to another path, a third mounted at the
 path it left, and a mount whose records could not be read. **Not run:** macOS (the code there is untested),
-other Sandbox backends, PostgreSQL stores and more than one machine. An agent inside a Sandbox has no harness
-hooks: no tripwires, and no stop gate. LayerFS's own destructive commands have no tripwires either.
+other Sandbox backends, PostgreSQL stores, more than one machine, a live agent session and LayerFS's MCP server.
+An agent inside a Sandbox has no harness hooks: no tripwires, and no stop gate.
 
 ## Orca and CC Switch — `coexist`
 

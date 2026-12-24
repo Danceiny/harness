@@ -1322,6 +1322,8 @@ fn command(
                     nested(&stdin, Some(&host), scope, out, depth);
                 }
             }
+        } else if name == "layerfs" && rest.len() > 3 && rest[0] == "workspace" && rest[1] == "exec" {
+            workspace_script(&rest[2..], scope, out, depth);
         } else if name == "kubectl"
             && rest.iter().any(|word| word == "exec")
             && rest.iter().any(|word| word == "--")
@@ -1387,6 +1389,41 @@ fn command(
         return made;
     }
     made
+}
+
+/// `layerfs workspace exec <workspace> <command> [--cwd D]`: read as if run in the Workspace's folder in a
+/// Sandbox. This computer has no such folder, so nothing is looked up in the session's own by mistake.
+fn workspace_script(rest: &[String], scope: &Scope, out: &mut Vec<Segment>, depth: usize) {
+    let (mut named, mut folder, mut index) = (Vec::new(), String::new(), 0usize);
+    while index < rest.len() {
+        let word = rest[index].as_str();
+        match word {
+            "--cwd" | "--env" | "--caller" | "--with" => {
+                index += 1;
+                if word == "--cwd" {
+                    folder = rest.get(index).cloned().unwrap_or_default();
+                }
+            }
+            _ if word.starts_with("--cwd=") => folder = word["--cwd=".len()..].to_string(),
+            _ if word.starts_with("--") => {}
+            _ => named.push(word),
+        }
+        index += 1;
+    }
+    let (Some(workspace), Some(script)) = (named.first(), named.get(1)) else {
+        return;
+    };
+    if depth >= MAX_DEPTH || script.trim().is_empty() {
+        return;
+    }
+    let name = workspace.rsplit(':').next().unwrap_or("");
+    let mut inner = scope.child(None);
+    inner.cwd = normpath(&format!(
+        "{}/{name}/{}",
+        crate::layerfs::WORKSPACES,
+        folder.trim_start_matches('/')
+    ));
+    read_str(script, &mut inner, out, depth + 1);
 }
 
 /// The script of ``sh -c SCRIPT`` (flags may be bundled, as in ``bash -lc``), else empty.

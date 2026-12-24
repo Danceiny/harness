@@ -1,0 +1,905 @@
+{
+ "task": "T-shop-20260115-charge-each-order-once",
+ "frames": [
+  {
+   "name": "stopped",
+   "board": {
+    "schema": "harness.board/v1",
+    "at": "2026-01-15T09:40:00Z",
+    "engineer": {
+     "id": "ada-vm",
+     "name": "Ada",
+     "role": "backend engineer"
+    },
+    "requests": [
+     {
+      "project_name": "shop",
+      "id": "R-20260115-540c54",
+      "state": "pending",
+      "scenario": "data-loss",
+      "scope": "shop.charges#9b08046300",
+      "what": "Delete the 312 duplicate charge records",
+      "reason": "",
+      "command": "psql shop -f delete-duplicates.sql",
+      "project": "shop@a96a2394",
+      "checkout": "a96a2394",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "origin": "declared",
+      "created": "2026-01-15T09:40:00Z",
+      "decided": "",
+      "via": "",
+      "note": "",
+      "level": "red",
+      "target": "shop.charges",
+      "facts": [],
+      "plan": {
+       "impact": "312 rows leave the charges table; refunds can no longer point at them",
+       "rollback": "None after the nightly backup is replaced",
+       "no_rollback": "",
+       "evidence": "",
+       "at": "2026-01-15T09:40:00Z"
+      },
+      "once": false
+     }
+    ],
+    "asks": [],
+    "open": [
+     {
+      "id": "T-shop-20260115-charge-each-order-once",
+      "title": "Charge each order once",
+      "goal": "Two taps on Pay must not charge a customer twice",
+      "state": "active",
+      "priority": "P0",
+      "severity": "",
+      "root": "~/shop",
+      "branch": "main",
+      "in_hand": true,
+      "created": "2026-01-15T09:00:00Z",
+      "updated": "2026-01-15T09:00:00Z",
+      "deadline": "2026-01-15T12:00:00Z",
+      "closed": null,
+      "summary": "",
+      "blocked": null,
+      "acceptance": {
+       "checked_at": "2026-01-15T09:40:00Z",
+       "tree": "same",
+       "head": "",
+       "items": [
+        {
+         "id": "acceptance",
+         "text": "The task states its own acceptance",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "inbox",
+         "text": "Every human message is triaged",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "approvals",
+         "text": "No authorization request for this task is still pending",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "handoff",
+         "text": "The handoff is current and portable",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "verify",
+         "text": "The project's verification passes on this tree",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "E-20260115-bc883c",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "committed",
+         "text": "The work is committed (no stray changes)",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "pushed",
+         "text": "HEAD is on a remote branch",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "leases",
+         "text": "Nothing started for this task is still held",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D1",
+         "text": "A retried order is charged once",
+         "source": "task",
+         "status": "fail",
+         "evidence": "E-20260115-c4c59a",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D2",
+         "text": "The client keeps its order ID on a retry",
+         "source": "task",
+         "status": "fail",
+         "evidence": "E-20260115-7760f8",
+         "why": "",
+         "waived_until": ""
+        }
+       ]
+      }
+     },
+     {
+      "id": "T-shop-20260115-export-orders-as-csv",
+      "title": "Export orders as CSV",
+      "goal": "",
+      "state": "queued",
+      "priority": "P1",
+      "severity": "",
+      "root": "~/shop",
+      "branch": "main",
+      "in_hand": false,
+      "created": "2026-01-15T09:00:00Z",
+      "updated": "2026-01-15T09:00:00Z",
+      "deadline": "2026-01-18T09:00:00Z",
+      "closed": null,
+      "summary": "",
+      "blocked": null,
+      "acceptance": {
+       "checked_at": null,
+       "tree": "unchecked",
+       "head": "",
+       "items": [
+        {
+         "id": "D1",
+         "text": "Finance opened the file",
+         "source": "task",
+         "status": "unchecked",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D2",
+         "text": "The export has a header row",
+         "source": "task",
+         "status": "unchecked",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        }
+       ]
+      }
+     }
+    ],
+    "closed": []
+   },
+   "evidence": {
+    "E-20260115-7760f8": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-7760f8",
+      "label": "D2",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "grep -q orderId client.js",
+      "cwd": ".",
+      "started": "2026-01-15T09:40:00Z",
+      "duration_s": 0.01,
+      "exit_code": 2,
+      "timed_out": false,
+      "head": "fdec3bd4a1d33f0f06d726274ffa0aff4bf2465b",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-7760f8"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "a6b1410b2a4c4a06fab576f7988fb02709151ec3ccfcffdf915e98165bb82934"
+     },
+     "recorded_by": null,
+     "output": "grep: client.js: No such file or directory",
+     "output_complete": false
+    },
+    "E-20260115-bc883c": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-bc883c",
+      "label": "verify",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "test -f charge.sh",
+      "cwd": ".",
+      "started": "2026-01-15T09:40:00Z",
+      "duration_s": 0.01,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "fdec3bd4a1d33f0f06d726274ffa0aff4bf2465b",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-bc883c"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "fe48b80ffa318a917ba0108b39257dd826735ad4ccbcd5dd4111e02329c80169"
+     },
+     "recorded_by": null,
+     "output": "",
+     "output_complete": false
+    },
+    "E-20260115-c4c59a": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-c4c59a",
+      "label": "D1",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "sh retry.sh",
+      "cwd": ".",
+      "started": "2026-01-15T09:40:00Z",
+      "duration_s": 0.01,
+      "exit_code": 1,
+      "timed_out": false,
+      "head": "fdec3bd4a1d33f0f06d726274ffa0aff4bf2465b",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-c4c59a"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "b69f176d6bde0fccdb0c5b51f2cc2ecaefd8fa7af877ba140d51208f6e3102b6"
+     },
+     "recorded_by": null,
+     "output": "Single tap: 1   Retry: 2   Separate orders: 2",
+     "output_complete": false
+    }
+   },
+   "handoff": {
+    "T-shop-20260115-charge-each-order-once": {
+     "schema": "harness.handoff/v1",
+     "task": "T-shop-20260115-charge-each-order-once",
+     "path": "~/.harness/engineers/default/tasks/T-shop-20260115-charge-each-order-once/HANDOFF.md",
+     "checkpoints": [
+      "2026-01-15T09:00:00Z created",
+      "2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice."
+     ],
+     "text": "# Handoff — Charge each order once\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Charge each order once (`T-shop-20260115-charge-each-order-once`) |\n| State | active · P0 |\n| Due | 2026-01-15T12:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T09:00:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Goal** — Two taps on Pay must not charge a customer twice\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` A retried order is charged once — check: `sh retry.sh`\n- [ ] `D2` The client keeps its order ID on a retry — check: `grep -q orderId client.js`\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n- 2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.\n"
+    },
+    "T-shop-20260115-export-orders-as-csv": {
+     "schema": "harness.handoff/v1",
+     "task": "T-shop-20260115-export-orders-as-csv",
+     "path": "~/.harness/engineers/default/tasks/T-shop-20260115-export-orders-as-csv/HANDOFF.md",
+     "checkpoints": [
+      "2026-01-15T09:00:00Z created"
+     ],
+     "text": "# Handoff — Export orders as CSV\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Export orders as CSV (`T-shop-20260115-export-orders-as-csv`) |\n| State | queued · P1 |\n| Due | 2026-01-18T09:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T09:00:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` Finance opened the file\n- [ ] `D2` The export has a header row — check: `true`\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n"
+    }
+   }
+  },
+  {
+   "name": "fixed",
+   "board": {
+    "schema": "harness.board/v1",
+    "at": "2026-01-15T10:25:00Z",
+    "engineer": {
+     "id": "ada-vm",
+     "name": "Ada",
+     "role": "backend engineer"
+    },
+    "requests": [],
+    "asks": [],
+    "open": [
+     {
+      "id": "T-shop-20260115-charge-each-order-once",
+      "title": "Charge each order once",
+      "goal": "Two taps on Pay must not charge a customer twice",
+      "state": "active",
+      "priority": "P0",
+      "severity": "",
+      "root": "~/shop",
+      "branch": "main",
+      "in_hand": true,
+      "created": "2026-01-15T09:00:00Z",
+      "updated": "2026-01-15T10:25:00Z",
+      "deadline": "2026-01-15T12:00:00Z",
+      "closed": null,
+      "summary": "",
+      "blocked": null,
+      "acceptance": {
+       "checked_at": "2026-01-15T10:25:00Z",
+       "tree": "same",
+       "head": "",
+       "items": [
+        {
+         "id": "acceptance",
+         "text": "The task states its own acceptance",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "inbox",
+         "text": "Every human message is triaged",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "approvals",
+         "text": "No authorization request for this task is still pending",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "handoff",
+         "text": "The handoff is current and portable",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "verify",
+         "text": "The project's verification passes on this tree",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "E-20260115-eebb34",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "committed",
+         "text": "The work is committed (no stray changes)",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "pushed",
+         "text": "HEAD is on a remote branch",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "leases",
+         "text": "Nothing started for this task is still held",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D1",
+         "text": "A retried order is charged once",
+         "source": "task",
+         "status": "pass",
+         "evidence": "E-20260115-2ff336",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D2",
+         "text": "The client keeps its order ID on a retry",
+         "source": "task",
+         "status": "pass",
+         "evidence": "E-20260115-6a24ad",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D3",
+         "text": "Two retries at the same moment charge once",
+         "source": "task",
+         "status": "waived",
+         "evidence": "",
+         "why": "Needs the staging database; planned with the load test",
+         "waived_until": "2026-01-22T10:25:00Z"
+        }
+       ]
+      }
+     },
+     {
+      "id": "T-shop-20260115-export-orders-as-csv",
+      "title": "Export orders as CSV",
+      "goal": "",
+      "state": "queued",
+      "priority": "P1",
+      "severity": "",
+      "root": "~/shop",
+      "branch": "main",
+      "in_hand": false,
+      "created": "2026-01-15T09:00:00Z",
+      "updated": "2026-01-15T09:00:00Z",
+      "deadline": "2026-01-18T09:00:00Z",
+      "closed": null,
+      "summary": "",
+      "blocked": null,
+      "acceptance": {
+       "checked_at": null,
+       "tree": "unchecked",
+       "head": "",
+       "items": [
+        {
+         "id": "D1",
+         "text": "Finance opened the file",
+         "source": "task",
+         "status": "unchecked",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D2",
+         "text": "The export has a header row",
+         "source": "task",
+         "status": "unchecked",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        }
+       ]
+      }
+     }
+    ],
+    "closed": []
+   },
+   "evidence": {
+    "E-20260115-2ff336": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-2ff336",
+      "label": "D1",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "sh retry.sh",
+      "cwd": ".",
+      "started": "2026-01-15T10:25:00Z",
+      "duration_s": 0.02,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-2ff336"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "f27bb674a336991e91208b21393a23086e92dca0f8be45e65615a78cba96bf64"
+     },
+     "recorded_by": null,
+     "output": "Single tap: 1   Retry: 1   Separate orders: 2",
+     "output_complete": false
+    },
+    "E-20260115-6a24ad": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-6a24ad",
+      "label": "D2",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "grep -q orderId client.js",
+      "cwd": ".",
+      "started": "2026-01-15T10:25:00Z",
+      "duration_s": 0.01,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-6a24ad"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "1a458b9c31cb5075890b380910f964f7bc2d5450f20f4bd3dfa2ca22edea08ef"
+     },
+     "recorded_by": null,
+     "output": "",
+     "output_complete": false
+    },
+    "E-20260115-eebb34": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-eebb34",
+      "label": "verify",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "test -f charge.sh",
+      "cwd": ".",
+      "started": "2026-01-15T10:25:00Z",
+      "duration_s": 0.01,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-eebb34"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "acc037b6d608aafe61224ad6a73bee0795845d2c445804f7b2f0a72000fb7f40"
+     },
+     "recorded_by": null,
+     "output": "",
+     "output_complete": false
+    }
+   },
+   "handoff": {
+    "T-shop-20260115-charge-each-order-once": {
+     "schema": "harness.handoff/v1",
+     "task": "T-shop-20260115-charge-each-order-once",
+     "path": "~/.harness/engineers/default/tasks/T-shop-20260115-charge-each-order-once/HANDOFF.md",
+     "checkpoints": [
+      "2026-01-15T09:00:00Z created",
+      "2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.",
+      "2026-01-15T10:25:00Z Orders are deduplicated by ID and the retry check passes. Concurrent retries are untested."
+     ],
+     "text": "# Handoff — Charge each order once\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Charge each order once (`T-shop-20260115-charge-each-order-once`) |\n| State | active · P0 |\n| Due | 2026-01-15T12:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T10:25:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Goal** — Two taps on Pay must not charge a customer twice\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` A retried order is charged once — check: `sh retry.sh`\n- [ ] `D2` The client keeps its order ID on a retry — check: `grep -q orderId client.js`\n- [x] `D3` Two retries at the same moment charge once — waived until 2026-01-22T10:25:00Z — Needs the staging database; planned with the load test\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n- 2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.\n- 2026-01-15T10:25:00Z Orders are deduplicated by ID and the retry check passes. Concurrent retries are untested.\n"
+    },
+    "T-shop-20260115-export-orders-as-csv": {
+     "schema": "harness.handoff/v1",
+     "task": "T-shop-20260115-export-orders-as-csv",
+     "path": "~/.harness/engineers/default/tasks/T-shop-20260115-export-orders-as-csv/HANDOFF.md",
+     "checkpoints": [
+      "2026-01-15T09:00:00Z created"
+     ],
+     "text": "# Handoff — Export orders as CSV\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Export orders as CSV (`T-shop-20260115-export-orders-as-csv`) |\n| State | queued · P1 |\n| Due | 2026-01-18T09:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T09:00:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` Finance opened the file\n- [ ] `D2` The export has a header row — check: `true`\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n"
+    }
+   }
+  },
+  {
+   "name": "accepted",
+   "board": {
+    "schema": "harness.board/v1",
+    "at": "2026-01-15T10:30:00Z",
+    "engineer": {
+     "id": "ada-vm",
+     "name": "Ada",
+     "role": "backend engineer"
+    },
+    "requests": [],
+    "asks": [],
+    "open": [
+     {
+      "id": "T-shop-20260115-export-orders-as-csv",
+      "title": "Export orders as CSV",
+      "goal": "",
+      "state": "queued",
+      "priority": "P1",
+      "severity": "",
+      "root": "~/shop",
+      "branch": "main",
+      "in_hand": false,
+      "created": "2026-01-15T09:00:00Z",
+      "updated": "2026-01-15T09:00:00Z",
+      "deadline": "2026-01-18T09:00:00Z",
+      "closed": null,
+      "summary": "",
+      "blocked": null,
+      "acceptance": {
+       "checked_at": null,
+       "tree": "unchecked",
+       "head": "",
+       "items": [
+        {
+         "id": "D1",
+         "text": "Finance opened the file",
+         "source": "task",
+         "status": "unchecked",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D2",
+         "text": "The export has a header row",
+         "source": "task",
+         "status": "unchecked",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        }
+       ]
+      }
+     }
+    ],
+    "closed": [
+     {
+      "id": "T-shop-20260115-charge-each-order-once",
+      "title": "Charge each order once",
+      "goal": "Two taps on Pay must not charge a customer twice",
+      "state": "done",
+      "priority": "P0",
+      "severity": "",
+      "root": "~/shop",
+      "branch": "main",
+      "in_hand": false,
+      "created": "2026-01-15T09:00:00Z",
+      "updated": "2026-01-15T10:30:00Z",
+      "deadline": "2026-01-15T12:00:00Z",
+      "closed": "2026-01-15T10:30:00Z",
+      "summary": "A retried order is charged once",
+      "blocked": null,
+      "acceptance": {
+       "checked_at": "2026-01-15T10:30:00Z",
+       "tree": "recorded",
+       "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
+       "items": [
+        {
+         "id": "acceptance",
+         "text": "The task states its own acceptance",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "inbox",
+         "text": "Every human message is triaged",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "approvals",
+         "text": "No authorization request for this task is still pending",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "handoff",
+         "text": "The handoff is current and portable",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "verify",
+         "text": "The project's verification passes on this tree",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "E-20260115-eebb34",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "committed",
+         "text": "The work is committed (no stray changes)",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "pushed",
+         "text": "HEAD is on a remote branch",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "leases",
+         "text": "Nothing started for this task is still held",
+         "source": "generic",
+         "status": "pass",
+         "evidence": "",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D1",
+         "text": "A retried order is charged once",
+         "source": "task",
+         "status": "pass",
+         "evidence": "E-20260115-2ff336",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D2",
+         "text": "The client keeps its order ID on a retry",
+         "source": "task",
+         "status": "pass",
+         "evidence": "E-20260115-6a24ad",
+         "why": "",
+         "waived_until": ""
+        },
+        {
+         "id": "D3",
+         "text": "Two retries at the same moment charge once",
+         "source": "task",
+         "status": "waived",
+         "evidence": "",
+         "why": "Needs the staging database; planned with the load test",
+         "waived_until": "2026-01-22T10:25:00Z"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "evidence": {
+    "E-20260115-2ff336": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-2ff336",
+      "label": "D1",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "sh retry.sh",
+      "cwd": ".",
+      "started": "2026-01-15T10:25:00Z",
+      "duration_s": 0.02,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-2ff336"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "f27bb674a336991e91208b21393a23086e92dca0f8be45e65615a78cba96bf64"
+     },
+     "recorded_by": null,
+     "output": "Single tap: 1   Retry: 1   Separate orders: 2",
+     "output_complete": false
+    },
+    "E-20260115-6a24ad": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-6a24ad",
+      "label": "D2",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "grep -q orderId client.js",
+      "cwd": ".",
+      "started": "2026-01-15T10:25:00Z",
+      "duration_s": 0.01,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-6a24ad"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "1a458b9c31cb5075890b380910f964f7bc2d5450f20f4bd3dfa2ca22edea08ef"
+     },
+     "recorded_by": null,
+     "output": "",
+     "output_complete": false
+    },
+    "E-20260115-eebb34": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-eebb34",
+      "label": "verify",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "test -f charge.sh",
+      "cwd": ".",
+      "started": "2026-01-15T10:25:00Z",
+      "duration_s": 0.01,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-eebb34"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "acc037b6d608aafe61224ad6a73bee0795845d2c445804f7b2f0a72000fb7f40"
+     },
+     "recorded_by": null,
+     "output": "",
+     "output_complete": false
+    }
+   },
+   "handoff": {
+    "T-shop-20260115-export-orders-as-csv": {
+     "schema": "harness.handoff/v1",
+     "task": "T-shop-20260115-export-orders-as-csv",
+     "path": "~/.harness/engineers/default/tasks/T-shop-20260115-export-orders-as-csv/HANDOFF.md",
+     "checkpoints": [
+      "2026-01-15T09:00:00Z created"
+     ],
+     "text": "# Handoff — Export orders as CSV\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Export orders as CSV (`T-shop-20260115-export-orders-as-csv`) |\n| State | queued · P1 |\n| Due | 2026-01-18T09:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T09:00:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` Finance opened the file\n- [ ] `D2` The export has a header row — check: `true`\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n"
+    },
+    "T-shop-20260115-charge-each-order-once": {
+     "schema": "harness.handoff/v1",
+     "task": "T-shop-20260115-charge-each-order-once",
+     "path": "~/.harness/engineers/default/tasks/T-shop-20260115-charge-each-order-once/HANDOFF.md",
+     "checkpoints": [
+      "2026-01-15T09:00:00Z created",
+      "2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.",
+      "2026-01-15T10:25:00Z Orders are deduplicated by ID and the retry check passes. Concurrent retries are untested."
+     ],
+     "text": "# Handoff — Charge each order once\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Charge each order once (`T-shop-20260115-charge-each-order-once`) |\n| State | done · P0 |\n| Due | 2026-01-15T12:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T10:30:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Goal** — Two taps on Pay must not charge a customer twice\n\n**Conclusion** — A retried order is charged once\n\n**Closed** — at `c8a8ab0efad2`, 2026-01-15T10:30:00Z; passed: acceptance, inbox, approvals, handoff, verify [E-20260115-eebb34], committed, pushed, leases, D1 [E-20260115-2ff336], D2 [E-20260115-6a24ad]\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [x] `D1` A retried order is charged once — check: `sh retry.sh` — passed [E-20260115-2ff336]\n- [x] `D2` The client keeps its order ID on a retry — check: `grep -q orderId client.js` — passed [E-20260115-6a24ad]\n- [x] `D3` Two retries at the same moment charge once — waived until 2026-01-22T10:25:00Z — Needs the staging database; planned with the load test\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n- 2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.\n- 2026-01-15T10:25:00Z Orders are deduplicated by ID and the retry check passes. Concurrent retries are untested.\n"
+    }
+   }
+  }
+ ]
+}

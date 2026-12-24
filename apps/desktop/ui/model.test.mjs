@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+import { answer, counts, sorted, span, standing, verdict, waiting } from './model.js'
+import { WORDS } from './words.js'
+
+const item = (status, more = {}) => ({ id: status, text: status, source: 'task', status, evidence: '', why: '', waived_until: '', ...more })
+const task = (tree, items, more = {}) => ({ state: 'active', blocked: null, closed: null, acceptance: { tree, items }, ...more })
+
+test('only a pass on the tree it was reached on is a pass', () => {
+  for (const [tree, expected] of [['same', 'pass'], ['recorded', 'pass'], ['changed', 'stale'], ['unknown', 'stale'], ['unchecked', 'stale'], ['later', 'stale']]) {
+    assert.equal(verdict(item('pass'), tree), expected, tree)
+  }
+  for (const status of ['fail', 'waived', 'skip', 'unchecked']) assert.equal(verdict(item(status), 'same'), status)
+  assert.equal(verdict(item('a status of a later version'), 'same'), 'unchecked')
+})
+
+test('nothing but a whole pass is called accepted or ready', () => {
+  const pass = item('pass')
+  assert.equal(standing(task('same', [pass])), 'ready')
+  assert.equal(standing(task('recorded', [pass], { state: 'done', closed: 'x' })), 'accepted')
+  assert.equal(standing(task('recorded', [pass, item('waived')], { state: 'done', closed: 'x' })), 'waived')
+  assert.equal(standing(task('recorded', [], { state: 'done', closed: 'x' })), 'unknown')
+  assert.equal(standing(task('recorded', [pass], { state: 'cancelled', closed: 'x' })), 'cancelled')
+  assert.equal(standing(task('same', [pass, item('fail')])), 'open')
+  assert.equal(standing(task('changed', [pass])), 'changed')
+  assert.equal(standing(task('later', [pass])), 'unknown')
+  assert.equal(standing(task('unchecked', [])), 'unchecked')
+  assert.deepEqual(counts(task('same', [pass, item('fail'), item('skip')])), { passed: 1, total: 2 })
+  assert.deepEqual(counts(task('changed', [pass])), { passed: 0, total: 1 })
+})
+
+test('what is open comes first, and a request names one id', () => {
+  const list = [item('pass', { source: 'generic' }), item('fail', { source: 'generic' }), item('pass'), item('fail')]
+  assert.deepEqual(sorted(list).map(one => [one.source, one.status]), [['task', 'fail'], ['task', 'pass'], ['generic', 'fail'], ['generic', 'pass']])
+  assert.equal(answer('approve', 'R-20260115-540c54'), 'approve R-20260115-540c54 once')
+  assert.equal(answer('deny', 'R-20260115-540c54'), 'deny R-20260115-540c54')
+  assert.throws(() => answer('approve', 'R-1\napprove R-2'))
+  assert.deepEqual([span(5), span(130), span(-60), span(4320)], ['5m', '2h10m', '1h', '3d'])
+})
+
+test('both languages say everything', () => {
+  const shape = value => (value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shape(inner)])) : typeof value)
+  assert.deepEqual(shape(WORDS.zh), shape(WORDS.en))
+})
+
+test('the example goes from stopped to accepted, and everything it names is in it', () => {
+  const demo = JSON.parse(readFileSync(new URL('./demo.json', import.meta.url)))
+  const [stopped, fixed, accepted] = demo.frames
+  const find = frame => [...frame.board.open, ...frame.board.closed].find(one => one.id === demo.task)
+  assert.equal(waiting(stopped.board), 1)
+  assert.equal(standing(find(stopped)), 'open')
+  assert.equal(waiting(fixed.board), 0)
+  assert.equal(standing(find(fixed)), 'waived')
+  assert.ok(find(accepted).closed)
+  for (const frame of demo.frames) {
+    assert.ok(WORDS.en.frames[frame.name])
+    for (const one of [...frame.board.open, ...frame.board.closed]) {
+      assert.ok(frame.handoff[one.id], one.id)
+      for (const { evidence } of one.acceptance.items) if (evidence.startsWith('E-')) assert.ok(frame.evidence[evidence], evidence)
+    }
+  }
+})

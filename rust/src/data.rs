@@ -88,6 +88,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         "token-efficiency.md",
         include_str!("../data/playbooks/token-efficiency.md"),
     ),
+    (
+        "verifiable-environment.md",
+        include_str!("../data/playbooks/verifiable-environment.md"),
+    ),
 ];
 
 /// Document templates by name: `adr`, `design`, `rca`, `status`, `task-brief`, `test-plan`,

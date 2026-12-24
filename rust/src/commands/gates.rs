@@ -1258,14 +1258,21 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
         let task = args.given("task").filter(|task| !task.is_empty());
         let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
-        let (result, note) =
-            tasks::verify_workspace(workspace, task.as_deref(), args.flag("whole"))?;
+        let verify = if args.flag("publishable") {
+            tasks::verify_publishable
+        } else {
+            tasks::verify_workspace
+        };
+        let (result, note) = verify(workspace, task.as_deref(), args.flag("whole"))?;
         let code = say_verdict(&result);
         say(&format!("  {}", result.text));
         if !note.is_empty() {
             say(&format!("  {note}"));
         }
         return Ok(code);
+    }
+    if args.flag("publishable") {
+        bail!("--publishable is about a LayerFS Workspace: add --workspace <sandbox>:<name>");
     }
     let project = project()?;
     let mut task: Option<Task> = None;
@@ -3317,6 +3324,10 @@ pub fn cmd_tool_check(_args: &Args) -> Result<i32> {
 
 pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
     let root = std::env::current_dir().map_err(|error| HarnessError::new(error.to_string()))?;
+    if args.flag("environments") {
+        say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
+        return Ok(EXIT_OK);
+    }
     if args.flag("write") {
         if tools::write(&root)?.is_some() {
             say("Wrote .harness/tools.toml and the tools under .harness/tools/. Review them, adjust them, and commit them with your change.");
@@ -5179,6 +5190,32 @@ mod command_tests {
         sandbox
             .ok("bootstrap", &["bootstrap", "--write"])
             .says("Kept .harness/tools.toml: it is already somebody's work");
+    }
+
+    #[test]
+    fn bootstrap_environments_lists_what_the_repository_describes_and_writes_nothing() {
+        let mut sandbox = Sandbox::new("gates-environments-");
+        fs::write(
+            sandbox.repo.join("Makefile"),
+            "test:\n\ttrue\ntest-integration:\n\ttrue\n",
+        )
+        .unwrap();
+        fs::write(
+            sandbox.repo.join("compose.yaml"),
+            "services:\n  db:\n    image: postgres\n",
+        )
+        .unwrap();
+        sandbox
+            .ok("bootstrap", &["bootstrap", "--environments"])
+            .says("nothing was run")
+            .says("make test-integration")
+            .says("a compose file that starts db")
+            .says("Nothing here names: api, e2e.")
+            .says("harness playbook verifiable-environment");
+        assert!(
+            !sandbox.repo.join(".harness/tools.toml").exists(),
+            "listing environments writes nothing"
+        );
     }
 
     #[test]

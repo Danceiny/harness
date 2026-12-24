@@ -44,3 +44,27 @@ fn the_panel_reads_the_schemas_the_binary_writes() {
         );
     }
 }
+
+/// The desktop app is built apart from this workspace: hold what it reads to what the binary writes.
+#[test]
+fn the_desktop_app_reads_the_schemas_the_binary_writes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
+    let (reader, demo) = (
+        read("apps/desktop/src/harness.rs"),
+        read("apps/desktop/ui/demo.json"),
+    );
+    let snapshot = read("rust/src/snapshot.rs");
+    for schema in [
+        "harness.board/v1",
+        "harness.evidence/v1",
+        "harness.handoff/v1",
+    ] {
+        assert!(reader.contains(schema), "the app does not read {schema}");
+        assert!(demo.contains(schema), "the example has no {schema}");
+        assert!(
+            snapshot.contains(schema),
+            "the binary does not write {schema}"
+        );
+    }
+}

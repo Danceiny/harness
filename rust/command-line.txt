@@ -28,7 +28,7 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--write
+bootstrap	--environments --write
 brief	--mode --resume --source
 channel	
 checkpoint	--message --sync --task -m -t
@@ -84,7 +84,7 @@ formal
 formal check	
 formal init	
 gc	--all --auto --dry-run --release-all --task -a -t
-handoff	--check --path --task -t
+handoff	--check --json --path --task -t
 hook	--agent
 inbox	
 inbox add	--summary
@@ -190,7 +190,7 @@ tool generate
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	
-verify	--task --whole --workspace -t
+verify	--publishable --task --whole --workspace -t
 version	
 whoami	
 worker	

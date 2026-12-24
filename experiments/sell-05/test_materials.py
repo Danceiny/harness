@@ -78,11 +78,14 @@ def default_repo_root(root):
 
 
 def evidence_meta_ids(root, repo_root=None):
-    """Evidence ids with a meta.json copy anywhere under experiments/*/results/evidence."""
+    """Evidence ids with a meta.json copy under experiments/*/results/evidence (or evidence-full)."""
     ids = set()
     experiments = (repo_root / "experiments") if repo_root else root.parent
     found = set()
-    for path in experiments.glob("*/results/evidence/*.meta.json"):
+    # results/evidence-full holds the metas of #18's full-gate run (experiments/rsi-006), which C5 cites.
+    metas = list(experiments.glob("*/results/evidence/*.meta.json"))
+    metas += list(experiments.glob("*/results/evidence-full/*.meta.json"))
+    for path in metas:
         try:
             found.add(load_json(path)["id"])
         except (ValueError, KeyError, OSError):

@@ -68,6 +68,7 @@ engineer add	--as --bio --focus --force --id --language --name --role
 engineer as	--from
 engineer default	
 engineer list	
+engineer record	--area --layer
 engineer remove	--yes
 evidence	
 evidence list	--json --limit --task -t

@@ -12,7 +12,10 @@ struct World(PathBuf);
 
 impl World {
     fn new(position: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("harness-positions-{position}-{}", std::process::id()));
+        // Two tests can be about the same position, and run at the same time.
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("harness-positions-{position}-{}-{made}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("repo")).unwrap();
         let world = World(dir);
@@ -192,4 +195,24 @@ fn find(dir: &Path, name: &str) -> PathBuf {
         }
     }
     panic!("no {name}");
+}
+
+#[test]
+fn what_an_engineer_closed_shows_who_could_take_such_work_again() {
+    let world = World::new("ic");
+    let settings = world.repo().join(".harness/project.toml");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(&settings, format!("{before}\n[[owners.area]]\nowner = \"catalog\"\npath = [\"catalog/**\"]\n")).unwrap();
+    world.commit();
+    world.run(&["task", "new", "Sort by name", "--check", "sorted :: true", "--due", "2h", "--layer", "P5"]);
+    world.write("catalog/sort.py", "names.sort()\n");
+    world.commit();
+    world.run(&["checkpoint", "-m", "sorted by name"]);
+    world.run(&["done", "--summary", "Sorted by name"]);
+
+    let said = world.run(&["engineer", "record", "--area", "catalog"]);
+    let row = format!("demo/catalog\n    P5        1 closed, 1 without a correction, 0 reviewed by somebody else; with harness {}", env!("CARGO_PKG_VERSION"));
+    assert!(said.contains(&row), "{said}");
+    let said = world.run(&["engineer", "record", "--area", "catalog", "--layer", "P7"]);
+    assert!(said.contains("Nothing on record for this: "), "{said}");
 }

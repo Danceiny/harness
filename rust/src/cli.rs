@@ -420,6 +420,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "engineer record",
+            "What each engineer on this machine has done, by area and layer, from closed tasks: who could take the next piece of work. No score.",
+            false,
+            vec![
+                opt("area", "a project, or an area from its [[owners.area]]").with_value_name("AREA"),
+                opt("layer", "only work at this layer or above (P5 to P9)").with_value_name("LAYER"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "engineer remove",
             "Take an engineer and everything of theirs off this machine.",
             false,

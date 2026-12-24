@@ -260,6 +260,7 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
     if !waived_by_class.is_empty() {
         fields.push(("waived", json!(waived_by_class)));
     }
+    fields.extend(crate::track::at_close(project, task));
     journal::log("closure", Some(project), fields)
 }
 
@@ -1264,6 +1265,8 @@ mod tests {
         assert_eq!(line["auth"]["denials"], 0);
         assert_eq!(line["signals"]["hand-fix"], 0);
         assert_eq!(line["signals"]["claim"], 0);
+        assert_eq!(line["harness"], crate::VERSION);
+        assert_eq!(line["knows"]["lessons"], 0);
 
         // It is in the journal and read back as a closure.
         let read = closures();

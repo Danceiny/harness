@@ -47,6 +47,10 @@ All notable changes to this project are recorded here. The format follows
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
   `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
   **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **Who has done such work before.** `harness engineer record --area payments --layer P7` lists what each engineer on this
+  machine closed in that area, at that layer or above, from the closed tasks themselves. It rates nobody and assigns
+  nothing. Closed tasks now also record their layer, areas, harness version and how much the engineer knew
+  (→ [closure record](docs/record.md#who-has-done-such-work-before)).
 - **A release is noticed.** A change that gives a package a new version owes how it goes out, how it is taken back and who
   looks afterwards, at every layer. **If your project releases often:**
   `[dod] disable = ["rollout"]` switches one of the three off.

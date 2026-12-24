@@ -33,6 +33,11 @@ All notable changes to this project are recorded here. The format follows
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
   `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
   **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
+  work as: which items are asked earlier and who reports are written for. A part says what it carries
+  (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
+  answer. `harness dod check` proposes a layer when a change outgrows one task. P9 writes down what the work is worth.
+  **If an agent lowered layers for you:** it now needs your message, `harness task edit --layer … --from M-n`.
 - **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
   one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
   earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.

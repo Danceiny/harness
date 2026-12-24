@@ -26,6 +26,7 @@
 id = "ada-buildbox"          # unique per engineer; in every journal line and evidence record
 name = "Ada"
 role = "backend engineer"    # any role you can name: frontend, SRE, QA, data, mobile, architect ...
+works_as = ""                # founder | ic | owner | lead | field | cio | device: `harness engineer as`
 focus = ["go", "postgres", "payments"]
 level = ""                   # display shorthand (e.g. P5); structured grade below
 language = ""                # language for reports to people; empty follows the person

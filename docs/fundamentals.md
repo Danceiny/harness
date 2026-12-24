@@ -24,14 +24,66 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `observed` | from `system` (P7) up | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
 | `adoption` | `platform` (P9) | `## Adoption` in the handoff |
+| `worth` | `platform` (P9) | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
+| `parts` | when the task was [split into parts](#splitting-work) | every acceptance item is carried, checked or signed, and every part is done |
+| `accepted` | only for [`field`](#what-you-work-as) | `## Acceptance` in the handoff: who confirmed which version, where and when |
+| `versions` | only for [`device`](#what-you-work-as) | `## Versions` in the handoff: what was tried together, and what was not |
 | `timeline` | on an incident | `## Timeline` in the handoff |
 | `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task with a date that owns the cause |
 
-The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollout`, `rollback`, `observed` or `adoption`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
+The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollout`, `rollback`, `observed`, `adoption`, `accepted` or `versions`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
 ask for them. Set the layer with `harness task edit --layer system`. `harness dod list` shows what a task owes.
 
 harness sees that a section says something. It cannot tell whether the plan would work: read it in review, or
 try the rollback once and record it with `harness prove`.
+
+### When nobody stated a layer
+
+`harness dod check` proposes one when the change points above a single task: two owners' areas (P8), a contract others
+call, several repositories or several parts (P7), data structure or infrastructure (P6). It is one line, and nothing
+is asked until somebody sets the layer. An agent can raise a layer. To lower one it names the message in which the
+human said so: `harness task edit --layer task --from M-4`.
+
+## What you work as
+
+```sh
+harness engineer as            # the seven, and what each changes
+harness engineer as founder    # human: choose one; an agent adds --from M-n
+```
+
+`harness setup --as founder` chooses it at the start. It changes the layer some items are asked from, who
+`harness report` writes for when `--for` is missing, and the highest layer you own.
+
+| Position | For | Asked earlier | Not asked by layer | Reports for |
+|---|---|---|---|---|
+| `founder` | a founding engineer, team of five or fewer | `observed` P6 | `reviewed`, `agreed`; `rollout` only from P8 | business |
+| `ic` | an engineer in a large organization | | | lead |
+| `owner` | the owner of a direction | `decided`, `observed` P6 | | lead |
+| `lead` | a team lead | `decided` P6, `agreed` P7 | | business |
+| `field` | an engineer who delivers at the customer's | `accepted` P6 | | business |
+| `cio` | whoever answers for an organization's technology | `decided` P6, `worth` P7 | | business |
+| `device` | software that runs on devices | `versions`, `rollout`, `observed` P6 | | quality |
+
+What a change calls for by itself is the same for everybody: a founder's schema change is still read by another
+session. No position drops `tested`. A position is not a grade: nobody is ranked by it.
+
+## Splitting work
+
+```sh
+harness task fork "Refund service" --carries D1 --due 2d --no-focus
+harness task needs refund-service -t ledger-export
+harness task plan
+harness task plan --all
+```
+
+A part says which acceptance items of the whole it carries. It starts with no layer of its own: it owes what its own
+change calls for. `harness task plan` shows the parts, the longest line of parts that wait for each other, what is at
+risk, who has to answer, and the items nobody carries. The whole cannot close before its parts. A task nobody split is
+asked nothing.
+
+At risk means late, no date, due after the whole, due before what it waits for, or more than half the time gone with
+no item settled. `--all` shows only that and the open questions, over all your open tasks, and counts the rest.
+harness does not estimate work: the longest line is counted in parts, not in days.
 
 ## From question to sign-off
 

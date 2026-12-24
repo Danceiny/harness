@@ -360,6 +360,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("id", "short id, unique per engineer (default: user-host)"),
                 opt("name", "display name"),
                 opt("role", "e.g. \"backend engineer\", \"SRE\", \"data engineer\""),
+                opt("works_as", "founder, ic, owner, lead, field, cio or device: which basics are asked earlier, and who reads reports").with_long("as").with_value_name("POSITION"),
                 opt("focus", "comma-separated strengths, e.g. \"go,payments,postgres\""),
                 opt("language", "language for reports to the human, e.g. en, zh-CN"),
                 opt("bio", "one line on how this engineer works"),
@@ -392,6 +393,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("id", "short id, unique per engineer (default: user-host)"),
                 opt("name", "display name"),
                 opt("role", "e.g. \"backend engineer\", \"SRE\", \"data engineer\""),
+                opt("works_as", "founder, ic, owner, lead, field, cio or device: which basics are asked earlier, and who reads reports").with_long("as").with_value_name("POSITION"),
                 opt("focus", "comma-separated strengths, e.g. \"go,payments,postgres\""),
                 opt("language", "language for reports to the human, e.g. en, zh-CN"),
                 opt("bio", "one line on how this engineer works"),
@@ -407,6 +409,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![],
             vec![text("engineer", "an engineer on this machine")],
+        );
+        entry(
+            &mut all,
+            "engineer as",
+            "What this engineer works as; with a position, choose it (the human's choice).",
+            false,
+            vec![opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n")],
+            vec![text_opt("position", "founder, ic, owner, lead, field, cio, device or none")],
         );
         entry(
             &mut all,
@@ -675,6 +685,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("not_urgent", "").with_long("not-urgent"),
                 flag("important", "important (the default)"),
                 flag("not_important", "").with_long("not-important"),
+                append("carries", "D-n", "an acceptance item of the parent this part carries (repeatable)"),
                 flag("no_focus", "queue the fork; keep focus on the parent").with_long("no-focus"),
                 task_opt(),
             ],
@@ -760,6 +771,22 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![task_opt()],
             vec![],
+        );
+        entry(
+            &mut all,
+            "task plan",
+            "A split task's parts: who carries what, what decides the date, what is at risk, who has to answer.",
+            false,
+            vec![flag("all", "every open task: only what is late or waits for an answer").with_short('a'), task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "task needs",
+            "Say that a task has to wait until another is done.",
+            false,
+            vec![flag("drop", "it no longer waits"), task_opt()],
+            vec![text("other", "the task that comes first: its id or a unique part of it")],
         );
         entry(
             &mut all,
@@ -962,6 +989,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Change title, goal, urgency or importance.",
             false,
             vec![
+                opt("said", "the human message that said so (an agent needs one to lower the layer)").with_long("from").with_value_name("M-n"),
                 opt("title", ""),
                 ArgSpec {
                     default: None,

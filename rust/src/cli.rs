@@ -1729,6 +1729,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "growth",
+            "For you alone: a draft of what you did, each line with where it is recorded; `--gaps` holds the record against a layer.",
+            false,
+            vec![
+                int("days", "180", "how far back"),
+                flag("gaps", "which kinds of experience of a layer the record does not show; no score"),
+                opt("layer", "the layer to hold it against (default: the one above what you own)").with_value_name("LAYER"),
+                opt("out", "write it to a file only you can read, outside any repository").with_value_name("FILE"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "record",
             "The engineer's closure record, read-only: per project, the current period against the previous equal-length one — closed tasks (exposure), corrections, stop-gate blocks, unsupported claims, decisions, kept-check hits and authorization usage; not comparable under 3 closed tasks; per model across a model change; no composite score.",
             false,
@@ -3094,6 +3107,7 @@ Remember
   memory       add · list · show · rm · search
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
+  growth       for you alone: a draft of what you did, and what the record does not show
   record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean

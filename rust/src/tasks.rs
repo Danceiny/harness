@@ -2357,7 +2357,7 @@ pub fn sort_key_cached(
 
 // --- lifecycle -------------------------------------------------------------------------------------------
 
-fn me() -> Result<String> {
+pub fn me() -> Result<String> {
     Ok(config::load_engineer()?.engineer.id)
 }
 

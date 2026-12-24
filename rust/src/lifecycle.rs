@@ -271,7 +271,7 @@ mod tests {
         let ship = |task: &Task, file: &str, text: &str| {
             std::fs::create_dir_all(repo.join(file).parent().unwrap()).unwrap();
             std::fs::write(repo.join(file), text).unwrap();
-            for args in [&["add", "-A"][..], &["commit", "-qm", "x"]] {
+            for args in [&["add", "-A"][..], &["-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "x"]] {
                 assert_eq!(util::git(&repo, args).0, 0, "{:?}", args);
             }
             tasks::close(&repo, &mut tasks::load(&task.id).unwrap(), "shipped", &[]).unwrap();

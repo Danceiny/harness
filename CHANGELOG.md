@@ -27,6 +27,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **Long command lines are checked faster.** What each built-in tripwire can begin with is worked out once, not for
+  every command on the line. 14,000 chained commands: 2.4 s to 0.35 s in a debug build.
 - **A red line is explained before you are asked, and approved by naming its target.** The agent first files
   `harness auth plan <id> --impact … --rollback …` (or `--no-rollback "<why>"`). The notification keeps what
   harness read itself, such as the commits a force-push drops, apart from what the agent says. You answer

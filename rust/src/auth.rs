@@ -260,6 +260,8 @@ const OPTIONS: &str = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"; // options, each with a 
 struct Pattern {
     text: String,
     compiled: OnceLock<std::result::Result<FancyRegex, String>>,
+    /// [`openings`], read once: a long line asks for them thousands of times.
+    openings: OnceLock<Option<Vec<String>>>,
 }
 
 impl Pattern {
@@ -274,7 +276,7 @@ impl Pattern {
     /// pattern matches is answered without compiling it.
     fn trips(&self, text: &str) -> bool {
         if self.compiled.get().is_none() {
-            if let Some(openings) = openings(&self.text) {
+            if let Some(openings) = self.openings.get_or_init(|| openings(&self.text)) {
                 if !openings.iter().any(|opening| text.starts_with(opening)) {
                     return false;
                 }
@@ -377,6 +379,7 @@ fn pattern(
     let pattern = Pattern {
         text: text.to_string(),
         compiled: OnceLock::new(),
+        openings: OnceLock::new(),
     };
     if !lazy {
         let compiled = compile(text)?;

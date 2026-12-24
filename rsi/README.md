@@ -187,14 +187,22 @@ recorded acceptance runs, not the builds. The evidence ids live in the scratch h
 recorded in; re-running the command records its own. Each seed had also been verified on its own
 (`--only <id>`) as it was written.
 
-Re-verified the same day after `origin/main` was merged into this branch (main `8cbf746`; only the
-two changelogs conflicted, and main had changed nothing under `rsi/`): **11 of 11 again**, 6m45s
-wall. Evidence ids of that run, start tree → fix tree:
-`f50e0c`→`6f6eb8` (brief default), `254e0a`→`fa9d06` (zcode timeout), `7f2cb0`→`9be025` (report),
-`ff4951`→`d23521` (symlink), `9e1872`→`d6b295` (broken CLI), `4be151`→`568846` (closing line),
-`3e1ed9`→`8a1260` (process argv), `d6bdd4`→`7ebbf3` (unadopted directory), `ad87bd`→`df5f86`
-(triage link), `7ceefd`→`09e27c` (resumed brief, holdout), `37513f`→`77e0ec` (hooks switched off,
-holdout) — each prefixed `E-20261224-`.
+Re-verified the same day after each merge of `origin/main` into this branch. Only the two
+changelogs conflicted either time, and both main states had changed nothing under `rsi/`, so no
+hidden acceptance moved. Evidence ids below are start tree → fix tree, each prefixed
+`E-20261224-`; every run was **11 of 11**.
+
+- After main `8cbf746` (6m45s wall): `f50e0c`→`6f6eb8` (brief default), `254e0a`→`fa9d06` (zcode
+  timeout), `7f2cb0`→`9be025` (report), `ff4951`→`d23521` (symlink), `9e1872`→`d6b295` (broken CLI),
+  `4be151`→`568846` (closing line), `3e1ed9`→`8a1260` (process argv), `d6bdd4`→`7ebbf3` (unadopted
+  directory), `ad87bd`→`df5f86` (triage link), `7ceefd`→`09e27c` (resumed brief, holdout),
+  `37513f`→`77e0ec` (hooks switched off, holdout).
+- After main `e3bfab2` (#304, #305, #307, #311): `0edd66`→`2a770b`, `abd9c0`→`34d3cb`,
+  `3dc55c`→`6decd5`, `e90ca2`→`207418`, `c8a152`→`69df72`, `192533`→`b784f7`, `957557`→`5a5767`,
+  `dcaef1`→`5b4945`, `7504e1`→`0671f4`, `6c1075`→`93889d`, `27a98e`→`bb5e64`, in the same order.
+
+Eleven seeds verified identically across three trees a few merges apart is the first weak evidence
+for the next hypothesis below: no assertion in this batch has yet broken on a moving main.
 
 ### Editing a hidden acceptance
 

@@ -357,6 +357,17 @@ pub fn triage_scoped(
     Ok(message)
 }
 
+/// When the human last said something that asks for work on each task, by task id.
+pub fn last_heard() -> std::collections::HashMap<String, String> {
+    let mut heard = std::collections::HashMap::new();
+    for message in replay(&inbox_path()) {
+        if !message.task.is_empty() && matches!(message.kind.as_str(), "task" | "change" | "decision" | "feedback") {
+            heard.insert(message.task, message.at); // in arrival order: the last one stays
+        }
+    }
+    heard
+}
+
 /// The messages said in `project`'s directory, in arrival order.
 pub fn messages(project: &Project) -> Vec<Message> {
     replay(&inbox_path())

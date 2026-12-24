@@ -12,6 +12,7 @@ pub mod loopx;
 pub mod memory;
 pub mod poteto;
 pub mod route;
+pub mod secret;
 pub(crate) mod resource;
 pub mod work;
 pub mod worker;
@@ -29,6 +30,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     resource::dispatch(name, args)
         .or_else(|| work::dispatch(name, args))
         .or_else(|| worker::dispatch(name, args))
+        .or_else(|| secret::dispatch(name, args))
         .or_else(|| gates::dispatch(name, args))
         .or_else(|| evolve::dispatch(name, args))
         .or_else(|| route::dispatch(name, args))
@@ -178,7 +180,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 11] = [
+    let sources: [(&str, &str); 12] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
@@ -188,6 +190,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("poteto.rs", include_str!("poteto.rs")),
         ("resource.rs", include_str!("resource.rs")),
         ("route.rs", include_str!("route.rs")),
+        ("secret.rs", include_str!("secret.rs")),
         ("work.rs", include_str!("work.rs")),
         ("worker.rs", include_str!("worker.rs")),
     ];

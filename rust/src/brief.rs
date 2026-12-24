@@ -523,6 +523,10 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             head.push(lanes);
         }
     }
+    let credentials = crate::secrets::summary();
+    if !credentials.is_empty() {
+        head.push(credentials);
+    }
 
     let mut body = Vec::new();
     if let Some(task) = task

@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
+  即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
+  （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。
+- **按名字使用凭据（#198）。** 凭据由你登记一次，写明你平时放在哪里：系统钥匙串、环境变量，或 1Password 之类的工具。你同意后，`harness secret run --use <名字> -- <命令>` 只把真值交给那一条命令，并从输出里换掉，编码后的也换。同意管多久、管多宽由项目给基准，你的话随时可以调整，Agent 只能收紧。生产凭据每次都问（→ [按名字使用凭据](docs/authorization.zh-CN.md#按名字使用凭据)）。
+- **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
+
+### Fixed
+
+- **无论 Agent 怎么写路径，你的批准记录都受保护。** 设置了 `HARNESS_HOME` 时，命令可以写入 `$HARNESS_HOME/engineers/<名字>/auth.json`，等于自己批准自己；程序里写 `~/.harness/…/secret-leases.json` 可以给自己放行凭据。现在两种都会被拒绝。
+- **写在模板空白小节之后的同名交接小节现在能读到。** 以前会被当成没写。
+- **`harness prove -- npm publish` 和 `npm publish` 一样会先问你。** 以前写在 `harness prove`、`harness queue run`、`harness resource run` 后面的命令没有被检查，红线操作可能不经询问就执行。
+
 ## [0.2.8] - 2026-12-24
 
 ### Added

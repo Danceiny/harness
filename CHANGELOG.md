@@ -8,6 +8,30 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
+  **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
+  counts only for the request as it was shown, and an app that an agent started is refused. Off by default
+  (→ [allow the buttons](docs/desktop.md#allow-the-buttons)).
+- **Credentials by name (#198).** You register a credential once, with the place you already keep it: the system keychain,
+  an environment variable, or a tool such as 1Password. `harness secret run --use <name> -- <command>` hands the value to
+  that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
+  how wide a yes holds; your words change it while the work goes on, and an agent can only take less. Production
+  credentials ask every time (→ [credentials by name](docs/authorization.md#credentials-by-name)).
+- **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
+  result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
+  score.
+
+### Fixed
+
+- **Your approvals are protected under every path an agent may write.** With `HARNESS_HOME` set, a command could write
+  `$HARNESS_HOME/engineers/<name>/auth.json` and so approve itself. A program that named `~/.harness/…/secret-leases.json`
+  could allow itself a credential. Both are refused now.
+- **A handoff section added below the template's empty one is read.** It used to count as empty.
+- **`harness prove -- npm publish` asks like `npm publish` does.** A command behind `harness prove`, `harness queue run` or
+  `harness resource run` was not looked at, so a red line could be crossed unasked.
+
 ## [0.2.8] - 2026-12-24
 
 ### Added

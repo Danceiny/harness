@@ -134,11 +134,16 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
-| `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--once` keeps it out of the count, `--always` makes it a standing grant now |
+| `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--shown <digest>` refuses if the request is not the one that was displayed. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |
+| `harness auth channel` | human | Let a program of yours pass on your answers: `harness auth channel desktop` for the [desktop app](desktop.md). `--remove` ends it. Only in your own terminal |
+| `harness secret run` | agent | Run a command with a credential in its environment and out of its output: `--use <name> -- <command>`. Asks first; `--for`, `--commands` and `--from M-n` say how far the yes goes → [credentials](authorization.md#credentials-by-name) |
+| `harness secret list` | anyone | The registered credentials, what is allowed now and the last use; `--json`. Never a value |
+| `harness secret check` | human | Whether a credential can be read. Prints no value |
+| `harness secret revoke` | anyone | Ask again from now on |
 
 ## Think and delegate
 
@@ -172,6 +177,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
+| `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |
 | `harness record` | The engineer's closure record, read-only: per project, the current period against the previous equal-length one (`--period`, default `7d`) — closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and decisions, kept-check hits, authorization usage; not comparable under 3 closed tasks; per model across a model change; `--project`, `--json` → [closure record](record.md) |
 | `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |

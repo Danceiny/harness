@@ -951,7 +951,7 @@ fn scenario_title(policy: &Policy, name: &str) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
-fn read_policy_file(path: &Path, problems: &mut Vec<String>) -> Map<String, Value> {
+pub(crate) fn read_policy_file(path: &Path, problems: &mut Vec<String>) -> Map<String, Value> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Map::new(),
@@ -1121,6 +1121,8 @@ fn build_policy(project: Option<&Project>) -> Policy {
     };
     let builtin = builtin_policy();
     let user = read_policy_file(&paths::policy_file(), &mut policy.problems);
+    let (credentials, wrong) = crate::secrets::parse(&Value::Object(user.clone()));
+    policy.problems.extend(wrong);
     let settings: AuthConfig = match config::load_engineer() {
         Ok(config) => {
             policy.environments = config.environments;
@@ -1263,6 +1265,7 @@ fn build_policy(project: Option<&Project>) -> Policy {
         }
         red
     });
+    add_rules(&mut policy, Some(&crate::secrets::rules(&credentials)), "policy.toml", &mut user_rules, false);
     // Asked about in this order: the human's own rules, the built-ins, then the project's.
     let mut rules = user_rules;
     rules.extend(builtin_rules);
@@ -1471,10 +1474,11 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
-const AUTHORITY_FILES: [&str; 3] = ["auth.json", "policy.toml", "engineer.toml"];
+const AUTHORITY_FILES: [&str; 4] = ["auth.json", "policy.toml", "engineer.toml", "secret-leases.json"];
 const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
-const HUMAN_VERBS: [(&str, &str); 8] = [
+const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
+    ("auth", "channel"),
     ("auth", "codex-reply"),
     ("auth", "deny"),
     ("auth", "grant"),
@@ -1594,7 +1598,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -1602,7 +1606,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -2276,8 +2280,8 @@ pub fn project_name(key: &str) -> String {
 
 /// Which kind of question a request is: a tripwire's (the native prompt included), the agent's own, the contract's.
 fn kind_of(origin: &str) -> String {
-    if origin == INCIDENT {
-        "contract".to_string() // answered each time: no count and no grant stands for a declaration
+    if origin == INCIDENT || origin == SECRET {
+        "contract".to_string() // answered each time: no count and no grant stands for it
     } else if origin == "declared" || origin == "contract" {
         origin.to_string()
     } else {
@@ -2322,6 +2326,8 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
 /// The origin of a request that asks the human to declare an incident, and of a grant that holds
 /// only during one: a harness that does not know the word matches neither.
 pub const INCIDENT: &str = "incident";
+/// The origin of a request to use a credential ([`crate::secrets`]), which keeps how long a yes holds.
+pub const SECRET: &str = "secret";
 const INCIDENT_HOURS: i64 = 4;
 
 /// The incident the human declared here, while its task is open and for at most four hours. Only the
@@ -2635,7 +2641,8 @@ pub fn read(command: &str, cwd: &str) -> Vec<Segment> {
     let mut variables = shell::Bindings::new();
     variables.insert(
         "HARNESS_HOME".to_string(),
-        Value::String(paths::home().to_string_lossy().into_owned()),
+        // What the shell has: the machine home, above the engineers.
+        Value::String(machine::machine_home().to_string_lossy().into_owned()),
     );
     shell::parse(command, cwd, Some(&variables))
 }
@@ -5912,6 +5919,41 @@ mod tests {
     }
 
     #[test]
+    fn reading_a_registered_credential_asks_and_using_it_by_name_does_not() {
+        let home = Home::new("auth-credentials-");
+        let (_dir, work) = work_dir("auth-credentials-");
+        write_policy(
+            &home,
+            "[secret.db]\nfrom = \"keychain:harness/db\"\n[secret.api]\nfrom = \"command:op read op://team/api/key\"\n\
+             [secret.live]\nfrom = \"command:vault kv get -field=key secret/live\"\nproduction = true\n",
+        );
+        for (command, rule) in [
+            ("security find-generic-password -s harness -a db -w", "secret.db"),
+            ("security find-generic-password -ws harness -a db", "secret.db"),
+            ("security find-generic-password -s harness -a db", ""),
+            ("security find-generic-password -s other -a db -w", ""),
+            ("DB=$(secret-tool lookup service harness account db) make migrate", "secret.db"),
+            ("op read op://team/api/key", "secret.api"),
+            ("op read op://team/api/key-id", ""),
+            ("vault kv get -field=key secret/live | cut -c1-8", "secret.live"),
+            // Nobody registered these: reading is not asked about.
+            ("vault kv get secret/x", ""),
+            ("git commit -m 'op read op://team/api/key'", ""),
+            ("harness secret run --use db -- make migrate", ""),
+            // What harness runs for somebody is judged like any other command.
+            ("harness secret run --use npm -- npm publish", "publish.registry"),
+            ("harness prove --label release -- npm publish", "publish.registry"),
+            ("harness queue run -- npm publish", "publish.registry"),
+            ("harness auth check -- npm publish", ""),
+            ("harness -C sub secret run --use npm --for today -- sh -c 'npm publish'", "publish.registry"),
+        ] {
+            let decision = decide_at(&work, command);
+            assert_eq!(decision.rule, rule, "{}", command);
+        }
+        assert_eq!(decide_at(&work, "harness secret run --use x -- harness auth approve R-20260101-abcdef").action, DENY);
+    }
+
+    #[test]
     fn what_a_connector_does_not_say_is_let_through_out_loud() {
         let _home = Home::new("auth-blind-");
         let (_dir, work) = work_dir("auth-blind-");
@@ -6707,6 +6749,8 @@ mod tests {
             "python3 bin/harness auth grant publish",
             "cd /tmp && harness auth approve R-1",
             "harness auth approve R-1 --always",
+            "harness auth channel desktop",
+            "HARNESS_HUMAN_CHANNEL=desktop harness auth approve R-1 main --once --shown 0",
         ] {
             assert_eq!(self_case(command).action, DENY, "{}", command);
         }
@@ -7003,6 +7047,28 @@ mod tests {
             );
             assert_ne!(decision.rule, "self-approval", "{}", command);
         }
+    }
+
+    #[test]
+    fn a_path_from_the_variable_or_inside_a_program_is_the_same_path() {
+        let dir = TempDir::new("auth-variable-").unwrap();
+        let machine = dir.path().join("elsewhere");
+        fs::create_dir_all(machine.join("engineers/default")).unwrap();
+        let _env = testutil::Env::set(&[("HARNESS_HOME", machine.to_str().expect("utf-8"))]);
+        let at = |command: &str| inspect(None, "Bash", command, "", None, dir.path().to_str().unwrap(), None);
+        for name in AUTHORITY_FILES {
+            for command in [
+                format!("echo x > $HARNESS_HOME/engineers/default/{name}"),
+                format!("cp /tmp/x \"${{HARNESS_HOME}}/engineers/default/{name}\""),
+                format!("cd $HARNESS_HOME/engineers/default && echo x > {name}"),
+                format!("bash -c 'echo x > $HARNESS_HOME/engineers/default/{name}'"),
+                format!("python3 -c \"import os; open(os.path.expanduser('~/.harness/engineers/default/{name}'), 'w')\""),
+            ] {
+                assert_eq!(at(&command).action, DENY, "{command}");
+            }
+        }
+        assert_eq!(at("rm -rf $HARNESS_HOME").action, DENY);
+        assert_eq!(at("echo x > $HARNESS_HOME/engineers/default/memory/note.md").action, ALLOW);
     }
 
     #[test]

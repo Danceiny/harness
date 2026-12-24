@@ -1,6 +1,6 @@
-// The acceptance desk. It draws what the harness CLI answered and decides nothing. Text from a
+// The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
-import { answer, counts, isOpen, minutesBetween, sorted, span, standing, verdict, waiting } from './model.js'
+import { answer, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -12,6 +12,7 @@ const state = {
   lang: (localStorage.getItem('lang') ?? navigator.language).startsWith('zh') ? 'zh' : 'en',
   board: null, problem: null, readAt: '', page: null, demo: null, frame: 0,
   runs: {}, handoffs: {}, shown: new Set(),
+  typed: {}, deciding: '', movedAt: 0,
 }
 const words = () => WORDS[state.lang]
 
@@ -34,6 +35,8 @@ async function ask(kind, id, root) {
 function receive(reading) {
   state.problem = reading.problem ?? null
   if (reading.board) {
+    const list = one => JSON.stringify(one?.requests.map(({ id, digest }) => [id, digest]))
+    if (state.board && list(state.board) !== list(reading.board)) state.movedAt = performance.now()
     state.board = reading.board
     state.readAt = new Date().toISOString()
     if (state.page && !state.demo) loadHandoff(state.page)
@@ -48,6 +51,24 @@ async function refresh() {
 // Every frame of the example is another moment: nothing read in one is true in the next.
 function forget() {
   Object.assign(state, { runs: {}, handoffs: {}, shown: new Set() })
+}
+
+async function decide(one, approve) {
+  const w = words()
+  if (state.demo) return say(w.pretend)
+  // Another card may have slid under the pointer a moment ago.
+  if (performance.now() - state.movedAt < 700) return say(w.moved)
+  if (state.deciding) return
+  state.deciding = one.id
+  draw()
+  try {
+    await tauri.core.invoke('decide', { id: one.id, digest: one.digest, approve, target: approve ? (state.typed[one.digest] ?? '').trim() : '' })
+    say(!approve ? w.denied(one.what) : holds(one) ? w.approvedTerms(one.what) : w.approved(one.what))
+  } catch (error) {
+    say(wrong(error))
+  }
+  state.deciding = ''
+  await refresh()
 }
 
 async function example() {
@@ -87,7 +108,7 @@ function el(tag, props = {}, ...children) {
   const node = document.createElement(tag)
   for (const [name, value] of Object.entries(props)) {
     if (value === undefined || value === false) continue
-    if (name === 'onclick') node.addEventListener('click', value)
+    if (name.startsWith('on')) node.addEventListener(name.slice(2), value)
     else node.setAttribute(name, value === true ? '' : value)
   }
   node.append(...drawn(children))
@@ -134,21 +155,55 @@ async function copy(text) {
   }
 }
 
+function answers(one) {
+  const w = words()
+  if (!state.demo && !mayAnswer(board())) {
+    return [
+      button(`deny-${one.id}`, w.copyDeny, () => copy(answer('deny', one.id))),
+      button(`approve-${one.id}`, w.copyApprove, () => copy(answer('approve', one.id, mustName(one)))),
+    ]
+  }
+  const busy = state.deciding !== ''
+  const typed = () => state.typed[one.digest] ?? ''
+  const yes = button(`approve-${one.id}`, holds(one) ? w.approveTerms : w.approve, () => decide(one, true), { class: 'yes', disabled: busy || !named(one, typed()) })
+  const field = mustName(one) && el('input', {
+    type: 'text', 'data-key': `target-${one.id}`, value: typed(), autocomplete: 'off', spellcheck: 'false',
+    placeholder: w.typeTarget(one.target), 'aria-label': w.typeTarget(one.target),
+    oninput: event => {
+      state.typed[one.digest] = event.target.value
+      yes.disabled = state.deciding !== '' || !named(one, typed())
+    },
+  })
+  return [field, button(`deny-${one.id}`, w.deny, () => decide(one, false), { disabled: busy }), yes]
+}
+
 function requestCard(one) {
   const w = words()
   const task = [...board().open, ...board().closed].find(task => task.id === one.task)
   return el('article', { class: 'card warn' },
     el('h3', {}, one.what),
     el('p', { class: 'dim' }, dot(one.project_name, task?.title, ago(one.created))),
+    // What harness read itself, apart from what the asker says: nobody checked the second part.
     fields([
-      [w.why, one.reason], [w.impact, one.plan?.impact],
+      [w.why, one.reason], [w.target, one.target], [w.command, one.command && el('code', {}, one.command)],
+      ...(one.facts ?? []).map(fact => [w.read, fact]),
+    ]),
+    one.plan && el('p', { class: 'dim' }, w.unchecked),
+    fields([
+      [w.impact, one.plan?.impact],
       [w.rollback, one.plan?.rollback || (one.plan?.no_rollback && `${w.noUndo}: ${one.plan.no_rollback}`)],
-      [w.target, one.target], [w.command, one.command && el('code', {}, one.command)],
+      [w.evidence, one.plan?.evidence],
     ]),
     el('footer', {},
       el('span', { class: 'id' }, one.id),
-      button(`deny-${one.id}`, w.copyDeny, () => copy(answer('deny', one.id))),
-      button(`approve-${one.id}`, w.copyApprove, () => copy(answer('approve', one.id)))))
+      answers(one)))
+}
+
+/** How to have buttons that answer, for who has not allowed them yet. */
+function allowBox() {
+  const w = words()
+  if (state.demo || !board().channels || mayAnswer(board())) return null
+  return el('div', { class: 'dim' }, el('p', {}, w.allow), el('pre', { tabindex: '0' }, 'harness auth channel desktop'), el('p', {}, w.copyFirst))
 }
 
 function blockedCard(task) {
@@ -181,7 +236,7 @@ function overview() {
   return [
     section(w.decide, waiting(board()) === 0
       ? el('p', { class: 'dim' }, w.nothing)
-      : [requests.map(requestCard), blocked.map(blockedCard), requests.length > 0 && el('p', { class: 'dim' }, w.how)]),
+      : [requests.map(requestCard), blocked.map(blockedCard), requests.length > 0 && allowBox()]),
     section(w.work, open.length === 0 ? el('p', { class: 'dim' }, w.noWork) : el('ul', {}, open.map(taskRow))),
     asks.length > 0 && section(w.others, el('ul', { class: 'plain' }, asks.map(one => el('li', {}, one.what, el('span', { class: 'dim' }, ` · ${one.who}`))))),
     closed.length > 0 && section(w.recent, el('ul', {}, closed.slice(0, 8).map(taskRow))),
@@ -285,6 +340,7 @@ function go(id) {
 function draw() {
   const w = words()
   const held = document.activeElement?.dataset?.key
+  const caret = document.activeElement?.selectionStart
   // What the person unfolded and scrolled to, on this page only.
   const view = document.getElementById('view')
   const page = `${state.demo ? state.frame : ''} ${state.page}`
@@ -313,6 +369,7 @@ function draw() {
   }
   // A redraw must not take the keyboard away from the person.
   if (held) find(held)?.focus({ preventScroll: true })
+  if (caret !== undefined) find(held)?.setSelectionRange?.(caret, caret)
 }
 
 document.addEventListener('keydown', event => {

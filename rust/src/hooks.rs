@@ -707,6 +707,8 @@ struct SessionState {
     // The current turn, including after closing the task. A new prompt clears only this view.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     outputs: crate::remote::Catalog,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_outputs: Vec<String>,
     id: String,
     tools: i64,
     stop: StopState,
@@ -755,6 +757,27 @@ pub fn session_identity(project: &Project, session: &str) -> (String, String) {
     }
     let state = read_session_state(project, session);
     (state.agent, state.model)
+}
+
+pub(crate) fn bind_pending(
+    project: &Project,
+    task: &mut Task,
+    mut specs: Vec<String>,
+) -> Result<()> {
+    let session = tasks::current_session();
+    let mut state = (!session.is_empty() && task.state == "active")
+        .then(|| read_session_state(project, &session));
+    if let Some(state) = &mut state {
+        specs.append(&mut state.pending_outputs);
+    }
+    if !specs.is_empty() {
+        tasks::expect(task, specs);
+        tasks::save(task)?;
+        if let Some(mut state) = state {
+            write_session_state(project, &session, &mut state)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn remember_outputs(project: &Project, task: &Task) -> Result<()> {
@@ -1141,6 +1164,13 @@ fn prompt(run: &mut Run) -> Result<()> {
     // task closed after it is read as this turn's outcome (see `closed_done_this_session`).
     if !own && !text.is_empty() {
         state.outputs.clear();
+        state.pending_outputs = crate::expected::infer(&text);
+        if !state.pending_outputs.is_empty() {
+            if let Some(mut active) = task.clone().filter(|t| t.state == "active") {
+                tasks::expect(&mut active, std::mem::take(&mut state.pending_outputs));
+                tasks::save(&mut active)?;
+            }
+        }
     }
     let spoke = util::iso(util::now());
     state.stop = StopState {
@@ -1248,9 +1278,10 @@ fn native_ask(reason: &str, scenario: &str, scope: &str, lead: &str) -> Value {
 }
 
 /// How a question of the gate opens: an irreversible action says so; an edit of a core path is
-/// reversible and is asked about for another reason, which its own reason states.
+/// reversible and is asked about for another reason, which its own reason states, and so is a change
+/// to what other people use.
 fn lead_of(decision: &auth::Decision) -> String {
-    if decision.rule == core::RULE {
+    if decision.rule == core::RULE || decision.scenario == auth::SHARED_CHANGE {
         String::new()
     } else {
         "this cannot be undone — ".to_string()
@@ -1669,7 +1700,7 @@ fn post_tool(run: &mut Run) -> Result<()> {
                         policies,
                         &event.provider,
                         &event.url,
-                        "tool",
+                        if event.create { "create" } else { "tool" },
                         event.revision.clone(),
                         event.read,
                     )
@@ -1899,6 +1930,17 @@ fn stop(run: &mut Run) -> Result<()> {
     let message = message.as_str();
     let mut state = load_session(run);
     let task = session_task(run, &state)?;
+    if !state.pending_outputs.is_empty() {
+        let reason=format!("Expected delivery has no task: {}. Bind the request to an active task before reporting completion. Do not repeat a write.",state.pending_outputs.join(", "));
+        return refuse_stop(
+            run,
+            &mut state,
+            task.as_ref(),
+            vec![reason],
+            vec!["expected-delivery".into()],
+            "expected-delivery",
+        );
+    }
     if let Some(task) = task.as_ref() {
         crate::remote::merge(&mut state.outputs, &task.outputs);
     }
@@ -5572,6 +5614,21 @@ mod tests {
                 "new_string": "\tc := client.New(ctx)\n\treturn c.price()"
             }, "tool_use_id": "t2"})
         }
+    }
+
+    #[test]
+    fn a_change_others_are_on_is_not_called_irreversible() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 12 --squash -R acme/shop"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("Not run: Something other people use is changed"), "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("pull-request-merge:acme/shop"), "{}", outcome.stderr);
+        assert!(!outcome.stderr.contains("cannot be undone"), "{}", outcome.stderr);
     }
 
     #[test]

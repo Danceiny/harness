@@ -555,8 +555,14 @@ fn task_for(args: &Args) -> Result<Task> {
 pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let origin = args.list("origin");
+    let mut expected = args.list("expect");
+    for spec in &expected {
+        crate::expected::validate(spec, &project.config()?.delivery)?;
+    }
     for ident in &origin {
-        if inbox::get(&project, ident)?.scope == "project" {
+        let message = inbox::get(&project, ident)?;
+        expected.extend(crate::expected::infer(&message.text));
+        if message.scope == "project" {
             bail!("{ident} already carries a project rule. Create the task without --from, then re-triage with --task, --scope project and --note to move it.");
         }
     }
@@ -589,6 +595,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             None
         },
     )?;
+    crate::hooks::bind_pending(&project, &mut task, expected)?;
+    for spec in &task.expected {
+        say(&format!("Expected: {spec}"));
+    }
     for ident in &origin {
         if inbox::get(&project, ident)?.rule_candidate {
             inbox::triage_scoped(&project, ident, "task", &task.id, "", "project", &[])?;
@@ -1087,6 +1097,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     say(&task.named());
+    for spec in &task.expected {
+        say(&format!("Expected: {spec}"));
+    }
     for item in task.outputs.values() {
         say(&item.line());
     }
@@ -1912,7 +1925,10 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     if task.state == "done" || task.state == "cancelled" {
         bail!("{} is already {}", task.id, task.state);
     }
-    let files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
+    let mut files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
+    files.extend(crate::expected::files(&task));
+    files.sort();
+    files.dedup();
     if !files.is_empty() {
         let mut session = tasks::current_session();
         if session.is_empty() {

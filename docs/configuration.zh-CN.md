@@ -82,7 +82,13 @@ native_prompt = "auto"       # Claude Code's own prompt: "auto" (only when you a
 chat_approval = true         # `approve R-…` sent as a message of its own in the agent's chat is your answer
 channels = []                # chat bridges allowed to relay your decisions; see "Notify" below
 protected_branches = ["main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod", "production"]
-                             # a force-push or a delete of these asks; the remote's default branch always does
+                             # a push to these asks, and a force-push or a delete is a red line;
+                             # the remote's default branch always counts
+
+# --- environments ----------------------------------------------------------------------------
+[environments]               # names of clusters, contexts, namespaces and hosts; globs
+production = []              # e.g. ["eu-*"]: production, though the name does not say `prod`
+local = []                   # e.g. ["prod-replica"]: never production, whatever the name says
 
 # --- the stop gate ---------------------------------------------------------------------------
 [stop]
@@ -224,6 +230,9 @@ id = "prod-ssh"
 scenario = "data-loss"
 command = '^ssh\s+(?:\S+@)?prod-'    # `^`: the program ssh, not the word in a commit message
 scope = "prod"
+
+[environments]
+production = ["shop-eu"]     # names that are production here; a project can add, only engineer.toml can exempt
 
 [state]
 dir = ".harness/tasks"       # ignored since 0.2: task records live in the engineer home only;

@@ -8,6 +8,30 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Credentials, permissions and shared environments are asked about.** Two new scenarios. `access` is a red
+  line: cloud roles and secrets, a repository's secrets, members and branch protection, a production cluster's
+  secrets and roles. `shared-change` covers writes to a production cluster or host, `terraform apply` and its
+  kind, deploy scripts pointed at production, image pushes, merging a pull request and pushing straight to a
+  protected branch. Three approvals make it automatic for that target, whatever the pull request number or image tag.
+  Pushing to another owner's repository is now a `publish` red line, and dropping a column or an `UPDATE`
+  without a filter on a remote database is `data-loss`. **If this is too much:** switch off one rule with
+  `disable = ["shared-change.image-push"]`.
+- **`[environments]` names what is production.** harness reads names only (`--context`, namespace, host, the current
+  kubeconfig context). Add the ones that do not say `prod`, and exempt the ones that do but are not. A command
+  whose cluster cannot be told runs, and `harness retro` counts it.
+
+### Changed
+
+- **A red line is explained before you are asked, and approved by naming its target.** The agent first files
+  `harness auth plan <id> --impact … --rollback …` (or `--no-rollback "<why>"`). The notification keeps what
+  harness read itself, such as the commits a force-push drops, apart from what the agent says. You answer
+  `approve <id> <target>`; a wrong or missing target approves nothing, on a Codex card and in its dialog too.
+  The yes is for one use within thirty minutes, and lapses when the commits to be pushed change.
+  **If you relied on it:** a script or chat bridge that answers red lines with `harness auth approve <id>` has
+  to pass the target as well.
+
 ## [0.2.7] - 2026-12-23
 
 ### Added
@@ -36,13 +60,6 @@ All notable changes to this project are recorded here. The format follows
   enough. **If you relied on it:** `disable`, `decision = "allow"` and `mode = "allow"` no longer switch these
   off; take one exact target off the line with `[[reclassify]]`, and it still asks. Older grants on a red line
   are kept but not honoured; `harness doctor` names them. Your own rules can be red too: `level = "red"`.
-- **A red line is explained before you are asked, and approved by naming its target.** The agent first files
-  `harness auth plan <id> --impact … --rollback …` (or `--no-rollback "<why>"`). The notification keeps what
-  harness read itself, such as the commits a force-push drops, apart from what the agent says. You answer
-  `approve <id> <target>`; a wrong or missing target approves nothing, on a Codex card and in its dialog too.
-  The yes is for one use within thirty minutes, and lapses when the commits to be pushed change.
-  **If you relied on it:** a script or chat bridge that answers red lines with `harness auth approve <id>` has
-  to pass the target as well.
 - **A force-push or delete of several protected branches names them all.** Only the first was shown.
 - **Public claims match the current wiring.** The capability matrix no longer says OpenCode or GitHub Copilot Stop is unwired: both stay `experimental` and use the borrowed adapter when agent-hooks or agentseam is on PATH. Grok Build and CodeBuddy write hooks from their published contracts. The integrations landscape intro matches that table. `harness doctor` still warns when Claude Code `disableAllHooks` is true, and no longer also reports Claude Code as wired in or OK. README and the command reference mention that doctor reports this key. Integration levels are unchanged.
 - **ECO-01 current-state notes.** The 2026-12-22 measured ECO-01 pages keep every measured cell, including ZCode marked `enforced` as that day's record. A dated note on the ECO-01 README, both capability matrices, and the design brief now says current code and docs call ZCode `documented`, because no live ZCode session was re-run and earlier removal left `hooks.enabled` true; that `harness doctor` reports Claude Code `disableAllHooks` when it can read that setting; that current code and docs call Grok Build, Antigravity, and CodeBuddy `experimental`, while those ECO-01 rows remain the 2026-12-22 measurement; that current code wires Grok Build and CodeBuddy as `experimental` from their published contracts; that Antigravity's native `hooks.json` is unwired and the borrowed adapter is used when agent-hooks is on PATH, staying `experimental`; and that OpenCode and GitHub Copilot are `experimental`, their Stop is not simply wired, current code installs the shared skill, and the borrowed adapter is used only when agent-hooks or agentseam is on PATH. Older ECO-01 sentences that said doctor did not check `disableAllHooks`, and the 2026-12-22 plan to keep ZCode `enforced`, are marked as that day's finding or plan. The nineteen tools are not equally supported. The design brief's tool counts match `integrations.rs`: twenty-five tools, one enforced, two documented, six experimental, ten contract, three coexist, two bridge, one channel. No tool was raised to `enforced`. No live model session was run.
@@ -86,6 +103,8 @@ All notable changes to this project are recorded here. The format follows
   verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
   take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
+
+- Require expected outputs at task creation. Missing writes and unchanged files keep the task open.
 
 - Track remote delivery links per task and require matching readback for selected providers. Stop catches missing entries even on retry.
 

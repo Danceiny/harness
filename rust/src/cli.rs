@@ -604,6 +604,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("goal", "why it matters, in a sentence"),
                 opt("due", "2h, 3d, 18:00, tomorrow, 2026-01-31T18:00 ...").with_value_name("WHEN"),
                 append("dod", "TEXT", "an acceptance item (repeatable)"),
+                append("expect", "OUTPUT", "required provider, provider=URL or file=/absolute/path (repeatable)"),
                 append(
                     "check",
                     "TEXT :: COMMAND",
@@ -1150,7 +1151,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![text(
                 "scenario",
-                "money, external-message, data-loss, exposure, publish, owner-decision ...",
+                "money, external-message, data-loss, exposure, publish, access, shared-change, owner-decision ...",
             )],
         );
         entry(

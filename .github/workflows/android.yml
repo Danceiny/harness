@@ -81,7 +81,10 @@ jobs:
           adb install app-debug.apk
           timeout 600 node apps/android/device-test.mjs desk.log pictures
       - if: failure()
-        run: tail -n 60 emulator.log desk.log || true
+        run: |
+          tail -n 60 emulator.log || true
+          tail -n 60 desk.log || true
+          for one in $(ls -t pictures/*.png | head -n 1); do echo "PICTURE $one"; base64 -w 4000 "$one"; echo PICTURE-END; done
       - if: always()
         uses: actions/upload-artifact@v4
         with:

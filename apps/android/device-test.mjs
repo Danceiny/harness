@@ -13,6 +13,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms))
 const decided = () => [...readFileSync(heard, 'utf8').matchAll(/^DECIDED (.*)$/gm)].map(([, one]) => JSON.parse(one))
 mkdirSync(pictures, { recursive: true })
 let shots = 0
+let on
 const picture = name => writeFileSync(`${pictures}/${++shots}-${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }))
 
 async function until(what, check, seconds = 40) {
@@ -22,7 +23,10 @@ async function until(what, check, seconds = 40) {
     await sleep(500)
   }
   picture('stuck')
-  console.log(shell('logcat -d -t 200 *:W'))
+  if (on) console.log('the page says:', await on(said).catch(String), '|', await on('document.body.innerText').catch(String))
+  const lines = (text, pattern) => text.split('\n').filter(line => pattern.test(line)).slice(-60).join('\n')
+  console.log(lines(shell('dumpsys window'), /mCurrentFocus|mFocusedApp|Window #|mAwake|isKeyguardShowing/))
+  console.log(lines(shell('logcat -d'), new RegExp(`${APP}|AndroidRuntime|biometric|authsession|credential`, 'i')))
   throw new Error(`never: ${what}`)
 }
 
@@ -54,10 +58,11 @@ const type = (key, text) => `{ const field = document.querySelector('[data-key="
 const has = selector => `!!document.querySelector('${selector}')`
 const said = `document.getElementById('said').textContent`
 
+shell('svc power stayon true')
 shell('locksettings set-pin 1234')
 shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
 shell(`am start -W -n ${APP}/.MainActivity`)
-let on = await page()
+on = await page()
 
 await until('the form to pair', () => on(has('[data-key=scan]')))
 picture('unpaired')

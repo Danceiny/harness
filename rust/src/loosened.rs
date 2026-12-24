@@ -350,19 +350,26 @@ fn count(text: &str) -> [i64; 3] {
 }
 
 /// The files that lost tests or assertions, or skip more, with what they hold now. Losses count over
-/// the whole change, so tests that only moved to another file are not a loss.
+/// the whole change, so tests that only moved to another file are not a loss. A skip in a new file
+/// loosens nothing that was there, unless tests went away elsewhere: they may have moved into it.
 fn fewer_tests(repo: &Path, base: &str, changed: &[String]) -> Vec<(String, String, String)> {
     let mut files = Vec::new();
     let mut total = [0i64; 3];
     for file in changed.iter().filter(|file| marks().test_file.is_match(file) || file.ends_with(".rs")) {
         let now = held_now(repo, file);
         let now_tests = tested(file, now.as_deref().unwrap_or_default());
-        let before = held_at(repo, base, file).unwrap_or_default();
-        let (old, new) = (count(tested(file, &before)), count(now_tests));
+        let before = held_at(repo, base, file);
+        let old = count(tested(file, before.as_deref().unwrap_or_default()));
+        files.push((file.clone(), before.is_none(), old, count(now_tests), now.is_none(), now_tests.to_string()));
+    }
+    let lost = files.iter().any(|(_, _, old, new, ..)| new[0] < old[0]);
+    for (_, added, old, new, ..) in &mut files {
+        if *added && !lost {
+            new[2] = 0;
+        }
         for slot in 0..3 {
             total[slot] += new[slot] - old[slot];
         }
-        files.push((file.clone(), old, new, now.is_none(), now_tests.to_string()));
     }
     let names = ["tests", "assertions", "skipped or narrowed tests"];
     let worse = |slot: usize, old: i64, new: i64| match slot {
@@ -371,7 +378,7 @@ fn fewer_tests(repo: &Path, base: &str, changed: &[String]) -> Vec<(String, Stri
     };
     files
         .into_iter()
-        .filter_map(|(file, old, new, gone, text)| {
+        .filter_map(|(file, _, old, new, gone, text)| {
             let said: Vec<String> = (0..3)
                 .filter(|&slot| worse(slot, old[slot], new[slot]))
                 .map(|slot| format!("{} {}, was {}", new[slot], names[slot], old[slot]))
@@ -473,12 +480,15 @@ mod tests {
     fn lost_and_skipped_tests_are_seen_and_new_or_moved_ones_are_not() {
         let (_home, root, task) = world("loose-tests-", "pytest", &[("tests/test_a.py", TWO)]);
         write(&root, "tests/test_a.py", &format!("{TWO}\ndef test_c():\n    assert h()\n"));
-        write(&root, "tests/test_new.py", "def test_d():\n    assert True\n");
+        write(&root, "tests/test_new.py", "@pytest.mark.skipif(MAC)\ndef test_d():\n    assert True\n");
         assert!(lines(&root, &task).is_empty(), "more tests ask nothing");
 
         std::fs::remove_file(root.join("tests/test_a.py")).unwrap();
         write(&root, "tests/test_new.py", TWO);
         assert!(lines(&root, &task).is_empty(), "the tests moved");
+
+        write(&root, "tests/test_new.py", &format!("@pytest.mark.skip\n{TWO}"));
+        assert!(lines(&root, &task)[0].contains("tests/test_new.py: 1 skipped"), "moved, and skipped on the way");
 
         std::fs::remove_file(root.join("tests/test_new.py")).unwrap();
         assert!(lines(&root, &task)[0].contains("tests/test_a.py: deleted — 0 tests, was 2"));

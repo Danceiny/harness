@@ -4,7 +4,7 @@
 
 Base 906ee78, December 23, 2026; V01–V05 implemented on `codex/idv-pilot` (merged with main 72448a6). Estimates and thresholds are proposals. The release owner needs to know which promise lacks proof, who can fix it and when a decision is necessary. Run in shadow mode without changing merge, deployment or closure decisions.
 
-**Status: V01–V05 are implemented and offline-verified; the pilot is not a real independent acceptance.** Signer identity, probe, clock and pins are simulated; the blind test is an offline synthetic holdout run from the same repository. V06+ (#128–#132) are not started.
+**Status: V01–V05 are implemented and offline-verified; the pilot is not a real independent acceptance.** Signer identity, probe, clock and pins are simulated; the blind test is an offline synthetic holdout run from the same repository. V06 (#128) hands a claim between two isolated directories on one machine; a handoff between two real agent tools is **unverified**. V07+ (#129–#132) are not started.
 
 ## First delivery report
 
@@ -40,7 +40,7 @@ Expand only with at least 20% lower minutes, interval supporting improvement, no
 ## Verifier and executor split
 
 - **Verifier side** (`verifier/`): the frozen contract record (`frozen-contract.json`, written by `freeze.py`), the 12 holdout cases and answer key (`holdout/`), the simulated read-only probe (`probe.py`), the blind runner (`blind.py`, `blind.sh`), the human report (`report.py`) and the recorded results (`results/`).
-- **Executor side** (`pilot.py`, `fixture.py`, `contract.json`, `samples/`): sees only a claim, a contract, pins `(digest(contract), digest(manifest))` and a manifest, and returns an `idv.report/v1` report. It never reads `verifier/`; `blind.py` runs `evaluate` in a fresh temporary directory holding only `pilot.py`, `contract.json`, `fixture.py` and a thin driver.
+- **Executor side** (`pilot.py`, `handoff.py`, `fixture.py`, `contract.json`, `samples/`): sees only a claim, a contract, pins `(digest(contract), digest(manifest))` and a manifest, and returns an `idv.report/v1` report. It never reads `verifier/`; `blind.py` runs `evaluate` in a fresh temporary directory holding only `pilot.py`, `contract.json`, `fixture.py` and a thin driver.
 
 ## Status of V01–V05
 
@@ -52,6 +52,21 @@ Expand only with at least 20% lower minutes, interval supporting improvement, no
 | V04 verdicts and invalidation | #126 | Three states with priority fail > insufficient > pass; dependency propagation; a version change invalidates only bound checks (api and the dependent quote; web stays pass); missing evidence never passes; evaluation is read-only and keeps `closed_state_unchanged: true`; `recheck_only(report, fixed_versions)` re-runs only `recheck` items and preserves `first_failure`. |
 | V05 report and blind test | #127 | `verifier/report.py` prints the Chinese summary (conditions, expected, observed, verdict and action; overall conclusion; minimal recheck scope; who handles it) plus paired JSON. `verifier/blind.py` / `blind.sh` run the 12 cases twice in fresh isolated processes, compare to the key, and run the repair scenario. Results: 12/12 in round 1, 12/12 in round 2, both rounds agree, repair scenario passes (`idv-blind-ok cases=12 rounds=2 hits=24/24`); recorded in `verifier/results/blind-round1.json`, `blind-round2.json`, `blind-summary.json` and `repair.json`. |
 
+## V06 handoff and replay (#128)
+
+`handoff.py export` packs the contract, manifest, claim, digests and the exporter's own report, which is history only. `import` checks the package and restores that history with the result `unverified`. `replay` checks the package, re-reads the runtime through `verifier/probe.py` in a fresh process and temporary directory, and evaluates only those new observations. The receiver holds the contract, manifest and package digests separately from the package.
+
+| Scenario | Result | Why |
+|---|---|---|
+| Clean replay | `pass` | all three checks observed again |
+| API revision changed since the handoff | `fail` | recheck `api, quote`; `version_changes` names the old and new revision |
+| Tampered package | `refused` | a part no longer matches its digest |
+| Another, self-consistent package | `refused` | does not match the separately held package digest |
+| Prior pass, probe unreachable | `insufficient` | the old pass is not inherited |
+| No second executor | `unverified` | `no-second-executor` |
+
+`verifier/handoff_run.py` runs each scenario with two fresh Python processes in two temporary directories and records it in `verifier/results/handoff.json`. **These are two isolated directories, not two machines or two agent tools.** Each record lists the executors that took part (only `python-process`) and says `cross_tool: unverified`. Executor ids are self-declared. The backlog's output for V06, a record from two kinds of executor, is therefore still open.
+
 ## Local replay
 
 Run from this directory with Python 3.9+ and Git. Standard library only.
@@ -60,6 +75,8 @@ Run from this directory with Python 3.9+ and Git. Standard library only.
 python3 -B verifier/freeze.py check
 sh verifier/blind.sh
 python3 -B verifier/tests/test_verifier.py
+python3 -B verifier/handoff_run.py
+python3 -B verifier/tests/test_handoff.py
 python3 -B -m unittest -v test_pilot
 ```
 

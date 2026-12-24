@@ -1,4 +1,4 @@
-# IDV verifier area (V01–V05)
+# IDV verifier area (V01–V06)
 
 Verifier-side files for the independent delivery verification pilot (`experiments/idv/`).
 Everything here is the independent verifier's side: the frozen contract and its sign-off,
@@ -23,6 +23,8 @@ that holds only `pilot.py`, `contract.json`, `fixture.py` and a thin driver, wit
 | `tests/test_verifier.py` | V01–V05 tests (28) |
 | `report.py` | V05: Chinese human summary (`条件 / 期望 / 独立观察 / 判定与动作`, overall verdict, minimal recheck scope, who handles it) plus the paired JSON |
 | `blind.py`, `blind.sh` | V05: two-round offline blind test and the repair scenario |
+| `handoff_run.py`, `tests/test_handoff.py` | V06: six handoff scenarios between two isolated directories (`../handoff.py` does the export, import and replay), and 9 tests |
+| `results/handoff.json` | V06: the recorded scenarios, failures and refusals included |
 | `results/` | V05: `blind-round1.json`, `blind-round2.json`, `blind-summary.json`, `repair.json` |
 
 ## How to run
@@ -33,6 +35,8 @@ Run from `experiments/idv/` with Python 3.9+ (standard library only) and Git:
 python3 -B verifier/freeze.py check
 sh verifier/blind.sh
 python3 -B verifier/tests/test_verifier.py
+python3 -B verifier/handoff_run.py
+python3 -B verifier/tests/test_handoff.py
 python3 -B -m unittest -v test_pilot
 ```
 
@@ -66,11 +70,23 @@ or a failed repair exits non-zero (`idv-blind-failed ...`).
 - **The 12/12 × 2 rounds are an offline synthetic blind test**, not a real independent
   acceptance sign-off. Public regression (4 tests in `test_pilot.py`) is reported separately
   and never counts as blind.
-- **Not done (V06+):** real probes and reviewers, cross-agent handoff and replay, shadow
-  observation, paired trials, review of false acceptance and human benefit.
+- **V06 used one kind of executor.** Both ends of the handoff are fresh Python processes in
+  temporary directories on one machine. No agent tool was run, so every record says
+  `cross_tool: unverified`.
+- **Not done:** real probes and reviewers, a handoff between two real agent tools or two
+  machines (rest of V06), and V07+: shadow observation, paired trials, review
+  of false acceptance and human benefit.
 
 ## Remaining limits and failure samples
 
+- The digests inside a handoff package detect damage only: whoever rewrites the package can
+  recompute them. The refusal of a rewritten package rests on the pins the receiver holds
+  separately, and here one script passes both. Nothing is signed, and executor ids are
+  self-declared, so one end using two names would not be noticed.
+- Export refuses unknown fields in the claim, its observations and the manifest. It does not
+  judge the text inside known fields.
+- `results/handoff.json` keeps the V06 failure samples: a changed API revision, a tampered and
+  a swapped package, an unreachable probe and a missing second executor.
 - `evaluate` accepts both `idv.claim/v1` (second pin = `digest(targets)`) and
   `idv.claim/v2` (second pin = `digest(manifest)`); v1 has no manifest and is kept only for
   compatibility with the 4 public regression tests. New deliveries use v2.

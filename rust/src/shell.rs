@@ -1242,6 +1242,19 @@ fn command(
             values = inner;
             continue;
         }
+        if name == "harness" {
+            // `harness prove -- command` and the like run the command, and are themselves an act of harness's.
+            let runs = rest.iter().position(|word| word == "--").filter(|at| {
+                let words: Vec<&str> = rest[..*at].iter().map(String::as_str).collect();
+                words.contains(&"prove")
+                    || words.windows(2).any(|two| matches!(two, ["secret" | "resource" | "queue", "run"]))
+            });
+            if let Some(at) = runs.filter(|at| at + 1 < rest.len()) {
+                emit(values.clone(), &program, &env, &redirects, &stdin, &inputs, scope, out, &mut made);
+                values = rest[at + 1..].to_vec();
+                continue;
+            }
+        }
         if values.len() > 2 && RUNNERS.contains(&(name.as_str(), values[1].as_str())) {
             let mut inner = values[2..].to_vec();
             inner = match inner.iter().position(|word| word == "--") {

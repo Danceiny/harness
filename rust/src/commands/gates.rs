@@ -189,7 +189,7 @@ fn source_root() -> PathBuf {
 }
 
 /// `HARNESS_SESSION`, as the Python read it for every request it filed.
-fn session() -> String {
+pub(crate) fn session() -> String {
     std::env::var("HARNESS_SESSION").unwrap_or_default()
 }
 
@@ -581,7 +581,7 @@ fn plan_help(request: &Value) {
     say(&format!("  {}", crate::hooks::plan_command(&text_of(request, "id"))));
 }
 
-fn approval_help(request: &Value) {
+pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
     }
@@ -776,19 +776,64 @@ pub fn cmd_auth_plan(args: &Args) -> Result<i32> {
     Ok(auth::EXIT_ASK)
 }
 
+/// The request `--shown` names, or none without the option. An answer given on a screen is an answer
+/// to what the screen said, and to nothing else that has the same id by now.
+fn as_shown(args: &Args) -> Result<Option<Value>> {
+    let digest = args.opt("shown");
+    if digest.is_empty() {
+        return Ok(None);
+    }
+    let request = auth::get_request(&args.first(""))?;
+    if text_of(&request, "state") != auth::PENDING || snapshot::request(&request)["digest"] != digest {
+        return Err(HarnessError::refused(
+            "the request is not the one that was shown any more; read it again",
+        ));
+    }
+    Ok(Some(request))
+}
+
+/// Who may pass on the human's answers. Only their own terminal says so: a channel cannot vouch for
+/// another one.
+pub fn cmd_auth_channel(args: &Args) -> Result<i32> {
+    if crate::commands::human("Choosing who may pass on your answers")? != "tty" {
+        return Err(HarnessError::refused("run this in your own terminal"));
+    }
+    let name = args.first("").trim().to_string();
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        bail!("a channel's name is letters, digits, - and _");
+    }
+    let mut names = config::load_engineer()?.auth.channels;
+    names.retain(|known| *known != name);
+    if !args.flag("remove") {
+        names.push(name.clone());
+    }
+    config::set_value(&paths::engineer_config(), "auth", "channels", &json!(names))?;
+    say(&if args.flag("remove") {
+        format!("Answers through {name} no longer count.")
+    } else {
+        format!(
+            "Answers through {name} count as yours from now on. Undo: `harness auth channel {name} --remove`."
+        )
+    });
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
     let via = crate::commands::human("Approving")?;
     if args.flag("once") && args.flag("always") {
         bail!("--once and --always contradict each other");
     }
-    let outcome = decide(
+    let shown = as_shown(args)?;
+    let outcome = auth::decide_checked(
         &args.first(""),
         true,
         &via,
         args.flag("once"),
         args.opt("note"),
         args.flag("always"),
+        "",
         args.positionals.get(1).map(String::as_str).unwrap_or(""),
+        shown.as_ref(),
     )?;
     say(&format!(
         "Approved {} ({})",
@@ -801,7 +846,18 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
 
 pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
     let via = crate::commands::human("Denying")?;
-    let outcome = decide(&args.first(""), false, &via, false, args.opt("note"), false, "")?;
+    let shown = as_shown(args)?;
+    let outcome = auth::decide_checked(
+        &args.first(""),
+        false,
+        &via,
+        false,
+        args.opt("note"),
+        false,
+        "",
+        "",
+        shown.as_ref(),
+    )?;
     say(&format!(
         "Denied {} ({})",
         util::one_line(&text_of(&outcome.request, "what"), 100),
@@ -1959,6 +2015,21 @@ pub fn cmd_lesson_rm(args: &Args) -> Result<i32> {
 }
 
 // --- retro ---------------------------------------------------------------------------------------
+
+pub fn cmd_growth(args: &Args) -> Result<i32> {
+    let days = args.number("days").unwrap_or(180.0) as i64;
+    let page = if args.flag("gaps") || !args.opt("layer").is_empty() {
+        crate::growth::gaps(days, args.opt("layer"))?
+    } else {
+        crate::growth::draft(days)?
+    };
+    if args.opt("out").is_empty() {
+        say(&page);
+    } else {
+        say(&format!("Written to {}, readable by you alone.", crate::growth::write(args.opt("out"), &page)?.display()));
+    }
+    Ok(EXIT_OK)
+}
 
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
@@ -3366,6 +3437,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth grants" => cmd_auth_grants,
         "auth grant" => cmd_auth_grant,
         "auth revoke" => cmd_auth_revoke,
+        "auth channel" => cmd_auth_channel,
         "auth policy" => cmd_auth_policy,
         "auth check" => cmd_auth_check,
         "verify" => cmd_verify,
@@ -3376,6 +3448,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "x" => cmd_x,
         "report" => cmd_report,
         "retro" => cmd_retro,
+        "growth" => cmd_growth,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
@@ -4824,6 +4897,54 @@ mod command_tests {
             main_card["binding"],
             util::digest(&main_card["action"].to_string(), 64)
         );
+    }
+
+    #[test]
+    fn an_answer_on_a_screen_counts_only_for_what_the_screen_showed() {
+        let mut s = Sandbox::new("shown-");
+        let desk = [("HARNESS_HUMAN_CHANNEL", "desktop")];
+        s.run("auth request", &["publish", "--what", "Publish 1.0", "--scope", "shop"], &[])
+            .ends_with("auth request", auth::EXIT_ASK);
+        let id = text_of(&auth::unanswered(Some(&s.project())).unwrap()[0], "id");
+        let digest = |id: &str| text_of(&snapshot::request(&auth::get_request(id).unwrap()), "digest");
+
+        // No plan yet: a screen has nothing to show, whoever is asking.
+        let early = digest(&id);
+        s.human("auth approve", &[&id, "shop", "--shown", &early])
+            .ends_with("no plan", 4);
+
+        s.run("auth plan", &[&id, "--impact", "Readers get 1.0", "--rollback", "Yank it"], &[])
+            .ends_with("auth plan", auth::EXIT_ASK);
+        let now = digest(&id);
+        assert_ne!(early, now, "the plan is part of what is shown");
+        s.run("auth approve", &[&id, "shop", "--once", "--shown", &now], &desk)
+            .ends_with("a channel nobody registered", 4);
+        s.run("auth channel", &["desktop"], &desk)
+            .ends_with("registering itself", 4);
+        s.human("auth channel", &["desktop"])
+            .ends_with("one channel vouching for another", 4);
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["test", "desktop"])).unwrap();
+
+        for path in ["auth approve", "auth deny"] {
+            s.run(path, &[&id, "--shown", &early], &desk)
+                .ends_with("another screen", 4);
+        }
+        // A red line still needs its target, and an agent's process still is not the human.
+        assert_ne!(s.run("auth approve", &[&id, "--once", "--shown", &now], &desk).code, EXIT_OK);
+        s.run(
+            "auth approve",
+            &[&id, "shop", "--once", "--shown", &now],
+            &[desk[0], ("HARNESS_DELEGATED", "1")],
+        )
+        .ends_with("an agent", 4);
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "pending");
+
+        s.run("auth approve", &[&id, "shop", "--once", "--shown", &now], &desk)
+            .ends_with("the human", EXIT_OK);
+        let answered = auth::get_request(&id).unwrap();
+        assert_eq!(answered["state"], "approved");
+        assert_eq!(answered["via"], "channel:desktop");
+        assert_eq!(answered["once"], true);
     }
 
     #[test]

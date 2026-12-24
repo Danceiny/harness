@@ -1,12 +1,19 @@
 name: Release
 
-# Push a tag `v*`: the binary is built for every platform it is released for, each archive gets its
-# checksum, and all of it is attached to a GitHub release — what `install.sh` downloads. Run by
-# hand, the same build only keeps the archives as artifacts: the way to prove a build before a tag.
+# The binary is built for every platform it is released for, each archive gets its checksum, and all of
+# it is attached to a GitHub release — what `install.sh` downloads. Three ways to start it:
+# - by hand with a commit of main: once every build is there, that commit is tagged (without the
+#   experiment fixtures, see orca/README.md) and released. A build that fails leaves no tag behind.
+# - by hand without one: the archives are only kept as artifacts, the way to prove a build.
+# - by pushing a tag `v*`: that tag is released.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      commit:
+        description: "Release this commit of main (its full id). Empty: only try the build."
+        type: string
 
 permissions:
   contents: write
@@ -15,8 +22,42 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  source:
+    name: what is released
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      tag: ${{ steps.source.outputs.tag }}
+      publish: ${{ steps.source.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: source
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          commit="${COMMIT:-$GITHUB_SHA}"
+          printf '%s' "$commit" | grep -Eqx '[0-9a-f]{40}' || fail "not the full id of a commit"
+          git cat-file -e "$commit^{commit}" || fail "no such commit"
+          tag="v$(git show "$commit:rust/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p')"
+          publish=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ -z "$COMMIT" ] || fail "start it from main to release a commit"
+            [ "$tag" = "$GITHUB_REF_NAME" ] || fail "tag $GITHUB_REF_NAME, but rust/Cargo.toml says $tag"
+            publish=true
+          elif [ -n "$COMMIT" ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || fail "start it from main to release a commit"
+            git merge-base --is-ancestor "$commit" origin/main || fail "$commit is not on main"
+            [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ] || fail "$tag exists"
+            publish=true
+          fi
+          printf 'commit=%s\ntag=%s\npublish=%s\n' "$commit" "$tag" "$publish" | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: build ${{ matrix.target }}
+    needs: source
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -30,24 +71,11 @@ jobs:
           - { os: ubuntu-latest, target: aarch64-unknown-linux-musl, run: false }
     steps:
       - uses: actions/checkout@v4
-
-      - name: The tag says the version Cargo.toml does
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          cargo="$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)"
-          tag="${GITHUB_REF_NAME#v}"
-          [ "$cargo" = "$tag" ] || { echo "::error::tag v$tag, but rust/Cargo.toml says $cargo"; exit 1; }
+        with: { ref: "${{ needs.source.outputs.commit }}" }
 
       - name: Check distribution versions and installer digest before packaging
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: cargo test --manifest-path rust/Cargo.toml --locked --test distribution
-
-      - name: The tag the archives are named by
-        id: tag
-        run: |
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-          else echo "name=v$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)" >> "$GITHUB_OUTPUT"
-          fi
 
       - run: rustup target add ${{ matrix.target }}
 
@@ -78,7 +106,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          asset="harness-${{ steps.tag.outputs.name }}-$TARGET.tar.gz"
+          asset="harness-${{ needs.source.outputs.tag }}-$TARGET.tar.gz"
           mkdir -p "pack/$TARGET" dist
           cp "target/$TARGET/release/harness" "pack/$TARGET/harness"
           tar -czf "dist/$asset" -C "pack/$TARGET" harness
@@ -100,8 +128,8 @@ jobs:
 
   release:
     name: release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [source, build]
+    if: needs.source.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -114,13 +142,29 @@ jobs:
         run: |
           cat dist/*.sha256 > dist/SHA256SUMS
           cat dist/SHA256SUMS
-      # No checkout here, so nothing that needs a git repository: `--verify-tag` would look for
-      # the tag locally and fail, and without a checkout the repository has to be named. The tag
-      # exists by construction — this job runs on its push.
+      # A tag pushed with the workflow's own token starts no other run, so this is the only release.
+      - name: The tag
+        if: github.ref_type != 'tag'
+        env:
+          COMMIT: ${{ needs.source.outputs.commit }}
+          TAG: ${{ needs.source.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git checkout -q "$COMMIT"
+          tree="$(sh scripts/orca-release-tree.sh "$COMMIT")"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          release="$(git commit-tree "$tree" -p "$COMMIT" -m "Package Harness ${TAG#v} without experiment fixtures")"
+          git push origin "$release:refs/tags/$TAG"
+      # No checkout, so nothing that needs a git repository: `--verify-tag` would look for the tag
+      # locally and fail, and the repository has to be named.
       - name: The release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.source.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "harness $GITHUB_REF_NAME" --generate-notes \
+          gh release create "$TAG" --title "harness $TAG" --generate-notes \
             dist/harness-*.tar.gz dist/SHA256SUMS

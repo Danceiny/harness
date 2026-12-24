@@ -829,6 +829,10 @@ def timing_policy_eval(ctx):
     res = ctx.harness_call(["evolve", "queue", "--json"], cwd=ctx.scratch_repo)
     queue_doc = parse_json(res["stdout"])
     timing_error = ""
+    # Which #86 cases the --timing file actually declares: `evolve queue --timing` prints a
+    # decision for every queue entry, synthesizing a default for the ones with no case, and the
+    # policy must refuse a default nobody decided rather than read it as evidence.
+    timing_cases = None
     if not ctx.timing_file:
         timing_error = "no --timing FILE given: there is no #86 timing decision to read"
         queue_doc = queue_doc if isinstance(queue_doc, dict) else {}
@@ -848,6 +852,9 @@ def timing_policy_eval(ctx):
                 )[:400]
             else:
                 queue_doc = parsed
+                timing_cases = policy.explicit_case_ids(timing_path)
+                if timing_cases is None:
+                    timing_error = f"cannot read the timing cases in {timing_path}"
                 queue_doc.setdefault("queue_ranked", [
                     e.get("id") for e in (queue_doc.get("ranked") or [])[:5] if isinstance(e, dict)
                 ])
@@ -881,6 +888,7 @@ def timing_policy_eval(ctx):
         load_events(ctx.events_file),
         ctx.policy_now(),
         model=ctx.model,
+        timing_cases=timing_cases,
     )
     policy.save_deferral_state(str(ctx.deferral_state_path), state_doc)
     decision["queue_ranked"] = [
@@ -2254,10 +2262,18 @@ def drive(ctx):
             if end.detail:
                 print(f"  detail: {end.detail}")
             next_review = (end.extra or {}).get("next_review")
-            if next_review:
+            if next_review and next_review.get("at"):
                 print(
                     f"  next review: {next_review.get('at')} owner={next_review.get('owner')} "
                     f"signal={next_review.get('signal')}"
+                )
+            elif next_review:
+                # The deferral expired: there is no next review, only the owner hand-off.
+                print(
+                    f"  no next review: expired at {next_review.get('expired_at')} "
+                    f"({', '.join(next_review.get('expired_reasons') or [])}); "
+                    f"owner={next_review.get('owner')} "
+                    f"fallback_executor={next_review.get('fallback_executor')}"
                 )
             return 0
         except SimulatedCrash as crash:

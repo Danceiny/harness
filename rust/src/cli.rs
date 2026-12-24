@@ -1404,6 +1404,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 ),
                 flag("always", "and from now on: a standing grant for exactly this"),
                 opt("note", ""),
+                opt("shown", "the request's digest in `--json`: refuse if it has changed since"),
             ],
             vec![
                 text("id", ""),
@@ -1415,8 +1416,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth deny",
             "Deny a request (human only).",
             false,
-            vec![opt("note", "")],
+            vec![
+                opt("note", ""),
+                opt("shown", "the request's digest in `--json`: refuse if it has changed since"),
+            ],
             vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "auth channel",
+            "Let a program of yours pass on your answers, such as the desktop app (human only, in a terminal).",
+            false,
+            vec![flag("remove", "stop accepting answers through it")],
+            vec![text("name", "the name it answers under; `desktop` is the desktop app")],
         );
         entry(
             &mut all,
@@ -1568,6 +1580,46 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![],
+        );
+
+        entry(&mut all, "secret", "Credentials by name: harness hands the value to one command, and nobody sees it.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "secret run",
+            "Run a command with a credential in its environment and out of its output. Asks the human first.",
+            false,
+            vec![
+                append("use", "NAME", "the credential, by its registered name (repeatable)"),
+                opt("for", "how long the yes holds: once, task, today, 2h or 18:30 (default: the project's [secrets])"),
+                opt("commands", "one (this command) or any (of this task)").with_choices(&["one", "any"]),
+                opt("said", "the human message that said how long or how wide").with_long("from").with_value_name("M-n"),
+                task_opt(),
+            ],
+            vec![tail("command", "-- <command> [args]")],
+        );
+        entry(
+            &mut all,
+            "secret list",
+            "The registered credentials, what each is for, and what the human allowed. Never a value.",
+            false,
+            vec![flag("json", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "secret check",
+            "Read a credential to see that it is there (the human's, in their own terminal). Prints no value.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "secret revoke",
+            "Ask again from now on.",
+            false,
+            vec![],
+            vec![text("name", "")],
         );
 
         // --- expression ---
@@ -1724,6 +1776,19 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "hygiene",
                     "run a Day-1 anti-bureaucracy and maintenance-tax audit",
                 ),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "growth",
+            "For you alone: a draft of what you did, each line with where it is recorded; `--gaps` holds the record against a layer.",
+            false,
+            vec![
+                int("days", "180", "how far back"),
+                flag("gaps", "which kinds of experience of a layer the record does not show; no score"),
+                opt("layer", "the layer to hold it against (default: the one above what you own)").with_value_name("LAYER"),
+                opt("out", "write it to a file only you can read, outside any repository").with_value_name("FILE"),
             ],
             vec![],
         );
@@ -3076,6 +3141,7 @@ Prove
   tool         what was learned the hard way: learn · note · check · generate
 
 Authorize
+  secret       use a credential by name, without anybody seeing it
   auth         for what cannot be undone: request · wait · withdraw · list · show · check · policy
                the human's: approve · deny · grant · revoke · grants
 
@@ -3094,6 +3160,7 @@ Remember
   memory       add · list · show · rm · search
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
+  growth       for you alone: a draft of what you did, and what the record does not show
   record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean

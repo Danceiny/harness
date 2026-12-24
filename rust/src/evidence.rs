@@ -118,6 +118,10 @@ pub struct Evidence {
     pub engineer: String,
     pub platform: String,
     pub artifacts: Vec<String>,
+    /// The LayerFS Commit the run is about, where it ran and the contract in force: see
+    /// [`crate::layerfs::Subject::record`]. Absent for every other run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layerfs: Option<Value>,
     /// Set on the returned record only: the directory holding `output.log`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -144,6 +148,7 @@ impl Default for Evidence {
             engineer: String::new(),
             platform: String::new(),
             artifacts: Vec::new(),
+            layerfs: None,
             path: None,
             tail: None,
         }
@@ -208,6 +213,25 @@ pub fn run_recorded_env(
     cwd: Option<&Path>,
     extra_env: &[(String, String)],
 ) -> Result<Evidence> {
+    run_recorded_about(
+        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, None,
+    )
+}
+
+/// [`run_recorded_env`] for a run about a LayerFS Commit: what [`Evidence::layerfs`] says of it.
+#[allow(clippy::too_many_arguments)]
+pub fn run_recorded_about(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+    extra_env: &[(String, String)],
+    about: Option<&Value>,
+) -> Result<Evidence> {
     let started = util::now();
     let evidence_id = util::new_id("E")?;
     let directory = day_dir(project, started).join(&evidence_id);
@@ -267,6 +291,7 @@ pub fn run_recorded_env(
         engineer: config::load_engineer()?.engineer.id,
         platform: platform(),
         artifacts: Vec::new(),
+        layerfs: about.cloned(),
         path: None,
         tail: None,
     };
@@ -700,7 +725,13 @@ pub fn receipt(meta: &Evidence) -> String {
 }
 
 fn head_or_nogit(meta: &Evidence) -> String {
-    let head = if meta.head.is_empty() {
+    let commit = meta
+        .layerfs
+        .as_ref()
+        .and_then(|about| about.get("commit")?.as_str());
+    let head = if let Some(commit) = commit {
+        commit
+    } else if meta.head.is_empty() {
         "nogit"
     } else {
         meta.head.as_str()
@@ -736,6 +767,27 @@ pub fn entries(project: &Project, limit: usize, task_id: &str) -> Vec<Value> {
         records.drain(..records.len() - limit);
     }
     records
+}
+
+/// Say that a run answers for `key`: a command on one tree in one environment. The latest one said does.
+pub fn answers_for(project: &Project, key: &str, evidence_id: &str) -> Result<()> {
+    util::append_jsonl(
+        &store(project).join("answers.jsonl"),
+        &util::object(vec![
+            ("key", Value::String(key.to_string())),
+            ("id", Value::String(evidence_id.to_string())),
+        ]),
+    )
+}
+
+/// The run that answers for `key`, if it passed and its record is still kept.
+pub fn passed_for(project: &Project, key: &str) -> Option<Evidence> {
+    let row = util::read_jsonl(&store(project).join("answers.jsonl"))
+        .into_iter()
+        .rfind(|row| row.get("key").and_then(Value::as_str) == Some(key))?;
+    load(project, row.get("id")?.as_str()?)
+        .ok()
+        .filter(|run| run.exit_code == 0 && !run.timed_out)
 }
 
 /// The directory holding one evidence id, newest day first.
@@ -1064,7 +1116,7 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
 /// `std::env::consts::OS` names them differently ("macos"). std keeps no
 /// compiler version: `build.rs` asks the compiler and hands the answer on as
 /// `RUSTC_VERSION`; without it the record says "unknown".
-fn platform() -> String {
+pub(crate) fn platform() -> String {
     let (system, release) = uname();
     format!(
         "{} {} / rust {}",

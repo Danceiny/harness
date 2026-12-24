@@ -99,7 +99,7 @@ adapter's own installer. Do not vendor either into the kernel.
 ### LayerFS (workspace identity)
 
 [LayerFS](https://github.com/Ephemeral-AI-Lab/layerfs) owns the files, Branches and Workspaces. harness reads
-which Branch a mount holds, and changes nothing there. See [integrations](integrations.md#layerfs--workspace-identity).
+which Branch and Commit a Workspace holds and runs the project's gate there. It never commits, mounts or publishes. See [integrations](integrations.md#layerfs--workspace-identity).
 
 ### Mem0 (experimental second backend)
 

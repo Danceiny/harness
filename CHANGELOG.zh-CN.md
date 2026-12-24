@@ -12,7 +12,8 @@
 - **凭据、权限和共享环境的改动会先问你。** 新增两类场景。`access` 是红线：云端角色和密钥，仓库的密钥、成员和分支保护，生产集群的密钥和角色。`shared-change` 包括写入生产集群或主机、`terraform apply` 一类命令、指向生产的部署脚本、推送镜像、合并 PR，以及直接推送受保护分支；对同一目标批准三次后自动放行，PR 编号或镜像标签不同也算同一目标。推送到其他所有者的仓库现在是 `publish` 红线，在远程数据库上删列或执行没有过滤条件的 `UPDATE` 归入 `data-loss`。**如果觉得问得太多：** 用 `disable = ["shared-change.image-push"]` 关掉单条规则。
 - **用 `[environments]` 写明哪些是生产环境。** harness 只读取名字（`--context`、命名空间、主机、当前 kubeconfig 的 context）。名字里没有 `prod` 的可以补上，有 `prod` 但不是生产的可以排除。无法判断是哪个集群的命令照常执行，由 `harness retro` 统计条数。
 - **看清哪些脚本里藏着本该询问的命令。** harness 会读取 `make <目标>`、`npm run <脚本>` 和项目内的 shell 脚本会运行什么。目前只记录、不询问：`harness doctor` 列出含有这类命令的入口，`harness retro` 统计实际运行过的次数，由你决定给哪些入口加规则。
-- **工作跟随 LayerFS 分支，不跟随挂载路径。** 在本机挂载的 LayerFS Workspace 里，批准和已接受的契约覆盖整个 LayerFS 项目；分支换到别处挂载，手头任务仍跟着它。harness 识别不了的 Workspace，契约要等你批准。已在 Linux 上用 LayerFS 2.0.0 实际跑过；macOS 和 LayerFS Sandbox 未测试（→ [LayerFS](docs/integrations.zh-CN.md#layerfs--工作区身份)）。
+- **工作跟随 LayerFS 分支，不跟随挂载路径。** 在本机挂载的 LayerFS Workspace 里，批准和已接受的契约覆盖整个 LayerFS 项目；分支换到别处挂载，手头任务仍跟着它。harness 识别不了的 Workspace，契约要等你批准。已在 Linux 上用 LayerFS 2.0.0 实际跑过；macOS 未测试（→ [LayerFS](docs/integrations.zh-CN.md#layerfs--工作区身份)）。
+- **验证一个 LayerFS Commit，本机或 Sandbox 都可以。** `harness verify --workspace <sandbox>:<name>` 在那个 Workspace 里运行项目门禁，记录 Commit、root、契约摘要和运行环境。只有文件树完全相同（包括 git 忽略的文件）才复用通过的结果。Sandbox 里不需要安装任何东西（→ [验证一个 Commit](docs/integrations.zh-CN.md#验证一个-commit本机或-sandbox)）。在本机挂载的 Workspace 里，普通的 `harness verify` 现在也会在被忽略的文件变化后重新运行。
 
 ### Changed
 

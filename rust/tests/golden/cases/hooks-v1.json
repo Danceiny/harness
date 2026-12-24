@@ -1286,7 +1286,10 @@
             "D1",
             "--evidence",
             "integration test passes against the sandbox"
-          ]
+          ],
+          "env": {
+            "HARNESS_HUMAN_CHANNEL": "test"
+          }
         },
         {
           "sh": "git add -A && git commit -q -m work && git push -q"
@@ -1392,7 +1395,10 @@
             "D1",
             "--evidence",
             "integration test passes against the sandbox"
-          ]
+          ],
+          "env": {
+            "HARNESS_HUMAN_CHANNEL": "test"
+          }
         },
         {
           "sh": "git add -A && git commit -q -m work && git push -q"
@@ -1462,7 +1468,10 @@
             "D1",
             "--evidence",
             "integration test passes against the sandbox"
-          ]
+          ],
+          "env": {
+            "HARNESS_HUMAN_CHANNEL": "test"
+          }
         },
         {
           "sh": "git add -A && git commit -q -m work && git push -q"

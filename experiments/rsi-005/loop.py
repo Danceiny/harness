@@ -1750,8 +1750,13 @@ def step_decide(ctx):
 def close_round_task(ctx, task_id, note, summary_line):
     """Checkpoint, attest D1 against the round's state file, done."""
     cp = ctx.harness_call(["checkpoint", "-m", note, "-t", task_id], cwd=ctx.scratch_repo)
+    run = ctx.harness_call(
+        ["prove", "-t", task_id, "--", "test", "-s", str(ctx.state_path)], cwd=ctx.scratch_repo
+    )
+    proof = re.search(r"E-\d{8}-[0-9a-f]{6}", run["stdout"])
+    evidence = f"{ctx.state_path} {proof.group(0) if proof else ''}".strip()
     att = ctx.harness_call(
-        ["dod", "attest", "D1", "--evidence", str(ctx.state_path), "-t", task_id],
+        ["dod", "attest", "D1", "--evidence", evidence, "-t", task_id],
         cwd=ctx.scratch_repo,
     )
     done = ctx.harness_call(

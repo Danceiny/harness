@@ -266,6 +266,7 @@ Every task gets the **generic items**:
 | `committed` | Nothing is left uncommitted |
 | `pushed` | The branch is on its remote |
 | `leases` | Nothing the task started is still running or lying around |
+| `checks` | Only when the change loosened what verifies it: somebody other than the agent that did the work has looked |
 
 plus the project's `[[dod.item]]` entries, plus the **task's own items** (`D1`, `D2`, …), defined at creation
 and changed when the scope changes (`harness dod add`, `harness dod rm --why`). Changing what done means is
@@ -277,11 +278,25 @@ An item is decided in one of three ways:
 
 - **a command** — `harness dod add "Retry tests pass" --check "make test-retry"`; exit code 0 is a pass and
   the run is kept as evidence;
-- **an attestation** — `harness dod attest D1 --evidence "reviewed with the payments owner, see PR thread"`;
-  for things no command can decide, and never without saying what the evidence is;
+- **an attestation** — `harness dod attest D1 --evidence "limits read against the contract, E-20261224-8c9e54"`;
+  for things no command can decide. An agent's word alone is refused: the evidence names a run that passed
+  (`harness prove -- <command>`, recorded since the task began, and not a bare `echo` or `true`) or a message
+  in which the human confirmed it (`M-3`; their words are quoted on the record). The human attests in their
+  own words, from their own terminal. Another agent session that read the finished file under
+  `harness dod review` attests with `--review <digest>`;
 - **a waiver** — `harness dod waive D2 --why "<reason>"`; visible in the handoff and in the closing record.
   With `--until <when>` it is time-bounded and re-opens the item once the moment passes; `--compensate
   "<control>"` and `--because <class>` record the compensating control and the ladder class it is under.
+
+**The work is not verified by checks it loosened.** The contract remembers the gate's command line; what that
+command runs is files, and so are the tests. The task is compared with the commit it began at, uncommitted
+work included, and `checks` appears when the make target, package script or script behind the gate runs
+something else now, or when the change as a whole has fewer tests or assertions, or more skipped ones. More
+tests, moved tests and comments ask nothing. When the change is right, a separate agent session reads the
+diff, or the human says yes, and it is recorded with the digest `harness dod check` shows:
+`harness dod attest checks --review <digest> --evidence "<what was compared, or M-3>"`. A later edit there
+asks again. It counts and does not understand: an assertion replaced by a weaker one, or a setting in the test
+runner's own configuration, is not seen, and which session is speaking is taken from its environment.
 
 `harness dod check` evaluates everything and exits 0 only when all of it passes. `harness done --summary
 "<one line: the outcome>"` closes the task and records the commit it was verified at and the evidence ids

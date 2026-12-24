@@ -33,6 +33,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **An agent's word alone no longer closes an acceptance item.** `harness dod attest` used to take any text, so "looks good
+  to me" was enough. The evidence now names a run that passed since the task began (`E-…`) or the human's own message
+  (`M-…`), and their words are quoted on the record. **If you relied on it:** a URL, a file or a commit alone is refused, and so is a
+  `dod review` by the session that did the work;
+  record a run with `harness prove -- <command>`, or attest from your own terminal, where any words will do. Items attested
+  before stay attested.
+- **A change cannot be verified by checks it loosened itself.** The contract only remembered the command, `make verify`;
+  the script behind it could be emptied unseen. A task now gets a `checks` item when what the gate runs changed, or when
+  the change has fewer tests or assertions or more skipped ones. A separate agent session or the human looks, and
+  `harness dod attest checks --review <digest>` records it. **If you relied on it:** `[dod] disable = ["checks"]` turns
+  the item off (→ [concepts](docs/concepts.md)).
 - **Long command lines are checked faster.** What each built-in tripwire can begin with is worked out once, not for
   every command on the line. 14,000 chained commands: 2.4 s to 0.35 s in a debug build.
 - **A red line is explained before you are asked, and approved by naming its target.** The agent first files

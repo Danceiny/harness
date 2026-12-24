@@ -12,9 +12,11 @@
 - **凭据、权限和共享环境的改动会先问你。** 新增两类场景。`access` 是红线：云端角色和密钥，仓库的密钥、成员和分支保护，生产集群的密钥和角色。`shared-change` 包括写入生产集群或主机、`terraform apply` 一类命令、指向生产的部署脚本、推送镜像、合并 PR，以及直接推送受保护分支；对同一目标批准三次后自动放行，PR 编号或镜像标签不同也算同一目标。推送到其他所有者的仓库现在是 `publish` 红线，在远程数据库上删列或执行没有过滤条件的 `UPDATE` 归入 `data-loss`。**如果觉得问得太多：** 用 `disable = ["shared-change.image-push"]` 关掉单条规则。
 - **用 `[environments]` 写明哪些是生产环境。** harness 只读取名字（`--context`、命名空间、主机、当前 kubeconfig 的 context）。名字里没有 `prod` 的可以补上，有 `prod` 但不是生产的可以排除。无法判断是哪个集群的命令照常执行，由 `harness retro` 统计条数。
 - **看清哪些脚本里藏着本该询问的命令。** harness 会读取 `make <目标>`、`npm run <脚本>` 和项目内的 shell 脚本会运行什么。目前只记录、不询问：`harness doctor` 列出含有这类命令的入口，`harness retro` 统计实际运行过的次数，由你决定给哪些入口加规则。
+- **工作跟随 LayerFS 分支，不跟随挂载路径。** 在本机挂载的 LayerFS Workspace 里，批准和已接受的契约覆盖整个 LayerFS 项目；分支换到别处挂载，手头任务仍跟着它。harness 识别不了的 Workspace，契约要等你批准。已在 Linux 上用 LayerFS 2.0.0 实际跑过；macOS 和 LayerFS Sandbox 未测试（→ [LayerFS](docs/integrations.zh-CN.md#layerfs--工作区身份)）。
 
 ### Changed
 
+- **新建工作树不能再绕过已接受的契约。** 以前新工作树的第一份契约写什么都被信任，在里面放宽 `verify` 不会被问就能通过。现在会和你在该仓库其他检出里接受的内容比较：相同或更严直接接受，更松就问你。**如果你依赖旧行为：** `.harness/project.toml` 比兄弟检出要求更低的工作树，需要批准一次。
 - **很长的命令行检查得更快。** 每条内置绊线能匹配的开头只计算一次，不再对行内每条命令重算。14,000 条串联命令在 debug 版里从 2.4 秒降到 0.35 秒。
 - **红线先说明再问你，批准时要写出目标名。** Agent 先提交 `harness auth plan <id> --impact … --rollback …`（或 `--no-rollback "<原因>"`）。通知里把 harness 自己读到的内容（例如强推会丢掉的提交）和 Agent 的说法分开。你答复 `approve <id> <目标名>`；写错或没写都不算批准，Codex 卡片和对话框里也一样。同意只管一次，30 分钟内有效，要推送的提交变了就失效。**如果你依赖旧行为：** 用 `harness auth approve <id>` 答复红线的脚本或聊天桥，现在要一并传入目标名。
 

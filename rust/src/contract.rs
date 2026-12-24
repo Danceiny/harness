@@ -10,9 +10,13 @@
 //! or `harness init --accept` in a terminal. Changes that only add or tighten
 //! take effect at once.
 //!
-//! The first contract this engineer sees for a checkout is the baseline: there is
-//! nothing earlier to weaken. A project file that cannot be read changes nothing —
-//! the accepted contract stays in force until the file is repaired.
+//! The first contract this engineer sees for a *place* (a repository and its worktrees, or
+//! a LayerFS project and its Branches) is the baseline: there is nothing earlier to weaken.
+//! A checkout seen later starts from what the place already accepted: terms no looser than
+//! one of those records are taken at once, looser ones are the same question as above. A
+//! LayerFS Workspace that cannot be named has no place to compare with, so its first contract
+//! is a question too. A project file that cannot be read changes nothing — the accepted
+//! contract stays in force until the file is repaired.
 use std::fs;
 use std::path::Path;
 
@@ -209,6 +213,52 @@ fn checkout_record(data: &Value, root: &Path) -> Option<Value> {
     None
 }
 
+/// What `project`'s terms are measured against: its checkout's own record, else — for a checkout seen for
+/// the first time — what a sibling has accepted. `None` when the place has accepted nothing.
+///
+/// The sibling is one that `now` does not weaken, when there is one: a Branch cut from an approved change
+/// is not asked about again. Otherwise it is the main checkout, else the record `now` weakens least; the
+/// earliest accepted when they tie. Every record was the place's first, or passed this same measure.
+fn baseline(project: &Project, now: Option<&Terms>) -> Option<Value> {
+    let data = util::read_json(&paths::contract_file(&project.root)).ok()??;
+    if let Some(own) = checkout_record(&data, &project.root) {
+        return Some(own);
+    }
+    let main = paths::place(&project.root);
+    let mut siblings: Vec<(bool, &Value)> = data
+        .get("checkouts")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(checkout, record)| (*checkout == main, record))
+        .collect();
+    siblings.push((false, &data));
+    siblings
+        .into_iter()
+        .filter(|(_, record)| sound(record))
+        .min_by_key(|(main, record)| {
+            let looser = now.map_or(0, |now| {
+                weakenings(&Value::Object(accepted(record)), now).len()
+            });
+            let at = record.get("accepted").and_then(Value::as_str).unwrap_or("");
+            (looser > 0, !main, looser, at.to_string())
+        })
+        .map(|(_, record)| record.clone())
+}
+
+const UNIDENTIFIED: &str =
+    "this LayerFS workspace could not be identified, so what was accepted for its project is not known";
+
+/// The change a first contract makes when nothing can say what was accepted before it; empty when the
+/// place is known. Only a LayerFS Workspace this computer's records do not name is in that position.
+fn unnamed(project: &Project) -> Vec<String> {
+    if crate::layerfs::unknown(&project.root) {
+        vec![UNIDENTIFIED.to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Whether a value is a contract record: its `contract` terms are an object.
 fn sound(record: &Value) -> bool {
     record.get("contract").map(Value::is_object).unwrap_or(false)
@@ -232,6 +282,27 @@ fn legacy_owns(data: &Value, root: &Path) -> bool {
 }
 
 fn store(project: &Project, terms: &Terms, by: &str) -> Result<()> {
+    store_when(project, terms, by, |_| true).map(|_| ())
+}
+
+/// Record the place's first contract. False, and nothing written, when a sibling's got there first.
+fn store_first(project: &Project, terms: &Terms) -> Result<bool> {
+    store_when(project, terms, "first sight", |data| {
+        !sound(data)
+            && !data
+                .get("checkouts")
+                .and_then(Value::as_object)
+                .is_some_and(|entries| entries.values().any(sound))
+    })
+}
+
+/// Record `terms` for this checkout if `wanted` says so of the place's file, read under its lock.
+fn store_when(
+    project: &Project,
+    terms: &Terms,
+    by: &str,
+    wanted: impl Fn(&Value) -> bool,
+) -> Result<bool> {
     let ident = project
         .config()
         .ok()
@@ -256,6 +327,7 @@ fn store(project: &Project, terms: &Terms, by: &str) -> Result<()> {
     ]);
     let root = project.root.clone();
     let path = paths::contract_file(&project.root);
+    let mut written = false;
     util::update_json(
         &path,
         Value::Object(Map::new()),
@@ -264,6 +336,10 @@ fn store(project: &Project, terms: &Terms, by: &str) -> Result<()> {
             if !data.is_object() {
                 bail!("{} is not a record of accepted contracts", path.display());
             }
+            if !wanted(data) {
+                return Ok(());
+            }
+            written = true;
             // An old place-level record belongs to one checkout; when that checkout writes its
             // own record the old top-level fields fold into `checkouts`. A record another checkout
             // still owns stays where it is until its own checkout writes.
@@ -286,12 +362,13 @@ fn store(project: &Project, terms: &Terms, by: &str) -> Result<()> {
             }
             Ok(())
         },
-    )
+    )?;
+    Ok(written)
 }
 
 /// The project id the accepted contract was stored under.
 pub fn remembered_id(project: &Project) -> String {
-    let value = stored(project).and_then(|data| data.get("id").cloned());
+    let value = baseline(project, None).and_then(|data| data.get("id").cloned());
     match value {
         Some(Value::String(text)) => text,
         Some(Value::Number(number)) => number.to_string(),
@@ -549,8 +626,8 @@ fn accepted(stored: &Value) -> Map<String, Value> {
 
 /// The contract the gates use right now. Reads only, asks nobody, never raises.
 pub fn in_force(project: &Project) -> Terms {
-    let (now, record) = (current(project), stored(project));
-    let Some(record) = record else {
+    let now = current(project);
+    let Some(record) = baseline(project, now.as_ref()) else {
         return now.unwrap_or(Value::Object(empty_terms()));
     };
     let accepted = Value::Object(accepted(&record));
@@ -566,10 +643,12 @@ pub fn in_force(project: &Project) -> Terms {
 
 /// How the file weakens the contract this engineer accepted, in words; empty when it does not. Reads only.
 pub fn dispute(project: &Project) -> Vec<String> {
-    let (now, record) = (current(project), stored(project));
-    match (now, record) {
-        (Some(now), Some(record)) => weakenings(&Value::Object(accepted(&record)), &now),
-        _ => Vec::new(),
+    let Some(now) = current(project) else {
+        return Vec::new();
+    };
+    match baseline(project, Some(&now)) {
+        Some(record) => weakenings(&Value::Object(accepted(&record)), &now),
+        None => unnamed(project),
     }
 }
 
@@ -602,8 +681,7 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
     put(&mut verdict, "changes", Value::Array(Vec::new()));
     put(&mut verdict, "request", Value::String(String::new()));
     put(&mut verdict, "problem", Value::String(String::new()));
-    let (now, record) = (current(project), stored(project));
-    let Some(now) = now else {
+    let Some(now) = current(project) else {
         put(&mut verdict, "state", Value::String("broken".into()));
         put(
             &mut verdict,
@@ -616,19 +694,31 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         );
         return Ok(Value::Object(verdict));
     };
-    let Some(record) = record else {
-        store(project, &now, "first sight")?;
-        return Ok(Value::Object(verdict));
-    };
-    let accepted = Value::Object(accepted(&record));
-    if now == accepted {
-        retire(project, "");
-        return Ok(Value::Object(verdict));
+    let own = stored(project).is_some();
+    let mut record = baseline(project, Some(&now));
+    if record.is_none() && unnamed(project).is_empty() {
+        if store_first(project, &now)? {
+            return Ok(Value::Object(verdict));
+        }
+        // A sibling's first contract landed in between: this one is measured against it.
+        record = baseline(project, Some(&now));
     }
-    let changes = weakenings(&accepted, &now);
+    let changes = match &record {
+        Some(record) => {
+            let accepted = Value::Object(accepted(record));
+            if own && now == accepted {
+                retire(project, "");
+                return Ok(Value::Object(verdict));
+            }
+            weakenings(&accepted, &now)
+        }
+        None => unnamed(project),
+    };
     if changes.is_empty() {
-        store(project, &now, "tightened")?;
-        journal::log("contract.update", Some(project), vec![]);
+        store(project, &now, if own { "tightened" } else { "inherited" })?;
+        if own {
+            journal::log("contract.update", Some(project), vec![]);
+        }
         retire(project, "");
         return Ok(Value::Object(verdict));
     }
@@ -655,7 +745,12 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
     }
     let what = util::truncate(
         &format!(
-            "Weaken the project contract in .harness/project.toml: {}",
+            "{} .harness/project.toml: {}",
+            if record.is_some() {
+                "Weaken the project contract in"
+            } else {
+                "Accept the project contract in"
+            },
             changes.join("; ")
         ),
         300,
@@ -721,7 +816,7 @@ pub fn accept(project: &Project, by: &str) -> Result<Vec<String>> {
             project.config_path().display()
         );
     };
-    let changes = match stored(project) {
+    let changes = match baseline(project, Some(&now)) {
         Some(record) => weakenings(&Value::Object(accepted(&record)), &now),
         None => Vec::new(),
     };
@@ -758,6 +853,13 @@ pub fn describe(verdict: &Value) -> String {
         return format!(
             "{} — the contract accepted earlier stays in force; repair the file",
             verdict.get("problem").and_then(Value::as_str).unwrap_or("")
+        );
+    }
+    if state == "pending" && changes == UNIDENTIFIED {
+        return format!(
+            "{} and the human has not accepted the file: request {} — make `layerfs workspace list` \
+             answer here, or wait for `approve {}`",
+            changes, request, request
         );
     }
     if state == "pending" {
@@ -1559,6 +1661,86 @@ mod tests {
         assert!(!crate::core::Rule::in_force(&bare).asks());
     }
 
+    // --- a checkout seen for the first time ---------------------------------------------------------
+
+    #[test]
+    fn a_new_worktree_takes_accepted_terms_at_once_and_asks_about_looser_ones() {
+        let _home = Home::new("contract-first-");
+        let (_dir, repo) = repo_dir("contract-first-");
+        review(&project_with(&repo, "make test"), "", "").unwrap();
+
+        // The same terms: nothing to ask, and a record of its own.
+        let same = project_with(&linked_worktree(&repo, "same"), "make test");
+        assert_eq!(state_of(&review(&same, "", "").unwrap()), "ok");
+        assert_eq!(record_on_disk(&same.root)["by"], "inherited");
+
+        // Looser terms: a question, and asking again does not wear it down.
+        let loose = project_with(&linked_worktree(&repo, "loose"), "true");
+        for _ in 0..2 {
+            let verdict = review(&loose, "", "").unwrap();
+            assert_eq!(state_of(&verdict), "pending");
+            assert!(!request_of(&verdict).is_empty());
+        }
+        assert_eq!(in_force(&loose)["verify"], "make test");
+
+        // Once the human took them there, another checkout cut from that change is not asked about.
+        accept(&loose, "tty").unwrap();
+        let later = project_with(&linked_worktree(&repo, "later"), "true");
+        assert!(dispute(&later).is_empty());
+        assert_eq!(state_of(&review(&later, "", "").unwrap()), "ok");
+        // And the main checkout still holds to its own.
+        assert_eq!(in_force(&Project::new(&repo))["verify"], "make test");
+    }
+
+    #[test]
+    fn the_first_contract_of_a_place_is_recorded_once() {
+        let _home = Home::new("contract-once-");
+        let (_dir, repo) = repo_dir("contract-once-");
+        let main = project_with(&repo, "make test");
+        let sibling = project_with(&linked_worktree(&repo, "sibling"), "true");
+        let terms = |project: &Project| current(project).unwrap();
+        assert!(store_first(&main, &terms(&main)).unwrap());
+        assert!(
+            !store_first(&sibling, &terms(&sibling)).unwrap(),
+            "a sibling whose first sight raced the place's first does not become a second baseline"
+        );
+        assert!(stored(&sibling).is_none());
+    }
+
+    #[test]
+    fn a_layerfs_branch_is_held_to_its_projects_contract_wherever_it_is_mounted() {
+        let mut home = Home::new("contract-layerfs-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        let at = |name: &str, verify: &str| {
+            let path = computer.dir.path().join(name);
+            testutil::repository(&path);
+            project_with(&path, verify)
+        };
+        let (a, b, other, lost) = (
+            at("a", "make test"),
+            at("b", "true"),
+            at("other", "true"),
+            at("lost", "make test"),
+        );
+        computer.mount(&[
+            (&a.root, "shop/api", "a"),
+            (&b.root, "shop/api", "b"),
+            (&other.root, "shop/web", "a"),
+            (&lost.root, "", ""),
+        ]);
+        assert_eq!(state_of(&review(&a, "", "").unwrap()), "ok", "the project's first contract");
+        assert_eq!(state_of(&review(&b, "", "").unwrap()), "pending", "a looser Branch asks");
+        assert_eq!(in_force(&b)["verify"], "make test");
+        assert_eq!(state_of(&review(&other, "", "").unwrap()), "ok", "another project is another place");
+
+        // A mount the records do not name is never a first sight, however good its terms look.
+        let verdict = review(&lost, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert!(describe(&verdict).contains("could not be identified"), "{}", describe(&verdict));
+        assert!(stored(&lost).is_none());
+    }
+
     // --- one accepted contract per checkout -------------------------------------------------------
 
     #[test]
@@ -1578,20 +1760,28 @@ mod tests {
         );
         assert!(
             stored(&sibling).is_none(),
-            "accepting in one checkout does not become the accepted contract in a sibling"
+            "accepting in one checkout writes no record for a sibling"
         );
-        assert!(dispute(&sibling).is_empty(), "no accepted baseline to weaken");
+        assert_eq!(
+            dispute(&sibling),
+            vec!["verification gate `test -f app.txt` -> `true`".to_string()],
+            "a first sight is measured against what the place accepted"
+        );
         assert_eq!(
             in_force(&sibling).get("verify").and_then(Value::as_str),
-            Some("true"),
-            "without its own record the sibling's file stands until reviewed"
+            Some("test -f app.txt"),
+            "the accepted gate holds until the human says yes"
         );
         assert_eq!(
             in_force(&main).get("verify").and_then(Value::as_str),
             Some("test -f app.txt")
         );
 
-        // The sibling's first sight is its own baseline, kept beside the first checkout's record.
+        // The looser first sight is a question and records nothing; the human's yes is kept beside the
+        // first checkout's record.
+        assert_eq!(state_of(&review(&sibling, "", "").unwrap()), "pending");
+        assert!(stored(&sibling).is_none());
+        accept(&sibling, "tty").unwrap();
         assert_eq!(state_of(&review(&sibling, "", "").unwrap()), "ok");
         let all = util::read_json(&paths::contract_file(&repo))
             .unwrap()
@@ -1750,12 +1940,12 @@ mod tests {
             "an old record naming the main checkout never seeds a linked worktree"
         );
         set_verify(&wt, "true");
-        assert!(dispute(&sibling).is_empty());
         assert_eq!(
             state_of(&review(&sibling, "", "").unwrap()),
-            "ok",
-            "the sibling takes its own first sight baseline"
+            "pending",
+            "the old record is not the sibling's, and is still what its first sight is measured against"
         );
+        accept(&sibling, "tty").unwrap();
         assert_eq!(
             in_force(&sibling).get("verify").and_then(Value::as_str),
             Some("true")

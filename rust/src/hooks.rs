@@ -1150,6 +1150,9 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
         let applied = apply_chat_decisions(run, &text, &mut notes);
+        if !applied && crate::correction::challenged(&text) {
+            notes.push(crate::correction::ADVICE.to_string());
+        }
         let added = inbox::add(
             run.project.as_ref().expect("the project is found"),
             &text,
@@ -4985,6 +4988,28 @@ mod tests {
         assert!(auth::requests(None, &["pending", "approved", "used"])
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn challenge_guidance_is_conditional_and_only_triaged_feedback_survives() {
+        let mut world = world();
+        let task = world.make_task("Check import", "3h", &["Existing rows survive"], &[]);
+        let project = Project::new(world.repo());
+        let first = world.hook("prompt", json!({"prompt": "怎么还会覆盖原有记录？"}));
+        assert!(first.stdout.contains("challenged assumption"), "{}", first.stdout);
+        assert_eq!(inbox::untriaged(&project, None).len(), 1);
+        let ordinary = world.hook("prompt", json!({"prompt": "Show the status"}));
+        assert!(!ordinary.stdout.contains("challenged assumption"));
+        assert!(!ordinary.stdout.contains("Task feedback ("));
+        inbox::triage_scoped(&project, "M-1", "feedback", &task, "Keep existing rows", "task", &[]).unwrap();
+        for event in ["prompt", "session-start"] {
+            let next = world.hook(event, json!({"prompt":"Continue", "source":"resume"}));
+            assert!(next.stdout.contains("Keep existing rows"), "{}", next.stdout);
+            assert!(!next.stdout.contains("怎么还会覆盖"));
+        }
+        inbox::triage(&project, "M-2", "change", &task, "New requirement").unwrap();
+        let after = world.hook("prompt", json!({"prompt":"Review"}));
+        assert!(!after.stdout.contains("Keep existing rows"));
     }
 
     #[test]

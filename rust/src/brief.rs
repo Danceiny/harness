@@ -551,6 +551,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             ));
         }
         body.push(format!("  {}", dod_line(task)));
+        if let Some(hint) = crate::correction::reminder(&inbox::messages(project), &task.id) {
+            body.push(format!("  {hint}"));
+        }
         let waived = waiver_line(task);
         if !waived.is_empty() {
             body.push(format!("  {}", waived));
@@ -801,6 +804,9 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
             ));
         }
         must.push(format!("  {}", dod_line(task)));
+        if let Some(hint) = crate::correction::reminder(&inbox::messages(project), &task.id) {
+            must.push(format!("  {hint}"));
+        }
         let waived = waiver_line(task);
         if !waived.is_empty() {
             must.push(format!("  {}", util::one_line(&waived, 160)));
@@ -1232,7 +1238,13 @@ pub fn prompt_line_for(
             Some(session)
         },
     );
-    let all = inbox::untriaged(project, None);
+    let messages = inbox::messages(project);
+    if let Some(active) = task.as_ref().filter(|t| tasks::OPEN_STATES.contains(&t.state.as_str())) {
+        if let Some(hint) = crate::correction::reminder(&messages, &active.id) {
+            lines.push(format!("{MARK} {hint}"));
+        }
+    }
+    let all: Vec<_> = messages.into_iter().filter(inbox::is_open).collect();
     let left: Vec<&Message> = all.iter().filter(|item| !waiting.contains(item)).collect();
     if !left.is_empty() {
         lines.push(format!(

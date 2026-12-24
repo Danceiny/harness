@@ -700,3 +700,122 @@ fn the_taste_collector_replay_runs_end_to_end() {
         "missing demo replay line:\n{stdout}"
     );
 }
+
+// --- T10 (#150): pre-registered repeated-exposure protocol with offline synthetic rehearsal ----
+// Runs `experiments/taste/exposure/tests/test_exposure.py` and `experiments/taste/exposure/replay.sh`
+// with `PYTHONDONTWRITEBYTECODE=1`; asserts the summary lines, the assertable last line and the
+// required test names. Standard library Python only; offline (no network, no model calls, no real
+// participants); rehearsal only — status stays pending_real_audience. Skipped with a message when
+// no python3 is on PATH.
+
+#[test]
+fn the_taste_exposure_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T10 exposure tests");
+        return;
+    };
+    let script = root().join("experiments/taste/exposure/tests/test_exposure.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/exposure/tests/test_exposure.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste exposure tests:"))
+        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste exposure tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T10 exposure test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 41,
+        "expected at least 41 Taste T10 exposure tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_protocol_is_frozen_and_hashed",
+        "test_editing_protocol_changes_hash_and_check_fails",
+        "test_protocol_has_required_preregistration_fields",
+        "test_sample_size_follows_the_declared_power_formula",
+        "test_three_arms_hold_content_and_interactions_equal",
+        "test_schedule_has_first_sight_repeat_and_delayed_retest",
+        "test_protocol_status_is_pending_real_audience",
+        "test_input_versions_match_samples_manifest",
+        "test_did_and_paired_bootstrap_on_tiny_fixture",
+        "test_missing_retest_is_unknown_not_zero",
+        "test_all_five_scenarios_are_recovered_by_the_predeclared_rules",
+        "test_fatigue_scenario_has_negative_did_ci",
+        "test_synthetic_status_never_verified",
+        "test_rehearsal_is_deterministic",
+        "test_t08_decay_weights_match_exposure_decay_factor",
+        "test_t05_taxonomy_classifies_reason_texts",
+        "test_simulated_judge_check_is_independent_and_marked_simulated",
+        "test_private_data_scan_passes_on_outputs_and_sources",
+        "test_no_network_or_model_imports",
+        "test_cli_protocol_prints_summary_and_pending_status",
+        "test_cli_rehearse_scenario_json_has_required_fields",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_exposure_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T10 exposure replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/exposure/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/exposure/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-exposure-ok "),
+        "the exposure replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=41/41"), "unexpected test count: {last}");
+    assert!(last.contains("scenarios=5"), "missing scenarios: {last}");
+    assert!(last.contains("recovered=5"), "missing recovered: {last}");
+    assert!(
+        last.contains("status=pending_real_audience"),
+        "missing pending status: {last}"
+    );
+    assert!(last.contains("synthetic=true"), "missing synthetic flag: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    for line in [
+        "ok - scenario first_sight_dislike  expected=first_sight_dislike  classified=first_sight_dislike",
+        "ok - scenario usability_issue      expected=usability_issue      classified=usability_issue",
+        "ok - scenario familiarity_gain     expected=familiarity_gain     classified=familiarity_gain",
+        "ok - scenario fatigue              expected=fatigue              classified=fatigue",
+        "ok - scenario null_effect          expected=null_effect          classified=null_effect",
+        "ok - states pending_real_audience synthetic=true simulated=true not_human_results=true",
+        "ok - deterministic replay: bundle identical across two runs",
+    ] {
+        assert!(stdout.contains(line), "missing {line:?} in:\n{stdout}");
+    }
+}

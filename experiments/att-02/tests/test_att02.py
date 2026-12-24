@@ -311,11 +311,15 @@ class IdvTest(Scratch):
         fresh = self.claim(self.right, web=1100, api=1100, quote=1100)
         self.assertEqual(self.poll(state, fresh, 1100, other), "pass")
         self.assertEqual(len(state["pending"]), 1)
-        # recheck_only() accepts a bare 200 without asking which version it came from.
+        # recheck_only() refuses bare values; its pass carries no observations to judge here.
         report = idv_bridge.poll(decisions.empty_state(), self.claim(self.wrong, web=1000, api=1000, quote=1000),
                                  idv_bridge.pilot.CONTRACT, self.manifest, 1000, 10)[0]
         fixed = {"api": self.manifest["targets"]["api"], "quote": 200}
-        shortcut = idv_bridge.pilot.recheck_only(report, fixed)
+        pilot = idv_bridge.pilot
+        pins = (pilot.digest(pilot.CONTRACT), pilot.digest(self.manifest))
+        bare = pilot.recheck_only(report, fixed, pilot.CONTRACT, pins, 1100, self.manifest)
+        self.assertEqual(bare["result"], "insufficient")
+        shortcut = pilot.recheck_only(report, fresh, pilot.CONTRACT, pins, 1100, self.manifest)
         self.assertEqual(shortcut["result"], "pass")
         self.assertEqual(self.poll(state, shortcut, 1100), "insufficient")
         self.assertEqual(len(state["pending"]), 1)

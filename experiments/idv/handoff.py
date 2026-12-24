@@ -38,7 +38,8 @@ MANIFEST_KEYS = {"schema", "task", "environment", "targets", "pinned_at"}
 
 
 def _known_fields(claim, manifest):
-    """Only known fields may travel: notes, case ids or answers have no place to hide."""
+    """Refuse unknown fields. Free text inside known fields and extra keys inside
+    `versions` or `targets` are not inspected and still travel."""
     return (isinstance(claim, dict) and set(claim) <= CLAIM_KEYS
             and isinstance(manifest, dict) and set(manifest) <= MANIFEST_KEYS
             and claim.get("manifest", manifest) == manifest
@@ -47,7 +48,14 @@ def _known_fields(claim, manifest):
                     for row in claim["observations"]))
 
 
+def _end(executor):
+    """An executor id as compared: trimmed, case-folded; empty when blank or not text."""
+    return executor.strip().casefold() if isinstance(executor, str) else ""
+
+
 def export(claim, manifest, contract, now, executor):
+    if not _end(executor):
+        raise ValueError("the executor id is blank; not exported")
     if not _known_fields(claim, manifest):
         raise ValueError("claim or manifest has unknown or malformed fields; not exported")
     package = {"schema": SCHEMA, "contract": contract, "manifest": manifest, "claim": claim,
@@ -64,6 +72,7 @@ def refusal(package, pins):
             or set(package) != {"schema", "exporter", "digests", *PARTS}
             or package["schema"] != SCHEMA
             or not isinstance(package["exporter"], dict)
+            or not _end(package["exporter"].get("id"))
             or not isinstance(package["history"], dict)
             or not _known_fields(package["claim"], package["manifest"])):
         return "malformed"
@@ -106,8 +115,13 @@ def replay(package, pins, now, executor=None, runtime=None):
     record["executors"].append(dict(exporter, role="exporter"))
     record["history"] = {"result": package["history"].get("result"),
                          "at": package["history"].get("at"), "inherited": False}
-    if not executor or executor in (exporter.get("id"), claim.get("builder")):
+    if executor is not None and not _end(executor):
+        return dict(record, reason="blank-executor")
+    if executor is None or _end(executor) in (_end(exporter["id"]), _end(claim.get("builder"))):
         return dict(record, result="unverified", reason="no-second-executor")
+    handed_over = record["history"]["at"]
+    if type(handed_over) is int and now < handed_over:
+        return dict(record, reason="before-handoff")
     record["executors"].append({"id": executor, "kind": KIND, "role": "receiver"})
     rows = observe(runtime, now) if runtime else None
     report = evaluate(dict(claim, observations=rows or []), package["contract"],

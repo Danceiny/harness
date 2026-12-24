@@ -121,6 +121,26 @@ class Handoff(unittest.TestCase):
             self.assertEqual([e["role"] for e in got["executors"]], ["exporter"])
             self.assertIsNone(got["report"])
 
+    def test_executor_ids_are_compared_trimmed_and_case_folded(self):
+        for executor in (" end-a ", "END-A", CLAIM["builder"].upper() + "\n"):
+            self.assertEqual(self.replay(executor=executor)["reason"], "no-second-executor")
+
+    def test_blank_executor_ids_are_refused(self):
+        for blank in ("", " \t\n"):
+            got = self.replay(executor=blank)
+            self.assertEqual((got["result"], got["reason"]), ("refused", "blank-executor"))
+            with self.assertRaises(ValueError):
+                handoff.export(CLAIM, MANIFEST, CONTRACT, 1000, blank)
+            package = deepcopy(self.package)
+            package["exporter"]["id"] = blank
+            self.assertEqual(self.replay(package, pins_for(package))["reason"], "malformed")
+
+    def test_replay_before_the_handoff_is_refused(self):
+        got = self.replay(now=999)
+        self.assertEqual((got["result"], got["reason"]), ("refused", "before-handoff"))
+        self.assertIsNone(got["report"])
+        self.assertEqual(self.replay(now=1000)["result"], "pass")
+
     def test_python_processes_never_count_as_agent_tools(self):
         got = self.replay()
         self.assertEqual({e["kind"] for e in got["executors"]}, {"python-process"})

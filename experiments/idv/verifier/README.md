@@ -20,10 +20,10 @@ that holds only `pilot.py`, `contract.json`, `fixture.py` and a thin driver, wit
 | `holdout/cases.json` | V02: 12 synthetic holdout cases (3 valid, 3 errors, 6 insufficient) built from the fixture payloads and the simulated probe |
 | `holdout/answer-key.json` | V02: expected `{result, recheck, failing_checks, checks, reasons}` per case; read only by `blind.py` |
 | `probe.py` | V02: simulated independent read-only probe (reads `runtime.json` / synthetic payload table, derives the browser quote) |
-| `tests/test_verifier.py` | V01–V05 tests (28) |
+| `tests/test_verifier.py` | V01–V05 tests (32) |
 | `report.py` | V05: Chinese human summary (`条件 / 期望 / 独立观察 / 判定与动作`, overall verdict, minimal recheck scope, who handles it) plus the paired JSON |
 | `blind.py`, `blind.sh` | V05: two-round offline blind test and the repair scenario |
-| `handoff_run.py`, `tests/test_handoff.py` | V06: six handoff scenarios between two isolated directories (`../handoff.py` does the export, import and replay), and 9 tests |
+| `handoff_run.py`, `tests/test_handoff.py` | V06: six handoff scenarios between two isolated directories (`../handoff.py` does the export, import and replay), and 12 tests |
 | `results/handoff.json` | V06: the recorded scenarios, failures and refusals included |
 | `results/` | V05: `blind-round1.json`, `blind-round2.json`, `blind-summary.json`, `repair.json` |
 
@@ -84,7 +84,7 @@ or a failed repair exits non-zero (`idv-blind-failed ...`).
   separately, and here one script passes both. Nothing is signed, and executor ids are
   self-declared, so one end using two names would not be noticed.
 - Export refuses unknown fields in the claim, its observations and the manifest. It does not
-  judge the text inside known fields.
+  judge the text inside known fields, or extra keys inside `versions` and `targets`.
 - `results/handoff.json` keeps the V06 failure samples: a changed API revision, a tampered and
   a swapped package, an unreachable probe and a missing second executor.
 - `evaluate` accepts both `idv.claim/v1` (second pin = `digest(targets)`) and

@@ -91,8 +91,8 @@ fn the_idv_verifier_tests_hold() {
     assert_eq!(passed, total, "not every IDV verifier test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 28,
-        "expected at least 28 IDV verifier tests, got {passed}:\n{stdout}"
+        passed >= 32,
+        "expected at least 32 IDV verifier tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_frozen_contract_is_current_and_valid",
@@ -114,6 +114,10 @@ fn the_idv_verifier_tests_hold() {
         "test_incompatible_pair_fails",
         "test_evaluate_is_read_only_and_keeps_closed_state",
         "test_recheck_only_keeps_first_failure_and_untouched_checks",
+        "test_recheck_refuses_bare_values",
+        "test_recheck_never_turns_a_rejected_value_into_a_pass",
+        "test_recheck_refuses_a_replayed_old_row",
+        "test_recheck_requires_the_first_reports_contract_and_manifest",
         "test_report_summary_has_conditions_verdict_recheck_and_owner",
         "test_blind_results_on_disk_are_twelve_of_twelve_twice",
         "test_blind_runner_is_deterministic_and_asserts_its_line",
@@ -176,13 +180,16 @@ fn the_idv_handoff_replays_between_isolated_directories() {
         "test_version_changed_since_handoff_is_detected",
         "test_tampered_or_swapped_package_is_refused",
         "test_without_a_second_executor_it_is_unverified",
+        "test_executor_ids_are_compared_trimmed_and_case_folded",
+        "test_blank_executor_ids_are_refused",
+        "test_replay_before_the_handoff_is_refused",
         "test_python_processes_never_count_as_agent_tools",
         "test_no_holdout_material_is_exported",
         "test_scenarios_match_the_recorded_results",
     ] {
         assert!(all.contains(name), "missing {name} in:\n{all}");
     }
-    assert!(all.contains("Ran 9 tests"), "expected 9 handoff tests in:\n{all}");
+    assert!(all.contains("Ran 12 tests"), "expected 12 handoff tests in:\n{all}");
     let all = run("experiments/idv/verifier/handoff_run.py", &["--no-write"]);
     let last = all.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
     assert_eq!(

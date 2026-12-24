@@ -396,3 +396,16 @@ taste-replay-ok tests=42/42 digest=4f2ebe2ebe11
   本实验不自动晋升、不公开个人数据、不改产品 CLI。
 - **快速校验器不是完整 JSON Schema 实现**：`taste.py` 的手写校验器覆盖本目录 schema 用到的子集；
   若后续 schema 引入新关键字，需要同步扩展校验器（测试会失败提示）。
+
+## T02（#142）双源历史回放
+
+T02 在本目录之上新增 [`history.py`](history.py)、锁定快照 [`snapshots/2026-12-23/`](snapshots/2026-12-23/)、
+离线测试 [`tests/test_history.py`](tests/test_history.py) 与说明 [`HISTORY.md`](HISTORY.md)；未改本文件之上的
+T01 协议、schema、style 定义与 `taste.py`。2026-12-23 实测基线：Chrome `backdrop-filter` 11 月页面加载
+占比中位数 22.23% / 28.61% / 38.48%，GitHub 7–11 月新建匹配仓库数 371 / 2010 / 4709（验收描述为
+371 / 2011 / 4710，差异 1 在 `HISTORY.md` 与 `expected.json.acceptance_2026_12_23` 单列，不改锁定值）。
+
+离线回归：`python3 -B experiments/taste/history.py replay --snapshot experiments/taste/snapshots/2026-12-23`；
+在线采集：`python3 -B experiments/taste/history.py fetch --out experiments/taste/snapshots/2026-12-23`；
+在线漂移：`python3 -B experiments/taste/history.py drift --snapshot experiments/taste/snapshots/2026-12-23`。
+口径与限制（禁止推断网站占比或用户喜爱）见 [`HISTORY.md`](HISTORY.md)。

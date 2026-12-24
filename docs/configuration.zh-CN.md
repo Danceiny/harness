@@ -234,6 +234,11 @@ run = ["make e2e"]
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
 
+# What a yes to a credential is good for, before the human says otherwise. The default is what stands here.
+[secrets]
+for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
+commands = "one"             # or any: every command of the task
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"

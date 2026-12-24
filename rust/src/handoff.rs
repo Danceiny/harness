@@ -593,26 +593,24 @@ pub fn section_excerpt(task: &Task, heading: &str) -> Option<String> {
 }
 
 pub fn section_excerpt_text(text: &str, heading: &str) -> Option<String> {
-    let (_, body) = text.split_once(heading)?;
-    let mut lines = Vec::new();
-    for line in body.lines() {
-        if line.starts_with("## ") {
-            break;
+    // The template's empty section may stand above one somebody added under the same heading.
+    text.split(heading).skip(1).find_map(|body| {
+        let mut lines = Vec::new();
+        for line in body.lines() {
+            if line.starts_with("## ") {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('_') {
+                continue;
+            }
+            lines.push(trimmed);
+            if lines.len() >= 6 {
+                break;
+            }
         }
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('_') {
-            continue;
-        }
-        lines.push(trimmed);
-        if lines.len() >= 6 {
-            break;
-        }
-    }
-    if lines.is_empty() {
-        None
-    } else {
-        Some(lines.join(" "))
-    }
+        (!lines.is_empty()).then(|| lines.join(" "))
+    })
 }
 
 /// The dated lines of a handoff's log.
@@ -844,6 +842,13 @@ mod tests {
     }
 
     // --- a new handoff -------------------------------------------------------------------
+
+    #[test]
+    fn a_section_added_below_the_empty_one_of_the_template_is_read() {
+        let text = "## Decisions\n_none yet_\n\n## Next\ngo\n## Decisions\nPer line, not per order\n";
+        assert_eq!(section_excerpt_text(text, "## Decisions").as_deref(), Some("Per line, not per order"));
+        assert_eq!(section_excerpt_text("## Decisions\n_none yet_\n## Next\ngo\n", "## Decisions"), None);
+    }
 
     #[test]
     fn a_new_handoff_has_the_title_the_managed_block_and_every_section() {

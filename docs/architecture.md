@@ -68,6 +68,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `paths`, `config` | Where things live; the three TOML files and their defaults |
 | `tasks` | Task records, states, priority, the Definition of Done and its evaluation |
 | `order` | The board's order: harm, the human's own order, priority, and what moved |
+| `secrets` | Credentials by name: reading them, how long a yes holds, taking them out of the output |
 | `risk` | The least a change is checked by, from its risk |
 | `clock` | Time modes, wait budgets, presence |
 | `auth` | Policy, requests, streaks, standing grants, who is answering, self-protection |

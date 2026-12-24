@@ -579,6 +579,9 @@ pub struct CloseResult {
     pub head: String,
     pub at: String,
     pub items: Vec<ClosedItem>,
+    /// The files it changed, so that a later defect in them leads back here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -589,6 +592,7 @@ impl Default for CloseResult {
             head: String::new(),
             at: String::new(),
             items: Vec::new(),
+            files: Vec::new(),
             rest: Map::new(),
         }
     }
@@ -5302,7 +5306,10 @@ pub fn summarize(results: &[ItemResult]) -> String {
 /// Mark a task done. The caller has already seen every item pass.
 pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]) -> Result<()> {
     task.summary = util::one_line(summary, 200);
+    let mut files = changed_files(root, task).ok().flatten().unwrap_or_default();
+    files.truncate(500);
     task.result = Some(CloseResult {
+        files,
         head: util::git_head(root),
         at: util::iso(util::now()),
         items: results

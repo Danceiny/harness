@@ -741,6 +741,25 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task improve",
+            "Leave what will be done differently as a task with a date, tied to the task that taught it.",
+            false,
+            vec![
+                opt("in", "when it is done, e.g. 14d, 30d").with_value_name("WHEN").with_default("14d"),
+                task_opt(),
+            ],
+            vec![text("what", "what will be different")],
+        );
+        entry(
+            &mut all,
+            "task rollout",
+            "What ships and what is not ready: steps, way back, who looks afterwards, assumptions, open items.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
             "task suggest-context",
             "Semantic task ids for a question (OpenViking); use with inquire --context or task relate.",
             false,
@@ -1667,6 +1686,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 int("days", "7", ""),
                 flag("all", "every project").with_short('a'),
+                opt("task", "look back on one task: time, changes, repairs, what came after").with_short('t').with_value_name("ID"),
                 flag(
                     "hygiene",
                     "run a Day-1 anti-bureaucracy and maintenance-tax audit",

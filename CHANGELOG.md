@@ -15,6 +15,11 @@ All notable changes to this project are recorded here. The format follows
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
   `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
   **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
+  one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
+  earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.
+  P7 and up write down how a change goes out (`rollout`). **If you have an incident open:** the task that owns its
+  cause now needs a deadline.
 - **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
   changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
   of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.

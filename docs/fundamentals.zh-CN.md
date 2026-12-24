@@ -16,14 +16,15 @@
 | `reviewed` | `system`（P7）及以上；分量重的改动在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
 | `debt` | 改动新增了 `TODO`、`FIXME`、`HACK` 或 `XXX`，却没写对应的任务或 issue | 标记里写明任务或 issue，或已删掉标记 |
 | `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件时，任何层级都要求 | 交接里的 `## Rollback` |
+| `rollout` | `system`（P7）及以上 | 交接里的 `## Rollout`：版本、放量步骤、先后顺序、通知谁 |
 | `decided` | `system`（P7）及以上；改数据结构或接口契约时，任何层级都要求 | 有答复的疑问，或交接里的 `## Decisions` |
 | `observed` | `system`（P7）及以上 | 用 `harness task watch` 留下的任务 |
 | `agreed` | `cross_org`（P8）及以上 | 交接里的 `## Owner map` |
 | `adoption` | `platform`（P9） | 交接里的 `## Adoption` |
 | `timeline` | 事故 | 交接里的 `## Timeline` |
-| `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因的关联任务 |
+| `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因、有期限的关联任务 |
 
-按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
+按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollout`、`rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
 
 harness 只能看到这一节写了内容，判断不了方案是否可行。请在评审时读一遍，或者真的演练一次回滚，用 `harness prove` 记录。
 
@@ -89,6 +90,14 @@ harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
 
 它会新建一个有期限的任务。把任务编号写进注释：`TODO(T-…)`。代码里没有这个编号了，任务才能关闭。原来就有的标记不追究。
 
+## 上线之前
+
+```sh
+harness task rollout
+```
+
+它在发布前给出一页：这次发什么、哪些[分量重](#分量重的改动)、放量步骤、怎么退、上线后谁来看、哪些只是假设、还缺什么。它只读记录，不会执行发布。
+
 ## 上线之后
 
 ```sh
@@ -96,6 +105,19 @@ harness task watch "refund complaints stay under 5 a day" --in 7d
 ```
 
 它留下一个一周后到期的任务，并关联到这次上线的任务。关闭原任务不会关掉它。
+
+## 复盘
+
+```sh
+harness retro -t T-20260301-refund
+harness task improve "Refunds are rehearsed on staging" --in 14d -t T-20260301-refund
+```
+
+`harness retro -t` 把一个任务汇成一页：计划和实际用时、等别人的时间、需求中途改了什么、哪些条目重新签收过、失败的运行、上线后的观察、之后的修复，以及带负责人和期限的改进项。不需要另外填写。
+
+如果修缺陷的任务和之前的任务在 90 天内改过同一份代码，或用 `harness task relate` 关联过，就会连到一起。关闭修复任务时，`harness done` 会写出之前的任务。改过同一个文件只是线索，不等于原因。这个版本之前关闭的任务没有记录改动文件，只能靠关联连上。
+
+`harness task improve` 留下一个有负责人、有期限的任务。过期后会出现在看板和复盘里。事故需要有一个这样的任务，或者另一个负责根因、有期限的任务。
 
 ## 事故期间
 

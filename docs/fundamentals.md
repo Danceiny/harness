@@ -19,14 +19,15 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `reviewed` | from `system` (P7) up; on any layer for weighty changes | another agent session, or the human, read the change |
 | `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files | `## Rollback` in the handoff |
+| `rollout` | from `system` (P7) up | `## Rollout` in the handoff: version, steps, what goes first, who is told |
 | `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, or `## Decisions` in the handoff |
 | `observed` | from `system` (P7) up | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
 | `adoption` | `platform` (P9) | `## Adoption` in the handoff |
 | `timeline` | on an incident | `## Timeline` in the handoff |
-| `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task that owns the cause |
+| `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task with a date that owns the cause |
 
-The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollback`, `observed` or `adoption`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
+The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollout`, `rollback`, `observed` or `adoption`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
 ask for them. Set the layer with `harness task edit --layer system`. `harness dod list` shows what a task owes.
 
 harness sees that a section says something. It cannot tell whether the plan would work: read it in review, or
@@ -105,6 +106,15 @@ harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
 This makes a task with a date. Put its id in the comment, `TODO(T-…)`. The task closes only when the id is gone from
 the code. Markers that were there before are left alone.
 
+## Going out
+
+```sh
+harness task rollout
+```
+
+One page before the release: what ships and which of it is [weighty](#weighty-changes), the steps, the way back, who
+looks afterwards, what was only assumed, and what is not ready. It reads the records and releases nothing.
+
 ## After release
 
 ```sh
@@ -112,6 +122,24 @@ harness task watch "refund complaints stay under 5 a day" --in 7d
 ```
 
 This leaves a task that comes due in a week, related to the one that shipped. Closing the first does not close the look.
+
+## Looking back
+
+```sh
+harness retro -t T-20260301-refund
+harness task improve "Refunds are rehearsed on staging" --in 14d -t T-20260301-refund
+```
+
+`harness retro -t` puts one task on a page: planned and actual time, waiting on others, what changed in what was
+asked, what was signed off again, failed runs, the look after release, repairs since, and improvements with their
+owner and date. Nobody fills anything in.
+
+A defect is tied to the work it repairs when both changed the same code within 90 days, or are related with
+`harness task relate`. `harness done` on the fix names the earlier task. The same file is a lead, not a cause. Tasks
+closed before this version did not record their files, so only a stated relation ties them.
+
+`harness task improve` leaves a task with an owner and a date. An overdue one shows on the board and in the look back.
+An incident needs one, or another dated task that owns the cause.
 
 ## During an incident
 

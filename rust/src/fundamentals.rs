@@ -24,7 +24,12 @@ pub struct Fundamental {
     pub asks: &'static str,
 }
 
-pub const FUNDAMENTALS: [Fundamental; 12] = [
+pub const ROLLOUT: &str = "## Rollout";
+pub const ROLLOUT_ASKS: &str = "which version, the steps and the number checked between them, what has to go first, and who is told";
+pub const ROLLBACK: &str = "## Rollback";
+pub const ROLLBACK_ASKS: &str = "the step that undoes it, what tells you to take it, and what it does not undo (data, messages already sent)";
+
+pub const FUNDAMENTALS: [Fundamental; 13] = [
     Fundamental {
         id: "scope",
         text: "Who it is for, what shows it worked and what is left out are written down",
@@ -64,8 +69,15 @@ pub const FUNDAMENTALS: [Fundamental; 12] = [
         id: "rollback",
         text: "How this is undone is written down",
         from: "module",
-        section: "## Rollback",
-        asks: "the step that undoes it, what tells you to take it, and what it does not undo (data, messages already sent)",
+        section: ROLLBACK,
+        asks: ROLLBACK_ASKS,
+    },
+    Fundamental {
+        id: "rollout",
+        text: "How it goes out is written down",
+        from: "system",
+        section: ROLLOUT,
+        asks: ROLLOUT_ASKS,
     },
     Fundamental {
         id: "decided",
@@ -158,6 +170,16 @@ fn weight(path: &str, core: &[String]) -> Option<(Weight, String)> {
     Some((weight, format!("{} {}", path, what)))
 }
 
+/// Code that ships: not a test, not prose.
+pub fn is_product_code(path: &str) -> bool {
+    is_code(path) && !crate::loosened::is_test(path)
+}
+
+/// What in a change costs more than a revert when it is wrong.
+pub fn weights(changed: &[String], core: &[String]) -> Vec<String> {
+    changed.iter().filter_map(|path| weight(path, core)).map(|(_, why)| why).collect()
+}
+
 fn is_code(path: &str) -> bool {
     static CODE: OnceLock<Regex> = OnceLock::new();
     CODE.get_or_init(|| Regex::new(r"(?i)\.(?:rs|py|go|[cm]?[jt]sx?|vue|svelte|java|kt|scala|rb|php|cs|swift|m|mm|c|cc|cpp|h|hpp|ex|exs|dart|lua|sql|sh)$").expect("code paths"))
@@ -234,7 +256,7 @@ pub fn is_incident(task: &Task) -> bool {
 }
 
 /// The title says a defect is fixed, and not one of wording or layout.
-fn is_fix(task: &Task) -> bool {
+pub fn is_fix(task: &Task) -> bool {
     static FIX: OnceLock<Regex> = OnceLock::new();
     static SMALL: OnceLock<Regex> = OnceLock::new();
     let fix = FIX.get_or_init(|| Regex::new(r"(?i)\b(?:fix(?:es|ed|ing)?|bugs?|bugfix|hotfix|regression|defect)\b|修复|修\s*bug|缺陷|故障").expect("fix titles"));
@@ -269,7 +291,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     // Prose alone is decided on and agreed; it is not run, so there is nothing to roll back or watch.
     if let Some(paths) = changed {
         let runs = paths.iter().any(|path| !is_prose(path));
-        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollback" | "observed" | "adoption" | "tested" | "reviewed")) {
+        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollout" | "rollback" | "observed" | "adoption" | "tested" | "reviewed")) {
             return None;
         }
     }
@@ -277,7 +299,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
         let code = changed.as_ref().is_some_and(|paths| paths.iter().any(|path| !is_prose(path)));
         return (code && is_fix(task)).then(|| "this fixes a defect".to_string());
     }
-    let code = |paths: &Vec<String>| paths.iter().any(|path| is_code(path) && !crate::loosened::is_test(path));
+    let code = |paths: &Vec<String>| paths.iter().any(|path| is_product_code(path));
     let weights: Vec<(Weight, String)> = changed.iter().flatten().filter_map(|path| weight(path, core)).collect();
     let heavy = |wanted: &[Weight]| weights.iter().find(|(weight, _)| wanted.contains(weight)).map(|(_, why)| why.clone());
     match known.id {
@@ -371,14 +393,15 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 None => (false, format!("{}: {}", why, known.asks)),
             },
             "aftermath" => {
-                let owner = others.iter().filter(related).find(|other| !is_watch(other));
+                let dated = |other: &&Task| other.state == "done" || other.deadline.is_some();
+                let owner = others.iter().filter(related).filter(dated).find(|other| !is_watch(other));
                 match (written, owner) {
                     (true, Some(owner)) => (true, format!("the cause is with {}", owner.id)),
                     (false, _) => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
                     (true, None) => (
                         false,
                         format!(
-                            "{}: `harness task new \"Root cause: …\" --no-focus`, then `harness task relate <that task> {}`",
+                            "{}: nobody owns the cause by a date: `harness task improve \"<what will be different>\" --in 14d -t {}`",
                             why, task.id
                         ),
                     ),
@@ -404,6 +427,9 @@ pub const WATCH: &str = "Watch: ";
 
 /// The start of the title of a task that owns something left for later.
 pub const DEBT: &str = "Debt: ";
+
+/// The start of the title of a task that does something differently after a look back.
+pub const IMPROVE: &str = "Improve: ";
 
 /// Not the owner of an incident's cause: a look at a release, or something left for later.
 fn is_watch(task: &Task) -> bool {
@@ -456,9 +482,9 @@ mod tests {
             ("", ""),
             ("task", ""),
             ("module", "scope tested rollback"),
-            ("system", "scope tested reviewed rollback decided observed"),
-            ("cross_org", "scope tested reviewed rollback decided observed agreed"),
-            ("platform", "scope tested reviewed rollback decided observed agreed adoption"),
+            ("system", "scope tested reviewed rollback rollout decided observed"),
+            ("cross_org", "scope tested reviewed rollback rollout decided observed agreed"),
+            ("platform", "scope tested reviewed rollback rollout decided observed agreed adoption"),
         ] {
             task.layer = layer.to_string();
             let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
@@ -468,7 +494,7 @@ mod tests {
         assert!(owed(&task, &[]).is_empty(), "work that changed nothing");
         let ids = |paths: &[&str]| owed(&task, paths).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
         assert_eq!(ids(&["docs/design.md"]), ["decided", "agreed"], "prose is not rolled back or watched");
-        assert_eq!(ids(&["requirements.txt"]).len(), 7, "a dependency list is not prose");
+        assert_eq!(ids(&["requirements.txt"]).len(), 8, "a dependency list is not prose");
         task.layer = String::new();
         for (path, asked) in [("db/migrations/7_drop.sql", true), ("infra/main.tf", true), ("docs/migration.md", false), ("src/helm.rs", false)] {
             assert_eq!(!owed(&task, &[path]).is_empty(), asked, "{}", path);
@@ -592,11 +618,11 @@ mod tests {
         task.layer = "system".into();
         tasks::save(&mut task).unwrap();
         let open = |task: &Task| owed(task, &["src/a.rs"]).into_iter().filter(|(_, status)| status == "fail").map(|(id, _)| id).collect::<Vec<_>>();
-        assert_eq!(open(&task), ["scope", "tested", "reviewed", "rollback", "decided", "observed"]);
+        assert_eq!(open(&task), ["scope", "tested", "reviewed", "rollback", "rollout", "decided", "observed"]);
         write(&task, "## Scope\nFor buyers; refunds settle within a day; no exchange orders.\n");
         write(&task, "## Rollback\nFlag `partial_refund` off; refunds already paid stay paid.\n");
         tasks::watch(&task, "refund complaints under 5 a day", "7d").unwrap();
-        assert_eq!(open(&task), ["tested", "reviewed", "decided"], "the placeholder of a section is not an answer");
+        assert_eq!(open(&task), ["tested", "reviewed", "rollout", "decided"], "the placeholder of a section is not an answer");
 
         let mut incident = new("refunds fail");
         incident.severity = "incident".into();
@@ -606,6 +632,8 @@ mod tests {
         assert_eq!(open(&incident), ["aftermath"], "a look at the number does not own the cause");
         let mut cause = new("Root cause: refunds fail");
         tasks::relate(&mut cause, &incident.id).unwrap();
+        assert_eq!(open(&incident), ["aftermath"], "an owner with no date is nobody's next week");
+        crate::lifecycle::improve(&incident, "a refund is rehearsed on staging", "14d").unwrap();
         assert!(open(&incident).is_empty());
     }
 }

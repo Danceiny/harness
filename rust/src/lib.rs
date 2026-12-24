@@ -35,6 +35,7 @@ pub mod evolve;
 pub mod evidence;
 mod transcript_archive;
 pub mod formal;
+pub mod fundamentals;
 pub mod handoff;
 pub mod intake;
 pub mod interrogate;

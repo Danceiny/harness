@@ -29,6 +29,12 @@
 
 - **连接器调用按收到的内容判断（#250）。** 通过 GitHub 或 GitLab 连接器推文件到 `main`、带生产 context 的 `kubectl` 和 Helm 工具、发给 Supabase 或 Neon 的 `DROP TABLE`，现在和同样的命令一样询问，红线和长期授权也相同。自己的分支、其他集群和只读操作照常执行（→ [连接器工具](docs/authorization.zh-CN.md#连接器工具)）。**如果觉得太多：** 把沙箱项目或连接器写进 `[environments] local`。
 
+- **按层级要求工程基本功，开箱即用。** P6 及以上，或改动涉及数据库迁移和基础设施时，要写回滚方案；P7 起要记录决定，并在上线后回来看；P8 起要写明受影响的团队；P9 要写明谁迁移、淘汰什么。`harness task watch` 把上线后的观察留成独立任务（→ [工程基本功](docs/fundamentals.zh-CN.md)）。**如果觉得太多：** 用 `[dod] disable` 逐项关闭。
+- **事故处理。** `harness incident` 新建事故并请人宣布。宣布后最长四小时内，事先用 `harness auth grant --incident` 批准的步骤直接执行。红线照样询问。
+- **手工改动生产现在会询问。** 改生产数据库的行、结构或会话，以及打印生产 Pod 的环境变量或 Secret，以前直接执行。**如果觉得太多：** `disable = ["shared-change.sql-production"]`。
+- **变更：`kubectl rollout` 和 `helm rollback` 的长期授权只覆盖一个工作负载上的一个动作。** 以前的授权只区分到命名空间，所以会重新询问。
+- 修复：删除的验收项编号不再分给下一项；`harness report` 会显示签收依据的内容。
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

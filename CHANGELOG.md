@@ -83,6 +83,20 @@ All notable changes to this project are recorded here. The format follows
   (→ [connector tools](docs/authorization.md#connector-tools)). **If this is too much:** list a sandbox project or
   connector under `[environments] local`.
 
+- **Engineering basics are asked for by layer, out of the box.** A rollback plan from P6 up or when a change touches
+  migrations or infrastructure; a recorded decision and a look after release from P7; the teams affected from P8; who
+  moves and what retires at P9. `harness task watch` leaves the look after release as a task of its own.
+  (→ [engineering basics](docs/fundamentals.md)). **If this is too much:** `[dod] disable`, item by item.
+- **Incidents.** `harness incident` opens one and asks the human to declare it. While it is declared, for at most four
+  hours, steps approved beforehand with `harness auth grant --incident` run without asking. Red lines still ask.
+- **Production by hand now asks.** Changing rows, structure or sessions of a production database, and printing a
+  production pod's environment or a secret, used to run. **If this is too much:** `disable =
+  ["shared-change.sql-production"]`.
+- **Changed: a standing grant for `kubectl rollout` or `helm rollback` covers one action on one workload.** Grants made
+  before named only the namespace, so these ask again.
+- Fixed: a removed acceptance item's number is no longer given to the next one, and `harness report` shows what an
+  attested item rests on.
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

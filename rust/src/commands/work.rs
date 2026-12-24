@@ -762,6 +762,57 @@ pub fn cmd_task_relate(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_task_watch(args: &Args) -> Result<i32> {
+    let shipped = task_for(args)?;
+    let watch = tasks::watch(&shipped, &args.first(""), args.opt("in"))?;
+    say(&format!("{} looks at it, due {}.", watch.named(), watch.deadline.unwrap_or_default()));
+    Ok(EXIT_OK)
+}
+
+/// Open an incident, or say which one is in force. The agent opens it; only the human declares it.
+pub fn cmd_incident(args: &Args) -> Result<i32> {
+    let project = cwd_project();
+    let symptom = args.first("");
+    if symptom.is_empty() {
+        let live = auth::incident(Some(&project))?;
+        let undeclared = auth::undeclared_incident(Some(&project))?;
+        say(&if live.is_empty() && !undeclared.is_empty() {
+            format!("An incident is open and not declared. The human declares it by sending `approve {}`; until then every step asks as usual.", undeclared)
+        } else if live.is_empty() {
+            "No incident is declared here. Open one: `harness incident \"<what is broken, for whom>\" --fact \"<what shows it>\"`.".to_string()
+        } else {
+            format!("Declared by the human: {}.", tasks::load(&live)?.named())
+        });
+    } else {
+        let ladder = tasks::ladder_for(&project);
+        let (severity, fact) = tasks::normalize_severity(&ladder, "incident", args.opt("fact"))?;
+        let done = if args.opt("done").is_empty() { "Users are served normally again, shown by a number" } else { args.opt("done") };
+        let mut task = tasks::create(&project.root, None, &symptom, "", args.opt("due"), Some(true), true, &[done], &[], &[], Some(true))?;
+        tasks::amend(&mut task, "severity incident", &[
+            ("severity", Value::String(severity)),
+            ("severity_evidence", Value::String(fact.clone())),
+        ])?;
+        let request = auth::declare_incident(Some(&project), &task.id, &format!("{} ({})", symptom, fact), &tasks::current_session())?;
+        let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+        say(&format!("{} is open. The human declares it by sending `approve {}`; until then every step asks as usual.", task.named(), id));
+    }
+    let prepared: Vec<Value> = auth::grants(Some(&project))?.into_iter().filter(auth::for_incident).collect();
+    say(if prepared.is_empty() {
+        "Prepared steps: none. In quiet times the human prepares one from a request it made: `harness auth grant --like <R-id> --incident`."
+    } else {
+        "Prepared steps, which run without asking once it is declared (red lines never do):"
+    });
+    for grant in &prepared {
+        let what = ["what", "note"].iter().filter_map(|key| grant.get(*key)?.as_str()).find(|text| !text.is_empty()).unwrap_or("");
+        say(&format!("  {} {}", grant.get("scope").and_then(Value::as_str).unwrap_or(""), what));
+    }
+    if !symptom.is_empty() {
+        say("Now, in this order: save the logs and the running version; stop the harm with a step that can be undone; \
+             show the number is back. The cause is a task of its own, after. Method: `harness playbook incident`.");
+    }
+    Ok(EXIT_OK)
+}
+
 fn merge_suggested_context(
     title: &str,
     goal: &str,
@@ -1645,6 +1696,10 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
         .filter(|id| !disabled.contains(&(*id).to_string()))
         .collect();
     say(&format!("Generic (every task): {}", generic.join(", ")));
+    let basics = crate::fundamentals::by_layer(&task);
+    if !basics.is_empty() {
+        say(&format!("Asked of this task's layer or severity: {}", basics));
+    }
     if !extra.is_empty() {
         say(&format!("Project: {}", extra.join(", ")));
     }
@@ -2459,6 +2514,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task fork" => cmd_task_fork,
         "task-recall bridge" => cmd_task_recall_bridge,
         "task relate" => cmd_task_relate,
+        "task watch" => cmd_task_watch,
+        "incident" => cmd_incident,
         "task suggest-context" => cmd_task_suggest_context,
         "task inquire" => cmd_task_inquire,
         "task writeback" => cmd_task_writeback,

@@ -51,6 +51,8 @@
 | `cluster-change`, `cluster-access` | `kubectl` 或 `helm` 的写操作是否到达[生产环境](#判断环境)，以及是否涉及密钥或角色。读取和 `--dry-run` 不询问。 |
 | `host-change` | 是否通过 `ssh` 在生产主机上重启、停止或删除。 |
 | `infra-apply` | `terraform`、`tofu`、`terragrunt`、`pulumi` 或 `cdk` 应用到哪里：目录，以及 workspace 或 stack。 |
+| `sql-production` | 是否手工改动生产数据库的行、结构或会话。只读不问；看不出是生产的数据库也不问。 |
+| `cluster-secrets` | 是否会把生产 Pod 的环境变量或 Secret 的内容打印到会话里。 |
 | `production-script` | 名字表示部署、发布或迁移的入口是否指向生产：`./deploy.sh prod`、`make deploy-prod`、`ENV=prod scripts/migrate.py`。`make publish` 和 `npm run publish` 总是询问。 |
 | `foreign-push` | 推送的目标仓库是否与 `origin` 属于不同的所有者。 |
 | `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。 |

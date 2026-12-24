@@ -59,6 +59,8 @@ Fifteen tripwires are **detectors** — small programs rather than patterns — 
 | `cluster-change`, `cluster-access` | Whether a `kubectl` or `helm` write reaches [production](#which-environment), and whether it is about secrets or roles. Reads and `--dry-run` do not ask. |
 | `host-change` | Whether a restart, stop or delete runs over `ssh` on a production host. |
 | `infra-apply` | What `terraform`, `tofu`, `terragrunt`, `pulumi` or `cdk` applies: the directory and the workspace or stack. |
+| `sql-production` | Whether rows, structure or a session of a production database are changed by hand. Reads do not ask, nor does a database that does not say it is production. |
+| `cluster-secrets` | Whether a production pod's environment or a secret's contents would be printed into the session. |
 | `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
 | `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
 | `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |

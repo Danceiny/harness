@@ -52,6 +52,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 |---|---|
 | `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout (→ [the session brief](concepts.md#the-session-brief)) |
 | `harness board` | Every open task, by severity class then priority; `--team` adds every engineer on this machine, read-only; `--json` is one [snapshot for another program](#json-for-another-program) |
+| `harness incident` | Open an incident with a fact and ask the human to declare it; with no argument, what is in force and which steps are prepared → [engineering basics](fundamentals.md#during-an-incident) |
 | `harness clock` | How much time is left, and what that changes |
 | `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |

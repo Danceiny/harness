@@ -817,6 +817,7 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
     for grant in &listed {
         let reach = match text_of(grant, "source").as_str() {
             _ if !policy.honours(grant) => "not honoured: a red line asks every time",
+            _ if auth::for_incident(grant) => "exactly this, only while an incident is declared",
             "manual" => "everything under this scope",
             "auto" | "human" => "exactly this",
             _ => "exactly this",
@@ -904,7 +905,7 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
                 "--like copies what one request asked for; it takes no scenario, --scope or --project"
             );
         }
-        auth::add_grant("", "", "", args.opt("note"), &expires, like)?
+        auth::add_grant_for("", "", "", args.opt("note"), &expires, like, args.flag("incident"))?
     } else {
         let scenario = args.opt("scenario");
         if scenario.is_empty() {
@@ -925,7 +926,7 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
                  --project <id> or --all-projects"
             );
         };
-        auth::add_grant(
+        auth::add_grant_for(
             scenario,
             if args.opt("scope").is_empty() {
                 auth::WILDCARD
@@ -936,6 +937,7 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
             args.opt("note"),
             &expires,
             "",
+            args.flag("incident"),
         )?
     };
     say(&format!(

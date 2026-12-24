@@ -57,7 +57,7 @@ const SKIP_DIRS: [&str; 10] = [
 // turn by every user, so it is a deliberate act: raise the number in the same change, and say why.
 const ALWAYS_LOADED_BUDGET: [(&str, usize); 2] = [
     ("rust/data/contract.md", 3200),
-    ("rust/data/skill/SKILL.md", 7000),
+    ("rust/data/skill/SKILL.md", 7110) /* 110 for the one line that says what to do while users are being harmed */,
 ];
 const ON_DEMAND_PAGE_BUDGET: usize = 6000; // one playbook, read when the work calls for it
 

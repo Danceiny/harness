@@ -243,7 +243,19 @@ fn cluster_target(parsed: &Parsed, verb: &str, place: &str) -> String {
             target.push_str(namespace);
         }
     }
-    if matches!(verb, "delete" | "uninstall") {
+    if matches!(verb, "rollout" | "rollback") {
+        // Taking one service back is not taking another back, nor restarting it.
+        let (act, thing) = if verb == "rollout" {
+            (format!("rollout-{}", parsed.word(1)), parsed.words[2..].join("/"))
+        } else {
+            (verb.to_string(), parsed.word(1).to_string())
+        };
+        let revision = if verb == "rollback" { parsed.word(2) } else { parsed.values(&["--to-revision"]).next().unwrap_or("") };
+        target = format!("{}{}:{}", act, &target[verb.len()..], thing);
+        if !revision.is_empty() {
+            target.push_str(&format!("@{}", revision));
+        }
+    } else if matches!(verb, "delete" | "uninstall") {
         // Deleting one thing says nothing about the next.
         target.push(':');
         target.push_str(&parsed.words[1..].join("/"));
@@ -271,7 +283,13 @@ pub fn cluster_change(segment: &Segment, context: &Context) -> Option<Hit> {
         return None; // the red line's question
     }
     match cluster_reach(&parsed, segment, context) {
-        Reach::Production(place) => Some(Hit::new(cluster_target(&parsed, &verb, &place), "")),
+        Reach::Production(place) => {
+            let mut hit = Hit::new(cluster_target(&parsed, &verb, &place), "");
+            if verb == "rollback" || (verb == "rollout" && parsed.word(1) == "undo") {
+                hit.facts.push("takes the code back; what was already written to the database stays as it is".to_string());
+            }
+            Some(hit)
+        }
         Reach::Elsewhere => None,
         Reach::Unknown => {
             context.cannot_tell("which cluster this reaches", segment);
@@ -296,6 +314,32 @@ pub fn cluster_access(segment: &Segment, context: &Context) -> Option<Hit> {
             context.cannot_tell("which cluster this reaches", segment);
             None
         }
+    }
+}
+
+/// Reading the secrets of production out into the session: a pod's environment, a secret's contents.
+pub fn cluster_secrets(segment: &Segment, context: &Context) -> Option<Hit> {
+    if !matches!(segment.name(), "kubectl" | "oc") {
+        return None;
+    }
+    let args = segment.args();
+    let end = args.iter().position(|word| word == "--").unwrap_or(args.len());
+    let parsed = Parsed::of(&args[..end], &KUBE_VALUED);
+    let inside = args[end..].join(" ");
+    let prints = |text: &str| text.split(|c: char| c.is_whitespace() || ";|&".contains(c)).any(|word| matches!(word, "env" | "printenv") || word.ends_with("/environ"));
+    let shown = || {
+        let short = args[..end].iter().any(|word| word.starts_with("-o") && word.len() > 2);
+        short || parsed.values(&["-o", "--output"]).any(|form| form != "name" && form != "wide")
+    };
+    let kinds = parsed.word(1).to_lowercase();
+    let what = match parsed.word(0) {
+        "exec" if prints(&inside) => "environment",
+        "get" if kinds.split(',').any(|kind| matches!(kind.split('/').next(), Some("secret" | "secrets"))) && shown() => "secret",
+        _ => return None,
+    };
+    match cluster_reach(&parsed, segment, context) {
+        Reach::Production(place) => Some(Hit::new(format!("{}/{}", place, what), "")),
+        _ => None,
     }
 }
 

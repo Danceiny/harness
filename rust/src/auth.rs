@@ -2274,7 +2274,9 @@ pub fn project_name(key: &str) -> String {
 
 /// Which kind of question a request is: a tripwire's (the native prompt included), the agent's own, the contract's.
 fn kind_of(origin: &str) -> String {
-    if origin == "declared" || origin == "contract" {
+    if origin == INCIDENT {
+        "contract".to_string() // answered each time: no count and no grant stands for a declaration
+    } else if origin == "declared" || origin == "contract" {
         origin.to_string()
     } else {
         "tripwire".to_string()
@@ -2296,6 +2298,10 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
         .get("scope")
         .and_then(Value::as_str)
         .unwrap_or(WILDCARD);
+    if for_incident(grant) {
+        // Exactly the step that was prepared: the human is not there to see a wider one.
+        return kind == "tripwire" && wanted == scope;
+    }
     if grant.get("source").and_then(Value::as_str) == Some("manual") {
         // the human's own words: a label covers everything filed under it
         return wanted == WILDCARD
@@ -2309,6 +2315,60 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
             .and_then(Value::as_str)
             .unwrap_or("tripwire")
             == kind
+}
+
+/// The origin of a request that asks the human to declare an incident, and of a grant that holds
+/// only during one: a harness that does not know the word matches neither.
+pub const INCIDENT: &str = "incident";
+const INCIDENT_HOURS: i64 = 4;
+
+/// The incident the human declared here, while its task is open and for at most four hours. Only the
+/// ledger can say so: a task calling itself an incident unlocks nothing.
+fn incident_in(state: &Value, key: &str) -> Option<String> {
+    let text = |request: &Value, field: &str| request.get(field).and_then(Value::as_str).unwrap_or("").to_string();
+    state.get("requests")?.as_object()?.values().find_map(|request| {
+        if text(request, "origin") != INCIDENT || text(request, "state") != "approved" || text(request, "project") != key {
+            return None;
+        }
+        if util::now() - when(request.get("decided"))? > chrono::TimeDelta::hours(INCIDENT_HOURS) {
+            return None;
+        }
+        let task = crate::tasks::load(&text(request, "task")).ok()?;
+        crate::tasks::OPEN_STATES.contains(&task.state.as_str()).then_some(task.id)
+    })
+}
+
+/// The incident in force for a project, '' when there is none.
+pub fn incident(project: Option<&Project>) -> Result<String> {
+    let mut state = read_state()?;
+    normalise(&mut state)?;
+    Ok(incident_in(&state, &project_key(project)).unwrap_or_default())
+}
+
+/// The request that waits for the human to declare an incident here, '' when there is none.
+pub fn undeclared_incident(project: Option<&Project>) -> Result<String> {
+    let mut state = read_state()?;
+    normalise(&mut state)?;
+    let key = project_key(project);
+    let is = |request: &Value, field: &str, value: &str| request.get(field).and_then(Value::as_str) == Some(value);
+    let waiting = state.get("requests").and_then(Value::as_object).and_then(|requests| {
+        requests.iter().find(|(_, request)| {
+            is(request, "origin", INCIDENT) && is(request, "state", "pending") && is(request, "project", &key)
+        })
+    });
+    Ok(waiting.map(|(id, _)| id.clone()).unwrap_or_default())
+}
+
+/// Ask the human to declare the incident `task` is about.
+pub fn declare_incident(project: Option<&Project>, task: &str, what: &str, session: &str) -> Result<Value> {
+    let what = format!(
+        "Declare an incident: {}. While its task is open, for at most {} hours, the steps you approved for incidents run without asking.",
+        util::one_line(what, 160),
+        INCIDENT_HOURS
+    );
+    let scope = format!("{}:{}", INCIDENT, task);
+    file_request(project, "owner-decision", &scope, &what, "", "", INCIDENT, task, session, "", "", "")
+        .map(|(request, _)| request)
 }
 
 /// The standing grant that covers a question. A red line has none, whatever the record holds.
@@ -2327,8 +2387,18 @@ fn find_grant(
         .get("grants")
         .and_then(Value::as_array)?
         .iter()
-        .find(|grant| covers(grant, scenario, scope, key, kind))
+        .filter(|grant| covers(grant, scenario, scope, key, kind))
+        .find(|grant| !for_incident(grant) || incident_in(state, key).is_some())
         .cloned()
+}
+
+fn text_field<'a>(value: &'a Value, field: &str) -> &'a str {
+    value.get(field).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Whether a grant holds only while an incident is declared.
+pub fn for_incident(grant: &Value) -> bool {
+    grant.get("origin").and_then(Value::as_str) == Some(INCIDENT)
 }
 
 /// The standing grant that covers a tripwire's question of this scenario and scope, when the human
@@ -2952,6 +3022,14 @@ pub fn gate(
         }
         for grant in &decision.grants {
             use_grant(grant.get("id").and_then(Value::as_str).unwrap_or_default())?;
+            if for_incident(grant) {
+                notify::send(
+                    INCIDENT,
+                    &format!("Run during the incident: {}", what),
+                    &format!("You approved this step beforehand ({}).", text_field(grant, "id")),
+                    project, task, "", true,
+                )?;
+            }
             journal::log(
                 "auth.auto",
                 project,
@@ -4358,6 +4436,19 @@ pub fn add_grant(
     expires: &str,
     like: &str,
 ) -> Result<Value> {
+    add_grant_for(scenario, scope, project_key, note, expires, like, false)
+}
+
+/// `incident`: it holds only while the human has an incident declared.
+pub fn add_grant_for(
+    scenario: &str,
+    scope: &str,
+    project_key: &str,
+    note: &str,
+    expires: &str,
+    like: &str,
+    incident: bool,
+) -> Result<Value> {
     let mut grant = util::object(vec![
         ("id", Value::String(util::new_id("G")?)),
         ("scenario", Value::String(scenario.to_string())),
@@ -4406,6 +4497,14 @@ pub fn add_grant(
             .get("what")
             .cloned()
             .unwrap_or(Value::String(String::new()));
+    }
+    if incident {
+        if !grant["scope"].as_str().is_some_and(|scope| scope.contains(':')) {
+            bail!("a step for incidents is one prepared step: copy the request it made with --like <R-id>, or name its whole scope, e.g. --scope cluster:rollout-undo:prod/pay:deployment/refund");
+        }
+        grant["origin"] = Value::String(INCIDENT.into());
+        // A harness that does not know the origin must not read this as the wide, manual kind.
+        grant["source"] = Value::String("human".into());
     }
     let policy = load_policy(None, false);
     let named = grant.get("scenario").and_then(Value::as_str).unwrap_or("");
@@ -5184,6 +5283,8 @@ mod tests {
             "access.cluster",
             "shared-change.cluster",
             "shared-change.host",
+            "shared-change.sql-production",
+            "exposure.cluster-secrets",
             "shared-change.infrastructure",
             "shared-change.deploy-script",
             "shared-change.image-push",
@@ -5360,7 +5461,7 @@ mod tests {
                 "psql -c 'drop table scratch'",
                 "psql postgres://postgres@localhost:5432/dev -c 'drop table t'",
                 "mysql -h localhost -e 'drop table t'; mysql -h prod -e 'select 1'",
-                "psql -h db.prod -c 'delete from users where id = 3'",
+                "psql -h db.staging -c 'delete from users where id = 3'",
                 "ssh staging 'mysql -h 127.0.0.1 -e \"select 1\"'",
                 "grep -r 'DROP TABLE' migrations/",
             ],
@@ -5668,6 +5769,79 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_step_runs_only_while_the_human_has_an_incident_declared() {
+        let _home = Home::new("auth-incident-");
+        let (_dir, work) = work_dir("auth-incident-");
+        let project = Project::new(&work);
+        let undo = "kubectl --context prod -n pay rollout undo deployment/refund";
+        let scope = "cluster:rollout-undo:prod/pay:deployment/refund";
+        let look = |command: &str| inspect(Some(&project), "Bash", command, "", None, work.to_str().unwrap(), None);
+        assert_eq!(look(undo).scope, scope);
+        let key = project_key(Some(&project));
+        assert!(add_grant_for("shared-change", "cluster", &key, "", "", "", true).is_err(), "one step, not a class");
+        assert!(add_grant_for("data-loss", "database:x", &key, "", "", "", true).is_err(), "never a red line");
+        add_grant_for("shared-change", scope, &key, "", "", "", true).unwrap();
+        assert_eq!(look(undo).action, ASK, "quiet times");
+
+        let mut task = crate::tasks::create(&work, Some(&work), "refunds fail", "", "30m", None, true, &["ok"], &[], &[], None).unwrap();
+        crate::tasks::amend(&mut task, "severity", &[("severity", json!("incident")), ("severity_evidence", json!("500s"))]).unwrap();
+        assert_eq!(look(undo).action, ASK, "a task that calls itself an incident unlocks nothing");
+        // The same label asked for as anything else is not a declaration.
+        let (other, _) = file_request(Some(&project), "owner-decision", &format!("incident:{}", task.id), "rename a button", "", "", "declared", &task.id, "", "", "", "").unwrap();
+        decide(other["id"].as_str().unwrap(), true, "tty", true, "", false, "").unwrap();
+        assert_eq!(look(undo).action, ASK, "another question answered");
+        let request = declare_incident(Some(&project), &task.id, "refunds fail", "").unwrap();
+        assert_eq!(undeclared_incident(Some(&project)).unwrap(), request["id"].as_str().unwrap());
+        assert_eq!(look(undo).action, ASK, "asked, not answered");
+        decide(request["id"].as_str().unwrap(), true, "tty", true, "", false, "").unwrap();
+        assert_eq!(incident(Some(&project)).unwrap(), task.id);
+        assert_eq!(undeclared_incident(Some(&project)).unwrap(), "", "declared now");
+
+        let run = |command: &str| gate(Some(&project), "Bash", command, "", "s", &task.id, "t", false, None, work.to_str().unwrap(), None, None).unwrap();
+        assert_eq!(run(undo).action, ALLOW);
+        for other in [
+            "kubectl --context prod -n pay rollout undo deployment/ledger",
+            "kubectl --context prod -n pay rollout undo deployment/refund --to-revision=3",
+            "kubectl --context prod -n pay rollout restart deployment/refund",
+            "kubectl --context prod -n pay rollout undo deployment/refund && psql -h db.prod.example.com -c 'drop table a'",
+        ] {
+            assert_eq!(look(other).action, ASK, "{}", other);
+        }
+        crate::tasks::set_state(&mut task, "done", "", None).unwrap();
+        assert_eq!(look(undo).action, ASK, "over when its task is");
+    }
+
+    #[test]
+    fn hands_in_production_data_and_secrets_ask() {
+        let _home = Home::new("auth-hands-");
+        let (_dir, work) = work_dir("auth-hands-");
+        let db = "psql -h db.prod.example.com -c";
+        for (command, rule) in [
+            (format!("{} \"update orders set refunded=false where id=1\"", db), "shared-change.sql-production"),
+            (format!("{} \"select pg_terminate_backend(123)\"", db), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'delete from users where id = 3'".into(), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'UPDATE t SET a=1 WHERE id=3'".into(), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'ALTER TABLE t DROP CONSTRAINT c'".into(), "shared-change.sql-production"),
+            ("psql -h db.prod -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'".into(), "shared-change.sql-production"),
+            (format!("{} \"insert into flags values (1)\"", db), "shared-change.sql-production"),
+            (format!("{} \"delete from orders\"", db), "data-loss.sql-drop-remote"),
+            (format!("{} \"select * from orders where note = 'please update me'\"", db), ""),
+            ("psql -h db.staging.example.com -c \"update orders set a=1 where id=1\"".into(), ""),
+            ("psql -h localhost -c \"update orders set a=1 where id=1\"".into(), ""),
+            ("kubectl --context prod exec refund-1 -- env".into(), "exposure.cluster-secrets"),
+            ("kubectl --context prod exec refund-1 -- sh -c 'printenv | sort'".into(), "exposure.cluster-secrets"),
+            ("kubectl --context prod get secret db -o yaml".into(), "exposure.cluster-secrets"),
+            ("kubectl --context prod get secret".into(), ""),
+            ("kubectl --context prod exec refund-1 -- ls /app/env.d".into(), ""),
+            ("kubectl --context staging exec refund-1 -- env".into(), ""),
+        ] {
+            let decision = decide_at(&work, &command);
+            assert_eq!(decision.rule, rule, "{}", command);
+            assert_eq!(decision.action, if rule.is_empty() { ALLOW } else { ASK }, "{}", command);
+        }
+    }
+
+    #[test]
     fn what_a_connector_does_not_say_is_let_through_out_loud() {
         let _home = Home::new("auth-blind-");
         let (_dir, work) = work_dir("auth-blind-");
@@ -5879,7 +6053,7 @@ mod tests {
             "helm upgrade api ./chart -n prod --dry-run",
             "ssh prod-1 uptime",
             "ssh prod-1 'tail -100 /var/log/app.log'",
-            "psql -h db.prod -c 'UPDATE t SET a=1 WHERE id=3'",
+            "psql -h db.staging -c 'UPDATE t SET a=1 WHERE id=3'",
             "psql -h localhost -c 'ALTER TABLE t DROP COLUMN c'",
             "psql -h db.prod -c 'select * from t'",
             "git push -u origin claude/x",
@@ -5924,8 +6098,8 @@ mod tests {
             "gh api -X GET repos/o/r/collaborators -f per_page=100",
             "aws secretsmanager get-secret-value --secret-id db",
             "vault kv get secret/x",
-            "psql -h db.prod -c 'ALTER TABLE t DROP CONSTRAINT c'",
-            "psql -h db.prod -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'",
+            "psql -h db.staging -c 'ALTER TABLE t DROP CONSTRAINT c'",
+            "psql -h db.staging -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'",
         ] {
             let decision = decide_at(&work, &away_from_home(command));
             if decision.action != ALLOW {

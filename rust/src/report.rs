@@ -291,7 +291,7 @@ pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
         }
         if let Some(facts) = facts {
             for result in &facts.results {
-                let detail = if !result.detail.is_empty() && result.status != "pass" {
+                let detail = if !result.detail.is_empty() && (result.status != "pass" || result.detail.starts_with("attested")) {
                     format!(" — {}", util::one_line(&result.detail, 100))
                 } else {
                     String::new()

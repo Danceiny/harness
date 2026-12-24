@@ -1903,6 +1903,8 @@ fn specs() -> &'static Vec<CmdSpec> {
             opt("parent", "common parent whose slot budget this job is charged to (default: its task, else itself)").with_value_name("ID"),
         ], vec![tail("command", "-- <command> [args]")]);
         entry(&mut all, "resource status", "Show host capacity, pressure, active command owners and waiters as JSON.", false, vec![], vec![]);
+        entry(&mut all, "resource archive", "Preview this project's closed-day transcript migration. Use --apply to commit verified gzip copies.", false, vec![flag("apply", "commit verified replacements"), flag("restore", "reverse the migration")], vec![]);
+        entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(

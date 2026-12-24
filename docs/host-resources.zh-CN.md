@@ -172,3 +172,30 @@ python3 scripts/resource-bench.py target/debug/harness --agents 4 --packages 2 -
 0.147、0.234、0.152 秒，在 Linux 上分别为 1.031、0.928、0.975 秒。减少内层并发很重要，
 手调预算也可能胜出。单 worker 路径还省去了创建 Node 线程池的开销。机器上有其他任务运行，
 合成负载的数据无法外推到所有项目。
+
+## 回收存量空间
+
+在有权管理的工作树内先预览。每次执行都会重新扫描。维护期间停止其他写入者，包括旧版程序、
+保留期清理任务和外部构建工具。仅使用支持可靠文件锁的可信本地文件系统。目录大小不能保证实际释放量。
+
+```sh
+harness resource archive
+harness resource reclaim --path target
+```
+
+**会话证据**。查看预览后执行 `harness resource archive --apply`。仅处理本项目前一天及更早的日期目录下
+的 sessions。跳过链接、超过 64 MiB 及压缩无收益的 JSONL 快照。保留日志、索引和保留期。
+私有 gzip 文件同步后重新读取并逐字节比对，更新会话指针后才移除明文。中断后重跑同一操作。
+若已有目标内容不一致则停止，保留该源文件，已完成的其他记录保持已提交状态。
+用 `harness resource archive --restore` 预览还原（含当天），降级或使用只支持明文的读取器前执行
+`harness resource archive --restore --apply`。每次转换需容纳新旧两份文件。
+
+设置 HARNESS_ARCHIVE_TRANSCRIPTS=1 可为新会话启用快照压缩。另设 HARNESS_MIGRATE_TRANSCRIPTS=1
+可在每次会话结束时迁移至多一份旧记录，候选内容合计不超过 8 MiB，单文件至少 1 KiB。
+取消两个变量停止自动操作。较大记录请用显式批处理。旧快照须可独立处理，仍与工具原文件共享
+硬链接时跳过迁移。外部读取器需跟随 kept 路径或直接读取 gzip。上述选项不会启用构建清理。
+
+**Cargo**。停止构建后执行 `harness resource reclaim --path target --apply`。可选仓库根目录下的
+target 或 rust/target。仅回收 debug 或 release 下已完成的 rustc 增量会话。跟踪文件、锁占用、
+未知内容和链接目录会阻止相应范围的回收。仅移除已识别的缓存文件，下次编辑可能增加编译耗时。
+该操作保留 Cargo 锁、依赖、二进制、Go 模块、共享包存储和任意外部路径。旧构建目录不会自动纳管。

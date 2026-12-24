@@ -98,9 +98,12 @@ intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
 lane	
+lane drop	
+lane limit	--from
 lane list	--all --json -a
+lane resume	
 lane run	
-lane start	--max-iterations --role --time-limit -r
+lane start	--max-iterations --role --time-limit --worktree -r
 lane stop	--all -a
 lane wait	--timeout
 lease	

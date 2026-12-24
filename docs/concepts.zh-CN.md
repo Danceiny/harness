@@ -347,13 +347,17 @@ harness lane start T-export T-retry     # a worktree, a branch and a headless ag
 harness lane list                       # how each stands
 harness lane wait                       # returns when one has something to tell; run it in the background
 harness lane stop T-retry               # ends the worker, keeps its work
+harness lane resume T-retry             # goes on from the handoff
+harness lane limit 1                    # fewer at once from now on
 ```
 
 - **互相隔离。** 每条通道有自己的工作树和分支（在检出旁边的 `<仓库>-lanes/` 里）、自己的 Agent 会话和交接。通道从最近一次提交开始，这里没提交的改动不在其中。
-- **数量有限。** 同时运行几条由任务的时间模式决定：没有截止时间为 2 条，超过一天为 4 条，其余为 3 条（[配置](configuration.zh-CN.md#engineertoml)里的 `[lanes] most` 可以固定这个数）。机器压力偏高时少一条，压力严重时不启动新的。其余排队，`harness lane list` 写明原因。
+- **数量有限。** 同时运行几条由任务的时间模式决定：没有截止时间为 2 条，超过一天为 4 条，其余为 3 条（[配置](configuration.zh-CN.md#engineertoml)里的 `[lanes] most` 可以固定这个数）。机器压力偏高时少一条，压力严重时不启动新的。其余按看板顺序排队，`harness lane list` 写明原因。`.harness/project.toml` 的 `[lanes] limit` 可以为单个项目调低。
+- **一句话就能调整。** 你说「同时跑五个」或「一个一个来」，Agent 就用 `harness lane limit <n> --from M-n` 记录。它对这个仓库立即生效，直到你另有指示；`auto` 恢复原来的数。Agent 自己只能调低。
 - **按记录汇报。** 在这个检出里下一次发消息或开始会话时，每条通道的结果说一次：完成、未完成、受阻、中断，或有问题待答。「完成」指任务已关闭，并且完成标准在最终代码上重新检查通过；后台自己说完成不算。
-- **可以接着做。** 进程已经不在的通道显示为中断。再次运行 `harness lane start` 会在同一个工作树里从交接继续。
-- **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。
+- **可以接着做。** 进程已经不在的通道显示为中断。`harness lane resume` 会在同一个工作树里从交接继续。上一次运行启动的进程还活着时会拒绝，避免两个 Agent 共用一个工作树。
+- **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。`harness lane drop` 按同样的规则放弃没做完的通道。git 忽略的文件会随工作树一起删除。
+- **用你自己建的工作树。** `--worktree <path>` 在已有的工作树里工作，并且从不删除它。
 
 前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
 

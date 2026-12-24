@@ -231,6 +231,9 @@ run = "make docs-check"
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
 
+[lanes]
+limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"

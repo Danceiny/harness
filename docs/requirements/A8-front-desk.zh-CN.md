@@ -33,6 +33,7 @@
   前台检出的 hook 把每个结果说一次。「完成」要求任务已关闭，并且完成标准在最终代码树上重新通过。
   进程已经不在的通道显示为中断，可以从交接继续。
 - **通道数上限。** 由任务的时间模式决定；机器压力偏高时少一条，压力严重时不启动新的。
+  项目的 `[lanes] limit` 可以调低，人可以在运行时调整（`harness lane limit`）。
 - **已有的限制。** 同一仓库默认最多同时跑两个闸门。`harness resource run` 按压力和优先级给重型命令排队。
 - **回忆的缺口。** `for_task_in` 能找出某个任务的消息，关闭检查和统计记录在用，简报、交接和切换任务时都没有用。
 
@@ -81,7 +82,7 @@
 | 消息日志和归类 | [inbox.rs](../../rust/src/inbox.rs) | `add`、`triage_scoped`、`untriaged`、`for_task_in` |
 | 每个检出一个任务 | [tasks.rs](../../rust/src/tasks.rs) | `focus_in`、`focused_in`、`in_checkout` |
 | 任务属于哪个会话 | [hooks.rs](../../rust/src/hooks.rs) | `session_task`、`task_owned_by_session`、`background_waits` |
-| 通道 | [lanes.rs](../../rust/src/lanes.rs) | `start`、`run`、`turn`、`standing`、`news` |
+| 通道 | [lanes.rs](../../rust/src/lanes.rs) | `start`、`run`、`turn`、`set_limit`、`standing`、`news` |
 | 后台任务 | [route.rs](../../rust/src/route.rs) | `delegate`、`drive`、`work_order` |
 | 每个仓库的闸门名额 | [place_slots.rs](../../rust/src/place_slots.rs) | `admit`、`slot_limit`、`DEFAULT_SLOTS` |
 | 按机器压力排队 | [resource.rs](../../rust/src/commands/resource.rs) | `heavy_limit`、`observe_pressure` |

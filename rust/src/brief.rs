@@ -517,6 +517,12 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         .map(|age| format!(" · the human last spoke {} ago", util::human_delta(age)))
         .unwrap_or_default();
     head.push(format!("Now: {}{}.", util::local_stamp(moment), spoke));
+    if !crate::commands::is_agent() {
+        let lanes = crate::lanes::summary(project);
+        if !lanes.is_empty() {
+            head.push(lanes);
+        }
+    }
 
     let mut body = Vec::new();
     if let Some(task) = task

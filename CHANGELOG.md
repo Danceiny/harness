@@ -10,6 +10,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
+  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
+  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
+  (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
+  nothing.
 - **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
   Commit has no passing verification, its contract was weakened or main moved, and no approval gets past that. It
   has to name the Commit and the main it was verified against, and asks you until three approvals.

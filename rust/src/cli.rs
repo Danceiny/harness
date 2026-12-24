@@ -360,6 +360,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("id", "short id, unique per engineer (default: user-host)"),
                 opt("name", "display name"),
                 opt("role", "e.g. \"backend engineer\", \"SRE\", \"data engineer\""),
+                opt("works_as", "founder, ic, owner, lead, field, cio or device: which basics are asked earlier, and who reads reports").with_long("as").with_value_name("POSITION"),
                 opt("focus", "comma-separated strengths, e.g. \"go,payments,postgres\""),
                 opt("language", "language for reports to the human, e.g. en, zh-CN"),
                 opt("bio", "one line on how this engineer works"),
@@ -392,6 +393,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("id", "short id, unique per engineer (default: user-host)"),
                 opt("name", "display name"),
                 opt("role", "e.g. \"backend engineer\", \"SRE\", \"data engineer\""),
+                opt("works_as", "founder, ic, owner, lead, field, cio or device: which basics are asked earlier, and who reads reports").with_long("as").with_value_name("POSITION"),
                 opt("focus", "comma-separated strengths, e.g. \"go,payments,postgres\""),
                 opt("language", "language for reports to the human, e.g. en, zh-CN"),
                 opt("bio", "one line on how this engineer works"),
@@ -407,6 +409,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![],
             vec![text("engineer", "an engineer on this machine")],
+        );
+        entry(
+            &mut all,
+            "engineer as",
+            "What this engineer works as; with a position, choose it (the human's choice).",
+            false,
+            vec![opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n")],
+            vec![text_opt("position", "founder, ic, owner, lead, field, cio, device or none")],
         );
         entry(
             &mut all,
@@ -675,6 +685,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("not_urgent", "").with_long("not-urgent"),
                 flag("important", "important (the default)"),
                 flag("not_important", "").with_long("not-important"),
+                append("carries", "D-n", "an acceptance item of the parent this part carries (repeatable)"),
                 flag("no_focus", "queue the fork; keep focus on the parent").with_long("no-focus"),
                 task_opt(),
             ],
@@ -760,6 +771,22 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![task_opt()],
             vec![],
+        );
+        entry(
+            &mut all,
+            "task plan",
+            "A split task's parts: who carries what, what decides the date, what is at risk, who has to answer.",
+            false,
+            vec![flag("all", "every open task: only what is late or waits for an answer").with_short('a'), task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "task needs",
+            "Say that a task has to wait until another is done.",
+            false,
+            vec![flag("drop", "it no longer waits"), task_opt()],
+            vec![text("other", "the task that comes first: its id or a unique part of it")],
         );
         entry(
             &mut all,
@@ -962,6 +989,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Change title, goal, urgency or importance.",
             false,
             vec![
+                opt("said", "the human message that said so (an agent needs one to lower the layer)").with_long("from").with_value_name("M-n"),
                 opt("title", ""),
                 ArgSpec {
                     default: None,
@@ -2030,6 +2058,82 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "resource prune", "Preview cold Go build entries and ignored TypeScript build metadata.", false, vec![flag("go", "inspect the effective Go build cache"), flag("ts", "inspect this Git checkout for TypeScript metadata"), flag("apply", "remove eligible cold entries while idle")],vec![]);
         entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
+        entry(&mut all, "lane", "Work on tasks in the background, each in a worktree of its own.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "lane start",
+            "Hand tasks to headless agents; what exceeds the limit waits its turn. Again on a lane that ended: go on.",
+            false,
+            vec![
+                ArgSpec {
+                    default: Some("coder"),
+                    ..opt("role", "")
+                }
+                .with_short('r'),
+                int("max_iterations", "0", "").with_long("max-iterations"),
+                opt("time_limit", "").with_long("time-limit").with_value_name("DURATION"),
+                opt("worktree", "use this worktree instead of making one; it is never removed").with_value_name("PATH"),
+            ],
+            vec![words_required("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane resume",
+            "Go on with lanes that stopped or died, from the handoff.",
+            false,
+            vec![],
+            vec![words_required("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane limit",
+            "Work on more or fewer lanes at once from now on; `auto` goes back to the configuration.",
+            false,
+            vec![opt("said", "the human's message that said so; an agent needs one for more than what stands")
+                .with_long("from")
+                .with_value_name("M-n")],
+            vec![text("limit", "a number, or auto")],
+        );
+        entry(
+            &mut all,
+            "lane drop",
+            "Forget lanes that are not at work and give their worktrees back, unless something is uncommitted.",
+            false,
+            vec![],
+            vec![words_required("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane list",
+            "How each lane stands, by its task record and checks.",
+            false,
+            vec![flag("json", ""), flag("all", "every checkout").with_short('a')],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lane wait",
+            "Return when a lane has something to tell, or none is at work.",
+            false,
+            vec![float("timeout", "MINUTES", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lane stop",
+            "End lanes; their worktrees and handoffs stay.",
+            false,
+            vec![flag("all", "every lane of this checkout").with_short('a')],
+            vec![words("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane run",
+            "What `lane start` starts: hold one lane until it ends.",
+            false,
+            vec![],
+            vec![text("task", "")],
+        );
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -2983,6 +3087,7 @@ Think and delegate
   route        which model tier does what
   delegate     hand one bounded piece of work to a tier
   drive        hold a headless agent on the task until it is done
+  lane         work on tasks in the background, a worktree each
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
   comments     Comment Sicko: scan · apply

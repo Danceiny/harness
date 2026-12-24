@@ -153,7 +153,7 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **当较低级门禁挡住较高级任务时**，阶梯就是默认裁决：较高级可以越过较低级，但若较低级门禁本身正是为了防止较高级的伤害（例如密钥扫描门禁阻止明文凭据、资金路径场景检查），那就不算冲突——先寻找同时满足两者的路径。只有在不存在这样的路径时：按较高级处理，并记录一条例外，写明事实、门禁、尝试过的路径、补偿控制、到期时间和后续任务。高于阶梯最低级的任务调用 `harness task block` 时，必须给出 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么这些路径都无法解决——只有人能提供什么>"`：缺少任一标志时命令拒绝阻塞并点名缺少的标志，停止闸门也会在两者尚未记录（且尚未向某人发出请示）之前拒绝让 Agent 停下。例外本身就是有期限的豁免：`harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]` 记录到期时间（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时间会被拒绝）、补偿控制和阶梯等级（`--because` 必须是阶梯上的等级）。带 `--until` 的豁免在时刻过去后自行重新打开：该项变成失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、停止闸门会拒绝；首次看到到期时（在 `harness dod check`、`harness done` 或停止闸门中）会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`，绝不重复创建。不带 `--until` 的普通豁免与以前一样永久有效，不记录任何新字段。`harness task show`、会话简报、交接和 `harness board` 显示尝试过的路径与 why-human（为空时输出不变）；`harness task show`、`harness dod list`、会话简报、交接和关闭记录（`harness record` 按 `--because` 等级统计豁免项）将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`，到期后显示 `waiver expired <when>`（普通豁免输出不变）。会话简报会打印阶梯和这条规则。（→ [授权](authorization.zh-CN.md#优先级冲突当门禁挡住更高级任务时)）
 
-**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
+**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。Agent 可以调高已写明的层级；调低要写明人的消息（`--from M-n`）。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
 
 **状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么；高于阶梯最低级时还必须说明已经尝试过什么以及为什么只有人能推进：`harness task block --tried … --why-human …`）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。
 
@@ -336,6 +336,30 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 `delegate` 写一份**工单**——任务、交接的相关部分、指令、边界以及要求的回复格式（`RESULT / CHANGED / EVIDENCE / OPEN`）——在该层级上运行，并把输出留作证据。返回的内容是一个断言：仍由完成标准决定。
 
 `harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
+
+### 通道：同时在后台做几个任务
+
+一个会话可以继续和你对话，其他任务在后台推进：
+
+```sh
+harness task new "Export as CSV" --no-focus --check "exports :: make test-export"
+harness lane start T-export T-retry     # a worktree, a branch and a headless agent for each
+harness lane list                       # how each stands
+harness lane wait                       # returns when one has something to tell; run it in the background
+harness lane stop T-retry               # ends the worker, keeps its work
+harness lane resume T-retry             # goes on from the handoff
+harness lane limit 1                    # fewer at once from now on
+```
+
+- **互相隔离。** 每条通道有自己的工作树和分支（在检出旁边的 `<仓库>-lanes/` 里）、自己的 Agent 会话和交接。通道从最近一次提交开始，这里没提交的改动不在其中。
+- **数量有限。** 同时运行几条由任务的时间模式决定：没有截止时间为 2 条，超过一天为 4 条，其余为 3 条（[配置](configuration.zh-CN.md#engineertoml)里的 `[lanes] most` 可以固定这个数）。机器压力偏高时少一条，压力严重时不启动新的。其余按看板顺序排队，`harness lane list` 写明原因。`.harness/project.toml` 的 `[lanes] limit` 可以为单个项目调低。
+- **一句话就能调整。** 你说「同时跑五个」或「一个一个来」，Agent 就用 `harness lane limit <n> --from M-n` 记录。它对这个仓库立即生效，直到你另有指示；`auto` 恢复原来的数。Agent 自己只能调低。
+- **按记录汇报。** 在这个检出里下一次发消息或开始会话时，每条通道的结果说一次：完成、未完成、受阻、中断，或有问题待答。「完成」指任务已关闭，并且完成标准在最终代码上重新检查通过；后台自己说完成不算。
+- **可以接着做。** 进程已经不在的通道显示为中断。`harness lane resume` 会在同一个工作树里从交接继续。上一次运行启动的进程还活着时会拒绝，避免两个 Agent 共用一个工作树。
+- **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。`harness lane drop` 按同样的规则放弃没做完的通道。git 忽略的文件会随工作树一起删除。
+- **用你自己建的工作树。** `--worktree <path>` 在已有的工作树里工作，并且从不删除它。
+
+前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
 
 因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 

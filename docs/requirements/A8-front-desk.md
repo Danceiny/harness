@@ -34,6 +34,7 @@ Out of scope: which task comes first ([M1](M1-priority.md)), order between parts
   there. The hooks of the front checkout tell each result once. *Done* needs a closed task whose Definition of Done passes
   again on the final tree. A lane whose process is gone is interrupted and can go on from its handoff.
 - **Limit of lanes.** By the time mode of the task, one fewer under elevated machine pressure, none started under critical.
+  `[lanes] limit` of the project lowers it, and the human changes it while lanes run (`harness lane limit`).
 - **Limits that exist.** At most two gates of one repository run at once by default. `harness resource run` queues heavy
   commands by pressure and priority.
 - **The gap in recall.** `for_task_in` finds the messages of a task. The closing check and the record use it; the
@@ -86,7 +87,7 @@ A constraint ("never call the supplier twice") is a decision that stays valid un
 | Message log and triage | [inbox.rs](../../rust/src/inbox.rs) | `add`, `triage_scoped`, `untriaged`, `for_task_in` |
 | One task per checkout | [tasks.rs](../../rust/src/tasks.rs) | `focus_in`, `focused_in`, `in_checkout` |
 | Which session owns a task | [hooks.rs](../../rust/src/hooks.rs) | `session_task`, `task_owned_by_session`, `background_waits` |
-| Lanes | [lanes.rs](../../rust/src/lanes.rs) | `start`, `run`, `turn`, `standing`, `news` |
+| Lanes | [lanes.rs](../../rust/src/lanes.rs) | `start`, `run`, `turn`, `set_limit`, `standing`, `news` |
 | Workers | [route.rs](../../rust/src/route.rs) | `delegate`, `drive`, `work_order` |
 | Gate slots per repository | [place_slots.rs](../../rust/src/place_slots.rs) | `admit`, `slot_limit`, `DEFAULT_SLOTS` |
 | Machine pressure queue | [resource.rs](../../rust/src/commands/resource.rs) | `heavy_limit`, `observe_pressure` |

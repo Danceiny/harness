@@ -204,26 +204,72 @@ fn named_tasks(args: &Args) -> Result<Vec<tasks::Task>> {
     args.list("tasks").iter().map(|name| tasks::resolve(name)).collect()
 }
 
-fn cmd_lane_start(args: &Args) -> Result<i32> {
-    let project = contracted_project()?;
-    let orders = lanes::Orders {
-        role: args.opt("role").to_string(),
-        max_iterations: args.number("max_iterations").unwrap_or(0.0) as i64,
-        time_limit: args.opt("time_limit").to_string(),
-    };
-    if !orders.time_limit.is_empty() {
-        util::parse_duration(&orders.time_limit)?;
+/// The lanes belong to the front session: a worker inside one does not start, end or count others.
+fn front_session() -> Result<Project> {
+    if crate::commands::is_agent() {
+        return Err(HarnessError::refused("this session is a worker itself: only the front session starts lanes and manages them"));
     }
+    contracted_project()
+}
+
+/// Say what `act` did with each task; one that fails does not keep the others from it.
+fn each_task(tasks: &[tasks::Task], act: impl Fn(&tasks::Task) -> Result<String>) -> i32 {
     let mut code = EXIT_OK;
-    for task in named_tasks(args)? {
-        match lanes::start(&project, &task, &orders) {
+    for task in tasks {
+        match act(task) {
             Ok(line) => say(&line),
             Err(error) => {
-                say(&format!("{} was not started: {}", task.id, error.message));
+                say(&format!("{}: {}", task.id, error.message));
                 code = EXIT_ERROR;
             }
         }
     }
+    code
+}
+
+fn cmd_lane_resume(args: &Args) -> Result<i32> {
+    let project = front_session()?;
+    Ok(each_task(&named_tasks(args)?, |task| lanes::resume(&project, task)))
+}
+
+fn cmd_lane_drop(args: &Args) -> Result<i32> {
+    front_session()?;
+    Ok(each_task(&named_tasks(args)?, |task| lanes::drop_lane(&task.id)))
+}
+
+fn cmd_lane_limit(args: &Args) -> Result<i32> {
+    let project = front_session()?;
+    let wanted = args.first("");
+    let most = match wanted.as_str() {
+        "auto" => None,
+        number => Some(number.parse().ok().filter(|most| (1..=32).contains(most)).ok_or_else(|| {
+            HarnessError::new("the limit is a number from 1 to 32, or `auto`; `harness lane stop` ends a lane")
+        })?),
+    };
+    lanes::set_limit(&project, most, &crate::commands::work::human_word(args)?)?;
+    say(&format!("Lanes at once: {wanted}. Lanes already at work go on."));
+    Ok(EXIT_OK)
+}
+
+fn cmd_lane_start(args: &Args) -> Result<i32> {
+    let project = front_session()?;
+    let orders = lanes::Orders {
+        role: args.opt("role").to_string(),
+        max_iterations: args.number("max_iterations").unwrap_or(0.0) as i64,
+        time_limit: args.opt("time_limit").to_string(),
+        worktree: args.opt("worktree").to_string(),
+    };
+    let tasks = named_tasks(args)?;
+    if !orders.worktree.is_empty() && tasks.len() > 1 {
+        crate::bail!("one worktree holds one lane: name one task with --worktree");
+    }
+    if !orders.time_limit.is_empty() {
+        util::parse_duration(&orders.time_limit)?;
+    }
+    let code = each_task(&tasks, |task| {
+        lanes::start(&project, task, &orders)
+            .map_err(|error| HarnessError::new(format!("not started: {}", error.message)))
+    });
     say("The next prompt in this checkout brings each result once; `harness lane wait` in the background brings it sooner.");
     Ok(code)
 }
@@ -242,7 +288,7 @@ fn cmd_lane_list(args: &Args) -> Result<i32> {
                 let at = lanes::standing(lane);
                 json!({
                     "task": lane.task, "standing": at.word, "detail": at.detail, "questions": at.questions,
-                    "open": lane.open, "branch": lane.branch, "worktree": lane.worktree, "front": lane.front,
+                    "open": lane.open, "branch": lane.branch, "worktree": lane.worktree, "given": lane.given, "pid": lane.pid, "front": lane.front,
                     "host": lane.host, "files": lanes::changed(lane),
                 })
             })
@@ -276,6 +322,7 @@ fn cmd_lane_wait(args: &Args) -> Result<i32> {
 }
 
 fn cmd_lane_stop(args: &Args) -> Result<i32> {
+    front_session()?;
     let named = named_tasks(args)?;
     if named.is_empty() != args.flag("all") {
         crate::bail!("name the tasks to stop, or --all");
@@ -304,6 +351,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "route" => cmd_route,
         "lane start" => cmd_lane_start,
+        "lane resume" => cmd_lane_resume,
+        "lane limit" => cmd_lane_limit,
+        "lane drop" => cmd_lane_drop,
         "lane list" => cmd_lane_list,
         "lane wait" => cmd_lane_wait,
         "lane stop" => cmd_lane_stop,

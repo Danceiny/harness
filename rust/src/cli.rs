@@ -2041,7 +2041,34 @@ fn specs() -> &'static Vec<CmdSpec> {
                 .with_short('r'),
                 int("max_iterations", "0", "").with_long("max-iterations"),
                 opt("time_limit", "").with_long("time-limit").with_value_name("DURATION"),
+                opt("worktree", "use this worktree instead of making one; it is never removed").with_value_name("PATH"),
             ],
+            vec![words_required("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane resume",
+            "Go on with lanes that stopped or died, from the handoff.",
+            false,
+            vec![],
+            vec![words_required("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane limit",
+            "Work on more or fewer lanes at once from now on; `auto` goes back to the configuration.",
+            false,
+            vec![opt("said", "the human's message that said so; an agent needs one for more than what stands")
+                .with_long("from")
+                .with_value_name("M-n")],
+            vec![text("limit", "a number, or auto")],
+        );
+        entry(
+            &mut all,
+            "lane drop",
+            "Forget lanes that are not at work and give their worktrees back, unless something is uncommitted.",
+            false,
+            vec![],
             vec![words_required("tasks", "task ids")],
         );
         entry(

@@ -146,10 +146,13 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
 | `harness drive` | Hold a headless agent on the task until it is done, blocked or out of budget |
-| `harness lane start` | Work on tasks in the background, each in its own worktree; what exceeds the limit queues |
+| `harness lane start` | Work on tasks in the background, each in its own worktree; what exceeds the limit queues. `--worktree <path>` uses one that exists → [lanes](concepts.md#lanes-several-tasks-in-the-background) |
 | `harness lane list` | How each lane stands, by its task record and checks; `--all` for every checkout, `--json` |
 | `harness lane wait` | Return when a lane has something to tell |
+| `harness lane limit` | More or fewer lanes at once from now on; `auto` goes back to the configuration. An agent needs the human's message for more: `--from M-n` |
 | `harness lane stop` | End lanes and keep their work |
+| `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
+| `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
 | `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft |
 
 ## Remember

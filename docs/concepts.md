@@ -572,20 +572,28 @@ harness lane start T-export T-retry     # a worktree, a branch and a headless ag
 harness lane list                       # how each stands
 harness lane wait                       # returns when one has something to tell; run it in the background
 harness lane stop T-retry               # ends the worker, keeps its work
+harness lane resume T-retry             # goes on from the handoff
+harness lane limit 1                    # fewer at once from now on
 ```
 
 - **Apart.** Each lane has a worktree on its own branch, in `<repository>-lanes/` beside the checkout, and its own
   agent sessions and handoff. It starts from the last commit: what is not committed here is not in it.
 - **Limited.** The task's time mode sets how many work at once: 2 without a deadline, 4 beyond a day, otherwise 3
   (`[lanes] most` in the [configuration](configuration.md#engineertoml) fixes the number). Elevated machine
-  pressure takes one away, critical pressure starts none. The rest queue, and `harness lane list` says why.
+  pressure takes one away, critical pressure starts none. The rest queue in the board's order, and `harness lane list`
+  says why. `[lanes] limit` in `.harness/project.toml` lowers the number for one project.
+- **Changed in a sentence.** Say "run five" or "one at a time": the agent records it with
+  `harness lane limit <n> --from M-n`. It holds at once, for this repository, until you say otherwise; `auto` goes back.
+  On its own an agent can only lower the number.
 - **Reported from the record.** The next prompt or session start in the checkout says once what became of each lane:
   done, not done, blocked, interrupted, or a question that waits. *Done* means that the task was closed and its
   Definition of Done passed again on the final tree; a worker's word changes nothing.
-- **Continued.** A lane whose process died is shown as interrupted. `harness lane start` goes on in the same worktree,
-  from the handoff.
+- **Continued.** A lane whose process died is shown as interrupted. `harness lane resume` goes on in the same worktree,
+  from the handoff. It refuses while anything the last run started is alive, so two agents never share a worktree.
 - **Merged by you or the front session.** harness merges nothing. It names files that more than one lane changed.
   The worktree of a finished lane is given back and its branch stays; one with uncommitted work is kept.
+  `harness lane drop` gives up a lane that is not finished, by the same rule. Files git ignores go with a worktree.
+- **In a worktree you made.** `--worktree <path>` works in one that exists, and never removes it.
 
 When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
 ([integrations](integrations.md#orca-and-cc-switch--coexist)).

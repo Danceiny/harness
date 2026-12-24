@@ -2983,6 +2983,7 @@ pub fn gate(
         &decision.reason,
         &decision.mark,
         &decision.facts,
+        true,
     )?;
     decision.request = request.clone();
     if status == "approved" {
@@ -3107,7 +3108,26 @@ pub fn file_request(
 ) -> Result<(Value, String)> {
     file_with(
         project, scenario, scope, what, command, rule, origin, task, session, tool_use_id, reason,
-        mark, &[],
+        mark, &[], true,
+    )
+}
+
+/// [`file_request`] for an action that needs more than one yes: files what is missing, and leaves a yes
+/// that is already there unspent. Spending the first while the second is still open would ask for ever.
+#[allow(clippy::too_many_arguments)]
+pub fn file_unspent(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    rule: &str,
+    origin: &str,
+    task: &str,
+    session: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        project, scenario, scope, what, command, rule, origin, task, session, "", "", "", &[], false,
     )
 }
 
@@ -3126,6 +3146,7 @@ fn file_with(
     reason: &str,
     mark: &str,
     facts: &[String],
+    spend: bool,
 ) -> Result<(Value, String)> {
     let policy = load_policy(project, false);
     if !policy.scenarios.contains_key(scenario) {
@@ -3190,7 +3211,9 @@ fn file_with(
             |state| {
                 normalise(state)?;
                 if let Some(grant) = find_grant(state, level, &scenario, &scope, &key, &kind) {
-                    count_use(state, &grant)?;
+                    if spend {
+                        count_use(state, &grant)?;
+                    }
                     grant_id = grant.get("id").and_then(Value::as_str).map(str::to_string);
                 } else {
                     let idents: Vec<String> = state
@@ -3248,6 +3271,7 @@ fn file_with(
                                 .get_mut("requests")
                                 .and_then(Value::as_object_mut)
                                 .and_then(|requests| requests.get_mut(&ident))
+                                .filter(|_| spend)
                             {
                                 stored["state"] = Value::String("used".into());
                                 stored["used"] = Value::String(util::iso(util::now()));
@@ -3345,16 +3369,18 @@ fn file_with(
         )?;
     }
     if let Some(grant_id) = grant_id {
-        journal::log(
-            "auth.auto",
-            project,
-            vec![
-                ("grant", Value::String(grant_id.clone())),
-                ("scenario", Value::String(scenario.to_string())),
-                ("scope", Value::String(scope.clone())),
-                ("what", Value::String(what.to_string())),
-            ],
-        );
+        if spend {
+            journal::log(
+                "auth.auto",
+                project,
+                vec![
+                    ("grant", Value::String(grant_id.clone())),
+                    ("scenario", Value::String(scenario.to_string())),
+                    ("scope", Value::String(scope.clone())),
+                    ("what", Value::String(what.to_string())),
+                ],
+            );
+        }
         return Ok((
             util::object(vec![
                 ("id", Value::String(String::new())),
@@ -3366,21 +3392,23 @@ fn file_with(
         ));
     }
     if let Some(spent) = spent {
-        journal::log(
-            "auth.use",
-            project,
-            vec![
-                (
-                    "request",
-                    spent
-                        .get("id")
-                        .cloned()
-                        .unwrap_or(Value::String(String::new())),
-                ),
-                ("scenario", Value::String(scenario.to_string())),
-                ("scope", Value::String(scope.clone())),
-            ],
-        );
+        if spend {
+            journal::log(
+                "auth.use",
+                project,
+                vec![
+                    (
+                        "request",
+                        spent
+                            .get("id")
+                            .cloned()
+                            .unwrap_or(Value::String(String::new())),
+                    ),
+                    ("scenario", Value::String(scenario.to_string())),
+                    ("scope", Value::String(scope.clone())),
+                ],
+            );
+        }
         return Ok((spent, "approved".to_string()));
     }
     let mut fresh = fresh.expect("a request was filed");

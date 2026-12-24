@@ -29,6 +29,7 @@
 
 ### Fixed
 
+- **仓库不能再取消你要求的审批。** 以前 `engineer.toml` 和仓库的 `project.toml` 声明同名操作时，仓库条目会整个取代你的条目，连 `scenario` 也一起换掉，于是你标明要先批准的操作，`harness x` 可能不问就执行。现在 `run` 仍以仓库为准，两边的审批要求累加。**如果你依赖旧行为：** 从自己的 `engineer.toml` 里删掉那条 `scenario`。
 - **被强杀的 `harness verify` 不再占住门禁槽位（Refs #103）。** 门禁进程曾继承自身输出管道的读端，harness 被杀后可能阻塞在写满的管道上，一直占着槽位。现在它的写入会失败而不是阻塞，门禁得以结束并释放槽位。仍在运行的门禁照常保留槽位。
 - **Codex 决策卡必须有真实选择（Refs #108）。** 内嵌表单有一个必填字段，缺少它的接受不构成决定，因为设为不询问任何人的客户端可能自行发送。通过 `CODEX_THREAD_ID` 也能识别 Codex 的 shell，门禁也能识别以参数列表传入的仅限人执行的命令。**如果装过这套桥接：** 请重新运行 `sh integrations/codex/install.sh`。
 - **连接器工具与命令行一样会询问（#232）。** 通过连接器合并 PR 或 MR，现在和 `gh pr merge` 一样询问，并按仓库记住。飞书/Lark 的 `im_v1_message_create`、Twilio 的 `CreateMessage`、Resend、Postmark、Brevo 发消息，以及发出已保存的草稿也会询问。飞书按接收方累计三次批准。**如果觉得太多：** `disable = ["shared-change.pull-request-merge"]` 会关掉合并询问，命令行也一并关掉。

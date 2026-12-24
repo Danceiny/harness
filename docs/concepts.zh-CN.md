@@ -82,7 +82,7 @@ RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任
 - `[gates] verify`——说「这棵树没问题」的那一条命令。`init` 会找到它（`make verify`、`npm run test`、`cargo test`、`go test ./...`、`pytest`、……），你也可以修改。
 - `[[gates.part]]`——这条命令的一个部分，以及它读取的文件：见下文。
 - `[[dod.item]]`——这里每个任务额外的完成标准项。
-- `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。
+- `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。`engineer.toml` 里的同名条目让位于它，但其中要求的审批仍然保留。
 - `[[auth.rule]]`——项目专属的不可撤销操作。
 
 在仓库拥有这个文件之前，harness 在那里保持沉默：没有 hook 会说什么或阻止什么。

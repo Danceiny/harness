@@ -85,6 +85,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
+  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
+  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
+  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
+  `engineer.toml`.
 - **A killed `harness verify` no longer keeps its gate slot (Refs #103).** The gate inherited the read end of its own
   output pipe, so once harness was killed it could block on a full pipe and hold the slot forever. Its writes
   now fail instead of blocking, so it can finish and free the slot. A gate that is still running keeps it.

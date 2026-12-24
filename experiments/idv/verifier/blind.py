@@ -49,7 +49,9 @@ def main():
     out = {"reports": [], "rechecks": []}
     for job in payload.get("jobs", []):
         if job.get("mode") == "recheck":
-            report = pilot.recheck_only(job["report"], job["fixed_versions"])
+            report = pilot.recheck_only(job["report"], job["claim"], job["contract"],
+                                        tuple(job["pins"]), job["now"],
+                                        manifest=job.get("manifest"))
             out["rechecks"].append(report)
             continue
         report = pilot.evaluate(job["claim"], job["contract"], tuple(job["pins"]),
@@ -178,18 +180,18 @@ def repair_scenario(cases, contract, python=None):
         assert first["result"] == "fail", first
         assert first["recheck"] == ["api", "quote"], first["recheck"]
         # The deployment is fixed to the pinned target; the independent probe re-reads it
-        # from the fixed runtime map (the simulated deployment).
+        # from the fixed runtime map (the simulated deployment). Its rows go in unchanged.
         probed = subprocess.run(
             [python or sys.executable, "-B", str(VERIFIER_DIR / "probe.py"),
              "--runtime", json.dumps(manifest["targets"]), "--at", "2000"],
             capture_output=True, text=True)
         if probed.returncode != 0:
             raise RuntimeError("probe failed: %s" % probed.stderr.strip())
-        rows = json.loads(probed.stdout)["observations"]
-        fixed = {"api": rows[1]["value"], "quote": rows[2]["value"]}
+        fresh = dict(case["claim"], observations=json.loads(probed.stdout)["observations"])
         recheck = run_executor(sandbox, {"jobs": [{
-            "mode": "recheck", "report": first, "fixed_versions": fixed}]},
-            python=python)["rechecks"][0]
+            "mode": "recheck", "report": first, "claim": fresh, "contract": contract,
+            "pins": [_sha_of(contract), _sha_of(manifest)], "now": 2000,
+            "manifest": manifest}]}, python=python)["rechecks"][0]
     ok = (recheck["result"] == "pass"
           and recheck.get("recheck") == []
           and recheck.get("rechecked") == ["api", "quote"]
@@ -202,9 +204,10 @@ def repair_scenario(cases, contract, python=None):
             "first_failure": recheck.get("first_failure"),
             "rechecked": recheck.get("rechecked"),
             "final": pick(recheck),
-            "unchanged_checks": {k: recheck["checks"][k] == first["checks"][k]
+            "unchanged_checks": {k: recheck["checks"][k]["result"] == first["checks"][k]["result"]
                                  for k in ("web",)},
-            "fixed_versions": fixed}
+            "rechecked_at": recheck["at"],
+            "observed": {k: recheck["checks"][k]["observed"] for k in recheck["rechecked"]}}
 
 
 def main(argv=None):

@@ -71,7 +71,7 @@
 | V01 冻结契约 | #123 | `verifier/frozen-contract.json` 记录版本 `v1`、`sha256(contract.json)`、签定角色 `independent verifier`（姓名模拟）、固定 `frozen_at`、原因与所钉条件（任务、预期报价 200、严重度、来源、max_age 300 秒、离线预算）。`freeze.py freeze` 拒绝覆盖；`--amend --reason ... --version vN+1` 写新版本并保留旧记录。`freeze.py check` 在 `contract.json` 或冻结记录被改动时失败；被改动的契约返回 `insufficient`、`reason: binding`。剩余限制与失败样本见 `verifier/README.md`。 |
 | V02 留出集与探针 | #124 | `verifier/holdout/cases.json` 用同一双仓样例构造 12 例：3 正常（正常、有效期边界、重新部署修复）、3 明确错误（后端版本错、报价错、前后端不兼容）、6 证据不足（缺失、过期、错环境、冲突重复、同人自签、契约被替换）。答案只由 `verifier/blind.py` 读取；测试在不含 `verifier/` 的执行方副本中运行 `evaluate` 得到同一报告。`verifier/probe.py` 为模拟只读探针。 |
 | V03 声明、清单与观察 | #125 | `manifest.json`（`idv.manifest/v1`）与观察分开保存并单独钉住；`pins = (digest(contract), digest(manifest))`，声明中的 `targets` 必须等于被钉清单。`samples/` 保存版本化声明（v1 兼容与 v2）、清单、报告、复查与未评估样例及解析测试。改动目标 SHA、清单字段、观察或契约会改变摘要或绑定失败。报告只含证据 ID 与摘要，不含来源/身份/环境原文。 |
-| V04 判定与失效传播 | #126 | 三态优先级 不通过 > 证据不足 > 通过；依赖传播；版本变化只失效相关条件（后端与依赖它的报价，前端保持通过）；缺证不能通过；判定只读并保持 `closed_state_unchanged: true`；`recheck_only(report, fixed_versions)` 只重跑 `recheck` 项并保留 `first_failure`。 |
+| V04 判定与失效传播 | #126 | 三态优先级 不通过 > 证据不足 > 通过；依赖传播；版本变化只失效相关条件（后端与依赖它的报价，前端保持通过）；缺证不能通过；判定只读并保持 `closed_state_unchanged: true`；`recheck_only(report, claim, contract, pins, now, manifest)` 用 `evaluate` 对新声明判定，要求契约和清单与首次报告一致，且每个 `recheck` 项的观察时间晚于首次报告，并保留 `first_failure`。 |
 | V05 交付单与盲测 | #127 | `verifier/report.py` 输出中文摘要（条件/期望/独立观察/判定与动作、总体结论、最小复查范围、谁处理）与配套 JSON。`verifier/blind.py` / `blind.sh` 在全新隔离进程中跑两轮 12 例，对照答案并运行修复场景。结果：第 1 轮 12/12、第 2 轮 12/12，两轮一致，修复场景通过（`idv-blind-ok cases=12 rounds=2 hits=24/24`）；记录于 `verifier/results/blind-round1.json`、`blind-round2.json`、`blind-summary.json` 与 `repair.json`。 |
 
 ## V06 交接与重放（#128）
@@ -86,6 +86,8 @@
 | 换成另一个自洽的交接包 | `refused` | 与单独持有的交接包摘要不符 |
 | 旧结论通过，但探针不可用 | `insufficient` | 不继承旧通过 |
 | 没有第二执行端 | `unverified` | `no-second-executor` |
+
+执行端 ID 为空，或重放时间早于交接时间，都会被拒绝。ID 比较时去除首尾空白且不区分大小写。
 
 `verifier/handoff_run.py` 为每个场景在两个临时目录中各启动一个全新 Python 进程，结果记录于 `verifier/results/handoff.json`。**这是两个隔离目录，不是两台机器，也不是两种 Agent 工具。** 每条记录列出参与的执行端（只有 `python-process`），并写明 `cross_tool: unverified`。执行端 ID 为自行声明。因此任务清单中 V06 的产出“两种执行端交接记录”仍未完成。
 

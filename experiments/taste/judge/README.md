@@ -52,7 +52,7 @@ explore 32 题用于校准与资格表、holdout 16 题留出报告）、一份�
   `frontier`（liquid-glass ↔ glassmorphism / minimal）。风格 id：`minimal`、`brutalist`、`glassmorphism`、`liquid-glass`。
 - **每域 12 题、共 48 题**：40 题有可判定专家锚点（A/B 各半），4 题锚点为 `tie`，4 题为 `abstain`
   （合成观察不完整）；锚点 A/B 与风格配对对齐（`anchor_score` 对 40/40 判定一致、4/4 平局分数相等），
-  `minimal` 不会一位取胜（锚点胜率约 65%–69%）。奇数域交换 A/B 风格并同步翻转锚点，避免「总是同一侧/同一风格赢」。
+  `minimal` 不会一边倒（锚点在 `minimal` 出现的 24 道可判定题中赢 16 道，66.7%；explore 69.2%、holdout 63.6%）。奇数域交换 A/B 风格并同步翻转锚点，避免「总是同一侧/同一风格赢」。
 - **每个变体**：可见的 `style_id` 与合成渲染描述符（`contrast_ratio`、`body_font_px`、`tap_target_px`、
   `visual_noise`、`hierarchy_clarity`、`motion_intensity`、`primary_surface`）；隐藏的 `author`、`version`、
   `popularity_label`；冻结的 `final_render` 摘要 = `sha256(canonical({style_id, descriptor, frozen_versions}))`。

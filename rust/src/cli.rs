@@ -2477,10 +2477,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "self",
-            "Where harness is installed; update it.",
+            "Where harness is installed; what the last update changed; update it, or go back.",
             false,
-            vec![],
-            vec![text("action", "").with_choices(&["path", "update"])],
+            vec![flag("short", "with `changes`: the few lines an update announces")],
+            vec![text("action", "").with_choices(&["path", "update", "changes", "rollback", "refresh"])],
         );
 
         all

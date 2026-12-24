@@ -164,6 +164,10 @@ dry_run = false
 [retention]
 evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 
+# --- updates -----------------------------------------------------------------------------------
+[update]
+auto = true                  # false on any engineer of this machine stops it for the one binary they share
+
 # --- harness drive -----------------------------------------------------------------------------
 [run]
 max_iterations = 6
@@ -384,6 +388,7 @@ command comes out of an agent's shell.
 |---|---|
 | `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer. Hooks name no home: they inherit this from the environment the agent tool was started from, so a second engineer under the same OS user sets it there |
 | `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
+| `HARNESS_UPDATE=off` | No automatic [updates](updates.md) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
 | `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |

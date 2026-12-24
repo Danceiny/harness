@@ -3,7 +3,8 @@
 [简体中文](architecture.zh-CN.md)
 
 harness is a command-line program and a set of plain files. There is no daemon, no database and no network
-service of its own. This page explains how the parts fit and why they are built this way.
+service of its own. An installed release looks for a newer one while it is used, in a process that ends when it has
+(→ [updates](updates.md)). This page explains how the parts fit and why they are built this way.
 
 See [host resources](host-resources.md) for optional, machine-local admission and scratch ownership;
 heavy commands are scheduled by pressure, priority and parent budget (P1-2).

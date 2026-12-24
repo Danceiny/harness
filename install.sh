@@ -15,7 +15,9 @@ harness installer — https://github.com/Danceiny/harness
 It puts the binary in one place, links the `harness` command, creates this machine's
 engineer, wires the agent tools (the ones it finds, or the ones named), and runs
 `harness doctor`. It asks nothing: it runs the same from a terminal, from a pipe and from
-an agent's shell. Everything it does can be undone with `install.sh --uninstall`. A copy of this
+an agent's shell. A release it installs then
+keeps itself current while it is used (HARNESS_UPDATE=off, or `[update] auto = false` in
+engineer.toml, stops that). Everything it does can be undone with `install.sh --uninstall`. A copy of this
 script is kept beside the binary whenever there is one to keep; when there is not, it says so.
 
 Where the binary comes from:
@@ -53,6 +55,9 @@ and in the environment its agent tools are started from. The hooks name no home;
 belong to whichever engineer HARNESS_HOME names where the agent runs.
 EOF
 }
+
+# The binaries this script starts do not update themselves under it.
+HARNESS_UPDATE=off; export HARNESS_UPDATE
 
 REPO="${HARNESS_REPO:-https://github.com/Danceiny/harness}"
 URL="${HARNESS_RELEASE_URL:-}"
@@ -194,8 +199,10 @@ if [ "$UNINSTALL" -eq 1 ]; then
     rm -f "$DIR/.install"
     say "Kept: the binary built here ($BINARY) and the engineer home (${HARNESS_HOME:-$HOME/.harness})."
   else
-    # Only what this installer put there: the binary, its receipt, the copy of this script.
+    # Only what this installer put there, and what updates left beside it.
     rm -f "$DIR/bin/harness" "$DIR/.install" "$DIR/install.sh"
+    rm -f "$DIR/bin/harness.previous" "$DIR/update.json" "$DIR/update.lock" "$DIR/.update-check"
+    rm -rf "$DIR/.update"
     rmdir "$DIR/bin" "$DIR" 2>/dev/null || true
     say "Removed $BINARY. Kept: the engineer home (${HARNESS_HOME:-$HOME/.harness}); delete it yourself if you mean to."
   fi
@@ -382,8 +389,8 @@ if [ -e "$BIN/harness" ] && [ ! -L "$BIN/harness" ]; then
     die "$BIN/harness exists and was not put there by this installer: move it away, or pass another --bin"
   fi
 fi
-rm -f "$BIN/harness"
-ln -s "$BINARY" "$BIN/harness"
+# A link that is right already is not taken away, not even for a moment: a session may be using it.
+links_to "$BIN/harness" "$BINARY" || { rm -f "$BIN/harness"; ln -s "$BINARY" "$BIN/harness"; }
 INSTALLED="$("$BIN/harness" version)"
 step "Linked $BIN/harness ($INSTALLED)"
 printf 'version=%s\nsource=%s\nbin=%s\nbinary=%s\n' "${INSTALLED##* }" \

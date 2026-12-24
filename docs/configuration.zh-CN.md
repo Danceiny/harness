@@ -163,6 +163,10 @@ dry_run = false
 [retention]
 evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 
+# --- updates -----------------------------------------------------------------------------------
+[update]
+auto = true                  # false on any engineer of this machine stops it for the one binary they share
+
 # --- harness drive -----------------------------------------------------------------------------
 [run]
 max_iterations = 6
@@ -349,6 +353,7 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 |---|---|
 | `HARNESS_HOME` | 工程师主目录（默认 `~/.harness`）。不同的主目录就是不同的工程师。hook 不指定主目录：它们从启动 Agent 工具的环境中继承，所以同一操作系统用户下的第二位工程师要在那里设置它 |
 | `HARNESS_HOOKS=off` | 让所有 hook 静默（总开关） |
+| `HARNESS_UPDATE=off` | 不[自动升级](updates.zh-CN.md) |
 | `HARNESS_PROJECT` | 把这个目录当作项目，而不是从工作目录发现 |
 | `HARNESS_HUMAN_CHANNEL` | 由转发人的决定的聊天桥设置；只有名字列在 `[auth] channels` 中才被承认 |
 | `HARNESS_NOW` | 固定时钟（ISO 8601）——用于测试与回放 |

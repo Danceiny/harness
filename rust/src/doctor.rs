@@ -192,6 +192,10 @@ pub fn run(project: Option<&Project>) -> Report {
         ),
     }
 
+    if let Some((well, text, fix)) = crate::update::health() {
+        report.add(if well { OK } else { WARN }, text, fix);
+    }
+
     report.section("Machine");
     match machine::load_roster() {
         Err(error) => report.add(
@@ -361,6 +365,13 @@ pub fn run(project: Option<&Project>) -> Report {
                 entry.rule, entry.target, entry.reason
             ),
             "remove its [[reclassify]] (`harness auth policy --edit`) to put it back",
+        );
+    }
+    for hit in scoped.map(auth::undeclared).unwrap_or_default().iter().take(8) {
+        report.add(
+            WARN,
+            format!("`{}` runs `{}` ({}) and does not ask", hit.entry, hit.command, hit.rule),
+            "if it should, give it a rule: [[auth.rule]] in .harness/project.toml",
         );
     }
     let unreadable = auth::problem();
@@ -886,6 +897,32 @@ mod tests {
             !text.contains("run `harness integrate dsh --scope project` here"),
             "a command that refuses is not the remedy: {text}"
         );
+    }
+
+    #[test]
+    fn an_entry_point_that_hides_a_command_which_asks_is_named() {
+        let home = Home::new("doctor-");
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        let root = home.dir.path().join("repo");
+        crate::testutil::repository(&root);
+        fs::write(root.join("Makefile"), "ship:\n\tnpm publish\npublish:\n\tnpm publish\ntest:\n\tjest\n").unwrap();
+        crate::bootstrap::init(&root, "", "", "", false, false).unwrap();
+        let said = |report: &Report| -> Vec<String> {
+            lines(report).into_iter().filter(|line| line.contains("does not ask")).collect()
+        };
+        // `make publish` asks by its name, so there is nothing to say about it.
+        let named = said(&run(Some(&Project::new(&root))));
+        assert_eq!(named.len(), 1, "{named:?}");
+        assert!(named[0].contains("`make ship` runs `npm publish` (publish.registry)"), "{named:?}");
+        let mut config = fs::OpenOptions::new().append(true).open(root.join(".harness/project.toml")).unwrap();
+        std::io::Write::write_all(
+            &mut config,
+            b"\n[[auth.rule]]\nid = \"ship\"\nscenario = \"publish\"\ncommand = '^make ship'\nscope = \"npm\"\n",
+        )
+        .unwrap();
+        crate::config::forget();
+        auth::forget();
+        assert_eq!(said(&run(Some(&Project::new(&root)))), Vec::<String>::new());
     }
 
     fn failing(report: &Report) -> Vec<String> {

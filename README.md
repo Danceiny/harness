@@ -317,7 +317,9 @@ git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
 ```
 
-Run the installer again to update. To uninstall, run `~/.local/share/harness/install.sh --uninstall`
+A release keeps itself current while you use it: in the background, checksum-verified, with a few lines on
+what changed and `harness self rollback` to go back (→ [updates](docs/updates.md)). A harness up to 0.2.7 cannot
+yet: run the installer once more. To uninstall, run `~/.local/share/harness/install.sh --uninstall`
 from your own terminal: agent tool configs are restored byte for byte (when unmodified elsewhere),
 the binary is removed, and your engineer home is kept.
 

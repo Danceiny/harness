@@ -279,6 +279,22 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
         }
     }
 
+    let inside = of("auth.script_hit");
+    if !inside.is_empty() {
+        let mut entries = Counter::default();
+        for event in &inside {
+            entries.count(word_or(event, "entry", "?"));
+        }
+        lines.push(format!(
+            "Let through inside a script: {} command(s) that ask when typed on their own ({})",
+            inside.len(),
+            top(&entries, 3)
+        ));
+        suggestions.push(
+            "Give those entry points a rule of their own: `[[auth.rule]]` in .harness/project.toml."
+                .to_string(),
+        );
+    }
     let unread = of("auth.unclassified");
     if !unread.is_empty() {
         lines.push(format!(
@@ -645,6 +661,11 @@ mod tests {
             None,
             vec![("what", json!("which cluster this reaches: kubectl apply -f x.yaml"))],
         );
+        journal::log(
+            "auth.script_hit",
+            None,
+            vec![("entry", json!("make ship")), ("rule", json!("publish.registry"))],
+        );
         let lines = summarize(7, None).unwrap();
         for expected in [
             "Stop gate: 1 refusal(s) — most often open: proof ×2, summary ×1; 1 stall(s)",
@@ -652,6 +673,7 @@ mod tests {
             "Authorization: 1 request(s) (push-force ×1) — 1 approved, 2 denied, 1 automatic (standing grants), 1 refused by policy; 1 standing grant(s) created",
             "Delegation: 2 run(s) — flash ×1, flagship ×1; flash share 50%; 11m in all",
             "Human messages triaged: 1 — decision ×1",
+            "Let through inside a script: 1 command(s) that ask when typed on their own (make ship ×1)",
             "Let through unread: 1 command(s), because the environment could not be told; last: which cluster this reaches: kubectl apply -f x.yaml",
             "Waivers: 1 Definition-of-Done item(s) waived",
         ] {

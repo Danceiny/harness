@@ -41,7 +41,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution; `deliver` records a content-addressed deliverable under one delivery key; `check` validates it; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
 | `harness version` | The version |
 | `harness self path` | Where harness is installed |
-| `harness self update` | Update the installation |
+| `harness self update` | Update now. An installed release does this by itself while you use it → [updates](updates.md) |
+| `harness self changes` | What the last update changed; `--short` for the few lines it announced |
+| `harness self rollback` | Go back to the version before the last update; that update is not installed again by itself |
+| `harness self refresh` | Bring the hooks, contract and skill already wired for you up to this version; every update runs it |
 
 ## Work
 

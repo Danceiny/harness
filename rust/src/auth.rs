@@ -260,6 +260,8 @@ const OPTIONS: &str = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"; // options, each with a 
 struct Pattern {
     text: String,
     compiled: OnceLock<std::result::Result<FancyRegex, String>>,
+    /// [`openings`], read once: a long line asks for them thousands of times.
+    openings: OnceLock<Option<Vec<String>>>,
 }
 
 impl Pattern {
@@ -274,7 +276,7 @@ impl Pattern {
     /// pattern matches is answered without compiling it.
     fn trips(&self, text: &str) -> bool {
         if self.compiled.get().is_none() {
-            if let Some(openings) = openings(&self.text) {
+            if let Some(openings) = self.openings.get_or_init(|| openings(&self.text)) {
                 if !openings.iter().any(|opening| text.starts_with(opening)) {
                     return false;
                 }
@@ -377,6 +379,7 @@ fn pattern(
     let pattern = Pattern {
         text: text.to_string(),
         compiled: OnceLock::new(),
+        openings: OnceLock::new(),
     };
     if !lazy {
         let compiled = compile(text)?;
@@ -2347,6 +2350,8 @@ pub struct Decision {
     pub facts: Vec<String>,
     /// Let through because this machine could not tell what it reaches.
     pub unread: Vec<String>,
+    /// Let through, though a file it runs holds a command that would have asked.
+    pub inside: Vec<Inside>,
 }
 
 impl Default for Decision {
@@ -2365,8 +2370,63 @@ impl Default for Decision {
             level: String::new(),
             facts: Vec::new(),
             unread: Vec::new(),
+            inside: Vec::new(),
         }
     }
+}
+
+/// A command inside a task or a script that trips a wire of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inside {
+    pub entry: String,
+    pub command: String,
+    pub rule: String,
+}
+
+/// What the entry points among `segments` would run that asks when it is typed on its own.
+fn inside(policy: &Policy, segments: &[Segment], context: &Context, levels: usize) -> Vec<Inside> {
+    let mut found: Vec<Inside> = Vec::new();
+    for segment in segments {
+        let Some((entry, held)) = crate::scripts::body(segment, context) else {
+            continue;
+        };
+        let direct = classify(policy, "", &held, "", None, context, None);
+        let mut hits: Vec<Inside> = direct
+            .iter()
+            .map(|hit| Inside {
+                entry: entry.clone(),
+                command: util::one_line(&hit.text, 160),
+                rule: hit.rule.id.clone(),
+            })
+            .collect();
+        if levels > 1 {
+            hits.extend(inside(policy, &held, context, levels - 1).into_iter().map(|hit| Inside {
+                entry: entry.clone(),
+                ..hit
+            }));
+        }
+        for hit in hits {
+            if !found.contains(&hit) {
+                found.push(hit);
+            }
+        }
+    }
+    found
+}
+
+/// The entry points of a project that hide a command which asks, while they do not.
+pub fn undeclared(project: &Project) -> Vec<Inside> {
+    let root = project.root.to_string_lossy().into_owned();
+    crate::scripts::entry_points(&root)
+        .iter()
+        .filter_map(|command| {
+            let decision = inspect(Some(project), "Bash", command, "", None, &root, None);
+            decision.inside.into_iter().next().map(|hit| Inside {
+                entry: command.clone(),
+                ..hit
+            })
+        })
+        .collect()
 }
 
 impl Decision {
@@ -2609,6 +2669,7 @@ pub fn inspect(
         let mut decision = Decision::new(ALLOW);
         decision.unread = context.unread.take();
         decision.unread.dedup();
+        decision.inside = inside(&policy, segments, &context, crate::scripts::LEVELS);
         return decision;
     }
     let key = project_key(project);
@@ -2849,6 +2910,17 @@ pub fn gate(
         return Ok(decision);
     }
     if decision.action == ALLOW {
+        for hit in decision.inside.iter().take(5) {
+            journal::log(
+                "auth.script_hit",
+                project,
+                vec![
+                    ("entry", Value::String(hit.entry.clone())),
+                    ("rule", Value::String(hit.rule.clone())),
+                    ("what", Value::String(hit.command.clone())),
+                ],
+            );
+        }
         for unread in &decision.unread {
             journal::log(
                 "auth.unclassified",
@@ -5718,6 +5790,60 @@ mod tests {
             let decision = decide_at(&work, &command);
             assert_eq!(decision.action, action, "{}", name);
             assert!(decision.unread.is_empty());
+        }
+    }
+
+    #[test]
+    fn what_a_script_hides_is_noted_and_never_asked_about() {
+        let _home = Home::new("auth-inside-");
+        let (_dir, work) = work_dir("auth-inside-");
+        let write = |name: &str, text: &str| fs::write(work.join(name), text).unwrap();
+        write(
+            "Makefile",
+            "REG ?= npm\n.PHONY: ship\nall: test\ntest:\n\tgo test ./...\nbundle:\n\t@$(REG) pack\n\
+             ship: test\n\t-@$(REG) publish\nvia: \n\t$(MAKE) ship\nloop: loop\n\tmake loop\n",
+        );
+        write("package.json", r#"{"scripts": {"ship": "bash ship.sh prod", "postship": "echo ok", "test": "jest"}}"#);
+        write("ship.sh", "#!/bin/bash\nset -e\n# npm publish\nif [ -n \"$1\" ]; then\n  kubectl --context $1 apply -f x.yaml\nfi\n");
+        write("tool.py", "npm publish\n");
+        for (command, entry, rules) in [
+            ("make ship", "make ship", vec!["publish.registry"]),
+            ("make REG=pnpm ship", "make ship", vec!["publish.registry"]),
+            ("make via", "make via", vec!["publish.registry"]),
+            ("npm run ship", "npm run ship", vec!["shared-change.cluster"]),
+            ("cd . && ./ship.sh prod", "./ship.sh", vec!["shared-change.cluster"]),
+            ("sh ship.sh staging", "", vec![]),
+            ("bash -n ship.sh prod", "", vec![]),
+            ("make bundle", "", vec![]),
+            ("make -n ship", "", vec![]),
+            ("make loop", "", vec![]),
+            ("npm test", "", vec![]),
+            ("python3 tool.py", "", vec![]),
+            ("./tool.py", "", vec![]),
+            ("cat ship.sh", "", vec![]),
+            ("ssh box './ship.sh prod'", "", vec![]),
+        ] {
+            let decision = decide_at(&work, command);
+            assert_eq!(decision.action, ALLOW, "{}", command);
+            let found: Vec<&str> = decision.inside.iter().map(|hit| hit.rule.as_str()).collect();
+            assert_eq!(found, rules, "{}", command);
+            assert!(decision.inside.iter().all(|hit| hit.entry == entry), "{:?}", decision.inside);
+        }
+        assert_eq!(gate_cmd(&work, "make ship", "a").action, ALLOW);
+        let noted = journal::tail(9, &["auth.script_hit"], "");
+        assert_eq!(noted.len(), 1);
+        assert_eq!(noted[0]["what"], "npm publish");
+        assert!(unanswered(None).unwrap().is_empty(), "nobody was asked");
+    }
+
+    #[test]
+    fn a_script_outside_the_project_or_too_large_is_not_read() {
+        let _home = Home::new("auth-outside-");
+        let (dir, work) = work_dir("auth-outside-");
+        fs::write(dir.path().join("out.sh"), "npm publish\n").unwrap();
+        fs::write(work.join("big.sh"), format!("npm publish\n{}", "#\n".repeat(300_000))).unwrap();
+        for command in ["sh ../out.sh", "sh big.sh", "sh missing.sh"] {
+            assert!(decide_at(&work, command).inside.is_empty(), "{}", command);
         }
     }
 

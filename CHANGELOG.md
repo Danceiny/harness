@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
+  hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
+  says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and
+  `[update] auto = false` stops it. A harness up to 0.2.7 needs the installer once more
+  (→ [updates](docs/updates.md)). **If you relied on it:** harness made no network request of its own; an
+  installed release now asks GitHub for the latest one.
 - **Credentials, permissions and shared environments are asked about.** Two new scenarios. `access` is a red
   line: cloud roles and secrets, a repository's secrets, members and branch protection, a production cluster's
   secrets and roles. `shared-change` covers writes to a production cluster or host, `terraform apply` and its
@@ -21,9 +27,14 @@ All notable changes to this project are recorded here. The format follows
 - **`[environments]` names what is production.** harness reads names only (`--context`, namespace, host, the current
   kubeconfig context). Add the ones that do not say `prod`, and exempt the ones that do but are not. A command
   whose cluster cannot be told runs, and `harness retro` counts it.
+- **See which scripts hide a command that asks.** harness reads what `make <target>`, `npm run <script>` and shell
+  scripts of the project would run. It does not ask yet: `harness doctor` names the entry points that hold such a
+  command, `harness retro` counts the ones that ran, and you decide which get a rule.
 
 ### Changed
 
+- **Long command lines are checked faster.** What each built-in tripwire can begin with is worked out once, not for
+  every command on the line. 14,000 chained commands: 2.4 s to 0.35 s in a debug build.
 - **A red line is explained before you are asked, and approved by naming its target.** The agent first files
   `harness auth plan <id> --impact … --rollback …` (or `--no-rollback "<why>"`). The notification keeps what
   harness read itself, such as the commits a force-push drops, apart from what the agent says. You answer

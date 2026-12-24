@@ -50,9 +50,14 @@ For real isolation, combine harness with:
 
 ## What harness itself does with your data
 
-- It makes no network request of its own. The exceptions are the ones you ask for: your `[notify]`
-  command, an OpenViking server, the LoopX CLI, `git push` to your own remote, and `harness self update`,
-  which pulls this repository.
+- It makes one network request of its own: an installed release looks for a newer one while you use it, at most
+  once an hour, and installs it (→ [updates](docs/updates.md)). It asks GitHub where the latest release is and
+  downloads it; nothing about you, your machine or your work is sent beyond what any download shows (your
+  address, and the name of the download tool). `HARNESS_UPDATE=off` or `[update] auto = false` ends that.
+- An update is held to the checksum published with the release, over HTTPS. That catches a damaged download. It
+  does not protect you from someone who can publish releases of this repository: they are not signed.
+- Every other request is one you ask for: your `[notify]` command, an OpenViking server, the LoopX CLI,
+  `git push` to your own remote, and `harness self update`.
 - No telemetry.
 - Secrets: harness never prints the contents of agent-tool settings files; the OpenViking key is read from
   an environment variable or OpenViking's own configuration file, and harness neither stores nor logs it.

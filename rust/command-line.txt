@@ -6,8 +6,10 @@ ask
 ask add	--by --default --for --task --who --why -t
 ask answer	--from --task -t
 ask board	
+ask followup	--by --note --task -t
 ask list	--json --task -t
 ask reply	
+ask reschedule	--by --note --task -t
 ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
@@ -210,7 +212,7 @@ summary merge	--dry-run --json --out --stale-after
 sync	--no-push --task -t
 takeover	--days
 task	
-task block	--need --reason --recommend --task --tried --why-human -t
+task block	--ask --need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
 task debt	--check --cost --in --owner --task --when -t

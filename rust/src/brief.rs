@@ -485,9 +485,22 @@ pub fn session_brief_for_mode(
     let engine = config::load_engineer()?;
     let mode = resolve_brief_mode(chosen, &engine.brief.mode)?;
     let _ = tasks::recheck_closed_waivers();
+    let moment = util::now();
+    // The next check that reaches the agent is where an overdue deadline is reminded once (A10):
+    // the reminder rides the brief, and the brief records that it was given.
+    let reminders: Vec<String> = match task
+        .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
+        .map(|task| crate::asks::record_overdue_reminders(&task.id, Some(moment)))
+    {
+        Some(Ok(fresh)) => fresh
+            .iter()
+            .map(|ask| crate::asks::reminder_text(ask, moment))
+            .collect(),
+        _ => Vec::new(),
+    };
     match mode {
-        BriefMode::Default => render_default_brief(project, source, task),
-        BriefMode::Trimmed => render_trimmed_brief(project, source, task),
+        BriefMode::Default => render_default_brief(project, source, task, &reminders),
+        BriefMode::Trimmed => render_trimmed_brief(project, source, task, &reminders),
     }
 }
 
@@ -504,7 +517,12 @@ const DEFAULT_CLOSING_LINE: &str = "Method: `harness playbook` lists craft playb
 
 /// The head, task and pending approvals always stay. The tail is added while it fits, and the
 /// closing line keeps its room before the rest of the tail.
-fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) -> Result<String> {
+fn render_default_brief(
+    project: &Project,
+    source: &str,
+    task: Option<&Task>,
+    reminders: &[String],
+) -> Result<String> {
     let moment = util::now();
     let max_chars = config::load_engineer()?.brief.max_chars;
     let limit = if max_chars != 0 {
@@ -588,6 +606,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             body.push(format!("  Next: {}", step));
         }
         body.push(format!("  {}", crate::asks::line(&task.id, Some(moment))?));
+        for reminder in reminders {
+            body.push(format!("  {}", reminder));
+        }
         let economics = crate::economics::brief_line_for(task);
         if !economics.is_empty() {
             body.push(format!("  {}", economics));
@@ -795,7 +816,12 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
 /// task folds the layer line into the level line, a resumed or compacted session drops the
 /// reminder lines (the method, skills and tool lines are already in the session's history), and a
 /// blocked or stalled task keeps its reason and need in the mandatory block.
-fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) -> Result<String> {
+fn render_trimmed_brief(
+    project: &Project,
+    source: &str,
+    task: Option<&Task>,
+    reminders: &[String],
+) -> Result<String> {
     let engineer = config::load_engineer()?;
     let moment = util::now();
     let max_chars = engineer.brief.max_chars;
@@ -968,7 +994,16 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         } else {
             asks
         };
-        optional.push(compact);
+        if reminders.is_empty() {
+            optional.push(compact);
+        } else {
+            // An overdue deadline the brief is about to name must be shown, never dropped by
+            // the budget: it rides the mandatory block.
+            must.push(compact);
+            for reminder in reminders {
+                must.push(format!("  {}", reminder));
+            }
+        }
     }
     if let Some(line) = untriaged_line(project) {
         optional.push(line);
@@ -2382,6 +2417,88 @@ mod tests {
     }
 
     #[test]
+    fn an_overdue_ask_asks_for_one_act_in_the_brief_and_then_stays_quiet() {
+        let mut world = world();
+        let project = world.project();
+        let task = world.make_task("Rotate key", "");
+        let ask = crate::asks::add(
+            &task.id,
+            "A route for the test lane",
+            "infra",
+            "D1",
+            "",
+            Some("2h"),
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        // Before the date: the count only.
+        let before = session_brief(&project, "").unwrap();
+        assert!(before.contains("1 waiting on others"), "{}", before);
+        assert!(!before.contains("harness ask followup"), "{}", before);
+        world.advance("2026-12-18T13:00:00Z");
+        // Past the date: the brief names the date and the acts, and records the reminder.
+        let due = session_brief(&project, "").unwrap();
+        assert!(due.contains("was needed by 2026-12-18T12:00:00Z"), "{}", due);
+        assert!(due.contains("harness ask followup"), "{}", due);
+        assert!(due.contains("harness ask reschedule"), "{}", due);
+        assert!(due.contains("harness ask withdraw"), "{}", due);
+        assert!(due.contains(&ask.id), "{}", due);
+        let recorded = crate::asks::load(&task.id).unwrap().remove(0);
+        assert_eq!(recorded.reminded_by, "2026-12-18T12:00:00Z");
+        assert!(!recorded.reminded_at.is_empty());
+        // The next brief at the same date is quiet: the count stays, the request does not.
+        let quiet = session_brief(&project, "").unwrap();
+        assert!(quiet.contains("1 past the time it was needed"), "{}", quiet);
+        assert!(!quiet.contains("harness ask followup"), "{}", quiet);
+        // A new date: silent until it passes, then one reminder for the new date.
+        crate::asks::reschedule(&task.id, &ask.id, "2d", "they promised Monday").unwrap();
+        let moved = session_brief(&project, "").unwrap();
+        assert!(!moved.contains("was needed by"), "{}", moved);
+        world.advance("2026-12-20T13:00:00Z");
+        let not_yet = session_brief(&project, "").unwrap();
+        assert!(!not_yet.contains("was needed by"), "{}", not_yet);
+        world.advance("2026-12-20T14:00:00Z");
+        let next = session_brief(&project, "").unwrap();
+        assert!(next.contains("was needed by 2026-12-20T13:00:00Z"), "{}", next);
+        let quiet = session_brief(&project, "").unwrap();
+        assert!(!quiet.contains("was needed by"), "{}", quiet);
+        // Answered: nothing to ask.
+        crate::asks::answer(&task.id, &ask.id, "route added").unwrap();
+        let done = session_brief(&project, "").unwrap();
+        assert!(!done.contains("harness ask followup"), "{}", done);
+        assert!(done.contains("none waiting on others (1 answered)"), "{}", done);
+    }
+
+    #[test]
+    fn an_overdue_ask_in_the_trimmed_brief_rides_the_mandatory_block() {
+        let mut world = world();
+        let project = world.project();
+        let task = world.make_task("Rotate key", "");
+        let ask = crate::asks::add(
+            &task.id,
+            "A route for the test lane",
+            "infra",
+            "D1",
+            "",
+            Some("2h"),
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        world.advance("2026-12-18T13:00:00Z");
+        let trimmed = session_brief_mode(&project, "", "trimmed").unwrap();
+        assert!(
+            trimmed.contains("was needed by 2026-12-18T12:00:00Z"),
+            "{}",
+            trimmed
+        );
+        assert!(trimmed.contains("harness ask followup"), "{}", trimmed);
+        let recorded = crate::asks::load(&task.id).unwrap().remove(0);
+        assert_eq!(recorded.reminded_by, "2026-12-18T12:00:00Z");
+        let again = session_brief_mode(&project, "", "trimmed").unwrap();
+        assert!(!again.contains("was needed by"), "{}", again);
+    }
+
+    #[test]
     fn lessons_and_memories_reach_the_brief() {
         let world = world();
         let project = world.project();
@@ -2681,11 +2798,11 @@ mod tests {
         let _ = session_brief_mode(&project, "", "default").unwrap();
         let configured = session_brief(&project, "").unwrap();
         let explicit = session_brief_mode(&project, "", "default").unwrap();
-        let given_default = render_default_brief(&project, "", task.as_ref()).unwrap();
+        let given_default = render_default_brief(&project, "", task.as_ref(), &[]).unwrap();
         assert!(configured.contains("Auth: "), "{configured}");
         assert_eq!(
             configured,
-            render_trimmed_brief(&project, "", task.as_ref()).unwrap()
+            render_trimmed_brief(&project, "", task.as_ref(), &[]).unwrap()
         );
         assert!(!explicit.contains("Auth: "), "{explicit}");
         assert_ne!(configured, given_default);
@@ -2701,7 +2818,7 @@ mod tests {
         let fallback = session_brief(&unknown_project, "").unwrap();
         assert_eq!(
             fallback,
-            render_default_brief(&unknown_project, "", unknown_task.as_ref()).unwrap()
+            render_default_brief(&unknown_project, "", unknown_task.as_ref(), &[]).unwrap()
         );
         assert!(!fallback.contains("Auth: "), "{fallback}");
         assert!(session_brief_mode(&unknown_project, "", "wat").is_err());

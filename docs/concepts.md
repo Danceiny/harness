@@ -245,7 +245,7 @@ with the fact, the gate, the paths tried, the compensating control, an expiry an
 above the ladder's lowest class cannot be blocked with `harness task block` without `--tried "<path already
 tried inside your authority>"` (repeatable) and `--why-human "<why none of them can resolve it — what only
 the human can give>"`: the command refuses the block naming the missing flag, and the stop gate refuses to
-let the agent stop on such a block until both are recorded and somebody has been asked. The exception itself
+let the agent stop on such a block until both are recorded and the block names a sent ask (`--ask <id>`). The exception itself
 is a time-bounded waiver: `harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]`
 records the expiry (the same durations, clock times and ISO dates `--due` takes; a past one is refused), the
 compensating control and the ladder class (`--because` must be a class on the ladder). A waiver with
@@ -273,10 +273,22 @@ raised to that layer or an ask carries it to that layer's owner
 (→ [org layers](org-layers.md#layer-ladder-org-seating)).
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
-says exactly what is needed, and above the ladder's lowest class also what was already tried and why only a
-human can move it: `harness task block --tried … --why-human …`), `stalled` (the agent stopped making
-progress; a human was notified) and `cancelled`. One task is in hand per checkout, and a new task created
-while another is in hand in that checkout waits in the queue.
+says exactly what is needed and which sent ask carries it: `harness task block --ask <id>`, and above the
+ladder's lowest class also what was already tried and why only a human can move it: `--tried … --why-human …`),
+`stalled` (the agent stopped making progress; a human was notified) and `cancelled`. One task is in hand per
+checkout, and a new task created while another is in hand in that checkout waits in the queue.
+
+**What the task needs from someone else.** An ask is a record beside the task (`asks.json`): what must be
+done, who does it, what it is for, why it cannot be done here and by when; it is a draft until sent, then
+asked, then answered or withdrawn. `harness ask add` writes it, `harness ask send <id>` sends one and
+`harness ask send` with no id sends every draft of the task; `harness ask answer` and `harness ask withdraw`
+take it off the board. A block names the ask that carries it (`harness task block --ask <id>`); the ask must
+be sent, and the stop gate refuses a block that names no sent ask — a sent ask about something else does not
+release the stop. An ask past its `by` date asks for one act: follow up (`harness ask followup <id> --note
+"…"`, optionally with a new date `--by`), agree a new date (`harness ask reschedule <id> --by <when>`),
+answer or withdraw. The next check (the stop gate or the brief) names the date and the acts once; that date
+is recorded on the ask (`reminded_by`, `reminded_at`) and never reminds again. A new date is silent until it
+passes; an answered or withdrawn ask never reminds. A task with no ask and no block is untouched.
 
 **One task in hand per checkout.** Sibling git worktrees of one repository are separate checkouts: each has
 its own focus (`tasks/focus-<checkout>` in the engineer home, a short digest of the checkout's git
@@ -422,9 +434,9 @@ still holds, then hands the task to the human.
 
 **"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
 ("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
-the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"`,
-with `harness ask add` first when somebody else must act), a task of its own (`harness task new`), or the
-completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"
+--ask <id>`, with `harness ask add` and `harness ask send` first when somebody else must act), a task of its
+own (`harness task new`), or the completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness

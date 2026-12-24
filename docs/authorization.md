@@ -514,8 +514,9 @@ edited without `--severity-evidence "<the fact>"`, and cannot be blocked with `h
 least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of
 them can resolve it — what only the human can give>"`: the command refuses the block naming the missing flag,
 and the stop gate refuses a stop on such a blocked task (counting like any other refusal toward the stall
-limit) until both are recorded and an ask has been sent. A task with no severity or at the ladder's lowest
-class blocks with `--reason` and `--need` as before. The tried paths and the why-human are stored on the
+limit) until both are recorded and the block names a sent ask (`--ask <id>`). A task with no severity or at
+the ladder's lowest class blocks with `--reason` and `--need` as before; a block that names no sent ask is
+still refused by the stop gate. The tried paths and the why-human are stored on the
 blocker, omitted when empty so old records stay byte-identical, and shown in `harness task show`, the session
 brief, the handoff and `harness board`.
 

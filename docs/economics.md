@@ -113,7 +113,7 @@ Four **reward indicators** (exit 0 only when all pass; otherwise exit 2, same ba
 | `dod_ok` | `evaluate(..., run=false)` has no failing items |
 | `clock_ok` | the task did not run past its deadline, **and** its reachable wall clock ≤ the budget for the span it was planned for (blitz 1h, sprint 4h, standard 24h; deep/open uncapped) |
 | `attention_ok` | inbox messages with `kind=decision` on this task ≤ **5** |
-| `asks_hygiene_ok` | `asks::gate_problems` is empty (no stale draft; a blocked task has a sent ask) |
+| `asks_hygiene_ok` | `asks::gate_problems` is empty (no stale draft; a blocked task names a sent ask; no overdue ask left unreminded) |
 
 **Layer scoreboard (`--layer`).** The task is the row; the ownership layer (P5–P10, `task.layer`) is
 the evaluation unit the reward section above calls `R_layer`. `harness economics score --layer system`
@@ -121,7 +121,7 @@ reads every task at that layer from the engineers on this machine — read-only,
 holds the same four indicators for the layer as a whole: `dod_ok` when every task is `done` with no
 failing closing item, `clock_ok` when every task is inside both its deadline and its span's budget,
 `attention_ok` when each task is inside its decision budget, `asks_hygiene_ok` when no task has a
-stale draft or a block nobody was asked about. A layer with no task yet does not pass. Session and
+stale draft, a block that names no sent ask, or an overdue ask nobody has acted on. A layer with no task yet does not pass. Session and
 maintenance tax stay unmetered here too.
 
 Reachable wall clock (coordination not double-counted):

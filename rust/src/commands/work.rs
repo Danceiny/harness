@@ -1730,6 +1730,7 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     let recommend = args.opt("recommend").to_string();
     let tried = args.list("tried");
     let why_human = args.opt("why_human").to_string();
+    let ask = args.opt("ask").to_string();
     if recommend.trim().is_empty()
         && config::load_project(&project)
             .map(|cfg| cfg.gates.require_block_recommendation)
@@ -1743,7 +1744,7 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     if let Some(code) = handoff_put_down_refusal(&task, "Not blocked") {
         return Ok(code);
     }
-    tasks::block_with_evidence(&mut task, &reason, &need, &recommend, &tried, &why_human)?;
+    tasks::block_with_ask(&mut task, &reason, &need, &recommend, &tried, &why_human, &ask)?;
     let mode = clock::status(times_of(&task), None)?.mode;
     let body = if recommend.trim().is_empty() {
         format!("{}\nNeeds: {}", reason, need)
@@ -1776,6 +1777,9 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     }
     if !recommend.trim().is_empty() {
         say(&format!("Recommended: {}", util::one_line(&recommend, 300)));
+    }
+    if !ask.trim().is_empty() {
+        say(&format!("Ask: {}", ask.trim()));
     }
     say("Take up other open work (`harness board`), or stop.");
     Ok(EXIT_OK)
@@ -4562,6 +4566,82 @@ mod tests {
         ]);
         assert_ok(&result);
         assert_eq!(tasks::load(&bare).unwrap().state, "blocked");
+    }
+
+    #[test]
+    fn task_block_names_a_sent_ask_and_refuses_a_draft_unknown_or_answered_one() {
+        let mut home = Home::new("work-task-block-ask-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Rotate the key");
+        let block = |values: &[(&str, Value)]| {
+            run_in(&root, || cmd_task_block(&args("task block", values, &[])))
+        };
+        let ask = crate::asks::add(
+            &task,
+            "a route for the test lane",
+            "infra",
+            "D1",
+            "",
+            None,
+        )
+        .unwrap();
+        // An unknown ask is refused, naming the list command.
+        let (result, _cell) = block(&[
+            ("reason", word("The lane routes to the wrong region")),
+            ("need", word("a route for the test lane")),
+            ("ask", word("Q-20261218-ffffff")),
+        ]);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("no ask"), "{}", error.message);
+        assert!(error.message.contains("harness ask list"), "{}", error.message);
+        assert_eq!(tasks::load(&task).unwrap().state, "active", "a refused block changes nothing");
+        // A draft ask is refused, saying to send it first.
+        let (result, _cell) = block(&[
+            ("reason", word("The lane routes to the wrong region")),
+            ("need", word("a route for the test lane")),
+            ("ask", word(&ask.id)),
+        ]);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("still a draft"), "{}", error.message);
+        assert!(error.message.contains("harness ask send"), "{}", error.message);
+        // Sent, it carries the block; the output names it and the record stores it.
+        crate::asks::send(&task, &ask.id, "human", "", "").unwrap();
+        let (result, cell) = block(&[
+            ("reason", word("The lane routes to the wrong region")),
+            ("need", word("a route for the test lane")),
+            ("ask", word(&ask.id)),
+        ]);
+        assert_ok(&result);
+        let shown = out_of(&cell);
+        assert!(shown.contains(&format!("Ask: {}", ask.id)), "{shown}");
+        let record = tasks::load(&task).unwrap();
+        assert_eq!(record.state, "blocked");
+        assert_eq!(record.blocked.as_ref().unwrap().ask, ask.id);
+        let raw = std::fs::read_to_string(tasks::task_dir(&task).join(tasks::TASK_FILE)).unwrap();
+        assert!(raw.contains(&format!("\"ask\": \"{}\"", ask.id)), "{raw}");
+        // An answered ask cannot carry a block: the wait is over.
+        crate::asks::answer(&task, &ask.id, "route added").unwrap();
+        let (result, _cell) = block(&[
+            ("reason", word("The lane routes to the wrong region")),
+            ("need", word("a route for the test lane")),
+            ("ask", word(&ask.id)),
+        ]);
+        let error = result.unwrap_err();
+        assert!(error.message.contains("already answered"), "{}", error.message);
+        assert!(error.message.contains("harness task unblock"), "{}", error.message);
+        // A block with no --ask stores no ask key: old records keep their shape.
+        let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
+        let (result, _cell) = block(&[
+            ("reason", word("The vendor console wants a login")),
+            ("need", word("the vendor login")),
+            ("task", word(&bare)),
+        ]);
+        assert_ok(&result);
+        let raw = std::fs::read_to_string(tasks::task_dir(&bare).join(tasks::TASK_FILE)).unwrap();
+        assert!(!raw.contains("\"ask\""), "{raw}");
+        assert_eq!(tasks::load(&bare).unwrap().blocked.as_ref().unwrap().ask, "");
     }
 
     // --- per-checkout focus through the commands: two linked worktrees of one repository --------

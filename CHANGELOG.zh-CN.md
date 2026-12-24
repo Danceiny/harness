@@ -301,6 +301,9 @@
   `read = { hw = "<命令>" }`：运行 `run` 之前先读取这些值，对象不符就不启动。没写这些值的运行和检查项，磁盘上的内容不变。
 - **实验：与 P1-2 合并后复测自适应准入（Refs #138）。** `experiments/host-138/` 用 4 代理、2 包、12 轮平衡基准和单 worker 对照重跑直跑、固定与自适应：Mac（14 核，Node 26；自适应 0.394 秒 vs 固定 0.471 秒、直跑 0.233 秒，9/12 胜），两台静默的 4 核 Linux VPS（Node 22；自适应 0.707/0.922 秒 vs 固定 1.155/1.669 秒、直跑 2.799/3.771 秒，各 12/12 胜），记录启动、排队、Node CPU、峰值 RSS 与一致的输出 sha256。显式 `HARNESS_RESOURCE_SLOTS`/`HARNESS_RESOURCE_JOBS` 上限同样约束自适应计划，压力叠加在其上；新增集成测试覆盖两者。
 - **查看哪些操作没有询问就执行了（#183）。** 默认关闭。在 `.harness/project.toml` 写上 `[audit]` 后，授权闸门放行的每次调用都留一行：哪个程序、为哪个任务、因为什么。参数和输出可能含密钥，不写入。`harness auth audit` 按原因分组，能看出哪些程序没有规则认识。Agent 可以开启，关闭要有你的话（→ [哪些操作没有询问就执行了](docs/authorization.zh-CN.md#哪些操作没有询问就执行了)）。
+- **阻塞指明它的请示，过期的请示要求一个动作（#270）。** `harness task block --ask <id>` 把阻塞关联到承载它的已发请示；停止闸门会拦下没指明已发请示的阻塞，所以发一条不相干的请示不再能换来放行（草稿、未知、已答复或已撤回的请示会被 `task block` 拒绝）。请示过了 `by` 期限要求一个动作——`harness ask followup <id> --note "…"`（可带 `--by`）、`harness ask reschedule <id> --by <when>`、`harness ask answer` 或 `harness ask withdraw`——由下一次检查（停止闸门或简报）点名一次，并记在请示上（`reminded_by`、`reminded_at`），该期限不再提醒。新期限到期前不出声。没有请示也没有阻塞的任务不受影响。
+- **`harness ask send` 不写编号时发出任务的全部草稿（#270）。** 以前帮助说会发出全部草稿，实际却回答“no ask in this task”；写了编号时行为不变。
+- **`harness ask followup` 和 `harness ask reschedule`。** 跟进已发出的请示（联系了谁、对方说了什么，并可用 `--by` 约定新期限），或单独约定新期限；旧期限不再提醒，新期限到期后提醒一次。
 - **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
   即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
   （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。
@@ -333,6 +336,7 @@
 - **`harness worker show` 能把它打印的未完成项读回来（#29）。** 任务没有层级时，文本视图会以 ``missing field `layer` ``
   退出码 1 失败：该视图先序列化再读回来打印，而为空时省略的字段（`layer`、`blocked`）没有默认值。`--json` 不受影响。
 - **`harness rsi reverify` 遇到日期晚于本机时钟的提交不再卡住（#32）。** 它把基线树和候选树喂给 `tar` 的线程，同时也是读取 `tar` 报错的线程。归档里的日期在未来时，GNU tar 每个文件警告一次，几千条警告就把管道写满，两个进程永远互相等待。现在喂数据放在单独的线程里。由 RSI-012 第二轮发现：它的临时提交日期晚于本机时钟。
+- **没写 `--ask` 的阻塞不再能通过停止闸门。** 只用 `--reason` 和 `--need` 记录的阻塞仍会被 `harness task block` 接受，但停止闸门会一直拦到它指明一条已发请示（`--ask <id>`）。**如果你依赖旧行为：** 先发请示（`harness ask add` … `harness ask send`），再用 `--ask <id>` 重新记录阻塞；旧的 `task block --reason --need` 仍能记录，只是停止会被拦住。
 - **查看 lane 不会再让某个 lane 多花一次 Agent 运行。** `harness lane list` 和前台会话里报告 lane 的 hook 会在每个
   lane 的 worktree 里运行 `git status`，git 这时会短暂锁住那个 worktree 的 index 去更新它。worker 的 `git add` 或
   `git commit` 碰上这把锁就会失败，这一轮白做，lane 只好就同一个任务再跑一次 Agent，也就是多付一次钱。harness 只读的

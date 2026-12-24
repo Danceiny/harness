@@ -1441,6 +1441,7 @@ mod tests {
         task.blocked = Some(crate::tasks::Blocked {
             reason: "the secret-scan gate refuses plaintext".to_string(),
             need: "the release owner's approval of the prod key".to_string(),
+            ask: String::new(),
             recommend: String::new(),
             tried: vec![
                 "checked the repo's encrypted secrets store".to_string(),
@@ -1462,6 +1463,7 @@ mod tests {
         plain.blocked = Some(crate::tasks::Blocked {
             reason: "gateway sandbox down".to_string(),
             need: "a working sandbox".to_string(),
+            ask: String::new(),
             recommend: String::new(),
             tried: Vec::new(),
             why_human: String::new(),
@@ -1545,6 +1547,7 @@ mod tests {
         task.blocked = Some(crate::tasks::Blocked {
             reason: "gateway sandbox down".to_string(),
             need: "a working sandbox".to_string(),
+            ask: String::new(),
             recommend: String::new(),
             tried: Vec::new(),
             why_human: String::new(),

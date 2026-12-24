@@ -3609,6 +3609,22 @@ pub fn cmd_ask_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn say_sent_ask(task: &str, sent: &asks::Ask) {
+    say(&format!("{} [{}] — {}", sent.id, sent.status, sent.who));
+    say(&asks::render(task, sent));
+    let record = sent
+        .sent
+        .as_ref()
+        .expect("a sent ask carries where it went");
+    say(&format!("  sent via {}", record.channel));
+    if !record.reference.is_empty() {
+        say(&format!("  where: {}", record.reference));
+    }
+    if !record.note.is_empty() {
+        say(&format!("  note: {}", record.note));
+    }
+}
+
 pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     let task = task_ref(args)?.id;
     let id = args.first("");
@@ -3622,19 +3638,59 @@ pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     } else {
         args.opt("where")
     };
-    let sent = asks::send(&task, &id, channel, where_to, args.opt("note"))?;
-    say(&format!("{} [{}] — {}", sent.id, sent.status, sent.who));
-    say(&asks::render(&task, &sent));
-    let record = sent
-        .sent
-        .as_ref()
-        .expect("a sent ask carries where it went");
-    say(&format!("  sent via {}", record.channel));
-    if !record.reference.is_empty() {
-        say(&format!("  where: {}", record.reference));
+    if id.trim().is_empty() {
+        // No id: every draft of the task goes, as the help says.
+        let sent = asks::send_all(&task, channel, where_to, args.opt("note"))?;
+        if sent.is_empty() {
+            say(&format!("No draft asks on {task} — nothing to send."));
+            return Ok(EXIT_OK);
+        }
+        for ask in &sent {
+            say_sent_ask(&task, ask);
+        }
+        return Ok(EXIT_OK);
     }
-    if !record.note.is_empty() {
-        say(&format!("  note: {}", record.note));
+    let sent = asks::send(&task, &id, channel, where_to, args.opt("note"))?;
+    say_sent_ask(&task, &sent);
+    Ok(EXIT_OK)
+}
+
+/// Record a follow-up on a sent ask: who was contacted and what they said; `--by` moves the
+/// date agreed.
+pub fn cmd_ask_followup(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let id = args.first("");
+    let note = args.opt("note");
+    let by = args.given("by").filter(|by| !by.trim().is_empty());
+    let ask = asks::followup(&task, &id, note, by)?;
+    say(&format!(
+        "Followed up {} — {}",
+        ask.id,
+        if note.trim().is_empty() {
+            "a new date was agreed".to_string()
+        } else {
+            note.trim().to_string()
+        }
+    ));
+    if let Some(by) = &ask.by {
+        say(&format!("  needed by: {}", by));
+    }
+    Ok(EXIT_OK)
+}
+
+/// Agree a new date for a sent ask: the old date stops reminding; the new one reminds once when
+/// it passes.
+pub fn cmd_ask_reschedule(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let id = args.first("");
+    let ask = asks::reschedule(&task, &id, args.opt("by"), args.opt("note"))?;
+    say(&format!(
+        "Rescheduled {} — needed by {}",
+        ask.id,
+        ask.by.as_deref().unwrap_or("as soon as possible")
+    ));
+    if !args.opt("note").trim().is_empty() {
+        say(&format!("  note: {}", util::one_line(args.opt("note"), 160)));
     }
     Ok(EXIT_OK)
 }
@@ -3878,6 +3934,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "ask send" => cmd_ask_send,
         "ask reply" => cmd_ask_reply,
         "ask answer" => cmd_ask_answer,
+        "ask followup" => cmd_ask_followup,
+        "ask reschedule" => cmd_ask_reschedule,
         "ask withdraw" => cmd_ask_withdraw,
         "ask board" => cmd_ask_board,
         "tool note" => cmd_tool_note,
@@ -5756,6 +5814,155 @@ mod command_tests {
             )
             .ends_with("withdraw", EXIT_OK)
             .says(&format!("Withdrawn {}", ask_id));
+    }
+
+    #[test]
+    fn ask_send_with_no_id_sends_every_draft_of_the_task() {
+        let mut sandbox = Sandbox::new("gates-ask-send-all-");
+        let task = sandbox.new_task("Publish the release", &["x"]);
+        for what in ["Ask for the staging token", "Ask for the route"] {
+            sandbox
+                .ok(
+                    "ask add",
+                    &["ask", "add", what, "--who", "the platform team", "--task", &task.id],
+                )
+                .says("Written as draft");
+        }
+        let drafts: Vec<String> = asks::load(&task.id)
+            .unwrap()
+            .into_iter()
+            .map(|ask| ask.id)
+            .collect();
+        assert_eq!(drafts.len(), 2);
+        // No id: every draft goes, each printed the way a single send prints it.
+        let sent = sandbox
+            .run(
+                "ask send",
+                &[
+                    "ask",
+                    "send",
+                    "--channel",
+                    "other",
+                    "--where",
+                    "the platform channel",
+                    "--task",
+                    &task.id,
+                ],
+                &[],
+            )
+            .ends_with("ask send all", EXIT_OK)
+            .says("sent via other")
+            .says("where: the platform channel");
+        for id in &drafts {
+            assert!(sent.out.contains(&format!("{id} [asked]")), "{}", sent.out);
+        }
+        assert!(
+            asks::load(&task.id).unwrap().iter().all(|ask| ask.status == asks::ASKED),
+            "every draft was sent"
+        );
+        // Again with nothing left to send: said plainly, exit 0.
+        sandbox
+            .run(
+                "ask send",
+                &["ask", "send", "--channel", "other", "--task", &task.id],
+                &[],
+            )
+            .ends_with("ask send again", EXIT_OK)
+            .says(&format!("No draft asks on {} — nothing to send.", task.id));
+        // A bad channel is refused before anything is sent, even in a batch.
+        let other = sandbox.new_task("Another task", &["x"]);
+        sandbox
+            .ok("ask add", &["ask", "add", "Something", "--who", "someone", "--task", &other.id]);
+        sandbox
+            .run(
+                "ask send",
+                &["ask", "send", "--channel", "pigeon", "--task", &other.id],
+                &[],
+            )
+            .ends_with("ask send bad batch channel", EXIT_ERROR)
+            .refuses_with("`pigeon` is none of these");
+        assert_eq!(asks::load(&other.id).unwrap()[0].status, asks::DRAFT);
+    }
+
+    #[test]
+    fn ask_followup_and_reschedule_record_the_act_and_move_the_date() {
+        let mut sandbox = Sandbox::new("gates-ask-followup-");
+        let task = sandbox.new_task("Publish the release", &["x"]);
+        sandbox.ok(
+            "ask add",
+            &[
+                "ask",
+                "add",
+                "Ask for the staging token",
+                "--who",
+                "the platform team",
+                "--by",
+                "2h",
+                "--task",
+                &task.id,
+            ],
+        );
+        let id = asks::load(&task.id).unwrap().remove(0).id;
+        sandbox.ok(
+            "ask send",
+            &["ask", "send", &id, "--channel", "other", "--where", "the channel", "--task", &task.id],
+        );
+        // Neither a note nor a new date is refused.
+        sandbox
+            .run("ask followup", &["ask", "followup", &id, "--task", &task.id], &[])
+            .ends_with("ask followup empty", EXIT_ERROR)
+            .refuses_with("follow-up says who you contacted");
+        sandbox.at("2026-12-18T13:00:00Z");
+        sandbox
+            .ok(
+                "ask followup",
+                &[
+                    "ask",
+                    "followup",
+                    &id,
+                    "--note",
+                    "Called the platform team; they will look today",
+                    "--task",
+                    &task.id,
+                ],
+            )
+            .says(&format!(
+                "Followed up {} — Called the platform team; they will look today",
+                id
+            ));
+        let followed = asks::load(&task.id).unwrap().remove(0);
+        assert_eq!(followed.followups.len(), 1);
+        assert_eq!(followed.reminded_by, "2026-12-18T12:00:00Z");
+        // A past date is refused; a future one moves the deadline and clears the reminder.
+        sandbox
+            .run(
+                "ask reschedule",
+                &["ask", "reschedule", &id, "--by", "2026-12-18T09:00:00Z", "--task", &task.id],
+                &[],
+            )
+            .ends_with("ask reschedule past", EXIT_ERROR)
+            .refuses_with("in the future");
+        sandbox
+            .ok(
+                "ask reschedule",
+                &["ask", "reschedule", &id, "--by", "2d", "--note", "they promised Monday", "--task", &task.id],
+            )
+            .says(&format!("Rescheduled {} — needed by 2026-12-20T13:00:00Z", id));
+        let moved = asks::load(&task.id).unwrap().remove(0);
+        assert_eq!(moved.by.as_deref(), Some("2026-12-20T13:00:00Z"));
+        assert!(moved.reminded_by.is_empty());
+        // A follow-up on a draft is refused: it is for a sent ask.
+        let other = sandbox.new_task("Another task", &["x"]);
+        sandbox.ok("ask add", &["ask", "add", "Something", "--who", "someone", "--task", &other.id]);
+        let draft = asks::load(&other.id).unwrap().remove(0).id;
+        sandbox
+            .run(
+                "ask followup",
+                &["ask", "followup", &draft, "--note", "called them", "--task", &other.id],
+                &[],
+            )
+            .ends_with("ask followup draft", EXIT_ERROR)
+            .refuses_with("is draft");
     }
 
     #[test]

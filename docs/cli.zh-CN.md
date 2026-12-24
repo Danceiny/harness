@@ -69,7 +69,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness task focus` | 在当前检出拿起一个任务（每个检出一个手头任务：兄弟工作树各有各的）。让另一个活动任务让位由人决定：`--from M-n` 指名他们如此说的消息 |
 | `harness task detach` | 把当前会话（`HARNESS_SESSION` 或 `--session`）从任务上解绑，不改变全局任务状态 |
 | `harness task pause` | 放下任务；它留在看板上。人的决定：在终端，或用 `--from M-n` |
-| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值。高于阶梯最低级的任务还必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么只有人能推进>"` |
+| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值，以及 `--ask <id>` 指明承载阻塞的已发请示（草稿、未知、已答复或已撤回的请示会被拒绝）。高于阶梯最低级的任务还必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么只有人能推进>"` |
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外 |
 | `harness task due` | 设置或清除截止时间。把留到以后的事再往后推，要写 `--why` |
@@ -96,11 +96,13 @@ harness [-C <dir>] <command> [<args>]
 | `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理。新反馈必须选 `--scope personal`、`--scope task` 或 `--scope project`。项目要求需用 `--rule` 引用仓库规范或测试，详见[概念](concepts.zh-CN.md) |
 | `harness ask add` | 把别人要做的事记为草稿；`--default` 表示这是由对方拍板的疑问，并写明答复前先怎么做 |
 | `harness ask list` | 任务的请示，最早的在前（`--json`） |
-| `harness ask send` | 发送草稿请示——`--channel notify\|human\|other`，或用 `--channel engineer --to <engineer>` 发给本机另一位工程师（对方 worker 属于另一组织时拒绝，退出码 4） |
+| `harness ask send` | 发送草稿请示——`--channel notify\|human\|other`，或用 `--channel engineer --to <engineer>` 发给本机另一位工程师（对方 worker 属于另一组织时拒绝，退出码 4）。不写编号时发出该任务的全部草稿 |
 | `harness ask answer` | 记录对方的答复或所做的事；`--from M-n` 指明答复所在的消息 |
 | `harness ask reply` | 回复本工程师邮箱里的同伴请示；回复会送回提问方。另一组织的同伴邮件不列出、不显示，回复它被拒绝（退出码 4） |
 | `harness ask board` | 所有已发送但未答复的请示，按任务 |
 | `harness ask withdraw` | 请示不再需要：说明原因 |
+| `harness ask followup` | 跟进已发出的请示：联系了谁、对方说了什么（`--note`）；`--by <when>` 约定新期限 |
+| `harness ask reschedule` | 为已发出的请示约定新期限（`--by <when>`）；旧期限不再提醒，新期限到期后提醒一次 |
 | `harness intake` | 从目标、完成条件和证据起草任务；`--commit` 创建它 |
 | `harness decision show` | 展示任务的微变更账本（dawn show-work） |
 | `harness decision record` | 记录一条微变更（动作 / 判定 / 证据） |

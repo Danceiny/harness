@@ -63,8 +63,29 @@ pub struct Ask {
     pub status: String,
     pub sent: Option<Sent>,
     pub answer: Option<Answer>,
+    /// The `by` date this ask was last reminded about (or handled): each date reminds once.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reminded_by: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reminded_at: String,
+    /// Follow-ups recorded on this ask, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub followups: Vec<FollowUp>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+}
+
+/// One follow-up on a sent ask: who was contacted and what they said, and the new date agreed
+/// when the follow-up moved it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FollowUp {
+    pub at: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// The new date agreed, when the follow-up moved it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -101,6 +122,9 @@ impl Default for Ask {
             status: DRAFT.to_string(),
             sent: None,
             answer: None,
+            reminded_by: String::new(),
+            reminded_at: String::new(),
+            followups: Vec::new(),
             rest: Map::new(),
         }
     }
@@ -230,35 +254,130 @@ pub fn waiting_in(dir: &std::path::Path, moment: Option<util::Moment>) -> chrono
     waited
 }
 
-/// What the stop gate would refuse on for one task directory, read-only: the same rules as
-/// [`gate_problems`], on asks read from a given directory.
-pub fn gate_problems_in(dir: &std::path::Path, task: &Task, moment: Option<util::Moment>) -> Vec<String> {
+/// Whether a sent ask is past its `by` date at `moment`.
+pub fn is_overdue(ask: &Ask, moment: util::Moment) -> bool {
+    ask.status == ASKED
+        && match &ask.by {
+            Some(by) => util::parse_iso(by).map(|by| by < moment).unwrap_or(false),
+            None => false,
+        }
+}
+
+/// Whether a sent ask has passed its date and that date has not been reminded yet.
+pub fn needs_reminder(ask: &Ask, moment: util::Moment) -> bool {
+    is_overdue(ask, moment) && ask.reminded_by != ask.by.clone().unwrap_or_default()
+}
+
+/// Sent asks past their date that have not been reminded about that date yet, read-only.
+pub fn due_reminders(task_id: &str, moment: Option<util::Moment>) -> Result<Vec<Ask>> {
     let moment = moment.unwrap_or_else(util::now);
+    Ok(load(task_id)?
+        .into_iter()
+        .filter(|ask| needs_reminder(ask, moment))
+        .collect())
+}
+
+/// Mark each sent ask past its date at `moment` as reminded for that date, once: writes the
+/// record and returns the asks marked now. A task with no ask due writes nothing.
+pub fn record_overdue_reminders(task_id: &str, moment: Option<util::Moment>) -> Result<Vec<Ask>> {
+    let moment = moment.unwrap_or_else(util::now);
+    let asks = read(task_id)?;
+    let due: Vec<usize> = asks
+        .iter()
+        .enumerate()
+        .filter(|(_, ask)| needs_reminder(ask, moment))
+        .map(|(index, _)| index)
+        .collect();
+    if due.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut marked = asks.clone();
+    let at = util::iso(moment);
+    let mut fresh = Vec::new();
+    for index in due {
+        let ask = &mut marked[index];
+        ask.reminded_by = ask.by.clone().unwrap_or_default();
+        ask.reminded_at = at.clone();
+        fresh.push(ask.clone());
+    }
+    write(task_id, &marked)?;
+    for ask in &fresh {
+        journal(task_id, "ask.overdue", ask, &ask.reminded_by);
+    }
+    Ok(fresh)
+}
+
+/// What a check says about a sent ask past its date: one act, and the date it was needed by so
+/// the same deadline reads the same on every repeat.
+pub fn reminder_text(ask: &Ask, _moment: util::Moment) -> String {
+    let by = ask.by.clone().unwrap_or_default();
+    format!(
+        "ask {} to {} was needed by {} and is past its date — act once: `harness ask followup {} --note \"<who you contacted and what they said>\"`, `harness ask reschedule {} --by <when>`, `harness ask answer {} \"<what was done>\"`, or `harness ask withdraw {} --why \"<the route taken>\"`",
+        ask.id, ask.who, by, ask.id, ask.id, ask.id, ask.id
+    )
+}
+
+/// What the stop gate refuses a block for: it must name the sent ask that carries it. An ask
+/// about something else does not cover the need.
+fn block_ask_problem(blocked: &tasks::Blocked, asks: &[Ask]) -> Option<String> {
+    let need = util::one_line(&blocked.need, 120);
+    if blocked.ask.is_empty() {
+        return Some(format!(
+            "blocked on “{}” but nobody has been asked: `harness ask add \"{}\" --who \"<who can do it>\"`, send it (`harness ask send <id> --channel …`), then name it on the block (`harness task block --reason \"<the fact>\" --need \"{}\" --ask <id>`)",
+            need, need, need
+        ));
+    }
+    match asks.iter().find(|ask| ask.id == blocked.ask) {
+        None => Some(format!(
+            "blocked on “{}” names ask {}, which is not on this task (`harness ask list`): name the sent ask that carries it (`harness task block --reason \"<the fact>\" --need \"{}\" --ask <id>`)",
+            need, blocked.ask, need
+        )),
+        Some(ask) if ask.status == ASKED => None,
+        Some(ask) if ask.status == DRAFT => Some(format!(
+            "blocked on “{}” names ask {} to {}, which is still a draft: send it (`harness ask send {} --channel …`)",
+            need, ask.id, ask.who, ask.id
+        )),
+        Some(ask) => Some(format!(
+            "blocked on “{}” names ask {} to {}, which was {} — the wait is over: take the task up (`harness task unblock`) or ask again and name the new ask",
+            need, ask.id, ask.who, ask.status
+        )),
+    }
+}
+
+fn problems_for(asks: &[Ask], task: &Task, moment: util::Moment) -> Vec<String> {
     let mut problems = Vec::new();
-    let Ok(asks) = load_in(dir) else {
-        return problems;
-    };
     if let Some(blocked) = &task.blocked {
-        if !asks.iter().any(|ask| ask.status == ASKED) {
-            problems.push(format!(
-                "blocked on “{}” but nobody has been asked",
-                util::one_line(&blocked.need, 120)
-            ));
+        if let Some(problem) = block_ask_problem(blocked, asks) {
+            problems.push(problem);
         }
     }
     for ask in asks.iter().filter(|ask| ask.status == DRAFT) {
         if let Ok(written) = util::parse_iso(&ask.created) {
             if moment - written > draft_grace() {
                 problems.push(format!(
-                    "ask {} to {} was written {} ago and is still not sent",
+                    "ask {} to {} was written {} ago and is still not sent: send it (`harness ask send {} --channel …`) or withdraw it",
                     ask.id,
                     ask.who,
-                    util::human_delta(moment - written)
+                    util::human_delta(moment - written),
+                    ask.id
                 ));
             }
         }
     }
+    for ask in asks.iter().filter(|ask| needs_reminder(ask, moment)) {
+        problems.push(reminder_text(ask, moment));
+    }
     problems
+}
+
+/// What the stop gate would refuse on for one task directory, read-only: the same rules as
+/// [`gate_problems`], on asks read from a given directory.
+pub fn gate_problems_in(dir: &std::path::Path, task: &Task, moment: Option<util::Moment>) -> Vec<String> {
+    let moment = moment.unwrap_or_else(util::now);
+    let Ok(asks) = load_in(dir) else {
+        return Vec::new();
+    };
+    problems_for(&asks, task, moment)
 }
 
 /// Record what somebody else has to do. It is a draft until it is sent.
@@ -357,12 +476,7 @@ pub fn send(
     reference: &str,
     note: &str,
 ) -> Result<Ask> {
-    if !CHANNELS.contains(&channel) {
-        bail!(
-            "an ask is sent `notify` (through this engineer's notify command), `human` (for the human to send), `other` (say where) or `engineer` (to another engineer on this machine, `--to <name>`): `{}` is none of these",
-            channel
-        );
-    }
+    check_channel(channel)?;
     tasks::load(task_id)?; // the ask belongs to a task that exists
     let ask = find(&read(task_id)?, ask_id)?.clone();
     if ask.status != DRAFT {
@@ -659,8 +773,21 @@ pub fn peer_reply(ask_id: &str) -> Option<(String, String, String)> {
         })
 }
 
-/// Send every draft of a task the same way; the first failure stops and is reported.
+fn check_channel(channel: &str) -> Result<()> {
+    if !CHANNELS.contains(&channel) {
+        bail!(
+            "an ask is sent `notify` (through this engineer's notify command), `human` (for the human to send), `other` (say where) or `engineer` (to another engineer on this machine, `--to <name>`): `{}` is none of these",
+            channel
+        );
+    }
+    Ok(())
+}
+
+/// Send every draft of a task the same way; the first failure stops and is reported. With no
+/// drafts there is nothing to send and nothing to fail.
 pub fn send_all(task_id: &str, channel: &str, reference: &str, note: &str) -> Result<Vec<Ask>> {
+    check_channel(channel)?;
+    tasks::load(task_id)?; // the task exists, even when it has no draft
     let drafts: Vec<String> = load(task_id)?
         .into_iter()
         .filter(|ask| ask.status == DRAFT)
@@ -671,6 +798,115 @@ pub fn send_all(task_id: &str, channel: &str, reference: &str, note: &str) -> Re
         sent.push(send(task_id, &id, channel, reference, note)?);
     }
     Ok(sent)
+}
+
+/// Follow up on a sent ask: who was contacted and what they said; `by` moves the date agreed.
+/// A date already past is handled by the follow-up itself: it does not remind again.
+pub fn followup(
+    task_id: &str,
+    ask_id: &str,
+    note: &str,
+    by: Option<&str>,
+) -> Result<Ask> {
+    let note = one_line(note, 300);
+    let by = by.map(str::trim).filter(|by| !by.is_empty());
+    if note.is_empty() && by.is_none() {
+        bail!(
+            "a follow-up says who you contacted and what they said (`harness ask followup {} --note \"<what you did or said>\"`), or agrees a new date (`--by <when>`)",
+            ask_id
+        );
+    }
+    let moment = util::now();
+    let new_by = match by {
+        Some(text) => {
+            let parsed = util::parse_when(text, Some(moment))?;
+            if parsed <= moment {
+                bail!("the new date must be in the future: `--by <when>`, e.g. 2d or tomorrow");
+            }
+            Some(util::iso(parsed))
+        }
+        None => None,
+    };
+    let mut ask = find(&read(task_id)?, ask_id)?.clone();
+    if ask.status != ASKED {
+        bail!(
+            "ask {} is {} — a follow-up is for a sent ask still waiting on an answer",
+            ask_id,
+            ask.status
+        );
+    }
+    let old_by = ask.by.clone().unwrap_or_default();
+    let was_overdue = is_overdue(&ask, moment);
+    ask.followups.push(FollowUp {
+        at: util::iso(moment),
+        note: note.clone(),
+        by: new_by.clone().unwrap_or_default(),
+    });
+    if let Some(new_by) = new_by {
+        ask.by = Some(new_by);
+        ask.reminded_by.clear();
+        ask.reminded_at.clear();
+    } else if was_overdue && ask.reminded_by != old_by {
+        // The follow-up itself is the act for the date that passed.
+        ask.reminded_by = old_by;
+        ask.reminded_at = util::iso(moment);
+    }
+    edit(task_id, |asks| {
+        *find_mut(asks, ask_id)? = ask.clone();
+        Ok(())
+    })?;
+    journal(
+        task_id,
+        "ask.followup",
+        &ask,
+        &if note.is_empty() { "new date".to_string() } else { note },
+    );
+    Ok(ask)
+}
+
+/// Agree a new date for a sent ask: the old date is no longer reminded; the new one reminds once
+/// when it passes.
+pub fn reschedule(task_id: &str, ask_id: &str, by: &str, note: &str) -> Result<Ask> {
+    let by = by.trim();
+    if by.is_empty() {
+        bail!(
+            "say the new date: `harness ask reschedule {} --by <when>` (e.g. 2d, tomorrow, an ISO time)",
+            ask_id
+        );
+    }
+    let moment = util::now();
+    let parsed = util::parse_when(by, Some(moment))?;
+    if parsed <= moment {
+        bail!("the new date must be in the future: `--by <when>`, e.g. 2d or tomorrow");
+    }
+    let new_by = util::iso(parsed);
+    let mut ask = find(&read(task_id)?, ask_id)?.clone();
+    if ask.status != ASKED {
+        bail!(
+            "ask {} is {} — a date is for a sent ask still waiting on an answer",
+            ask_id,
+            ask.status
+        );
+    }
+    let old_by = ask.by.clone().unwrap_or_default();
+    if old_by == new_by {
+        bail!("ask {} is already needed by {} — say a different date", ask_id, new_by);
+    }
+    let note = one_line(note, 300);
+    ask.by = Some(new_by.clone());
+    ask.reminded_by.clear();
+    ask.reminded_at.clear();
+    ask.followups.push(FollowUp {
+        at: util::iso(moment),
+        note: note.clone(),
+        by: new_by.clone(),
+    });
+    edit(task_id, |asks| {
+        *find_mut(asks, ask_id)? = ask.clone();
+        Ok(())
+    })?;
+    journal(task_id, "ask.reschedule", &ask, &format!("{} -> {}", old_by, new_by));
+    Ok(ask)
 }
 
 /// The answer came.
@@ -862,39 +1098,46 @@ pub fn line(task_id: &str, moment: Option<util::Moment>) -> Result<String> {
 
 /// What the stop gate refuses on. Empty when the task may be put down.
 ///
-/// - A blocked task has asked somebody: a block names what is needed, and a need nobody has received
-///   is a wait that will never end.
+/// - A blocked task names the sent ask that carries its need: a block names what is needed, and a
+///   need nobody has received is a wait that will never end. An ask about something else does not
+///   count.
 /// - A written ask is sent: it may sit unsent for a short grace, because a turn writes several and
 ///   sends them together — not for hours.
+/// - A sent ask past its date asks for one act, once per date: the date is marked reminded when a
+///   check says so.
 pub fn gate_problems(task: &Task, moment: Option<util::Moment>) -> Vec<String> {
     let moment = moment.unwrap_or_else(util::now);
-    let mut problems = Vec::new();
     let Ok(asks) = load(&task.id) else {
-        return problems; // an unreadable record is reported by the task's own gate, not twice
+        return Vec::new(); // an unreadable record is reported by the task's own gate, not twice
     };
-    if let Some(blocked) = &task.blocked {
-        if !asks.iter().any(|ask| ask.status == ASKED) {
-            problems.push(format!(
-                "blocked on “{}” but nobody has been asked: `harness ask add \"{}\" --who \"<who can do it>\"` and send it (`harness ask send <id> --channel …`)",
-                util::one_line(&blocked.need, 120),
-                util::one_line(&blocked.need, 120)
-            ));
-        }
+    problems_for(&asks, task, moment)
+}
+
+/// Whether an ask can carry a block: it must exist on the task and have been sent. The error
+/// says what to do instead.
+pub fn require_for_block(task_id: &str, ask_id: &str) -> Result<()> {
+    let asks = load(task_id)?;
+    let ask = asks.iter().find(|ask| ask.id == ask_id).ok_or_else(|| {
+        HarnessError::new(format!(
+            "no ask {} in this task (`harness ask list`): name the sent ask that carries this block (`harness task block --reason \"<the fact>\" --need \"<need>\" --ask <id>`)",
+            ask_id
+        ))
+    })?;
+    match ask.status.as_str() {
+        ASKED => Ok(()),
+        DRAFT => bail!(
+            "ask {} to {} is still a draft: send it first (`harness ask send {} --channel …`), then name it on the block",
+            ask.id,
+            ask.who,
+            ask.id
+        ),
+        _ => bail!(
+            "ask {} to {} was already {}: the wait is over — take the task up (`harness task unblock`) or ask again and name the new ask",
+            ask.id,
+            ask.who,
+            ask.status
+        ),
     }
-    for ask in asks.iter().filter(|ask| ask.status == DRAFT) {
-        if let Ok(written) = util::parse_iso(&ask.created) {
-            if moment - written > draft_grace() {
-                problems.push(format!(
-                    "ask {} to {} was written {} ago and is still not sent: send it (`harness ask send {} --channel …`) or withdraw it",
-                    ask.id,
-                    ask.who,
-                    util::human_delta(moment - written),
-                    ask.id
-                ));
-            }
-        }
-    }
-    problems
 }
 
 #[cfg(test)]
@@ -1130,6 +1373,11 @@ mod tests {
             "{}",
             problems[0]
         );
+        assert!(
+            problems[0].contains("--ask <id>"),
+            "the refusal says to name the sent ask: {}",
+            problems[0]
+        );
 
         let ask = add(id, "A route for the test lane", "infra", "deploy", "", None).unwrap();
         assert_eq!(gate_problems(&task, None).len(), 1, "written is not sent");
@@ -1148,7 +1396,204 @@ mod tests {
             problems[1]
         );
         send(id, &ask.id, "human", "", "").unwrap();
-        assert!(gate_problems(&task, None).is_empty(), "asked, and sent");
+        assert_eq!(
+            gate_problems(&task, None).len(),
+            1,
+            "sent, but the block names no ask: an unrelated sent ask does not release it"
+        );
+        require_for_block(id, &ask.id).expect("sent: it can carry the block");
+        let mut task = tasks::load(id).unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "the lane routes to the wrong region",
+            "a route for the test lane",
+            "",
+            &[],
+            "",
+            &ask.id,
+        )
+        .unwrap();
+        assert!(
+            gate_problems(&task, None).is_empty(),
+            "asked, sent, and named on the block"
+        );
+    }
+
+    #[test]
+    fn a_block_names_its_ask_and_an_unrelated_sent_ask_does_not_release_it() {
+        let mut world = world("asks-block-ask-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        // A block can be recorded without naming an ask; the gate then refuses it, saying how.
+        let mut task = tasks::load(id).unwrap();
+        tasks::block(
+            &mut task,
+            "the lane routes to the wrong region",
+            "a route for the test lane",
+        )
+        .unwrap();
+        assert_eq!(gate_problems(&task, None).len(), 1, "no ask named");
+        // A sent ask about something else does not cover the need.
+        let chair = add(id, "A chair for the review", "facilities", "", "", None).unwrap();
+        send(id, &chair.id, "human", "", "").unwrap();
+        let problems = gate_problems(&task, None);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("but nobody has been asked"),
+            "{}",
+            problems[0]
+        );
+        // A draft ask named on the block is refused, and the refusal says to send it.
+        let route = add(id, "A route for the test lane", "infra", "deploy", "", None).unwrap();
+        let error = require_for_block(id, &route.id).unwrap_err();
+        assert!(error.message.contains("still a draft"), "{}", error.message);
+        assert!(error.message.contains("harness ask send"), "{}", error.message);
+        let error = tasks::block_with_ask(
+            &mut task,
+            "the lane routes to the wrong region",
+            "a route for the test lane",
+            "",
+            &[],
+            "",
+            &route.id,
+        )
+        .unwrap_err();
+        assert!(error.message.contains("still a draft"), "{}", error.message);
+        assert_eq!(task.blocked.as_ref().unwrap().ask, "", "a refused block changes nothing");
+        // An unknown ask id is refused, naming the list command.
+        let error = require_for_block(id, "Q-20261218-ffffff").unwrap_err();
+        assert!(error.message.contains("no ask"), "{}", error.message);
+        // Sent and named, the block is carried by it.
+        send(id, &route.id, "human", "", "").unwrap();
+        let mut task = tasks::load(id).unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "the lane routes to the wrong region",
+            "a route for the test lane",
+            "",
+            &[],
+            "",
+            &route.id,
+        )
+        .unwrap();
+        assert_eq!(task.blocked.as_ref().unwrap().ask, route.id);
+        assert!(gate_problems(&task, None).is_empty());
+        // Naming an ask that was answered does not carry a block either.
+        let mut answered = task.clone();
+        answer(id, &route.id, "route added").unwrap();
+        let error = require_for_block(id, &route.id).unwrap_err();
+        assert!(error.message.contains("already answered"), "{}", error.message);
+        assert!(error.message.contains("harness task unblock"), "{}", error.message);
+        let error = tasks::block_with_ask(
+            &mut answered,
+            "the lane routes to the wrong region",
+            "a route for the test lane",
+            "",
+            &[],
+            "",
+            &route.id,
+        )
+        .unwrap_err();
+        assert!(error.message.contains("already answered"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_overdue_ask_is_reminded_once_per_date_and_followup_or_reschedule_moves_it() {
+        let mut world = world("asks-overdue-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        let ask = add(
+            id,
+            "Route the gift endpoint",
+            "the routing team",
+            "S08",
+            "only they can edit the table",
+            Some("2h"),
+        )
+        .unwrap();
+        send(id, &ask.id, "human", "", "").unwrap();
+        at(&mut world.home, "2026-12-18T11:00:00Z");
+        assert!(due_reminders(id, None).unwrap().is_empty(), "not past its date yet");
+        at(&mut world.home, "2026-12-18T13:00:00Z");
+        let due = due_reminders(id, None).unwrap();
+        assert_eq!(due.len(), 1, "past its date once");
+        let problems = gate_problems(&world.task, None);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("was needed by 2026-12-18T12:00:00Z"), "{}", problems[0]);
+        assert!(problems[0].contains("harness ask followup"), "{}", problems[0]);
+        assert!(problems[0].contains("harness ask reschedule"), "{}", problems[0]);
+        assert!(problems[0].contains("harness ask withdraw"), "{}", problems[0]);
+        // Recording the reminder marks that date; the same date is never reminded again.
+        let fresh = record_overdue_reminders(id, None).unwrap();
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(fresh[0].reminded_by, "2026-12-18T12:00:00Z");
+        assert!(gate_problems(&world.task, None).is_empty(), "reminded once");
+        assert!(record_overdue_reminders(id, None).unwrap().is_empty(), "idempotent");
+        assert!(due_reminders(id, None).unwrap().is_empty());
+        // A follow-up with no new date is the act for that date: the old date never re-reminds.
+        at(&mut world.home, "2026-12-18T14:00:00Z");
+        let followed = followup(id, &ask.id, "Called the routing team; they will look today", None).unwrap();
+        assert_eq!(followed.followups.len(), 1);
+        assert_eq!(followed.by.as_deref(), Some("2026-12-18T12:00:00Z"));
+        assert!(gate_problems(&world.task, None).is_empty());
+        // A new date: silent until it passes, then one reminder for the new date.
+        let moved = reschedule(id, &ask.id, "2d", "they promised Tuesday").unwrap();
+        let new_by = moved.by.clone().unwrap();
+        assert_ne!(new_by, "2026-12-18T12:00:00Z");
+        assert!(moved.reminded_by.is_empty());
+        assert!(gate_problems(&world.task, None).is_empty());
+        // The same date again is refused, as is a date already past.
+        let error = reschedule(id, &ask.id, &new_by, "").unwrap_err();
+        assert!(error.message.contains("already needed by"), "{}", error.message);
+        let error = reschedule(id, &ask.id, "2026-12-18T09:00:00Z", "").unwrap_err();
+        assert!(error.message.contains("in the future"), "{}", error.message);
+        at(&mut world.home, "2026-12-20T10:00:00Z");
+        assert!(due_reminders(id, None).unwrap().is_empty(), "the old date does not remind");
+        at(&mut world.home, "2026-12-21T10:00:00Z");
+        let fresh = record_overdue_reminders(id, None).unwrap();
+        assert_eq!(fresh.len(), 1, "the new date reminds once");
+        assert_eq!(fresh[0].reminded_by, new_by);
+        assert!(record_overdue_reminders(id, None).unwrap().is_empty(), "idempotent");
+        // Answering takes it off the board: no reminder ever again.
+        answer(id, &ask.id, "route added").unwrap();
+        at(&mut world.home, "2026-12-30T10:00:00Z");
+        assert!(due_reminders(id, None).unwrap().is_empty());
+        assert!(gate_problems(&world.task, None).is_empty());
+    }
+
+    #[test]
+    fn an_ask_without_a_deadline_or_a_draft_is_not_reminded() {
+        let mut world = world("asks-no-due-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        // No deadline: never overdue.
+        let plain = add(id, "An account", "the supplier", "", "", None).unwrap();
+        send(id, &plain.id, "human", "", "").unwrap();
+        // A draft past its date is not sent; only the draft grace applies.
+        let draft = add(id, "A route", "infra", "", "", Some("1h")).unwrap();
+        at(&mut world.home, "2026-12-19T10:00:00Z");
+        assert!(due_reminders(id, None).unwrap().is_empty());
+        assert!(
+            gate_problems(&world.task, None).iter().any(|p| p.contains(&draft.id)),
+            "the stale draft is still named"
+        );
+        // A task with no asks: recording reminders writes nothing at all.
+        let other = tasks::create(
+            world._dir.path(),
+            None,
+            "Write the notes",
+            "",
+            "4h",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        assert!(record_overdue_reminders(&other.id, None).unwrap().is_empty());
+        assert!(
+            !tasks::task_dir(&other.id).join("asks.json").exists(),
+            "no asks.json is created for a task with no asks"
+        );
     }
 
     #[test]

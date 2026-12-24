@@ -497,6 +497,18 @@ All notable changes to this project are recorded here. The format follows
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
   can switch it on; switching it off takes your word (→ [what ran without a question](docs/authorization.md#what-ran-without-a-question)).
+- **A block names its ask, and an overdue ask asks for one act (#270).** `harness task block --ask <id>` links the
+  block to the sent ask that carries it; the stop gate refuses a block that names no sent ask, so an unrelated sent
+  ask no longer releases the stop (a draft, unknown, answered or withdrawn ask is refused by `task block`). An ask
+  past its `by` date asks for one act — `harness ask followup <id> --note "…"` (optionally `--by`), `harness ask
+  reschedule <id> --by <when>`, `harness ask answer` or `harness ask withdraw` — named once by the next check (the
+  stop gate or the brief) and recorded on the ask (`reminded_by`, `reminded_at`) so that date never reminds again.
+  A new date is silent until it passes. A task with no ask and no block is untouched.
+- **`harness ask send` with no id sends every draft of the task (#270).** It used to answer "no ask in this task"
+  while its help promised to send every draft; with an id it is unchanged.
+- **`harness ask followup` and `harness ask reschedule`.** Follow up on a sent ask (who was contacted and what they
+  said, and a new date with `--by`), or agree a new date on its own; the old date stops reminding and the new one
+  reminds once when it passes.
 - **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
   **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
   counts only for the request as it was shown, and an app that an agent started is refused. Off by default
@@ -581,6 +593,10 @@ All notable changes to this project are recorded here. The format follows
   candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
   dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now
   runs on its own thread. Found by RSI-012 round 2, whose scratch commits are dated ahead of the machine clock.
+- **Blocking without `--ask` no longer passes the stop gate.** A block recorded with `--reason` and `--need` alone is
+  still accepted by `harness task block`, but the stop gate refuses it until it names a sent ask (`--ask <id>`).
+  **If you relied on it:** send the ask (`harness ask add` … `harness ask send`), then record the block again with
+  `--ask <id>`; the old `task block --reason --need` still works for the record, only the stop is held.
 - **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front
   session's hooks that report lanes, ran `git status` in each lane's worktree, and git then briefly locks that
   worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was

@@ -34,6 +34,8 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 
 `cargo test --test docs` 会检查文档里写的每条 `harness …` 命令是否存在于二进制命令行（`rust/command-line.txt`，由语法通过 `cargo test --lib write_the_file -- --ignored` 生成）且选项匹配，文档之间的链接能否解析，以及随附文本里有没有机器相关的路径。如果你重命名了命令，测试会告诉你它出现在哪里。
 
+[设计纲要](docs/design-brief.zh-CN.md)的每条需求在 `docs/requirements/` 下都有一份双语文档。改动影响到某条需求时，在同一个拉取请求里更新它在纲要中的行、计数和文档。测试保证三者一致，要求没有建成的行都有 issue，并检查文档点名的代码是否存在。
+
 ## 做一项改动
 
 - 任何会改变用户所依赖行为的改动，先开 issue。

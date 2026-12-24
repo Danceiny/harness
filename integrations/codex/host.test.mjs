@@ -146,3 +146,49 @@ test('pinned main checkout presents and replies to a request filed in a linked w
     assert.equal(clicks,1);
   } finally {await client.close()}
 });
+
+test('an accept that carries no choice is not a decision: a client may send one by itself',async t=>{
+  const binary=resolve(process.env.HARNESS_TEST_BINARY);
+  const cwd=mkdtempSync(join(tmpdir(),'harness-mcp-choice-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  const env={HOME:cwd,PATH:process.env.PATH,HARNESS_HOME:join(cwd,'fixture')};
+  function run(file,args,status=0){
+    const result=spawnSync(file,args,{cwd,env,encoding:'utf8'});
+    assert.equal(result.status,status,result.stderr+result.stdout);
+    return result.stdout;
+  }
+  run('git',['init','-q']);
+  run(binary,['setup','--name','Fixture','--role','tester']);
+  run(binary,['init','--id','fixture','--verify','true']);
+  const request=['auth','request','owner-decision','--what','Synthetic decision only'];
+  const id=run(binary,request,3).match(/R-\d{8}-[a-f0-9]{6}/)[0];
+  appendFileSync(join(env.HARNESS_HOME,'engineers/default/engineer.toml'),'\n[auth]\nchannels = ["codex"]\n');
+  const client=new Client({name:'fixture',version:'1'},{capabilities:{elicitation:{form:{}}}});
+  let answer;
+  client.setRequestHandler(ElicitRequestSchema, async ({params})=>answer(params.requestedSchema));
+  await client.connect(new StdioClientTransport({command:process.execPath,
+    args:[fileURLToPath(new URL('./host.mjs',import.meta.url)),binary,cwd],
+    cwd,env:{...env,HARNESS_HUMAN_CHANNEL:'codex'}}));
+  try {
+    const present=()=>client.callTool({name:'present_request',arguments:{id}});
+    const state=code=>JSON.parse(run(binary,['auth','codex',id],code)).state;
+    // Codex with approvals off accepts, unseen, every form that has no field.
+    answer=({properties})=>{
+      assert.notEqual(Object.keys(properties).length,0,'a form with no field can be accepted unseen');
+      return {action:'accept',content:{}};
+    };
+    await present();
+    assert.equal(state(3),'pending');
+    answer=()=>({action:'accept'});
+    await present();
+    assert.equal(state(3),'pending');
+    answer=({required,properties})=>{
+      assert.deepEqual(required,['decision']);
+      assert.equal(properties.decision.default,undefined,'nothing is chosen beforehand');
+      return {action:'accept',content:{decision:properties.decision.enum[0]}};
+    };
+    const receipt=JSON.parse((await present()).content[0].text);
+    assert.equal(receipt.state,'approved');
+    assert.equal(receipt.once,true);
+  } finally {await client.close()}
+});

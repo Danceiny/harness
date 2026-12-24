@@ -1,0 +1,85 @@
+//! ATT-02 (#156): decision windows for human attention (`experiments/att-02/`).
+//!
+//! Runs `experiments/att-02/tests/test_att02.py` with the real binary built by cargo
+//! (`CARGO_BIN_EXE_harness`): the scheduler and its rollback, the replay against the committed
+//! results, and the IDV x ATT scenario with a new process at every step. Standard library Python
+//! only; skipped with a message when no python3 is on PATH. Nothing here touches the network or
+//! the real home, and nothing is sent or approved.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the checkout above rust/")
+        .to_path_buf()
+}
+
+fn python() -> Option<String> {
+    ["python3", "/usr/bin/python3"]
+        .into_iter()
+        .find(|program| {
+            Command::new(program)
+                .arg("--version")
+                .output()
+                .map(|out| out.status.success())
+                .unwrap_or(false)
+        })
+        .map(str::to_string)
+}
+
+#[test]
+fn the_att02_decision_window_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the ATT-02 decision window tests");
+        return;
+    };
+    let root = root();
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(root.join("experiments/att-02/tests/test_att02.py"))
+        .current_dir(&root)
+        .env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"))
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/att-02/tests/test_att02.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("att02 tests: "))
+        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}\n{stderr}"));
+    let counts = summary.split_whitespace().next().unwrap_or("");
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "1"));
+    assert_eq!(passed, total, "not every ATT-02 test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 30,
+        "expected at least 30 ATT-02 tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_default_policy_is_the_original_one_notification_per_item",
+        "test_each_decision_is_answered_alone",
+        "test_a_deadline_that_cannot_wait_is_escalated_early",
+        "test_one_step_returns_to_the_original_policy_and_releases_what_was_held",
+        "test_the_workload_is_the_one_pinned_before_the_run",
+        "test_the_committed_results_are_what_the_replay_prints",
+        "test_an_item_that_keeps_changing_is_not_put_off_window_after_window",
+        "test_the_budget_holds_on_a_real_clock_around_the_clock",
+        "test_a_withdrawn_item_raised_again_needs_a_higher_revision_to_be_reminded",
+        "test_zero_tolerance_fails_out_of_sample_and_the_results_say_so",
+        "test_a_check_without_a_usable_observation_is_not_resolved_by_an_older_one",
+        "test_wrong_version_one_reminder_restart_old_quote_then_reverified",
+        "test_real_harness_decisions_are_scheduled_without_touching_its_home",
+    ] {
+        assert!(
+            stdout.contains(&format!("ok - {name}\n")),
+            "missing {name} in:\n{stdout}\n{stderr}"
+        );
+    }
+}

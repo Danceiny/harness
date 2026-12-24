@@ -1,0 +1,136 @@
+# M11 · Recursive self-improvement
+
+[简体中文](M11-recursive-self-improvement.zh-CN.md)
+
+| | |
+|---|---|
+| Status | **partial** |
+| Release | 0.2 (the loop), 0.5 (the golden corpus as a measurement) |
+| Tracked by | [#259](https://github.com/Danceiny/harness/issues/259), roadmap [#14](https://github.com/Danceiny/harness/issues/14) |
+| Read against | `0491cb0`, 2026-12-24 |
+
+**The loop runs from signal to kept check, and nothing is kept without a measurement and an approval. One
+measurement is missing: a change to harness itself is never replayed against the golden corpus.** The corpus
+holds 524 recorded cases of what the binary prints. Today they run in the test suite, where a candidate's author
+may forget them, and not in the independent re-check that decides.
+
+## Requirement and scope
+
+When the same stall, failure or correction comes back, harness turns it into a proposed change to a tool or a
+check. The change is measured on records made before it existed, then kept by a person or reverted.
+
+Out of scope: writing the change (an agent or an external optimizer does that), and attributing a wrong verdict to
+a rule version ([#157](https://github.com/Danceiny/harness/issues/157),
+[#158](https://github.com/Danceiny/harness/issues/158)).
+
+## Design
+
+### How it works today
+
+- **Perceive.** `harness evolve list` reads four signals with no model: a fix made by hand, a stop refused twice for
+  the same item, a correction heard twice, and a claim sent back. `harness evolve queue` ranks them together with
+  upstream version changes. An estimate the records cannot support is `unknown`.
+- **Verify.** `harness evolve replay` runs a check on the commit of a failing run and of a passing run, in scratch
+  worktrees. `--quiet` adds commits where the check must stay silent; it is optional. `harness evolve settle`
+  measures a hand fix on this machine: check, fix, check, fix.
+- **Keep or revert.** `harness evolve keep` measures again, refuses an unverified check, then files a request the
+  human approves. `harness evolve revert` remembers the evidence, so the same signal is not proposed twice.
+- **Changes to harness's own source** come in as candidates. `harness rsi reverify` builds the old and the new
+  binary, runs hidden cases on both and answers accept, reject or insufficient evidence. A candidate may not
+  touch `rust/tests/**`, so it cannot rewrite the corpus. Nothing runs the corpus either.
+
+### Target
+
+```text
+source candidate -> both binaries built -> hidden cases (today)
+                                        -> golden corpus of the base commit (new)
+```
+
+1. The corpus, its recorded results and its list of decided differences come from the base commit, never from
+   the candidate.
+2. The candidate names the cases it means to change. A named case that did not change, or a changed case that was
+   not named, is a rejection that prints the case id and both outputs.
+3. The report carries the counts: same, changed as declared, changed and not declared, not run. A case that did
+   not run makes the verdict insufficient evidence, never accept.
+
+### Decisions and alternatives
+
+| Decision | Alternative | Why |
+|---|---|---|
+| Put the corpus into `harness rsi reverify` | Rely on `make verify` in the candidate's own branch | The author runs that one, and may re-record results. The re-check belongs to somebody else |
+| Only for changes to harness | Replay it for every kept check | The corpus describes this binary. For another repository's check, `--quiet` commits do the same job |
+| Declare expected changes by case id | Accept any difference that looks intended | An unread difference is how a regression gets recorded as correct |
+
+### Failure modes
+
+- **The candidate re-records the corpus.** The protected paths refuse it, and the base copy is used in any case.
+- **The corpus is slow.** Its README says about eight minutes. It runs after the cheaper screens, once per
+  candidate, not once per repeat.
+- **A case is not deterministic.** It would block every candidate. The base binary runs it first; a case that
+  fails there is reported as unusable.
+
+## Implementation
+
+### What exists
+
+| Part | File | Symbols |
+|---|---|---|
+| Signals, replay, keep, revert | [mod.rs](../../rust/src/evolve/mod.rs) | `candidates`, `replay`, `settle`, `keep`, `revert` |
+| Ranked queue | [queue.rs](../../rust/src/evolve/queue.rs) | `Estimate`, `build_queue`, `reject`, `review` |
+| The approval before a check is kept | [evolve.rs](../../rust/src/commands/evolve.rs) | `KEEP_RULE`, `cmd_evolve_keep`, `gate_task_for_keep` |
+| Source candidates and protected paths | [rsi.rs](../../rust/src/rsi.rs) | `validate_source`, `default_round`, `round_at_base` |
+| Independent re-check | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `reverify`, `screen_candidate`, `proposer_summary` |
+| The corpus | [golden.rs](../../rust/tests/golden.rs) | `replay_case`, `HARNESS_GOLDEN_ACCEPT` |
+
+### What is left
+
+1. Let the corpus run against a binary given from outside. Today the test takes the one Cargo built beside it.
+   Done when the base commit's corpus passes on the base binary called this way.
+2. Add the corpus step and the declared case list to the re-check. Done when the cases below pass.
+3. Ask for one quiet commit when a contract check is kept, or a reason why there is none. Done when a check that
+   fails everywhere except on its one good commit is not kept silently.
+
+## Evaluation
+
+### Measures
+
+| Measure | How it is counted | Target (proposed) |
+|---|---|---|
+| Undeclared changes accepted | Accepted candidates with an undeclared changed case, over all accepted | 0 |
+| Corpus coverage per candidate | Cases run, over the 524 recorded | 100%, or no accept |
+| Kept checks that fire wrongly | Kept checks waived or removed within 30 days, over all kept | 10% or less |
+| Extra time | Minutes the corpus adds to one re-check | 15 or less |
+
+### Cases
+
+| Case | Expected |
+|---|---|
+| A candidate changes one brief line and declares the cases that show it | The corpus step passes; the hidden cases still decide |
+| The same candidate declares nothing | Reject, with the case ids |
+| A candidate edits a recorded result to match its output | Refused before anything is built |
+| A candidate changes only a comment | All cases the same |
+| Negative: a check that fails on both the bad and the good commit | Not verified, nothing kept |
+
+### What was run
+
+On 2026-12-24 at `0491cb0`, on Linux: 109 unit tests selected by `evolve`, `correct::` and `rsi` passed, and so did
+the `rsi_seeds`, `rsi_reverify`, `rsi_compare` and `rsi_013` integration tests (29 tests).
+
+Past results, each with its own limits:
+
+- [RSI-011](../../experiments/rsi-011/README.md), 2026-12-21: the re-check accepted one known fix and stopped three
+  built counterexamples: hard-coding, skipped verification, extra work for people.
+- [RSI-007](../../experiments/rsi-007/README.md): one round of playbook optimization on three tasks gave no version
+  worth adopting.
+- [RSI-010](../../experiments/rsi-010/README.md): too little evidence to replace the way work is selected; the original
+  stays.
+
+### What this cannot show
+
+The counterexamples in RSI-011 were built for the test. Real candidates may fail in other ways. The corpus shows that
+output changed, not that the change is good. No experiment so far shows that a kept check improved later work.
+
+## Open questions
+
+- Must every candidate run the whole corpus, or only the areas its files touch? Proposed: the whole corpus, until the
+  time is measured to be a problem.

@@ -3758,6 +3758,7 @@ mod tests {
                 "CLAUDECODE",
                 "CODEX_SANDBOX",
                 "CODEX_SANDBOX_NETWORK_DISABLED",
+                "CODEX_THREAD_ID",
                 "GEMINI_CLI",
                 "CURSOR_AGENT",
                 "ZCODE_SESSION_ID",

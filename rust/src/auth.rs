@@ -1591,10 +1591,10 @@ fn interpreters() -> &'static FancyRegex {
 
 fn human_phrase() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
-    // Between words as typed, or as items of a list in some language.
+    // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\],\s\\]{1,8}(?:-C["'\],\s\\]{1,8}[^\s"',]+["'\],\s\\]{1,8})?(?:auth["'\],\s\\]{1,8}(?:approve|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,8}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,8}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -4659,10 +4659,11 @@ pub fn revoke(grant_id: &str) -> Result<Value> {
 
 // Set by agent tools in the shells they run commands in. The ZCode markers come
 // last: a ZCode session never sets `CLAUDECODE`, and its hooks always run inline.
-pub const AGENT_MARKERS: [&str; 8] = [
+pub const AGENT_MARKERS: [&str; 9] = [
     "CLAUDECODE",
     "CODEX_SANDBOX",
     "CODEX_SANDBOX_NETWORK_DISABLED",
+    "CODEX_THREAD_ID", // Codex sets it with or without its sandbox
     "GEMINI_CLI",
     "CURSOR_AGENT",
     "ZCODE_SESSION_ID",
@@ -6625,6 +6626,9 @@ mod tests {
             "expect -c 'spawn harness auth approve R-1; expect eof'",
             "python3 -c \"import pty; pty.spawn(['harness','auth','approve','R-1'])\"",
             "python3 -c \"import subprocess; subprocess.run(['harness', 'auth', 'grant', 'money'])\"",
+            "node -e 'require(\"child_process\").execFileSync(\"harness\", [\"auth\", \"approve\", \"R-1\"])'",
+            "node -e 'spawnSync(\"harness\",[\"-C\",\"/repo\",\"auth\",\"codex-reply\",\"R-1\",\"approve\"])'",
+            "node - <<'X'\nexecFileSync(\"harness\",\n            [\n                \"auth\",\n                \"approve\", \"R-1\"])\nX",
             "socat - EXEC:'harness auth approve R-1',pty", "tmux new-session -d 'harness auth approve R-1'",
             "tmux send-keys -t 0 'harness auth approve R-1' Enter", "screen -dm harness auth approve R-1",
             "echo 'harness auth approve R-1' | at now", "ssh -t localhost 'harness auth approve R-1'",
@@ -6640,6 +6644,7 @@ mod tests {
             "tmux send-keys 'harness auth list' Enter",
             "tmux new-session -d 'make test'",
             "python3 -c \"print('harness auth list')\"",
+            "node -e 'execFileSync(\"harness\", [\"auth\", \"list\"])'",
             "python3 scripts/release.py --auth approve",
             "expect -c 'spawn ssh host; expect eof'",
             "screen -ls",
@@ -8522,6 +8527,13 @@ mod tests {
         assert_eq!(agent_origin(), "", "an empty marker is not set");
         home.set_more("CLAUDECODE", "false");
         assert_eq!(agent_origin(), "", "false is not set");
+        home.set_more("CODEX_THREAD_ID", "T-1");
+        assert_eq!(
+            agent_origin(),
+            "this shell was started by an agent tool (CODEX_THREAD_ID is set)",
+            "a Codex shell without a sandbox carries no other marker"
+        );
+        home.set_more("CODEX_THREAD_ID", "");
         home.set_more("ZCODE_SESSION_ID", "S-1");
         assert_eq!(
             agent_origin(),

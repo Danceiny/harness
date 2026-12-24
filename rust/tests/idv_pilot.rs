@@ -1,9 +1,10 @@
-//! IDV (#123–#127): the independent delivery verification pilot under `experiments/idv/`.
+//! IDV (#123–#128): the independent delivery verification pilot under `experiments/idv/`.
 //!
 //! Public regression (`test_pilot.py`, 4 tests), verifier-side tests
 //! (`verifier/tests/test_verifier.py`) and the two-round offline blind test
 //! (`verifier/blind.sh`) are run as separate parts and reported separately: public samples
-//! never count as blind. Standard library Python only; no network; never the real home.
+//! never count as blind. The handoff (`handoff.py`, #128) runs between two isolated
+//! directories, which is not a handoff between two agent tools. Standard library Python only; no network; never the real home.
 //! Nothing here touches the harness binary or its command line.
 
 use std::path::{Path, PathBuf};
@@ -90,8 +91,8 @@ fn the_idv_verifier_tests_hold() {
     assert_eq!(passed, total, "not every IDV verifier test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 28,
-        "expected at least 28 IDV verifier tests, got {passed}:\n{stdout}"
+        passed >= 32,
+        "expected at least 32 IDV verifier tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_frozen_contract_is_current_and_valid",
@@ -113,6 +114,10 @@ fn the_idv_verifier_tests_hold() {
         "test_incompatible_pair_fails",
         "test_evaluate_is_read_only_and_keeps_closed_state",
         "test_recheck_only_keeps_first_failure_and_untouched_checks",
+        "test_recheck_refuses_bare_values",
+        "test_recheck_never_turns_a_rejected_value_into_a_pass",
+        "test_recheck_refuses_a_replayed_old_row",
+        "test_recheck_requires_the_first_reports_contract_and_manifest",
         "test_report_summary_has_conditions_verdict_recheck_and_owner",
         "test_blind_results_on_disk_are_twelve_of_twelve_twice",
         "test_blind_runner_is_deterministic_and_asserts_its_line",
@@ -145,4 +150,50 @@ fn the_idv_two_round_blind_test_passes() {
     );
     assert!(stdout.contains("repair ok case=H04-wrong-api-revision rechecked=api,quote final=pass"),
         "the repair scenario must pass:\n{stdout}");
+}
+
+#[test]
+fn the_idv_handoff_replays_between_isolated_directories() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the IDV handoff");
+        return;
+    };
+    let root = root();
+    let run = |script: &str, args: &[&str]| {
+        let mut cmd = Command::new(&python);
+        cmd.arg("-B").arg(root.join(script)).args(args).current_dir(&root);
+        clean_env(&mut cmd);
+        let output = cmd.output().expect("python3 runs");
+        let all = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{script} failed:\n{all}");
+        all
+    };
+    let all = run("experiments/idv/verifier/tests/test_handoff.py", &[]);
+    for name in [
+        "test_clean_replay_uses_only_fresh_observations",
+        "test_prior_verdict_has_no_influence",
+        "test_unusable_runtime_is_never_a_pass",
+        "test_version_changed_since_handoff_is_detected",
+        "test_tampered_or_swapped_package_is_refused",
+        "test_without_a_second_executor_it_is_unverified",
+        "test_executor_ids_are_compared_trimmed_and_case_folded",
+        "test_blank_executor_ids_are_refused",
+        "test_replay_before_the_handoff_is_refused",
+        "test_python_processes_never_count_as_agent_tools",
+        "test_no_holdout_material_is_exported",
+        "test_scenarios_match_the_recorded_results",
+    ] {
+        assert!(all.contains(name), "missing {name} in:\n{all}");
+    }
+    assert!(all.contains("Ran 12 tests"), "expected 12 handoff tests in:\n{all}");
+    let all = run("experiments/idv/verifier/handoff_run.py", &["--no-write"]);
+    let last = all.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    assert_eq!(
+        last, "idv-handoff-ok scenarios=6 matched=6/6 cross_tool=unverified",
+        "the handoff's last line must be assertable:\n{all}"
+    );
 }

@@ -387,10 +387,14 @@ fn anchors_of(text: &str) -> BTreeSet<String> {
 // --- bilingual documents ------------------------------------------------------------------------
 
 /// The English documents that must have a Simplified Chinese edition beside them: every Markdown
-/// file at the repository root and under `docs/`.
+/// file at the repository root, under `docs/` and under `docs/requirements/`.
+fn bilingual_directories() -> [PathBuf; 3] {
+    [root(), root().join("docs"), requirements()]
+}
+
 fn english_documents() -> Vec<PathBuf> {
     let mut documents = Vec::new();
-    for directory in [root(), root().join("docs")] {
+    for directory in bilingual_directories() {
         let entries = std::fs::read_dir(&directory)
             .unwrap_or_else(|e| panic!("{}: {e}", directory.display()));
         for entry in entries.flatten() {
@@ -522,7 +526,7 @@ fn every_english_document_has_a_synced_chinese_edition() {
             problems.push(format!("{en_rel} ≠ {zh_rel}: {difference}"));
         }
     }
-    for directory in [root(), root().join("docs")] {
+    for directory in bilingual_directories() {
         let Ok(entries) = std::fs::read_dir(&directory) else {
             continue;
         };
@@ -532,7 +536,8 @@ fn every_english_document_has_a_synced_chinese_edition() {
             if !path.is_file() || !name.ends_with(".zh-CN.md") || paired.contains(&path) {
                 continue;
             }
-            let original = path.with_file_name(format!("{}.md", name.trim_end_matches(".zh-CN.md")));
+            let original =
+                path.with_file_name(format!("{}.md", name.trim_end_matches(".zh-CN.md")));
             if !original.is_file() {
                 problems.push(format!(
                     "{}: Chinese edition has no English original",
@@ -567,24 +572,290 @@ fn the_bilingual_checker_catches_missing_links_and_a_changed_outline() {
         "# 标题\n## 甲\n### 甲一\n## 乙\n"
     )
     .is_none());
-    let difference = outline_difference(
-        "# Title\n## A\n### A1\n## B\n",
-        "# 标题\n## 甲\n## 乙\n",
-    )
-    .expect("a different heading structure");
+    let difference = outline_difference("# Title\n## A\n### A1\n## B\n", "# 标题\n## 甲\n## 乙\n")
+        .expect("a different heading structure");
     assert!(
         difference.contains("heading structure differs at heading #3"),
         "{difference}"
     );
-    let difference = outline_difference("# Title\n## A\n", "# 标题\n## 甲\n```sh\nharness ok\n```\n")
-        .expect("a different code block count");
-    assert!(difference.contains("code block count differs"), "{difference}");
+    let difference =
+        outline_difference("# Title\n## A\n", "# 标题\n## 甲\n```sh\nharness ok\n```\n")
+            .expect("a different code block count");
+    assert!(
+        difference.contains("code block count differs"),
+        "{difference}"
+    );
     // A heading inside a code fence is not part of the outline.
     assert!(outline_difference(
         "# T\n## A\n```sh\n## not a heading\n```\n",
         "# 标题\n## 甲\n```sh\n## 也不是标题\n```\n"
     )
     .is_none());
+}
+
+// --- the design brief and its requirement pages --------------------------------------------------
+
+fn requirements() -> PathBuf {
+    root().join("docs/requirements")
+}
+
+/// One edition of the brief and the words its pages use.
+struct Edition {
+    brief: &'static str,
+    /// What a status is called, in the order of the columns of the brief's count table.
+    statuses: [&'static str; 3],
+    status_row: &'static str,
+    parts: [&'static str; 5],
+}
+
+const EDITIONS: [Edition; 2] = [
+    Edition {
+        brief: "docs/design-brief.md",
+        statuses: ["built", "partial", "advice"],
+        status_row: "Status",
+        parts: [
+            "Requirement and scope",
+            "Design",
+            "Implementation",
+            "Evaluation",
+            "Open questions",
+        ],
+    },
+    Edition {
+        brief: "docs/design-brief.zh-CN.md",
+        statuses: ["已建成", "部分", "建议"],
+        status_row: "状态",
+        parts: ["需求与范围", "设计", "实现", "评测", "待决问题"],
+    },
+];
+
+/// The cells of a Markdown table row.
+fn cells(line: &str) -> Vec<&str> {
+    let line = line.trim();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = line.strip_suffix('|').unwrap_or(line);
+    line.split(" | ").map(str::trim).collect()
+}
+
+/// What is wrong between one edition of the brief and the requirement pages beside it: a row with
+/// no page, a page that states another status or lacks a part, an open row nobody tracks, a count
+/// that is not the count of the rows. Also returns the pages the rows link to.
+fn brief_problems(
+    edition: &Edition,
+    brief: &str,
+    page: &dyn Fn(&str) -> Option<String>,
+) -> (Vec<String>, BTreeSet<String>) {
+    let row = pattern(r"^\| \[([MHXA]\d+)\]\(requirements/([^)]+)\) \| ");
+    let mut problems = Vec::new();
+    let mut pages = BTreeSet::new();
+    let mut counted: BTreeMap<char, [usize; 3]> = BTreeMap::new();
+    for line in brief.lines() {
+        let Ok(Some(found)) = row.captures(line) else {
+            if pattern(r"^\| \[?[MHXA]\d+\]? ?\|")
+                .is_match(line)
+                .unwrap_or(false)
+            {
+                problems.push(format!("a requirement without a page: {line}"));
+            }
+            continue;
+        };
+        let (id, file) = (&found[1], &found[2]);
+        pages.insert(file.to_string());
+        let cells = cells(line);
+        let status = edition.statuses.iter().position(|status| {
+            cells
+                .get(2)
+                .is_some_and(|cell| cell.starts_with(&format!("**{status}**")))
+        });
+        let Some(status) = status else {
+            problems.push(format!("{id}: the row starts with no known status"));
+            continue;
+        };
+        let area = id.chars().next().expect("an id");
+        counted.entry(area).or_default()[status] += 1;
+        if status != 0 && !line.contains("/issues/") {
+            problems.push(format!("{id}: not built, and no issue tracks it"));
+        }
+        let Some(text) = page(file) else {
+            problems.push(format!("{id}: {file} does not exist"));
+            continue;
+        };
+        if !text.starts_with(&format!("# {id} · ")) {
+            problems.push(format!("{file}: is not titled {id}"));
+        }
+        let said = format!(
+            "| {} | **{}** |",
+            edition.status_row, edition.statuses[status]
+        );
+        if !text.contains(&said) {
+            problems.push(format!(
+                "{file}: does not state the status of its row, {said}"
+            ));
+        }
+        let prose = pattern(r"(?s)```.*?```")
+            .replace_all(&text, "")
+            .into_owned();
+        let parts: Vec<&str> = prose
+            .lines()
+            .filter_map(|line| line.strip_prefix("## "))
+            .collect();
+        if parts != edition.parts {
+            problems.push(format!(
+                "{file}: its parts are {parts:?}, not {:?}",
+                edition.parts
+            ));
+        }
+    }
+    // The count table: an area's row starts with its number, in the order the areas come.
+    let count = pattern(r"^\| \d\. [^|]+ \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| ");
+    let said: Vec<[usize; 4]> = brief
+        .lines()
+        .filter_map(|line| count.captures(line).ok().flatten())
+        .map(|found| [1, 2, 3, 4].map(|at| found[at].parse().expect("a count")))
+        .collect();
+    let rows: Vec<[usize; 4]> = ['M', 'H', 'X', 'A']
+        .iter()
+        .map(|area| counted.get(area).copied().unwrap_or_default())
+        .map(|[built, partial, advice]| [built + partial + advice, built, partial, advice])
+        .collect();
+    if said != rows {
+        problems.push(format!(
+            "the count table says {said:?}; the rows are {rows:?}"
+        ));
+    }
+    (problems, pages)
+}
+
+#[test]
+fn every_requirement_of_the_brief_has_a_page_that_agrees_with_it() {
+    for edition in &EDITIONS {
+        let brief = read(&root().join(edition.brief));
+        let (mut problems, pages) = brief_problems(edition, &brief, &|file| {
+            let path = requirements().join(file);
+            path.is_file().then(|| read(&path))
+        });
+        let chinese = edition.brief.ends_with(".zh-CN.md");
+        for entry in std::fs::read_dir(requirements())
+            .expect("docs/requirements")
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".zh-CN.md") == chinese && !pages.contains(&name) {
+                problems.push(format!("{name}: no row of the brief links to it"));
+            }
+        }
+        assert!(
+            pages.len() >= 36,
+            "{}: only {} rows found",
+            edition.brief,
+            pages.len()
+        );
+        assert!(
+            problems.is_empty(),
+            "{}:\n{}",
+            edition.brief,
+            problems.join("\n")
+        );
+    }
+}
+
+/// The rows `part | [file](../../path) | symbols` of a page whose symbols the file does not hold.
+fn missing_symbols(text: &str, source: &dyn Fn(&str) -> Option<String>) -> (usize, Vec<String>) {
+    let link = pattern(r"^\[[^\]]+\]\(\.\./\.\./([^)#]+)\)$");
+    let symbol = pattern(r"`([^`]+)`");
+    let (mut rows, mut problems) = (0, Vec::new());
+    for line in text.lines().filter(|line| line.starts_with('|')) {
+        let cells = cells(line);
+        let [_, file, symbols] = cells.as_slice() else {
+            continue;
+        };
+        let Ok(Some(found)) = link.captures(file) else {
+            continue;
+        };
+        rows += 1;
+        let file = &found[1];
+        let Some(source) = source(file) else {
+            problems.push(format!("{file} does not exist"));
+            continue;
+        };
+        for found in symbol.captures_iter(symbols).flatten() {
+            if !source.contains(&found[1]) {
+                problems.push(format!("{file} has no `{}`", &found[1]));
+            }
+        }
+    }
+    (rows, problems)
+}
+
+#[test]
+fn a_requirement_page_names_only_code_that_exists() {
+    let mut problems = Vec::new();
+    for entry in std::fs::read_dir(requirements())
+        .expect("docs/requirements")
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let (rows, missing) = missing_symbols(&read(&entry.path()), &|file| {
+            let path = root().join(file);
+            path.is_file().then(|| read(&path))
+        });
+        if rows == 0 {
+            problems.push(format!("{name}: names no code"));
+        }
+        problems.extend(missing.iter().map(|missing| format!("{name}: {missing}")));
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn the_brief_checker_catches_a_page_that_disagrees() {
+    let edition = &EDITIONS[0];
+    let brief = |row: &str| {
+        format!("| 1. Method | 1 | 0 | 1 | 0 | 0.4 |\n| 2. A | 0 | 0 | 0 | 0 | x |\n| 3. B | 0 | 0 | 0 | 0 | x |\n| 4. C | 0 | 0 | 0 | 0 | x |\n{row}\n")
+    };
+    let page = "# M1 · Priority\n| Status | **partial** |\n## Requirement and scope\n## Design\n## Implementation\n## Evaluation\n## Open questions\n";
+    let problems =
+        |row: &str, page: &str| brief_problems(edition, &brief(row), &|_| Some(page.to_string())).0;
+    let good = "| [M1](requirements/M1-priority.md) | Priority | **partial** — x | y | [#1](https://github.com/o/r/issues/1) | 0.4 |";
+    assert_eq!(problems(good, page), Vec::<String>::new());
+    let one = |row: &str, page: &str, expected: &str| {
+        let found = problems(row, page);
+        assert!(
+            found.iter().any(|problem| problem.contains(expected)),
+            "{expected}: {found:?}"
+        );
+    };
+    one(
+        good,
+        &page.replace("partial", "built"),
+        "does not state the status",
+    );
+    one(good, &page.replace("## Evaluation\n", ""), "its parts are");
+    one(
+        &good.replace("https://github.com/o/r/issues/1", "x"),
+        page,
+        "no issue tracks it",
+    );
+    one(
+        &good.replace("**partial**", "**advice**"),
+        page,
+        "the count table says",
+    );
+    one(
+        "| M1 | Priority | **partial** — x | y | z | 0.4 |",
+        page,
+        "without a page",
+    );
+
+    let source = |_: &str| Some("fn stall() {}".to_string());
+    let row = "| Stall | [hooks.rs](../../rust/src/hooks.rs) | `stall` |";
+    assert_eq!(missing_symbols(row, &source), (1, Vec::new()));
+    assert_eq!(
+        missing_symbols(&row.replace("`stall`", "`gone`"), &source)
+            .1
+            .len(),
+        1
+    );
 }
 
 // --- the binary, in a home of this test's own ---------------------------------------------------
@@ -1124,7 +1395,9 @@ fn the_examples_are_what_their_readme_lists_and_they_load() {
 
 #[test]
 fn disposable_worktrees_do_not_accumulate_compiler_sessions() {
-    let manifest = include_str!("../Cargo.toml").parse::<toml::Table>().unwrap();
+    let manifest = include_str!("../Cargo.toml")
+        .parse::<toml::Table>()
+        .unwrap();
     for profile in ["dev", "test"] {
         assert_eq!(
             manifest["profile"][profile]["incremental"].as_bool(),

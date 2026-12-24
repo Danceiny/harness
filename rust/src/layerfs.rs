@@ -273,7 +273,6 @@ fn mount_of(path: &Path) -> Option<Mount> {
 pub mod fake {
     //! A computer with LayerFS mounts, for tests: a mount table and a `layerfs` command that lists them.
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     pub struct Computer {
         pub dir: util::TempDir,
@@ -284,7 +283,16 @@ pub mod fake {
         /// `bin` goes first on the caller's `PATH`; the caller sets it with [`crate::testutil::Env`].
         pub fn new() -> Self {
             let dir = util::TempDir::new("layerfs-").unwrap();
-            std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+            // A child writes the command: a test on another thread that forks while this process has it
+            // open for writing would make it "Text file busy".
+            let write = r#"mkdir bin && printf '#!/bin/sh\ncat "%s/answer.json"\n' "$PWD" >bin/layerfs && chmod +x bin/layerfs"#;
+            let (code, _, error) = util::capture(
+                &util::strings(&["sh", "-c", write]),
+                dir.path(),
+                ASK_TIMEOUT,
+                &[],
+            );
+            assert_eq!(code, 0, "{error}");
             Self {
                 dir,
                 next: std::cell::Cell::new(100),
@@ -320,10 +328,8 @@ pub mod fake {
                 }
             }
             TABLE.with(|current| *current.borrow_mut() = table);
-            let command = self.dir.path().join("bin/layerfs");
             let answer = serde_json::json!({"items": rows, "next_cursor": null, "not_listed": []});
-            std::fs::write(&command, format!("#!/bin/sh\ncat <<'X'\n{answer}\nX\n")).unwrap();
-            std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::write(self.dir.path().join("answer.json"), answer.to_string()).unwrap();
         }
     }
 

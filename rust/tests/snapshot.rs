@@ -169,6 +169,7 @@ fn reading_changes_no_file() {
     assert_eq!(listed["requests"][0]["state"], "needs-plan");
     let unplanned = listed["requests"][0]["id"].as_str().unwrap();
     world.run(&["auth", "plan", unplanned, "--impact", "Readers get 1.0", "--rollback", "Yank it"]);
+    world.ok(&["checkpoint", "-m", "Retry is half in"]);
     world.ok(&["ask", "add", "Rotate the key", "--who", "ops", "--why", "Only ops can reach the vault"]);
     // Content git has not stored yet: naming its tree is what would write an object.
     world.write("code.txt", "never stored\n");
@@ -206,6 +207,13 @@ fn reading_changes_no_file() {
     assert!(run["output"].as_str().unwrap().contains("the-output"));
     assert_eq!(run["output_complete"], false);
     assert_eq!(world.json(&["evidence", "show", evidence, "--json", "--log"], 0)["output_complete"], true);
+
+    let handoff = world.json(&["handoff", "--json"], 0);
+    assert_eq!(handoff["schema"], "harness.handoff/v1");
+    assert_eq!(handoff["task"], task_id);
+    assert!(handoff["checkpoints"].as_array().unwrap().last().unwrap().as_str().unwrap().ends_with("Retry is half in"));
+    assert!(handoff["text"].as_str().unwrap().contains("Retry is half in"));
+    assert!(!world.run(&["handoff", "--json", "--check"]).status.success());
 
     let after = world.files();
     let changed: Vec<_> = before

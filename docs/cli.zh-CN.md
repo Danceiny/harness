@@ -309,6 +309,7 @@ harness economics reconcile --round round-1 --offline --events events.json
 | `harness auth list --json` · `harness auth show <id> --json` | `harness.auth.requests/v1` · `harness.auth.request/v1` |
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
+| `harness handoff --json` | `harness.handoff/v1`：上次写入的内容，读取前不更新 |
 
 它们不运行任何检查，也不写入任何内容，仓库和工程师主目录都不写。`harness dod check` 不在其列：即使加了
 `--no-run`，它也会写日志，并为过期豁免创建后续任务。同一 schema 下可能增加字段；字段被移除或含义改变时会

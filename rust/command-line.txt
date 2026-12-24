@@ -84,7 +84,7 @@ formal
 formal check	
 formal init	
 gc	--all --dry-run --release-all --task -a -t
-handoff	--check --path --task -t
+handoff	--check --json --path --task -t
 hook	--agent
 inbox	
 inbox add	--summary

@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The window listens for new boards. It reaches the machine only through the three read commands of src/main.rs.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

@@ -16,6 +16,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [Integrations](integrations.md) · [中文](integrations.zh-CN.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
 | [Ecosystem capability matrix](ecosystem-capability-matrix.md) · [中文](ecosystem-capability-matrix.zh-CN.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |
 | [Updates](updates.md) · [中文](updates.zh-CN.md) | You want to know how harness keeps itself current, or to go back or stop it |
+| [Desktop app](desktop.md) · [中文](desktop.zh-CN.md) | You want to see what waits for you and what is really done, in a window — a preview, built from source |
 | [Configuration](configuration.md) · [中文](configuration.zh-CN.md) | You are editing `engineer.toml`, `project.toml` or the notify channel |
 | [Command reference](cli.md) · [中文](cli.zh-CN.md) | You need a command, an exit code or a recipe |
 | [Engineering method](methodology.md) · [中文](methodology.zh-CN.md) | You want the playbooks and how method turns into checks |

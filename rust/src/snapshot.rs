@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::asks;
 use crate::auth;
 use crate::config;
+use crate::handoff;
 use crate::tasks::{self, Item, Task, BUILTIN_ITEMS};
 use crate::util::{self, HarnessError, Moment, Result};
 
@@ -21,6 +22,7 @@ pub const REQUEST: &str = "harness.auth.request/v1";
 pub const EVIDENCE_LIST: &str = "harness.evidence.list/v1";
 pub const EVIDENCE: &str = "harness.evidence/v1";
 pub const ASKS: &str = "harness.asks/v1";
+pub const HANDOFF: &str = "harness.handoff/v1";
 
 /// How many closed tasks a board carries, the newest first.
 const CLOSED_LIMIT: usize = 20;
@@ -59,6 +61,28 @@ pub fn board() -> Result<Value> {
         "asks": waiting,
         "open": open.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
         "closed": closed.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
+    }))
+}
+
+/// The handoff as it was last written. `harness handoff` brings the file up to date first; this does
+/// not, so its text may be older than the board. A task that never saved one has an empty text.
+pub fn handoff(task: &Task) -> Result<Value> {
+    let path = handoff::path_for(task);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(HarnessError::new(format!("{}: {error}", path.display()))),
+    };
+    let notes: Vec<String> = handoff::log_entries(&text)
+        .iter()
+        .map(|line| line.trim_start_matches("- ").to_string())
+        .collect();
+    Ok(json!({
+        "schema": HANDOFF,
+        "task": task.id,
+        "path": path.to_string_lossy(),
+        "checkpoints": notes,
+        "text": text,
     }))
 }
 

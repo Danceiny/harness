@@ -1068,6 +1068,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 flag("path", "print its path only"),
                 flag("check", "check that it is current and portable"),
+                flag("json", "the handoff as last written, for another program; writes nothing"),
                 task_opt(),
             ],
             vec![],

@@ -10,6 +10,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
+  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
+  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
+  (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
+  nothing.
 - **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
   refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
   machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders

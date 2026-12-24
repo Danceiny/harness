@@ -2188,6 +2188,13 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
 pub fn cmd_handoff(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = task_for(args)?;
+    if args.flag("json") {
+        if args.flag("check") || args.flag("path") {
+            bail!("--json prints the handoff as last written; use it without --check and --path.");
+        }
+        say(&auth::python_json(&snapshot::handoff(&task)?, false, false, Some(2)));
+        return Ok(EXIT_OK);
+    }
     let path = handoff::refresh(&task)?;
     if args.flag("path") {
         say(&project.relative(&path));

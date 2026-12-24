@@ -320,6 +320,7 @@ A panel or an app reads harness through these, never through the files:
 | `harness auth list --json` · `harness auth show <id> --json` | `harness.auth.requests/v1` · `harness.auth.request/v1` |
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
+| `harness handoff --json` | `harness.handoff/v1`: the text as last written, not brought up to date first |
 
 They run no check and write nothing, in the repository or in the engineer home. `harness dod check` is not
 one of them: even with `--no-run` it journals, and it files the follow-up of an expired waiver. New fields may

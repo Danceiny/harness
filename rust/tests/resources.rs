@@ -245,8 +245,11 @@ fn sized(home: &Path, slots: &str) -> Command {
     c
 }
 
+/// In one step: a job that waits reads this file all the time, and half a file reads as no pressure.
 fn write_pressure(fixture: &Path, level: &str) {
-    fs::write(fixture, format!(r#"{{"level":"{level}"}}"#)).unwrap();
+    let next = fixture.with_extension("next");
+    fs::write(&next, format!(r#"{{"level":"{level}"}}"#)).unwrap();
+    fs::rename(&next, fixture).unwrap();
 }
 
 /// Blocks until `check` holds, or panics after `seconds`.

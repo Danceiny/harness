@@ -1,0 +1,26 @@
+{
+  "name": "npm-search--alias-liquid-glass",
+  "package": null,
+  "payload": {
+    "objects": [
+      {
+        "package": {
+          "date": "2026-09-15T20:03:53.015Z",
+          "links": {
+            "homepage": "https://github.com/callstack/liquid-glass#readme",
+            "npm": "https://www.npmjs.com/package/@callstack/liquid-glass",
+            "repository": "git+https://github.com/callstack/liquid-glass.git"
+          },
+          "name": "@callstack/liquid-glass",
+          "version": "0.8.2"
+        }
+      }
+    ],
+    "term": "liquid-glass",
+    "total": 6131
+  },
+  "schema": "harness.taste.supply.raw/v1",
+  "source_id": "npm-search",
+  "term": "liquid-glass",
+  "url": "https://registry.npmjs.org/-/v1/search?text=liquid-glass&size=1"
+}

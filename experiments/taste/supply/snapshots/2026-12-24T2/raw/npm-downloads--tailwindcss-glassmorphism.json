@@ -1,0 +1,14 @@
+{
+  "name": "npm-downloads--tailwindcss-glassmorphism",
+  "package": "tailwindcss-glassmorphism",
+  "payload": {
+    "downloads": 57,
+    "end": "2026-12-23",
+    "package": "tailwindcss-glassmorphism",
+    "start": "2026-12-17"
+  },
+  "schema": "harness.taste.supply.raw/v1",
+  "source_id": "npm-downloads",
+  "term": null,
+  "url": "https://api.npmjs.org/downloads/point/last-week/tailwindcss-glassmorphism"
+}

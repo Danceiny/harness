@@ -1345,6 +1345,8 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 flag("whole", "run the whole command, whatever passed before"),
+                opt("workspace", "a mounted LayerFS workspace, on this computer or in a Sandbox: verify its Branch's head Commit there")
+                    .with_value_name("SANDBOX:NAME"),
                 task_opt(),
             ],
             vec![],

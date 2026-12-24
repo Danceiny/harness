@@ -9,6 +9,11 @@
 //! Workspace is [`Identity::Unknown`], which inherits nothing and whose contract is the human's to accept.
 //!
 //! A folder made by `layerfs project export` is not a mount. It is an ordinary directory here.
+//!
+//! A Workspace in a Sandbox has no path on this computer. harness stays outside it and speaks of it by its
+//! handle, `<sandbox>:<name>`, which every `layerfs workspace` command takes, `host:<name>` included: see
+//! [`subject`]. Nothing of harness is installed in a Sandbox, so nothing of it is the
+//! agent's to change.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -16,7 +21,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::util;
+use crate::util::{self, Result};
+use crate::bail;
 
 const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -29,6 +35,8 @@ pub enum Identity {
         /// `<store>/<project>`.
         project: String,
         branch: String,
+        /// `<sandbox>:<name>`: what the other `layerfs workspace` commands call it.
+        workspace: String,
     },
     /// A LayerFS mount this computer's records do not name. `mount` is this mount and no later one.
     Unknown { mount: String },
@@ -47,6 +55,12 @@ struct Mount {
 /// The LayerFS Workspace `path` is in and the path inside it, or `None` outside any.
 fn locate(path: &Path) -> Option<(Identity, String)> {
     let path = util::realpath(path);
+    if let Some(found) = stand_ins()
+        .iter()
+        .find(|stand_in| path.starts_with(&stand_in.dir))
+    {
+        return Some((found.identity.clone(), found.inside.clone()));
+    }
     let mount = mount_of(&path)?;
     let inside = path
         .strip_prefix(&mount.path)
@@ -75,6 +89,7 @@ pub fn checkout(anchor: &Path) -> Option<String> {
             home,
             project,
             branch,
+            ..
         } => key(&["layerfs-branch", &home, &project, &branch, &inside]),
         Identity::Unknown { mount } => key(&["layerfs-unknown-branch", &mount, &inside]),
     })
@@ -114,33 +129,9 @@ fn identify(mount: &Mount) -> Option<Identity> {
     names
         .entry(key.clone())
         .or_insert_with(|| {
-            let root = root();
-            let (code, out, _) = util::capture(
-                &util::strings(&[
-                    "layerfs",
-                    "workspace",
-                    "list",
-                    "--sandbox",
-                    "host",
-                    "--limit",
-                    "1000",
-                    "--detail",
-                    "--json",
-                    "--caller",
-                    "harness",
-                ]),
-                Path::new("/"),
-                ASK_TIMEOUT,
-                &[],
-            );
-            let named = (code == 0)
-                .then(|| named(&out, &mount.path))
-                .flatten()
-                .map(|(project, branch)| Identity::Known {
-                    home: root.to_string_lossy().into_owned(),
-                    project,
-                    branch,
-                });
+            let named = ask(&["workspace", "list", "--sandbox", "host", "--limit", "1000"])
+                .ok()
+                .and_then(|answer| named(&answer, &mount.path));
             named.or_else(|| mount.certain.then_some(Identity::Unknown { mount: key }))
         })
         .clone()
@@ -155,10 +146,9 @@ fn root() -> PathBuf {
     util::realpath(&root)
 }
 
-/// The project and Branch the answer of `workspace list` gives the Workspace mounted at `mount`; `None`
+/// The Workspace the answer of `workspace list` gives the Workspace mounted at `mount`; `None`
 /// unless exactly one row is mounted there.
-fn named(answer: &str, mount: &Path) -> Option<(String, String)> {
-    let answer: Value = serde_json::from_str(answer).ok()?;
+fn named(answer: &Value, mount: &Path) -> Option<Identity> {
     let mut rows = answer.get("items")?.as_array()?.iter().filter(|row| {
         row.get("path")
             .and_then(Value::as_str)
@@ -168,13 +158,354 @@ fn named(answer: &str, mount: &Path) -> Option<(String, String)> {
     if rows.next().is_some() {
         return None;
     }
-    let text = |name: &str| {
-        row.get(name)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(String::from)
+    known_as(row)
+}
+
+/// The identity a row of `workspace list` gives.
+fn known_as(row: &Value) -> Option<Identity> {
+    Some(Identity::Known {
+        home: root().to_string_lossy().into_owned(),
+        project: text(row, "project")?,
+        branch: text(row, "branch")?,
+        workspace: text(row, "workspace")?,
+    })
+}
+
+fn text(value: &Value, name: &str) -> Option<String> {
+    value
+        .get(name)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(String::from)
+}
+
+/// The JSON answer of a `layerfs` command.
+fn ask(args: &[&str]) -> Result<Value> {
+    match answer(args)? {
+        Ok(answer) => Ok(answer),
+        Err(refusal) => bail!("`layerfs {}`: {}", args.join(" "), said(&refusal)),
+    }
+}
+
+fn said(refusal: &Value) -> String {
+    util::one_line(&text(refusal, "message").unwrap_or_default(), 300)
+}
+
+/// The JSON answer of a `layerfs` command, or its refusal, which is JSON too, on stderr.
+fn answer(args: &[&str]) -> Result<std::result::Result<Value, Value>> {
+    let mut argv = vec!["layerfs"];
+    argv.extend(args);
+    argv.extend(["--detail", "--json", "--caller", "harness"]);
+    let (code, out, error) = util::capture(&util::strings(&argv), Path::new("/"), ASK_TIMEOUT, &[]);
+    if code == 0 {
+        if let Ok(answer) = serde_json::from_str::<Value>(&out) {
+            return Ok(Ok(answer));
+        }
+    }
+    match serde_json::from_str::<Value>(&error) {
+        Ok(refusal) if code != 0 && text(&refusal, "error").is_some() => Ok(Err(refusal)),
+        _ => bail!("`layerfs {}`: {}", args.join(" "), util::one_line(&error, 300)),
+    }
+}
+
+/// Every uncommitted change of a Workspace: its path from the root, what happened, whether it is a folder.
+fn changes(workspace: &str) -> Result<Vec<(String, String, bool)>> {
+    let mut found = Vec::new();
+    let mut cursor = String::new();
+    loop {
+        let mut args = vec!["workspace", "changes", workspace, "--limit", "1000"];
+        if !cursor.is_empty() {
+            args.extend(["--cursor", &cursor]);
+        }
+        let page = ask(&args)?;
+        let Some(items) = page.get("items").and_then(Value::as_array) else {
+            bail!("`layerfs workspace changes {workspace}` listed nothing harness can read");
+        };
+        if page.get("partial").and_then(Value::as_bool) != Some(false) {
+            bail!("`layerfs workspace changes {workspace}` could not list every change");
+        }
+        for item in items {
+            let (Some(path), Some(change)) = (text(item, "path"), text(item, "change")) else {
+                bail!("`layerfs workspace changes {workspace}` gave a change with no path");
+            };
+            found.push((path, change, text(item, "type").as_deref() == Some("dir")));
+        }
+        match text(&page, "next_cursor") {
+            Some(next) => cursor = next,
+            None => return Ok(found),
+        }
+    }
+}
+
+/// What a check at `root` can read and git does not see: the Commit the Workspace stands on, and its
+/// uncommitted changes to files git ignores. A check that passed says nothing once an ignored dependency
+/// is changed, and git's own id of the tree stays the same then.
+///
+/// The outer `None`: `root` is in no Workspace, and git is all there is. The inner one: LayerFS did not say,
+/// and nothing remembered may stand in for a run. `state` is harness's own folder.
+pub fn unseen(root: &Path, state: &str) -> Option<Option<String>> {
+    let (Identity::Known { workspace, .. }, _) = locate(root)? else {
+        return Some(None);
     };
-    Some((text("project")?, text("branch")?))
+    // A stand-in has no files of its own to look at.
+    let mount = mount_of(&util::realpath(root))?;
+    Some(unseen_in(&workspace, &mount.path, root, state).ok())
+}
+
+fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<String> {
+    let status = ask(&["workspace", "status", workspace])?;
+    let Some(commit) = text(&status, "commit") else {
+        bail!("`layerfs workspace status {workspace}` named no Commit");
+    };
+    let (code, top, _) = util::git(root, &["rev-parse", "--show-toplevel"]);
+    let repository = (code == 0).then(|| util::realpath(Path::new(&top)));
+    let own = (!state.is_empty()).then(|| util::realpath(root).join(state));
+    let mut asked = String::new();
+    let mut rows = Vec::new();
+    for (path, change, folder) in changes(workspace)? {
+        let path = mount.join(path.trim_start_matches('/'));
+        if own.as_ref().is_some_and(|own| path.starts_with(own)) {
+            continue;
+        }
+        match repository.as_ref().and_then(|top| path.strip_prefix(top).ok()) {
+            // Naming the tree, and looking at it, writes here.
+            Some(inside) if inside.starts_with(".git") => continue,
+            Some(inside) => {
+                asked += &format!("{}{}\0", inside.display(), if folder { "/" } else { "" });
+                rows.push((path.clone(), change, Some(inside.to_path_buf())));
+            }
+            None => rows.push((path, change, None)),
+        }
+    }
+    let ignored = match &repository {
+        Some(top) if !asked.is_empty() => ignored(top, &asked)?,
+        _ => Default::default(),
+    };
+    let mut seen: Vec<String> = rows
+        .into_iter()
+        .filter(|(_, _, inside)| inside.as_ref().is_none_or(|inside| ignored.contains(inside)))
+        .map(|(path, change, _)| {
+            use std::os::unix::fs::MetadataExt;
+            let now = std::fs::symlink_metadata(&path)
+                .map(|now| {
+                    format!(
+                        "{} {} {}.{} {}.{}",
+                        now.mode(),
+                        now.size(),
+                        now.mtime(),
+                        now.mtime_nsec(),
+                        now.ctime(),
+                        now.ctime_nsec()
+                    )
+                })
+                .unwrap_or_default();
+            format!("{change} {} {now}", path.display())
+        })
+        .collect();
+    seen.sort();
+    seen.dedup();
+    Ok(util::digest(&format!("{commit}\0{}", seen.join("\0")), 24))
+}
+
+/// Which of the NUL-ended `paths` git ignores in the repository at `top`.
+fn ignored(top: &Path, paths: &str) -> Result<std::collections::HashSet<PathBuf>> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("git")
+        .args(["check-ignore", "-z", "--stdin"])
+        .current_dir(top)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = child.stdin.take().expect("a piped stdin");
+    let paths = paths.to_string();
+    // git answers while it reads: written from here, a long list would fill both pipes.
+    let writer = std::thread::spawn(move || util::feed(&mut input, paths.as_bytes()));
+    let output = child.wait_with_output()?;
+    let written = writer.join().map(|written| written.is_ok()).unwrap_or(false);
+    // 1 is git's "none of them".
+    if !written || !matches!(output.status.code(), Some(0 | 1)) {
+        bail!("git could not say which changed files it ignores");
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(|path| PathBuf::from(path.trim_end_matches('/')))
+        .collect())
+}
+
+/// A folder on this computer that stands for a Workspace's Commit: what is read there is the Commit's, and
+/// its place and checkout are the Workspace's.
+struct StandIn {
+    dir: PathBuf,
+    identity: Identity,
+    inside: String,
+}
+
+fn stand_ins() -> std::sync::MutexGuard<'static, Vec<StandIn>> {
+    static ALL: Mutex<Vec<StandIn>> = Mutex::new(Vec::new());
+    ALL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What a verification of a Workspace is about.
+pub struct Subject {
+    pub workspace: String,
+    pub project: String,
+    pub branch: String,
+    /// The Branch's head, and the root that names every byte of its tree, ignored files included.
+    pub commit: String,
+    pub root: String,
+    /// Where its commands run: the Sandbox's image, or this computer.
+    pub environment: String,
+    /// Holds the Commit's `.harness/project.toml`, for as long as this value lives.
+    dir: util::TempDir,
+}
+
+impl Drop for Subject {
+    fn drop(&mut self) {
+        let dir = util::realpath(self.dir.path());
+        stand_ins().retain(|stand_in| stand_in.dir != dir);
+    }
+}
+
+impl Subject {
+    pub fn dir(&self) -> PathBuf {
+        util::realpath(self.dir.path())
+    }
+
+    /// What evidence about it says of where it ran.
+    pub fn record(&self, contract: &str) -> Value {
+        serde_json::json!({
+            "project": self.project, "branch": self.branch, "commit": self.commit, "root": self.root,
+            "workspace": self.workspace, "environment": self.environment, "contract": contract,
+        })
+    }
+
+    /// Whether the Workspace holds the Commit and nothing else, and why not.
+    pub fn at_rest(&self) -> Result<Option<String>> {
+        let status = ask(&["workspace", "status", &self.workspace])?;
+        if text(&status, "commit").as_ref() != Some(&self.commit)
+            || text(&status, "branch_head").as_ref() != Some(&self.commit)
+        {
+            return Ok(Some(format!(
+                "{} does not stand on the head of {}: run this again once nothing commits to the Branch, or \
+                 mount it afresh",
+                self.workspace, self.branch
+            )));
+        }
+        let mut changed = changes(&self.workspace)?;
+        // `git status` alone writes these, and they say nothing the Commit does not.
+        changed.retain(|(path, ..)| {
+            path != "/.git" && path != "/.git/index" && !path.starts_with("/.git/objects")
+        });
+        Ok(changed.first().map(|(path, ..)| {
+            format!(
+                "{} has {} uncommitted change{} ({path}{}): evidence is about a Commit, so commit first \
+                 with `layerfs workspace commit {}`",
+                self.workspace,
+                changed.len(),
+                if changed.len() == 1 { "" } else { "s" },
+                if changed.len() == 1 { "" } else { ", …" },
+                self.workspace
+            )
+        }))
+    }
+
+    /// Whether the Branch still ends at the Commit.
+    pub fn is_head(&self) -> Result<bool> {
+        let branch = ask(&["branch", "get", &self.project, &self.branch])?;
+        Ok(text(&branch, "commit").as_ref() == Some(&self.commit))
+    }
+}
+
+/// The head Commit of the Branch mounted as `workspace`, with a folder that stands for it.
+pub fn subject(workspace: &str) -> Result<Subject> {
+    let Some((sandbox, _)) = workspace.split_once(':') else {
+        bail!("{workspace:?} is not a LayerFS workspace: write <sandbox>:<name>, as `layerfs workspace list` does");
+    };
+    let listed = ask(&["workspace", "list", "--sandbox", sandbox, "--limit", "1000"])?;
+    let row = listed
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|row| text(row, "workspace").as_deref() == Some(workspace));
+    let Some(identity) = row.and_then(known_as) else {
+        bail!("LayerFS workspace {workspace} is not mounted (`layerfs workspace list`)");
+    };
+    let Identity::Known {
+        project, branch, ..
+    } = &identity
+    else {
+        unreachable!("a row names its Workspace");
+    };
+    let (project, branch) = (project.clone(), branch.clone());
+    let head = ask(&["branch", "get", &project, &branch])?;
+    let (Some(commit), Some(root)) = (text(&head, "commit"), text(&head, "root")) else {
+        bail!("`layerfs branch get {project} {branch}` named no Commit and root");
+    };
+    let environment = if sandbox == "host" {
+        crate::evidence::platform()
+    } else {
+        let about = ask(&["sandbox", "get", sandbox])?;
+        let Some(image) = text(&about, "image") else {
+            bail!("`layerfs sandbox get {sandbox}` named no image");
+        };
+        format!("{} {image}", text(&about, "platform").unwrap_or_default())
+    };
+    // `None` when the Commit has no such file. Any other refusal is an error, and never reads as that.
+    let read = |path: &str| -> Result<Option<Value>> {
+        match answer(&["file", "read", &project, &branch, path, "--at", &commit])? {
+            Ok(file) => Ok(Some(file)),
+            Err(refusal) if text(&refusal, "error").as_deref() == Some("NotFound") => Ok(None),
+            Err(refusal) => bail!("`layerfs file read {project} {branch} {path}`: {}", said(&refusal)),
+        }
+    };
+    let contract = read("/.harness/project.toml")?.unwrap_or_default();
+    let Some(terms) = contract.get("text").and_then(Value::as_str) else {
+        bail!("{project} {branch} has no .harness/project.toml to read at Commit {commit}");
+    };
+    if contract.get("size").and_then(Value::as_u64) != Some(terms.len() as u64) {
+        bail!("{project}: .harness/project.toml is too long for LayerFS to answer whole");
+    }
+    let dir = util::TempDir::new("harness-layerfs-")?;
+    std::fs::create_dir_all(dir.path().join(".harness"))?;
+    std::fs::write(dir.path().join(".harness/project.toml"), terms)?;
+    // A mount of the project is known by its git directory: this has to be the same place.
+    let inside = if read("/.git/HEAD")?.is_some() { ".git" } else { "" };
+    stand_ins().push(StandIn {
+        dir: util::realpath(dir.path()),
+        identity,
+        inside: inside.to_string(),
+    });
+    Ok(Subject {
+        workspace: workspace.to_string(),
+        project,
+        branch,
+        commit,
+        root,
+        environment,
+        dir,
+    })
+}
+
+/// The command line that runs `command` in the Workspace. `--progress` names the run, for [`stop`].
+pub fn exec(workspace: &str, command: &str) -> Vec<String> {
+    util::strings(&[
+        "layerfs", "workspace", "exec", workspace, command, "--progress", "--caller", "harness",
+    ])
+}
+
+/// Stop the run whose output is `log`. Ending `layerfs` leaves the command running in the Workspace, and
+/// `workspace cancel` alone would stop the agent's commands too.
+pub fn stop(workspace: &str, log: &str) {
+    let run = log
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|line| text(&line, "exec"));
+    if let Some(run) = run {
+        let _ = ask(&["workspace", "cancel", workspace, "--exec", &run]);
+    }
 }
 
 #[cfg(test)]
@@ -276,7 +607,8 @@ fn kernel_mount(path: &Path) -> Option<Mount> {
 
 #[cfg(test)]
 pub mod fake {
-    //! A computer with LayerFS mounts, for tests: a mount table and a `layerfs` command that lists them.
+    //! A computer with LayerFS mounts, for tests: a mount table and a `layerfs` command that lists them,
+    //! runs a command in the folder `there`, and answers anything else from a file, or that it is not found.
     use super::*;
 
     pub struct Computer {
@@ -290,7 +622,18 @@ pub mod fake {
             let dir = util::TempDir::new("layerfs-").unwrap();
             // A child writes the command: a test on another thread that forks while this process has it
             // open for writing would make it "Text file busy".
-            let write = r#"mkdir bin && printf '#!/bin/sh\ncat "%s/answer.json"\n' "$PWD" >bin/layerfs && chmod +x bin/layerfs"#;
+            let write = r#"mkdir bin there && { printf '#!/bin/sh\nhere="%s"\n' "$PWD"; cat <<'END'
+case "$1 $2" in
+  "workspace list") name=answer.json ;;
+  "workspace exec") echo '{"exec":"exec-1"}' >&2; cd "$here/there" && exec sh -c "$4" ;;
+  "file read") name="file$(echo "$5" | tr / _)" ;;
+  *) name="$1-$2" ;;
+esac
+[ -e "$here/$name" ] && exec cat "$here/$name"
+echo '{"error":"NotFound","message":"no '"$name"'"}' >&2
+exit 1
+END
+} >bin/layerfs && chmod +x bin/layerfs"#;
             let (code, _, error) = util::capture(
                 &util::strings(&["sh", "-c", write]),
                 dir.path(),
@@ -310,6 +653,41 @@ pub mod fake {
                 self.dir.path().join("bin").display(),
                 std::env::var("PATH").unwrap_or_default()
             )
+        }
+
+        /// What `layerfs <name>`, as in `branch-get`, answers from now on.
+        pub fn say(&self, name: &str, answer: Value) {
+            std::fs::write(self.dir.path().join(name), answer.to_string()).unwrap();
+        }
+
+        /// The Workspace stands on `commit`, its Branch's head, with these uncommitted (path, change).
+        pub fn stand(&self, commit: &str, changes: &[(&str, &str)]) {
+            self.say("workspace-status", serde_json::json!({"commit": commit, "branch_head": commit}));
+            self.say("branch-get", serde_json::json!({"commit": commit, "root": format!("root-{commit}")}));
+            let items: Vec<Value> = changes
+                .iter()
+                .map(|(path, change)| serde_json::json!({"path": path, "change": change}))
+                .collect();
+            self.say(
+                "workspace-changes",
+                serde_json::json!({"items": items, "next_cursor": null, "partial": false}),
+            );
+        }
+
+        /// Commit `project.toml` with this verification command.
+        pub fn gate(&self, verify: &str) {
+            let terms = format!("[project]\nid = \"demo\"\n\n[gates]\nverify = \"{verify}\"\n");
+            self.say(
+                "file_.harness_project.toml",
+                serde_json::json!({"text": terms, "size": terms.len()}),
+            );
+        }
+
+        /// Mount `branch` of `project` in the Sandbox `box`: nothing of it is on this computer.
+        pub fn mount_in_sandbox(&self, project: &str, branch: &str) {
+            let row = serde_json::json!({"workspace": format!("box:{branch}"), "project": project,
+                "branch": branch, "path": "/layerfs/workspaces/x"});
+            self.say("answer.json", serde_json::json!({ "items": [row] }));
         }
 
         /// Mount these (path, project, branch) and nothing else. An empty project is a mount the records
@@ -374,20 +752,25 @@ mod tests {
     #[test]
     fn a_name_needs_exactly_one_row_at_the_mount() {
         let row = |path: &str, branch: &str| {
-            serde_json::json!({"path": path, "project": "shop/api", "branch": branch})
+            serde_json::json!({"path": path, "project": "shop/api", "branch": branch, "workspace": "host:w"})
         };
-        let answer = |rows: Vec<Value>| serde_json::json!({ "items": rows }).to_string();
+        let answer = |rows: Vec<Value>| serde_json::json!({ "items": rows });
         let at = Path::new("/no/such/mount");
         assert_eq!(
             named(&answer(vec![row("/no/such/other", "a"), row("/no/such/mount", "b")]), at),
-            Some(("shop/api".to_string(), "b".to_string()))
+            Some(Identity::Known {
+                home: root().to_string_lossy().into_owned(),
+                project: "shop/api".into(),
+                branch: "b".into(),
+                workspace: "host:w".into(),
+            })
         );
         assert_eq!(named(&answer(vec![row("/no/such/other", "a")]), at), None);
         assert_eq!(
             named(&answer(vec![row("/no/such/mount", "a"), row("/no/such/mount", "b")]), at),
             None
         );
-        assert_eq!(named("not json", at), None);
+        assert_eq!(named(&Value::Null, at), None);
         assert_eq!(named(&answer(vec![serde_json::json!({"path": "/no/such/mount"})]), at), None);
     }
 }

@@ -64,7 +64,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `clock` | 时间模式、等待预算、在场状态 |
 | `auth` | 策略、请求、连续批准、长期授权、谁在答复、自我保护 |
 | `shell`, `tripwires` | 按 shell 实际执行的方式读取命令行；模式无法表达的检测器 |
-| `layerfs` | 挂载的 Workspace 属于哪个 LayerFS 项目和分支 |
+| `layerfs` | Workspace 属于哪个 LayerFS 项目和分支，以及其中 git 看不到的内容 |
 | `contract` | 工程师已接受的项目契约，以及什么算放松它 |
 | `lineage` | 进程祖先关系：这个 shell 是 Agent 工具的吗？ |
 | `evidence`、`seal` | 记录下来的运行、保留期，以及记录是否仍是当时的内容 |
@@ -148,6 +148,14 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 **为什么。** 每个 Workspace 都带着一份完整的 `.git`，所以同一项目的两个分支看起来像两个仓库：授权到挂载点为止，各自第一次出现的契约都被信任。同一路径又会先后挂载不同分支，后来的分支会接到前一个分支的任务。这里不读目录树里的任何文件，因为目录树是 Agent 写的。
 
 **代价。** 每个进程一次 `layerfs` 命令，只在 LayerFS 挂载里发生。它和 `git` 一样从 `PATH` 上找。分支按名字识别：删掉后用同名重建的分支算同一个检出。`layerfs project export` 导出的文件夹是普通目录，有自己的位置。
+
+### 从外面验证 Sandbox
+
+**决定。** harness 在主机上运行，用句柄和公开的 `layerfs` 命令访问 LayerFS Workspace，无论它挂载在本机还是 Sandbox 里。`harness verify --workspace` 用 LayerFS root、命令、生效的契约和运行环境来标识一次通过。
+
+**为什么。** 把记录和批准挂进 Sandbox，Agent 就能改写它们。root 覆盖 git 忽略的文件，所以依赖变了，旧的通过结果就不再有效。两种 Workspace 走同一条路径，也就不需要安装任何东西。
+
+**代价。** 证据针对 Commit，所以要先提交再验证；Sandbox 里的 Agent 没有钩子。在本机挂载的 Workspace 里，每个新 Commit 都会让门禁多跑一次，因为不知道它改了哪些被忽略的文件。
 
 ### 手头任务属于一个检出
 

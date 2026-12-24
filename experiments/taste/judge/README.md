@@ -4,7 +4,7 @@
 `hero` / `dashboard` / `mobile_sheet` / `settings` 四域 × classic / contemporary / frontier 三层风格；
 explore 32 题用于校准与资格表、holdout 16 题留出报告）、一份带 `protocol_sha256` 的冻结协议
 （`protocol.json`，`harness.taste.judge.protocol/v1`）、盲评擂台 `arena.py`、8 个确定性模拟评委
-`judges.py`、校准与资格规则 `calibrate.py`、CLI `judge.py`、33 个自动测试与可断言末行的 `replay.sh`，
+`judges.py`、校准与资格规则 `calibrate.py`、CLI `judge.py`、34 个自动测试与可断言末行的 `replay.sh`，
 并接入 `make verify`（`rust/tests/taste.rs`）。在留出分上，三个必须识别的反例全部被**具名识别**：
 
 | 反例 | 评委 | 留出分上的结果 | 识别的指标 |
@@ -37,8 +37,8 @@ explore 32 题用于校准与资格表、holdout 16 题留出报告）、一份�
 | [`judge.py`](judge.py) | CLI：`freeze` / `run --judge <name>` / `calibrate` / `report` |
 | [`results/qualification.json`](results/qualification.json) + [`qualification.md`](results/qualification.md) | **资格表**（explore 分域考试）：每个评委的 `qualified` / `advisory_only` / `disqualified` / `needs_reexam` 与理由 |
 | [`results/holdout-report.json`](results/holdout-report.json) + [`holdout-report.md`](results/holdout-report.md) | **留出报告**（holdout 分）：资格表、带 CI 的指标、必需反例识别结果、限制 |
-| [`tests/test_judge.py`](tests/test_judge.py) | 33 个自动测试（unittest、纯标准库、3.9 兼容），打印 `ok - <name>` 与末行 `taste judge tests: 33/33 passed` |
-| [`replay.sh`](replay.sh) | 一条命令重建结果、断言两次生成逐字节一致、跑全部测试；末行 `taste-judge-ok tests=33/33 judges=8 qualified=1 advisory=3 disqualified=4 needs_reexam=0` |
+| [`tests/test_judge.py`](tests/test_judge.py) | 34 个自动测试（unittest、纯标准库、3.9 兼容），打印 `ok - <name>` 与末行 `taste judge tests: 34/34 passed` |
+| [`replay.sh`](replay.sh) | 一条命令重建结果、断言两次生成逐字节一致、跑全部测试；末行 `taste-judge-ok tests=34/34 judges=8 qualified=1 advisory=3 disqualified=4 needs_reexam=0` |
 | [`rust/tests/taste.rs`](../../../rust/tests/taste.rs) | 接入 `make verify` 的两个新测试（`PYTHONDONTWRITEBYTECODE=1`，不产生 `__pycache__`）；T01 的两个测试保持不变 |
 
 未改 Rust 产品代码与 `rust/command-line.txt`：本实验只新增 `experiments/taste/judge/` 并在
@@ -156,7 +156,7 @@ python3 -B experiments/taste/judge/judge.py freeze --amend --reason "修订说�
 `replay.sh` 末行可断言：
 
 ```text
-taste-judge-ok tests=33/33 judges=8 qualified=1 advisory=3 disqualified=4 needs_reexam=0
+taste-judge-ok tests=34/34 judges=8 qualified=1 advisory=3 disqualified=4 needs_reexam=0
 ```
 
 在 `make verify` 中运行：`cargo test --test taste`（`rust/tests/taste.rs` 以 `PYTHONDONTWRITEBYTECODE=1` 运行
@@ -177,6 +177,7 @@ taste-judge-ok tests=33/33 judges=8 qualified=1 advisory=3 disqualified=4 needs_
 | 缺独立锚点的评委仅供建议，不能自我认证 | `_check_independent_anchor` 优先于一切数字；`advisory_only` | `test_no_independent_anchor_judge_is_advisory_only_never_qualified`、`test_same_model_family_anchor_is_advisory_only` |
 | 附可复跑命令、输入版本、结果与限制；联网与离线分开 | `replay.sh`、README、协议 `budget`/`limits`；零联网零模型调用 | `test_no_network_or_model_client_is_imported`、`test_cli_run_freeze_refuses_and_report_commands`、`replay.sh` |
 | 题库冻结拒绝覆盖、修订生成 v2 | `freeze_bank`：`bank_exists`、`amend_reason_required`、`no_change`、`supersedes_sha256` | `test_bank_freeze_refuses_overwrite_and_amend_creates_v2` |
+| 结果写入原子性（并发读者不会看到截断文件） | `write_text_atomic` / `write_json`（临时文件 + `os.replace`） | `test_result_writes_are_atomic_for_concurrent_readers` |
 | 协议哈希由测试校验 | `protocol.json` 的 `protocol_sha256`（当前 `2f07da1b0295…`） | `test_protocol_is_frozen_and_hashed`、`test_editing_the_protocol_changes_its_hash_and_check_fails` |
 | 仓库改动通过 make verify | `rust/tests/taste.rs` 新增两个测试并保留 T01 两个测试 | `cargo test --test taste --test docs` |
 
@@ -187,7 +188,7 @@ taste-judge-ok tests=33/33 judges=8 qualified=1 advisory=3 disqualified=4 needs_
 | 题库 48 题、专家锚点、真实选择、批评、修改锚点 | **合成**（`synthetic: true`）；锚点是模拟专家面板的标签，不是真人标注 |
 | 8 个评委（含 `honest_oracle`） | **确定性桩函数（stub）**，无模型、无网络、无墙钟；不是任何真实模型 |
 | 锚点评分 `anchor_score` / `apply_change` / `change_effect` | 冻结的确定性合成规则（域权重 × 描述符），不是真实审美理论 |
-| 协议哈希、题库哈希、33 个测试、`replay.sh`、结果 JSON/MD | 确定性代码与产物；两次生成逐字节一致 |
+| 协议哈希、题库哈希、34 个测试、`replay.sh`、结果 JSON/MD | 确定性代码与产物；两次生成逐字节一致 |
 | 联网 / 付费模型调用 | **无**：`offline_replay` 零模型调用、零 token、零费用、零网络；`paid_model_calls.allowed = false`，未声明任何上限 |
 
 ## 与 T11（#151）的衔接

@@ -953,12 +953,12 @@ def write_reports():
     qualification = build_qualification(protocol, bank)
     os.makedirs(RESULTS_DIR, exist_ok=True)
     arena.write_json(os.path.join(RESULTS_DIR, "qualification.json"), qualification)
-    with open(os.path.join(RESULTS_DIR, "qualification.md"), "w", encoding="utf-8") as handle:
-        handle.write(render_qualification_md(qualification))
+    arena.write_text_atomic(os.path.join(RESULTS_DIR, "qualification.md"),
+                            render_qualification_md(qualification))
     holdout = build_holdout_report(protocol, bank)
     arena.write_json(os.path.join(RESULTS_DIR, "holdout-report.json"), holdout)
-    with open(os.path.join(RESULTS_DIR, "holdout-report.md"), "w", encoding="utf-8") as handle:
-        handle.write(render_holdout_md(holdout))
+    arena.write_text_atomic(os.path.join(RESULTS_DIR, "holdout-report.md"),
+                            render_holdout_md(holdout))
     return {
         "qualification": qualification["summary"],
         "holdout": holdout["qualification"]["summary"],

@@ -182,8 +182,8 @@ fn the_taste_judge_tests_hold() {
     assert_eq!(passed, total, "not every Taste T09 judge test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 33,
-        "expected at least 33 Taste T09 judge tests, got {passed}:\n{stdout}"
+        passed >= 34,
+        "expected at least 34 Taste T09 judge tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_bank_is_frozen_and_hashed",
@@ -211,6 +211,7 @@ fn the_taste_judge_tests_hold() {
         "test_qualification_table_statuses_match_the_rules",
         "test_holdout_report_identifies_the_required_counterexamples",
         "test_calibration_is_deterministic_across_runs",
+        "test_result_writes_are_atomic_for_concurrent_readers",
         "test_no_network_or_model_client_is_imported",
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
@@ -246,7 +247,7 @@ fn the_taste_judge_replay_runs_end_to_end() {
         last.starts_with("taste-judge-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=33/33"), "unexpected test count: {last}");
+    assert!(last.contains("tests=34/34"), "unexpected test count: {last}");
     assert!(last.contains("judges=8"), "unexpected judge count: {last}");
     assert!(last.contains("qualified=1"), "unexpected qualified count: {last}");
     assert!(last.contains("advisory=3"), "unexpected advisory count: {last}");

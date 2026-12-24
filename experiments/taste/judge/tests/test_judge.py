@@ -864,6 +864,27 @@ class ResultsAndReplayTest(unittest.TestCase):
         on_disk = load(os.path.join(RESULTS, "holdout-report.json"))
         self.assertEqual(canonical_digest(fresh), canonical_digest(on_disk))
 
+    def test_result_writes_are_atomic_for_concurrent_readers(self):
+        tmp = tempfile.mkdtemp(prefix="taste-judge-atomic-")
+        try:
+            path = os.path.join(tmp, "out.json")
+            arena.write_json(path, {"a": 1})
+            first_inode = os.stat(path).st_ino
+            arena.write_json(path, {"a": 2})
+            self.assertEqual(load(path), {"a": 2})
+            self.assertNotEqual(os.stat(path).st_ino, first_inode)
+            # A reader that opens while a rewrite is happening sees either the old or the new
+            # complete document: os.replace swaps a fully written temp file in, never a truncation.
+            seen = set()
+            for index in range(40):
+                arena.write_json(path, {"a": index, "pad": "x" * 5000})
+                seen.add(json.dumps(load(path), sort_keys=True))
+            self.assertEqual(len(seen), 40)
+            leftovers = [name for name in os.listdir(tmp) if name != "out.json"]
+            self.assertEqual(leftovers, [], "temp files left behind: %r" % (leftovers,))
+        finally:
+            shutil.rmtree(tmp)
+
     def test_cli_run_freeze_refuses_and_report_commands(self):
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         run = subprocess.run([PYTHON, "-B", CLI, "run", "--judge", "honest_oracle", "--split", "holdout"],

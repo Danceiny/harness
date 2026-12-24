@@ -381,6 +381,15 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
     }
+    if matches!(run.event.as_str(), "session-start" | "prompt" | "stop" | "session-end") {
+        let root = run.project.as_ref().map(|project| project.root.clone());
+        quiet("reclaim", || crate::reclaim::kick(root.as_deref()));
+    }
+    if matches!(run.event.as_str(), "session-start" | "prompt") && !run.delegated() {
+        if let Some(notice) = crate::reclaim::take_notice() {
+            run.say(&format!("{MARK} {notice}"));
+        }
+    }
     if run.event == "session-start" && !run.delegated() && !run.driven() {
         if let Some(notice) = crate::update::take_notice() {
             // Claude Code shows `systemMessage` to the person; elsewhere the agent passes it on.
@@ -1764,6 +1773,9 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     save_session(run, &mut state)?;
+    if let Some(told) = quiet("leases", || note_started(run, &state, &tool)).flatten() {
+        run.say(&told);
+    }
     // Only structured writes to the user delivery directory are strong enough here.
     // Shell scripts and generated files are covered by the actual links at Stop.
     if matches!(tool.as_str(), "Write" | "Edit" | "write_file") && !run.delegated() {
@@ -1974,6 +1986,7 @@ fn stop(run: &mut Run) -> Result<()> {
     let message = message.as_str();
     let mut state = load_session(run);
     let task = session_task(run, &state)?;
+    quiet("leases", || note_left(run, &state));
     if !state.pending_outputs.is_empty() {
         let reason=format!("Expected delivery has no task: {}. Bind the request to an active task before reporting completion. Do not repeat a write.",state.pending_outputs.join(", "));
         return refuse_stop(
@@ -2778,6 +2791,14 @@ fn session_end(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let mut state = load_session(run);
+    // `/clear` and `/resume` end a session inside an agent that goes on: what it started is given back
+    // when that agent is gone.
+    if !run.session.is_empty() && !matches!(run.text("reason").as_str(), "clear" | "resume") {
+        quiet("leases", || {
+            note_left(run, &state)?;
+            crate::leases::end_session(&session_name(&run.session))
+        });
+    }
     let mut transcript = run.text("transcript_path");
     if transcript.is_empty() {
         transcript = state.transcript.clone();
@@ -2820,6 +2841,47 @@ fn session_end(run: &mut Run) -> Result<()> {
         fields.push(("transcript_not_kept", Value::String(not_kept)));
     }
     journal::log("session.end", run.project.as_ref(), fields);
+    Ok(())
+}
+
+/// Register what the command that just returned left running. What to tell the agent, if anything.
+fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<String>> {
+    let input = run.payload.get("tool_input").cloned();
+    let (command, _) = auth::tool_fields(input.as_ref());
+    if command.is_empty() || run.session.is_empty() || matches!(tool, "Write" | "Edit" | "write_file") {
+        return Ok(None);
+    }
+    let background = run.payload["tool_input"]["run_in_background"] == Value::Bool(true);
+    let task = session_task(run, state)?;
+    let session = session_name(&run.session);
+    let owner = crate::reclaim::Owner {
+        project: run.project.as_ref().expect("the project is found"),
+        session: &session,
+        task: task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
+    };
+    let response = &run.payload["tool_response"];
+    let output = response["stdout"].as_str().or(response.as_str()).unwrap_or("");
+    let segments = auth::read(&command, &run.cwd);
+    // Where the process table takes a program to read, only a command that can leave something is worth it;
+    // the end of the turn finds the rest.
+    let look = !cfg!(target_os = "macos") || background || command.contains('&');
+    let mut made = if look { crate::reclaim::note_processes(&owner, background)? } else { Vec::new() };
+    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, &state.started)?;
+    made.extend(more);
+    let told = crate::reclaim::told(&made, &unknown);
+    Ok((!told.is_empty()).then(|| format!("{MARK} {told}")))
+}
+
+/// Register the processes of this session that still run while no call is in the foreground.
+fn note_left(run: &Run, state: &SessionState) -> Result<()> {
+    let task = session_task(run, state)?;
+    let session = session_name(&run.session);
+    let owner = crate::reclaim::Owner {
+        project: run.project.as_ref().expect("the project is found"),
+        session: if run.session.is_empty() { "" } else { &session },
+        task: task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
+    };
+    crate::reclaim::note_processes(&owner, true)?;
     Ok(())
 }
 

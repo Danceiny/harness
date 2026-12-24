@@ -370,7 +370,19 @@ harness gc --task T-20260301-load-test      # stop and remove what that task hol
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
 
-`leases` 项在任务仍持有东西时让任务保持打开，所以清理是完成的一部分，而不是人情。`harness gc --dry-run` 显示将会释放什么。
+**hook 只登记能证明归属的东西。** 每条命令返回后，以及每个回合结束时，harness 会把会话留下的东西登记到手头任务名下，并在命令返回后告诉 Agent：
+
+- 进程：环境里带有本会话的 `HARNESS_SESSION`，并且仍在 Agent 之下运行，或由它的 shell 留下。自行转为守护进程的（构建服务、`tmux`）可能还在为别人服务，`harness lease list` 把它列为未知（`unknown`），harness 不去动它；
+- 容器：`docker run -d` 打印了 ID，并且这行命令里没有别的东西可能打印它。Compose、Podman 和远程引擎启动的，会说明没有登记；
+- 工作树：本会话用 `git worktree add` 新建的。
+
+**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
+
+把进程和会话联系起来的是环境变量，目前只有 Claude Code 会把它传给自己运行的命令。在其他工具里什么也找不到，仍要用 `harness lease add`。macOS 会隐藏系统自带程序的环境变量。以上都是在 Linux 上用替身代替 Agent 工具运行的，还没有在真实会话里跑过。
+
+**资源吃紧。** 磁盘用到 90%，或五分钟负载达到每核 2 时，下一次发消息或开始会话会提醒一次，并指出登记的东西占用最多的任务（见[配置](configuration.zh-CN.md#engineertoml)里的 `[resources]`）。
+
+`leases` 项在任务仍持有你登记的东西时让任务保持打开，所以清理是完成的一部分，而不是人情。`harness gc --dry-run` 显示将会释放什么。
 
 租约属于任务、检出（`root`），以及用 `--env` 记录的环境。`dev` 里占 `:8080` 的开发服务器和 `staging` 里的
 `:8080` 是两条租约，不是一条；浏览器 profile 目录的路径里带着任务与环境，因此 Cookie 不会在两者之间共享：
@@ -382,7 +394,7 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 
 仍有活跃消费者的租约永远不会被回收：活着的进程、未到期的租约和未关闭的任务都会保住它。崩溃的拥有者（进程已死）
 立即到期，`harness gc` 会执行拥有者启动资源时登记在租约上的清理命令——对开发服务器就是终止它启动的进程组，
-因此不会留下未认领的监听。harness 只回收本工程师租出并登记的；从不主动搜索要删除的进程或路径。
+因此不会留下未认领的监听。harness 只回收登记在本工程师名下的东西。无论以什么身份运行，都不会向 1 号进程或正在运行这条命令的进程发信号。
 
 ## 报告
 

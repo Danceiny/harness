@@ -239,6 +239,10 @@ impl ArgSpec {
         self
     }
 
+    fn with_default(mut self, value: &'static str) -> Self {
+        self.default = Some(value);
+        self
+    }
     fn with_choices(mut self, choices: &'static [&'static str]) -> Self {
         self.choices = choices;
         self
@@ -576,6 +580,18 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "incident",
+            "Something is broken for users now: open it with a fact, or see what is in force.",
+            false,
+            vec![
+                opt("fact", "what shows it: an error rate, a customer impact, a failing check"),
+                opt("done", "what restored means, as a number that can be read"),
+                opt("due", "").with_value_name("WHEN").with_default("30m"),
+            ],
+            vec![text_opt("symptom", "what is broken, for whom")],
+        );
+        entry(
+            &mut all,
             "board",
             "Every open task, by priority; --team adds every engineer on this machine.",
             false,
@@ -702,6 +718,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task watch",
+            "Leave a task that comes due when the release should be looked at.",
+            false,
+            vec![
+                opt("in", "when to look, e.g. 1h, 1d, 7d").with_value_name("WHEN").with_default("7d"),
+                task_opt(),
+            ],
+            vec![text("signal", "what to look at and what it should be")],
+        );
+        entry(
+            &mut all,
             "task suggest-context",
             "Semantic task ids for a question (OpenViking); use with inquire --context or task relate.",
             false,
@@ -761,6 +788,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![task_opt(),opt("revision","expected remote version for a later readback")],
             vec![text("provider","feishu, ui, mail or a project delivery provider"), text("url","stable HTTPS entry")],
+        );
+        entry(
+            &mut all,
+            "task card",
+            "The requirement on one page: scope, acceptance, decisions, open questions, what is missing.",
+            false,
+            vec![task_opt()],
+            vec![],
         );
         entry(
             &mut all,
@@ -1059,6 +1094,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "evidence",
                     "what was checked, naming a run that passed (E-…) or the human's message that confirms it (M-…)",
                 ),
+                opt("quote", "the words in the message, the command or its output that show this item"),
                 opt("review", "digest from dod review (or, for checks, from dod check), required for a reviewed item"),
                 task_opt(),
             ],
@@ -1339,6 +1375,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("all_projects", "").with_long("all-projects"),
                 opt("expires", "").with_value_name("WHEN"),
                 opt("note", ""),
+                flag("incident", "hold it only while you have an incident declared; needs --like or a whole --scope"),
             ],
             vec![text_opt("scenario", "")],
         );
@@ -1996,6 +2033,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("all", "every project").with_short('a'),
                 flag("release_all", "release every lease, expired or not").with_long("release-all"),
                 flag("dry_run", "").with_long("dry-run"),
+                flag("auto", "only what is due without anybody asking, as the hooks do"),
                 task_opt(),
             ],
             vec![],
@@ -2013,6 +2051,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("needed_for", "what cannot move until it is done").with_long("for"),
                 opt("why", "why it cannot be done here"),
                 opt("by", "when it is needed, e.g. 3d, tomorrow").with_value_name("WHEN"),
+                opt("default", "for a question they decide: what is done until they answer"),
                 task_opt(),
             ],
             vec![text("what", "what must be done, in a sentence")],
@@ -2059,7 +2098,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "ask answer",
             "Record what was done or said in answer.",
             false,
-            vec![task_opt()],
+            vec![opt("from", "the human's message that carries it (M-n)").with_value_name("MESSAGE"), task_opt()],
             vec![text("id", ""), text("what", "what was done, or said")],
         );
         entry(
@@ -2868,13 +2907,14 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
-  task         new · fork · inquire · relate · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
+  task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   dod          the Definition of Done: list · add · rm · waive · attest · check
   checkpoint   note progress in the task's handoff
   handoff      print or check the handoff
   sync         task records live in the engineer home; export / import moves one
   done         close the task once everything passes
+  incident     something is broken for users now: open it, see which prepared steps may run
   board        every open task, by priority
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage

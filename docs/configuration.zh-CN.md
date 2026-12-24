@@ -163,6 +163,12 @@ dry_run = false
 [retention]
 evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 
+# --- what sessions leave behind ----------------------------------------------------------------
+[resources]
+auto_reclaim = true          # give back processes, containers and worktrees once their session or time is over
+disk_percent = 90            # say so once when a disk harness works on is this full; 0 never does
+load_per_core = 2.0          # the same for the five-minute load per core
+
 # --- updates -----------------------------------------------------------------------------------
 [update]
 auto = true                  # false on any engineer of this machine stops it for the one binary they share
@@ -368,6 +374,7 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 | `HARNESS_PROJECT` | 把这个目录当作项目，而不是从工作目录发现 |
 | `HARNESS_HUMAN_CHANNEL` | 由转发人的决定的聊天桥设置；只有名字列在 `[auth] channels` 中才被承认 |
 | `HARNESS_NOW` | 固定时钟（ISO 8601）——用于测试与回放 |
+| `HARNESS_HOUSEKEEPING` | `off`：hook 不归还任何东西，也不检查磁盘和负载——用于测试和回放 |
 | `HARNESS_APPLICATIONS` | 查找应用包的位置（默认 `/Applications`）——席位把它指向空目录 |
 | `HARNESS_BIN` | Agent 插件启动器（`bin/harness`）在既不在 `install.sh` 位置也不在 `PATH` 上时，去哪里找二进制 |
 | `HARNESS_SESSION`, `HARNESS_DELEGATED`, `HARNESS_DRIVEN`, `HARNESS_ROLE` | 由 harness 为它启动的进程设置；不需要你来设 |

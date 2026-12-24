@@ -48,10 +48,12 @@ harness [-C <dir>] <command> [<args>]
 |---|---|
 | `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式（→ [会话简报](concepts.zh-CN.md#会话简报)） |
 | `harness board` | 所有打开的任务及其理由：先是正在发生的损害，再是人说过的顺序，然后按 severity 和优先级；`--team` 加上本机所有工程师，只读；`--json` 输出[供其他程序读取的快照](#供其他程序读取的-json) |
+| `harness incident` | 用一个事实新建事故并请人宣布；不带参数时显示当前生效的事故和已准备的步骤 → [工程基本功](fundamentals.zh-CN.md#事故期间) |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
 | `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--layer <task\|module\|system\|cross_org\|platform>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
 | `harness task list` | 按优先级列出任务 |
 | `harness task show` | 显示一个任务 |
+| `harness task card` | 一页需求卡：范围、验收项、决定、未决疑问、变更，以及还没人说清的内容 |
 | `harness task focus` | 在当前检出拿起一个任务（每个检出一个手头任务：兄弟工作树各有各的）。让另一个活动任务让位由人决定：`--from M-n` 指名他们如此说的消息 |
 | `harness task detach` | 把当前会话（`HARNESS_SESSION` 或 `--session`）从任务上解绑，不改变全局任务状态 |
 | `harness task pause` | 放下任务；它留在看板上。人的决定：在终端，或用 `--from M-n` |
@@ -69,7 +71,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness dod list` | 该任务的完成含义 |
 | `harness dod add` | 添加验收项，可选带 `--check <command>` |
 | `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
-| `harness dod attest` | 为命令无法证明的项做证明，`--evidence` 要指明一次通过的运行（`E-…`）或人的消息（`M-…`） |
+| `harness dod attest` | 为命令无法证明的项做证明，`--evidence` 要指明一次通过的运行（`E-…`）或人的消息（`M-…`）；`--quote` 写出其中能说明这一项的原话 → [签收](fundamentals.zh-CN.md#签收) |
 | `harness dod waive` | 豁免一项，记入档案，带 `--why`；可选 `--until <when>`（到期后重新打开该项并留下一个后续任务）、`--compensate "<control>"` 和 `--because <class>`（优先级阶梯上的等级）。`harness dod waive risk` 豁免高风险改动的检查，只有人能做 |
 | `harness dod check` | 评估所有项。只有全部通过才退出 0；`--json` 供工具使用 |
 | `harness done` | 关闭任务：运行整套完成标准，仅在通过时关闭 |
@@ -80,10 +82,10 @@ harness [-C <dir>] <command> [<args>]
 | `harness inbox show` | 完整查看一条消息 |
 | `harness inbox add --summary "<summary>"` | 无钩子时补录脱敏摘要，仅保存在本地，不能代表用户叫停或决策。 |
 | `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理。新反馈必须选 `--scope personal`、`--scope task` 或 `--scope project`。项目要求需用 `--rule` 引用仓库规范或测试，详见[概念](concepts.zh-CN.md) |
-| `harness ask add` | 把别人要做的事记为草稿 |
+| `harness ask add` | 把别人要做的事记为草稿；`--default` 表示这是由对方拍板的疑问，并写明答复前先怎么做 |
 | `harness ask list` | 任务的请示，最早的在前（`--json`） |
 | `harness ask send` | 发送草稿请示——`--channel notify\|human\|other`，或用 `--channel engineer --to <engineer>` 发给本机另一位工程师 |
-| `harness ask answer` | 记录对方的答复或所做的事 |
+| `harness ask answer` | 记录对方的答复或所做的事；`--from M-n` 指明答复所在的消息 |
 | `harness ask reply` | 回复本工程师邮箱里的同伴请示；回复会送回提问方 |
 | `harness ask board` | 所有已发送但未答复的请示，按任务 |
 | `harness ask withdraw` | 请示不再需要：说明原因 |
@@ -194,7 +196,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lease add` | 登记任务启动的进程、路径、容器或工作树；`--env <name>` 记录它服务的环境（同一端口或 profile 名在不同环境里不是同一个东西） |
 | `harness lease list` | 当前持有什么 |
 | `harness lease release` | 立即归还一个 |
-| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据；`--dry-run` |
+| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据；`--dry-run`。`--auto` 是 hook 运行的方式：只处理无需请求就已到期的 |
 | `harness resource status` | 以 JSON 显示主机容量、压力、活跃命令持有者、优先级与等待队列 |
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |

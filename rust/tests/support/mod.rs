@@ -539,6 +539,8 @@ impl World {
         command.env("TMPDIR", self.root.join("tmp"));
         command.env("HARNESS_HOME", self.root.join("engineer"));
         command.env("HARNESS_NOW", now);
+        // How full and how busy the machine is must not show in a recording.
+        command.env("HARNESS_HOUSEKEEPING", "off");
         // No app bundle: what a machine has in `/Applications` is not the seat's to know.
         command.env("HARNESS_APPLICATIONS", self.root.join("applications"));
         command.env("GIT_CONFIG_NOSYSTEM", "1");

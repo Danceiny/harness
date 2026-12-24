@@ -164,6 +164,12 @@ dry_run = false
 [retention]
 evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 
+# --- what sessions leave behind ----------------------------------------------------------------
+[resources]
+auto_reclaim = true          # give back processes, containers and worktrees once their session or time is over
+disk_percent = 90            # say so once when a disk harness works on is this full; 0 never does
+load_per_core = 2.0          # the same for the five-minute load per core
+
 # --- updates -----------------------------------------------------------------------------------
 [update]
 auto = true                  # false on any engineer of this machine stops it for the one binary they share
@@ -405,6 +411,7 @@ command comes out of an agent's shell.
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
 | `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |
+| `HARNESS_HOUSEKEEPING` | `off`: hooks give nothing back and do not look at disk or load — for tests and replays |
 | `HARNESS_APPLICATIONS` | Where app bundles are looked for (default `/Applications`) — a seat points it at an empty directory |
 | `HARNESS_BIN` | Where the agent plugin's launcher (`bin/harness`) finds the binary, when it is neither where `install.sh` puts it nor on `PATH` |
 | `HARNESS_SESSION`, `HARNESS_DELEGATED`, `HARNESS_DRIVEN`, `HARNESS_ROLE` | Set by harness for the processes it starts; not for you to set |

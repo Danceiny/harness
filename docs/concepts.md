@@ -602,7 +602,33 @@ harness gc --task T-20260301-load-test      # stop and remove what that task hol
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
 
-The `leases` item keeps a task open while it still holds something, so cleaning up is part of done rather
+**Hooks register what they can prove.** After each command, and when a turn ends, harness registers what the
+session left running, for the task in hand, and tells the agent after the command that did it:
+
+- a process whose environment carries the session's `HARNESS_SESSION` and that still runs under the agent or was
+  left behind by its shell. One that made itself a daemon (a build server, `tmux`) may serve others: `harness lease
+  list` shows it as unknown, and harness leaves it alone;
+- a container, when `docker run -d` printed its id and nothing else on the line could have. Compose, Podman and
+  remote engines are named as not registered;
+- a worktree made by `git worktree add` in this session.
+
+**The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
+processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
+process is gone, and the next hook of any session does the same. A container is removed with what was written
+inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
+it; `harness lease list` says why, and it is tried again after an hour. Paths, and leases with a `--cleanup`
+command, wait for `harness gc`. To keep something past the session, take it on yourself: `harness lease add
+process <pid> --ttl 3d`. `[resources] auto_reclaim = false` turns the giving back off.
+
+What ties a process to its session is the environment, which so far only Claude Code passes on to the commands it
+runs. In other tools nothing is found, and `harness lease add` remains the way. macOS hides the environment of the
+programs it ships. All of this was run on Linux with a stand-in for the agent tool, not yet in a live session.
+
+**Running short.** When a disk is 90% full or the five-minute load reaches 2 per core, the next prompt or session
+start says so once and names the task whose registered things hold the most (`[resources]` in
+[configuration](configuration.md#engineertoml)).
+
+The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
 than a favour. `harness gc --dry-run` shows what would go.
 
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
@@ -617,8 +643,9 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 A lease with an active consumer is never reclaimed: a live process, an unexpired lease and an open task
 keep it. A crashed owner (its process is gone) is due at once, and `harness gc` runs the cleanup command
 the owner recorded on the lease when it started the resource — for a dev server, stopping the process
-group it launched, so no listener is left behind. Harness only ever reclaims what this engineer leased and
-registered; it never searches for processes or paths to delete.
+group it launched, so no listener is left behind. Harness only ever reclaims what is
+registered for this engineer. It never signals process 1, or a process that runs the command itself, whoever it
+runs as.
 
 ## Reports
 

@@ -15,6 +15,8 @@ Review the actual output against the original request in both directions. For di
 |---|---|---|
 | Work arrives | Make it a task and say what done means | `harness task new "<title>" --due 4h --dod "<acceptance>" --check "<text> :: <command>"` |
 | Before starting | Read the handoff; load the method that fits | `harness handoff` · `harness playbook <name>` |
+| Someone else decides | Ask, say what you do meanwhile, go on | `harness ask add "<question>" --who <decider> --default "<choice>"` |
+| Users are harmed now | Stop it first, find the cause later | `harness incident "<what>" --fact "<proof>"` |
 | While working | Prove narrowly; seek counterexamples on high-bar work | `harness prove -- <command>` · `harness interrogate` |
 | Decision / milestone | Write it down for your successor | `harness checkpoint -m "<state, decision, next step>"` |
 | Scope changes | Update the definition, not the facts | `harness dod add "<text>"` · `harness dod rm D2 --why "<reason>"` |

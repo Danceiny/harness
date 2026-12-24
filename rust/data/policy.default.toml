@@ -76,7 +76,7 @@ about = "A new business concept, entity, state or money rule; a contractual or l
 #             (see docs/authorization.md): git-force-push, git-delete-branch,
 #             rm-root, sql-destructive, redis-flush, secret-upload,
 #             live-payment-key, cluster-access, cluster-change, host-change,
-#             infra-apply, production-script, foreign-push, protected-push,
+#             infra-apply, sql-production, cluster-secrets, production-script, foreign-push, protected-push,
 #             pull-request-merge.
 #   unless    exempts a match (same simple command).
 #   tool      a regular expression over a tool's name (connector tools).
@@ -240,6 +240,20 @@ scope = "cluster"
 reason = "Changing what runs in a production cluster."
 detect = "cluster-change"
 standing = "target"
+
+[[rule]]
+id = "shared-change.sql-production"
+scenario = "shared-change"
+scope = "production-data"
+reason = "Changing a production database by hand."
+detect = "sql-production"
+
+[[rule]]
+id = "exposure.cluster-secrets"
+scenario = "exposure"
+scope = "cluster-secrets"
+reason = "Printing a production service's secrets into this session."
+detect = "cluster-secrets"
 
 [[rule]]
 id = "shared-change.host"

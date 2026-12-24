@@ -86,8 +86,8 @@ about = "A new business concept, entity, state or money rule; a contractual or l
 # counting covers is deliberately narrow: exactly the same command in the same
 # directory. `standing = "target"` widens that to "the same recipient" for
 # messages, whose text differs every time; `target` (regular expressions with
-# one group) and `target_input` (keys of a connector tool's input) say where
-# the recipient is written.
+# one group) and `target_input` (keys of a connector tool's input; `data.id` is
+# `id` inside `data`) say where the recipient is written.
 # ----------------------------------------------------------------------------
 
 # --- data-loss ---------------------------------------------------------------
@@ -289,7 +289,9 @@ scenario = "shared-change"
 scope = "pull-request-merge"
 reason = "Merging a pull request into a shared branch."
 detect = "pull-request-merge"
+tool = '(?i)^mcp__.*[_.-](?:(?:merge|accept)[_.-]?(?:pull[_.-]?request|merge[_.-]?request|pr|mr)|enable[_.-]?(?:pull[_.-]?request|pr)[_.-]?auto[_.-]?merge)$'
 standing = "target"
+target_input = ["owner", "workspace", "repo", "repo_slug", "repository", "project_id"]
 
 # --- external-message --------------------------------------------------------
 
@@ -326,10 +328,10 @@ id = "external-message.mcp"
 scenario = "external-message"
 scope = "mcp-message"
 reason = "A connector tool that sends a message to real people."
-tool = '(?i)^mcp__.*(?:gmail|outlook|smtp|sendgrid|mailgun|mail|slack|teams|discord|telegram|twilio|whatsapp|lark|feishu|dingtalk|wecom|wechat|sms|imessage|mattermost|intercom).*(?:send|post|reply|publish|schedule|forward)'
-unless = '(?i)__(?:list|get|retrieve|read|search|fetch|find|describe|query|lookup|count|check|view|show|preview|validate)[a-z_]*$|drafts?$'
+tool = '(?i)^mcp__.*(?:gmail|outlook|smtp|sendgrid|mailgun|resend|postmark|brevo|mail|slack|teams|discord|telegram|twilio|whatsapp|lark|feishu|dingtalk|wecom|wechat|sms|imessage|mattermost|intercom).*(?:send|post|reply|publish|schedule|forward|(?:[_.-]|v1)message[_.-]?create$|create[_.-]?message$|message[_.-]?urgent[_.-]?(?:app|sms|phone)$)'
+unless = '(?i)__(?:list|get|retrieve|read|search|fetch|find|describe|query|lookup|count|check|view|show|preview|validate)[a-z_]*$|(?<!send[_.-])(?<!send[_.-]inbox[_.-])drafts?$|publish[_-]template$'
 standing = "target"
-target_input = ["channel", "channel_id", "channel_name", "to", "recipient", "recipients", "chat_id", "thread_id", "conversation_id", "user", "user_id", "email", "phone", "phone_number", "room", "room_id", "receive_id"]
+target_input = ["channel", "channel_id", "channel_name", "to", "recipient", "recipients", "chat_id", "thread_id", "conversation_id", "user", "user_id", "email", "phone", "phone_number", "room", "room_id", "receive_id", "data.receive_id", "To"]
 
 # --- money -------------------------------------------------------------------
 

@@ -30,7 +30,7 @@
 | [EKB + lark-cli](ekb-lark-cli.zh-CN.md) · [English](ekb-lark-cli.md) | 关闭任务时发布到飞书/Lark 或自定义 `[archive] command` |
 | [HotelByte 组织 pack](case-hotel-be-org-pack.zh-CN.md) · [English](case-hotel-be-org-pack.md) | 面向酒店单体仓库家族的第一个 domain/stack 桥 |
 | [架构](architecture.zh-CN.md) · [English](architecture.md) | 想修改 harness，或理解某个设计决策 |
-| [设计纲要](design-brief.zh-CN.md) · [English](design-brief.md) | 想看 harness 的需求来源，以及每条需求落在哪里 |
+| [设计纲要](design-brief.zh-CN.md) · [English](design-brief.md) | 想看 harness 的需求来源、每条需求今天由什么强制，以及各自的设计、实现和评测文档 |
 | [Worker 记录](worker-record.zh-CN.md) · [English](worker-record.md) | 切换 Agent 工具，工作不丢——worker 记录、执行历史、交付物、迁移 |
 | [MoonBit 双栈](moonbit-dual-stack.zh-CN.md) · [English](moonbit-dual-stack.md) | 在权衡是否把 harness 的一部分用 MoonBit 重写：基线、范围、可观察契约、指标与第一个切片 |
 

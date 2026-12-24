@@ -1,0 +1,14 @@
+{
+  "name": "npm-downloads--glassmorphism",
+  "package": "glassmorphism",
+  "payload": {
+    "downloads": 12,
+    "end": "2026-12-23",
+    "package": "glassmorphism",
+    "start": "2026-12-17"
+  },
+  "schema": "harness.taste.supply.raw/v1",
+  "source_id": "npm-downloads",
+  "term": null,
+  "url": "https://api.npmjs.org/downloads/point/last-week/glassmorphism"
+}

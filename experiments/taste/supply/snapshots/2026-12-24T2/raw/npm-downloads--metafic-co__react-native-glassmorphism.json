@@ -1,0 +1,14 @@
+{
+  "name": "npm-downloads--metafic-co__react-native-glassmorphism",
+  "package": "@metafic-co/react-native-glassmorphism",
+  "payload": {
+    "downloads": 29,
+    "end": "2026-12-23",
+    "package": "@metafic-co/react-native-glassmorphism",
+    "start": "2026-12-17"
+  },
+  "schema": "harness.taste.supply.raw/v1",
+  "source_id": "npm-downloads",
+  "term": null,
+  "url": "https://api.npmjs.org/downloads/point/last-week/@metafic-co/react-native-glassmorphism"
+}

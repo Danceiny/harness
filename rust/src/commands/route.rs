@@ -6,11 +6,12 @@ use crate::cli::Args;
 use crate::commands::{say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
 use crate::evidence;
 use crate::integrations;
+use crate::lanes::{self, Lane, Wanted};
 use crate::paths::{self, Project};
 use crate::route::{self, Delegation};
 use crate::shell;
 use crate::tasks;
-use crate::util::{HarnessError, Result};
+use crate::util::{self, HarnessError, Result};
 
 /// The task a command is about: `--task`, or the task in hand.
 fn task_for(args: &Args) -> Result<tasks::Task> {
@@ -193,6 +194,103 @@ pub fn cmd_drive(args: &Args) -> Result<i32> {
     })
 }
 
+fn say_lane(project: &Project, lane: &Lane) {
+    say(&format!("{} is {}", lane.task, lanes::describe(project, lane).1));
+}
+
+/// The lanes belong to the front desk: an agent inside one does not open or end others.
+fn front_desk() -> Result<Project> {
+    if crate::commands::is_agent() {
+        return Err(HarnessError::refused("a delegated or driven session does not manage lanes: its front desk does"));
+    }
+    contracted_project()
+}
+
+pub fn cmd_lane_start(args: &Args) -> Result<i32> {
+    let project = front_desk()?;
+    let mut task = tasks::resolve(&args.first(""))?;
+    let wanted = Wanted {
+        role: args.opt("role").to_string(),
+        max_iterations: args.number("max_iterations").unwrap_or_default() as i64,
+        time_limit: args.opt("time_limit").to_string(),
+        worktree: args.opt("worktree").to_string(),
+    };
+    let lane = lanes::start(&project, &mut task, &wanted)?;
+    say_lane(&project, &lane);
+    say(&format!("  worktree: {} on {}", lane.worktree, lane.branch));
+    say(&format!("  log: {}", lanes::log_path(&lane.task).display()));
+    if util::git_status(&project.root).is_some_and(|entries| !entries.is_empty()) {
+        say("  this checkout has uncommitted changes: the lane does not see them");
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lane_list(args: &Args) -> Result<i32> {
+    let project = contracted_project()?;
+    let all = lanes::advance(&project.root)?;
+    if args.flag("json") {
+        let rows: Vec<serde_json::Value> = all
+            .iter()
+            .map(|lane| {
+                let (status, text) = lanes::describe(&project, lane);
+                serde_json::json!({
+                    "task": lane.task, "status": status.as_str(), "detail": text, "worktree": lane.worktree,
+                    "branch": lane.branch, "pid": lane.pid, "log": lanes::log_path(&lane.task),
+                })
+            })
+            .collect();
+        say(&util::json_text(&serde_json::json!(rows))?);
+        return Ok(EXIT_OK);
+    }
+    if all.is_empty() {
+        say("No lanes. `harness lane start <task>` works on an open task in the background.");
+    }
+    for lane in &all {
+        say_lane(&project, lane);
+        say(&format!("  {} on {}", lane.worktree, lane.branch));
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lane_limit(args: &Args) -> Result<i32> {
+    let project = front_desk()?;
+    let wanted = args.first("");
+    let most = match wanted.as_str() {
+        "auto" => None,
+        number => Some(number.parse().ok().filter(|most| (1..=32).contains(most)).ok_or_else(|| {
+            HarnessError::new("the limit is a number from 1 to 32, or `auto`; `harness lane stop` ends a lane")
+        })?),
+    };
+    lanes::set_limit(&project, most, &crate::commands::work::human_word(args)?)?;
+    say(&format!("Lanes at once: {wanted}. Lanes already running go on."));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lane_resume(args: &Args) -> Result<i32> {
+    let project = front_desk()?;
+    let lane = lanes::resume(&project, &tasks::resolve(&args.first(""))?.id)?;
+    say_lane(&project, &lane);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lane_stop(args: &Args) -> Result<i32> {
+    let project = front_desk()?;
+    let lane = lanes::stop(&project, &tasks::resolve(&args.first(""))?.id)?;
+    say_lane(&project, &lane);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lane_drop(args: &Args) -> Result<i32> {
+    let project = front_desk()?;
+    let lane = lanes::drop_lane(&project, &tasks::resolve(&args.first(""))?.id)?;
+    say(&format!("{} has no lane any more; its work is on {}", lane.task, lane.branch));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lane_run(args: &Args) -> Result<i32> {
+    lanes::run(&contracted_project()?, &args.first(""), &mut |line| say(line))
+}
+
 /// The commands of this file, by the path typed on the command line; `None` when it is another
 /// file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
@@ -200,6 +298,13 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "route" => cmd_route,
         "delegate" => cmd_delegate,
         "drive" => cmd_drive,
+        "lane start" => cmd_lane_start,
+        "lane list" => cmd_lane_list,
+        "lane limit" => cmd_lane_limit,
+        "lane resume" => cmd_lane_resume,
+        "lane stop" => cmd_lane_stop,
+        "lane drop" => cmd_lane_drop,
+        "lane run" => cmd_lane_run,
         _ => return None,
     };
     Some(run(args))

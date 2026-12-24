@@ -10,6 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Several tasks in the background, one conversation in front (#194).** `harness lane start <task>` gives a task its own
+  worktree, branch and headless agent. How many run at once follows the time mode and the pressure on the machine, and the human changes it in a sentence (`harness lane limit`). The
+  front desk hears what finished, got blocked, stopped or waits for a word; "done" counts only when the checks passed. A
+  crashed lane resumes from its handoff, and a worktree with uncommitted work is kept (→ [lanes](docs/concepts.md#lanes)).
 - **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
   changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
   of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.

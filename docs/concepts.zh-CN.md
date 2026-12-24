@@ -178,6 +178,18 @@ harness task import payment-retry.task.json            # here; --to <engineer> f
 
 **动态粒度：** 一个父任务打开期间可以派生无限多个**分叉**（`harness task fork`）处理侧线；每个分叉用自己的完成标准关闭并**回写**父任务交接。父任务 **done** 之后，可以发起无限多个**追问**（`harness task inquire`）回答后来的问题；每个回答归档到父任务上，并成为**下一次提问的上下文**。→ [任务脉络](task-lineage.zh-CN.md)。
 
+## 后台通道
+
+一个会话留在前台，其他任务在后台进行。`harness lane start <task>` 给一个未关闭的任务分配工程师目录下的工作树、分支 `lane/<task>` 和一个独立进程，进程在那里运行 `harness drive`。任务有自己的交接记录，它的改动不会进入你的检出：通道从不合并。
+
+- **同时几个。** 由最近的截止时间决定：已超期时 1 个，没有截止时间时 2 个，sprint 和 standard 模式 3 个，blitz 和 deep 模式 4 个。`.harness/project.toml` 的 `[lanes] limit` 是项目基准，可以调低。你说「同时跑五个」或「一个一个来」，Agent 就用 `harness lane limit <n> --from M-n` 记录，立即生效，直到你另有指示；`auto` 恢复基准。Agent 自己只能调低，不能调高。机器有压力时少开一个，压力达到 critical 时不再启动。其余的按看板顺序等待，`harness lane list` 会说明原因。
+- **前台会听到什么。** 前台的下一次提示会列出已完成、受阻、停下、中断或等你决定的通道。完成是指任务通过了完成标准并关闭。Agent 自称完成但还有未过的项，会报告为停下。没有提示 hook 的工具，请看 `harness lane list`。
+- **崩溃以后。** 进程消失的通道显示为中断，`harness lane resume <task>` 从交接记录继续。上一次运行还有进程活着时会拒绝，避免两个 Agent 共用一个工作树。
+- **工作树**在任务关闭且内容全部提交后回收；否则保留，并在通道里说明。git 忽略的文件会一起删除。分支始终保留。
+- **Orca。** `--worktree <path>` 在 Orca（或你）已经建好的工作树里工作，并且从不删除它。harness 不会打开或操控 Orca 的会话：通道里的 Agent 是该角色所属档位的无界面 Agent。
+
+通道里的 Agent 与其他被驱动的会话遵守同样的规则。需要你批准的事会等你。
+
 ## 完成标准
 
 「完成」是软件领域最被滥用的词。在这里它是一个清单，每一项都由 Agent 的信心以外的东西判定。

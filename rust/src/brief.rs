@@ -518,6 +518,11 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         .unwrap_or_default();
     head.push(format!("Now: {}{}.", util::local_stamp(moment), spoke));
 
+    let lanes = crate::lanes::summary(project);
+    if !lanes.is_empty() {
+        head.push(lanes);
+    }
+
     let mut body = Vec::new();
     if let Some(task) = task
         .as_ref()

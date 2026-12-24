@@ -769,6 +769,12 @@ fn public_pressure(state: &Value, cfg: &PressureConfig) -> Value {
     })
 }
 
+/// How pressed the machine is: `ok`, `elevated` or `critical`. What cannot be read counts as `ok`.
+pub fn pressure_level() -> String {
+    let level = config(false).and_then(|cfg| observe_pressure(&root()?, &cfg.pressure)).map(|seen| seen["level"].clone());
+    level.ok().as_ref().and_then(Value::as_str).unwrap_or("ok").to_string()
+}
+
 /// Sample pressure, apply hysteresis and persist the state. Missing data reads as `ok`.
 fn observe_pressure(root: &Path, cfg: &PressureConfig) -> Result<Value> {
     let path = pressure_path(root);

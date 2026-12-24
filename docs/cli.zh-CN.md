@@ -138,6 +138,13 @@ harness [-C <dir>] <command> [<args>]
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
+| `harness lane start` | 在后台做一个未关闭的任务：独立的工作树、分支和无界面 Agent。`--worktree <path>` 使用已有的工作树；`--role`、`--time-limit`、`--max-iterations` 与 `drive` 相同 → [后台通道](concepts.zh-CN.md#后台通道) |
+| `harness lane list` | 所有通道：等待、运行、完成、受阻、停下或中断，以及原因；`--json` |
+| `harness lane limit` | 从现在起同时运行更多或更少的通道；`auto` 恢复基准。超过基准需要人的消息：`--from M-n` |
+| `harness lane resume` | 从交接记录继续停下或中断的通道 |
+| `harness lane stop` | 结束通道里的 Agent；任务、工作树和分支都保留 |
+| `harness lane drop` | 取消通道并回收工作树；里面有未提交的内容时拒绝 |
+| `harness lane run` | 通道自己的进程运行的命令，由 `lane start` 调用 |
 | `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿 |
 
 ## 记忆

@@ -51,7 +51,7 @@ const ENGINEER_TABLES: &[&str] = &[
 ];
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority", "delivery", "risk",
+    "packs", "owners", "priority", "delivery", "risk", "lanes",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -1074,6 +1074,22 @@ pub struct ProjectConfig {
     #[serde(default)]
     pub priority: PriorityConfig,
     pub risk: RiskConfig,
+    #[serde(default, skip_serializing_if = "LanesConfig::unset")]
+    pub lanes: LanesConfig,
+}
+
+/// `[lanes]`: the project's baseline for work in the background (`harness lane`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LanesConfig {
+    /// Fewer at once than the time mode allows; 0 leaves it to the mode.
+    pub limit: i64,
+}
+
+impl LanesConfig {
+    fn unset(&self) -> bool {
+        self.limit == 0
+    }
 }
 
 impl Default for ProjectConfig {
@@ -1096,6 +1112,7 @@ impl Default for ProjectConfig {
             owners: OwnersConfig::default(),
             priority: PriorityConfig::default(),
             risk: RiskConfig::default(),
+            lanes: LanesConfig::default(),
         }
     }
 }

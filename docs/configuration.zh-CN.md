@@ -221,6 +221,9 @@ ladder = ["incident", "exposure", "gate", "hygiene"]   # highest class first; th
 path = ["docs/**", "*.md"]   # a change to nothing else runs these checks instead of the gate
 run = "make docs-check"
 
+[lanes]
+limit = 2                    # background lanes at once, a baseline: without it the time mode decides
+
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]

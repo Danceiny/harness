@@ -1217,6 +1217,11 @@ fn prompt(run: &mut Run) -> Result<()> {
             }
         }
     }
+    if !own && !crate::commands::is_agent() {
+        if let Ok(news) = crate::lanes::news(run.project.as_ref().expect("the project is found")) {
+            notes.extend(news);
+        }
+    }
     if let Ok(moved) = crate::order::moved(task.as_ref().map_or("", |task| task.id.as_str())) {
         notes.extend(moved.into_iter().take(3));
     }

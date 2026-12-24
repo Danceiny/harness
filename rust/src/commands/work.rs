@@ -1648,7 +1648,7 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
 /// Put the human's own order on the board: `harness task order <id> <id> ...`.
 /// Whose word a command carries: the human's message named with `--from`, the human at their own terminal, or
 /// nobody's (empty).
-fn human_word(args: &Args) -> Result<String> {
+pub(crate) fn human_word(args: &Args) -> Result<String> {
     let said = args.opt("said");
     if said.is_empty() {
         let here = !commands::is_agent() && !auth::human_channel().is_empty();

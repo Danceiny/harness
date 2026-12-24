@@ -290,6 +290,29 @@ handoff. After the parent is **done**, unlimited **inquiries** (`harness task in
 later questions; each answer is archived on the parent and becomes **context for the next ask**. →
 [task lineage](task-lineage.md).
 
+## Lanes
+
+One conversation stays the front desk while other tasks are worked in the background. `harness lane start <task>`
+gives an open task a worktree under the engineer home, a branch `lane/<task>` and a process of its own that runs
+`harness drive` there. The task keeps its own handoff, and nothing it changes reaches your checkout: the lane never
+merges.
+
+- **How many.** The nearest deadline decides: 1 when overdue, 2 with no deadline, 3 in sprint and standard mode, 4 in
+  blitz and deep mode. `[lanes] limit` in `.harness/project.toml` is the project's baseline and lowers that. Say "run five" or "one at a time" and the
+  agent records it with `harness lane limit <n> --from M-n`; it holds at once and until you say otherwise, and `auto` goes back. An agent may lower the baseline on its
+  own, never raise it. Pressure on the machine takes one away; critical pressure starts none. The others wait, in the board's order, and `harness lane list` says why.
+- **What you hear.** The next prompt in the front desk names each lane that finished, got blocked, stopped, was
+  interrupted, or waits for your word. Done means the task closed through its Definition of Done. An agent that
+  says it is done and leaves an item open is reported as stopped. In a tool without a prompt hook, read `harness lane list`.
+- **After a crash.** A lane whose process is gone is shown as interrupted, and `harness lane resume <task>` goes on from the
+  handoff. It refuses while anything of the last run is still alive, so that two agents never share a worktree.
+- **The worktree** is given back when the task is closed and everything in it is committed; otherwise it stays, and the
+  lane says so. Files git ignores go with it. The branch always stays.
+- **Orca.** `--worktree <path>` works in a worktree Orca (or you) already made, and never removes it. harness does not open
+  or steer Orca's sessions: the agent in a lane is the headless one of the role's tier.
+
+An agent inside a lane has the same rules as any driven session. What needs your approval waits for you.
+
 ## Definition of Done
 
 "Done" is the most abused word in software. Here it is a list, and each item is decided by something other

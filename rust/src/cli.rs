@@ -1506,6 +1506,83 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
         );
 
+        entry(
+            &mut all,
+            "lane",
+            "Tasks worked in the background, each in its own worktree and process.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lane start",
+            "Give an open task a worktree, a branch and a headless agent that works on it in the background.",
+            false,
+            vec![
+                ArgSpec {
+                    default: Some("coder"),
+                    ..opt("role", "")
+                }
+                .with_short('r'),
+                int("max_iterations", "0", "").with_long("max-iterations"),
+                opt("time_limit", "").with_long("time-limit").with_value_name("DURATION"),
+                opt("worktree", "use this worktree instead of making one (from Orca, or your own); it is never removed")
+                    .with_value_name("PATH"),
+            ],
+            vec![text("task", "the task")],
+        );
+        entry(
+            &mut all,
+            "lane list",
+            "Every lane of this repository: waiting, running, done, blocked, stopped or interrupted, and why.",
+            false,
+            vec![flag("json", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lane limit",
+            "Run more or fewer lanes at once from now on; `auto` goes back to the time mode and the project's baseline.",
+            false,
+            vec![opt("said", "the human message that said so (an agent needs one for more than the baseline)")
+                .with_long("from")
+                .with_value_name("M-n")],
+            vec![text("limit", "a number, or auto")],
+        );
+        entry(
+            &mut all,
+            "lane resume",
+            "Start a stopped or interrupted lane again, from its handoff.",
+            false,
+            vec![],
+            vec![text("task", "the task")],
+        );
+        entry(
+            &mut all,
+            "lane stop",
+            "End a lane's agent. The task, the worktree and the branch stay.",
+            false,
+            vec![],
+            vec![text("task", "the task")],
+        );
+        entry(
+            &mut all,
+            "lane drop",
+            "Forget a lane that is not running, and give its worktree back. Kept while anything in it is uncommitted.",
+            false,
+            vec![],
+            vec![text("task", "the task")],
+        );
+        entry(
+            &mut all,
+            "lane run",
+            "What a lane's own process runs. `lane start` calls it.",
+            false,
+            vec![],
+            vec![text("task", "the task")],
+        );
+
         // --- expression ---
         entry(
             &mut all,
@@ -2943,6 +3020,7 @@ Think and delegate
   route        which model tier does what
   delegate     hand one bounded piece of work to a tier
   drive        hold a headless agent on the task until it is done
+  lane         work on tasks in the background, each in its own worktree
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
   comments     Comment Sicko: scan · apply

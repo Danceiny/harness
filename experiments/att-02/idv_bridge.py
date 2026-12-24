@@ -69,6 +69,13 @@ def poll(state, claim, contract, manifest, now, clock, deadline=None, active_har
         arrived = clock
     before = row["failed_at"] if known else {}
     checks = report.get("checks") or {}
+
+    def failed(check):
+        """The time a new observation has to beat: that of the observation that failed, or `now`
+        when there was none to trust (missing, stale, unbound, behind a failed dependency)."""
+        usable = (checks.get(check) or {}).get("reason") in ("mismatch", "incompatible")
+        return max(seen[check] if usable else now, before.get(check, 0))
+
     item = dict(
         key, revision=revision, action="needs_human", at=arrived, active_harm=active_harm,
         deadline=deadline, reversible=True, owner="human",
@@ -77,7 +84,7 @@ def poll(state, claim, contract, manifest, now, clock, deadline=None, active_har
         evidence=", ".join("%s=%s" % (check, (checks.get(check) or {}).get("evidence") or "none")
                            for check in recheck),
         summary_zh=render(report), pins=list(pins), recheck=recheck,
-        failed_at={check: max(seen.get(check, 0), before.get(check, 0)) for check in recheck})
+        failed_at={check: failed(check) for check in recheck})
     if row == item:
         return report, []
     if known:   # same decision, fresher facts: replace the row, keep its revision and its receipt
@@ -104,7 +111,7 @@ def main(argv=None):
             else (scheduler.DEFAULT_POLICY, None)
         state = decisions.load_state(args.state)
         report, events = poll(state, claim, pilot.CONTRACT, manifest, args.now, args.clock)
-        decisions.save_state(args.state, decisions.apply_events(state, events))
+        decisions.save_state(args.state, scheduler.ingest(state, events, args.clock))
         notices = scheduler.plan(decisions.queue_rows(state), args.clock, policy, config)
         print(json.dumps({"result": report["result"], "recheck": report.get("recheck", []),
                           "reminders": [[item["request"], item["revision"]]

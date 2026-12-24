@@ -7,6 +7,7 @@ Standard library only; no network, no notification, no approval, never the real 
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -118,8 +119,73 @@ class SchedulerTest(unittest.TestCase):
         for bad in (0, -1, True, 1.5):
             with self.assertRaises(ValueError):
                 scheduler.check_config({"budget_per_day": bad})
-        with self.assertRaises(ValueError):
-            scheduler.check_config({"typo": 1})
+        for bad in ({"typo": 1}, {"day_minutes": 1441}, {"day_start_minute": 1440}):
+            with self.assertRaises(ValueError):
+                scheduler.check_config(bad)
+
+    def test_the_budget_holds_on_a_real_clock_around_the_clock(self):
+        midnight = datetime(2026, 12, 24, tzinfo=timezone.utc)
+        for start in (0, 540, 1200):                 # the last one runs past midnight
+            config = {"day_start_minute": start}
+            state, digests, held = decisions.empty_state(), [], {}
+            for turn in range(6 * 24 * 5):           # five days, one new item every ten minutes
+                minute = 10 * turn + 5
+                now = (midnight + timedelta(minutes=minute)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                name = "i%04d" % turn
+                scheduler.ingest(state, [{k: v for k, v in need(0, name).items() if k != "at"}], now)
+                held[name] = minute
+                notices = scheduler.plan(decisions.queue_rows(state), now, BATCH, config)
+                self.assertTrue(all(n["type"] == "digest" for n in notices))
+                for row in [i for n in notices for i in n["items"]]:
+                    digests.append(minute)
+                    self.assertLessEqual(minute - held.pop(row["request"]), 1440 - 480 + 120 + 10)
+                    decisions.apply_events(state, [scheduler.answer(state, row)])
+            days = {}
+            for minute in set(digests):
+                days.setdefault((minute - start) // 1440, []).append((minute - start) % 1440)
+            for day in range(1, 4):                  # the whole days
+                self.assertEqual(sorted(days[day]), [125, 245, 365, 485])
+
+    def test_an_item_that_keeps_changing_is_not_put_off_window_after_window(self):
+        # Polled at :05, :15, ...; its facts change once per window, never on a window.
+        for policy, expected in ((PER_ITEM, 17), (BATCH, 8)):
+            state, told, changed = decisions.empty_state(), [], None
+            for now in range(5, 17 * 120, 10):
+                event = dict(need(0, "a"), fingerprint=str((now - 5) // 120))
+                del event["at"]
+                changed = now if (now - 5) % 120 == 0 else changed
+                scheduler.ingest(state, [event], now)
+                notices = scheduler.plan(decisions.queue_rows(state), now, policy)
+                decisions.apply_events(state, scheduler.receipts(notices))
+                told += [now for _ in notices]
+            self.assertEqual(len(told), expected)
+            waits = [b - a for a, b in zip([5] + told, told)]
+            self.assertLessEqual(max(waits), 240, policy)
+
+    def test_the_arrival_is_kept_only_until_the_human_is_told(self):
+        state = scheduler.ingest(decisions.empty_state(), [need(5, "a")], 5)
+        scheduler.ingest(state, [need(100, "a", revision=2), need(110, "a", revision=3)], 110)
+        self.assertEqual([(r["revision"], r["at"]) for r in state["pending"]], [(3, 5)])
+        decisions.apply_events(state, scheduler.receipts(scheduler.plan(decisions.queue_rows(state), 125, BATCH)))
+        scheduler.ingest(state, [need(130, "a", revision=4)], 130)
+        self.assertEqual(state["pending"][0]["at"], 130)
+        self.assertEqual(planned(state, 130), [])
+
+    def test_a_withdrawn_item_raised_again_needs_a_higher_revision_to_be_reminded(self):
+        def told_then_withdrawn():
+            state = scheduler.ingest(decisions.empty_state(), [need(5, "a")], 5)
+            decisions.apply_events(state, scheduler.receipts(scheduler.plan(decisions.queue_rows(state), 120, BATCH)))
+            return decisions.apply_events(state, [dict(need(125, "a"), action="resolved")])
+
+        state = scheduler.ingest(told_then_withdrawn(), [need(130, "a", revision=2)], 130)
+        self.assertEqual(planned(state, 240), [("digest", "window", ["a"])])
+        # The real adapter gets there by itself: it always says 1, its fingerprint bumps it.
+        state = scheduler.ingest(told_then_withdrawn(), [dict(need(130, "a"), fingerprint="same")], 130)
+        self.assertEqual(state["pending"][0]["revision"], 2)
+        self.assertEqual(planned(state, 240), [("digest", "window", ["a"])])
+        # The known limit: the same revision is pending but counts as already told.
+        state = scheduler.ingest(told_then_withdrawn(), [need(130, "a")], 130)
+        self.assertEqual((len(state["pending"]), planned(state, 240)), (1, []))
 
     def test_each_decision_is_answered_alone(self):
         state = queue(need(5, "a"), need(6, "b"))
@@ -182,6 +248,18 @@ class ReplayTest(unittest.TestCase):
         committed = json.loads(replay.RESULTS.read_text(encoding="utf-8"))
         self.assertEqual(committed, json.loads(json.dumps(self.result)))
         self.assertTrue(committed["modelled_not_measured"])
+
+    def test_zero_tolerance_fails_out_of_sample_and_the_results_say_so(self):
+        committed = json.loads(replay.HOLDOUT.read_text(encoding="utf-8"))
+        self.assertEqual(committed["seeds"], list(replay.HOLDOUT_SEEDS))
+        self.assertFalse(committed["as_generated"]["zero_tolerance_met"])
+        failed = [day["seed"] for day in committed["as_generated"]["failed_days"]]
+        self.assertEqual(failed[:2], [133, 2075])
+        for seed in failed:                          # recomputed; the full scan takes minutes
+            again = replay.holdout(seed, seed)
+            self.assertEqual(again["as_generated"]["failed_days"],
+                             [d for d in committed["as_generated"]["failed_days"] if d["seed"] == seed])
+            self.assertTrue(again["raised_again_with_higher_revision"]["zero_tolerance_met"], seed)
 
     def test_a_hand_computed_stream(self):
         events = [need(5, "a"), need(6, "b"), need(7, "c", harm=True)]
@@ -333,6 +411,31 @@ class IdvTest(Scratch):
         self.assertEqual(idv_bridge.poll(state, {}, None, None, 0, 0), ({"result": "unevaluated"}, []))
 
 
+    def test_a_check_without_a_usable_observation_is_not_resolved_by_an_older_one(self):
+        def drop(claim):
+            claim["observations"].pop()
+
+        def distrust(claim):
+            claim["observations"][2].update(actor="builder", at=1)
+
+        def distrust_behind_a_failed_api(claim):
+            claim["observations"] = deepcopy(self.claim(self.wrong, web=1000, api=1000, quote=1)["observations"])
+            claim["observations"][2]["actor"] = "builder"
+
+        for damage in (drop, distrust, distrust_behind_a_failed_api):
+            with self.subTest(damage=damage.__name__):
+                state = decisions.empty_state()
+                bad = self.claim(self.right, web=1000, api=1000, quote=1000)
+                damage(bad)
+                self.assertNotEqual(self.poll(state, bad, 1000), "pass")
+                older = self.claim(self.right, web=1010, api=1010, quote=990)
+                self.assertEqual(self.poll(state, older, 1020), "pass")
+                self.assertEqual(len(state["pending"]), 1)
+                newer = self.claim(self.right, web=1010, api=1010, quote=1015)
+                self.assertEqual(self.poll(state, newer, 1020), "pass")
+                self.assertEqual(state["pending"], [])
+
+
 class RealBinaryTest(Scratch):
     def test_real_harness_decisions_are_scheduled_without_touching_its_home(self):
         binary = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harness")
@@ -363,14 +466,15 @@ class RealBinaryTest(Scratch):
         self.assertEqual(found["problems"], [])
         blockers = [e for e in found["events"] if e["kind"] == "blocker"]
         self.assertEqual(len(blockers), 2)
-        state = decisions.apply_events(decisions.empty_state(), scheduler.stamp(blockers, now))
+        state = scheduler.ingest(decisions.empty_state(), blockers, now)
         rows = decisions.queue_rows(state)
         self.assertEqual([len(n["items"]) for n in scheduler.plan(rows, now)], [1, 1])
-        early, = scheduler.plan(rows, now, BATCH)
+        config = {"day_start_minute": 540}           # windows at 11:00, 13:00, 15:00 and 17:00 UTC
+        early, = scheduler.plan(rows, now, BATCH, config)
         self.assertEqual((early["type"], early["reason"]), ("item", "deadline"))
         self.assertIn("close-to-its-deadline", early["items"][0]["task"])
         decisions.apply_events(state, scheduler.receipts([early]))
-        later, = scheduler.plan(decisions.queue_rows(state), "2026-12-23T19:00:00Z", BATCH)
+        later, = scheduler.plan(decisions.queue_rows(state), "2026-12-23T19:00:00Z", BATCH, config)
         self.assertEqual(later["type"], "digest")
         self.assertIn("plenty-of-time", later["items"][0]["task"])
         self.assertEqual(before, tree(hh))

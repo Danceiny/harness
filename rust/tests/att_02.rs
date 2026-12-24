@@ -59,8 +59,8 @@ fn the_att02_decision_window_tests_hold() {
     assert_eq!(passed, total, "not every ATT-02 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 24,
-        "expected at least 24 ATT-02 tests, got {passed}:\n{stdout}"
+        passed >= 30,
+        "expected at least 30 ATT-02 tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_default_policy_is_the_original_one_notification_per_item",
@@ -69,6 +69,11 @@ fn the_att02_decision_window_tests_hold() {
         "test_one_step_returns_to_the_original_policy_and_releases_what_was_held",
         "test_the_workload_is_the_one_pinned_before_the_run",
         "test_the_committed_results_are_what_the_replay_prints",
+        "test_an_item_that_keeps_changing_is_not_put_off_window_after_window",
+        "test_the_budget_holds_on_a_real_clock_around_the_clock",
+        "test_a_withdrawn_item_raised_again_needs_a_higher_revision_to_be_reminded",
+        "test_zero_tolerance_fails_out_of_sample_and_the_results_say_so",
+        "test_a_check_without_a_usable_observation_is_not_resolved_by_an_older_one",
         "test_wrong_version_one_reminder_restart_old_quote_then_reverified",
         "test_real_harness_decisions_are_scheduled_without_touching_its_home",
     ] {

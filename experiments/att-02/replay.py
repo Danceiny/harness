@@ -5,6 +5,7 @@ Nobody was timed. The human here is a single server with the invented minutes in
 
   python3 -B replay.py            # run everything and print the summary
   python3 -B replay.py --write    # also write results/replay.json
+  python3 -B replay.py --holdout  # post hoc: 10,000 further days, writes results/out_of_sample.json
 """
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ from scheduler import BATCH, PER_ITEM, decisions
 
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results" / "replay.json"
+HOLDOUT = HERE / "results" / "out_of_sample.json"
+HOLDOUT_SEEDS = (21, 10020)     # the pinned streams use seeds 1-20
 
 
 def protocol():
@@ -40,7 +43,7 @@ def simulate(events, policy, config, human):
 
     def apply(event, now, how):
         before = {decisions._key(r): r["revision"] for r in state["pending"]}
-        decisions.apply_events(state, [event])
+        scheduler.ingest(state, [event], now)
         after = {decisions._key(r): r["revision"] for r in state["pending"]}
         for key, revision in before.items():
             if after.get(key) != revision:
@@ -217,6 +220,44 @@ def run():
             "streams": table, "sensitivity": sensitivity}
 
 
+def raised_anew(events):
+    """The same stream from a source that gives an item a higher revision when it raises it again
+    after withdrawing it, as ATT-01's fingerprints do. The pinned generator does not."""
+    out, floor = [], {}
+    for event in events:
+        key = decisions._key(event)
+        if event["action"] == "resolved":
+            floor[key] = event["revision"] + 1
+        elif event["action"] == "needs_human" and event["revision"] < floor.get(key, 0):
+            event = dict(event, revision=floor[key])
+        out.append(event)
+    return out
+
+
+def holdout(first, last):
+    """The pinned rule applied to mixed_day seeds nobody chose. Post hoc."""
+    rules = protocol()
+    out = {"schema": "harness.att02.out-of-sample/v1", "modelled_not_measured": True,
+           "post_hoc": True, "seeds": [first, last], "days": last - first + 1}
+    for name, change in (("as_generated", list), ("raised_again_with_higher_revision", raised_anew)):
+        failed, count = [], dict.fromkeys(
+            ("per_item_interruptions", "batch_interruptions", "per_item_missed", "batch_missed",
+             "per_item_omitted", "batch_omitted"), 0)
+        for seed in range(first, last + 1):
+            pair = compare(change(streams.mixed_day(seed)), rules["scheduler"], rules["human_model"])
+            for policy in (PER_ITEM, BATCH):
+                count[policy + "_interruptions"] += pair[policy]["interruptions"]
+                count[policy + "_missed"] += len(pair[policy]["missed_deadlines"])
+                count[policy + "_omitted"] += len(pair[policy]["omitted"])
+            if pair["newly_missed"] or pair["newly_omitted"]:
+                failed.append({"seed": seed, "newly_missed": pair["newly_missed"],
+                               "newly_omitted": pair["newly_omitted"]})
+        out[name] = dict(count, interruptions_reduction_percent=reduction(
+            count["per_item_interruptions"], count["batch_interruptions"]),
+            failed_days=failed, failed_day_count=len(failed), zero_tolerance_met=not failed)
+    return out
+
+
 def show(result):
     line = "%-26s %13s %7s %11s %9s %9s %11s"
     print(line % ("stream (per_item>batch)", "interruptions", "cut", "minutes*", "missed",
@@ -234,7 +275,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--write", action="store_true")
+    parser.add_argument("--holdout", action="store_true")
     args = parser.parse_args(argv)
+    if args.holdout:
+        text = json.dumps(holdout(*HOLDOUT_SEEDS), indent=1, sort_keys=True) + "\n"
+        HOLDOUT.write_text(text, encoding="utf-8")
+        print(text, end="")
+        return 0
     result = run()
     show(result)
     if args.write:

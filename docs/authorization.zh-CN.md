@@ -200,6 +200,54 @@ harness auth grant external-message --scope sms --project shop      # every chec
 
 红线不接受长期授权。你写的授权覆盖该标签下的所有请求（`harness auth policy` 显示每条规则的标签）。它在你所在的项目生效，除非用 `--project` 指定其他项目或使用 `--all-projects`；`harness doctor` 列出到处生效的授权。
 
+### 按名字使用凭据
+
+有的命令需要凭据。Agent 只写名字，harness 把真值交给那一条命令。真值不进入对话、证据、交接和任务导出包。harness 自己不保存真值，只从你已有的地方读取。每个凭据由你在 `policy.toml` 里登记（`harness auth policy --edit`）：
+
+```toml
+[secret.staging-db]
+from = "keychain:harness/staging-db"   # or env:NAME, or command:op read op://team/staging/url
+env = "DATABASE_URL"                   # the variable the command gets; without it, STAGING_DB
+purpose = "run migrations on staging"  # shown to you with every request
+
+[secret.live-api]
+from = "command:vault kv get -field=key secret/live"
+production = true                      # a red line: asks every time
+```
+
+| `from` | 真值从哪里来 |
+|---|---|
+| `keychain:<服务>/<账号>` | 系统钥匙串：macOS 用 `security`，Linux 用 `secret-tool` |
+| `env:<名字>` | Agent 所在环境的变量。保护最弱：Agent 自己也能读到 |
+| `command:<命令>` | 命令的输出，可接 1Password、Vault 等 |
+
+之后 Agent 运行 `harness secret run --use staging-db -- make migrate-staging`。第一次会像其他请求一样问你：`approve R-…`。这次同意管多久、管多宽，看情况而定：
+
+| 依据 | 怎么定 |
+|---|---|
+| 项目基准 | `project.toml` 的 `[secrets]`；不写时只限这一条命令，到任务关闭为止 |
+| 你说的话 | 「今天内都可以用」：Agent 引用这条消息（`--commands any --for today --from M-n`）。以你最后说的为准；单独一句 `approve` 不会放宽任何东西 |
+| 任务情况 | 截止时间到了、任务关闭、改动触及 `[risk.high]` 的路径，都会提前结束 |
+| `production = true` | 一次同意只管一条命令，要有计划，并写出凭据名字，之前说过什么都不算 |
+
+Agent 自己只能收紧，不能放宽。你同意之前，请求里会写明管多久、管多宽。`harness secret list` 显示现在允许什么、最近一次由谁使用；`harness secret revoke <名字>` 立即结束。每次使用都记入日志：任务、命令、依据哪次同意，从不记录真值。
+
+读不到真值时，Agent 会得到一条由**你**在自己终端里运行的命令，并被告知不要索要真值。你也可以在终端里用 `harness secret check <名字>` 确认能否读到。
+
+命令的输出先清理，再给任何人看：
+
+| 情况 | 结果 |
+|---|---|
+| 正常输出或报错里出现真值 | 换成 `[secret:<名字>]` |
+| Base64、十六进制、URL 或 JSON 形式 | 换掉 |
+| 连接串里的密码，或密钥文件里的一行 | 换掉 |
+| 被拆开、截断、倒序、加密，或按行折断的 Base64 | **找不到** |
+| 命令把真值写进文件或发到网络 | **防不住。** 同意时会写明是哪条命令，请看清 |
+| 短于 8 个字符 | **不换**：会误伤正常文字。运行时会提示 |
+| Agent 自己读取已登记的凭据（`security … -w`，或登记的那条 `command`） | 先问你。换一种写法可能漏过 |
+
+这套机制防的是意外。Agent 以你的用户身份运行，所以防不住存心要拿到真值的 Agent。需要更强的保护时，给它权限更小的凭据，或让它在另一个账号、沙箱里运行。
+
 ## 调整它
 
 `harness auth policy --edit` 打开工程师主目录里的 `policy.toml`。它是内置策略之上的覆盖层；里面的一切都是可选的。

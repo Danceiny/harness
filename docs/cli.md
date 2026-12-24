@@ -139,6 +139,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |
+| `harness secret run` | agent | Run a command with a credential in its environment and out of its output: `--use <name> -- <command>`. Asks first; `--for`, `--commands` and `--from M-n` say how far the yes goes → [credentials](authorization.md#credentials-by-name) |
+| `harness secret list` | anyone | The registered credentials, what is allowed now and the last use; `--json`. Never a value |
+| `harness secret check` | human | Whether a credential can be read. Prints no value |
+| `harness secret revoke` | anyone | Ask again from now on |
 
 ## Think and delegate
 

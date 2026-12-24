@@ -263,6 +263,61 @@ A red line takes no grant. A grant you write covers everything filed under its l
 in the project you are standing in unless you name another with `--project` or say `--all-projects`;
 `harness doctor` lists the grants that hold everywhere.
 
+### Credentials by name
+
+A command sometimes needs a credential. The agent names it, and harness hands the value to that one command. The
+value does not enter the conversation, the evidence, the handoff or a task bundle. harness keeps no value itself: it
+reads yours where you already keep it. You register each one in `policy.toml` (`harness auth policy --edit`):
+
+```toml
+[secret.staging-db]
+from = "keychain:harness/staging-db"   # or env:NAME, or command:op read op://team/staging/url
+env = "DATABASE_URL"                   # the variable the command gets; without it, STAGING_DB
+purpose = "run migrations on staging"  # shown to you with every request
+
+[secret.live-api]
+from = "command:vault kv get -field=key secret/live"
+production = true                      # a red line: asks every time
+```
+
+| `from` | Where the value comes from |
+|---|---|
+| `keychain:<service>/<account>` | The system keychain: `security` on macOS, `secret-tool` on Linux |
+| `env:<NAME>` | A variable where the agent runs. The weakest: the agent can read it too |
+| `command:<command>` | What the command prints, for 1Password, Vault and the like |
+
+The agent then runs `harness secret run --use staging-db -- make migrate-staging`. The first time, that is a request
+like any other: `approve R-…`. What the yes is good for depends on the situation:
+
+| What decides | How |
+|---|---|
+| The project's baseline | `[secrets]` in `project.toml`; without it, this command only, until the task closes |
+| Your words | "Fine for everything today": the agent names the message (`--commands any --for today --from M-n`). Your latest word holds, and an `approve` alone widens nothing |
+| The task | Its deadline, its end, or a change that reaches a `[risk.high]` path ends the yes early |
+| `production = true` | One yes for one command, with a plan and the credential's name, whatever was said before |
+
+An agent can take less than you gave on its own word, never more. Before you say yes, the request shows how long and
+how wide it holds. `harness secret list` shows what is allowed now and who used what last, and `harness secret revoke
+<name>` ends it. Every use is in the journal with the task, the command and the yes it rests on, never the value.
+
+When a value is missing, the agent gets the command *you* run in your own terminal, and is told not to ask for the
+value. `harness secret check <name>`, in your terminal, tells you whether it can be read.
+
+What a command prints is cleaned before anybody sees it:
+
+| Case | Result |
+|---|---|
+| The value itself, in normal output or in an error | Replaced by `[secret:<name>]` |
+| In Base64, hexadecimal, URL or JSON form | Replaced |
+| The password inside a connection string, or one line of a key | Replaced |
+| Cut up, shortened, reversed, encrypted, or in Base64 broken over lines | **Not found** |
+| Written to a file or sent over the network by the command | **Not prevented.** The yes names the command: read it |
+| Shorter than 8 characters | **Not replaced**: it would take ordinary words with it. The run says so |
+| The agent reads a registered credential itself (`security … -w`, the `command` as registered) | Asks first. Spelled another way, it may pass |
+
+This guards against accidents. The agent runs as your user, so it does not stop one that sets out to get a value. For
+that, give it credentials that can do less, or run it under another account or in a sandbox.
+
 ## Tuning it
 
 `harness auth policy --edit` opens `policy.toml` in the engineer home. It is an overlay on the built-in

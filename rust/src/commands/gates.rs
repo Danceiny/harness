@@ -4351,7 +4351,7 @@ mod command_tests {
         let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
         s.human("auth codex-reply", &yes)
             .ends_with("wrong channel", 4);
-        for marker in ["HARNESS_DRIVEN", "HARNESS_DELEGATED"] {
+        for marker in ["HARNESS_DRIVEN", "HARNESS_DELEGATED", "CODEX_THREAD_ID"] {
             s.run("auth codex-reply", &yes, &[host[0], (marker, "1")])
                 .ends_with("agent", 4);
         }

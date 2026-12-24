@@ -3,8 +3,8 @@ archive
 archive check	--task -t
 archive publish	--force --strict --task -t
 ask	
-ask add	--by --for --task --who --why -t
-ask answer	--task -t
+ask add	--by --default --for --task --who --why -t
+ask answer	--from --task -t
 ask board	
 ask list	--json --task -t
 ask reply	
@@ -17,7 +17,7 @@ auth codex
 auth codex-dialog	
 auth codex-reply	--binding --target
 auth deny	--note
-auth grant	--all-projects --expires --like --note --project --scope
+auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
 auth plan	--evidence --impact --no-rollback --rollback
@@ -45,7 +45,7 @@ delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
 dod add	--check --task --when -t
-dod attest	--evidence --review --task -t
+dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
 dod review	--against --extract --file --task -t
@@ -83,7 +83,7 @@ evolve settle	--check --run
 formal	
 formal check	
 formal init	
-gc	--all --dry-run --release-all --task -a -t
+gc	--all --auto --dry-run --release-all --task -a -t
 handoff	--check --json --path --task -t
 hook	--agent
 inbox	
@@ -91,6 +91,7 @@ inbox add	--summary
 inbox list	--all --limit -a
 inbox show	
 inbox triage	--kind --note --rule --scope --task -k -t
+incident	--done --due --fact
 init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
@@ -148,6 +149,7 @@ sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
+task card	--task -t
 task detach	--session
 task due	--task -t
 task edit	--goal --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent -t
@@ -166,6 +168,7 @@ task show	--json
 task suggest-context	--json --limit
 task transfer	--to
 task unblock	--note --task -t
+task watch	--in --task -t
 task writeback	--task -t
 task-recall	
 task-recall bridge	

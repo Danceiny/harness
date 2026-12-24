@@ -23,6 +23,7 @@
 | [关闭记录](record.zh-CN.md) · [English](record.md) | 想了解 `harness done` 为工程师自身成长写下了什么，以及 `harness record` 如何对比当前周期与上一周期——按模型分别报告，绝不给单一综合分 |
 | [数据组织](data-organization.zh-CN.md) · [English](data-organization.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
 | [组织](org.zh-CN.md) · [English](org.md) | 创始人如何分配责任、给工作做预算，并跨工具保存决策 |
+| [工程基本功](fundamentals.zh-CN.md) · [English](fundamentals.md) | 想了解每个层级会被要求哪些基本功，以及事故怎么处理 |
 | [运营原则与领导力](principles.zh-CN.md) · [English](principles.md) | 六条运营原则、五条领导力原则、Context not Control，以及反官僚主义不变式 |
 | [元 harness](meta-harness.zh-CN.md) · [English](meta-harness.md) | 通用内核**管理 & 创造**非通用 harness（组织 pack、sync、creator、evolve） |
 | [组织分层](org-layers.zh-CN.md) · [English](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |

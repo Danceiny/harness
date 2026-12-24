@@ -12,16 +12,23 @@
   每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，不能批准，并内置一个录自真实运行的示例。
   只在 Linux 上运行过，macOS 未测试（→ [桌面 app](docs/desktop.zh-CN.md)）。为此新增 `harness handoff --json`：
   输出上次写入的交接，不写入任何内容。
-- **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，但另外 10,000 个合成日中有 10 天新增漏报或超期，因此默认仍为逐条提醒。人的处理时间是模型假设，不是实测。
+
+## [0.2.8] - 2026-12-24
+
+### Added
+
 - **harness 会自己升级到最新发布版（#200）。** 只要在用就行：后台进行，最多每小时一次，下载、校验、试运行后替换，什么都不用等。下一次会话用几行话说明改了什么。`harness self changes` 看全部，`harness self rollback` 退回，`[update] auto = false` 关闭。0.2.7 及更早的版本需要再跑一次安装脚本（→ [自动升级](docs/updates.zh-CN.md)）。**如果你依赖旧行为：** harness 以前自己不发网络请求；现在安装好的发布版会向 GitHub 询问最新版本。
 - **凭据、权限和共享环境的改动会先问你。** 新增两类场景。`access` 是红线：云端角色和密钥，仓库的密钥、成员和分支保护，生产集群的密钥和角色。`shared-change` 包括写入生产集群或主机、`terraform apply` 一类命令、指向生产的部署脚本、推送镜像、合并 PR，以及直接推送受保护分支；对同一目标批准三次后自动放行，PR 编号或镜像标签不同也算同一目标。推送到其他所有者的仓库现在是 `publish` 红线，在远程数据库上删列或执行没有过滤条件的 `UPDATE` 归入 `data-loss`。**如果觉得问得太多：** 用 `disable = ["shared-change.image-push"]` 关掉单条规则。
 - **用 `[environments]` 写明哪些是生产环境。** harness 只读取名字（`--context`、命名空间、主机、当前 kubeconfig 的 context）。名字里没有 `prod` 的可以补上，有 `prod` 但不是生产的可以排除。无法判断是哪个集群的命令照常执行，由 `harness retro` 统计条数。
 - **看清哪些脚本里藏着本该询问的命令。** harness 会读取 `make <目标>`、`npm run <脚本>` 和项目内的 shell 脚本会运行什么。目前只记录、不询问：`harness doctor` 列出含有这类命令的入口，`harness retro` 统计实际运行过的次数，由你决定给哪些入口加规则。
 - **被改过的证据不再算通过（#181）。** 每次运行的日志、元数据和产物都会计算摘要，并串成链。文件有变化时，`harness evidence show` 指出是哪个并以 2 退出，`harness dod check` 和 `harness done` 重新运行该检查，引用这次运行的确认或完成声明会被拒绝。旧记录显示为未校验，照常可用。没能保存的产物会列出原因，不再悄悄消失。能写证据目录的人仍可以重建整条链；要能看出这种情况，需要把封印贴到别处（→ [架构](docs/architecture.zh-CN.md#证据用链式摘要封存)）。
+- **会话留下的东西会自动归还（#182）。** hook 把 Claude Code 会话启动的后台进程、容器和工作树登记到手头任务名下，会话结束时归还；会话崩溃时由下一次 hook 补上。只处理能证明属于本会话的：可能还在为别人服务的守护进程列为未知，里面还有工作的工作树会保留。**如果你依赖旧行为：** 用 `nohup … &` 启动的服务现在会随会话结束（用 `harness lease add process <pid> --ttl 3d` 保留），你登记的进程、容器、工作树租约到期后不用运行 `harness gc` 也会归还。`[resources] auto_reclaim = false` 关闭（→ [租约](docs/concepts.zh-CN.md#租约与回收)）。
+- **机器资源吃紧时提醒（#182）。** 磁盘用到 90% 或负载达到每核 2 时提醒一次，并指出登记的东西占用最多的任务。阈值在 `[resources]` 里。
 - **工作跟随 LayerFS 分支，不跟随挂载路径。** 在本机挂载的 LayerFS Workspace 里，批准和已接受的契约覆盖整个 LayerFS 项目；分支换到别处挂载，手头任务仍跟着它。harness 识别不了的 Workspace，契约要等你批准。已在 Linux 上用 LayerFS 2.0.0 实际跑过；macOS 未测试（→ [LayerFS](docs/integrations.zh-CN.md#layerfs--工作区身份)）。
 - **验证一个 LayerFS Commit，本机或 Sandbox 都可以。** `harness verify --workspace <sandbox>:<name>` 在那个 Workspace 里运行项目门禁，记录 Commit、root、契约摘要和运行环境。只有文件树完全相同（包括 git 忽略的文件）才复用通过的结果。Sandbox 里不需要安装任何东西（→ [验证一个 Commit](docs/integrations.zh-CN.md#验证一个-commit本机或-sandbox)）。在本机挂载的 Workspace 里，普通的 `harness verify` 现在也会在被忽略的文件变化后重新运行。
 - **设计纲要的每条需求都有自己的文档。** 36 条需求各自写明设计、由哪段代码强制、还剩什么、怎么评测（[设计纲要](docs/design-brief.zh-CN.md)）。
   纲要已对照代码重新核对：已建成 10 条，部分建成 23 条，只有建议 3 条。由测试保证纲要、文档和点名的代码一致。
+- **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，但另外 10,000 个合成日中有 10 天新增漏报或超期，因此默认仍为逐条提醒。人的处理时间是模型假设，不是实测。
 
 ### Changed
 
@@ -33,9 +40,20 @@
 
 ### Fixed
 
+- **不再向 1 号进程发信号（#182）。** 以 root 运行时，如果租约写的是 1 号进程，`harness gc` 和 `harness lease release` 会真的向它发停止信号。现在任何身份下都会拒绝，正在运行这条命令的进程也一样。停止租约里的进程时，会一并停止它启动的进程。
 - **被强杀的 `harness verify` 不再占住门禁槽位（Refs #103）。** 门禁进程曾继承自身输出管道的读端，harness 被杀后可能阻塞在写满的管道上，一直占着槽位。现在它的写入会失败而不是阻塞，门禁得以结束并释放槽位。仍在运行的门禁照常保留槽位。
 - **Codex 决策卡必须有真实选择（Refs #108）。** 内嵌表单有一个必填字段，缺少它的接受不构成决定，因为设为不询问任何人的客户端可能自行发送。通过 `CODEX_THREAD_ID` 也能识别 Codex 的 shell，门禁也能识别以参数列表传入的仅限人执行的命令。**如果装过这套桥接：** 请重新运行 `sh integrations/codex/install.sh`。
 - **连接器工具与命令行一样会询问（#232）。** 通过连接器合并 PR 或 MR，现在和 `gh pr merge` 一样询问，并按仓库记住。飞书/Lark 的 `im_v1_message_create`、Twilio 的 `CreateMessage`、Resend、Postmark、Brevo 发消息，以及发出已保存的草稿也会询问。飞书按接收方累计三次批准。**如果觉得太多：** `disable = ["shared-change.pull-request-merge"]` 会关掉合并询问，命令行也一并关掉。
+
+- **连接器调用按收到的内容判断（#250）。** 通过 GitHub 或 GitLab 连接器推文件到 `main`、带生产 context 的 `kubectl` 和 Helm 工具、发给 Supabase 或 Neon 的 `DROP TABLE`，现在和同样的命令一样询问，红线和长期授权也相同。自己的分支、其他集群和只读操作照常执行（→ [连接器工具](docs/authorization.zh-CN.md#连接器工具)）。**如果觉得太多：** 把沙箱项目或连接器写进 `[environments] local`。
+
+- **按层级要求工程基本功，开箱即用。** P6 及以上，或改动涉及数据库迁移和基础设施时，要写回滚方案；P7 起要记录决定，并在上线后回来看；P8 起要写明受影响的团队；P9 要写明谁迁移、淘汰什么。`harness task watch` 把上线后的观察留成独立任务（→ [工程基本功](docs/fundamentals.zh-CN.md)）。**如果觉得太多：** 用 `[dod] disable` 逐项关闭。
+- **从提出疑问到签收。** `harness ask add … --default` 记录由别人拍板的疑问，以及答复前先怎么做；报告会写明是谁定的，或注明只是假设。`harness task card` 用一页显示整个需求。P6 及以上要写明给谁用、不做什么。修缺陷的任务要有同一条命令先失败、后通过的记录。
+- **变更：`harness dod attest` 会核对依据。** 消息说这一项没测，就不能再用来签收。P6 及以上引用运行记录时要带 `--quote`，写出能说明这一项的原文。之后有消息改了需求，在它之前签收的条目会重新打开。
+- **事故处理。** `harness incident` 新建事故并请人宣布。宣布后最长四小时内，事先用 `harness auth grant --incident` 批准的步骤直接执行。红线照样询问。
+- **手工改动生产现在会询问。** 改生产数据库的行、结构或会话，以及打印生产 Pod 的环境变量或 Secret，以前直接执行。**如果觉得太多：** `disable = ["shared-change.sql-production"]`。
+- **变更：`kubectl rollout` 和 `helm rollback` 的长期授权只覆盖一个工作负载上的一个动作。** 以前的授权只区分到命名空间，所以会重新询问。
+- 修复：删除的验收项编号不再分给下一项；`harness report` 会显示签收依据的内容。
 
 ## [0.2.7] - 2026-12-23
 
@@ -342,7 +360,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5

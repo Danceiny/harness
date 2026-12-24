@@ -23,6 +23,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `business-architecture` | A change crosses teams, roles, partners or customers | Systems mirror the organisations that build them (Conway): find the owner before the code |
 | `technical-architecture` | Placing a change; adding a table, field, endpoint, flag or file | Domains, repositories, services, clusters — and no new entity without a proven need |
 | `call-chain` | Touching a request path; adding a dependency; timeouts and retries | Trace it end to end; mark each dependency strong or weak; a weak one must be able to fail |
+| `incident` | Users are being harmed now, or preparing for that day | Stop the harm with a step that can be undone; restored is a number; the cause is a task of its own |
 | `timeline-rca` | An incident, a regression, a flaky test, "why did this happen" | Build the timeline first; correlation is a lead, not a cause; stop at the cause you can prove |
 | `testing` | Planning or reviewing tests; before claiming something works | Climb the ladder: unit → integration → API → end to end, each rung proving what the one below cannot |
 | `coding` | Writing or reviewing code; optimising | Readable first — faithful, expressive, elegant; performance as habit, measured not guessed |

@@ -59,9 +59,26 @@ Fifteen tripwires are **detectors** — small programs rather than patterns — 
 | `cluster-change`, `cluster-access` | Whether a `kubectl` or `helm` write reaches [production](#which-environment), and whether it is about secrets or roles. Reads and `--dry-run` do not ask. |
 | `host-change` | Whether a restart, stop or delete runs over `ssh` on a production host. |
 | `infra-apply` | What `terraform`, `tofu`, `terragrunt`, `pulumi` or `cdk` applies: the directory and the workspace or stack. |
+| `sql-production` | Whether rows, structure or a session of a production database are changed by hand. Reads do not ask, nor does a database that does not say it is production. |
+| `cluster-secrets` | Whether a production pod's environment or a secret's contents would be printed into the session. |
 | `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
 | `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
 | `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |
+
+### Connector tools
+
+A connector call that does what a command does is read as that command, so the same rules, red lines and grants apply.
+The request shows what it was read as.
+
+| Call | Read as |
+|---|---|
+| Writing files or deleting a branch on GitHub or GitLab (`push_files`, `create_or_update_file`, `update_file_patch`, `delete_file`, `delete_branch`) | `git push` to that repository and branch |
+| `create_repository` | `gh repo create --public`, unless it is private. GitHub's default is public, so leaving `private` out asks |
+| `kubectl_apply`, `kubectl_create`, `kubectl_delete`, `kubectl_patch`, `kubectl_scale`, `kubectl_rollout`, `kubectl_generic`, `node_management` and the Helm chart tools | `kubectl` or `helm` with that context and namespace |
+| `execute_sql`, `run_sql`, `apply_migration` and the like | `psql` to that project on Supabase or Neon, or to a connector whose name says production |
+
+A connector named for production (`k8s-prod`) counts as production when the call names no context. The inputs were read
+from the published servers; no live connector session was run.
 
 Tripwires catch the mechanical cases only. For everything else the agent is told to ask first:
 
@@ -458,9 +475,12 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
   under `[environments] production`.
 - **Which branch a pull request merges into.** That is on the server, so every merge counts as shared, from the
   command line or through a connector.
-- **What a connector tool is given.** Built-in rules read its name, and its input only to tell the recipient. SQL sent
-  to a database connector, a file pushed to `main` through GitHub's, or `kubectl_apply` with a production context
-  runs without a question. Write a rule with `tool` for the ones you use.
+- **Connector tools it does not know.** Only the calls listed under [Connector tools](#connector-tools) are read as
+  commands. For another one, write a rule with `tool`.
+- **Where a connector is connected.** harness sees the call, not the connector's settings. A `kubectl` call without a
+  `context` is weighed by your own current context, which may not be the one the connector uses. A destructive
+  statement to a database whose place is not in the call runs, and `harness retro` counts it. List the connector's
+  name under `[environments] production` and it asks.
 
 For hostile inputs, combine harness with the agent tool's own sandbox and permission system, and with
 credentials scoped to what the work needs. See [SECURITY.md](../SECURITY.md).

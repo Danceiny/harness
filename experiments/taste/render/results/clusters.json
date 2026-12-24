@@ -1,0 +1,774 @@
+{
+  "algorithm": "deterministic k-means (Lloyd) on the pooled two-period rendered works, fixed seed",
+  "all_names_null": true,
+  "cluster_digest": "b422a29bffcf1d48",
+  "clusters": [
+    {
+      "centroid": {
+        "alpha_bucket": 0.0,
+        "alpha_rendered": 0.0,
+        "blur_bucket": 0.0,
+        "blur_rendered": 0.0,
+        "coverage_bucket": 0.0,
+        "layering_bucket": 0.0,
+        "palette_bucket": 1.0,
+        "radius_bucket": 0.0,
+        "shadow_bucket": 0.0
+      },
+      "centroid_vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cluster_id": "C-unnamed-1",
+      "contains_glassmorphism_rendered": false,
+      "growth": {
+        "growing": false,
+        "min_share_gain": 0.1,
+        "min_size_floor": 3,
+        "rule": "share_last - share_first >= min_share_gain AND count_last >= min_size_floor",
+        "share_gain": -0.1992
+      },
+      "member_count": 10,
+      "member_counts": {
+        "p1": 8,
+        "p2": 2
+      },
+      "members": [
+        {
+          "id": "p1|work:fx-css-001",
+          "page_id": "fx-css-001",
+          "period": "p1",
+          "probe_page_class": "css_only_not_rendered",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-css-002",
+          "page_id": "fx-css-002",
+          "period": "p1",
+          "probe_page_class": "css_only_not_rendered",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-css-003",
+          "page_id": "fx-css-003",
+          "period": "p1",
+          "probe_page_class": "css_only_not_rendered",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-css-004",
+          "page_id": "fx-css-004",
+          "period": "p1",
+          "probe_page_class": "css_only_not_rendered",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-none-001",
+          "page_id": "fx-none-001",
+          "period": "p1",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-rand-001",
+          "page_id": "fx-rand-001",
+          "period": "p1",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-rand-003",
+          "page_id": "fx-rand-003",
+          "period": "p1",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-rand-004",
+          "page_id": "fx-rand-004",
+          "period": "p1",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p2|work:fx-none-001-p2",
+          "page_id": "fx-none-001-p2",
+          "period": "p2",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p2|work:fx-rand-001-p2",
+          "page_id": "fx-rand-001-p2",
+          "period": "p2",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "none",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        }
+      ],
+      "name": null,
+      "named_by": null,
+      "share_by_period": {
+        "p1": 0.381,
+        "p2": 0.1818
+      },
+      "share_gain": -0.1992,
+      "status": "pending_human_review"
+    },
+    {
+      "centroid": {
+        "alpha_bucket": 2.0,
+        "alpha_rendered": 0.75,
+        "blur_bucket": 2.875,
+        "blur_rendered": 0.75,
+        "coverage_bucket": 0.0,
+        "layering_bucket": 2.0,
+        "palette_bucket": 1.0,
+        "radius_bucket": 0.0,
+        "shadow_bucket": 0.0
+      },
+      "centroid_vector": [
+        2.875,
+        2.0,
+        0.0,
+        2.0,
+        0.0,
+        1.0,
+        0.0,
+        0.75,
+        0.75
+      ],
+      "cluster_id": "C-unnamed-2",
+      "contains_glassmorphism_rendered": true,
+      "growth": {
+        "growing": false,
+        "min_share_gain": 0.1,
+        "min_size_floor": 3,
+        "rule": "share_last - share_first >= min_share_gain AND count_last >= min_size_floor",
+        "share_gain": 0.0346
+      },
+      "member_count": 8,
+      "member_counts": {
+        "p1": 5,
+        "p2": 3
+      },
+      "members": [
+        {
+          "id": "p1|work:fx-css-005",
+          "page_id": "fx-css-005",
+          "period": "p1",
+          "probe_page_class": "css_only_not_rendered",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 0,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-full-001",
+          "page_id": "fx-full-001",
+          "period": "p1",
+          "probe_page_class": "full_page_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-full-002",
+          "page_id": "fx-full-002",
+          "period": "p1",
+          "probe_page_class": "full_page_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "lt16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-partial-001",
+          "page_id": "fx-partial-001",
+          "period": "p1",
+          "probe_page_class": "partial_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-tpl-001",
+          "page_id": "fx-tpl-001",
+          "period": "p1",
+          "probe_page_class": "partial_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p2|work:fx-css-005-p2",
+          "page_id": "fx-css-005-p2",
+          "period": "p2",
+          "probe_page_class": "css_only_not_rendered",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 0,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p2|work:fx-full-001-p2",
+          "page_id": "fx-full-001-p2",
+          "period": "p2",
+          "probe_page_class": "full_page_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p2|work:fx-partial-001-p2",
+          "page_id": "fx-partial-001-p2",
+          "period": "p2",
+          "probe_page_class": "partial_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "none",
+            "shadow_bucket": "none"
+          }
+        }
+      ],
+      "name": null,
+      "named_by": null,
+      "share_by_period": {
+        "p1": 0.2381,
+        "p2": 0.2727
+      },
+      "share_gain": 0.0346,
+      "status": "pending_human_review"
+    },
+    {
+      "centroid": {
+        "alpha_bucket": 1.75,
+        "alpha_rendered": 0.875,
+        "blur_bucket": 2.875,
+        "blur_rendered": 0.875,
+        "coverage_bucket": 0.0,
+        "layering_bucket": 2.0,
+        "palette_bucket": 1.0,
+        "radius_bucket": 2.75,
+        "shadow_bucket": 0.75
+      },
+      "centroid_vector": [
+        2.875,
+        1.75,
+        0.0,
+        2.0,
+        2.75,
+        1.0,
+        0.75,
+        0.875,
+        0.875
+      ],
+      "cluster_id": "C-unnamed-3",
+      "contains_glassmorphism_rendered": true,
+      "growth": {
+        "growing": false,
+        "min_share_gain": 0.1,
+        "min_size_floor": 3,
+        "rule": "share_last - share_first >= min_share_gain AND count_last >= min_size_floor",
+        "share_gain": -0.1039
+      },
+      "member_count": 8,
+      "member_counts": {
+        "p1": 6,
+        "p2": 2
+      },
+      "members": [
+        {
+          "id": "p1|work:fx-css-006",
+          "page_id": "fx-css-006",
+          "period": "p1",
+          "probe_page_class": "css_only_not_rendered",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "medium",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p1|work:fx-glass-rand-001",
+          "page_id": "fx-glass-rand-001",
+          "period": "p1",
+          "probe_page_class": "partial_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "large",
+            "shadow_bucket": "one"
+          }
+        },
+        {
+          "id": "p1|work:fx-modal-001",
+          "page_id": "fx-modal-001",
+          "period": "p1",
+          "probe_page_class": "modal_local_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "large",
+            "shadow_bucket": "one"
+          }
+        },
+        {
+          "id": "p1|work:fx-modal-002",
+          "page_id": "fx-modal-002",
+          "period": "p1",
+          "probe_page_class": "modal_local_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "large",
+            "shadow_bucket": "one"
+          }
+        },
+        {
+          "id": "p1|work:fx-partial-002",
+          "page_id": "fx-partial-002",
+          "period": "p1",
+          "probe_page_class": "partial_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "large",
+            "shadow_bucket": "one"
+          }
+        },
+        {
+          "id": "p1|work:fx-partial-003",
+          "page_id": "fx-partial-003",
+          "period": "p1",
+          "probe_page_class": "partial_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "large",
+            "shadow_bucket": "one"
+          }
+        },
+        {
+          "id": "p2|work:fx-glass-rand-002",
+          "page_id": "fx-glass-rand-002",
+          "period": "p2",
+          "probe_page_class": "partial_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "lt16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "medium",
+            "shadow_bucket": "none"
+          }
+        },
+        {
+          "id": "p2|work:fx-modal-001-p2",
+          "page_id": "fx-modal-001-p2",
+          "period": "p2",
+          "probe_page_class": "modal_local_glass",
+          "tokens": {
+            "alpha_bucket": "le25pct",
+            "alpha_rendered": 1,
+            "blur_bucket": "gte16px",
+            "blur_rendered": 1,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "large",
+            "shadow_bucket": "one"
+          }
+        }
+      ],
+      "name": null,
+      "named_by": null,
+      "share_by_period": {
+        "p1": 0.2857,
+        "p2": 0.1818
+      },
+      "share_gain": -0.1039,
+      "status": "pending_human_review"
+    },
+    {
+      "centroid": {
+        "alpha_bucket": 0.0,
+        "alpha_rendered": 0.0,
+        "blur_bucket": 0.0,
+        "blur_rendered": 0.0,
+        "coverage_bucket": 0.0,
+        "layering_bucket": 2.0,
+        "palette_bucket": 0.5,
+        "radius_bucket": 3.0,
+        "shadow_bucket": 3.0
+      },
+      "centroid_vector": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        3.0,
+        0.5,
+        3.0,
+        0.0,
+        0.0
+      ],
+      "cluster_id": "C-unnamed-4",
+      "contains_glassmorphism_rendered": false,
+      "growth": {
+        "growing": true,
+        "min_share_gain": 0.1,
+        "min_size_floor": 3,
+        "rule": "share_last - share_first >= min_share_gain AND count_last >= min_size_floor",
+        "share_gain": 0.2684
+      },
+      "member_count": 6,
+      "member_counts": {
+        "p1": 2,
+        "p2": 4
+      },
+      "members": [
+        {
+          "id": "p1|work:fx-modal-003",
+          "page_id": "fx-modal-003",
+          "period": "p1",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "warm",
+            "radius_bucket": "large",
+            "shadow_bucket": "three_or_more"
+          }
+        },
+        {
+          "id": "p1|work:fx-rand-002",
+          "page_id": "fx-rand-002",
+          "period": "p1",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "warm",
+            "radius_bucket": "large",
+            "shadow_bucket": "three_or_more"
+          }
+        },
+        {
+          "id": "p2|work:fx-grow-001",
+          "page_id": "fx-grow-001",
+          "period": "p2",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "warm",
+            "radius_bucket": "large",
+            "shadow_bucket": "three_or_more"
+          }
+        },
+        {
+          "id": "p2|work:fx-grow-002",
+          "page_id": "fx-grow-002",
+          "period": "p2",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "neutral",
+            "radius_bucket": "large",
+            "shadow_bucket": "three_or_more"
+          }
+        },
+        {
+          "id": "p2|work:fx-grow-003",
+          "page_id": "fx-grow-003",
+          "period": "p2",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "warm",
+            "radius_bucket": "large",
+            "shadow_bucket": "three_or_more"
+          }
+        },
+        {
+          "id": "p2|work:fx-grow-004",
+          "page_id": "fx-grow-004",
+          "period": "p2",
+          "probe_page_class": "not_glass",
+          "tokens": {
+            "alpha_bucket": "opaque",
+            "alpha_rendered": 0,
+            "blur_bucket": "none",
+            "blur_rendered": 0,
+            "coverage_bucket": "none",
+            "layering_bucket": "layered",
+            "palette_bucket": "cool",
+            "radius_bucket": "large",
+            "shadow_bucket": "three_or_more"
+          }
+        }
+      ],
+      "name": null,
+      "named_by": null,
+      "share_by_period": {
+        "p1": 0.0952,
+        "p2": 0.3636
+      },
+      "share_gain": 0.2684,
+      "status": "pending_human_review"
+    }
+  ],
+  "feature_names": [
+    "blur_bucket",
+    "alpha_bucket",
+    "coverage_bucket",
+    "layering_bucket",
+    "radius_bucket",
+    "palette_bucket",
+    "shadow_bucket",
+    "blur_rendered",
+    "alpha_rendered"
+  ],
+  "growing_clusters": [
+    "C-unnamed-4"
+  ],
+  "k": 4,
+  "note": "Clusters are unnamed and pending human review; no automated step assigns a style name.",
+  "periods": [
+    "p1",
+    "p2"
+  ],
+  "schema": "harness.taste.render.clusters/v1",
+  "seed": 20261224,
+  "unnamed_policy": {
+    "auto_name": false,
+    "initial_status": "pending_human_review",
+    "rule": "Automated runs never name a cluster: name=null, named_by=null, status=pending_human_review. Only an explicit human call name_cluster(cluster_id, name, reviewer) with a named human reviewer may set a name."
+  },
+  "works_by_period": {
+    "p1": 21,
+    "p2": 11
+  }
+}

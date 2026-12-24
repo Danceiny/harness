@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Surfline travel</title>
+<style>
+html, body { margin: 0; padding: 0; }
+body { width: 1280px; height: 800px; overflow: hidden; font-family: sans-serif; }
+.backdrop { position: absolute; }
+.backdrop-gradient { left: 0px; top: 0px; width: 1280px; height: 800px; background: linear-gradient(135deg, #ff6b6b 0%, #ffd93d 35%, #4ecdc4 70%, #6c5ce7 100%); }
+.backdrop-blobs { left: 40px; top: 60px; width: 520px; height: 420px; background: radial-gradient(circle at 30% 30%, #ffffff 0%, #1a1a2e 70%); border-radius: 24px; }
+.backdrop-blob-2 { left: 700px; top: 380px; width: 500px; height: 360px; background: radial-gradient(circle at 60% 40%, #fd79a8 0%, #0984e3 70%); border-radius: 24px; }
+.backdrop-mesh { left: 0px; top: 0px; width: 1280px; height: 800px; opacity: 0.35; background-image: repeating-linear-gradient(45deg, #ffffff 0px, #ffffff 12px, transparent 12px, transparent 36px); }
+.glass { position: absolute; background-color: rgba(255, 255, 255, 0.18); backdrop-filter: blur(18px) saturate(180%); -webkit-backdrop-filter: blur(18px) saturate(180%); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 20px; color: #ffffff; }
+.glass-flat { position: absolute; background-color: rgba(255, 255, 255, 0.22); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 16px; color: #ffffff; }
+.glass-card { position: absolute; background-color: rgba(255, 255, 255, 0.16); backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 24px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25); color: #ffffff; padding: 24px; }
+.scrim { position: absolute; left: 0px; top: 0px; width: 1280px; height: 800px; background: rgba(0, 0, 0, 0.65); }
+.opaque { position: absolute; background: #ffffff; border-radius: 0px; }
+.pastel-card { position: absolute; background-color: #ffe3ec; border-radius: 32px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.10), 0 24px 48px rgba(0, 0, 0, 0.08); color: #333333; padding: 24px; }
+.pastel-mint { position: absolute; background-color: #d8f3e6; border-radius: 32px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.10), 0 24px 48px rgba(0, 0, 0, 0.08); color: #333333; padding: 24px; }
+.pastel-lilac { position: absolute; background-color: #e8e0ff; border-radius: 32px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.10), 0 24px 48px rgba(0, 0, 0, 0.08); color: #333333; padding: 24px; }
+.dim { color: #333333; }
+.hidden { display: none; }
+.invisible { visibility: hidden; }
+.zero { width: 0px; height: 0px; padding: 0px; border: 0px; overflow: hidden; }
+</style></head>
+<body>
+<div id="bg-a" class="backdrop backdrop-gradient"></div><div id="bg-b" class="backdrop backdrop-blobs"></div><div id="bg-c" class="backdrop backdrop-blob-2"></div><div id="bg-d" class="backdrop backdrop-mesh"></div><header id="nav" class="glass" data-probe="surface" style="left: 0px; top: 0px; width: 1280px; height: 64px; border-radius: 0px;"><strong>Surfline</strong></header><main id="hero" class="glass-card" data-probe="surface" style="left: 140px; top: 140px; width: 560px; height: 320px;"><h1>Surfline plan your trip</h1><p>Hero 1: lorem ipsum dolor sit amet, consectetur adipiscing elit.</p><p>Hero 2: lorem ipsum dolor sit amet, consectetur adipiscing elit.</p></main><aside id="side" class="glass-card" data-probe="surface" style="left: 760px; top: 140px; width: 380px; height: 320px;"><h2>Surfline search</h2><p>Side 1: lorem ipsum dolor sit amet, consectetur adipiscing elit.</p><p>Side 2: lorem ipsum dolor sit amet, consectetur adipiscing elit.</p></aside>
+</body></html>

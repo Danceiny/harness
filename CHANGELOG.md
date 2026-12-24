@@ -10,9 +10,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
+  **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
+  counts only for the request as it was shown, and an app that an agent started is refused. Off by default
+  (→ [allow the buttons](docs/desktop.md#allow-the-buttons)).
 - **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
-  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
-  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
+  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON
+  and comes with an example recorded from a real run. Run on Linux only; macOS is untested
   (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
   nothing.
 - **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the

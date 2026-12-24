@@ -8,8 +8,11 @@
 
 ### Added
 
+- **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
+  即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
+  （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。
 - **桌面 app 预览版，需从源码构建。** `apps/desktop` 显示什么在等你决定、哪些任务 Agent 说做完了但仍有未通过项、
-  每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，不能批准，并内置一个录自真实运行的示例。
+  每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，并内置一个录自真实运行的示例。
   只在 Linux 上运行过，macOS 未测试（→ [桌面 app](docs/desktop.zh-CN.md)）。为此新增 `harness handoff --json`：
   输出上次写入的交接，不写入任何内容。
 - **LayerFS 分支验证过才能发布。** Agent 运行 `layerfs branch publish` 时，如果 Commit 没有通过的验证、契约被放宽或 main 已前进，会被拒绝，批准也不能绕过。命令必须写明 Commit 和验证时的 main；通过检查后会询问你，直到三次批准。`harness verify --workspace <sandbox>:<name> --publishable` 是给脚本用的同一检查，并给出命令。删除 LayerFS Store 或项目、用 `--force` 发布，每次都询问；`layerfs workspace exec` 里的命令按平常的规则读取。LayerFS 本身不强制这些（→ [发布前检查](docs/integrations.zh-CN.md#发布前检查)）。

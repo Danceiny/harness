@@ -11,12 +11,13 @@ ask reply
 ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
-auth approve	--always --note --once
+auth approve	--always --note --once --shown
+auth channel	--remove
 auth check	--json --path --tool
 auth codex	
 auth codex-dialog	
 auth codex-reply	--binding --target
-auth deny	--note
+auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a

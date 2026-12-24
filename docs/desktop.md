@@ -35,20 +35,42 @@ recorded from the real binary by `apps/desktop/record-demo.py`.
 
 - **A pass only when it still holds.** If the code changed since the check, or git cannot tell, the item reads
   "Passed before the last change", not passed. Waived items are never green.
-- **Decisions.** The app cannot approve. It copies the sentence, such as `approve R-… once`, and you send it to the
-  agent as a message of its own; harness then checks it as always ([authorization](authorization.md)).
+- **Decisions.** **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). Until then the app
+  copies the sentence, and you send it to the agent as a message of its own.
 - **Menu bar.** The number is what waits for you: requests and blocked tasks. With none, there is no number.
 - **Trouble.** A missing or old CLI, or a record that cannot be read, is said as such. The last board stays on
   screen, marked as old.
 
-It reads through the [JSON commands](cli.md#json-for-another-program), never the files, and writes nothing to
-harness. It reads again when the window gets focus, and about every 15 seconds otherwise; less often if a reading
+It reads through the [JSON commands](cli.md#json-for-another-program), never the files. Your answer to a request is
+the only thing it passes to harness. It reads again when the window gets focus, and about every 15 seconds otherwise; less often if a reading
 is slow. On macOS, closing the window leaves the menu bar item; on Linux it ends the app.
+
+## Allow the buttons
+
+Run this once, in your own terminal and not through an agent:
+
+```bash
+harness auth channel desktop
+```
+
+After that the app shows **Approve once** and **Deny**. harness checks each answer:
+
+- A red line, such as a publication or a deletion, needs its target typed first.
+- An answer counts only for the request as the app showed it. If it is another one by now, you read it again.
+- An approval is for one use. It never adds up to a standing grant.
+- An app that an agent started is refused.
+
+`harness auth channel desktop --remove` takes it back.
+
+**What this rests on.** The name `desktop` is not a secret. What tells you from an agent is the same
+[best-effort](authorization.md#what-it-does-not-catch) reading of processes that guards your terminal. An agent that
+controls your mouse and keyboard can press the button as it can type in your terminal. If you give an agent
+control of your screen, leave this off.
 
 ## What was verified
 
 | Where | What was run |
 |---|---|
-| Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
+| Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, approving a red line, denying, the refusal of an app started by an agent, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
 | macOS | Not run |
 | Windows | Not supported |

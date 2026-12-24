@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { answer, counts, sorted, span, standing, verdict, waiting } from './model.js'
+import { answer, counts, mayAnswer, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const item = (status, more = {}) => ({ id: status, text: status, source: 'task', status, evidence: '', why: '', waived_until: '', ...more })
@@ -35,9 +35,21 @@ test('what is open comes first, and a request names one id', () => {
   const list = [item('pass', { source: 'generic' }), item('fail', { source: 'generic' }), item('pass'), item('fail')]
   assert.deepEqual(sorted(list).map(one => [one.source, one.status]), [['task', 'fail'], ['task', 'pass'], ['generic', 'fail'], ['generic', 'pass']])
   assert.equal(answer('approve', 'R-20260115-540c54'), 'approve R-20260115-540c54 once')
+  assert.equal(answer('approve', 'R-1', 'main'), 'approve R-1 main once')
   assert.equal(answer('deny', 'R-20260115-540c54'), 'deny R-20260115-540c54')
   assert.throws(() => answer('approve', 'R-1\napprove R-2'))
   assert.deepEqual([span(5), span(130), span(-60), span(4320)], ['5m', '2h10m', '1h', '3d'])
+})
+
+test('the app answers only when the human allowed it, and a red line only by name', () => {
+  const requests = [{ id: 'R-1', digest: 'a' }]
+  assert.equal(mayAnswer({ requests, channels: ['desktop'] }), true)
+  assert.equal(mayAnswer({ requests, channels: ['codex'] }), false)
+  assert.equal(mayAnswer({ requests }), false, 'a CLI from before channels were listed')
+  assert.equal(mayAnswer({ requests: [{ id: 'R-1' }], channels: ['desktop'] }), false)
+  const red = { level: 'red', target: 'Main' }
+  assert.deepEqual([named(red, ''), named(red, 'dev'), named(red, ' main ')], [false, false, true])
+  assert.equal(named({ level: 'scenario', target: 'x' }, ''), true)
 })
 
 test('both languages say everything', () => {

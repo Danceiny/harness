@@ -956,7 +956,6 @@ fn acquire(
     }
     let qpath = queue_path(root);
     let me = std::process::id();
-    let started = Instant::now();
     let mut current = if adaptive {
         sample_plan(ceiling)
     } else {
@@ -970,7 +969,7 @@ fn acquire(
         }
         let pressure = observe_pressure(root, &cfg.pressure)?;
         let level = pressure["level"].as_str().unwrap_or("ok").to_string();
-        let mut granted: Option<(PathBuf, File)> = None;
+        let mut granted: Option<(PathBuf, File, u64)> = None;
         {
             let _guard = util::locked(&qpath, util::LOCK_TIMEOUT)?;
             let mut queue = util::read_json_or(&qpath, blank_queue())?;
@@ -1075,6 +1074,9 @@ fn acquire(
                 }
                 if try_lock(&candidates[slot_index].1)? {
                     let (slot_path, file) = candidates.swap_remove(slot_index);
+                    // Use the queue's arrival and decision timestamps for all consumers.
+                    // A second timer would omit slot setup and count post-grant disk writes.
+                    let waited_ms = now.saturating_sub(waiter["since_ms"].as_u64().unwrap_or(now));
                     holders.insert(
                         slot_index.to_string(),
                         json!({
@@ -1083,11 +1085,11 @@ fn acquire(
                             "parent": waiter["parent"],
                             "task": waiter["task"],
                             "since_ms": waiter["since_ms"],
-                            "waited_ms": now.saturating_sub(waiter["since_ms"].as_u64().unwrap_or(now)),
+                            "waited_ms": waited_ms,
                         }),
                     );
                     waiters.retain(|entry| entry["pid"].as_u64() != Some(me as u64));
-                    granted = Some((slot_path, file));
+                    granted = Some((slot_path, file, waited_ms));
                     dirty = true;
                 }
                 break;
@@ -1098,13 +1100,8 @@ fn acquire(
                 util::write_json(&qpath, &queue, 0o600)?;
             }
         }
-        if let Some((slot_path, file)) = granted {
-            return Ok((
-                slot_path,
-                file,
-                started.elapsed().as_millis() as u64,
-                current,
-            ));
+        if let Some((slot_path, file, waited_ms)) = granted {
+            return Ok((slot_path, file, waited_ms, current));
         }
         std::thread::sleep(Duration::from_millis(20));
     }

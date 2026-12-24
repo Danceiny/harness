@@ -913,7 +913,12 @@ fn an_adaptive_job_still_queues_under_pressure_and_keeps_its_priority() {
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
-        String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
+        let reported: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+        let queue: Value = parse_json(fs::read(home.join("resources-v1/queue.json")).unwrap()).unwrap();
+        let active: Value = parse_json(fs::read(home.join("resources-v1/0/active.json")).unwrap()).unwrap();
+        assert_eq!(queue["holders"]["0"]["waited_ms"], reported);
+        assert_eq!(active["wait_ms"], reported);
+        reported
     };
     // However few slots the host's load leaves an adaptive job, critical pressure holds it.
     assert!(run(&["--priority", "low"]) >= 1000);

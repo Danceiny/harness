@@ -57,6 +57,7 @@ pub mod place_slots;
 mod project_rules;
 mod correction;
 mod rule_intake;
+pub mod reclaim;
 pub mod record;
 pub mod expected;
 pub mod remote;

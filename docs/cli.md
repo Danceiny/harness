@@ -198,7 +198,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lease add` | Register a process, a path, a container or a worktree a task started; `--env <name>` records the environment it serves (a port or profile name in one environment is not the same as in another) |
 | `harness lease list` | What is held |
 | `harness lease release` | Give one back now |
-| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention; `--dry-run` |
+| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention; `--dry-run`. `--auto` is what the hooks run: only what is due without anybody asking |
 | `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |

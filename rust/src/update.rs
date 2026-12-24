@@ -205,6 +205,8 @@ pub fn when_due(argv: &[String]) {
     command
         .args(["self", "update"])
         .env(INSIDE, "1")
+        // Or it would look like something the session left running.
+        .env_remove("HARNESS_SESSION")
         .current_dir(&install.dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

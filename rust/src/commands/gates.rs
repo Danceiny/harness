@@ -2755,6 +2755,22 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
                 format!(" [{}]", lease.env)
             }
         ));
+        if lease.auto {
+            say(&format!(
+                "    registered by a hook{}; given back when session {} is over",
+                if lease.note.is_empty() { String::new() } else { format!(" ({})", lease.note) },
+                lease.session
+            ));
+        }
+        if !lease.kept.is_empty() {
+            say(&format!("    kept: {}", lease.kept));
+        }
+    }
+    for (pid, name, session) in crate::reclaim::unknown()? {
+        say(&format!(
+            "unknown   process {pid} ({name}) — session {session} started it, and it may serve others: \
+             harness leaves it alone (`harness lease add process {pid}` takes it on)"
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -2816,6 +2832,13 @@ pub fn cmd_queue_run(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_gc(args: &Args) -> Result<i32> {
+    if args.flag("auto") {
+        if args.flag("dry_run") || args.flag("release_all") || !args.opt("task").is_empty() {
+            bail!("--auto decides by itself what is due: it takes no other option");
+        }
+        crate::reclaim::run(&mut |line| say(line))?;
+        return Ok(EXIT_OK);
+    }
     let project = if args.flag("all") {
         None
     } else {
@@ -4123,6 +4146,23 @@ mod command_tests {
             "the lease was given back"
         );
         let _ = server.kill();
+    }
+
+    #[test]
+    fn what_a_hook_registered_does_not_hold_the_task_open() {
+        let mut sandbox = Sandbox::new("gates-auto-lease-");
+        let made = sandbox.new_task("Work in a worktree", &["x"]);
+        let project = sandbox.project();
+        let status = || {
+            let task = crate::tasks::load(&made.id).unwrap();
+            let items = crate::tasks::evaluate(&project.root, &task, false).unwrap();
+            items.into_iter().find(|item| item.id == "leases").unwrap().status
+        };
+        let id = "e".repeat(64);
+        leases::add_found(&project, "container", &id, &made.id, "", "S1", "", None).unwrap();
+        assert_eq!(status(), "pass");
+        leases::add(Some(&project), "container", &id, "", &made.id, "", "").unwrap();
+        assert_eq!(status(), "fail", "one held on purpose does");
     }
 
     #[test]

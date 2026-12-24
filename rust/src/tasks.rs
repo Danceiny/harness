@@ -4418,7 +4418,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             continue;
         }
         let _ = leases::forget_gone(&project, &task.id);
-        let held = leases::held_for(&project, &task.id)?;
+        // What a hook registered goes with its session, not with the task: the worktree the work is in must
+        // not have to be removed before the work can be finished.
+        let mut held = leases::held_for(&project, &task.id)?;
+        held.retain(|lease| !lease.auto);
         results.push(if held.is_empty() {
             result(item_id, text, "generic", "pass", "", "")
         } else {

@@ -1203,6 +1203,7 @@ mod tests {
             },
         ];
         task.result = Some(tasks::CloseResult {
+            files: Vec::new(),
             head: "deadbeef".to_string(),
             at: "2026-12-20T10:00:00Z".to_string(),
             items: Vec::new(),
@@ -1301,6 +1302,7 @@ mod tests {
             ..Task::default()
         };
         task.result = Some(tasks::CloseResult {
+            files: Vec::new(),
             head: "feed".to_string(),
             at: "2026-12-20T10:00:00Z".to_string(),
             items: Vec::new(),
@@ -1321,6 +1323,7 @@ mod tests {
             root: project.root.to_string_lossy().into_owned(),
             state: "done".to_string(),
             result: Some(tasks::CloseResult {
+                files: Vec::new(),
                 head: "aa".to_string(),
                 at: "2026-12-15T10:00:00Z".to_string(),
                 items: Vec::new(),
@@ -1383,6 +1386,7 @@ mod tests {
             root: project.root.to_string_lossy().into_owned(),
             state: "done".to_string(),
             result: Some(tasks::CloseResult {
+                files: Vec::new(),
                 head: "aa".to_string(),
                 at: "2026-12-16T10:00:00Z".to_string(),
                 items: Vec::new(),

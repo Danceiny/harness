@@ -1946,6 +1946,10 @@ pub fn cmd_lesson_rm(args: &Args) -> Result<i32> {
 // --- retro ---------------------------------------------------------------------------------------
 
 pub fn cmd_retro(args: &Args) -> Result<i32> {
+    if !args.opt("task").is_empty() {
+        say(&crate::lifecycle::retro(&tasks::resolve(args.opt("task"))?)?);
+        return Ok(EXIT_OK);
+    }
     let days = args.number("days").unwrap_or(7.0) as i64;
     let project = if args.flag("all") {
         None

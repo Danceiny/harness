@@ -46,6 +46,7 @@ pub mod journal;
 pub mod layerfs;
 pub mod leases;
 pub mod levels;
+mod lifecycle;
 mod loosened;
 pub mod lineage;
 pub mod machine;

@@ -32,7 +32,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [EKB + lark-cli](ekb-lark-cli.md) · [中文](ekb-lark-cli.zh-CN.md) | Close-task publish to Feishu/Lark or a custom `[archive] command` |
 | [HotelByte org pack](case-hotel-be-org-pack.md) · [中文](case-hotel-be-org-pack.zh-CN.md) | First domain/stack bridge for the hotel monorepo family |
 | [Architecture](architecture.md) · [中文](architecture.zh-CN.md) | You want to change harness, or to understand a design decision |
-| [Design brief](design-brief.md) · [中文](design-brief.zh-CN.md) | You want to see the requirements harness was built from, and where each one lives |
+| [Design brief](design-brief.md) · [中文](design-brief.zh-CN.md) | You want to see the requirements harness was built from, what enforces each one today, and the design, implementation and evaluation page of each |
 | [Worker record](worker-record.md) · [中文](worker-record.zh-CN.md) | Switch the agent tool, keep the work — worker record, executions, deliverables, migration |
 | [MoonBit dual stack](moonbit-dual-stack.md) · [中文](moonbit-dual-stack.zh-CN.md) | You are weighing whether to rewrite part of harness in MoonBit: the baseline, scope, observable contract, metrics and the first slice |
 Also: [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) ·

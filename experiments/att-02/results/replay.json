@@ -1,0 +1,3286 @@
+{
+ "modelled_not_measured": true,
+ "schema": "harness.att02.replay/v1",
+ "sensitivity": [
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "switch_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      64,
+      64
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      48,
+      56
+     ],
+     "handling_minutes_reduction_percent": -16.7,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      3056,
+      3074
+     ],
+     "handling_minutes_reduction_percent": -0.6,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      16,
+      24
+     ],
+     "handling_minutes_reduction_percent": -50.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      144,
+      146
+     ],
+     "handling_minutes_reduction_percent": -1.4,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      140,
+      140
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 0
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "switch_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      144,
+      144
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      108,
+      116
+     ],
+     "handling_minutes_reduction_percent": -7.4,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      4371,
+      3944
+     ],
+     "handling_minutes_reduction_percent": 9.8,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      36,
+      44
+     ],
+     "handling_minutes_reduction_percent": -22.2,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      159,
+      156
+     ],
+     "handling_minutes_reduction_percent": 1.9,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      145,
+      145
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 5
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "switch_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 10
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "switch_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      384,
+      384
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      288,
+      296
+     ],
+     "handling_minutes_reduction_percent": -2.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      8316,
+      6554
+     ],
+     "handling_minutes_reduction_percent": 21.2,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      96,
+      104
+     ],
+     "handling_minutes_reduction_percent": -8.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      204,
+      186
+     ],
+     "handling_minutes_reduction_percent": 8.8,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      160,
+      160
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 20
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "switch_charged_per",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": "session"
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "switch_charged_per",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      7886,
+      5474
+     ],
+     "handling_minutes_reduction_percent": 30.6,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      404,
+      316
+     ],
+     "handling_minutes_reduction_percent": 21.8,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      280,
+      280
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": "interruption"
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "decision_percent",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      192,
+      192
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      144,
+      152
+     ],
+     "handling_minutes_reduction_percent": -5.6,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      4814,
+      3499
+     ],
+     "handling_minutes_reduction_percent": 27.3,
+     "interruptions_reduction_percent": 50.2,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 43.0,
+     "urgent_latency_max": [
+      6,
+      7
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      48,
+      56
+     ],
+     "handling_minutes_reduction_percent": -16.7,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      152,
+      94
+     ],
+     "handling_minutes_reduction_percent": 38.2,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 75.0,
+     "urgent_latency_max": [
+      14,
+      14
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      140,
+      152
+     ],
+     "handling_minutes_reduction_percent": -8.6,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": -14.3,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 50
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "decision_percent",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 100
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "decision_percent",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      288,
+      288
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      216,
+      224
+     ],
+     "handling_minutes_reduction_percent": -3.7,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      7770,
+      7258
+     ],
+     "handling_minutes_reduction_percent": 6.6,
+     "interruptions_reduction_percent": 50.2,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 26.3,
+     "urgent_latency_max": [
+      18,
+      23
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      72,
+      80
+     ],
+     "handling_minutes_reduction_percent": -11.1,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      298,
+      300
+     ],
+     "handling_minutes_reduction_percent": -0.7,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      77,
+      70
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      290,
+      290
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      6,
+      6
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 200
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "reaction_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      0,
+      0
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      6308,
+      4936
+     ],
+     "handling_minutes_reduction_percent": 21.8,
+     "interruptions_reduction_percent": 50.2,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 43.0,
+     "urgent_latency_max": [
+      9,
+      9
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      204,
+      166
+     ],
+     "handling_minutes_reduction_percent": 18.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 66.7,
+     "urgent_latency_max": [
+      27,
+      27
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 0
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "reaction_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 5
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "reaction_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      15,
+      15
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      4920,
+      4506
+     ],
+     "handling_minutes_reduction_percent": 8.4,
+     "interruptions_reduction_percent": 50.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 25.4,
+     "urgent_latency_max": [
+      15,
+      25
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      154,
+      166
+     ],
+     "handling_minutes_reduction_percent": -7.8,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": -100.0,
+     "urgent_latency_max": [
+      27,
+      42
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 15
+  },
+  {
+   "base": false,
+   "failures": [
+    "mixed_day: newly_missed = 2"
+   ],
+   "met": false,
+   "recommended_policy": "per_item",
+   "setting": "reaction_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      144,
+      144
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      30,
+      30
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      128,
+      112
+     ],
+     "handling_minutes_reduction_percent": 12.5,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 25.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      4452,
+      4210
+     ],
+     "handling_minutes_reduction_percent": 5.4,
+     "interruptions_reduction_percent": 50.2,
+     "missed_deadlines": [
+      3,
+      5
+     ],
+     "newly_missed": 2,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 19.3,
+     "urgent_latency_max": [
+      38,
+      40
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      154,
+      156
+     ],
+     "handling_minutes_reduction_percent": -1.3,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      34,
+      59
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 30
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "digest_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      168
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4660
+     ],
+     "handling_minutes_reduction_percent": 18.0,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.5,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      56
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      164
+     ],
+     "handling_minutes_reduction_percent": 5.7,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 0
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "digest_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 2
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "digest_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      208
+     ],
+     "handling_minutes_reduction_percent": -23.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      5342
+     ],
+     "handling_minutes_reduction_percent": 6.0,
+     "interruptions_reduction_percent": 50.1,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 38.4,
+     "urgent_latency_max": [
+      10,
+      15
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      96
+     ],
+     "handling_minutes_reduction_percent": -71.4,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      174
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 10
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "budget_per_day",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      172
+     ],
+     "handling_minutes_reduction_percent": -2.4,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4600
+     ],
+     "handling_minutes_reduction_percent": 19.1,
+     "interruptions_reduction_percent": 54.2,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 38.0,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      40
+     ],
+     "handling_minutes_reduction_percent": 28.6,
+     "interruptions_reduction_percent": 50.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 50.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      176
+     ],
+     "handling_minutes_reduction_percent": -1.1,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 2
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "budget_per_day",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 4
+  },
+  {
+   "base": false,
+   "failures": [
+    "window_pileup: newly_missed = 1"
+   ],
+   "met": false,
+   "recommended_policy": "per_item",
+   "setting": "budget_per_day",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      144
+     ],
+     "handling_minutes_reduction_percent": 14.3,
+     "interruptions_reduction_percent": 33.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      5268
+     ],
+     "handling_minutes_reduction_percent": 7.4,
+     "interruptions_reduction_percent": 39.8,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 24.0,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      158
+     ],
+     "handling_minutes_reduction_percent": 9.2,
+     "interruptions_reduction_percent": 30.8,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 66.7,
+     "urgent_latency_max": [
+      29,
+      34
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      152
+     ],
+     "handling_minutes_reduction_percent": -1.3,
+     "interruptions_reduction_percent": 35.7,
+     "missed_deadlines": [
+      0,
+      1
+     ],
+     "newly_missed": 1,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 8
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "lead_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      136
+     ],
+     "handling_minutes_reduction_percent": 19.0,
+     "interruptions_reduction_percent": 33.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4690
+     ],
+     "handling_minutes_reduction_percent": 17.5,
+     "interruptions_reduction_percent": 54.2,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 38.4,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      152
+     ],
+     "handling_minutes_reduction_percent": -1.3,
+     "interruptions_reduction_percent": 14.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 30
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "lead_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 60
+  },
+  {
+   "base": false,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "lead_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      168
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4924
+     ],
+     "handling_minutes_reduction_percent": 13.4,
+     "interruptions_reduction_percent": 44.7,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 30.0,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 120
+  },
+  {
+   "base": false,
+   "failures": [
+    "window_pileup: newly_missed = 9"
+   ],
+   "met": false,
+   "recommended_policy": "per_item",
+   "setting": "reserve_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4770
+     ],
+     "handling_minutes_reduction_percent": 16.1,
+     "interruptions_reduction_percent": 51.8,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 35.4,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      152
+     ],
+     "handling_minutes_reduction_percent": -1.3,
+     "interruptions_reduction_percent": 92.9,
+     "missed_deadlines": [
+      0,
+      9
+     ],
+     "newly_missed": 9,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 0
+  },
+  {
+   "base": true,
+   "failures": [],
+   "met": true,
+   "recommended_policy": "batch",
+   "setting": "reserve_minutes",
+   "streams": {
+    "all_urgent": {
+     "handling_minutes": [
+      224,
+      224
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      5,
+      5
+     ]
+    },
+    "deadline_between_windows": {
+     "handling_minutes": [
+      168,
+      176
+     ],
+     "handling_minutes_reduction_percent": -4.8,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "mixed_day": {
+     "handling_minutes": [
+      5686,
+      4814
+     ],
+     "handling_minutes_reduction_percent": 15.3,
+     "interruptions_reduction_percent": 50.3,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.8,
+     "urgent_latency_max": [
+      10,
+      10
+     ]
+    },
+    "sparse": {
+     "handling_minutes": [
+      56,
+      64
+     ],
+     "handling_minutes_reduction_percent": -14.3,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    },
+    "urgent_burst": {
+     "handling_minutes": [
+      174,
+      166
+     ],
+     "handling_minutes_reduction_percent": 4.6,
+     "interruptions_reduction_percent": 34.6,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 33.3,
+     "urgent_latency_max": [
+      29,
+      32
+     ]
+    },
+    "window_pileup": {
+     "handling_minutes": [
+      150,
+      150
+     ],
+     "handling_minutes_reduction_percent": 0.0,
+     "interruptions_reduction_percent": 0.0,
+     "missed_deadlines": [
+      0,
+      0
+     ],
+     "newly_missed": 0,
+     "newly_omitted": 0,
+     "sessions_reduction_percent": 0.0,
+     "urgent_latency_max": [
+      null,
+      null
+     ]
+    }
+   },
+   "value": 10
+  }
+ ],
+ "streams": {
+  "all_urgent": {
+   "batch": {
+    "decision_minutes": 64,
+    "decisions": 16,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 224,
+    "interruptions": 16,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": null,
+    "sessions": 16,
+    "switch_minutes": 160,
+    "urgent_items": 16,
+    "urgent_latency_max": 5,
+    "urgent_latency_mean": 5.0,
+    "urgent_unserved": 0
+   },
+   "handling_minutes_reduction_percent": 0.0,
+   "interruptions_reduction_percent": 0.0,
+   "newly_missed": 0,
+   "newly_missed_items": [],
+   "newly_omitted": 0,
+   "newly_omitted_items": [],
+   "per_item": {
+    "decision_minutes": 64,
+    "decisions": 16,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 224,
+    "interruptions": 16,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": null,
+    "sessions": 16,
+    "switch_minutes": 160,
+    "urgent_items": 16,
+    "urgent_latency_max": 5,
+    "urgent_latency_mean": 5.0,
+    "urgent_unserved": 0
+   },
+   "sessions_reduction_percent": 0.0
+  },
+  "deadline_between_windows": {
+   "batch": {
+    "decision_minutes": 48,
+    "decisions": 12,
+    "digest_minutes": 8,
+    "digests": 4,
+    "gone_before_notified": 0,
+    "handling_minutes": 176,
+    "interruptions": 12,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 15.7,
+    "sessions": 12,
+    "switch_minutes": 120,
+    "urgent_items": 0,
+    "urgent_latency_max": null,
+    "urgent_latency_mean": null,
+    "urgent_unserved": 0
+   },
+   "handling_minutes_reduction_percent": -4.8,
+   "interruptions_reduction_percent": 0.0,
+   "newly_missed": 0,
+   "newly_missed_items": [],
+   "newly_omitted": 0,
+   "newly_omitted_items": [],
+   "per_item": {
+    "decision_minutes": 48,
+    "decisions": 12,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 168,
+    "interruptions": 12,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 5.0,
+    "sessions": 12,
+    "switch_minutes": 120,
+    "urgent_items": 0,
+    "urgent_latency_max": null,
+    "urgent_latency_mean": null,
+    "urgent_unserved": 0
+   },
+   "sessions_reduction_percent": 0.0
+  },
+  "mixed_day": {
+   "batch": {
+    "decision_minutes": 2910,
+    "decisions": 461,
+    "digest_minutes": 164,
+    "digests": 82,
+    "gone_before_notified": 36,
+    "handling_minutes": 4814,
+    "interruptions": 240,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 57.9,
+    "sessions": 174,
+    "switch_minutes": 1740,
+    "urgent_items": 53,
+    "urgent_latency_max": 10,
+    "urgent_latency_mean": 4.8,
+    "urgent_unserved": 0
+   },
+   "handling_minutes_reduction_percent": 15.3,
+   "interruptions_reduction_percent": 50.3,
+   "newly_missed": 0,
+   "newly_omitted": 0,
+   "per_item": {
+    "decision_minutes": 3056,
+    "decisions": 483,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 5686,
+    "interruptions": 483,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 6.2,
+    "sessions": 263,
+    "switch_minutes": 2630,
+    "urgent_items": 53,
+    "urgent_latency_max": 10,
+    "urgent_latency_mean": 4.1,
+    "urgent_unserved": 0
+   },
+   "per_seed_reduction_percent": [
+    29.2,
+    41.7,
+    41.7,
+    66.7,
+    29.2,
+    62.5,
+    58.3,
+    58.3,
+    41.7,
+    41.7,
+    54.2,
+    45.8,
+    80.8,
+    58.3,
+    48.0,
+    62.5,
+    41.7,
+    41.7,
+    41.7,
+    58.3
+   ],
+   "sessions_reduction_percent": 33.8
+  },
+  "sparse": {
+   "batch": {
+    "decision_minutes": 16,
+    "decisions": 4,
+    "digest_minutes": 8,
+    "digests": 4,
+    "gone_before_notified": 0,
+    "handling_minutes": 64,
+    "interruptions": 4,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 72.0,
+    "sessions": 4,
+    "switch_minutes": 40,
+    "urgent_items": 0,
+    "urgent_latency_max": null,
+    "urgent_latency_mean": null,
+    "urgent_unserved": 0
+   },
+   "handling_minutes_reduction_percent": -14.3,
+   "interruptions_reduction_percent": 0.0,
+   "newly_missed": 0,
+   "newly_missed_items": [],
+   "newly_omitted": 0,
+   "newly_omitted_items": [],
+   "per_item": {
+    "decision_minutes": 16,
+    "decisions": 4,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 56,
+    "interruptions": 4,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 5.0,
+    "sessions": 4,
+    "switch_minutes": 40,
+    "urgent_items": 0,
+    "urgent_latency_max": null,
+    "urgent_latency_mean": null,
+    "urgent_unserved": 0
+   },
+   "sessions_reduction_percent": 0.0
+  },
+  "urgent_burst": {
+   "batch": {
+    "decision_minutes": 144,
+    "decisions": 26,
+    "digest_minutes": 2,
+    "digests": 1,
+    "gone_before_notified": 0,
+    "handling_minutes": 166,
+    "interruptions": 17,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 132.5,
+    "sessions": 2,
+    "switch_minutes": 20,
+    "urgent_items": 16,
+    "urgent_latency_max": 32,
+    "urgent_latency_mean": 16.6,
+    "urgent_unserved": 0
+   },
+   "handling_minutes_reduction_percent": 4.6,
+   "interruptions_reduction_percent": 34.6,
+   "newly_missed": 0,
+   "newly_missed_items": [],
+   "newly_omitted": 0,
+   "newly_omitted_items": [],
+   "per_item": {
+    "decision_minutes": 144,
+    "decisions": 26,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 174,
+    "interruptions": 26,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 24.7,
+    "sessions": 3,
+    "switch_minutes": 30,
+    "urgent_items": 16,
+    "urgent_latency_max": 29,
+    "urgent_latency_mean": 14.4,
+    "urgent_unserved": 0
+   },
+   "sessions_reduction_percent": 33.3
+  },
+  "window_pileup": {
+   "batch": {
+    "decision_minutes": 140,
+    "decisions": 14,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 150,
+    "interruptions": 14,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 18.0,
+    "sessions": 1,
+    "switch_minutes": 10,
+    "urgent_items": 0,
+    "urgent_latency_max": null,
+    "urgent_latency_mean": null,
+    "urgent_unserved": 0
+   },
+   "handling_minutes_reduction_percent": 0.0,
+   "interruptions_reduction_percent": 0.0,
+   "newly_missed": 0,
+   "newly_missed_items": [],
+   "newly_omitted": 0,
+   "newly_omitted_items": [],
+   "per_item": {
+    "decision_minutes": 140,
+    "decisions": 14,
+    "digest_minutes": 0,
+    "digests": 0,
+    "gone_before_notified": 0,
+    "handling_minutes": 150,
+    "interruptions": 14,
+    "missed_deadlines": 0,
+    "omitted": 0,
+    "post_hoc_other_wait_mean": 18.0,
+    "sessions": 1,
+    "switch_minutes": 10,
+    "urgent_items": 0,
+    "urgent_latency_max": null,
+    "urgent_latency_mean": null,
+    "urgent_unserved": 0
+   },
+   "sessions_reduction_percent": 0.0
+  }
+ },
+ "verdict": {
+  "failures": [],
+  "met": true,
+  "recommended_policy": "batch"
+ },
+ "workload_sha256": "529408152db3f0ac9bd6f967a0737ecf76249579980dd4fe7010ee0dd6e7f310"
+}

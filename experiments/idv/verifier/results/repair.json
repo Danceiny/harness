@@ -34,7 +34,7 @@
     ],
     "result": "fail"
   },
-  "fixed_versions": {
+  "observed": {
     "api": "96d0ca124c9524ae074a7fe07a69ec6532dc901f",
     "quote": 200
   },
@@ -43,6 +43,7 @@
     "api",
     "quote"
   ],
+  "rechecked_at": 2000,
   "schema": "idv.repair/v1",
   "unchanged_checks": {
     "web": true

@@ -236,7 +236,8 @@ def agent_env(machine, task, session, bin_dir, scratch, agent):
     })
     if agent == "codex":
         env["CODEX_HOME"] = str(scratch / "codex-home")
-    for marker in ("CLAUDECODE", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "HARNESS_DELEGATED",
+    for marker in ("CLAUDECODE", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
+                   "CODEX_THREAD_ID", "HARNESS_DELEGATED",
                    "HARNESS_DRIVEN", "HARNESS_HUMAN_CHANNEL", "HARNESS_NOW"):
         env[marker] = ""
     return env

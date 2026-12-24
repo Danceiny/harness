@@ -55,111 +55,96 @@ the work.
 
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
-| 1. Engineering method | 16 | 1 | 8 | 7 | 0 | 0.4 |
-| 2. Harness and authorization | 7 | 4 | 3 | 0 | 0 | 0.3 |
+| 1. Engineering method | 16 | 0 | 13 | 3 | 0 | 0.4 |
+| 2. Harness and authorization | 7 | 3 | 4 | 0 | 0 | 0.3 |
 | 3. How to express | 2 | 1 | 1 | 0 | 0 | 0.3 |
-| 4. What a model needs added | 11 | 7 | 4 | 0 | 0 | 0.3 |
-| **All** | **36** | **13** | **16** | **7** | **0** | |
+| 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |
+| **All** | **36** | **10** | **23** | **3** | **0** | |
 
-The counts are the rows below: M11, built in part, is counted under Partial. The table said 34 requirements
-and 11 built until 2026-12-20; it had not been recounted since H7 and X1 were built.
+**Every row was read against the code again on 2026-12-24, at `0491cb0`.** Three rows went down: long memory (M12),
+core-path dependencies (H7) and the handoff (A5) are partial, because the check stops short of what the row
+asks. Four went up from advice: owner maps (M4), architecture checks (M5), review (M9) and debt (M10). A test
+now holds the counts, the status of each row and its page together.
 
-Three requirements were added on 2026-12-18 from [the benchmark case](case-hotel-benefits.md), a real
-task that took twenty-five days: A10, A11 and H7. They had no row before because nothing had shown the
-need. A fourth, M14, came the same day from the owner's correction of row 13 of that case: what is
-learned about a repository's toolchain has to become a deterministic tool, and self-improvement has to
-include the tools themselves. (The first block had been counted with one advice row too many; there are
-seven.)
+What is built is process control: what may not be undone, what done means, asking others early, keeping work
+committed and pushed, and the shape and evidence of the last message. Doing the work *well* is where the gaps are. No method
+row is enforced from end to end.
 
-Thirteen are built. Twelve are *process control*: Definition of Done, the three authorization rules,
-the handoff, synchronization, workspace-relative references, memory, and — from 0.3 — the asks a task
-makes of other people and the evidence a claim of done has to cite. The thirteenth is the shape of what
-the agent says last (X1). What the brief says about doing the work *well* — method, the reader's view,
-the cost of a model's attention — is mostly a page the agent may read. That is the gap the roadmap
-closes.
+Four rows came later than the brief, on 2026-12-18. The [benchmark case](case-hotel-benefits.md) showed the need for
+A10, A11 and H7, and the owner's reading of its row 13 added M14.
+
+**Each requirement has a page** with its design, its implementation and its evaluation: what enforces it, in which file;
+what is left, with a condition for done; how it is measured; what was run, and what that cannot show. The number
+in a row links to it.
 
 How to read a row:
 
 - **built** — a check or a gate enforces it; an agent cannot talk its way past.
 - **partial** — the tool exists; the effect depends on the agent choosing it or on configuration.
 - **advice** — a playbook says it; nothing checks.
-- The last column names the release that closes the row, and the row says how.
+- Issues cover what is left, on built rows too. The last column names the release planned for the row; a dash means
+  nothing is scheduled.
 
-"Built" also says where it is enforced. Until 0.2 that is Claude Code only: the hooks that carry the
-gates are wired there and nowhere else. From 0.2 ZCode is wired too, with the limits its hook contract
-imposes ([Integrations](integrations.md)).
-
-**Current state (2026-12-23):** the sentences above are the 0.2 record. Current code and docs call
-ZCode `documented`. Current code and docs call Grok Build, Antigravity, and CodeBuddy
-`experimental`. Current code wires Grok Build and CodeBuddy as `experimental` from their published
-contracts. Antigravity's native `hooks.json` is unwired; the borrowed adapter is used when
-agent-hooks is on PATH, and Antigravity stays `experimental`. OpenCode and GitHub Copilot are
-`experimental`. Their Stop is not simply wired. Current code installs the shared skill, and uses
-the borrowed adapter only when agent-hooks or agentseam is on PATH. These tools are not equally
-supported. No tool was raised to `enforced`. Counts are in A4.
-
-**当前级别（2026-12-23）**：上面的句子是 0.2 的记录。当前代码与文档把 ZCode 称为 `documented`。
-当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`。当前代码按公开契约把
-Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.json` 未接线；当 agent-hooks
-在 PATH 上时使用借用适配器，级别仍是 `experimental`。OpenCode 与 GitHub Copilot 为 `experimental`。
-它们的 Stop 并不是简单接上。当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH
-上时使用借用适配器。这些工具的支持并不相同。没有把任何工具升到 `enforced`。计数见 A4。
+"Built" also depends on the agent tool. Only Claude Code has its gates proven in live sessions (`enforced`). Codex and
+ZCode are wired from their published contracts (`documented`), and no live session has shown their gates firing. Six tools
+are `experimental`, and the rest are only told the rules or stay beside harness. A4 has the counts,
+[Integrations](integrations.md) what was run for each tool.
 
 ## 1. Engineering method
 
-| # | Requirement | Today | How it becomes a mechanism | Release |
-|---|---|---|---|---|
-| M1 | Priority: urgent × important | **partial** — P0–P3 is computed and the board is ordered by it, but `important` is true by default, no reason is recorded, and nothing re-ranks when a message arrives. The priority playbook now ranks harm already happening above exposure that is only possible, asks for four sentences (happening, possible, the human's last order, next step), and says a human re-rank is executed; the board still does not apply that comparison | A task states why it is urgent and why it matters, and whether the harm is already happening or only possible. A new message, a deadline or a mode change re-ranks the board — happening harm first, then the human's stated order — and the next prompt says what moved and why | 0.4 |
-| M2 | Efficiency against quality: no over-verification | **partial** — a passed check is reused while the tree is unchanged; the *depth* of verification is advice | Every task carries a risk class (from the paths it touches); risk × time left selects the checks and caps the minutes spent verifying; `harness retro` shows the share of time that went to verification | 0.4 |
-| M3 | … and no tunnel vision | **advice** — the stall rule stops an agent that hits the same wall ten times; "widen before you dig" is a page | A hook counts tool calls and time on one branch; past a share of what is left, or after the same command fails three times, it requires a one-line checkpoint: goal, where this branch stands, the other routes | 0.4 |
-| M4 | Business architecture (Conway) | **advice** | The project declares which team owns which directory; a change that crosses two owners needs an owner map in its design note, and the stop gate refuses without it | 0.4 |
-| M5 | Technical architecture: domains, repositories, services, clusters | **advice** | Architecture rules become project checks that fire on the paths they protect ("the domain does not import infrastructure", "no table or column without an approval") — the gates hotel-be runs by hand, declared once | 0.4 |
-| M6 | Call chains: end to end, strong and weak dependencies | **advice** | A call-chain document is a required artifact of a task that touches a request path, with a lint: every dependency marked strong or weak, every weak one with its failure behaviour, every hop with an evidence id | 0.4 |
-| M7 | Time-series analysis: timeline, correlation, root cause | **advice** — evidence and the journal are timestamped, which is raw material | a `timeline` command merges evidence, journal, git and deploy times into one timeline; hypotheses are recorded and marked proven or disproven; an RCA may cite only what was proven | 0.4 |
-| M8 | Testing: unit → integration → API → end to end | **partial** — a `[[dod.item]]` with `when` makes a layer a required check, once somebody configures it | `harness init` detects the repository's test tools and writes the four layers; the risk class sets the lowest rung a task must reach, and skipping one needs a waiver on the record | 0.4 |
-| M9 | Coding: readable first; performance as habit | **advice** | The repository's own linters and complexity gates become Definition-of-Done items by detection; a task of medium risk or more requires one independent review on the flagship tier, briefed with the coding playbook; a performance task requires a benchmark before and after | 0.4 |
-| M10 | Long term over quick wins: debt, short-term support | **advice** | A debt ledger: principal, interest, repayment trigger, owner. A short-term arrangement carries an expiry in its code label and a task to remove it; an expired one is on the board until it is paid | 0.4 |
-| M11 | Recursive self-improvement | **built in part** (the Rust binary) — the loop is one path: `harness evolve list` reads the signals from the record (a hand fix, a stall met twice, a correction heard twice, a claim sent back, each naming its evidence); `evolve queue` turns them and upstream pin changes into a ranked research queue (source, hypothesis, expected impact, budget, falsification condition; unknown estimates marked unknown; duplicates merged; rejected hypotheses back only on new evidence; an exploration allowance and manual scores; `evolve review` compares prediction with actual); `evolve replay` measures a check on the tree of the failing and the passing run, `evolve settle` measures a hand fix on this machine; `evolve keep` writes a verified check where it lives, as an owner decision, and `evolve revert` journals one that failed, so it is not proposed again. `harness lesson promote` stays for a rule that is only text. Not yet: the parity corpus as one of the measurements | What is learned becomes a tool or a check, never only a note in memory (M14). A fix met during a task becomes a change to the tool within that task, with the failing and the passing run as its evidence. The same stall, the same failure or the same correction twice is proposed from harness's own record as a change to a tool — perceived from the evidence, verified by the tool's own check and the gate and by replay against what was recorded before it existed, kept or reverted — and the human approves it as an owner decision | 0.2 (the loop); 0.5 (the parity corpus as a measurement) |
-| M12 | Long memory | **built** — facts, feedback and references survive sessions and are recalled in the brief; semantic recall through OpenViking | Memory points to tools; what can run lives in a tool (M14). Check for shared rules before writing memory ([ORG-X0](#org-x0-put-project-rules-first-at-intake)) | — |
-| M13 | Long tasks | **partial** — the handoff, `harness drive`, the LoopX bridge | A large task decomposes into subtasks with dependencies, each with its own Definition of Done; checkpoints carry it across sessions and machines | 0.5 |
-| M14 | How a repository builds, tests and deploys is learned once — and then harness generates and maintains the tools | **partial** — built from 0.3: detection writes a manifest in the repository (`.harness/tools.toml` — the toolchains and their versions, the steps and their order, each with a time limit and a check that skips it when the machine is ready), and harness generates the whole set from it and keeps it: standalone `sh` scripts, skills, a README under `.harness/tools/`; a fix met in a task is learned into it with the two runs that showed the need (`harness tool learn`), and `harness tool check` names a file edited by hand. Not yet: a toolchain learned from a session's own failures, before anyone fixes it by hand | **Harness generates the whole set from the manifest and maintains it**: `setup`, `check`, `build`, `test` and `deploy` as scripts an agent, a person or CI runs with nothing but a shell, and the same knowledge as skills, for an agent that has to go beyond the deterministic path. What is learned the hard way is learned into the tool (`harness tool learn`): a step with its command, its check, and the two runs that showed the need — generated into scripts and skills again. First a skill, then an application: a skill is read by a model every time it is used; the application starts in milliseconds and never reads anything | 0.3 |
-| M15 | Comment Sicko: restating comments become types or lint | **partial** — `comments::scan` flags restatements and keeps decision comments; nothing deletes yet | A reviewer-tier (or human) apply step removes the comment and, when possible, adds the type/lint that replaces it; optional DoD item `comments.clean` | 0.4 |
-| M16 | Formal checks for concurrency and state machines | **partial** — `formal::init` writes a TLA+ skeleton; `formal::check` runs `tlc` when present; off unless the task language suggests it | Opt-in DoD / path globs; prove the check fails on a broken variant before trusting it; toolchain via `.harness/tools.toml` | 0.4 |
+| # | Requirement | Today | How it becomes a mechanism | Issues | Release |
+|---|---|---|---|---|---|
+| [M1](requirements/M1-priority.md) | Priority: urgent × important | **partial** — the board ranks by severity class, then P0–P3, then deadline. `important` is true by default, no reason is recorded, the human's order is not stored, and no prompt says what moved | A task states why it is urgent, why it matters, and whether harm is under way or only possible. Harm under way comes first, then the human's order; the next prompt says what moved and why | [#185](https://github.com/Danceiny/harness/issues/185) | 0.4 |
+| [M2](requirements/M2-verification-depth.md) | Efficiency against quality: no over-verification | **partial** — a passed check is reused while the tree is unchanged, and `[[gates.part]]` limits reruns to changed parts. Depth by risk is advice, and `harness retro` counts runs, not time | Changed paths, severity and layer give a risk class with least checks that time never lowers. Time left limits only the checks beyond them; `harness retro` shows the share of time spent on checks | [#185](https://github.com/Danceiny/harness/issues/185), [#195](https://github.com/Danceiny/harness/issues/195), [#105](https://github.com/Danceiny/harness/issues/105) | 0.4 |
+| [M3](requirements/M3-no-tunnel-vision.md) | … and no tunnel vision | **advice** — the priority playbook says to widen before digging. The stall rule ends only a turn that changes nothing; an agent that keeps editing on the wrong branch is not noticed | A repeated failure of one command, or a share of the time left spent on one branch, asks for a one-line checkpoint: goal, where this stands, other routes. A note first, a refusal only if replay supports it | [#257](https://github.com/Danceiny/harness/issues/257) | 0.4 |
+| [M4](requirements/M4-business-architecture.md) | Business architecture (Conway) | **partial** — with `[[owners.area]]` declared, a change across two owners cannot close until the handoff's owner map names both. A project that declares nothing is not told, deleting an area avoids the check, and only names are read | Areas come under the contract; every cell of the map is checked; `harness doctor` says when none are declared and drafts them from CODEOWNERS for a person to accept | [#186](https://github.com/Danceiny/harness/issues/186), [#258](https://github.com/Danceiny/harness/issues/258) | 0.4 |
+| [M5](requirements/M5-technical-architecture.md) | Technical architecture: domains, repositories, services, clusters | **partial** — any command can be a required check on the paths it protects, and cannot be weakened quietly. No architecture rule is offered or has to be proven, and path approvals miss shell writes | Detect the project's own architecture tool and propose the check; prove each rule on a bad and a good sample; check protected paths at the stop too | [#186](https://github.com/Danceiny/harness/issues/186) | 0.4 |
+| [M6](requirements/M6-call-chains.md) | Call chains: end to end, strong and weak dependencies | **advice** — a playbook only. The `[core]` paths of H7 already tell which changes touch a request path, but nothing asks for a chain | A change under `[core]` needs a hop table in the handoff. A check names the hop with a missing cell, timeouts over the limit or stacked retries; hops without a run are marked inferred | [#187](https://github.com/Danceiny/harness/issues/187) | 0.4 |
+| [M7](requirements/M7-timeline-root-cause.md) | Time-series analysis: timeline, correlation, root cause | **advice** — runs and journal events carry UTC times, but nothing merges them, and a root-cause report may name any cause | A read-only timeline merges commits, runs, events and imported deploys and shows the gaps. Hypotheses are open, confirmed or refuted, and a root cause may cite only a confirmed one | [#188](https://github.com/Danceiny/harness/issues/188) | 0.4 |
+| [M8](requirements/M8-test-ladder.md) | Testing: unit → integration → API → end to end | **partial** — `harness init` finds one command as the gate. A `[[dod.item]]` with `when` makes a level required once somebody writes it; a skipped level is not noticed | `harness init` drafts the levels it finds and names the missing ones; checks carry a level; the risk class sets the lowest one, and skipping needs a recorded waiver | [#189](https://github.com/Danceiny/harness/issues/189) | 0.4 |
+| [M9](requirements/M9-readable-code.md) | Coding: readable first; performance as habit | **partial** — another session must sign for loosened checks and files handed over. For a code diff the author can sign, linters count only once wired in, and claims of speed need no numbers | Existing linters are detected and proposed as checks; from medium risk a different session signs the diff; a claim of speed cites two comparable runs. Notes first, refusals once false alarms are known | [#190](https://github.com/Danceiny/harness/issues/190), [#185](https://github.com/Danceiny/harness/issues/185) | 0.4 |
+| [M10](requirements/M10-long-term.md) | Long term over quick wins: debt, short-term support | **partial** — a waived check can carry an expiry that reopens it and leaves a follow-up, but not once the task is closed. Other shortcuts are on no list, and `TEMPORARY` labels are not read | A debt is a task with principal, interest, owner, trigger and place, tied to a label in the code. Due debts are on the board; one closes only when its label is gone | [#191](https://github.com/Danceiny/harness/issues/191) | 0.4 |
+| [M11](requirements/M11-recursive-self-improvement.md) | Recursive self-improvement | **partial** — signals from the record are listed, ranked, measured on replay, then kept with approval or reverted. Changes to harness itself get an independent re-check, but it does not run the golden corpus | The re-check replays the base commit's golden corpus against the candidate. An undeclared difference is a rejection; a case not run means insufficient evidence | [#259](https://github.com/Danceiny/harness/issues/259), [#14](https://github.com/Danceiny/harness/issues/14) | 0.2 (the loop), 0.5 (the golden corpus as a measurement) |
+| [M12](requirements/M12-long-memory.md) | Long memory | **partial** — facts are files that survive sessions, and up to four are shown at session start. Project rules go to the repository first ([ORG-X0](#org-x0-put-project-rules-first-at-intake)). OpenViking is reached only by an explicit search; its recall for the brief is written but never called | Connect the recall to the session brief with a time limit, make the live probe a real round trip, and measure whether the needed memory is shown | [#260](https://github.com/Danceiny/harness/issues/260) | not scheduled |
+| [M13](requirements/M13-long-tasks.md) | Long tasks | **partial** — one task crosses sessions and machines (handoff, export, `harness drive`, LoopX bridge). Forks have their own acceptance, but no order between them, and the parent can close while they are open | Forks name the parts they need, and only ready parts are offered. The parent waits for all of them and checks the whole again; each part is checked in its own worktree | [#261](https://github.com/Danceiny/harness/issues/261) | 0.5 |
+| [M14](requirements/M14-learned-toolchain.md) | How a repository builds, tests and deploys is learned once — and then harness generates and maintains the tools | **partial** — a manifest generates scripts and skills. The stop gate refuses until a hand fix is learned or noted, but any write to the tool's files also satisfies it. Failures nobody fixed are not learned | Recognize a missing or outdated toolchain in two recorded failures and propose a declaration, never an installation. Accept only answers that name the runs | [#262](https://github.com/Danceiny/harness/issues/262) | 0.3 |
+| [M15](requirements/M15-comment-sicko.md) | Comment Sicko: restating comments become types or lint | **partial** — `harness comments scan` flags and `harness comments apply` deletes, judging by the first word of a line. It can delete a comment that gives a reason, and the author can run it | Judge whole comments on changed lines against the code below; another session applies the deletion; a fact moves into a name, a type or a proven lint; optional item `comments.clean` | [#190](https://github.com/Danceiny/harness/issues/190), [#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |
+| [M16](requirements/M16-formal-checks.md) | Formal checks for concurrency and state machines | **partial** — `harness formal check` runs TLC from PATH. The generated starting file parses only when named `spec`, and a model with no property passes | A starting model that parses, with a broken variant beside it. Green counts only if the variant violates its property. Attached through `[[dod.item]]` and `when` | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |
 
 ## 2. Harness and authorization
 
-| # | Requirement | Today | How it becomes a mechanism | Release |
-|---|---|---|---|---|
-| H1 | One command line for the organization's operations (org-wide operations CLI — federated, not embedded) | **partial** — `harness` is one command; "operations" are a table in each project's `project.toml` | An operations catalogue in three scopes — engineer, organization, project — each entry declaring the scenario it belongs to, so authorization goes by declaration instead of by guessing from a command line; an existing organization CLI plugs in as a source | 0.5 |
-| H2 | Every verification trail and artifact kept, at least three months | **partial** — the trail (command, output, exit code, commit) is kept with a 90-day floor; artifacts are kept only when named, a failed copy and a file over 64 MB are dropped in silence, and everything stays on that machine | Artifact directories are declared per project and snapshotted automatically; anything dropped is marked dropped, never skipped; evidence can be mirrored off the machine; the floor is 100 days | 0.5 |
-| H3 | Environments are reclaimed | **partial** — in Claude Code, hooks register the processes, containers and worktrees whose owner they can prove, and the end of the session gives them back; elsewhere an agent registers them by hand | Hooks register what a session starts (a background process, a container, a worktree) as leases by themselves; the end of a session reclaims them and hunts for what was never registered, by process ancestry; an expired lease is reclaimed at the next hook | 0.3 |
-| H4 | Reversible actions are allowed | **built** — nothing that can be undone is asked about or recorded | — | — |
-| H5 | Irreversible actions: per scenario, remembered, tunable by the human | **built** — eight scenarios, tripwires that read a command line the way a shell runs it, standing grants, `policy.toml` for the human | — | — |
-| H6 | The same ask approved three times in a row becomes automatic | **built** — a streak per scenario × scope × project; a denial resets it; grants are listed and revocable | — | — |
-| H7 | What a core request path depends on is the human's decision | **built** (the Rust binary) — the contract's `[core]` table names the core paths and what a dependency line looks like; an edit that adds or removes such a line is asked about through the authorization there is, and what a shell wrote is held at the stop until an approval or the human's own triaged words cover it; a repository that declares nothing is asked nothing | A rule in the repository's contract names its core paths; a change that adds or removes a call there is an authorization scenario like any other — asked once, remembered | 0.3 |
+| # | Requirement | Today | How it becomes a mechanism | Issues | Release |
+|---|---|---|---|---|---|
+| [H1](requirements/H1-operations-catalogue.md) | One command line for the organization's operations (org-wide operations CLI — federated, not embedded) | **partial** — `harness x` runs, authorizes and records operations declared by the engineer or the repository. There is no organization scope, and logs, monitoring, release and rollback have no agreed fields | Three scopes whose approval requirements add up; a directly typed command is matched to its entry; rehearsal and rollback are declared; an existing organization CLI plugs in as entries | [#184](https://github.com/Danceiny/harness/issues/184), [#28](https://github.com/Danceiny/harness/issues/28), [#159](https://github.com/Danceiny/harness/issues/159) | 0.5 |
+| [H2](requirements/H2-evidence-retention.md) | Every verification trail and artifact kept, at least three months | **partial** — runs are kept 90 days and digested in a chain, so a changed record is no longer a pass, and an artifact that was not kept is listed with the reason. Artifacts are kept only when named, and nothing leaves the machine | Artifact paths declared per project and kept automatically; a 100-day floor (three months can last 92 days); an optional redacted mirror off the machine; the tested environment or device on the record | [#181](https://github.com/Danceiny/harness/issues/181), [#236](https://github.com/Danceiny/harness/issues/236), [#235](https://github.com/Danceiny/harness/issues/235), [#265](https://github.com/Danceiny/harness/issues/265) | 0.5 |
+| [H3](requirements/H3-reclaimed-environments.md) | Environments are reclaimed | **partial** — in Claude Code, hooks register the processes, containers and worktrees a session provably started and give them back when it ends or crashes. Expired leases are reclaimed at the next hook; unproven processes are listed and left alone. In other tools processes are leased by hand, and no live session or container engine has been tried | One live session per agent tool leaves nothing behind; a real container engine; the browsers, watchers and dev servers of frontend work | [#182](https://github.com/Danceiny/harness/issues/182), [#104](https://github.com/Danceiny/harness/issues/104) | 0.3 |
+| [H4](requirements/H4-reversible-allowed.md) | Reversible actions are allowed | **built** — what no rule recognises runs without a question or a record. On purpose, changes to what others are using and to declared core paths ask even though they can be undone | A project may switch on a light audit of what was let through; off by default (decided 2026-12-24) | [#183](https://github.com/Danceiny/harness/issues/183) | — |
+| [H5](requirements/H5-irreversible-by-scenario.md) | Irreversible actions: per scenario, remembered, tunable by the human | **built** — eight scenarios, 33 rules and 15 detectors that read a command line the way a shell runs it. Five scenarios hold red lines, asked every time. `policy.toml` is the human's. What no rule knows runs | Judge what a connector tool is given; rule packs per field; change freezes; the gate seen firing in real Codex and ZCode sessions | [#250](https://github.com/Danceiny/harness/issues/250), [#233](https://github.com/Danceiny/harness/issues/233), [#238](https://github.com/Danceiny/harness/issues/238), [#196](https://github.com/Danceiny/harness/issues/196) | — |
+| [H6](requirements/H6-three-in-a-row.md) | The same ask approved three times in a row becomes automatic | **built** — three yeses in a row make a standing grant, per scenario, scope and project; messages and shared changes count by target. Red lines never become standing. A denial resets; grants are listed and revocable | The confirmation names what a grant covers; a change freeze suspends grants without erasing them | [#238](https://github.com/Danceiny/harness/issues/238), [#266](https://github.com/Danceiny/harness/issues/266) | — |
+| [H7](requirements/H7-core-path-dependencies.md) | What a core request path depends on is the human's decision | **partial** — with `[core]` declared, an edit that adds or removes a dependency line waits for a yes. A line written by a shell is refused at one stop only and does not hold `harness done`, and three yeses cover the whole project | A Definition-of-Done item holds the task until each line is covered; a grant names file and line; edit and stop accept the same approvals | [#266](https://github.com/Danceiny/harness/issues/266) | 0.3 |
 
 ## 3. How to express
 
-| # | Requirement | Today | How it becomes a mechanism | Release |
-|---|---|---|---|---|
-| X1 | Pyramid: conclusion first, short, key points marked | **built** (0.3) — `harness report lint` checks a short lead, paragraphs short enough to be layers, a budget and a few bold points, and the stop gate checks the final message at **every** stop: one that fails again is the same wall, and the stall rule is the way out. The text every session loads states the rules in plain words: the outcome in one sentence, one layer at a time, no internal name without a line of explanation | Every stop is checked; the stall rule, not a free pass, is the way out. The budget is the reader's | 0.3 |
-| X2 | Many views: for the engineer, the architect, quality, the lead; product and business | **partial** — eight audience skeletons exist, but harness does not know who it is talking to and nothing picks one | The engineer's file says who the human is and who else reads; a message is tagged with its reader and the stop gate judges it against that reader's budget; one command writes the whole set of views from one task record | 0.3 |
+| # | Requirement | Today | How it becomes a mechanism | Issues | Release |
+|---|---|---|---|---|---|
+| [X1](requirements/X1-conclusion-first.md) | Pyramid: conclusion first, short, key points marked | **built** — every stop checks the last message. A long one needs a short opening, short layers, a total budget and one to five bold points; a short one is checked only for unexplained ids. The check reads shape, not meaning | Stay rule-based; repeated refusals without progress end in front of the human. Limits per reader come with X2 | [#192](https://github.com/Danceiny/harness/issues/192), [#196](https://github.com/Danceiny/harness/issues/196) | 0.3 |
+| [X2](requirements/X2-reader-views.md) | Many views: for the engineer, the architect, quality, the lead; product and business | **partial** — eight reader shapes, and `harness report lint` can apply a reader's length budget. The agent has to ask for it; the stop gate knows no reader | A default reader in the settings, overridable per task. The gate judges by that reader's budget and required parts and names the reader; one command prepares several views from one record | [#192](https://github.com/Danceiny/harness/issues/192) | 0.3 |
 
 ## 4. What a model needs added
 
-| # | Requirement | Today | How it becomes a mechanism | Release |
-|---|---|---|---|---|
-| A1 | A Definition of Done: generic, plus per task, set at creation and changeable | **built** — eight generic items and `checks` when a change loosened its own verification, the project's, the task's own; changes are on the record | — | — |
-| A2 | Driven by hooks, not by a person pushing | **built** (Claude Code; ZCode from 0.2) — the stop gate; a task is put down only on the human's word; `harness drive` where there is no hook | — | — |
-| A3 | Token efficiency: the flagship thinks, a fast tier does | **partial** — roles map to tiers, `harness delegate` sends a bounded work order; nothing is measured | Tokens, cost and time are accounted per task and per tier from what the agents report; a budget by time mode sits next to the clock ("42% of the time, 61% of the tokens"); in standard and deep mode mechanical work must be delegated or the waiver must say why not | 0.3 |
-| A4 | Model-agnostic, agent-agnostic, local and cloud interchangeable | **partial** — tiers are any CLI and model, state is files, one hook dialect; of twenty-five tools one is enforced, two documented, six experimental, ten carry a contract only, three coexist, two bridge, and one channel | The same dialect wired into ZCode (0.2); an MCP server form, so a tool without hooks still calls the gates | 0.2, 0.5 |
-| A5 | A handoff per task, persisted and kept current | **built** — `HANDOFF.md` beside the task record; `harness checkpoint`; the `handoff` item | — | — |
-| A6 | Key workspace text is synchronized | **built** — the `committed` and `pushed` items, `.harness/local/` ignored; task records live only in the engineer home and move as portable bundles (`harness task export` / `harness task import`) | — | — |
-| A7 | Handoff references are workspace-relative | **built** — `harness handoff --check` refuses absolute, home and dead references | — | — |
-| A8 | A front desk: one conversation, many tasks, every message modelled | **partial** — the inbox logs and triages every message; one task is in hand at a time | Parallel lanes: each task gets its own worktree and session, the front-desk conversation dispatches and summarizes; triage gains decisions and constraints as records; switching back to a task replays everything the human said about it | 0.3 |
-| A9 | A strong sense of time | **partial** — every prompt carries the time, what is left and a mode; parallelism, waiting and verification depth for that mode are guidance | The mode sets hard numbers: how many lanes may run, how long an approval is waited for before the reversible route is taken and the human told, how deep verification goes; the wait budget follows whether the human is at the desk | 0.3 |
-| A10 | What others must do is asked for first, not waited for last | **built** (0.3) — an ask is a record beside its task — what, who, by when — sent in the turn it is found; the brief carries the count waiting on others; the stop gate refuses a blocked task that has asked nobody and an ask left unsent past its grace; a report's waiting time is counted apart from work | — | — |
-| A11 | A claim of done cites its evidence | **built** (0.3) — a sentence of the last message that says an outcome is reached must cite an evidence id or a commit; the citation is checked — the run exists, passed, and was made on the tree as it stands; the stop gate sends it back once and counts the later ones | — | — |
+| # | Requirement | Today | How it becomes a mechanism | Issues | Release |
+|---|---|---|---|---|---|
+| [A1](requirements/A1-definition-of-done.md) | A Definition of Done: generic, plus per task, set at creation and changeable | **built** — eight generic items, plus `checks`, `owners` and `escalation` when they apply, the project's and the task's own; changes are on the record. An agent's attestation must name a passing run or a message of the human | Items may name a signer the agent cannot replace; an independent verifier, in shadow first | [#234](https://github.com/Danceiny/harness/issues/234), [#122](https://github.com/Danceiny/harness/issues/122) | — |
+| [A2](requirements/A2-hook-driven.md) | Driven by hooks, not by a person pushing | **built** — the stop gate, enforced on Claude Code only. Codex and ZCode are `documented`: same gate, no live session yet. `harness drive` holds the loop for tools without hooks | A level rises only on a recorded live run; nudges per task are measured | [#196](https://github.com/Danceiny/harness/issues/196), [#199](https://github.com/Danceiny/harness/issues/199) | 0.1, hardened in 0.3 |
+| [A3](requirements/A3-token-efficiency.md) | Token efficiency: the flagship thinks, a fast tier does | **partial** — roles map to tiers and `harness delegate` sends bounded work orders. `harness retro` counts delegated runs per tier; tokens, cost and the main session are not counted | One usage record per run from what the tools report, main session included, unknown never written as zero. A note next, and automatic routing only after an offline comparison | [#193](https://github.com/Danceiny/harness/issues/193) | 0.3 |
+| [A4](requirements/A4-agent-agnostic.md) | Model-agnostic, agent-agnostic, local and cloud interchangeable | **partial** — state is files any agent can read. Of twenty-five entries one is enforced, two documented, six experimental, ten carry a contract only, three coexist, two bridge, one is a channel. A local MCP server reads the task and adds checkpoints; it is not a gate | One repeatable script runs three gate checks in live sessions per tool, and a level rises only on that record. Contract tools run under `harness drive` | [#196](https://github.com/Danceiny/harness/issues/196), [#108](https://github.com/Danceiny/harness/issues/108), [#128](https://github.com/Danceiny/harness/issues/128), [#273](https://github.com/Danceiny/harness/issues/273) | 0.2, 0.5 |
+| [A5](requirements/A5-task-handoff.md) | A handoff per task, persisted and kept current | **partial** — one `HANDOFF.md` per task, whose facts harness keeps current. One note at any time satisfies the `handoff` item, even if the code changes later. Takeover time was never measured | A checkpoint stores a content digest; done, pause, block and export compare it. An open task must state its next step | [#128](https://github.com/Danceiny/harness/issues/128), [#199](https://github.com/Danceiny/harness/issues/199), [#267](https://github.com/Danceiny/harness/issues/267) | 0.1; freshness not scheduled |
+| [A6](requirements/A6-workspace-sync.md) | Key workspace text is synchronized | **built** — the `committed` and `pushed` items per changed repository. Task records stay in the engineer home and move only by `harness task export` / `harness task import` | The export checks for sensitive data and names evidence cited only in the handoff | [#235](https://github.com/Danceiny/harness/issues/235), [#268](https://github.com/Danceiny/harness/issues/268) | 0.1; task bundles in 0.2.1 |
+| [A7](requirements/A7-portable-references.md) | Handoff references are workspace-relative | **built** — `harness handoff --check` and the `handoff` item refuse home paths, listed absolute roots, the workspace root and dead links. `/data`, `/etc` and links out through `../` still pass | Refuse every absolute link target and every link that leaves the workspace; a longer list of roots for plain text | [#269](https://github.com/Danceiny/harness/issues/269) | 0.1 |
+| [A8](requirements/A8-front-desk.md) | A front desk: one conversation, many tasks, every message modelled | **partial** — every message is logged and triaged. Each worktree can hold its own task, but the human sets that up, and a task's messages are not shown when it is taken up again | The front desk starts each independent task in its own worktree and background session, queues what exceeds the limit, and reports the checks' verdict. Taking up a task shows all the human said about it | [#194](https://github.com/Danceiny/harness/issues/194), [#103](https://github.com/Danceiny/harness/issues/103) | 0.3 |
+| [A9](requirements/A9-time-sense.md) | A strong sense of time | **partial** — every prompt carries the time, what is left and a mode. The wait for a human is a number per mode, but nothing happens when it runs out; lanes and depth are guidance | One table per mode sets lanes, waiting and time for further checks. When a wait runs out the undoable route is taken and the human told, never an approval; the wait follows whether the human is there | [#195](https://github.com/Danceiny/harness/issues/195), [#271](https://github.com/Danceiny/harness/issues/271) | 0.3 |
+| [A10](requirements/A10-ask-first.md) | What others must do is asked for first, not waited for last | **built** — an ask is a record: what, who, by when. The gate refuses a block with no sent ask and a draft older than 30 minutes. Any sent ask satisfies it; a late one is only counted | A block names its ask; an ask past its date needs one act: follow up, new date, other route or withdrawal | [#155](https://github.com/Danceiny/harness/issues/155), [#156](https://github.com/Danceiny/harness/issues/156), [#270](https://github.com/Danceiny/harness/issues/270) | 0.3 |
+| [A11](requirements/A11-claims-cite-evidence.md) | A claim of done cites its evidence | **built** — an outcome in the last message must cite a run or a commit. A run must have passed, be unchanged and fit the tree as it stands. Refused once, then counted; whether the run is about the claim is not checked | Bind a claim and its observation to the same target, if the pilot shows it catches wrong claims | [#125](https://github.com/Danceiny/harness/issues/125) | 0.3 |
 
 ## 5. The tools it lives with
 
@@ -200,14 +185,34 @@ also what makes "one command to install, works for years" true on a server that 
 
 | Release | What lands |
 |---|---|
-| **0.2 — The kernel in Rust** | The product is the Rust binary (no Python oracle, no cutover gate — there is no release yet); the model corrected (a machine hosts engineers, an engineer works in any repository); asks, claims, the tools harness generates and the evolution loop (A10, A11, M14, M11); ZCode hooks wired from the recorded contract, now `documented` because no live ZCode session was re-run here; uninstall restores `hooks.enabled`; this brief as the honest record |
-| **0.3 — The patches made real** | Time sense with hard numbers (A9); token and cost accounting (A3); environments reclaimed by the hooks themselves (H3); the pyramid checked at every stop and for the reader (X1, X2); parallel lanes and the front desk (A8); what a core path may depend on (H7); what the generated tools still owe (M14); **intake** (goal + done + evidence → task draft); **decisions ledger** (each micro-change keep/discard with evidence, dawn `show-work`) |
-| **0.4 — Method as mechanism** | Priority with reasons and re-ranking (M1); verification depth by risk × time (M2); the widen-before-you-dig hook (M3); owner maps, architecture rules, call-chain artifacts, the timeline tool, the test ladder, the independent review, the debt ledger (M4–M10); **Comment Sicko** (M15: restating comments → lint/types); **formal/TLA+** (M16: optional TLC for retry/state-machine tasks); **interrogate** (read-only review where every claim cites a failing run); **correct --prove** (lesson promotion must hang red on a bad tree first) |
-| **0.5 — The organization** | **Meta harness** ([meta-harness](meta-harness.md)): universal core manages org-level self-iteration — pack sync/manifest, `evolve keep` → org git, rev roll-out, EKB → keep, RSI; H1 operations catalogue; H2 evidence mirror; M11 at org scope; M13 decomposition; MCP (A4); org packs via templates + **pack create** ([data-organization](data-organization.md)); archive to enterprise KB; companions over the CLI |
+| **0.2 — The kernel in Rust** | The product is the Rust binary (no Python oracle, no cutover gate); the model corrected (a machine hosts engineers, an engineer works in any repository); asks, claims, the tools harness generates and the evolution loop (A10, A11, M14, M11); ZCode hooks wired from the recorded contract; this brief as the honest record. **Released**: 0.2.0 on 2026-12-19, 0.2.7 on 2026-12-23 |
+| **0.3 — The patches made real** | Done on `main`: the pyramid at every stop (X1), goal, done and evidence into a task (`harness intake`), the ledger of small decisions (`harness decision`), evidence sealed in a chain (H2), environments reclaimed by hooks in Claude Code (H3). Open: time sense with hard numbers (A9), token and cost accounting (A3), a report judged for its reader (X2), parallel lanes (A8), core paths that hold a task open (H7), learning from failures (M14) |
+| **0.4 — Method as mechanism** | Done on `main`: the owner-map gate (M4), read-only challenge with a failing run (`harness interrogate`), a promoted lesson that must fail on a bad tree first (`harness correct`). Open: priority with reasons (M1), depth by risk (M2), the checkpoint before digging (M3), architecture rules, call chains, the timeline, the test ladder, independent review and the debt ledger (M5–M10), safe comment clean-up (M15), a formal check that means something (M16) |
+| **0.5 — The organization** | [Meta harness](meta-harness.md): org packs synced, checked and created at a pinned version ([#272](https://github.com/Danceiny/harness/issues/272)); H1 operations catalogue; H2 mirror off the machine; the golden corpus in the re-check of candidates (M11); M13 parts with dependencies; live gate checks per tool (A4). The local MCP server is already on `main` |
+
+### Where the work is tracked
+
+The issue columns above cover the 36 requirements. These roadmaps hold them and the work around them:
+
+| Roadmap | What it holds |
+|---|---|
+| [#256](https://github.com/Danceiny/harness/issues/256) | Gaps in this brief that had no issue until 2026-12-24 |
+| [#180](https://github.com/Danceiny/harness/issues/180) | The vision review: most of the requirements above |
+| [#231](https://github.com/Danceiny/harness/issues/231) | Teams, delivery to customers, hardware: approvals and evidence that name people and devices |
+| [#154](https://github.com/Danceiny/harness/issues/154) | Independent verification, human attention, a verifier that improves, experience that moves between organizations |
+| [#122](https://github.com/Danceiny/harness/issues/122) | The independent-verification pilot |
+| [#14](https://github.com/Danceiny/harness/issues/14) | harness developing itself: RSI, Seller, Organization, Ecosystem |
+| [#140](https://github.com/Danceiny/harness/issues/140) | Learning aesthetic judgment from trends |
+| [Host resources](host-resource-issues.md) | Builds and worktrees sharing one machine |
+| [#81](https://github.com/Danceiny/harness/issues/81) | The MoonBit second stack, on trial only ([scope](moonbit-dual-stack.md)) |
 
 ### ORG-X0 Put project rules first at intake
 
 **[#163](https://github.com/Danceiny/harness/issues/163) · P1 · [Organization track #154](https://github.com/Danceiny/harness/issues/154) · [Original roadmap #164](https://github.com/Danceiny/harness/pull/164)**
+
+**Built and merged in [#167](https://github.com/Danceiny/harness/pull/167).** Stages 1 to 3 are checked by tests with synthetic
+instructions. Recognition goes by phrases, so it can miss. The first-pass rate on real instructions and the run with two real
+tools have not been measured. The issue is closed; the second belongs with [#160](https://github.com/Danceiny/harness/issues/160).
 
 “Whenever we add an export field, update the example.” On that first request, find the export
 guidance and test. Cite the existing rule or fill the gap and verify it. The user should never
@@ -235,14 +240,14 @@ for [#159](https://github.com/Danceiny/harness/issues/159) and cross-organizatio
 
 ### Poteto gaps (plain language)
 
-Worked on branch `rust/poteto-gaps` in parallel with the 0.2 port. Library modules land first; CLI wiring waits for the command surface on 0.2.
+All four modules are on the command line.
 
-| Want | Module | When |
+| Want | Command | What is still missing |
 |---|---|---|
-| Dispatch with only goal, done, and evidence | `intake` | 0.3 |
-| Overnight each change is keep or discard; morning one-page review | `decisions` | 0.3 |
-| Delete comments that only restate code | `comments` | 0.4 |
-| TLA+/TLC for concurrency, off by default | `formal` | 0.4 |
+| Dispatch with only goal, done, and evidence | `harness intake` | Nothing known |
+| Each change is keep or discard; morning one-page review | `harness decision show` | Nothing known |
+| Delete comments that only restate code | `harness comments` | It can delete a comment that gives a reason (M15) |
+| TLA+/TLC for concurrency, off by default | `harness formal` | The starting file rarely parses (M16) |
 | Cursor support | — | not doing |
 
 ## What is not covered
@@ -250,13 +255,13 @@ Worked on branch `rust/poteto-gaps` in parallel with the 0.2 port. Library modul
 Stated so nobody assumes otherwise:
 
 - **Judging the work itself.** harness holds an agent to a Definition of Done; a wrong or shallow
-  definition still passes. From 0.4 a task of some risk gets an independent review, which narrows this;
-  the acceptance items remain the human's lever.
+  definition still passes. An independent review for tasks of some risk (M9) and the verification pilot
+  ([#122](https://github.com/Danceiny/harness/issues/122)) would narrow this; the acceptance items remain the human's lever.
 - **Taste that cannot be checked.** Readability and elegance are reviewed, not measured. harness makes
   the review happen and keeps what the repository's own tools can check; it cannot make the code good.
 - **Isolation.** Tripwires restrain an agent acting in good faith; they are not a sandbox. What they do
   not see — commands built at run time, scripts run by name — is listed in
   [Authorization](authorization.md#what-it-does-not-catch).
-- **Windows.** POSIX only for now.
-- **A live Codex session and a live OpenViking server** were not available when those integrations were
-  built; both follow the published contracts and are tested against stand-ins.
+- **Windows.** POSIX only. No issue is open: [#231](https://github.com/Danceiny/harness/issues/231) first asks for a customer who needs it.
+- **Live Codex and ZCode sessions and a live OpenViking server.** Their integrations follow the published
+  contracts and are tested against stand-ins. [#196](https://github.com/Danceiny/harness/issues/196) and [#260](https://github.com/Danceiny/harness/issues/260) cover the live runs.

@@ -7,7 +7,7 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::io::{FromRawFd, RawFd};
+use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -424,29 +424,11 @@ fn run_into_log(
         log.write_all(b"harness: cannot start: an empty command\n")?;
         return Ok((127, false));
     }
-    let mut fds = [-1 as RawFd; 2];
-    // SAFETY: both descriptors are ours from here on; every branch closes what it opened.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let (read_fd, write_fd) = (fds[0], fds[1]);
-    let child_side = |fd: RawFd| -> io::Result<Stdio> {
-        // SAFETY: dup hands back a fresh descriptor that Stdio takes ownership of, closing it when done.
-        let copy = unsafe { libc::dup(fd) };
-        if copy < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(unsafe { Stdio::from_raw_fd(copy) })
-    };
+    let (read_end, write_end) = private_pipe()?;
     let spawned = (|| -> io::Result<std::process::Child> {
-        let child_stdout = child_side(write_fd)?;
-        let child_stderr = match child_side(write_fd) {
-            Ok(stderr) => stderr,
-            Err(error) => {
-                drop(child_stdout);
-                return Err(error);
-            }
-        };
+        // `try_clone` keeps the copies close-on-exec; the child gets them as its streams only.
+        let child_stdout = Stdio::from(write_end.try_clone()?);
+        let child_stderr = Stdio::from(write_end.try_clone()?);
         Ok(build_command(command, workdir, extra_env)
             .stdin(Stdio::null())
             .stdout(child_stdout)
@@ -462,28 +444,43 @@ fn run_into_log(
             child
         }
         Err(error) => {
-            // SAFETY: descriptors this function opened and owns.
-            unsafe {
-                let _ = libc::close(read_fd);
-                let _ = libc::close(write_fd);
-            }
-            // The Command's own Stdio copies drop with it, closing their descriptors too.
             log.write_all(format!("harness: cannot start: {}\n", error).as_bytes())?;
             return Ok((127, false));
         }
     };
     // The spawned Command was a temporary inside the closure above: its Stdio copies dropped with it,
     // closing the parent-side write ends. Our last copy must close too, or EOF never arrives.
-    // SAFETY: a descriptor this function opened and owns.
-    unsafe {
-        let _ = libc::close(write_fd);
+    drop(write_end);
+    pump(&mut child, read_end.as_raw_fd(), log, deadline, stream)
+}
+
+/// A pipe (read end, write end) that no child inherits by accident: both ends are close-on-exec.
+///
+/// This process must be the only reader. A child that held the read end too would never get
+/// EPIPE after this process died: it would block on the full pipe and keep its place slot.
+fn private_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut fds = [-1 as RawFd; 2];
+    // Set in the same call where the system can: another thread may spawn at any moment.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    // SAFETY: room for the two descriptors the call writes.
+    let made = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    // SAFETY: room for the two descriptors the call writes.
+    let made = unsafe { libc::pipe(fds.as_mut_ptr()) };
+    if made != 0 {
+        return Err(io::Error::last_os_error());
     }
-    let (code, timed_out) = pump(&mut child, read_fd, log, deadline, stream)?;
-    // SAFETY: a descriptor this function opened and owns.
-    unsafe {
-        let _ = libc::close(read_fd);
+    // SAFETY: two fresh descriptors nobody else owns; each is closed when its owner drops.
+    let ends = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    // macOS has no pipe2.
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    for fd in fds {
+        // SAFETY: a descriptor `ends` owns.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
+            return Err(io::Error::last_os_error());
+        }
     }
-    Ok((code, timed_out))
+    Ok(ends)
 }
 
 /// Copy the child's output to the log (and optionally our stdout) until it ends.
@@ -1310,6 +1307,16 @@ mod tests {
             "this process was not marked"
         );
         assert_eq!(std::env::var("HARNESS_DRIVEN").unwrap(), "keep me");
+    }
+
+    #[test]
+    fn no_end_of_the_output_pipe_outlives_an_exec() {
+        let (read_end, write_end) = private_pipe().unwrap();
+        for end in [&read_end, &write_end, &write_end.try_clone().unwrap()] {
+            // SAFETY: an open descriptor this test owns.
+            let flags = unsafe { libc::fcntl(end.as_raw_fd(), libc::F_GETFD) };
+            assert_eq!(flags & libc::FD_CLOEXEC, libc::FD_CLOEXEC);
+        }
     }
 
     #[test]

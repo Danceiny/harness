@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
+  refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
+  machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
+  with decision windows on synthetic streams: half the interruptions on the primary stream, but 10 of 10,000 further
+  synthetic days gain an omitted or overdue item, so per-item stays the default. Human minutes are modelled, not
+  measured.
 - **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
   hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
   says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and
@@ -55,6 +61,9 @@ All notable changes to this project are recorded here. The format follows
   reused only for the same tree, files git ignores included. Nothing is installed in the Sandbox
   (→ [Verify a Commit](docs/integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox)). In a Workspace
   mounted on this computer, plain `harness verify` now also runs again when an ignored file changed.
+- **Every requirement of the design brief has its own page.** Each of the 36 states its design, what enforces it and
+  where, what is left and how it is evaluated ([design brief](docs/design-brief.md)). The brief was read against the
+  code again: 10 requirements are built, 23 partial, 3 only advice. A test holds rows, pages and named code together.
 
 ### Changed
 
@@ -88,6 +97,13 @@ All notable changes to this project are recorded here. The format follows
 - **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
   signal when a lease named it. It is refused under every identity now, as is any process that runs the command
   itself. Stopping a leased process also stops what it started.
+- **A killed `harness verify` no longer keeps its gate slot (Refs #103).** The gate inherited the read end of its own
+  output pipe, so once harness was killed it could block on a full pipe and hold the slot forever. Its writes
+  now fail instead of blocking, so it can finish and free the slot. A gate that is still running keeps it.
+- **A Codex decision card needs a real choice (Refs #108).** The inline form has a required field, and an accept
+  without it decides nothing: a client set to ask nobody can send one by itself. A Codex shell is also recognised by
+  `CODEX_THREAD_ID`, and the gate reads human-only commands passed as an argument list. **If you installed the
+  relay:** run `sh integrations/codex/install.sh` again.
 - **Connector tools are asked about like the command line (#232).** Merging a pull or merge request through a
   connector now asks as `gh pr merge` does, and is remembered per repository. So do messages sent with Feishu/Lark's
   `im_v1_message_create`, Twilio's `CreateMessage`, Resend, Postmark and Brevo, and sending a saved draft. For Feishu

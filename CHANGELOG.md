@@ -120,6 +120,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
+  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
+  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
+  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
+  `engineer.toml`.
 - **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
   signal when a lease named it. It is refused under every identity now, as is any process that runs the command
   itself. Stopping a leased process also stops what it started.

@@ -101,7 +101,8 @@ A repository joins with `harness init`, which writes `.harness/project.toml` —
 - `[[gates.part]]` — a part of that command, and the files it reads: see below.
 - `[risk.low]`, `[risk.high]` — which changes owe less than the gate, and which owe more: see below.
 - `[[dod.item]]` — extra Definition-of-Done items for every task here.
-- `[tools.<name>]` — the project's operations, runnable with `harness x <name>`.
+- `[tools.<name>]` — the project's operations, runnable with `harness x <name>`. An entry of the same name in
+  `engineer.toml` gives way to it, except for the approval it asks for: that is kept.
 - `[[auth.rule]]` — project-specific irreversible actions.
 
 Until a repository has this file, harness is silent there: no hook says or blocks anything.

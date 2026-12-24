@@ -1060,3 +1060,125 @@ fn the_taste_supply_replay_runs_end_to_end() {
         "missing period-2 change line:\n{stdout}"
     );
 }
+
+// --- Taste RSI T06 (#146): render-verified style probe, template dedup, unnamed clusters ------
+// Runs `experiments/taste/render/tests/test_render.py` and `experiments/taste/render/replay.sh`
+// with `PYTHONDONTWRITEBYTECODE=1`; offline (no browser, no network, no model calls; reads the
+// synthetic fixture corpus and the recorded headless-Chrome render descriptors only). Asserts the
+// summary line, the assertable last line and the required test names. Skipped with a message when
+// no python3 is on PATH.
+
+#[test]
+fn the_taste_render_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T06 render tests");
+        return;
+    };
+    let script = root().join("experiments/taste/render/tests/test_render.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/render/tests/test_render.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste render tests:"))
+        .unwrap_or_else(|| panic!("no render summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste render tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T06 render test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 36,
+        "expected at least 36 Taste T06 render tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_plan_sha256_matches_computed_digest",
+        "test_plan_strata_cover_category_region_and_site_age",
+        "test_fixed_panel_and_rotating_new_are_kept_separate",
+        "test_unauthorized_pages_are_skipped_and_counted_never_rendered",
+        "test_failures_stay_in_the_denominator_never_dropped",
+        "test_counterexample_a_css_only_not_rendered_six_subcases",
+        "test_counterexample_b_modal_local_glass_is_not_full_page",
+        "test_counterexample_c_same_template_multi_domain_collapses_to_one_work",
+        "test_full_page_vs_partial_split_by_coverage",
+        "test_rendered_effect_requires_pixel_evidence_not_css_declaration",
+        "test_dedup_before_and_after_numbers",
+        "test_trigger_bias_flag_when_triggered_rate_far_above_random",
+        "test_constructed_extreme_trigger_bias_and_threshold",
+        "test_cluster_growth_detected_and_cluster_names_stay_null",
+        "test_glassmorphism_style_is_matched_separately_from_the_unnamed_group",
+        "test_name_cluster_requires_an_explicit_human_reviewer",
+        "test_t01_observation_records_validate_with_taste_py",
+        "test_t01_source_and_snapshot_validate_with_taste_py",
+        "test_cost_accounting_has_zero_model_calls_and_render_calls",
+        "test_two_runs_are_identical_across_hash_seeds",
+        "test_no_network_imports_or_calls_in_offline_modules",
+        "test_offline_path_never_invokes_a_browser",
+        "test_private_data_scan_passes_and_no_raw_urls",
+        "test_descriptors_are_recorded_with_browser_version_and_digest",
+        "test_assertable_last_line_matches_committed_report",
+        "test_no_pycache_is_committed",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_render_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T06 render replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/render/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/render/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-render-ok "),
+        "the render replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=36/36"), "unexpected test count: {last}");
+    assert!(last.contains("pages=25"), "unexpected p1 rendered_ok: {last}");
+    assert!(last.contains("works=21"), "unexpected p1 works: {last}");
+    assert!(last.contains("full=2"), "unexpected pooled full_page works: {last}");
+    assert!(last.contains("partial=6"), "unexpected pooled partial works: {last}");
+    assert!(last.contains("modal=2"), "unexpected pooled modal_local works: {last}");
+    assert!(last.contains("css_only=6"), "unexpected pooled css_only works: {last}");
+    assert!(last.contains("unnamed_clusters=4"), "unexpected unnamed clusters: {last}");
+    assert!(last.contains("bias=biased_upward"), "unexpected trigger bias flag: {last}");
+    for marker in [
+        "ok - render report p1 pages=25 works=21 failures=2 unauthorized=1",
+        "ok - dedup before=36 after=26 collapsed=10",
+        "ok - trigger bias triggered=0.6429 random=0.2000 bias=0.4429 ci=[0.0857,0.7571] flag=biased_upward",
+        "ok - growing cluster C-unnamed-4 name=null status=pending_human_review unnamed=4",
+        "ok - cost model_calls=0 tokens=0 usd=0 render_calls=38 ms=44866 works=26",
+    ] {
+        assert!(stdout.contains(marker), "missing {marker:?} in:\n{stdout}");
+    }
+}

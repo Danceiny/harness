@@ -217,6 +217,38 @@ fn cmd_status(_args: &Args) -> Result<i32> {
     report(None)
 }
 
+// Existing Cargo trees predate resource leases. Recognition never grants ownership.
+// Measure profiles separately so a large deps tree cannot hide behind incremental.
+fn inspect_existing(path: &Path) -> Value {
+    let mut entry = json!({"path":path,"kib":kib(path),"managed":false,
+        "removed":false,"disposition":"observe_only"});
+    if !path.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || !path
+            .join(".rustc_info.json")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    {
+        return entry;
+    }
+    let mut parts = Vec::new();
+    for profile in ["debug", "release"] {
+        let base = path.join(profile);
+        if !base.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        for name in ["deps", "incremental", "build"] {
+            let sub = base.join(name);
+            match sub.symlink_metadata() {
+                Ok(m) if m.is_dir() => parts.push(json!({"path":sub,"kib":kib(&sub)})),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                _ => parts.push(json!({"path":sub,"kib":null,"skipped":true})),
+            }
+        }
+    }
+    entry["cargo_components"] = json!(parts);
+    entry
+}
+
 fn cmd_disk(args: &Args) -> Result<i32> {
     report(Some(args))
 }
@@ -256,7 +288,8 @@ fn report(disk: Option<&Args>) -> Result<i32> {
                     fs::remove_dir_all(&path)?;
                 }
                 entries.push(
-                    json!({"path":path,"owner":owner,"kib":size,"busy":busy,"removed":remove}),
+                    json!({"path":path,"owner":owner,"kib":size,"busy":busy,"managed":true,
+                        "removed":remove,"disposition":if busy {"busy"} else if remove {"removed"} else {"idle"}}),
                 );
             }
         } else if busy {
@@ -273,9 +306,7 @@ fn report(disk: Option<&Args>) -> Result<i32> {
     }
     if let Some(args) = disk {
         for name in args.list("path") {
-            entries.push(
-                json!({"path":name,"kib":kib(Path::new(&name)),"managed":false,"removed":false}),
-            );
+            entries.push(inspect_existing(Path::new(&name)));
         }
     }
     say(

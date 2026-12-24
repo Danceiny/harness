@@ -131,3 +131,14 @@ regressed on tiny commands. Other jobs were active and host time jumped during t
 session. These small samples cannot establish a universal speedup or predict VPS performance.
 
 See the [disk budget RFC](disk-budget.md) for the proposed protocol and rollout gates.
+
+## Existing disk usage
+
+Pass an existing Cargo target directory to `harness resource disk --path target`. A regular
+.rustc_info.json marker enables separate measurements for deps, incremental and build under
+debug and release. Components overlap the parent. Custom profiles and cross-target trees
+remain in the parent total. Each measurement runs du separately, so hard links and concurrent
+changes make these figures unsuitable for forecasting released space.
+
+External entries remain observe_only even with --apply. Managed scratch reports idle, busy
+or removed. Removal describes a directory operation, with no guarantee about free blocks.

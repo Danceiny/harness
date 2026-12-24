@@ -33,11 +33,13 @@ import decisions  # noqa: E402
 PER_ITEM = "per_item"
 BATCH = "batch"
 DEFAULT_POLICY = PER_ITEM
+CALENDAR_DAY = 1440
 RECEIPT_FIELDS = decisions.KEY_FIELDS + ("revision",)
 
 DEFAULT_CONFIG = {
     "budget_per_day": 4,     # the user's attention budget: digests per day for non-urgent items
     "day_minutes": 480,      # length of the day the budget is spread over
+    "day_start_minute": 0,   # RFC3339 clocks only: when that day starts, in minutes after 00:00 UTC
     "lead_minutes": 60,      # an item must reach the human at least this long before its deadline
     "reserve_minutes": 10,   # plus this much for every decision queued at or ahead of it
 }
@@ -52,6 +54,8 @@ def check_config(config):
         least = 1 if name in ("budget_per_day", "day_minutes") else 0
         if type(value) is not int or value < least:
             raise ValueError("%s must be an integer >= %d, got %r" % (name, least, value))
+    if merged["day_minutes"] > CALENDAR_DAY or merged["day_start_minute"] >= CALENDAR_DAY:
+        raise ValueError("a day has %d minutes" % CALENDAR_DAY)
     return merged
 
 
@@ -72,13 +76,17 @@ def minutes(value):
     return None
 
 
-def next_window(at, config):
-    """The first decision window at or after `at`. Windows are day*k/budget for k = 1, 2, ..."""
+def next_window(at, config, calendar=False):
+    """The first decision window at or after `at`: start + day*k/budget for k = 1..budget.
+
+    A numeric clock counts working minutes, so one day follows the other. A `calendar` (RFC3339)
+    clock runs all night: there the windows come once per 24 hours, or the budget would not hold.
+    """
     day, budget = config["day_minutes"], config["budget_per_day"]
-    k = max(1, math.floor(at * budget / day))
-    while -(-k * day // budget) < at:
-        k += 1
-    return -(-k * day // budget)
+    start, cycle = (config["day_start_minute"], CALENDAR_DAY) if calendar else (0, day)
+    first = math.floor((at - start) / cycle) - 1 if calendar else max(0, math.floor(at / day) - 1)
+    return next(window for turn in range(first, first + 4) for k in range(1, budget + 1)
+                for window in [start + turn * cycle - (-k * day // budget)] if window >= at)
 
 
 def stamp(events, now):
@@ -86,7 +94,23 @@ def stamp(events, now):
     return [event if "at" in event else dict(event, at=now) for event in events]
 
 
-def why_now(row, position, now, config):
+def ingest(state, events, now):
+    """Stamp and apply events. A revision that replaces one the human was never told about keeps
+    the earlier arrival, so an item that keeps changing cannot be put off window after window."""
+    for event in stamp(events, now):
+        if event["action"] == "needs_human":
+            key = [event[field] for field in decisions.KEY_FIELDS]
+            for row in state["pending"]:
+                if [row[field] for field in decisions.KEY_FIELDS] == key \
+                        and key + [row["revision"]] not in state["notified"]:
+                    old, new = minutes(row.get("at")), minutes(event["at"])
+                    if old is None or (new is not None and old < new):
+                        event = dict(event, at=row.get("at"))   # unreadable stays unreadable: not held
+        decisions.apply_events(state, [event])
+    return state
+
+
+def why_now(row, position, now, config, calendar=False):
     """The reason this due row must be notified at once, "window" when its window has come,
     or None while it may wait. Anything that cannot be judged goes out at once."""
     if row.get("active_harm"):
@@ -94,7 +118,7 @@ def why_now(row, position, now, config):
     at = minutes(row.get("at"))
     if at is None or at > now:
         return "unknown_arrival"
-    release = next_window(at, config)
+    release = next_window(at, config, calendar)
     if now >= release:
         return "window"
     if row.get("deadline") is not None:
@@ -116,6 +140,7 @@ def plan(rows, now, policy=DEFAULT_POLICY, config=None):
     if policy not in (PER_ITEM, BATCH):
         raise ValueError("unknown policy %r" % (policy,))
     config = check_config(config)
+    calendar = isinstance(now, str)
     now = minutes(now)
     if now is None:
         raise ValueError("unreadable clock")
@@ -124,7 +149,7 @@ def plan(rows, now, policy=DEFAULT_POLICY, config=None):
         return [{"type": "item", "reason": "per_item", "items": [row]} for _, row in due]
     notices, digest = [], []
     for position, row in due:
-        reason = why_now(row, position, now, config)
+        reason = why_now(row, position, now, config, calendar)
         if reason == "window":
             digest.append(row)
         elif reason:

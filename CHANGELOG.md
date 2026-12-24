@@ -13,8 +13,9 @@ All notable changes to this project are recorded here. The format follows
 - **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
   refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
   machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
-  with decision windows on synthetic streams: half the interruptions on the primary stream, no gain on several others.
-  Human minutes are modelled, not measured, and per-item stays the default.
+  with decision windows on synthetic streams: half the interruptions on the primary stream, but 10 of 10,000 further
+  synthetic days gain an omitted or overdue item, so per-item stays the default. Human minutes are modelled, not
+  measured.
 - **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
   hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
   says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and

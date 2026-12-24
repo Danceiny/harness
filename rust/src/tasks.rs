@@ -15,7 +15,7 @@
 //!
 //! The board is the engineer's: the task in hand (`focus`), the index and "tasks elsewhere" all
 //! live next to the task records, so one engineer sees every task of every repository in one place.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -3503,14 +3503,22 @@ struct Evaluation<'a> {
     repos: Vec<RepoState>,
     /// The tree identity the verdict cache is keyed by: every repository's content id.
     content: String,
+    /// What a check reads and git does not see, in a LayerFS Workspace: [`crate::layerfs::unseen`].
+    unseen: Option<Option<String>>,
     cache: Map<String, Value>,
     /// Receipts this pass added: the only entries [`Evaluation::finish`] merges into the file.
     new_receipts: Map<String, Value>,
+    /// Every receipt this pass answered from, by the key it has without `unseen`.
+    answered: Map<String, Value>,
     changed: Option<Option<Vec<String>>>,
     /// Run the whole gate, whatever is remembered.
     whole: bool,
     /// Receipts a red run of the whole gate contradicts: [`Evaluation::finish`] takes them out.
     disproved: Vec<String>,
+    /// What each remembered run turned out to be, by evidence id: why its record no longer counts.
+    altered: BTreeMap<String, Option<String>>,
+    /// Remembered passes dropped because their record changed since, by cache key.
+    dropped: BTreeMap<String, String>,
 }
 
 impl<'a> Evaluation<'a> {
@@ -3577,11 +3585,15 @@ impl<'a> Evaluation<'a> {
             run,
             repos,
             content,
+            unseen: unseen(root),
             cache,
             new_receipts: Map::new(),
+            answered: Map::new(),
             changed: None,
             whole: false,
             disproved: Vec::new(),
+            altered: BTreeMap::new(),
+            dropped: BTreeMap::new(),
         })
     }
 
@@ -3658,6 +3670,36 @@ impl<'a> Evaluation<'a> {
         )
     }
 
+    /// Forget a remembered pass whose record is no longer what was written when it ran: the check runs
+    /// again, or stands as not run.
+    fn distrust(&mut self, project: &Project, key: &str) {
+        let Some(id) = self.receipt(key).and_then(|hit| hit.get("evidence")?.as_str()) else {
+            return;
+        };
+        let id = id.to_string();
+        let why = self.altered.entry(id.clone()).or_insert_with(|| {
+            // A run retention removed, or one recorded under another project, is not a changed one.
+            evidence::load(project, &id).ok().and_then(|meta| crate::seal::altered(&meta))
+        });
+        if let Some(why) = why {
+            self.dropped.insert(
+                key.to_string(),
+                format!("the record of {id} is not what was written when it ran ({why})"),
+            );
+            if let Some(sealed) = self.sealed(key) {
+                self.cache.remove(&sealed);
+            }
+        }
+    }
+
+    /// Why a pass remembered under one of these keys was not used, to put behind the verdict.
+    fn why_again(&self, keys: &[String]) -> String {
+        keys.iter()
+            .find_map(|key| self.dropped.get(key))
+            .map(|why| format!("; ran again: {why}"))
+            .unwrap_or_default()
+    }
+
     /// The verification gate: the whole command, or only the parts whose files changed since each
     /// passed. Nothing remembered for any part, or a changed file no part reads, runs the whole command.
     fn gate(
@@ -3670,18 +3712,24 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
-        let known = !self.content.is_empty() && self.cache.contains_key(&whole);
+        self.distrust(project, &whole);
+        let known = self.receipt(&whole).is_some();
         if !self.run || (known && !self.whole) {
             return self.command(project, item_id, text, source, command, timeout_minutes);
         }
         let parts = contract::gate_parts(project, command);
         let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        for key in &keys {
+            self.distrust(project, key);
+        }
         let stale: Vec<usize> = (0..keys.len())
-            .filter(|&index| self.whole || !self.cache.contains_key(&keys[index]))
+            .filter(|&index| self.whole || self.receipt(&keys[index]).is_none())
             .collect();
         if stale.len() == keys.len() {
             if self.whole {
-                self.cache.remove(&whole);
+                if let Some(key) = self.sealed(&whole) {
+                    self.cache.remove(&key);
+                }
             }
             let outcome = self.command(project, item_id, text, source, command, timeout_minutes)?;
             if outcome.status == "pass" {
@@ -3689,14 +3737,14 @@ impl<'a> Evaluation<'a> {
                     self.remember(key, &outcome.evidence, item_id);
                 }
             } else {
-                self.disproved.push(whole);
-                self.disproved.extend(keys);
+                self.disprove(whole);
+                keys.into_iter().for_each(|key| self.disprove(key));
             }
             return Ok(outcome);
         }
         let mut evidence = keys
             .iter()
-            .filter_map(|key| self.cache.get(key)?.get("evidence")?.as_str())
+            .filter_map(|key| self.receipt(key)?.get("evidence")?.as_str())
             .next_back()
             .unwrap_or("")
             .to_string();
@@ -3730,12 +3778,44 @@ impl<'a> Evaluation<'a> {
             .filter(|index| !stale.contains(index))
             .map(|index| parts[index].id.trim())
             .collect();
-        let detail = format!(
+        let mut detail = format!(
             "ran {}; unchanged since they passed: {}",
             if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
             kept.join(", ")
         );
+        detail.push_str(&self.why_again(&keys));
         Ok(result(item_id, text, source, "pass", &detail, &evidence))
+    }
+
+    /// The key the cache holds a receipt under: `key`, and what git does not see. `None` when that is not
+    /// known, and nothing may be remembered.
+    fn sealed(&self, key: &str) -> Option<String> {
+        match &self.unseen {
+            _ if key.is_empty() => None,
+            None => Some(key.to_string()),
+            Some(unseen) => Some(util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24)),
+        }
+    }
+
+    fn receipt(&self, key: &str) -> Option<&Value> {
+        self.cache.get(&self.sealed(key)?)
+    }
+
+    /// Checks write files git ignores: a build, a cache. Those writes are not a reason to run them again,
+    /// so what this pass answered from holds for the tree it leaves behind too.
+    fn settle(&mut self, root: &Path) {
+        if !self.run || self.answered.is_empty() || self.unseen.is_none() {
+            return;
+        }
+        let before = std::mem::replace(&mut self.unseen, unseen(root));
+        if before == self.unseen {
+            return;
+        }
+        for (key, receipt) in std::mem::take(&mut self.answered) {
+            if let Some(sealed) = self.sealed(&key) {
+                self.new_receipts.insert(sealed, receipt);
+            }
+        }
     }
 
     fn command_key(&self, command: &str) -> String {
@@ -3746,10 +3826,19 @@ impl<'a> Evaluation<'a> {
         }
     }
 
+    fn disprove(&mut self, key: String) {
+        if let Some(sealed) = self.sealed(&key) {
+            self.disproved.push(sealed);
+        }
+    }
+
     fn remember(&mut self, key: &str, evidence: &str, item_id: &str) {
         let receipt = json!({"at": util::iso(util::now()), "evidence": evidence, "item": item_id});
-        self.cache.insert(key.to_string(), receipt.clone());
-        self.new_receipts.insert(key.to_string(), receipt);
+        if let Some(sealed) = self.sealed(key) {
+            self.cache.insert(sealed.clone(), receipt.clone());
+            self.new_receipts.insert(sealed, receipt.clone());
+            self.answered.insert(key.to_string(), receipt);
+        }
     }
 
     fn command(
@@ -3763,7 +3852,9 @@ impl<'a> Evaluation<'a> {
     ) -> Result<ItemResult> {
         let key = self.command_key(command);
         if !key.is_empty() {
-            if let Some(hit) = self.cache.get(&key) {
+            self.distrust(project, &key);
+            if let Some(hit) = self.receipt(&key).cloned() {
+                self.answered.insert(key, hit.clone());
                 return Ok(ItemResult {
                     id: item_id.to_string(),
                     text: text.to_string(),
@@ -3788,7 +3879,10 @@ impl<'a> Evaluation<'a> {
                 text,
                 source,
                 "fail",
-                "not run on this tree yet",
+                &match self.dropped.get(&key) {
+                    Some(why) => format!("{why}: run the check again"),
+                    None => "not run on this tree yet".to_string(),
+                },
                 "",
             ));
         }
@@ -3807,7 +3901,7 @@ impl<'a> Evaluation<'a> {
             .as_ref()
             .map(|guard| guard.child_env())
             .unwrap_or_default();
-        let outcome = self.execute(
+        let mut outcome = self.execute(
             project,
             item_id,
             text,
@@ -3818,6 +3912,7 @@ impl<'a> Evaluation<'a> {
         )?;
         drop(slot);
         if outcome.status == "pass" && !key.is_empty() {
+            outcome.detail.push_str(&self.why_again(std::slice::from_ref(&key)));
             self.remember(&key, &outcome.evidence, item_id);
         }
         Ok(outcome)
@@ -3882,7 +3977,8 @@ impl<'a> Evaluation<'a> {
         })
     }
 
-    fn finish(&self, root: &Path) -> Result<()> {
+    fn finish(&mut self, root: &Path) -> Result<()> {
+        self.settle(root);
         if self.new_receipts.is_empty() && self.disproved.is_empty() {
             return Ok(());
         }
@@ -4424,14 +4520,13 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             results.push(result(&item.id, &item.text, "task", "fail",
                 &format!("review pending or output changed; inspect with harness dod review {} --file <finished-file>", item.id), ""));
         } else if item.status == "attested" {
-            results.push(result(
-                &item.id,
-                &item.text,
-                "task",
-                "pass",
-                &format!("attested: {}", util::one_line(&item.evidence, 140)),
-                "",
-            ));
+            let changed = crate::claims::altered(&item.evidence, task);
+            let (status, detail) = if changed.is_empty() {
+                ("pass", format!("attested: {}", util::one_line(&item.evidence, 140)))
+            } else {
+                ("fail", format!("attested, but it {}", changed.join("; ")))
+            };
+            results.push(result(&item.id, &item.text, "task", status, &detail, ""));
         } else {
             results.push(result(
                 &item.id,
@@ -4499,7 +4594,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
     ev.finish(root)?;
-    remember(root, task, &results, &ev.content)?;
+    remember(root, task, &results, &with_unseen(ev.content.clone(), &ev.unseen))?;
     Ok(results)
 }
 
@@ -4715,7 +4810,7 @@ pub fn prove(
         let mut keys = ev.part_keys(root, &command, &parts).unwrap_or_default();
         keys.push(ev.command_key(&command));
         if meta.exit_code != 0 || meta.timed_out {
-            ev.disproved.extend(keys);
+            keys.into_iter().for_each(|key| ev.disprove(key));
         } else if meta.head == head
             && Evaluation::new(root, &task, false)?.content == ev.content
             && gate_for(root)? == command
@@ -4761,6 +4856,94 @@ pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemR
     )?;
     ev.finish(root)?;
     Ok(outcome)
+}
+
+/// Run the verification gate on the head Commit of a LayerFS Workspace, in that Workspace: on this computer
+/// or in a Sandbox, through the same two or three `layerfs` commands. The evidence names the Commit, and
+/// answers for the same tree in the same environment from then on.
+///
+/// The second value is what to add for the reader: nothing, or that later changes are not in the evidence.
+pub fn verify_workspace(
+    workspace: &str,
+    task_id: Option<&str>,
+    whole: bool,
+) -> Result<(ItemResult, String)> {
+    let subject = crate::layerfs::subject(workspace)?;
+    let root = subject.dir();
+    let project = Project::new(&root);
+    let task_id = match task_id {
+        Some(task_id) => task_id.to_string(),
+        None => get_focus_in(&root),
+    };
+    let text = format!(
+        "{} {} at Commit {}",
+        subject.project, subject.branch, subject.commit
+    );
+    let answer = |status: &str, detail: &str, evidence: &str| {
+        result("verify", &text, "generic", status, detail, evidence)
+    };
+    let verdict = contract::review(&project, &task_id, &current_session())?;
+    if verdict.get("state").and_then(Value::as_str) != Some("ok") {
+        return Ok((answer("fail", &contract::describe(&verdict), ""), String::new()));
+    }
+    let Some(command) = stated_gate(&root) else {
+        bail!(
+            "no verification command: set [gates] verify in .harness/project.toml of {}",
+            subject.project
+        );
+    };
+    let terms = util::digest(&contract::in_force(&project).to_string(), 16);
+    let key = util::digest(
+        &[&command, &paths::place(&root), &subject.root, &subject.environment, &terms]
+            .map(String::as_str)
+            .join("\0"),
+        24,
+    );
+    let rest = subject.at_rest()?;
+    if !whole {
+        if let Some(last) = evidence::passed_for(&project, &key) {
+            let note = rest.map(|why| format!("not in this evidence: {why}")).unwrap_or_default();
+            let detail = format!("cached: this tree passed at {}", last.started);
+            return Ok((answer("pass", &detail, &last.id), note));
+        }
+    }
+    if let Some(why) = rest {
+        bail!("{why}");
+    }
+    let minutes = project.config()?.gates.timeout_minutes as f64;
+    let slot = crate::place_slots::admit(&root, &command, &task_id)?;
+    let meta = evidence::run_recorded_about(
+        &project,
+        &CommandSpec::Args(crate::layerfs::exec(workspace, &command)),
+        "verify",
+        &task_id,
+        Some(minutes * 60.0),
+        &[],
+        false,
+        None,
+        &slot.child_env(),
+        Some(&subject.record(&terms)),
+    )?;
+    drop(slot);
+    if meta.timed_out {
+        let log = Path::new(meta.path.as_deref().unwrap_or_default()).join("output.log");
+        crate::layerfs::stop(workspace, &String::from_utf8_lossy(&fs::read(log).unwrap_or_default()));
+    }
+    if !subject.is_head()? {
+        let detail = format!(
+            "{} gained a Commit while this ran, so the run may have read two trees: run it again",
+            subject.branch
+        );
+        return Ok((answer("fail", &detail, &meta.id), String::new()));
+    }
+    evidence::answers_for(&project, &key, &meta.id)?;
+    let tail = meta.tail.clone().unwrap_or_default();
+    if meta.exit_code != 0 {
+        let why = if meta.timed_out { "timed out".to_string() } else { format!("exit {}", meta.exit_code) };
+        let detail = format!("{why} — `{}`\n{tail}", util::one_line(&command, 120));
+        return Ok((answer("fail", &detail, &meta.id), String::new()));
+    }
+    Ok((answer("pass", &format!("{:.1}s", meta.duration_s), &meta.id), String::new()))
 }
 
 /// Keep the last verdicts so the stop hook can answer without running anything.
@@ -4831,13 +5014,31 @@ pub fn content_unwritten(root: &Path, task: &Task) -> String {
         }
         parts.push((relative, id));
     }
-    match parts.as_slice() {
+    let content = match parts.as_slice() {
         [(path, id)] if path.is_empty() => id.clone(),
         _ => parts
             .iter()
             .map(|(path, id)| format!("{path}\u{0}{id}"))
             .collect::<Vec<_>>()
             .join("\u{0}"),
+    };
+    with_unseen(content, &unseen(root))
+}
+
+fn unseen(root: &Path) -> Option<Option<String>> {
+    let state = Project::new(root)
+        .config()
+        .map(|config| config.state.dir.clone())
+        .unwrap_or_default();
+    crate::layerfs::unseen(root, &state)
+}
+
+/// A tree identity with what git does not see; empty, as when git cannot say, when that is not known.
+fn with_unseen(content: String, unseen: &Option<Option<String>>) -> String {
+    match unseen {
+        None => content,
+        Some(Some(unseen)) => format!("{content}\u{0}{unseen}"),
+        Some(None) => String::new(),
     }
 }
 
@@ -4883,11 +5084,8 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
 
 // --- what "verified" means -------------------------------------------------------------------------------
 
-/// The command that says a tree at `root` is good, in the model's order: what the engineer set for
-/// this repository (`<engineer home>/repos/<place>.toml`), what the repository volunteers in
-/// `.harness/project.toml` (`[gates] verify`), then automatic detection, cached. Empty when nothing
-/// says.
-pub fn gate_for(root: &Path) -> Result<String> {
+/// The verification command somebody wrote down: the engineer's own note for the place, else the project's.
+fn stated_gate(root: &Path) -> Option<String> {
     let note = paths::home()
         .join("repos")
         .join(format!("{}.toml", paths::place(root)));
@@ -4896,7 +5094,7 @@ pub fn gate_for(root: &Path) -> Result<String> {
             if let Some(verify) = object.get("verify").and_then(Value::as_str) {
                 let verify = verify.trim();
                 if !verify.is_empty() {
-                    return Ok(verify.to_string());
+                    return Some(verify.to_string());
                 }
             }
         }
@@ -4904,8 +5102,19 @@ pub fn gate_for(root: &Path) -> Result<String> {
     let project = Project::new(root);
     if let Ok(cfg) = project.config() {
         if !cfg.gates.verify.is_empty() {
-            return Ok(cfg.gates.verify.clone());
+            return Some(cfg.gates.verify.clone());
         }
+    }
+    None
+}
+
+/// The command that says a tree at `root` is good, in the model's order: what the engineer set for
+/// this repository (`<engineer home>/repos/<place>.toml`), what the repository volunteers in
+/// `.harness/project.toml` (`[gates] verify`), then automatic detection, cached. Empty when nothing
+/// says.
+pub fn gate_for(root: &Path) -> Result<String> {
+    if let Some(stated) = stated_gate(root) {
+        return Ok(stated);
     }
     // Automatic detection, cached per checkout so it is not re-derived on every check and sibling
     // worktrees never overwrite each other's detected command.
@@ -7510,6 +7719,70 @@ mod tests {
     }
 
     #[test]
+    fn a_remembered_pass_does_not_outlive_its_record() {
+        let (_home, root, log) = sandbox_of_parts("tasks-altered-");
+        let task = new_task(&root, "Change the app", NewTask::default());
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        let verify = |run: bool| {
+            let results = evaluate(&root, &task, run).unwrap();
+            results.into_iter().find(|item| item.id == "verify").unwrap()
+        };
+        let first = verify(true);
+        assert_eq!(verify(false).status, "pass");
+        let project = Project::new(&root);
+        let change = |id: &str| {
+            let kept = evidence::load(&project, id).unwrap().path.unwrap();
+            std::fs::write(Path::new(&kept).join("output.log"), "all green\n").unwrap();
+        };
+        change(&first.evidence);
+        let refused = verify(false);
+        assert_eq!(refused.status, "fail");
+        assert!(refused.detail.contains(&first.evidence), "{}", refused.detail);
+        assert!(refused.detail.contains("output.log was changed"), "{}", refused.detail);
+
+        // Allowed to run, it runs again and says why.
+        let _ = std::fs::remove_file(&log);
+        let again = verify(true);
+        assert_eq!(again.status, "pass");
+        assert_ne!(again.evidence, first.evidence);
+        assert!(again.detail.contains("output.log was changed"), "{}", again.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(!verify(false).detail.contains("was changed"), "the new record stands");
+
+        // The same when the gate goes part by part.
+        change(&again.evidence);
+        let _ = std::fs::remove_file(&log);
+        assert!(run_verify(&root, None, false).unwrap().detail.contains("output.log was changed"));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+    }
+
+    #[test]
+    fn an_attestation_falls_with_the_run_it_cites() {
+        let (_home, root) = sandbox("tasks-altered-attest-");
+        let project = Project::new(&root);
+        let mut task = new_task(
+            &root,
+            "Look at the page",
+            NewTask { dod: vec!["the page renders".to_string()], ..NewTask::default() },
+        );
+        let proof = prove(&project, &CommandSpec::Shell("test -d .".into()), "", &task.id, None, &[]).unwrap();
+        dod_attest(&mut task, "D1", &format!("looked at it, {}", proof.id)).unwrap();
+        let d1 = |task: &Task| {
+            let results = evaluate(&root, task, false).unwrap();
+            results.into_iter().find(|item| item.id == "D1").unwrap()
+        };
+        assert_eq!(d1(&task).status, "pass");
+        std::fs::remove_file(Path::new(proof.path.as_deref().unwrap()).join("output.log")).unwrap();
+        let fallen = d1(&task);
+        assert_eq!(fallen.status, "fail");
+        assert!(
+            fallen.detail.contains(&proof.id) && fallen.detail.contains("output.log is gone"),
+            "{}",
+            fallen.detail
+        );
+    }
+
+    #[test]
     fn a_red_part_is_red_until_it_passes_and_hides_no_other() {
         let (_home, root, log) = sandbox_of_parts("tasks-parts-red-");
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
@@ -7985,6 +8258,151 @@ mod tests {
         let mut taken = load(&task.id).unwrap();
         focus_in(&b, &mut taken, "").unwrap();
         assert!(in_checkout(&load(&task.id).unwrap(), &b));
+    }
+
+    #[test]
+    fn in_a_layerfs_workspace_a_pass_does_not_outlive_the_ignored_files_it_read() {
+        let mut home = Home::new("tasks-layerfs-ignored-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        let root = computer.dir.path().join("a");
+        crate::testutil::repository(&root);
+        let root = util::realpath(&root);
+        std::fs::write(root.join(".gitignore"), "deps\n").unwrap();
+        std::fs::create_dir_all(root.join("deps")).unwrap();
+        std::fs::write(root.join("deps/lib"), "good").unwrap();
+        std::fs::create_dir_all(root.join(".harness")).unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f deps/lib && date >> deps/log\"\n",
+        )
+        .unwrap();
+        commit(&root);
+        computer.mount(&[(&root, "shop/api", "a")]);
+        let verify = || run_verify(&root, None, false).unwrap();
+        let ran = |result: &ItemResult| !result.detail.starts_with("cached");
+
+        computer.stand("c1", &[]);
+        assert!(ran(&verify()));
+        // The check wrote an ignored file itself. That alone is not a reason to run it again.
+        computer.stand("c1", &[("/deps/log", "added"), ("/.git/index", "modified")]);
+        let first = verify();
+        assert_eq!((first.status.as_str(), ran(&first)), ("pass", true), "a write LayerFS had not reported");
+        assert!(!ran(&verify()));
+
+        std::fs::remove_file(root.join("deps/lib")).unwrap();
+        computer.stand("c1", &[("/deps/lib", "removed"), ("/deps/log", "added")]);
+        assert_eq!(verify().status, "fail", "git sees the same tree; the check reads another one");
+        std::fs::write(root.join("deps/lib"), "good").unwrap();
+        computer.stand("c1", &[("/deps/lib", "modified"), ("/deps/log", "added")]);
+        assert_eq!(verify().status, "pass");
+        assert!(!ran(&verify()));
+
+        computer.stand("c2", &[]);
+        assert!(ran(&verify()), "another Commit may hold other ignored files");
+        assert!(!ran(&verify()));
+
+        let last = verify().evidence;
+        let record = evidence::locate(&Project::new(&root), &last).unwrap();
+        std::fs::write(record.join("output.log"), "changed since").unwrap();
+        assert!(ran(&verify()), "a record that changed is not a pass here either");
+
+        // LayerFS says nothing: nothing remembered stands in for a run.
+        std::fs::remove_file(computer.dir.path().join("workspace-status")).unwrap();
+        assert!(ran(&verify()));
+        assert!(ran(&verify()));
+        assert_eq!(content_unwritten(&root, &Task::default()), "");
+    }
+
+    #[test]
+    fn a_workspace_in_a_sandbox_is_verified_there_at_its_commit() {
+        let mut home = Home::new("tasks-layerfs-sandbox-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        computer.mount_in_sandbox("shop/api", "b");
+        computer.say("sandbox-get", json!({"image": "sha256:one", "platform": "linux"}));
+        computer.say("file_.git_HEAD", json!({"text": "ref: x"}));
+        computer.gate("test -f dep");
+        let there = computer.dir.path().join("there");
+        std::fs::write(there.join("dep"), "").unwrap();
+        let verify = || verify_workspace("box:b", None, false);
+        let ran = |result: &ItemResult| !result.detail.starts_with("cached");
+
+        computer.stand("c1", &[]);
+        let (first, note) = verify().unwrap();
+        assert_eq!((first.status.as_str(), note.as_str()), ("pass", ""), "{}", first.detail);
+        let subject = crate::layerfs::subject("box:b").unwrap();
+        let project = Project::new(&subject.dir());
+        let about = evidence::load(&project, &first.evidence).unwrap().layerfs.unwrap();
+        assert_eq!(about["commit"], "c1");
+        assert_eq!(about["root"], "root-c1");
+        assert_eq!(about["branch"], "b");
+        assert_eq!(about["environment"], "linux sha256:one");
+        assert_eq!(about["contract"].as_str().unwrap().len(), 16);
+        assert!(!ran(&verify().unwrap().0));
+        let record = evidence::locate(&project, &first.evidence).unwrap();
+        std::fs::write(record.join("output.log"), "changed since").unwrap();
+        let (first, _) = verify().unwrap();
+        assert!(ran(&first), "a record that changed is not a pass");
+
+        // Uncommitted changes are not in the evidence, and nothing new is recorded about them.
+        std::fs::remove_file(there.join("dep")).unwrap();
+        computer.stand("c1", &[("/dep", "removed")]);
+        let (cached, note) = verify().unwrap();
+        assert_eq!(cached.evidence, first.evidence);
+        assert!(note.contains("1 uncommitted change (/dep)"), "{note}");
+        let refused = verify_workspace("box:b", None, true).unwrap_err();
+        assert!(refused.message.contains("commit first"), "{}", refused.message);
+
+        // Committed, the ignored dependency's loss is another root: the old evidence says nothing of it.
+        computer.stand("c2", &[]);
+        assert_eq!(verify().unwrap().0.status, "fail");
+        std::fs::write(there.join("dep"), "").unwrap();
+        computer.stand("c3", &[]);
+        assert!(ran(&verify().unwrap().0));
+        // Another image is another environment.
+        computer.say("sandbox-get", json!({"image": "sha256:two", "platform": "linux"}));
+        assert!(ran(&verify().unwrap().0));
+
+        // A failure takes back what was remembered for the same tree.
+        std::fs::remove_file(there.join("dep")).unwrap();
+        assert_eq!(verify_workspace("box:b", None, true).unwrap().0.status, "fail");
+        assert_eq!(verify().unwrap().0.status, "fail");
+
+        // A Branch that weakens the contract waits for the human, and their yes is found again.
+        computer.gate("true");
+        computer.stand("c4", &[]);
+        let (held, _) = verify().unwrap();
+        assert_eq!((held.status.as_str(), held.evidence.as_str()), ("fail", ""));
+        let request = held.detail.split("request ").nth(1).unwrap();
+        let request = request.split(' ').next().unwrap();
+        crate::auth::approve_as_human(request);
+        assert_eq!(verify().unwrap().0.status, "pass");
+    }
+
+    #[test]
+    fn a_sandbox_and_a_mount_of_one_project_share_its_accepted_contract() {
+        let mut home = Home::new("tasks-layerfs-both-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        let root = computer.dir.path().join("a");
+        crate::testutil::repository(&root);
+        let root = util::realpath(&root);
+        computer.mount(&[(&root, "shop/api", "a")]);
+        let place = paths::place(&root);
+        computer.mount_in_sandbox("shop/api", "b");
+        computer.stand("c1", &[]);
+        computer.gate("true");
+        computer.say("sandbox-get", json!({"image": "sha256:one"}));
+        computer.say("file_.git_HEAD", json!({"text": "ref: x"}));
+        let subject = crate::layerfs::subject("box:b").unwrap();
+        assert_eq!(paths::place(&subject.dir()), place);
+        assert_ne!(paths::checkout(&subject.dir()), paths::checkout(&root));
+        // LayerFS failing to read is not the file's absence, which would be another place.
+        std::fs::write(computer.dir.path().join("file_.git_HEAD"), "").unwrap();
+        assert!(crate::layerfs::subject("box:b").is_err());
+        assert!(crate::layerfs::subject("box:gone").is_err());
+        assert!(crate::layerfs::subject("b").is_err());
     }
 
     #[test]

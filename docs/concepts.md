@@ -129,8 +129,9 @@ runs again only when a file it reads differs from the tree it last passed on. `h
 - A changed file that no part reads runs the whole command. So does a change that touches every part.
 - `reads` must name everything that can change the part's answer, shared code and fixtures too. harness cannot
   check that. Start from `**` and leave out with `!` what you know does not matter.
-- Files git ignores, and tools outside the repository, are not seen. `harness verify --whole` runs everything,
-  and if it fails, what was remembered for this tree is dropped. Keep the whole command in CI.
+- Files git ignores, and tools outside the repository, are not seen (a mounted
+  [LayerFS Workspace](integrations.md#layerfs--workspace-identity) sees the ignored files).
+  `harness verify --whole` runs everything, and if it fails, what was remembered for this tree is dropped. Keep the whole command in CI.
 - Adding or changing parts lets the gate skip work, so it is a question for the human like any other weakening.
 
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
@@ -366,6 +367,14 @@ configured away — and `harness gc` removes older ones. Session transcripts are
 tool hands them over.
 
 The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
+
+**A record that changed is not a pass.** Each record's files are digested when it is made, and the digests are
+chained outside the record. If the log, the metadata or an artifact differs later, `harness evidence show` names
+the file and exits 2, `harness dod check` and `harness done` run the check again, and an attestation or a final
+message that cites the run is refused. A record made before harness kept digests is shown as not verified; it
+is not taken for a changed one. An artifact that could not be kept is listed with the reason. To show later that
+nothing was rewritten, quote the `seal:` line of `harness evidence show` somewhere this machine cannot edit
+(→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
 
 ## The clock
 

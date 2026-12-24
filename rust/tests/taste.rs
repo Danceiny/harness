@@ -951,6 +951,116 @@ fn the_taste_trend_replay_runs_end_to_end() {
     }
 }
 
+// --- Taste RSI T04 (#144): supply, downloads and new-product samples tracked separately --------
+// Runs `experiments/taste/supply/tests/test_supply.py` (offline: fake fetcher, fake clock, fake
+// sleep; zero network) and `experiments/taste/supply/replay.sh` (offline replay of the two
+// committed real snapshots and their two-period change table) with `PYTHONDONTWRITEBYTECODE=1`;
+// asserts the summary lines, the assertable last line and the required test names. Skipped with
+// a message when no python3.
+
+#[test]
+fn the_taste_supply_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T04 supply tests");
+        return;
+    };
+    let script = root().join("experiments/taste/supply/tests/test_supply.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/supply/tests/test_supply.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste supply tests:"))
+        .unwrap_or_else(|| panic!("no supply summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste supply tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T04 supply test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 30,
+        "expected at least 30 Taste T04 supply tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_registry_lists_five_sources_on_three_tracks",
+        "test_registry_refuses_a_not_allowed_source_that_is_enabled",
+        "test_awwwards_is_never_requested_and_guarded_fetcher_refuses_its_url",
+        "test_search_total_vs_verified_sample_and_coverage",
+        "test_dedupe_by_package_slug_and_feed_id",
+        "test_two_period_changes_new_updated_unchanged_exited",
+        "test_sum_downloads_refuses_overlapping_windows_and_never_adds_them",
+        "test_downloads_rows_carry_window_and_cap_and_never_mix_wordpress",
+        "test_feed_candidates_appearance_is_not_adoption_and_feed_window_note",
+        "test_period2_exited_from_feed_is_not_deleted_and_metadata_touch_is_not_update",
+        "test_relevance_spot_check_candidate_ambiguous_and_other_style",
+        "test_template_copy_detection_counts_independent_works_vs_copies",
+        "test_disabled_source_is_skipped_other_sources_continue",
+        "test_403_disables_source_reports_it_and_other_sources_continue",
+        "test_429_backs_off_by_retry_after_and_retries",
+        "test_persistent_429_keeps_old_rows_stale_never_zero",
+        "test_empty_202_keeps_old_rows_stale_never_zero",
+        "test_structure_drift_keeps_old_rows_stale",
+        "test_ledger_zeros_for_tokens_cost_human_and_counts_requests",
+        "test_private_data_scan_passes_and_no_email_in_raw_or_sanitized",
+        "test_offline_replay_makes_zero_fetcher_calls",
+        "test_fetch_is_deterministic_for_identical_inputs",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_supply_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T04 supply replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/supply/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/supply/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-supply-ok "),
+        "the supply replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=30/30"), "unexpected test count: {last}");
+    assert!(last.contains("sources=4"), "unexpected source count: {last}");
+    assert!(last.contains("verified=25"), "unexpected verified sample: {last}");
+    assert!(last.contains("coverage=0.017313"), "unexpected coverage: {last}");
+    assert!(last.contains("period2_new=0/0/1"), "unexpected period-2 new: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    assert!(
+        stdout.contains("ok - period2 changes new={'npm': 0, 'wordpress': 0, 'ph': 1} updated={'npm': 0, 'wordpress': 0, 'ph': 0} exited={'npm': 0, 'wordpress': 0, 'ph': 1}"),
+        "missing period-2 change line:\n{stdout}"
+    );
+}
+
 // --- Taste RSI T11 (#151): trend-informed creation brief and equal-budget blind comparison ------
 // Runs `experiments/taste/creation/tests/test_creation.py` and `experiments/taste/creation/replay.sh`
 // with `PYTHONDONTWRITEBYTECODE=1`; asserts the summary line, the assertable last line and the

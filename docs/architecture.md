@@ -70,10 +70,10 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `clock` | Time modes, wait budgets, presence |
 | `auth` | Policy, requests, streaks, standing grants, who is answering, self-protection |
 | `shell`, `tripwires` | Reading a command line as the simple commands it runs; the detectors a pattern cannot express |
-| `layerfs` | Which LayerFS project and Branch a mounted Workspace is |
+| `layerfs` | Which LayerFS project and Branch a Workspace is, and what it holds that git does not see |
 | `contract` | The project contract an engineer accepted, and what counts as loosening it |
 | `lineage` | Process ancestry: is this shell an agent tool's? |
-| `evidence` | Recorded runs, retention |
+| `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `brief` | The session brief and the per-message line |
@@ -209,6 +209,19 @@ writes the tree.
 is. A Branch is known by its name: one that is removed and made again under the same name is the same
 checkout. A `layerfs project export` folder is an ordinary directory, with a place of its own.
 
+### A Sandbox is verified from outside
+
+**Decision.** harness runs on the host and reaches a LayerFS Workspace by its handle, through public `layerfs`
+commands, whether it is mounted on this computer or in a Sandbox. `harness verify --workspace` keys a pass by the
+LayerFS root, the command, the contract in force and the environment.
+
+**Why.** Records and approvals mounted into a Sandbox would be the agent's to write. The root covers files git
+ignores, so a pass cannot outlive a dependency it read. One path for both kinds leaves nothing to install.
+
+**Cost.** Evidence is about a Commit, so work is committed before it is verified, and an agent in a Sandbox has
+no hooks. In a mounted Workspace, every new Commit runs the gate once more, because which ignored files it
+changed is not known.
+
 ### The task in hand belongs to a checkout
 
 **Decision.** Focus is stored per checkout — `tasks/focus-<checkout>`, keyed by a digest of the checkout's
@@ -316,6 +329,24 @@ is unchanged. Failures are never cached.
 
 **Why.** It makes `harness dod check` cheap enough to run often, which removes the incentive to skip it —
 and removes the opposite failure, running a thirty-minute gate after every small edit.
+
+### Evidence is sealed in a chain
+
+**Decision.** Recording a run adds a line to `evidence/<project>/seals.jsonl`: the SHA-256 of `meta.json`,
+`output.log` and every artifact, and a seal over those digests and the seal of the line before. Whatever is
+about to conclude something from a run compares it first. Retention drops the digests of a removed record and
+keeps its line, because the lines after it build on it.
+
+**What it catches.** A changed, removed or added file; a line rewritten to match a changed file; a line removed
+while the record is still there. When the chain itself is broken, every record before the break stops counting,
+because nothing tells which of them was rewritten. Running the checks again is the way out.
+
+**What it cannot catch.** Harness runs as the user, and so does the agent. Whoever can write the store can
+rebuild the chain from a line to its end, and for the newest record that is one line. Somebody who removes a
+record's line and the mark in its `meta.json` turns it into one that was never digested. A key would not help: it would lie beside
+the store. What helps is a copy out of reach: a seal covers every line before it, so one seal quoted in a pull
+request shows any later rewrite of what it covers. Nothing is copied off the machine yet, so a lost disk is a
+lost record. Session transcripts are not sealed: they are links to files the agent tool still writes.
 
 ### One portable hook dialect
 

@@ -36,6 +36,7 @@ use crate::journal;
 use crate::leases;
 use crate::paths::{self, Project};
 use crate::retro;
+use crate::seal::{self, Standing};
 use crate::shell;
 use crate::snapshot;
 use crate::tasks::{self, Task};
@@ -1227,6 +1228,18 @@ fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
 }
 
 pub fn cmd_verify(args: &Args) -> Result<i32> {
+    if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
+        let task = args.given("task").filter(|task| !task.is_empty());
+        let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
+        let (result, note) =
+            tasks::verify_workspace(workspace, task.as_deref(), args.flag("whole"))?;
+        let code = say_verdict(&result);
+        say(&format!("  {}", result.text));
+        if !note.is_empty() {
+            say(&format!("  {note}"));
+        }
+        return Ok(code);
+    }
     let project = project()?;
     let mut task: Option<Task> = None;
     if !args.given("task").unwrap_or_default().is_empty()
@@ -1236,12 +1249,7 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     }
     let root = workspace_of(task.as_ref(), &project);
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
-    say(&format!(
-        "{} verify [{}] {}",
-        mark_of(&result.status),
-        result.evidence,
-        result.detail.split('\n').next().unwrap_or("")
-    ));
+    let code = say_verdict(&result);
     if let Some(why) = Project::new(&root)
         .config()
         .ok()
@@ -1249,6 +1257,22 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     {
         say(&format!("  the whole gate ran, no part of it is used: {why}"));
     }
+    Ok(code)
+}
+
+/// Say what the gate answered, with the end of its output when it failed; the exit code to leave with.
+fn say_verdict(result: &tasks::ItemResult) -> i32 {
+    let evidence = if result.evidence.is_empty() {
+        String::new()
+    } else {
+        format!("[{}] ", result.evidence)
+    };
+    say(&format!(
+        "{} verify {}{}",
+        mark_of(&result.status),
+        evidence,
+        result.detail.split('\n').next().unwrap_or("")
+    ));
     if result.status != "pass" {
         let mut parts = result.detail.splitn(2, '\n');
         let _first = parts.next();
@@ -1257,9 +1281,9 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
                 say(rest);
             }
         }
-        return Ok(EXIT_NOT_DONE);
+        return EXIT_NOT_DONE;
     }
-    Ok(EXIT_OK)
+    EXIT_OK
 }
 
 pub fn cmd_prove(args: &Args) -> Result<i32> {
@@ -1291,11 +1315,18 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     let meta = tasks::prove(&project, &spec, args.opt("label"), &task_id, timeout, &artifact_refs)?;
     say("");
     say(&evidence::receipt(&meta));
+    say_not_kept(&meta);
     Ok(if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
     } else {
         EXIT_ERROR
     })
+}
+
+fn say_not_kept(meta: &evidence::Evidence) {
+    for lost in &meta.artifacts_not_kept {
+        say(&format!("artifact NOT kept: {} — {}", lost.path, lost.why));
+    }
 }
 
 pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
@@ -1334,6 +1365,12 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     let project = project()?;
     let found = evidence::load_anywhere(&project, &args.first(""))?;
     let meta = &found.evidence;
+    let standing = seal::standing(meta);
+    // A changed record is shown, and never as a success.
+    let code = match standing {
+        Standing::Altered(_) => EXIT_NOT_DONE,
+        _ => EXIT_OK,
+    };
     if args.flag("json") {
         let record = serde_json::to_value(meta).map_err(|error| HarnessError::new(error.to_string()))?;
         let log = Path::new(&meta.path.clone().unwrap_or_default()).join("output.log");
@@ -1346,10 +1383,17 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
         } else {
             Value::Null
         };
-        return say_json(
+        let mut integrity = json!({"state": standing.word()});
+        match &standing {
+            Standing::Verified(seal) => integrity["seal"] = json!(seal),
+            Standing::Altered(wrong) => integrity["problems"] = json!(wrong),
+            Standing::Unverified => {}
+        }
+        say_json(
             snapshot::EVIDENCE,
             vec![
                 ("evidence", record),
+                ("integrity", integrity),
                 (
                     "recorded_by",
                     found.engineer.clone().map(Value::String).unwrap_or(Value::Null),
@@ -1357,7 +1401,14 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 ("output", output),
                 ("output_complete", Value::Bool(args.flag("log"))),
             ],
-        );
+        )?;
+        return Ok(code);
+    }
+    if let Standing::Altered(wrong) = &standing {
+        say("ALTERED since it was recorded — do not rely on what follows:");
+        for one in wrong {
+            say(&format!("  {one}"));
+        }
     }
     say(&evidence::receipt(meta));
     for key in [
@@ -1376,6 +1427,12 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
+    }
+    say_not_kept(meta);
+    match &standing {
+        Standing::Verified(seal) => say(&format!("unchanged since it was recorded; seal: {seal}")),
+        Standing::Unverified => say("not verified: recorded before harness kept digests"),
+        Standing::Altered(_) => {}
     }
     let directory = meta
         .path
@@ -1401,7 +1458,7 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
             meta.id
         ));
     }
-    Ok(EXIT_OK)
+    Ok(code)
 }
 
 // --- the organization's operations ----------------------------------------------------------------

@@ -14,14 +14,20 @@ cd "$(dirname "$0")/../rust"
 
 if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     dir=$2 name=$3 start=$(date +%s) code=0
+    # The test program built from a source file.
+    built() { awk -v source="$1" '$1 == source { print $2; exit }' "$dir/programs"; }
+    # What cargo tells the programs it runs: the package, and cargo itself (not rustup's stand-in for it).
+    CARGO_MANIFEST_DIR=$(pwd -P)
+    CARGO=$(rustup which cargo 2>/dev/null || command -v cargo)
+    export CARGO_MANIFEST_DIR CARGO
     case $name in
         unit-*)
             # The names are words: Rust paths hold no blank and nothing the shell expands.
             # shellcheck disable=SC2046
-            cargo test --quiet -p harness --lib -- --exact $(cat "$dir/$name.names") ;;
+            "$(built src/lib.rs)" --quiet --exact $(cat "$dir/$name.names") ;;
         rest) cargo test --quiet --workspace --exclude harness --all-targets --no-fail-fast &&
-            cargo test --quiet -p harness --bins ;;
-        *) cargo test --quiet -p harness --test "$name" ;;
+            "$(built src/main.rs)" --quiet ;;
+        *) "$(built "tests/$name.rs")" --quiet ;;
     esac >"$dir/$name.log" 2>&1 || code=$?
     took=$(($(date +%s) - start))
     if [ "$code" = 0 ]; then
@@ -41,8 +47,12 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 130' INT TERM
 
-cargo test --workspace --all-targets --no-run --quiet
-cargo test --quiet -p harness --lib -- --list >"$dir/list"
+# Built once, then run as programs. On macOS every `cargo test -p harness` removes target/debug/harness and
+# copies it back, and a test beside it that starts the binary just then does not find it.
+cargo test -p harness --all-targets --no-run >"$dir/build" 2>&1 || { cat "$dir/build" >&2; exit 1; }
+sed -n 's/^ *Executable \(unittests \)\{0,1\}\([^ ]*\) (\(.*\))$/\2 \3/p' "$dir/build" >"$dir/programs"
+cargo test --workspace --exclude harness --all-targets --no-run --quiet
+"$(awk '$1 == "src/lib.rs" { print $2 }' "$dir/programs")" --list >"$dir/list"
 sed -n 's/: test$//p' "$dir/list" >"$dir/names"
 listed=$(wc -l <"$dir/names" | tr -d ' ')
 [ "$listed" -gt 0 ] || { echo "rust-test: no unit test was listed" >&2; exit 1; }

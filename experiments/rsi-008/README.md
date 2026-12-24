@@ -1,5 +1,8 @@
 # RSI-008 · 验证按任务裁剪 brief 能否省下 30% 上下文（issue #24）
 
+> **2026-12-24 第二轮（离线）：** 第一轮的“下一条假设”（把常驻契约/技能搬出首轮能省 30%）已离线证伪——拿掉所有可拿掉的
+> harness 文本，上界也只有 19.0%，见[第二轮](#第二轮2026-12-24--离线把常驻文本搬出首轮上界也到不了-30)。下面第一轮的内容按记录原样保留。
+
 ## 结论
 
 **未达标（not met），按冻结规则如实判定；负结果，不粉饰。**
@@ -94,6 +97,98 @@ python3 experiments/rsi-008/measure_brief.py --binary target/debug/harness \
 handoff 路径）；现在从首行括号里的 `T-…` 取 id（`task_id_of`）。场景、关键词、门槛、两臂与否决规则都没动，
 `results/` 没有重录。`FREEZE.json` 新增 `amendments`，把 `world.py` 的冻结哈希、新哈希与理由并列保留；
 `tests/test_results.py` 既继续校验全部冻结哈希（原保证不变），也校验每条修订都带着原哈希与理由。
+
+## 第二轮（2026-12-24 · 离线）：把常驻文本搬出首轮，上界也到不了 30%
+
+**结论：第一轮提出的“下一条假设”在离线计算里已被证伪（`falsified_offline`），不需要付费运行。** 假设说：只有
+把常驻契约/技能搬出首轮（改由 `harness brief` 或按需加载），首轮输入 Token 才能降 30% 以上。把**每一个可以拿掉的
+harness 字节**都拿掉（`CLAUDE.md` 里的契约块、技能列表项、`UserPromptSubmit` 注入行，连同 Claude Code 包在它们外面
+的框架文字），在最有利于假设的 Token 密度下，首轮输入 Token 中位数也只少 **19.0%**（6 个场景都在 18.7–19.0%）；按
+第一轮的证伪条件字面计算（保留默认 brief，只去掉常驻 `CLAUDE.md` 契约与技能注入）只少 **15.3%**。要达到 30%，
+harness 文本得是每 Token 2.63 个字符；第一轮 6 组配对实测是每 Token 4.15–4.88 个字符。
+
+**为什么到不了：** 首轮那约 6.6k Token 里，Claude Code 自己的系统提示、四个工具定义和探测提示词约 **4.9k（约 74%，
+估计值）**，harness 能改的全部加起来约 **1.7k**（其中 brief 约 0.47k）。即使整个不装 harness（连 brief 一起拿掉，
+按冻结否决规则不可接受，因为必须项全丢），也只少 **27.0%**。第一轮写的“固定系统提示约 6.1k Token”把 harness 的
+常驻契约也算进了“固定”部分；本节把它拆开了（第一轮原文照旧保留）。
+
+### 怎么拆的
+
+第一轮记录了真实的首轮输入 Token（`results/probe.json`）和两臂的 brief 原文，但没有记录首轮里其他 harness 文本。
+本轮离线补上：
+
+1. **原文（实测）：** [`decompose.py`](decompose.py) 用第一轮的基线二进制（由 `571a0a4` 构建，0.2.0）和同一个
+   `world.build_world(..., for_model=True)` 重建 6 个冻结场景的世界，取出 `harness integrate claude --scope user`
+   写进 `~/.claude/CLAUDE.md` 的契约块、`~/.claude/skills/harness/SKILL.md` 的名称与描述（Claude Code 按名称+描述
+   列出技能，正文要调用 Skill 工具才读入）、`harness hook session-start --agent claude`（source=startup）输出的 brief、
+   `harness hook prompt --agent claude` 对冻结探测提示词的输出 → [`results/resident.json`](results/resident.json)。
+   仓库里没有 harness 写的 `CLAUDE.md`/`AGENTS.md`（user 级集成只写用户主目录）。重建的 brief 与第一轮记录的逐字相同
+   （审批 id 屏蔽后），只有 `H1-long-compact` 多一行 `Waiting:`：brief 的字符预算计入真实 handoff 路径，第一轮
+   macOS 临时路径更长，把这一行挤掉了——也就是第一轮记录的那次否决。
+2. **密度（实测）：** 两臂只差 brief，所以每个场景“默认−裁剪”的首轮 Token 差除以 brief 字符差，就是这个模型分词器
+   对 harness 文本的实测密度：6 组为 0.205–0.241 Token/字符，合并 0.2297（每 Token 4.35 字符）。
+3. **估计（标明）：** 其余各部分 Token = 字符数 × 密度。判定用**最密**的一组（0.2410，每 Token 4.15 字符），即
+   harness 占比最大、节省最大的取法；合并密度只作中心估计。Claude Code 的包装文字按偏大的余量计入可拿掉部分：
+   用户记忆包装 512 字符、技能列表包装 128、每个 hook 注入包装 128；天花板一行里 brief 的真实路径按 256 字符计
+   （记录里是 9 字符的 `<SCRATCH>`）。
+4. **判定（[`bound.py`](bound.py) → [`results/bound.json`](results/bound.json)）：** 每个场景节省 = 拿掉部分的估计
+   Token ÷ 默认臂首轮输入 Token（两次重复的中位数）；6 个场景取中位数。最佳情形在最密密度下 < 30% 即 `falsified_offline`。
+
+### 首轮输入拆分（默认臂；字符 / 估计 Token，合并密度）
+
+| 场景 | 首轮输入（实测） | 契约块 | 技能列表项 | 提示注入行 | brief（含真实路径余量） | CC 包装余量 | Claude Code 自身（余数） | 证伪臂 | 最佳情形 | 不装 harness |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| X1-long-task | 6602 | 3147 / 723 | 406 / 93 | 887 / 204 | 2054 / 472 | 206 | 4905 | 15.3% | 19.0% | 27.0% |
+| X2-multi-layer | 6537 | 3147 / 723 | 406 / 93 | 742 / 170 | 2020 / 464 | 206 | 4881 | 15.5% | 18.7% | 26.6% |
+| X3-resumed-long | 6598 | 3147 / 723 | 406 / 93 | 875 / 201 | 2049 / 471 | 206 | 4905 | 15.3% | 19.0% | 26.9% |
+| X4-blocked-resumed | 6609 | 3147 / 723 | 406 / 93 | 899 / 206 | 2068 / 475 | 206 | 4906 | 15.3% | 19.0% | 27.0% |
+| H1-long-compact（留出） | 6585 | 3147 / 723 | 406 / 93 | 874 / 201 | 2027 / 466 | 206 | 4897 | 15.3% | 19.0% | 26.9% |
+| H2-resumed-cross-org（留出） | 6611 | 3147 / 723 | 406 / 93 | 884 / 203 | 2064 / 474 | 206 | 4912 | 15.3% | 19.0% | 27.0% |
+| **中位数（最密密度）** | | | | | | | | **15.3%** | **19.0%** | 27.0%（不可接受） |
+
+三个节省列都按最密密度计；合并密度下分别是 14.6% / 18.1% / 25.7%。只有首轮输入是实测，其余 Token 都是估计。
+
+| 拿掉的集合 | 中位节省（最密） | 达到 30% 所需密度 | 可接受？ |
+|---|---:|---:|---|
+| 证伪臂：保留默认 brief，去掉 `CLAUDE.md` 契约与技能列表项 | 15.3% | 每 Token 2.12 字符 | 是 |
+| 最佳情形：再去掉 `UserPromptSubmit` 注入行（只留 brief） | **19.0%** | 每 Token 2.63 字符 | 是 |
+| 不装 harness：连 brief 一起去掉 | 27.0% | 每 Token 3.73 字符 | 否：必须项全丢，被冻结否决规则否决 |
+| 敏感性：假如 SKILL.md 正文也在首轮 | 42.0% | 每 Token 5.82 字符 | 否：与 Claude Code 的加载方式不符 |
+
+**结论所依赖的唯一假设：** SKILL.md 正文（6314 字符）不在首轮。依据：Claude Code 只按名称和描述列出技能（列表抬头是
+“The following skills are available for use with the Skill tool”），正文要调用 Skill 工具才读入；第一轮探测的
+`--tools Read,Glob,Grep,Bash` 里没有 Skill，24 次运行 0 次工具调用。技能列表项（406 字符）就算本来没出现在首轮，
+也照样按可拿掉计入（偏向假设）。如果有一次带请求转储的运行证明正文确实常驻，敏感性一行（42%）才成立，那时证伪
+不成立，应当付费复测。
+
+**对今天产品的意义：** 回归测试同时把今天的 `rust/data/contract.md` 与技能描述放进同一计算，最佳情形仍 < 30%；
+`rust/tests/docs.rs` 本来就给这两份常驻文本设了 3200/7300 字符预算。只要契约和技能描述不翻倍，这个结论就不会因为
+文本增长而失效。
+
+**没有做的：** 没有任何模型调用（没有运行 `claude`、`codex`，也没有调用分词计数接口）；`FREEZE.json` 与第一轮的
+`results/` 未改动——不需要付费运行，所以也没有新协议可冻结。
+
+### 复现（离线）
+
+```sh
+# 第一轮基线二进制（同“复现命令”第 1 步），然后：
+python3 experiments/rsi-008/decompose.py --binary /tmp/rsi-008-build/harness-base \
+  --out experiments/rsi-008/results/resident.json
+python3 experiments/rsi-008/bound.py
+python3 experiments/rsi-008/tests/test_round2.py
+```
+
+`rust/tests/rsi_008.rs` 的 `the_rsi008_round2_offline_bound_holds` 把 `tests/test_round2.py` 接入 `make verify`：
+`bound.json` 等于从已记录 Token 与原文重算的结果、6 个场景齐全、字符数与原文一致、重建的 brief 等于第一轮记录、
+记录里没有机器路径、两个可接受集合在每个场景都 < 30%、结论 `falsified_offline`。
+
+### 下一条假设（第二轮）
+
+**首轮 30% 不是 harness 够得着的目标：** Claude Code 自身约占首轮的 74%。值得测的是 harness 自己那份：把契约块
+（约 0.72k Token，每轮都随缓存前缀重复）改为按需加载，能否在**真实多轮任务**里把 harness 自有的首轮 Token 减半，
+同时不降低协议遵守度。可证伪方式：用带工作负载的多轮任务（第一轮探测 0 次工具调用，测不出这一点），比较“常驻契约”
+与“只靠 brief + 按需 `harness playbook`”两臂的授权请求是否先于不可逆操作、证据引用、stop 门禁拒绝次数和补读次数；
+任一项变差，则按需加载不可取，无论省多少 Token。这需要付费运行，应先由负责人定预算。
 
 ## 冻结与边界
 
@@ -294,8 +389,11 @@ harness prove --label "rsi-008 analyze frozen rule on recorded results" --timeou
 | `probe.py` | 真实 headless 模型探测：首次 + `--resume` 恢复，测首轮输入 Token、全程 Token、工具/补读、回答核对、否决 → `results/probe.json` |
 | `recheck.py` | 对已存回答做归一化（大小写/连字符）后重算目标匹配 → `results/recheck.json` |
 | `analyze.py` | 按冻结协议施加判定规则，输出 `results/analysis.json`；支持 `--out`/`--quiet` |
+| `decompose.py` | 第二轮：用第一轮基线二进制重建 6 个冻结世界，取出首轮里每段 harness 文本（契约块、技能列表项、brief、提示注入行）→ `results/resident.json`（无模型调用） |
+| `bound.py` | 第二轮：从已记录 Token 与原文算出“搬走常驻文本”的离线上界 → `results/bound.json`（`falsified_offline`） |
 | `sanitize.py` | 结果文件中机器路径脱敏（`<SCRATCH>`/`<HOME>`/`<REPO>`） |
 | `results/brief.json` `results/probe.json` `results/recheck.json` `results/analysis.json` | 本次测量与结论（`outcome: not_met`） |
 | `tests/test_results.py` | 校验冻结哈希与每条修订（原哈希+理由）、结果覆盖、`analysis.json` 等于重算、结论为 `not_met`（9 个测试；2026-12-22 记录时为 8 个） |
+| `tests/test_round2.py` | 第二轮：`bound.json` 等于重算、原文与字符数一致、重建 brief 等于记录、结论 `falsified_offline`、今天的常驻文本也不推翻结论（10 个测试） |
 | `rust/tests/rsi_008.rs` | 把上述 Python 测试接入 `make verify` |
 | 产品侧 | `rust/src/brief.rs`（`BriefMode`、`render_trimmed_brief`、`must_have_problems` 与单测）、`rust/src/config.rs`（`[brief] mode`）、`rust/src/cli.rs`（`brief --mode`）、`rust/src/commands/work.rs`、`docs/concepts*.md`、`docs/configuration*.md`、`docs/cli*.md`、`CHANGELOG*.md`、`rust/command-line.txt` |

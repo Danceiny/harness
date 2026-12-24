@@ -225,6 +225,73 @@ fn has_commit(task: &Task, commit: &str) -> bool {
     })
 }
 
+// --- what an attestation rests on --------------------------------------------------------------------------
+
+/// A human's message, as the inbox numbers it.
+const MESSAGE_ID: &str = r"\bM-[1-9]\d*\b";
+
+/// Programs whose exit code says nothing about the work.
+const PROVES_NOTHING: [&str; 7] = [":", "true", "echo", "printf", "exit", "sleep", "pwd"];
+
+fn proves_nothing(command: &str) -> bool {
+    let segments = crate::shell::parse(command, "", None);
+    !segments.is_empty() && segments.iter().all(|one| PROVES_NOTHING.contains(&one.name()))
+}
+
+/// The human's own words that `text` names, quoted, so that whoever reads the record sees what was
+/// taken for a yes. None when it names no message.
+pub fn human_word(text: &str, task: &Task, project: &Project) -> util::Result<Option<String>> {
+    static ID: OnceLock<Regex> = OnceLock::new();
+    let ids = ID.get_or_init(|| Regex::new(MESSAGE_ID).expect("the message id pattern compiles"));
+    let mut quoted = Vec::new();
+    for id in found(ids, text) {
+        let message = crate::inbox::get(project, &id)?;
+        if message.source == "manual" {
+            crate::bail!("{id} is a summary an agent wrote, not the human's own message");
+        }
+        if util::parse_iso(&message.at)? < util::parse_iso(&task.created)? {
+            crate::bail!("{id} was said before this task existed: it confirms nothing about it");
+        }
+        quoted.push(format!("{id}: \u{201c}{}\u{201d}", util::one_line(&message.text, 120)));
+    }
+    Ok((!quoted.is_empty()).then(|| quoted.join("; ")))
+}
+
+/// The evidence of an item no command decides, checked: it names a run of this task's repositories
+/// that passed, or the human's own message. An agent's word alone is not evidence. Returns the text
+/// to keep, with the human's words quoted.
+pub fn attestation(text: &str, task: &Task, project: &Project) -> util::Result<String> {
+    let mut passed = false;
+    let mut weak = Vec::new();
+    for id in found(&rules().evidence, text) {
+        let Some((_, meta)) = find(task, &id) else {
+            crate::bail!("{id}: no run recorded for this task's repositories produced it");
+        };
+        if meta.timed_out || meta.exit_code != 0 {
+            weak.push(format!("{id} did not pass"));
+        } else if util::parse_iso(&meta.started)? < util::parse_iso(&task.created)? {
+            weak.push(format!("{id} ran before this task existed"));
+        } else if proves_nothing(&meta.command) {
+            weak.push(format!("{id} is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60)));
+        } else {
+            passed = true;
+        }
+    }
+    if let Some(quoted) = human_word(text, task, project)? {
+        return Ok(format!("{} [the human, {quoted}]", text.trim()));
+    }
+    if passed {
+        return Ok(text.trim().to_string());
+    }
+    crate::bail!(
+        "nothing here can be checked{}. Name one of: a run that passed (`harness prove -- <command>` prints its \
+         E-… id); the human's own message that confirms it (M-…, `harness inbox list --all`). The human can also \
+         run this themselves, in their own terminal. Better still, let a command decide the item: \
+         `harness dod add \"…\" --check \"<command>\"`",
+        if weak.is_empty() { String::new() } else { format!(" ({})", weak.join("; ")) }
+    )
+}
+
 // --- leftovers: "done" and "what is left" in one message -------------------------------------------------
 
 /// A label that announces a list of what is still left: "遗留", "**Remaining**", "TODO left:",
@@ -472,6 +539,20 @@ fn stale(meta: &Evidence, project: &Project) -> Option<String> {
     ))
 }
 
+fn changed(id: &str, why: &str) -> String {
+    format!("cites {id}, and its record is not what was written when it ran ({why}): run the check again")
+}
+
+/// The runs `text` names whose records changed after they were made: an attestation that rests on one
+/// rests on nothing.
+pub fn altered(text: &str, task: &Task) -> Vec<String> {
+    found(&rules().evidence, text)
+        .iter()
+        .filter_map(|id| Some((id, crate::seal::altered(&find(task, id)?.1)?)))
+        .map(|(id, why)| changed(id, &why))
+        .collect()
+}
+
 /// What is wrong with the claims of `message`, for `task`: empty when each is supported by a run
 /// that exists, passed, and was made on the tree as it stands.
 pub fn problems(message: &str, task: &Task) -> Vec<String> {
@@ -500,6 +581,8 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
                     "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
                     meta.exit_code
                 ));
+            } else if let Some(why) = crate::seal::altered(&meta) {
+                out.push(changed(id, &why));
             } else if let Some(why) = stale(&meta, &project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"
@@ -549,6 +632,8 @@ pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
                     "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
                     meta.exit_code
                 ));
+            } else if let Some(why) = crate::seal::altered(&meta) {
+                out.push(changed(id, &why));
             } else if let Some(why) = stale(&meta, project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"
@@ -807,6 +892,30 @@ mod tests {
             problems[0]
         );
         assert!(problems[0].contains("harness prove --"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn an_attestation_names_a_run_that_can_fail_or_the_humans_own_words() {
+        let world = world("attestation-");
+        let rests = |text: &str| attestation(text, &world.task, &world.project);
+        assert!(rests("looks good to me").is_err());
+        assert!(rests("see E-20260101-abcdef").is_err(), "no such run");
+        let (red, idle, green) = (
+            prove(&world, "test -f nowhere").id,
+            prove(&world, "echo ok && true").id,
+            prove(&world, "test -d .").id,
+        );
+        assert!(rests(&format!("ran it, {red}")).unwrap_err().message.contains("did not pass"));
+        assert!(rests(&format!("ran it, {idle}")).unwrap_err().message.contains("whatever the work is"));
+        assert!(rests(&format!("red {red}, then green {green}")).is_ok());
+
+        let said = |source: &str, text: &str| {
+            crate::inbox::add(&world.project, text, "S1", source).unwrap().unwrap().id
+        };
+        let word = said("prompt", "the owner agreed to 60 a minute");
+        assert!(rests(&format!("agreed, {word}")).unwrap().contains("60 a minute"));
+        let summary = said("manual", "they are fine with it");
+        assert!(rests(&format!("agreed, {summary}")).is_err(), "an agent wrote that one");
     }
 
     #[test]

@@ -374,13 +374,13 @@ mod tests {
         fs::hard_link(&source, dir.join("linked.jsonl")).unwrap();
         symlink(&source, dir.join("symlink.jsonl")).unwrap();
         fs::write(root.join("index.jsonl"), &original).unwrap();
-        let live = crate::evidence::keep_file(&project, &source, "live.jsonl").unwrap();
+        let live = crate::evidence::keep_file(&project, &source, "live.jsonl").unwrap().unwrap();
         let rows = migrate(&project, true, false).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["action"], "skip");
         assert!(regular(Path::new(&live)));
         home.set_more("HARNESS_ARCHIVE_TRANSCRIPTS", "1");
-        let kept = crate::evidence::keep_file(&project, &source, "compressed.jsonl").unwrap();
+        let kept = crate::evidence::keep_file(&project, &source, "compressed.jsonl").unwrap().unwrap();
         assert!(kept.ends_with(".jsonl.gz"));
         fs::write(&source, b"later").unwrap();
         assert_eq!(read(Path::new(&kept), true).unwrap(), original);

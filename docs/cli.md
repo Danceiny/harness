@@ -71,7 +71,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness dod list` | What done means for the task |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
-| `harness dod attest` | Attest an item no command can prove, with `--evidence` |
+| `harness dod attest` | Attest an item no command can prove, with `--evidence` naming a run that passed (`E-…`) or the human's message (`M-…`) |
 | `harness dod waive` | Waive an item, on the record, with `--why`; optional `--until <when>` (the waiver re-opens the item and leaves a follow-up task when it expires), `--compensate "<control>"` and `--because <class>` (a class on the priority ladder) |
 | `harness dod check` | Evaluate every item. Exit 0 only when all pass; `--json` for tools |
 | `harness done` | Close the task: runs the whole Definition of Done and closes only if it passes |
@@ -105,7 +105,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness evidence list` | Recent runs (`--json`) |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
-| `harness evidence show` | One run: what, where, on which commit, and the end of its output (`--log` for all, `--json`) |
+| `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
 
@@ -235,7 +235,7 @@ harness task new "Rate-limit the export endpoint" --due 4h \
     --check "Limiter tests pass :: make test-limiter"
 # ... work ...
 harness checkpoint -m "Token bucket per account; 429 with Retry-After; next: wire the config flag"
-harness dod attest D1 --evidence "API owner agreed 60/min in the design thread"
+harness dod attest D1 --evidence "API owner agreed 60/min, M-3"
 harness dod check
 git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too
 harness done --summary "Export endpoint is limited to 60 requests a minute per account"

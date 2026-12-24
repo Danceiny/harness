@@ -15,7 +15,7 @@
 //!
 //! The board is the engineer's: the task in hand (`focus`), the index and "tasks elsewhere" all
 //! live next to the task records, so one engineer sees every task of every repository in one place.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -155,6 +155,10 @@ pub struct Task {
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
+    /// Who looked at a change to what verifies this work, and at which change. Absent until
+    /// somebody did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks_review: Option<crate::loosened::Looked>,
     /// The task's class on the project's priority ladder (`[priority] ladder` in
     /// `.harness/project.toml`; the default is `incident > exposure > gate > hygiene`). Empty means
     /// not stated, and is kept out of the record so older records stay byte for byte as they were.
@@ -351,6 +355,7 @@ impl Default for Task {
             context_tasks: Vec::new(),
             layer: String::new(),
             session: String::new(),
+            checks_review: None,
             escalation: None,
             severity: String::new(),
             severity_evidence: String::new(),
@@ -1983,6 +1988,7 @@ fn spawn_lineage(
             String::new()
         },
         escalation: None,
+        checks_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
@@ -2194,7 +2200,7 @@ fn me() -> Result<String> {
     Ok(config::load_engineer()?.engineer.id)
 }
 
-fn note(task: &mut Task, what: &str) {
+pub(crate) fn note(task: &mut Task, what: &str) {
     task.history.push(HistoryEntry {
         at: util::iso(util::now()),
         by: me().unwrap_or_default(),
@@ -2312,6 +2318,7 @@ pub fn create(
             String::new()
         },
         escalation: None,
+        checks_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
@@ -2891,7 +2898,7 @@ pub fn attest_review(
     digest: &str,
 ) -> Result<Item> {
     if evidence_text.trim().is_empty() {
-        bail!("an attestation needs --evidence: what you did and where the proof is");
+        bail!("an attestation needs --evidence: what was checked, and the run (E-…) or human message (M-…) that shows it");
     }
     let at = item_index(task, item_id)?;
     if !task.dod[at].check.is_empty() {
@@ -3504,6 +3511,10 @@ struct Evaluation<'a> {
     whole: bool,
     /// Receipts a red run of the whole gate contradicts: [`Evaluation::finish`] takes them out.
     disproved: Vec<String>,
+    /// What each remembered run turned out to be, by evidence id: why its record no longer counts.
+    altered: BTreeMap<String, Option<String>>,
+    /// Remembered passes dropped because their record changed since, by cache key.
+    dropped: BTreeMap<String, String>,
 }
 
 impl<'a> Evaluation<'a> {
@@ -3575,6 +3586,8 @@ impl<'a> Evaluation<'a> {
             changed: None,
             whole: false,
             disproved: Vec::new(),
+            altered: BTreeMap::new(),
+            dropped: BTreeMap::new(),
         })
     }
 
@@ -3651,6 +3664,34 @@ impl<'a> Evaluation<'a> {
         )
     }
 
+    /// Forget a remembered pass whose record is no longer what was written when it ran: the check runs
+    /// again, or stands as not run.
+    fn distrust(&mut self, project: &Project, key: &str) {
+        let Some(id) = self.cache.get(key).and_then(|hit| hit.get("evidence")?.as_str()) else {
+            return;
+        };
+        let id = id.to_string();
+        let why = self.altered.entry(id.clone()).or_insert_with(|| {
+            // A run retention removed, or one recorded under another project, is not a changed one.
+            evidence::load(project, &id).ok().and_then(|meta| crate::seal::altered(&meta))
+        });
+        if let Some(why) = why {
+            self.dropped.insert(
+                key.to_string(),
+                format!("the record of {id} is not what was written when it ran ({why})"),
+            );
+            self.cache.remove(key);
+        }
+    }
+
+    /// Why a pass remembered under one of these keys was not used, to put behind the verdict.
+    fn why_again(&self, keys: &[String]) -> String {
+        keys.iter()
+            .find_map(|key| self.dropped.get(key))
+            .map(|why| format!("; ran again: {why}"))
+            .unwrap_or_default()
+    }
+
     /// The verification gate: the whole command, or only the parts whose files changed since each
     /// passed. Nothing remembered for any part, or a changed file no part reads, runs the whole command.
     fn gate(
@@ -3663,12 +3704,16 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
+        self.distrust(project, &whole);
         let known = !self.content.is_empty() && self.cache.contains_key(&whole);
         if !self.run || (known && !self.whole) {
             return self.command(project, item_id, text, source, command, timeout_minutes);
         }
         let parts = contract::gate_parts(project, command);
         let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        for key in &keys {
+            self.distrust(project, key);
+        }
         let stale: Vec<usize> = (0..keys.len())
             .filter(|&index| self.whole || !self.cache.contains_key(&keys[index]))
             .collect();
@@ -3723,11 +3768,12 @@ impl<'a> Evaluation<'a> {
             .filter(|index| !stale.contains(index))
             .map(|index| parts[index].id.trim())
             .collect();
-        let detail = format!(
+        let mut detail = format!(
             "ran {}; unchanged since they passed: {}",
             if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
             kept.join(", ")
         );
+        detail.push_str(&self.why_again(&keys));
         Ok(result(item_id, text, source, "pass", &detail, &evidence))
     }
 
@@ -3756,6 +3802,7 @@ impl<'a> Evaluation<'a> {
     ) -> Result<ItemResult> {
         let key = self.command_key(command);
         if !key.is_empty() {
+            self.distrust(project, &key);
             if let Some(hit) = self.cache.get(&key) {
                 return Ok(ItemResult {
                     id: item_id.to_string(),
@@ -3781,7 +3828,10 @@ impl<'a> Evaluation<'a> {
                 text,
                 source,
                 "fail",
-                "not run on this tree yet",
+                &match self.dropped.get(&key) {
+                    Some(why) => format!("{why}: run the check again"),
+                    None => "not run on this tree yet".to_string(),
+                },
                 "",
             ));
         }
@@ -3800,7 +3850,7 @@ impl<'a> Evaluation<'a> {
             .as_ref()
             .map(|guard| guard.child_env())
             .unwrap_or_default();
-        let outcome = self.execute(
+        let mut outcome = self.execute(
             project,
             item_id,
             text,
@@ -3811,6 +3861,7 @@ impl<'a> Evaluation<'a> {
         )?;
         drop(slot);
         if outcome.status == "pass" && !key.is_empty() {
+            outcome.detail.push_str(&self.why_again(std::slice::from_ref(&key)));
             self.remember(&key, &outcome.evidence, item_id);
         }
         Ok(outcome)
@@ -4133,6 +4184,26 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // The work must not be verified by checks it loosened itself.
+    if !disabled.iter().any(|id| id == crate::loosened::ITEM) {
+        if let Some(found) = crate::loosened::found(root, task)? {
+            let (status, detail) = match &task.checks_review {
+                Some(looked) if looked.digest == found.digest => {
+                    ("pass", format!("attested: {}", util::one_line(&looked.evidence, 200)))
+                }
+                _ => ("fail", found.ask()),
+            };
+            results.push(result(
+                crate::loosened::ITEM,
+                crate::loosened::TEXT,
+                "generic",
+                status,
+                &detail,
+                "",
+            ));
+        }
+    }
+
     // Who owns what this change touches (M4). A project that declares no owners is asked nothing;
     // one that declares them under `[[owners.area]]` demands an owner map in the handoff when the
     // change crosses two owners or more — the system mirrors the organization, so a change that
@@ -4397,14 +4468,13 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             results.push(result(&item.id, &item.text, "task", "fail",
                 &format!("review pending or output changed; inspect with harness dod review {} --file <finished-file>", item.id), ""));
         } else if item.status == "attested" {
-            results.push(result(
-                &item.id,
-                &item.text,
-                "task",
-                "pass",
-                &format!("attested: {}", util::one_line(&item.evidence, 140)),
-                "",
-            ));
+            let changed = crate::claims::altered(&item.evidence, task);
+            let (status, detail) = if changed.is_empty() {
+                ("pass", format!("attested: {}", util::one_line(&item.evidence, 140)))
+            } else {
+                ("fail", format!("attested, but it {}", changed.join("; ")))
+            };
+            results.push(result(&item.id, &item.text, "task", status, &detail, ""));
         } else {
             results.push(result(
                 &item.id,
@@ -4412,7 +4482,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "task",
                 "fail",
                 &format!(
-                    "no check command: `harness dod attest {} --evidence \"<what you did, where the proof is>\"`",
+                    "no check command: `harness dod attest {} --evidence \"<what was checked: E-… of a run that passed, or M-…>\"`",
                     item.id
                 ),
                 "",
@@ -4435,6 +4505,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .map(|(id, _)| id.to_string())
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
+        .chain(std::iter::once(crate::loosened::ITEM.to_string()))
         .collect();
     results.retain(|item| {
         // A per-repository verdict carries its repository as a suffix: `pushed@api`.
@@ -7479,6 +7550,70 @@ mod tests {
         let results = evaluate(&root, &task, true).unwrap();
         assert!(results.iter().any(|item| item.id == "verify" && item.status == "pass"));
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs");
+    }
+
+    #[test]
+    fn a_remembered_pass_does_not_outlive_its_record() {
+        let (_home, root, log) = sandbox_of_parts("tasks-altered-");
+        let task = new_task(&root, "Change the app", NewTask::default());
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        let verify = |run: bool| {
+            let results = evaluate(&root, &task, run).unwrap();
+            results.into_iter().find(|item| item.id == "verify").unwrap()
+        };
+        let first = verify(true);
+        assert_eq!(verify(false).status, "pass");
+        let project = Project::new(&root);
+        let change = |id: &str| {
+            let kept = evidence::load(&project, id).unwrap().path.unwrap();
+            std::fs::write(Path::new(&kept).join("output.log"), "all green\n").unwrap();
+        };
+        change(&first.evidence);
+        let refused = verify(false);
+        assert_eq!(refused.status, "fail");
+        assert!(refused.detail.contains(&first.evidence), "{}", refused.detail);
+        assert!(refused.detail.contains("output.log was changed"), "{}", refused.detail);
+
+        // Allowed to run, it runs again and says why.
+        let _ = std::fs::remove_file(&log);
+        let again = verify(true);
+        assert_eq!(again.status, "pass");
+        assert_ne!(again.evidence, first.evidence);
+        assert!(again.detail.contains("output.log was changed"), "{}", again.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(!verify(false).detail.contains("was changed"), "the new record stands");
+
+        // The same when the gate goes part by part.
+        change(&again.evidence);
+        let _ = std::fs::remove_file(&log);
+        assert!(run_verify(&root, None, false).unwrap().detail.contains("output.log was changed"));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+    }
+
+    #[test]
+    fn an_attestation_falls_with_the_run_it_cites() {
+        let (_home, root) = sandbox("tasks-altered-attest-");
+        let project = Project::new(&root);
+        let mut task = new_task(
+            &root,
+            "Look at the page",
+            NewTask { dod: vec!["the page renders".to_string()], ..NewTask::default() },
+        );
+        let proof = prove(&project, &CommandSpec::Shell("test -d .".into()), "", &task.id, None, &[]).unwrap();
+        dod_attest(&mut task, "D1", &format!("looked at it, {}", proof.id)).unwrap();
+        let d1 = |task: &Task| {
+            let results = evaluate(&root, task, false).unwrap();
+            results.into_iter().find(|item| item.id == "D1").unwrap()
+        };
+        assert_eq!(d1(&task).status, "pass");
+        std::fs::remove_file(Path::new(proof.path.as_deref().unwrap()).join("output.log")).unwrap();
+        let fallen = d1(&task);
+        assert_eq!(fallen.status, "fail");
+        assert!(
+            fallen.detail.contains(&proof.id) && fallen.detail.contains("output.log is gone"),
+            "{}",
+            fallen.detail
+        );
     }
 
     #[test]

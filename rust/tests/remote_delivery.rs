@@ -69,12 +69,14 @@ require_readback = true
         "Preview registered",
     ]);
     cli(&["task", "output", "ui", ENTRY, "--revision", "7"]);
+    let shown = cli(&["prove", "--", "test", "-d", "."]);
+    let shown = &shown[shown.find("E-").unwrap()..][..17];
     cli(&[
         "dod",
         "attest",
         "D1",
         "--evidence",
-        "Preview recorded in task outputs",
+        shown,
     ]);
     cli(&[
         "checkpoint",

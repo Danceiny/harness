@@ -30,6 +30,12 @@ All notable changes to this project are recorded here. The format follows
 - **See which scripts hide a command that asks.** harness reads what `make <target>`, `npm run <script>` and shell
   scripts of the project would run. It does not ask yet: `harness doctor` names the entry points that hold such a
   command, `harness retro` counts the ones that ran, and you decide which get a rule.
+- **A changed evidence record no longer counts as a pass (#181).** The log, metadata and artifacts of each run are
+  digested, and the digests chained. When a file differs, `harness evidence show` names it and exits 2,
+  `harness dod check` and `harness done` run the check again, and an attestation or claim that cites the run is
+  refused. Older records are shown as not verified and keep working. An artifact that could not be kept is listed
+  with the reason instead of vanishing. Whoever can write the store can still rebuild the whole chain: quote a
+  seal elsewhere to show that (→ [architecture](docs/architecture.md#evidence-is-sealed-in-a-chain)).
 - **Work follows a LayerFS Branch, not the path it is mounted at.** In a LayerFS Workspace mounted on this
   computer, approvals and the accepted contract cover the whole LayerFS project, and the task in hand stays with
   its Branch when the Branch is mounted somewhere else. A Workspace harness cannot identify waits for your
@@ -38,6 +44,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **An agent's word alone no longer closes an acceptance item.** `harness dod attest` used to take any text, so "looks good
+  to me" was enough. The evidence now names a run that passed since the task began (`E-…`) or the human's own message
+  (`M-…`), and their words are quoted on the record. **If you relied on it:** a URL, a file or a commit alone is refused, and so is a
+  `dod review` by the session that did the work;
+  record a run with `harness prove -- <command>`, or attest from your own terminal, where any words will do. Items attested
+  before stay attested.
+- **A change cannot be verified by checks it loosened itself.** The contract only remembered the command, `make verify`;
+  the script behind it could be emptied unseen. A task now gets a `checks` item when what the gate runs changed, or when
+  the change has fewer tests or assertions or more skipped ones. A separate agent session or the human looks, and
+  `harness dod attest checks --review <digest>` records it. **If you relied on it:** `[dod] disable = ["checks"]` turns
+  the item off (→ [concepts](docs/concepts.md)).
 - **A new worktree no longer gets around the accepted contract.** Its first contract used to be trusted whatever it
   said, so weakening `verify` in a fresh worktree passed without a question. It is now compared with what you
   accepted in the repository's other checkouts: the same or stricter is taken at once, looser asks you.

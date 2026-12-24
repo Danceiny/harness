@@ -149,7 +149,7 @@ Grok Build 与 CodeBuddy 接成 `experimental`。Antigravity 的原生 `hooks.js
 
 | # | Requirement | Today | How it becomes a mechanism | Release |
 |---|---|---|---|---|
-| A1 | A Definition of Done: generic, plus per task, set at creation and changeable | **built** — eight generic items, the project's, the task's own; changes are on the record | — | — |
+| A1 | A Definition of Done: generic, plus per task, set at creation and changeable | **built** — eight generic items and `checks` when a change loosened its own verification, the project's, the task's own; changes are on the record | — | — |
 | A2 | Driven by hooks, not by a person pushing | **built** (Claude Code; ZCode from 0.2) — the stop gate; a task is put down only on the human's word; `harness drive` where there is no hook | — | — |
 | A3 | Token efficiency: the flagship thinks, a fast tier does | **partial** — roles map to tiers, `harness delegate` sends a bounded work order; nothing is measured | Tokens, cost and time are accounted per task and per tier from what the agents report; a budget by time mode sits next to the clock ("42% of the time, 61% of the tokens"); in standard and deep mode mechanical work must be delegated or the waiver must say why not | 0.3 |
 | A4 | Model-agnostic, agent-agnostic, local and cloud interchangeable | **partial** — tiers are any CLI and model, state is files, one hook dialect; of twenty-five tools one is enforced, two documented, six experimental, ten carry a contract only, three coexist, two bridge, and one channel | The same dialect wired into ZCode (0.2); an MCP server form, so a tool without hooks still calls the gates | 0.2, 0.5 |

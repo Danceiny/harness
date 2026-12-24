@@ -16,6 +16,9 @@
 
 ### Fixed
 
+- **盲测种子包不再把答案以 diff 的形式交出去（#16）。** `harness rsi seeds --blind` 会把一个起点正是另一个已入包任务修复提交的任务也放进同一个包，对比两个起点树就能拿到那个修复。现在这样的任务会被留下，命令行点名（包里只写数量），包的 manifest 也做泄漏检查。ZCode 回放种子的隐藏验收曾被改成跟随 main，结果在它自己的修复树上失败；现在重新检查接线本身，`--verify` 恢复 4/4。
+- **`harness rsi sample` 接受相对目录。** 以前 `harness rsi sample ./dir` 会在 `git init` 失败。
+- **会话简报重新保住结尾一行（#15）。** 简报后来又变长了（优先级阶梯、授权行里的审批、任务的优先级与用时），满任务的简报占满 2000 字符预算，最后一行 ``Method: … Done is `harness done`, never a sentence.`` 又是第一个被挤掉，和 RSI-000 修复前一样。现在这一行先占住自己的位置，挤不下时先去掉它上面的可选行。`[brief] max_chars` 默认改为 2400，满任务的交接、阶梯和结尾一行都放得下。**如果你依赖旧行为：** 在 `engineer.toml` 里设 `[brief] max_chars = 2000`。
 - **无论 Agent 怎么写路径，你的批准记录都受保护。** 设置了 `HARNESS_HOME` 时，命令可以写入 `$HARNESS_HOME/engineers/<名字>/auth.json`，等于自己批准自己；程序里写 `~/.harness/…/secret-leases.json` 可以给自己放行凭据。现在两种都会被拒绝。
 - **写在模板空白小节之后的同名交接小节现在能读到。** 以前会被当成没写。
 - **`harness prove -- npm publish` 和 `npm publish` 一样会先问你。** 以前写在 `harness prove`、`harness queue run`、`harness resource run` 后面的命令没有被检查，红线操作可能不经询问就执行。

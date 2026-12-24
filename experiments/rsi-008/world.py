@@ -9,11 +9,28 @@ measurement and by the real headless model probe.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import datetime, timezone
 
 NOW = "2026-12-18T10:00:00Z"
+
+
+def task_id_of(out):
+    """Read the task id out of `harness task new`'s output.
+
+    `harness task new` has no machine-readable mode (`--help` lists none, and
+    `rust/command-line.txt` has no `--json`/`--format` on `task new`), and its first
+    line is `<title> (T-…)`, so the id is the parenthesised `T-…` token of that line.
+    A title that itself contains parentheses is handled by taking the group that
+    looks like an id rather than the first group.
+    """
+    first = next((line for line in out.splitlines() if line.strip()), "")
+    for group in re.findall(r"\(([^()]*)\)", first):
+        if re.fullmatch(r"T-[A-Za-z0-9._-]+", group):
+            return group
+    raise SystemExit("no task id in `harness task new` output: %r" % out)
 
 
 def env_for(world):
@@ -108,7 +125,7 @@ def build_world(scenario, binary, root, mode="default", for_model=False, enginee
     for item in scenario["dod"][1:]:
         args += ["--dod", item]
     out = must(args, repo, env, "task new")
-    task_id = out.split()[0]
+    task_id = task_id_of(out)
     # The handoff's Next steps section: the first line is what whoever picks it up does next.
     handoff = os.path.join(world, "home", "engineers", "default", "tasks", task_id, "HANDOFF.md")
     with open(handoff, encoding="utf-8") as fh:

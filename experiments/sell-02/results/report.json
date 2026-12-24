@@ -399,7 +399,7 @@
           "fact": "rsi012.A.a_only.check_ms"
         },
         "count_in_category_total": false,
-        "note": "A 的 11 个用例上的中位检查耗时。",
+        "note": "A 的 11 个用例上的中位检查耗时（单次记录运行里每个用例一次进程启动的墙钟中位，随负载变化，不是重复测量，也不是收益结论）。2026-12-24 复测（main ec499cd，harness 0.2.8）：41.43 ms；低负载 10.13 ms。",
         "source": "experiments/rsi-012/results/report.json#/arms/A/a_only/cases"
       },
       {
@@ -418,7 +418,7 @@
           "fact": "rsi012.A.general.check_ms"
         },
         "count_in_category_total": false,
-        "note": "通用检查 + A 的本地策略，在 A 的 11 个用例上的中位耗时。",
+        "note": "通用检查 + A 的本地策略，在 A 的 11 个用例上的中位耗时（单次记录运行里每个用例一次进程启动的墙钟中位，随负载变化，不是重复测量，也不是收益结论）。2026-12-24 复测（main ec499cd，harness 0.2.8）：137.65 ms；低负载 60.91 ms。",
         "source": "experiments/rsi-012/results/report.json#/arms/A/general/cases"
       },
       {
@@ -437,7 +437,7 @@
           "fact": "rsi012.B.general.check_ms"
         },
         "count_in_category_total": false,
-        "note": "通用检查 + B 的本地策略（requires_approval=false，空操作），在 B 的 6 个用例上的中位耗时。",
+        "note": "通用检查 + B 的本地策略（requires_approval=false，空操作），在 B 的 6 个用例上的中位耗时（单次记录运行里每个用例一次进程启动的墙钟中位，随负载变化，不是重复测量，也不是收益结论）。",
         "source": "experiments/rsi-012/results/report.json#/arms/B/general/cases"
       },
       {
@@ -456,7 +456,7 @@
           "fact": "derived.check_ms_reduction_pct"
         },
         "count_in_category_total": false,
-        "note": "由 A 的 a_only 中位 196.91 ms 与 general 中位 49.35 ms 算出。",
+        "note": "由 A 的 a_only 中位 196.91 ms 与 general 中位 49.35 ms 算出：两个单次、随负载变化的墙钟样本之比，不是节省结论。2026-12-24 复测（main ec499cd，harness 0.2.8）方向相反：手写 41.43 ms、复用 137.65 ms；低负载 10.13 ms 对 60.91 ms。保留 74.94 仅作为记录值。",
         "source": "experiments/rsi-012/results/report.json#/arms/A"
       },
       {
@@ -823,7 +823,8 @@
       "reuse_definition": "The shared generic checker (experiments/rsi-012/shared/approval-gap.py, 173 lines) + each organization's own local policy JSON (A: 11 fields, requires approval; B: 3 fields, requires_approval false) + publish.sh + one project DoD item (the general arm).",
       "human_minutes_definition": "Per-action estimated owner minutes recorded by the upstream scripted pilots; measured=false everywhere (nobody timed a person). Unknown items are null, never 0.",
       "first_qualified_delivery_definition": "The cost to reach the first delivery that passes the site gate and closes: the Org Pack draft model cost (ORG-01, one model call per company) plus a sample task (ORG-01, measured on harness-rd only) plus the rule setup human minutes (ORG-03/RSI-012, estimated).",
-      "scope_note": "The #32 live runs for A's checked arms did not close the task (closed=false): the site fixture still holds an unreviewed 1.5.0 release note, so the sweep check fails, and A's home has the untriaged correction message. The first closed qualified delivery is recorded in ORG-03's rerun A (1.6.0): reviewed publish exit 0, done exit 0, closed=true. SELL-02 cites ORG-03 for that number and says so."
+      "scope_note": "The #32 live runs for A's checked arms did not close the task (closed=false): the site fixture still holds an unreviewed 1.5.0 release note, so the sweep check fails, and A's home has the untriaged correction message. The first closed qualified delivery is recorded in ORG-03's rerun A (1.6.0): reviewed publish exit 0, done exit 0, closed=true. SELL-02 cites ORG-03 for that number and says so.",
+      "check_ms_note": "check_ms_median is the median wall-clock time of one process start per synthetic case (11 for A, 6 for B) in the single recorded RSI-012 run (harness 0.2.0): one load-dependent sample per arm, not a repeated measurement and not a claimed benefit. Re-verified 2026-12-24 (main ec499cd, harness 0.2.8), the order reverses: a fresh RSI-012 run gave A manual (a_only) 41.43 ms vs reuse (general) 137.65 ms; re-running the 11 A cases x 5 gave 10.13 vs 60.91 ms at low load and 35.86 vs 111.36 ms at load average 5.5. The hand-written sh check starts faster than the Python checker; the recorded 196.91 -> 49.35 ms (-74.94%) is kept only as the recorded value."
     },
     "organizations": [
       {
@@ -1082,6 +1083,7 @@
         "check_ms_manual": 196.91,
         "check_ms_reuse": 49.35,
         "check_ms_reduction_pct": 74.94,
+        "check_ms_note": "single load-dependent wall-clock sample from the recorded run, not a claimed saving; re-measured 2026-12-24 the hand-written check is faster (41.43 vs 137.65 ms; 10.13 vs 60.91 ms at low load): see caliber.check_ms_note",
         "configuration_files_manual": 3,
         "configuration_files_reuse": 4,
         "policy_fields_reuse": 11,
@@ -1101,7 +1103,7 @@
           "to_loosen_minutes_estimated": 0.5,
           "per_publish_extra_owner_approvals": 0
         },
-        "verdict": "equal quality; reuse is faster per check (196.91 ms -> 49.35 ms, -74.94%) and needs no owner correction (0.0 vs 1.0 estimated min); reuse has one more file (4 vs 3) and an 11-field local policy"
+        "verdict": "equal quality; reuse needs no owner correction (0.0 vs 1.0 estimated min); reuse has one more file (4 vs 3) and an 11-field local policy. No per-check latency difference is claimed: the recorded 196.91 ms -> 49.35 ms was a single load-dependent sample and reversed when re-measured on 2026-12-24"
       },
       {
         "org": "B",
@@ -1262,7 +1264,7 @@
         "fact": "rsi012.A.a_only.seat_reviews_count"
       }
     ],
-    "conclusion": "Equal quality for A (missed 0/8, false blocks 0/5 under both manual and reuse); reuse needs 0 owner minutes and no owner approval to adopt (manual: 1.0 estimated minute of owner correction), checks 74.94% faster (196.91 -> 49.35 ms), and uses one more file and an 11-field local policy. For B (no approval rule) reuse brings no benefit (no-op); copying the manual check would false-block 7/7. There is no consistent evidence the second company's Org Pack draft was cheaper: the successful call cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including failed attempts it cost less ($6.0721 vs $6.7172). New approval burden: 0 to adopt, 1 owner approval to loosen or withdraw."
+    "conclusion": "Equal quality for A (missed 0/8, false blocks 0/5 under both manual and reuse); reuse needs 0 owner minutes and no owner approval to adopt (manual: 1.0 estimated minute of owner correction) and uses one more file and an 11-field local policy; no per-check latency difference is claimed (the recorded 196.91 -> 49.35 ms is a single load-dependent sample that reversed when re-measured on 2026-12-24). For B (no approval rule) reuse brings no benefit (no-op); copying the manual check would false-block 7/7. There is no consistent evidence the second company's Org Pack draft was cheaper: the successful call cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including failed attempts it cost less ($6.0721 vs $6.7172). New approval burden: 0 to adopt, 1 owner approval to loosen or withdraw."
   },
   "payback": {
     "formula": {
@@ -2364,7 +2366,7 @@
     "note": "only synthetic data; no real customer, no purchase, market validation stays open"
   },
   "conclusion": {
-    "headline": "On the synthetic trial there is no consistent evidence the second deployment is cheaper: on the successful model call the second company Org Pack draft cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including each company's failed attempts it cost less ($6.0721 vs $6.7172, since the first company needed two failed calls). Reuse matches the manual check at equal quality: 196.91 ms -> 49.35 ms per check, 1.0 -> 0.0 estimated owner minutes, 0 owner approvals to adopt. Payback happens only when the wait saved by parallel lanes covers the model cost at the customer's rate: 5 scenarios pay back (0.17 to 3.26 qualified deliveries), 3 never do (single lane with no wait saved; low rate against a capped model failure).",
+    "headline": "On the synthetic trial there is no consistent evidence the second deployment is cheaper: on the successful model call the second company Org Pack draft cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including each company's failed attempts it cost less ($6.0721 vs $6.7172, since the first company needed two failed calls). Reuse matches the manual check at equal quality: 1.0 -> 0.0 estimated owner minutes, 0 owner approvals to adopt (per-check latency is not claimed: the recorded 196.91 -> 49.35 ms was a single load-dependent sample and reversed when re-measured on 2026-12-24). Payback happens only when the wait saved by parallel lanes covers the model cost at the customer's rate: 5 scenarios pay back (0.17 to 3.26 qualified deliveries), 3 never do (single lane with no wait saved; low rate against a capped model failure).",
     "second_deployment_cheaper": false,
     "reuse_equal_quality_for_a": true,
     "reuse_benefit_for_b": false,

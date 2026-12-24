@@ -25,5 +25,5 @@ Nothing is written outside a scratch `mktemp` directory; remove it with `rm -rf`
 
 ## Evidence
 
-- Measurement (scaled reproduction of #9 with the #18 script): `{{EV_MEASURE}}`
+- Measurement (a synthetic model of the pre-fix fixed seat, not the #18 measurement; the real #18 numbers are in `experiments/rsi-006/results/full-gate-metrics.json`): `{{EV_MEASURE}}`
 - Demo draft check: `{{EV_DEMO}}`

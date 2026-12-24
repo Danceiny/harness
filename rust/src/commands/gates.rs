@@ -2236,6 +2236,10 @@ pub fn cmd_rsi_seeds(args: &Args) -> Result<i32> {
                 task.card.task.title
             ));
         }
+        // For whoever runs this, not for the generator: the bundle itself carries only the count.
+        for (seed, why) in &bundle.withheld {
+            say(&format!("  held back: {seed} — {why}"));
+        }
     }
 
     if args.flag("verify") {
@@ -5339,6 +5343,18 @@ mod command_tests {
             !sandbox.repo.join(".harness/tools.toml").exists(),
             "listing environments writes nothing"
         );
+    }
+
+    #[test]
+    fn rsi_sample_takes_a_relative_directory() {
+        let mut sandbox = Sandbox::new("gates-rsi-relative-");
+        let at = sandbox.tree.path().to_path_buf();
+        let made = sandbox.run_in(&at, "rsi sample", &["rsi", "sample", "./relative-sample"], &[]);
+        assert_eq!(made.code, EXIT_OK, "{}\n{}", made.out, made.err);
+        let sample = at.join("relative-sample");
+        sandbox
+            .ok("rsi check", &["rsi", "check", &sample.to_string_lossy()])
+            .says("ok cand_sample_v1");
     }
 
     #[test]

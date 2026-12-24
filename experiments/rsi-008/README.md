@@ -32,6 +32,69 @@ Token：首轮模型调用实际输入 Token 只少了 **2.1%**（探索 2.2%、
 都 ≥30%，所以是未达标。**采用建议：不因“省 30% 上下文”采用裁剪版式**；是否因为“必须项不丢”而采用由
 负责人决定（裁剪版作为**安全修复**而非省 Token 的优化，可回退到默认版式）。
 
+## 复核（2026-12-24 · main `ec499cd` · harness 0.2.8）
+
+本页其余数字都是 2026-12-22 在基线 `571a0a4` 上的**记录值，原样保留**。今天用同一套冻结场景与脚本、以 `ec499cd`
+构建的 `target/debug/harness`（0.2.8，`[brief] max_chars` 取默认）重跑了**确定性 brief 测量**（无模型调用；
+输出写到临时目录，没有覆盖 `results/`），字符代理已经漂移：
+
+| 指标（确定性测量） | 记录值（`571a0a4`） | 复核值（`ec499cd`） |
+|---|---:|---:|
+| brief 字符中位数节省（全部 6 场景） | **37.7%** | **25.1%** |
+| 同上：探索集 / 留出集 | 38.1% / 35.0% | 27.2% / 22.8% |
+| 默认版字符中位数 | 2042.0 | 2032.0 |
+| 裁剪版字符中位数 | 1285.5 | 1521.5 |
+| 默认版被否决场景 | 1/6（`H1-long-compact` 漏掉待批准 id） | **0/6** |
+| 裁剪版被否决场景 | 0/6 | 0/6 |
+
+（`chars` 含临时世界的真实路径长度，换一个 `TMPDIR` 会差约 ±0.1 个百分点；路径脱敏口径 `chars_recorded`
+同样从 39.3% 降到 26.2%，方向一致。）
+
+漂移原因（逐行对比 `X1-long-task` 两臂的 brief 文本）：
+
+1. **待批准行变长**：`Waiting:` / `Auth:` 现在带上请求标题与范围提示
+   （`approvals pending: Publish the release notes… (R-…) [publish, needs your harness auth plan]`），两臂各 +约 84 字符。
+2. **裁剪版多出一行** `Priority ladder: incident > exposure > gate > hygiene …`（约 170 字符）。两种版式都会渲染
+   这一行（`rust/src/brief.rs` 的 `render_default_brief` 与 `render_trimmed_brief` 都会 push
+   `tasks::ladder_line`），但在同一字符预算下只有裁剪版放得下，默认版把它连同 `Also open:` 一起裁掉。
+3. `Task in hand:` 改成“标题在前、id 在括号里”，长度基本持平。
+
+净效果：默认版字符数几乎没变，裁剪版涨了约 236 字符，字符代理的节省因此从 37.7% 降到 25.1%。
+**结论不变：仍是 `not_met`。** 真实首轮输入 Token 节省（2.1%）需要付费 headless 调用才能复核，本次没有重跑；
+字符代理缩小只会让主假设离 30% 更远，不会让它成立。
+
+**更要紧的发现：这个字符代理主要由 brief 的字符预算决定，而不是由版式决定。** 默认版式会一直写到
+`[brief] max_chars` 的上限，裁剪版式写完必须项就停（6 个场景中位数稳定在约 1520 字符）。用同一个二进制、
+只改预算测同一套场景：
+
+| `[brief] max_chars` | 默认版字符中位数 | 裁剪版字符中位数 | 字符节省中位数（全部 / 留出） |
+|---:|---:|---:|---:|
+| 2000 | 1930 | 1520 | 20.5% / 20.3% |
+| 2400 | 2398 | 1520 | **37.9% / 35.9%** |
+
+也就是说，只要把默认预算调大，“省 30% 字符”随时可以重新成立，而首轮输入 Token 并不会因此多省——这正是协议
+要求同时按真实 Token 判定的原因。引用本实验的 37.7% 时，必须连预算一起引用。（这组预算对照是单独一次构建上
+跑的，两行之间只差 `max_chars`；它的 2000 行 20.5% 与上表的 25.1% 差两个百分点，是因为默认版式在预算边界上
+多丢或多留了一行可选内容——要看的是两行之间的落差，不是绝对值。）
+
+另一处变化：**“默认版式漏掉待批准 id”这个失败案例已被上游修掉**（roadmap #14 中的 #87）。复核中 6 个场景 ×
+两臂全部 `vetoed=False`——预算不够时默认版式先丢 `Also open:`，不再丢 `Waiting:`。所以下文“失败案例”第 1、2 条
+是**历史记录，不是当前产品行为**，裁剪版“必须项不丢”的那部分收益现在默认版式也有了；本实验的采用建议
+（不因省 Token 采用）不变，而“作为安全修复采用”的理由已经不成立。
+
+复核命令（输出写临时目录，不改 `results/`）：
+
+```sh
+python3 experiments/rsi-008/measure_brief.py --binary target/debug/harness \
+  --out /tmp/rsi-008-recheck/brief.json
+```
+
+复核时 `world.py` 做了一处**机械修复**：`harness task new` 现在先打印标题、再打印 `(T-…)`，原来的
+`out.split()[0]` 取到的是标题首词，`measure_brief.py` 与 `probe.py` 都会直接报错（`FileNotFoundError`，
+handoff 路径）；现在从首行括号里的 `T-…` 取 id（`task_id_of`）。场景、关键词、门槛、两臂与否决规则都没动，
+`results/` 没有重录。`FREEZE.json` 新增 `amendments`，把 `world.py` 的冻结哈希、新哈希与理由并列保留；
+`tests/test_results.py` 既继续校验全部冻结哈希（原保证不变），也校验每条修订都带着原哈希与理由。
+
 ## 冻结与边界
 
 | 项 | 值 |
@@ -224,7 +287,7 @@ harness prove --label "rsi-008 analyze frozen rule on recorded results" --timeou
 | `README.md` | 本报告 |
 | `protocol.json` | 冻结协议：必须项定义与否决规则、场景集与留出划分、两臂、测量口径、冻结判定规则（30% 假设）、回退方法 |
 | `scenarios.json` | 冻结评估集：6 个场景（探索 4 / 留出 2）与答案核对用的冻结 `keyphrases` |
-| `FREEZE.json` | 冻结哈希（`protocol.json`、`scenarios.json`、`must_have.py`、`world.py`、`measure_brief.py`、`probe.py`、`tests/`）、冻结时间、`holdout_seen_before_freeze` |
+| `FREEZE.json` | 冻结哈希（`protocol.json`、`scenarios.json`、`must_have.py`、`world.py`、`measure_brief.py`、`probe.py`、`tests/`）、冻结时间、`holdout_seen_before_freeze`、`amendments`（2026-12-24 对 `world.py` 的机械修订：并列保留冻结哈希与新哈希及理由） |
 | `must_have.py` | 冻结必须项检查器（授权、目标、未完成项、下一步），缺任一项直接否决；`tests/test_must_have.py` 11 个单测 |
 | `world.py` | 场景世界构造器：每个世界自己的 `HOME`/`HARNESS_HOME`/仓库/临时目录，绝不触碰真实主目录 |
 | `measure_brief.py` | 确定性 brief 字符/行数/否决测量（无模型调用）→ `results/brief.json` |
@@ -233,6 +296,6 @@ harness prove --label "rsi-008 analyze frozen rule on recorded results" --timeou
 | `analyze.py` | 按冻结协议施加判定规则，输出 `results/analysis.json`；支持 `--out`/`--quiet` |
 | `sanitize.py` | 结果文件中机器路径脱敏（`<SCRATCH>`/`<HOME>`/`<REPO>`） |
 | `results/brief.json` `results/probe.json` `results/recheck.json` `results/analysis.json` | 本次测量与结论（`outcome: not_met`） |
-| `tests/test_results.py` | 校验冻结哈希、结果覆盖、`analysis.json` 等于重算、结论为 `not_met`（8 个测试） |
+| `tests/test_results.py` | 校验冻结哈希与每条修订（原哈希+理由）、结果覆盖、`analysis.json` 等于重算、结论为 `not_met`（9 个测试；2026-12-22 记录时为 8 个） |
 | `rust/tests/rsi_008.rs` | 把上述 Python 测试接入 `make verify` |
 | 产品侧 | `rust/src/brief.rs`（`BriefMode`、`render_trimmed_brief`、`must_have_problems` 与单测）、`rust/src/config.rs`（`[brief] mode`）、`rust/src/cli.rs`（`brief --mode`）、`rust/src/commands/work.rs`、`docs/concepts*.md`、`docs/configuration*.md`、`docs/cli*.md`、`CHANGELOG*.md`、`rust/command-line.txt` |

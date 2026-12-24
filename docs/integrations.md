@@ -143,9 +143,12 @@ To check a change, run `claude plugin validate .` and `claude plugin test` on a 
   made again. Installing from the marketplace line above was not exercised: it needs the repository to be
   reachable by the client.
 
-When you are present in an interactive session, an irreversible action becomes Claude Code's own permission
-prompt; allowing it there counts as the approval. In headless runs, or when you have been away, it is refused
-and a request is filed instead — a prompt nobody will click would hang the run.
+When you are present in an interactive session, an irreversible action that is not a
+[red line](authorization.md#red-lines) becomes Claude Code's own permission prompt; allowing it there counts as
+the approval. A red line never becomes that prompt, present or not: it is refused, and its request waits until
+the agent files `harness auth plan`; you then approve it by naming its target. In headless runs, or when you
+have been away, any such action is refused and a request is filed instead — a prompt nobody will click would
+hang the run.
 
 **`disableAllHooks`.** If Claude Code can read `disableAllHooks: true` in its settings, it does not run
 hooks, including the ones harness installed. From Claude Code 2.1.353, a user `true` wins over a project

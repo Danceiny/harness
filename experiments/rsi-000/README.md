@@ -115,19 +115,35 @@ PR 分支的 `make verify` 全绿（`E-20261221-727794`，exit 0，1262.4 s；li
   且已合入，无需再合并）。
 - 复跑者只需重跑 `assert_brief.py`（约 2 秒/二进制）和按需重跑 `make verify`；结论应可复现。
 
+## 2026-12-24 复验（main `ec499cd`，harness 0.2.8）
+
+独立复验者在当前 main 上重跑了同一组冻结断言（`assert_brief.py` 的 sha256 仍等于 `FREEZE.json`，记录的数字全部可复核）：
+
+- **17/23，exit 1**。其中 4 条是格式漂移：任务行现在是 `Task in hand: <标题> (<id>) [active P0] — due in 3h …`，
+  冻结的字面量 `Task in hand: <id>` 与 `— Add retry — due in 3h` 不再出现，内容仍在（`task.line` × 3、`task.title`）。
+- 另 2 条是**本实验修过的缺陷复发**：`long` 变体丢了 `tail.method` / `tail.done`。简报后来又长了（优先级阶梯一行、
+  授权行带上审批标题、任务行带上优先级与用时），满任务的简报约 1969–2019 字符，而默认预算 2000；
+  余量从交付时的约 185 字符降到 0–31，结尾那行（`Method: … Done is harness done`）又被第一个挤掉。
+  当时能过，只因原跑的 `--root` 很短（简报里有交接文件的绝对路径）。
+- 修复（与本复验同一 PR）：结尾行先占住自己的位置，其他可选行只在给它留足位置时才加入（`rust/src/brief.rs`），
+  默认预算 2000 → 2400（RSI-008 测得简报字符几乎不影响会话输入 Token），并有单元测试
+  `a_brief_near_its_budget_drops_an_optional_line_before_the_closing_line` 守住。修复后用一个刻意很长的 `--root`
+  重跑：**19/23**，`tail.method` / `tail.done` 通过（`long` 简报 2086 字符），余下 4 条只是上面的格式漂移。
+  冻结断言不改：它描述的是当时的输出。
+
 ## 复跑命令
 
 从仓库根目录（本实验目录在 `experiments/rsi-000/`）：
 
 ```sh
-export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
+# 当时的机器是 macOS arm64（PATH 里加了 stable-aarch64-apple-darwin）；任何能跑 `cargo` 的 PATH 都行。
 export HARNESS_HOME="$(mktemp -d)"            # 临时 home，绝不指向真实 ~/.harness
 
 # 1) 旧版（cb50517）与候选各自的构建（独立克隆，避免动到当前工作树）
-git init /tmp/rsi-000/old && git -C /tmp/rsi-000/old fetch "$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
+git init /tmp/rsi-000/old && git -C /tmp/rsi-000/old fetch --depth=1 "file://$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
 git -C /tmp/rsi-000/old checkout -b old FETCH_HEAD
 (cd /tmp/rsi-000/old/rust && cargo build --locked --offline)
-git init /tmp/rsi-000/candidate && git -C /tmp/rsi-000/candidate fetch "$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
+git init /tmp/rsi-000/candidate && git -C /tmp/rsi-000/candidate fetch --depth=1 "file://$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
 git -C /tmp/rsi-000/candidate checkout -b candidate FETCH_HEAD
 git -C /tmp/rsi-000/candidate apply "$PWD/experiments/rsi-000/candidate.diff"
 (cd /tmp/rsi-000/candidate/rust && cargo build --locked --offline)
@@ -136,15 +152,17 @@ git -C /tmp/rsi-000/candidate apply "$PWD/experiments/rsi-000/candidate.diff"
 python3 experiments/rsi-000/assert_brief.py /tmp/rsi-000/old/target/debug/harness --root /tmp/rsi-000/w-old
 python3 experiments/rsi-000/assert_brief.py /tmp/rsi-000/candidate/target/debug/harness --root /tmp/rsi-000/w-cand
 
-# 3) 门禁（机器级锁；两个并发 make verify 会互相踩 golden 席位）
-cd /tmp/rsi-000/candidate && sh /tmp/harness-verify-locked.sh make verify
+# 3) 门禁。当时用的是作者机器上的锁脚本 /tmp/harness-verify-locked.sh（不在仓库里），因为那时两个并发
+#    make verify 会互相踩 golden 席位；#18 之后每次回放用自己的席位，当前的 make verify 自己经
+#    `harness queue run` 排队取门禁席位，直接跑即可。
+cd /tmp/rsi-000/candidate && make verify
 ```
 
 用 `harness prove` 留证据（替换 `<label>` 与命令即可）：
 
 ```sh
 harness prove --label "rsi-000 frozen assertions on candidate" --timeout 5 -- python3 experiments/rsi-000/assert_brief.py /tmp/rsi-000/candidate/target/debug/harness --root /tmp/rsi-000/w-cand --out /tmp/rsi-000/assert-cand.json
-harness prove --label "rsi-000 candidate make verify" --timeout 45 -- sh /tmp/harness-verify-locked.sh make verify
+harness prove --label "rsi-000 candidate make verify" --timeout 45 -- make verify
 harness evidence show E-20261220-c78417
 ```
 

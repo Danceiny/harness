@@ -1308,6 +1308,7 @@
   },
   "notes": {
     "sampler": "concurrent r1 foreign_max=1 was a false positive of the first sampler (an operator monitoring shell whose argv contained 'cargo test'); fixed to count only real verify process trees. serial r2 (foreign_max=3) and crosstalk (foreign_max=3) had a real foreign make verify from another session on the machine (environment_note set); both lanes still exit 0 with gate times in range.",
-    "exit_code_crosstalk": "make returns 2 when its rust-test recipe fails (the cargo test golden failure is inside); lane A 0 vs lane B 2."
+    "exit_code_crosstalk": "make returns 2 when its rust-test recipe fails (the cargo test golden failure is inside); lane A 0 vs lane B 2.",
+    "re_verification_2026_12_24": "2026-12-24, main ec499cd, harness 0.2.8; every number above is the 2026-12-21 measurement and was not re-measured. answers.lease_or_isolation is out of date on main: harness verify and make verify take a per-place gate slot (18efbb9, #113); dod-cache.json and dod-last.json are per checkout under a lock (fd5200e), task.json is merged under a lock and focus is per checkout under a lock (0f04650, 29c388c); journal appends stay shared, one whole-line write each. Today's make verify (harness queue run -- make rust-test: scripts/rust-test.sh) runs the parts side by side, so the lib/golden split above (serial cargo gate) does not carry over. See measurement.md and README.md (same date)."
   }
 }

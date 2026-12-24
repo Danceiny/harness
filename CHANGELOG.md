@@ -25,6 +25,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A blind seed bundle no longer hands out an answer as a diff (#16).** `harness rsi seeds --blind` bundled a task
+  whose starting commit is another bundled task's fix, so diffing the two starting trees gave that fix away. It now
+  holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the
+  bundle's manifest too. The ZCode replay seed's hidden acceptance had been edited to follow main and failed on its
+  own fix; it checks the wiring again, and `--verify` is 4 of 4.
+- **`harness rsi sample` takes a relative directory.** `harness rsi sample ./dir` failed at `git init`.
+- **The session brief keeps its closing line again (#15).** The brief grew (the priority ladder, the approval
+  in the authorization line, the task's priority and time used) until a full task filled the 2000-character
+  budget and its last line, ``Method: … Done is `harness done`, never a sentence.``, was the first to go, as before
+  RSI-000's fix. That line now keeps its room: an optional line above it is left out first. The default
+  `[brief] max_chars` is 2400, so a full task's handoff, ladder and closing line fit. **If you relied on it:** set
+  `[brief] max_chars = 2000` in `engineer.toml`.
 - **Your approvals are protected under every path an agent may write.** With `HARNESS_HOME` set, a command could write
   `$HARNESS_HOME/engineers/<name>/auth.json` and so approve itself. A program that named `~/.harness/…/secret-leases.json`
   could allow itself a credential. Both are refused now.

@@ -1,8 +1,14 @@
 #!/bin/sh
-# Measure the shared-seat contention of #9 (two worktrees running `make verify` at once)
-# and the serial control (#18). Scaled-down reproduction: each worker holds a machine-wide
-# seat lock (the seat is the fixed golden replay directory /tmp/harness-golden/<case> that
-# concurrent `make verify` runs corrupt) and then writes its own result file.
+# A synthetic model of the pre-fix fixed seat — not a measurement of harness. It never runs
+# harness or `make verify`: two scripted workers contend on a modelled seat lock standing for
+# the fixed golden replay directory /tmp/harness-golden/<case> that concurrent `make verify`
+# runs corrupted before d5cb9de (process-private seats, released in 0.2.1), so the contention
+# is reproduced by construction. The real #18 measurement — the full `make verify`, concurrent
+# vs serial, with evidence ids — is experiments/rsi-006/results/full-gate-metrics.json.
+#
+# What it models: the shared-seat contention of #9 (two worktrees running `make verify` at
+# once) and the serial control (#18). Each worker holds a machine-wide seat lock and then
+# writes its own result file.
 #
 # The concurrent run is made deterministic without timers: worker A takes the seat and
 # keeps it until worker B has been refused the lock at least once (B writes the .b-refused
@@ -119,7 +125,7 @@ run_mode() {  # run_mode MODE
   fi
 }
 
-echo "# SELL-04 #9/#18 measurement (shared-seat contention, scaled reproduction)"
+echo "# SELL-04 #9/#18 shared-seat contention: a synthetic model of the pre-fix fixed seat, not a harness measurement (real #18 numbers: experiments/rsi-006/results/full-gate-metrics.json)"
 echo "seat=$ROOT/seat"
 echo "seat_seconds=$SEAT_SECONDS"
 run_mode concurrent

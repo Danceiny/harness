@@ -13,9 +13,14 @@
 #
 # --out        scratch directory for intermediate outputs (default: a mktemp directory)
 # --results    where decision.json / decision.md / candidate-for-25.json / remeasure.json /
-#              dry-run.json / trial-signal.json are written (default: experiments/sell-07/results)
+#              dry-run.json / trial-signal.json are written (default: <out>/results). The committed
+#              copy is refreshed only when asked: --results experiments/sell-07/results
 # --no-trial   skip the SELL-05 timed trial action and use the recorded trial result
 #              (results/trial-signal.json) instead of running it again
+#
+# The trial signal records the harness version the trial built (try.sh's `version=` line). A
+# version other than the frozen fixed_design.harness_version is a recorded deviation in
+# dry-run.json (check-freeze lists it under `deviations`); it does not fail the dry run.
 #
 # Exit 0 when every step passes and the expected decisions/verdicts hold; 1 otherwise.
 set -eu
@@ -23,7 +28,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 OUT=""
-RESULTS="$HERE/results"
+RESULTS=""
 RUN_TRIAL=1
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -36,6 +41,7 @@ done
 if [ -z "$OUT" ]; then OUT="$(mktemp -d "${TMPDIR:-/tmp}/sell07-dry-run.XXXXXX")"; fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd -P)"
+if [ -z "$RESULTS" ]; then RESULTS="$OUT/results"; fi
 case "$RESULTS" in
   /*) ;;
   *) RESULTS="$(pwd -P)/$RESULTS" ;;
@@ -93,6 +99,9 @@ if [ "$RUN_TRIAL" = 1 ]; then
   T1="$(date +%s)"
   TRIAL_SECONDS="$((T1 - T0))"
   LAST="$(tail -1 "$TRIAL_LOG" | tr -d '\r')"
+  # The version the trial built and tested: try.sh prints `commit=... version=...` (rust/Cargo.toml).
+  TRIAL_VERSION="$(sed -n 's/^commit=[^ ]* version=\([^ ]*\).*/\1/p' "$TRIAL_LOG" | head -1)"
+  if [ -z "$TRIAL_VERSION" ]; then TRIAL_VERSION="unknown"; fi
   if [ "$TRIAL_STATUS" = "pass" ] && [ "$LAST" = "sell05-try-ok" ]; then
     REACHED=1
     FAILED_JSON="[]"
@@ -100,13 +109,13 @@ if [ "$RUN_TRIAL" = 1 ]; then
     REACHED=0
     FAILED_JSON="[\"trial action did not print sell05-try-ok (status=$TRIAL_STATUS last=$LAST)\"]"
   fi
-  printf '{"started":1,"reached_expected_output":%s,"failed":%s,"action":"sh experiments/sell-05/try.sh","expected_output":"sell05-try-ok","duration_s":%s,"status":"%s","log":"results/trial.log"}\n' \
-    "$REACHED" "$FAILED_JSON" "$TRIAL_SECONDS" "$TRIAL_STATUS" > "$OUT/trial-signal.json"
+  printf '{"started":1,"reached_expected_output":%s,"failed":%s,"action":"sh experiments/sell-05/try.sh","expected_output":"sell05-try-ok","duration_s":%s,"status":"%s","harness_version":"%s","log":"results/trial.log"}\n' \
+    "$REACHED" "$FAILED_JSON" "$TRIAL_SECONDS" "$TRIAL_STATUS" "$TRIAL_VERSION" > "$OUT/trial-signal.json"
   cp "$OUT/trial-signal.json" "$RESULTS/trial-signal.json"
   # Sanitize the log: replace the scratch path with <scratch> so no machine path is committed.
   sed "s|$OUT|<scratch>|g" "$TRIAL_LOG" > "$RESULTS/trial.log"
   TRIAL_SIGNAL="$OUT/trial-signal.json"
-  echo "step=trial_action status=$TRIAL_STATUS last=$LAST duration_s=$TRIAL_SECONDS"
+  echo "step=trial_action status=$TRIAL_STATUS last=$LAST duration_s=$TRIAL_SECONDS harness_version=$TRIAL_VERSION"
 else
   if [ ! -f "$TRIAL_SIGNAL" ]; then TRIAL_SIGNAL="$RECORDED_TRIAL"; fi
   if [ ! -f "$TRIAL_SIGNAL" ]; then echo "run_dry_run: --no-trial needs results/trial-signal.json" >&2; exit 2; fi
@@ -119,22 +128,38 @@ python3 "$HERE/feedback.py" decide --freeze "$HERE/FREEZE.json" --rules "$HERE/r
   --out "$RESULTS/decision.json" --md "$RESULTS/decision.md" \
   --candidate-out "$RESULTS/candidate-for-25.json" \
   --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-echo "step=decide wrote=results/decision.json"
+echo "step=decide wrote=$RESULTS/decision.json"
 
 # 6. Next-round re-measurement of the same metric against the baseline round.
 python3 "$HERE/feedback.py" remeasure --freeze "$HERE/FREEZE.json" --rules "$HERE/rules.json" \
   --baseline "$RESULTS/decision.json" --round "$HERE/samples/next-round/round.json" \
   --out "$RESULTS/remeasure.json" --md "$RESULTS/remeasure.md" \
   --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-echo "step=remeasure wrote=results/remeasure.json"
+echo "step=remeasure wrote=$RESULTS/remeasure.json"
 
 FINISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 END_EPOCH="$(date +%s)"
 DURATION="$((END_EPOCH - START_EPOCH))"
-python3 - "$OUT" "$RESULTS" "$STARTED_AT" "$FINISHED_AT" "$DURATION" "$TRIAL_STATUS" "$TRIAL_SECONDS" "$HERE" <<'PY'
-import json, os, subprocess, sys
-out, results, started_at, finished_at, duration, trial_status, trial_seconds, here = sys.argv[1:9]
+python3 - "$OUT" "$RESULTS" "$STARTED_AT" "$FINISHED_AT" "$DURATION" "$TRIAL_STATUS" "$TRIAL_SECONDS" "$HERE" "$TRIAL_SIGNAL" <<'PY'
+import json, os, re, subprocess, sys
+out, results, started_at, finished_at, duration, trial_status, trial_seconds, here, trial_signal_path = sys.argv[1:10]
 here = os.path.abspath(here)
+
+def trial_harness_version(signal_path):
+    """The harness version the trial built: the signal's harness_version, else the `version=`
+    that try.sh printed in the trial.log beside the signal (signals recorded before the field)."""
+    try:
+        signal = json.load(open(signal_path, encoding="utf-8"))
+    except (OSError, ValueError):
+        signal = {}
+    if signal.get("harness_version"):
+        return signal["harness_version"], "trial-signal.json"
+    log = os.path.join(os.path.dirname(os.path.abspath(signal_path)), "trial.log")
+    try:
+        match = re.search(r"^commit=\S* version=(\S+)", open(log, encoding="utf-8").read(), re.M)
+    except OSError:
+        match = None
+    return (match.group(1), "trial.log") if match else ("unknown", "not recorded")
 freeze = json.load(open(os.path.join(here, "FREEZE.json"), encoding="utf-8"))
 rules = json.load(open(os.path.join(here, "rules.json"), encoding="utf-8"))
 decision = json.load(open(os.path.join(results, "decision.json"), encoding="utf-8"))
@@ -194,7 +219,9 @@ doc = {
     "freeze_digest": decision["freeze"]["freeze_digest"],
     "rules_sha256": decision["freeze"]["rules_sha256"],
     "frozen_at": freeze["frozen_at"],
-    "trial_action": {"status": trial_status, "duration_s": int(trial_seconds), "expected_output": "sell05-try-ok"},
+    "trial_action": {"status": trial_status, "duration_s": int(trial_seconds), "expected_output": "sell05-try-ok",
+                     "harness_version": trial_harness_version(trial_signal_path)[0],
+                     "harness_version_source": trial_harness_version(trial_signal_path)[1]},
     "results": {
         "arm_a": {"variant": "A-coordination-cost", "numerator": ma["numerator"], "denominator": ma["denominator"], "rate": ma["rate"], "outcome": a["outcome"], "action": a["action"]},
         "arm_b": {"variant": "B-locate-the-wait", "numerator": mb["numerator"], "denominator": mb["denominator"], "rate": mb["rate"], "outcome": b["outcome"], "action": b["action"]},
@@ -218,6 +245,7 @@ if not freeze_after.get("ok") or not freeze_after.get("frozen_before_dry_run"):
 doc["problems"] = problems
 doc["ok"] = not problems
 doc["frozen_before_dry_run"] = freeze_after.get("frozen_before_dry_run")
+doc["deviations"] = freeze_after.get("deviations", [])
 doc["freeze_check_after"] = freeze_after
 with open(os.path.join(results, "dry-run.json"), "w", encoding="utf-8") as handle:
     handle.write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
@@ -225,8 +253,11 @@ with open(os.path.join(results, "dry-run.json"), "w", encoding="utf-8") as handl
 if problems:
     print("sell07-dry-run-failed problems=%s" % "; ".join(problems))
     sys.exit(1)
-print("sell07-dry-run-ok started_at=%s frozen_at=%s arm_a=%d/%d=%.4f(%s->%s) arm_b=%d/%d=%.4f(%s->%s) candidate=%s next_round=%d/%d=%.4f delta=%+.2fpp verdict=%s trial=%s duration_s=%s" % (
+print("sell07-dry-run-ok started_at=%s frozen_at=%s arm_a=%d/%d=%.4f(%s->%s) arm_b=%d/%d=%.4f(%s->%s) candidate=%s next_round=%d/%d=%.4f delta=%+.2fpp verdict=%s trial=%s duration_s=%s harness_version=%s deviations=%d" % (
     started_at, freeze["frozen_at"], ma["numerator"], ma["denominator"], ma["rate"], a["outcome"], a["action"],
     mb["numerator"], mb["denominator"], mb["rate"], b["outcome"], b["action"], candidate["id"],
-    mn["numerator"], mn["denominator"], mn["rate"], nr["delta_pp"], remeasure["verdict"], trial_status, duration))
+    mn["numerator"], mn["denominator"], mn["rate"], nr["delta_pp"], remeasure["verdict"], trial_status, duration,
+    doc["trial_action"]["harness_version"], len(doc["deviations"])))
+for deviation in doc["deviations"]:
+    print("sell07-deviation %s" % deviation)
 PY

@@ -116,6 +116,12 @@ source candidate -> both binaries built -> hidden cases (today)
 On 2026-12-24 at `0491cb0`, on Linux: 109 unit tests selected by `evolve`, `correct::` and `rsi` passed, and so did
 the `rsi_seeds`, `rsi_reverify`, `rsi_compare` and `rsi_013` integration tests (29 tests).
 
+On 2026-12-24 at `e3bb7d7` plus the adoption gate, on Linux: `make verify` passed (1372 unit tests in 56 parts,
+0 failed; golden corpus and documentation included). `harness rsi adopt` now refuses a source candidate without an
+independent `rsi reverify` accept bound to the same base/candidate SHAs and diff hash, and `rsi reverify` records a
+rollback demonstration whose failure is a reject reason; the end-to-end stitch (verifier report → adoption) is tested
+on a toy two-commit repository, not yet replayed through `experiments/rsi-011/run.sh`.
+
 Past results, each with its own limits:
 
 - [RSI-011](../../experiments/rsi-011/README.md), 2026-12-21: the re-check accepted one known fix and stopped three

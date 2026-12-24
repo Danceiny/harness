@@ -1319,16 +1319,21 @@ pub fn adopt(
         );
     }
     validate_submission(candidate)?;
-    adopt_validated(project, candidate, None, baseline)
+    adopt_validated(project, candidate, None, baseline, None)
 }
 
 /// Adopt a candidate that `check_any` already validated: for a v1 source candidate the
 /// binding (base, candidate, diff, scope, round, rollback) is carried into the owner ask.
 /// Never writes the base branch, never merges, never auto-writes any target.
+///
+/// A v1 source candidate also needs an independent reverification report that accepts exactly
+/// this binding (`reverify`, default `<dir>/reverify/report.json`); see
+/// [`crate::rsi_reverify::accepted_report`].
 pub fn adopt_checked(
     project: &Project,
     checked: &Checked,
     baseline: Option<&Path>,
+    reverify: Option<&Path>,
 ) -> Result<AdoptReport> {
     let candidate = checked.candidate();
     if candidate.schema == SCHEMA_V1 {
@@ -1336,7 +1341,7 @@ pub fn adopt_checked(
     } else {
         validate_submission(candidate)?;
     }
-    adopt_validated(project, candidate, checked.source(), baseline)
+    adopt_validated(project, candidate, checked.source(), baseline, reverify)
 }
 
 fn adopt_validated(
@@ -1344,7 +1349,28 @@ fn adopt_validated(
     candidate: &Candidate,
     source: Option<&SourceReport>,
     baseline: Option<&Path>,
+    reverify: Option<&Path>,
 ) -> Result<AdoptReport> {
+    // A source candidate reaches an owner decision only behind an independent verifier's accept.
+    // This runs before anything is filed or logged: a missing, stale or rejecting report stops
+    // adoption here.
+    let accepted = match source {
+        Some(report) => {
+            let path = match reverify {
+                Some(path) => path.to_path_buf(),
+                None => report.manifest_dir.join(crate::rsi_reverify::DEFAULT_REPORT_PATH),
+            };
+            Some(crate::rsi_reverify::accepted_report(
+                &path,
+                &candidate.id,
+                candidate.host.trim(),
+                &report.base_sha,
+                &report.candidate_sha,
+                &report.diff_sha256,
+            )?)
+        }
+        None => None,
+    };
 
     let focused = crate::tasks::focused_in(&project.root);
     if let Some(task) = focused.as_ref() {
@@ -1397,13 +1423,37 @@ fn adopt_validated(
                 "owner",
                 "rsi-adopt-source",
                 &format!(
-                    "{} — review the PR draft (`harness rsi pr <dir>`), run `harness rsi rollback <dir>`, then merge by hand onto {} if accepted; harness never writes {} or merges",
+                    "{}{} — review the PR draft (`harness rsi pr <dir>`), run `harness rsi rollback <dir>`, then merge by hand onto {} if accepted; harness never writes {} or merges",
                     util::one_line(&candidate.hypothesis, 200),
+                    accepted
+                        .as_ref()
+                        .map(|accepted| format!(
+                            " — reverified accept by {} (fold {}, {}) ",
+                            accepted.verifier, accepted.fold, accepted.path
+                        ))
+                        .unwrap_or_default(),
                     report.base_ref,
                     report.base_ref
                 ),
                 None,
             )?;
+            if let Some(accepted) = accepted.as_ref() {
+                steps.push(format!(
+                    "independent reverification: {} by {} (fold {}, {} repeat(s), mean delta {:+.2} >= min_gain {:.2}, rollback {}) — {}",
+                    accepted.path,
+                    accepted.verifier,
+                    accepted.fold,
+                    accepted.repeats,
+                    accepted.mean_delta,
+                    accepted.min_gain,
+                    if accepted.rollback_restored { "restored the base tree" } else { "not demonstrated" },
+                    if accepted.evidence.is_empty() {
+                        "no evidence ids recorded".to_string()
+                    } else {
+                        format!("evidence: {}", accepted.evidence.join(", "))
+                    }
+                ));
+            }
             steps.push(format!(
                 "PR draft: run `harness rsi pr <dir>`; changed files: {}",
                 report.changed_files.join(", ")
@@ -1509,6 +1559,11 @@ fn adopt_validated(
         fields.push(("candidate_sha", Value::String(report.candidate_sha.clone())));
         fields.push(("diff_sha256", Value::String(report.diff_sha256.clone())));
         fields.push(("round", Value::String(report.round_id.clone())));
+    }
+    if let Some(accepted) = accepted.as_ref() {
+        fields.push(("verifier", Value::String(accepted.verifier.clone())));
+        fields.push(("reverify_report", Value::String(accepted.path.clone())));
+        fields.push(("fold", Value::String(accepted.fold.clone())));
     }
     crate::journal::log("rsi.adopt", Some(project), fields);
     Ok(AdoptReport {
@@ -1795,6 +1850,57 @@ mod tests {
             })
         }
 
+        /// A verifier-side report that accepts exactly this candidate's binding.
+        fn reverify_report(&self) -> Value {
+            json!({
+                "schema": crate::rsi_reverify::REPORT_SCHEMA,
+                "candidate": "cand_src_1",
+                "parties": {"author": "gear", "verifier": "owl"},
+                "base_sha": self.base,
+                "candidate_sha": self.candidate,
+                "diff_sha256": self.diff,
+                "fold": "fold-a",
+                "repeats": 2,
+                "min_gain": 1.0,
+                "quality": {"mean_delta": 4.0, "min_gain": 1.0},
+                "rollback": {"restored": true, "problem": ""},
+                "verdict": {
+                    "decision": "accept",
+                    "reasons": ["mean quality gain 4.00 >= pre-declared min_gain 1.00"],
+                    "evidence": ["E-20261224-aaaaaa", "E-20261224-bbbbbb"]
+                }
+            })
+        }
+
+        /// Write a verifier report where `rsi adopt` looks for it by default.
+        fn write_reverify(&self, report: &Value) -> PathBuf {
+            let path = self
+                .manifest_dir
+                .join(crate::rsi_reverify::DEFAULT_REPORT_PATH);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, serde_json::to_string_pretty(report).unwrap()).unwrap();
+            path
+        }
+
+        /// Focus a task to hang the owner-decision ask on; returns its id.
+        fn focus_task(&self) -> String {
+            let task = crate::tasks::create(
+                &self.root,
+                None,
+                "Review source candidate",
+                "",
+                "",
+                None,
+                true,
+                &["review"],
+                &[],
+                &[],
+                Some(true),
+            )
+            .unwrap();
+            task.id
+        }
+
         fn write_manifest(&self, manifest: &Value) -> PathBuf {
             let path = self.manifest_dir.join("manifest.json");
             fs::write(&path, serde_json::to_string_pretty(manifest).unwrap()).unwrap();
@@ -2037,30 +2143,25 @@ mod tests {
     fn adopt_source_files_an_owner_ask_and_never_writes_the_base_branch() {
         let world = SourceWorld::new("rsi-src-adopt-");
         let project = Project::new(&world.root);
-        let task = crate::tasks::create(
-            &world.root,
-            None,
-            "Review source candidate",
-            "",
-            "",
-            None,
-            true,
-            &["review"],
-            &[],
-            &[],
-            Some(true),
-        )
-        .unwrap();
-        assert_eq!(crate::tasks::focused_in(&world.root).unwrap().id, task.id);
+        let task_id = world.focus_task();
+        assert_eq!(crate::tasks::focused_in(&world.root).unwrap().id, task_id);
+        let report_path = world.write_reverify(&world.reverify_report());
         let checked = world.check(&world.manifest()).unwrap();
         let main_before = util::git_head(&world.root);
         let worktrees_before = git_ok(&world.root, &["worktree", "list", "--porcelain"])
             .lines()
             .filter(|line| line.starts_with("worktree "))
             .count();
-        let report = adopt_checked(&project, &checked, None).unwrap();
+        let report = adopt_checked(&project, &checked, None, None).unwrap();
         assert!(report.needs_owner, "{report:?}");
         let joined = report.steps.join("\n");
+        assert!(
+            joined.contains("independent reverification")
+                && joined.contains("by owl")
+                && joined.contains(&report_path.to_string_lossy().into_owned())
+                && joined.contains("E-20261224-aaaaaa"),
+            "{joined}"
+        );
         assert!(joined.contains("PR draft"), "{joined}");
         assert!(joined.contains("rollback demo"), "{joined}");
         assert!(joined.contains("harness did not write main and did not merge"), "{joined}");
@@ -2078,7 +2179,7 @@ mod tests {
             .filter(|line| line.starts_with("worktree "))
             .count();
         assert_eq!(worktrees_after, worktrees_before, "adopt creates no worktrees");
-        let asks = crate::asks::load(&task.id).unwrap();
+        let asks = crate::asks::load(&task_id).unwrap();
         assert_eq!(asks.len(), 1);
         assert!(asks[0].what.contains("RSI source candidate cand_src_1"), "{}", asks[0].what);
         assert!(asks[0].what.contains(&world.base[..12]), "{}", asks[0].what);
@@ -2087,6 +2188,139 @@ mod tests {
         let records = crate::journal::tail(20, &["rsi.adopt"], "");
         assert!(!records.is_empty());
         assert_eq!(records.last().unwrap()["base_sha"], world.base.as_str());
+        assert_eq!(records.last().unwrap()["verifier"], "owl");
+    }
+
+    /// The adoption gate: a source candidate reaches an owner decision only behind an
+    /// independent verifier's accept, bound to the same base/candidate SHAs and diff hash.
+    #[test]
+    fn adopt_source_without_a_reverification_report_is_refused() {
+        let world = SourceWorld::new("rsi-src-adopt-none-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        let checked = world.check(&world.manifest()).unwrap();
+        let error = adopt_checked(&project, &checked, None, None)
+            .expect_err("adoption without a reverification report must be refused")
+            .message;
+        assert!(error.contains("needs an independent reverification report"), "{error}");
+        assert!(error.contains("reverify/report.json"), "{error}");
+        assert!(error.contains("harness rsi reverify"), "{error}");
+        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        // A path that was given but does not exist is named too.
+        let elsewhere = world.manifest_dir.join("elsewhere.json");
+        let error = adopt_checked(&project, &checked, None, Some(&elsewhere))
+            .expect_err("a missing report must be refused")
+            .message;
+        assert!(error.contains("elsewhere.json"), "{error}");
+    }
+
+    #[test]
+    fn adopt_source_refuses_a_report_bound_to_other_shas_or_another_diff() {
+        let mut world = SourceWorld::new("rsi-src-adopt-drift-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        // A report for the candidate as it was one commit ago.
+        let stale = world.reverify_report();
+        world.commit_more("src/app.txt", "hello world again\n");
+        let path = world.write_reverify(&stale);
+        let checked = world.check(&world.manifest()).unwrap();
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report bound to another candidate_sha must be refused")
+            .message;
+        assert!(error.contains("was not produced for this candidate"), "{error}");
+        assert!(error.contains("candidate_sha"), "{error}");
+        assert!(error.contains(&path.to_string_lossy().into_owned()), "{error}");
+
+        // Same SHAs, a different diff hash: the diff under review is not the one measured.
+        let mut tampered = world.reverify_report();
+        tampered["diff_sha256"] = json!("f".repeat(64));
+        let path = world.write_reverify(&tampered);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report bound to another diff must be refused")
+            .message;
+        assert!(error.contains("diff_sha256"), "{error}");
+
+        // A report about somebody else's candidate.
+        let mut other = world.reverify_report();
+        other["candidate"] = json!("cand_other");
+        let path = world.write_reverify(&other);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report about another candidate must be refused")
+            .message;
+        assert!(error.contains("cand_other"), "{error}");
+        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+    }
+
+    #[test]
+    fn adopt_source_refuses_a_reject_or_insufficient_report_and_cites_it() {
+        let world = SourceWorld::new("rsi-src-adopt-reject-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        let checked = world.check(&world.manifest()).unwrap();
+        let mut rejected = world.reverify_report();
+        rejected["verdict"] = json!({
+            "decision": "reject",
+            "reasons": [
+                "rollback demonstration did not restore the base tree: reverted tree differs",
+                "counterexample screen hardcoding hit: adds fixture literal"
+            ],
+            "evidence": ["E-20261224-cccccc"]
+        });
+        let path = world.write_reverify(&rejected);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a reject report must block adoption")
+            .message;
+        assert!(error.contains("says reject"), "{error}");
+        assert!(error.contains("rollback demonstration did not restore the base tree"), "{error}");
+        assert!(error.contains("E-20261224-cccccc"), "{error}");
+
+        let mut thin = world.reverify_report();
+        thin["verdict"] = json!({
+            "decision": "insufficient-evidence",
+            "reasons": ["only 1 paired repeat(s); the pre-declared minimum is 2"],
+            "evidence": []
+        });
+        let path = world.write_reverify(&thin);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("an insufficient-evidence report must block adoption")
+            .message;
+        assert!(error.contains("says insufficient-evidence"), "{error}");
+        assert!(error.contains("pre-declared minimum is 2"), "{error}");
+        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+    }
+
+    #[test]
+    fn adopt_source_refuses_a_report_the_candidates_own_author_produced() {
+        let world = SourceWorld::new("rsi-src-adopt-self-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        let checked = world.check(&world.manifest()).unwrap();
+        let mut own = world.reverify_report();
+        own["parties"] = json!({"author": "gear", "verifier": "Gear"});
+        let path = world.write_reverify(&own);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("the author may not verify its own candidate")
+            .message;
+        assert!(error.contains("produced by the candidate's own author"), "{error}");
+
+        // A report by a verifier who reverified somebody else's candidate is refused too.
+        let mut foreign = world.reverify_report();
+        foreign["parties"] = json!({"author": "sage", "verifier": "owl"});
+        let path = world.write_reverify(&foreign);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report about another author's candidate must be refused")
+            .message;
+        assert!(error.contains("\"sage\""), "{error}");
+
+        // And one that names no verifier at all.
+        let mut nameless = world.reverify_report();
+        nameless["parties"] = json!({"author": "gear", "verifier": ""});
+        let path = world.write_reverify(&nameless);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report with no verifier must be refused")
+            .message;
+        assert!(error.contains("names no verifier"), "{error}");
+        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
     }
 
     #[test]

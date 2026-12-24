@@ -112,7 +112,7 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
         .given("task")
         .map(str::to_string)
         .unwrap_or_else(|| crate::tasks::get_focus());
-    let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
+    let (session, session_source) = resolve_session();
     let outcome = worker::use_tool(
         &mut record,
         &home,
@@ -141,6 +141,19 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
         record.owner,
         record.org
     ));
+    match session_source {
+        SessionSource::Env => {}
+        SessionSource::Noted(agent) => say(&format!(
+            "  session {} — HARNESS_SESSION was empty; read from the {agent} session noted by its \
+             session-start hook for the agent process above this command",
+            step.session
+        )),
+        SessionSource::Unresolved => say(
+            "  session not recorded: HARNESS_SESSION is empty and no agent session was noted above this \
+             command (its session-start hook did not run here) — not guessed; run it inside the agent \
+             session, or with HARNESS_SESSION set",
+        ),
+    }
     if step.version == worker::UNKNOWN_VERSION {
         say("  version not given: recorded as \"unknown\" — pass --version so this step is traceable");
     }
@@ -157,6 +170,31 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
         (None, _) => say(&format!("  authority baseline {}", step.authority)),
     }
     Ok(EXIT_OK)
+}
+
+/// Where `worker use` found the session it records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SessionSource {
+    /// `HARNESS_SESSION`, as hooks and Claude Code's env file export it.
+    Env,
+    /// The session the session-start hook noted for the agent process above this command.
+    Noted(String),
+    /// Neither: the step is recorded without a session rather than with a guessed one.
+    Unresolved,
+}
+
+/// The agent session a step runs in: `HARNESS_SESSION` when set, else the session the agent's
+/// session-start hook noted for the agent process this command runs under, else none. Never the
+/// session that claimed the task: after a tool switch that is the previous tool's session.
+fn resolve_session() -> (String, SessionSource) {
+    let from_env = crate::tasks::current_session();
+    if !from_env.is_empty() {
+        return (from_env, SessionSource::Env);
+    }
+    match auth::noted_session() {
+        Some((agent, session)) => (session, SessionSource::Noted(agent)),
+        None => (String::new(), SessionSource::Unresolved),
+    }
 }
 
 pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
@@ -180,25 +218,54 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
     )?;
     let item = &outcome.deliverable;
     let revision = item.versions.last().map(|v| v.revision).unwrap_or(1);
+    // The delivery is booked in the worker record and in the round ledger together: a round that
+    // cannot take the mark refuses the delivery before either is written.
+    let round = record.round.trim().to_string();
+    if !round.is_empty() {
+        crate::economics::ledger::load_budget(&round).map_err(|error| {
+            HarnessError::new(format!(
+                "{} — not delivered: this worker's round `{round}` must exist so the delivery is booked \
+                 in the record and the ledger together (`harness worker use --round <id>` names another)",
+                error.message
+            ))
+        })?;
+    }
     if outcome.already_recorded {
         say(&format!(
             "Already recorded {} {} · revision {} · sha256 {} · delivery {} — the same content, not added twice",
             item.id, item.path, revision, item.sha256, item.delivery
         ));
-        return Ok(EXIT_OK);
+    } else {
+        worker::save_in(&home, &record)?;
+        say(&format!(
+            "{} {} {} · revision {} · sha256 {} · {} byte(s) · delivery {}",
+            if outcome.new_revision { "Revised" } else { "Recorded" },
+            item.id,
+            item.path,
+            revision,
+            item.sha256,
+            item.bytes,
+            item.delivery
+        ));
     }
-    worker::save_in(&home, &record)?;
-    say(&format!(
-        "{} {} {} · revision {} · sha256 {} · {} byte(s) · delivery {}",
-        if outcome.new_revision { "Revised" } else { "Recorded" },
-        item.id,
-        item.path,
-        revision,
-        item.sha256,
-        item.bytes,
-        item.delivery
-    ));
+    say(&effective_line(&round, &item.delivery)?);
     Ok(EXIT_OK)
+}
+
+/// Mark a delivery effective in the worker's round, once, and say what happened: the same key
+/// `harness economics reconcile` counts, so a scheduler cannot book it in one place only.
+fn effective_line(round: &str, delivery: &str) -> Result<String> {
+    if round.is_empty() {
+        return Ok(format!(
+            "  delivery {delivery} not marked effective: this worker names no round (`harness worker use \
+             --round <id>`, or `harness economics round --id <id> --effective {delivery}`)"
+        ));
+    }
+    Ok(if crate::economics::ledger::mark_effective(round, delivery)? {
+        format!("  effective delivery {delivery} marked in round {round} — `harness economics reconcile --round {round}` counts it once")
+    } else {
+        format!("  delivery {delivery} already effective in round {round} — counted once")
+    })
 }
 
 /// The worker whose home a read-only command names: this engineer's, or `--worker <name>` on the
@@ -684,6 +751,112 @@ mod tests {
         let (code, out, _err) = cli(&["worker", "check"]);
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
         assert!(out.contains("deliverable D1 (client.py) changed on disk"), "{out}");
+    }
+
+    #[test]
+    fn worker_use_records_the_noted_agent_session_when_harness_session_is_empty() {
+        let mut home = scratch_home("cmd-worker-session-");
+        home.set_more("HARNESS_SESSION", "");
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        // No session anywhere: recorded without one, and said so — never guessed.
+        let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("session not recorded: HARNESS_SESSION is empty"), "{out}");
+        assert_eq!(worker::load().unwrap().unwrap().executions[0].session, "");
+        // The agent process above this command was noted by its session-start hook (as
+        // `auth::note_agent` writes it): its session is the step's.
+        let parent = unsafe { libc::getppid() } as u32;
+        let (_, started, _) = crate::lineage::describe(parent).expect("the parent is alive");
+        let state = paths::auth_state();
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        util::write_json(
+            &state,
+            &serde_json::json!({
+                "requests": {}, "streaks": {}, "grants": [],
+                "agents": [{"pid": parent, "started": started, "name": "codex", "agent": "codex",
+                            "session": "S-codex-1", "noted": "2026-12-24T10:00:00Z"}]
+            }),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("session S-codex-1 — HARNESS_SESSION was empty; read from the codex session"), "{out}");
+        assert_eq!(worker::load().unwrap().unwrap().executions[1].session, "S-codex-1");
+        // HARNESS_SESSION, when set, is the session: the hooks and Claude Code's env file export it.
+        home.set_more("HARNESS_SESSION", "S-claude-9");
+        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(!out.contains("session not recorded") && !out.contains("HARNESS_SESSION was empty"), "{out}");
+        assert_eq!(worker::load().unwrap().unwrap().executions[2].session, "S-claude-9");
+    }
+
+    #[test]
+    fn worker_deliver_marks_the_delivery_effective_in_the_round_once() {
+        let home = scratch_home("cmd-worker-effective-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("reply.md"), "Refund approved.\n").unwrap();
+        let (code, _, err) = cli(&["worker", "init", "--org", "pinecone-desk", "--round", "org02-desk"]);
+        assert_eq!(code, 0, "{err}");
+        let root_text = root.to_string_lossy().into_owned();
+        let reply = root.join("reply.md").to_string_lossy().into_owned();
+        let deliver = || cli(&["worker", "deliver", &reply, "--delivery", "mainline:desk-run-1", "--root", &root_text]);
+        // The round does not exist yet: refused before anything is booked in either place.
+        let (code, out, err) = deliver();
+        assert_ne!(code, 0, "{out}");
+        assert!(err.contains("not delivered: this worker's round `org02-desk` must exist"), "{err}");
+        assert!(worker::load().unwrap().unwrap().deliverables.is_empty(), "nothing booked in the record");
+        let (code, out, err) = cli(&["economics", "round", "--id", "org02-desk", "--tokens", "100000", "--cost", "2.00"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let (code, out, err) = cli(&["economics", "reserve", "--round", "org02-desk", "--call", "c1", "--run",
+                  "desk-run-1", "--model", "haiku", "--session", "seller", "--tokens", "8000"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let (code, out, err) = cli(&["economics", "settle", "--round", "org02-desk", "--call", "c1", "--event-id",
+                  "e1", "--attempt", "1", "--input", "5000", "--output", "1000"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let reconcile = || {
+            let (code, out, err) = cli(&["economics", "reconcile", "--round", "org02-desk", "--json"]);
+            assert_eq!(code, 0, "{err}");
+            serde_json::from_str::<Value>(&out).unwrap()
+        };
+        assert_eq!(reconcile()["effective_deliveries"], 0, "spent, not yet delivered");
+        // Delivered: booked in the record and marked effective in the round's ledger.
+        let (code, out, err) = deliver();
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Recorded D1 reply.md"), "{out}");
+        assert!(out.contains("effective delivery mainline:desk-run-1 marked in round org02-desk"), "{out}");
+        let report = reconcile();
+        assert_eq!(report["effective_deliveries"], 1, "{report}");
+        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(report["deliveries"][0]["delivery"], "mainline:desk-run-1", "{report}");
+        assert_eq!(report["deliveries"][0]["effective"], true, "{report}");
+        // Delivered again (same content, then a revision), and marked by the scheduler too: still once.
+        let (code, out, _) = deliver();
+        assert_eq!(code, 0);
+        assert!(out.contains("not added twice") && out.contains("already effective in round org02-desk"), "{out}");
+        fs::write(root.join("reply.md"), "Refund approved within 5 days.\n").unwrap();
+        let (code, out, _) = deliver();
+        assert_eq!(code, 0);
+        assert!(out.contains("Revised D1 reply.md · revision 2") && out.contains("already effective"), "{out}");
+        let (code, out, err) = cli(&["economics", "round", "--id", "org02-desk", "--effective", "mainline:desk-run-1"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let marks = fs::read_to_string(home.engineer().join("rounds/org02-desk/effective.jsonl")).unwrap();
+        assert_eq!(marks.lines().count(), 1, "one mark, whichever place booked it: {marks}");
+        let report = reconcile();
+        assert_eq!(report["effective_deliveries"], 1, "{report}");
+        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(worker::load().unwrap().unwrap().deliverables.len(), 1);
+        // A worker without a round books the record only, and says the ledger was not marked.
+        let mut record = worker::load().unwrap().unwrap();
+        record.round.clear();
+        worker::save_in(&home.engineer(), &record).unwrap();
+        fs::write(root.join("faq.md"), "Q: refunds?\n").unwrap();
+        let faq = root.join("faq.md").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&["worker", "deliver", &faq, "--delivery", "mainline:desk-run-2", "--root", &root_text]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("not marked effective: this worker names no round"), "{out}");
     }
 
     #[test]

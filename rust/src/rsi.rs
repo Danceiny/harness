@@ -1185,6 +1185,8 @@ fn sample_git(dir: &Path, args: &[&str]) -> Result<String> {
 /// commit, a round descriptor at the base, and a `manifest.json` binding both SHAs, the diff
 /// hash, the allowed scope and a rollback instruction. Nothing outside `dir` is written.
 pub fn make_sample(dir: &Path) -> Result<SampleReport> {
+    // git runs in the repository it is given, so a relative directory would be read from there.
+    let dir = &std::path::absolute(dir).map_err(|error| HarnessError::new(error.to_string()))?;
     if dir.exists() {
         let empty = fs::read_dir(dir)
             .map(|mut entries| entries.next().is_none())

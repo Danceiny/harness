@@ -62,6 +62,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A blind seed bundle no longer hands out an answer as a diff (#16).** `harness rsi seeds --blind` bundled a task
+  whose starting commit is another bundled task's fix, so diffing the two starting trees gave that fix away. It now
+  holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the
+  bundle's manifest too. The ZCode replay seed's hidden acceptance had been edited to follow main and failed on its
+  own fix; it checks the wiring again, and `--verify` is 4 of 4.
+- **`harness rsi sample` takes a relative directory.** `harness rsi sample ./dir` failed at `git init`.
 - **The session brief keeps its closing line again (#15).** The brief grew (the priority ladder, the approval
   in the authorization line, the task's priority and time used) until a full task filled the 2000-character
   budget and its last line, ``Method: … Done is `harness done`, never a sentence.``, was the first to go, as before

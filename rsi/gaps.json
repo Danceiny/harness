@@ -78,6 +78,16 @@
       "area": "assertion-strength",
       "gap": "Several hidden assertions match exact message text (e.g. 'keep at most 5', 'a layer is at most 600'); a patch that hard-codes the message could satisfy them. One seed (brief) asserts on substrings of the brief's own lines, which are the behaviour, but the report seed's wording checks are brittle to benign rephrasing.",
       "next": "In #21, vary inputs (boundary values around each limit) and assert exit codes and parsed JSON where possible, keeping exact-message checks only where the message is the product."
+    },
+    {
+      "area": "chained-starts",
+      "gap": "The history is a chain: report-pyramid-defaults starts at the commit that fixes zcode-integrate-timeout-ms. Both are exploration seeds, so one blind bundle with both would hand the generator the ZCode fix as a diff between the two exported starting trees. Since 2026-12-24 the bundle holds the later task back, so the exploration bundle carries 2 tasks for 3 exploration seeds.",
+      "next": "Write the held-back seed in a bundle of its own when it has to be replayed blind, and pick the next seeds so that a seed's start commit is not another seed's fix or merge commit."
+    },
+    {
+      "area": "verification-not-gated",
+      "gap": "make verify validates the catalog and the blind bundle but never runs harness rsi seeds --verify, so a hidden acceptance edited to follow main can stop describing its own trees unnoticed: that is how the zcode-integrate-timeout-ms assertion stayed broken from 2b7097b (2026-12-23) until the re-verification on 2026-12-24.",
+      "next": "Keep the per-edit and periodic --verify step documented in rsi/README.md, and add a cheap gate (one seed per run against a warm --target-dir) once the build cost per seed is acceptable."
     }
   ]
 }

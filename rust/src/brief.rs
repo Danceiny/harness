@@ -496,14 +496,26 @@ pub fn session_brief_for_mode(
     }
 }
 
-/// The head, task and pending approvals always stay. The tail is added while it fits.
+/// The budget of the session brief when `[brief] max_chars` is unset or 0. A full task with its
+/// handoff, the ladder and the closing line came to about 2000 characters by December 2026
+/// (RSI-000, #15); RSI-008 (#24) measured that brief characters barely move a session's input
+/// tokens.
+pub const DEFAULT_MAX_CHARS: usize = 2400;
+
+/// The last line of the default brief.
+const DEFAULT_CLOSING_LINE: &str = "Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
+     Levels run through P9 (platform). See docs/skills-and-levels.md. \
+     Done is `harness done`, never a sentence.";
+
+/// The head, task and pending approvals always stay. The tail is added while it fits, and the
+/// closing line keeps its room before the rest of the tail.
 fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) -> Result<String> {
     let moment = util::now();
     let max_chars = config::load_engineer()?.brief.max_chars;
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
-        2000
+        DEFAULT_MAX_CHARS
     };
     let task = task.cloned();
     let priority_ladder = tasks::ladder_for(project);
@@ -728,20 +740,23 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
     };
     tail.push(levels::brief_skill_hints(&domains, &stacks));
     tail.push(tasks::ladder_line(&priority_ladder));
-    tail.push("Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
-               Levels run through P9 (platform). See docs/skills-and-levels.md. \
-               Done is `harness done`, never a sentence."
-        .to_string());
+    let closing = DEFAULT_CLOSING_LINE.to_string();
 
     let mut lines = head;
     lines.extend(body);
+    // The mandatory lines stay even if they exceed the soft budget. The closing line (how work is
+    // done, and that done is `harness done`) keeps its room: the lines above it are added only while
+    // they leave that room, so a longer task drops an optional line before it drops this one.
+    let room = limit.saturating_sub(1 + closing.chars().count());
     for extra in tail {
-        // The mandatory lines stay even if they exceed the soft budget.
         let joined = lines.join("\n");
-        if joined.chars().count() + 1 + extra.chars().count() > limit {
+        if joined.chars().count() + 1 + extra.chars().count() > room {
             continue;
         }
         lines.push(extra);
+    }
+    if lines.join("\n").chars().count() + 1 + closing.chars().count() <= limit {
+        lines.push(closing);
     }
     if source == "compact" || source == "resume" {
         lines.insert(
@@ -773,7 +788,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
-        2000
+        DEFAULT_MAX_CHARS
     };
     let task = task.cloned();
     let resumed = source == "compact" || source == "resume";
@@ -1719,6 +1734,44 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    #[test]
+    fn a_brief_near_its_budget_drops_an_optional_line_before_the_closing_line() {
+        // RSI-000 (#15): the brief grew until `Done is harness done` fell off the end. A task whose
+        // lines nearly fill the budget must still close with it.
+        let world = world();
+        let project = world.project();
+        world.make_task("Add retry", "3h");
+        let budget = |chars: usize| {
+            fs::write(
+                world.home.engineer().join("engineer.toml"),
+                format!(
+                    "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n\
+                     [brief]\nmax_chars = {chars}\n"
+                ),
+            )
+            .unwrap();
+            config::forget();
+            session_brief(&project, "").unwrap()
+        };
+        let full = budget(100_000);
+        let mandatory = budget(1);
+        let optional: Vec<&str> = full
+            .lines()
+            .filter(|line| !mandatory.lines().any(|kept| kept == *line))
+            .filter(|line| *line != DEFAULT_CLOSING_LINE)
+            .collect();
+        assert!(full.ends_with(DEFAULT_CLOSING_LINE), "{full}");
+        let shortest = optional.iter().map(|line| line.chars().count()).min();
+        assert!(shortest.is_some(), "the tail has optional lines: {full}");
+        // Room for the closing line and a little more, but not for both it and an optional line.
+        let limit = mandatory.chars().count() + 1 + DEFAULT_CLOSING_LINE.chars().count()
+            + shortest.unwrap();
+        let brief = budget(limit);
+        assert!(brief.ends_with(DEFAULT_CLOSING_LINE), "{brief}");
+        assert!(brief.chars().count() <= limit, "{} > {limit}\n{brief}", brief.chars().count());
+        assert!(brief.contains("Done is `harness done`, never a sentence."), "{brief}");
     }
 
     #[test]

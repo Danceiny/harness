@@ -62,6 +62,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **The session brief keeps its closing line again (#15).** The brief grew (the priority ladder, the approval
+  in the authorization line, the task's priority and time used) until a full task filled the 2000-character
+  budget and its last line, ``Method: … Done is `harness done`, never a sentence.``, was the first to go, as before
+  RSI-000's fix. That line now keeps its room: an optional line above it is left out first. The default
+  `[brief] max_chars` is 2400, so a full task's handoff, ladder and closing line fit. **If you relied on it:** set
+  `[brief] max_chars = 2000` in `engineer.toml`.
 - **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
   `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
   operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of

@@ -13,7 +13,7 @@ All notable changes to this project are recorded here. The format follows
 - **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
   changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
   of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
-  Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
+  `harness task depth` moves one task off that baseline when the human says so. Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
 - **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
   `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
   order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next

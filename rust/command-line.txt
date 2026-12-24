@@ -148,6 +148,7 @@ sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
+task depth	--from --task -t
 task detach	--session
 task due	--task -t
 task edit	--goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t

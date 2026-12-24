@@ -179,6 +179,9 @@ pub struct Task {
     /// The human's word that this change's high-risk checks need not run ([`crate::risk`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_waiver: Option<crate::risk::Waiver>,
+    /// How deep this task is verified when somebody moved it off the project's levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<crate::risk::Depth>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -374,6 +377,7 @@ impl Default for Task {
             why_important: String::new(),
             harm: String::new(),
             risk_waiver: None,
+            depth: None,
             rest: Map::new(),
             loaded: None,
         }
@@ -2072,6 +2076,7 @@ fn spawn_lineage(
         why_important: String::new(),
         harm: String::new(),
         risk_waiver: None,
+        depth: None,
         rest: Map::new(),
         loaded: None,
     };
@@ -2407,6 +2412,7 @@ pub fn create(
         why_important: String::new(),
         harm: String::new(),
         risk_waiver: None,
+        depth: None,
         rest: Map::new(),
         loaded: None,
     };

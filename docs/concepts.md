@@ -152,6 +152,9 @@ runs; one file in `high` and the task has a `risk` item. What is at stake counts
 above the ladder's lowest class is never low-risk, and one at layer `system` or above is high-risk. A project
 that declares no level is verified as before.
 
+- **The levels are a baseline; one task can leave it while it runs.** When you say "just the quick checks" or "test this
+  one thoroughly", the agent records it: `harness task depth light|full|deep --from M-n`, and `auto` goes back. An agent may
+  ask for more on its own. Less takes your message, and even then a high-risk file keeps its checks.
 - Only the human waives the high-risk checks: `harness dod waive risk --why "<why>"` in their own terminal, or by an
   agent that names their message (`M-…`) in `--why`. The waiver is on the record, and ends when the change
   touches another high-risk file.

@@ -1174,6 +1174,10 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     if !why.is_empty() {
         say(&format!("Why: {why}"));
     }
+    if let Some(depth) = &task.depth {
+        let who = if depth.by.is_empty() { "the agent" } else { &depth.by };
+        say(&format!("Verification depth: {} (asked for by {who})", depth.to));
+    }
     if let Some(escalation) = &task.escalation {
         say(&format!(
             "Escalated: {} {} — {} (by {}{})",
@@ -1585,6 +1589,28 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
 }
 
 /// Put the human's own order on the board: `harness task order <id> <id> ...`.
+/// Whose word a command carries: the human's message named with `--from`, the human at their own terminal, or
+/// nobody's (empty).
+fn human_word(args: &Args) -> Result<String> {
+    let said = args.opt("said");
+    if said.is_empty() {
+        let here = !commands::is_agent() && !auth::human_channel().is_empty();
+        return Ok(if here { "the human".to_string() } else { String::new() });
+    }
+    if inbox::get(&cwd_project(), said)?.source == "manual" {
+        bail!("{said} is a summary an agent wrote, not the human's own message");
+    }
+    Ok(said.to_string())
+}
+
+pub fn cmd_task_depth(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let to = args.first("");
+    crate::risk::set_depth(&mut task, &cwd_project(), &to, &human_word(args)?)?;
+    say(&format!("{}: verification depth is {to}", task.named()));
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_task_order(args: &Args) -> Result<i32> {
     let ids: Vec<String> = args
         .positionals
@@ -1594,19 +1620,10 @@ pub fn cmd_task_order(args: &Args) -> Result<i32> {
     if ids.is_empty() != args.flag("clear") {
         bail!("name the tasks, first to last, or pass --clear to go back to the computed order");
     }
-    let said = args.opt("said");
-    let by = if said.is_empty() {
-        if commands::is_agent() || auth::human_channel().is_empty() {
-            bail!("the order is the human's: name the message in which they said it (--from M-n)");
-        }
-        "the human".to_string()
-    } else {
-        let message = inbox::get(&cwd_project(), said)?;
-        if message.source == "manual" {
-            bail!("{said} is a summary an agent wrote, not the human's own message");
-        }
-        said.to_string()
-    };
+    let by = human_word(args)?;
+    if by.is_empty() {
+        bail!("the order is the human's: name the message in which they said it (--from M-n)");
+    }
     let open = crate::order::state(ids, &by)?;
     for (at, task) in open.iter().enumerate() {
         say(&format!("{}. {} [{} {}]", at + 1, task.named(), task.state, tasks::priority(task, None)));
@@ -2553,6 +2570,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task due" => cmd_task_due,
         "task escalate" => cmd_task_escalate,
         "task order" => cmd_task_order,
+        "task depth" => cmd_task_depth,
         "task edit" => cmd_task_edit,
         "dod list" => cmd_dod_list,
         "dod add" => cmd_dod_add,

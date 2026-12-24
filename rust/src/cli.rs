@@ -959,6 +959,20 @@ fn specs() -> &'static Vec<CmdSpec> {
             }],
         );
 
+        entry(
+            &mut all,
+            "task depth",
+            "Verify this task lighter or deeper than the project's risk levels say; `auto` goes back to them.",
+            false,
+            vec![
+                opt("said", "the human message that said so (an agent needs one to verify less)")
+                    .with_long("from")
+                    .with_value_name("M-n"),
+                task_opt(),
+            ],
+            vec![text("depth", "light, full, deep or auto")],
+        );
+
         // --- definition of done ---
         entry(
             &mut all,

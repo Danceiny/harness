@@ -33,6 +33,19 @@ pub struct Waiver {
     pub at: String,
 }
 
+/// How deep this one task is verified, whatever its paths say: `light`, `full` or `deep`. The levels in the
+/// project are the baseline, and this moves one task off it while it runs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Depth {
+    pub to: String,
+    /// The human's message or terminal, or empty when an agent asked for more than the baseline.
+    pub by: String,
+    pub at: String,
+}
+
+pub const DEPTHS: [&str; 4] = ["light", "full", "deep", "auto"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Low,
@@ -109,7 +122,71 @@ pub fn of(project: &Project, task: &Task, files: impl FnOnce() -> Option<Vec<Str
     if low.run.is_empty() && high.run.is_empty() {
         return None;
     }
-    Some(judge(&low, &high, task, files().as_deref()))
+    let files = files();
+    let found = judge(&low, &high, task, files.as_deref());
+    Some(match (&task.depth, files) {
+        (Some(depth), Some(files)) if !files.is_empty() => adjust(found, depth, &low, &high),
+        _ => found,
+    })
+}
+
+/// The verdict once somebody asked for another depth. `light` does not undo a high-risk path: that takes a
+/// waiver, which names what is given up.
+fn adjust(found: Verdict, depth: &Depth, low: &RiskLevel, high: &RiskLevel) -> Verdict {
+    let who = if depth.by.is_empty() { "the agent".to_string() } else { depth.by.clone() };
+    let why = format!("{} depth asked for by {who}", depth.to);
+    match (depth.to.as_str(), found.level) {
+        ("light", Level::Normal) if !low.run.is_empty() => {
+            Verdict { level: Level::Low, why, run: low.run.clone(), digest: String::new() }
+        }
+        ("full", Level::Low) => Verdict::normal(&why),
+        ("deep", Level::Low | Level::Normal) if !high.run.is_empty() => Verdict {
+            level: Level::High,
+            why,
+            digest: util::digest(&format!("{}\0deep", high.run.join("\0")), 16),
+            run: high.run.clone(),
+        },
+        _ => found,
+    }
+}
+
+fn rank(to: &str) -> usize {
+    ["light", "auto", "full", "deep"].iter().position(|one| *one == to).unwrap_or(1)
+}
+
+/// Set how deep `task` is verified. `by` is the human's word, or empty: an agent may ask for more on its own,
+/// and take back what it asked for, but only the human goes below the baseline or below what they said.
+pub fn set_depth(task: &mut Task, project: &Project, to: &str, by: &str) -> Result<()> {
+    if !DEPTHS.contains(&to) {
+        bail!("depth is one of {}", DEPTHS.join(", "));
+    }
+    let (low, high) = contract::risk(project);
+    let missing = match to {
+        "light" if low.run.is_empty() => "low",
+        "deep" if high.run.is_empty() => "high",
+        _ => "",
+    };
+    if !missing.is_empty() {
+        bail!("{to} needs the checks of [risk.{missing}] in .harness/project.toml, and this project names none");
+    }
+    let stands = task.depth.as_ref().filter(|depth| !depth.by.is_empty()).map_or("auto", |depth| depth.to.as_str());
+    let floor = rank(stands).max(rank("auto"));
+    if by.is_empty() && rank(to) < floor {
+        bail!("verifying less is the human's word: name the message in which they said it (--from M-n)");
+    }
+    if by.is_empty() && stands == "light" {
+        // More than the human asked for: theirs to spend.
+        bail!("the human asked for light checks here: name the message that changes it (--from M-n)");
+    }
+    task.depth = (to != "auto").then(|| Depth { to: to.to_string(), by: by.to_string(), at: util::iso(util::now()) });
+    tasks::note(task, &format!("verification depth: {to}{}", if by.is_empty() { String::new() } else { format!(" [{by}]") }));
+    tasks::save(task)?;
+    journal::log(
+        "task.depth",
+        Some(project),
+        vec![("task", task.id.clone().into()), ("to", to.into()), ("by", by.into())],
+    );
+    Ok(())
 }
 
 /// Record the human's word that the high-risk checks need not run for the change as it stands.
@@ -308,6 +385,38 @@ mod tests {
         let message = crate::inbox::add(&project, "Skip the payment e2e today", "worker", "claude").unwrap().unwrap();
         let waiver = waive(&mut task, &project, &format!("{}: sandbox down", message.id), false).unwrap();
         assert!(waiver.by.contains("Skip the payment e2e today"), "{}", waiver.by);
+    }
+
+    #[test]
+    fn the_human_moves_one_task_off_the_baseline_and_an_agent_only_up() {
+        let (_home, root, log, mut task) = world("risk-depth-");
+        let project = Project::new(&root);
+        write(&root, "src/app.rs", "two\n");
+        // Less is the human's word.
+        let error = set_depth(&mut task, &project, "light", "").unwrap_err().to_string();
+        assert!(error.contains("the human's word"), "{error}");
+        set_depth(&mut task, &project, "light", "M-1").unwrap();
+        assert_eq!(checked(&root, &log, &task), said("links", "pass", ""));
+        // It holds until they say otherwise, and it does not reach a high-risk path.
+        assert!(set_depth(&mut task, &project, "deep", "").is_err());
+        assert!(set_depth(&mut task, &project, "auto", "").is_err());
+        write(&root, "payments/charge.rs", "two\n");
+        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
+        testutil::git(&root, &["git", "checkout", "-q", "--", "."]);
+        // More is anybody's, and an agent takes back only its own.
+        set_depth(&mut task, &project, "auto", "M-2").unwrap();
+        write(&root, "docs/a.md", "two\n");
+        set_depth(&mut task, &project, "full", "").unwrap();
+        assert_eq!(checked(&root, &log, &task), said("gate", "pass", ""));
+        set_depth(&mut task, &project, "auto", "").unwrap();
+        assert_eq!(checked(&root, &log, &task), said("", "pass", ""), "the gate passed on this very tree");
+        write(&root, "docs/a.md", "more\n");
+        assert_eq!(checked(&root, &log, &task), said("links", "pass", ""));
+        set_depth(&mut task, &project, "deep", "M-3").unwrap();
+        write(&root, "docs/a.md", "three\n");
+        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
+        let error = set_depth(&mut task, &project, "full", "").unwrap_err().to_string();
+        assert!(error.contains("--from M-n"), "{error}");
     }
 
     #[test]

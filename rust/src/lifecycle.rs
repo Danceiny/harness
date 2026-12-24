@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn a_defect_leads_back_to_what_shipped_it_and_the_look_back_says_what_came_after() {
-        let home = Home::new("lifecycle-");
+        let mut home = Home::new("lifecycle-");
         let repo = home.dir.path().join("repo");
         crate::testutil::repository(&repo);
         let new = |title: &str| tasks::create(&repo, Some(&repo), title, "", "7d", None, true, &["x"], &[], &[], Some(false)).unwrap();
@@ -277,6 +277,8 @@ mod tests {
             tasks::close(&repo, &mut tasks::load(&task.id).unwrap(), "shipped", &[]).unwrap();
             tasks::load(&task.id).unwrap()
         };
+        // Each step has its own hour: a task closed and one opened within a second have no order.
+        home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
         let mut refund = new("Partial refund");
         tasks::dod_add(&mut refund, "Refund cash first", "", &[]).unwrap();
         let page = rollout(&refund).unwrap();
@@ -291,13 +293,17 @@ mod tests {
         assert!(page.contains("- 5%, error rate, then all") && page.contains("- flag off") && page.contains("- complaints under 5 a day — due "), "{}", page);
         assert!(!page.contains("in the handoff:"), "{}", page);
 
-        assert!(retro(&refund).unwrap().contains("- Due in 6d"));
+        home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
+        let page = retro(&refund).unwrap();
+        assert!(page.contains("- Due in 6d23h"), "{}", page);
         let refund = ship(&refund, "src/refund.py", "a\n");
         assert_eq!(refund.result.as_ref().unwrap().files, ["src/refund.py"]);
         ship(&new("Change the docs"), "guide.md", "a\n");
 
         // The defect touches the same code: nobody had to say so.
+        home.set_more("HARNESS_NOW", "2026-03-02T09:00:00Z");
         let fix = ship(&new("Fix the double refund"), "src/refund.py", "b\n");
+        home.set_more("HARNESS_NOW", "2026-03-02T10:00:00Z");
         let other = ship(&new("Fix the login"), "src/login.py", "b\n");
         let feature = ship(&new("Refund to a card"), "src/refund.py", "c\n");
         let all = tasks::all_tasks().unwrap();
@@ -311,7 +317,7 @@ mod tests {
         edit(&fix, |task| task.created = fix.created.clone());
 
         let page = retro(&refund).unwrap();
-        assert!(page.contains("before it was due") && page.contains("Added later: D2: Refund cash first"), "{}", page);
+        assert!(page.contains("- Took 1h") && page.contains("- 6d23h before it was due") && page.contains("Added later: D2: Refund cash first"), "{}", page);
         assert!(page.contains(&format!("{} [done] — changed src/refund.py too", fix.named())), "{}", page);
         assert!(!page.contains("Fix the login") && !page.contains("Refund to a card"), "{}", page);
         assert!(page.contains("What will be done differently"), "{}", page);

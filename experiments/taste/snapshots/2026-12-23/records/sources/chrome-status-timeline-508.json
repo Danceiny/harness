@@ -1,0 +1,44 @@
+{
+  "authorization_scope": "public_no_auth",
+  "cache_freshness": {
+    "max_age_seconds": 86400,
+    "revalidate": true
+  },
+  "can_establish": [
+    "share of Chrome page loads that include the CSS property backdrop-filter, per day (day_percentage, a ratio of page loads)",
+    "median of the 30 November daily ratios per year"
+  ],
+  "cannot_establish": [
+    "user preference",
+    "website share",
+    "rendered effect",
+    "adoption",
+    "general public taste",
+    "page-load counts (no denominator total is published)"
+  ],
+  "enabled": true,
+  "endpoint": {
+    "method": "GET",
+    "notes": "property name verified against /data/csspopularity backdrop-filter (bucket_id 508) and every returned row's property_name",
+    "query": {
+      "bucket_id": 508,
+      "property": "backdrop-filter"
+    },
+    "url": "https://chromestatus.com/data/timeline/csspopularity?bucket_id=508"
+  },
+  "id": "chrome-status-timeline-508",
+  "kind": "chrome_status_timeline",
+  "provenance": {
+    "defined_at": "2026-12-23T20:52:59Z",
+    "defined_by": "Taste RSI T02 (#142) locked snapshot 2026-12-23",
+    "synthetic": false
+  },
+  "rate_limit": {
+    "max_requests": 1,
+    "min_interval_seconds": 1,
+    "per_window_seconds": 3600
+  },
+  "schema": "harness.taste.source/v1",
+  "version": "7ded2e7c7da547d1f2bc5e2279bc1ff14ba2d1106eb13509e4167b307671a626",
+  "visibility": "public"
+}

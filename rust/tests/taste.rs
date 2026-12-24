@@ -145,6 +145,101 @@ fn the_taste_replay_runs_end_to_end() {
     );
 }
 
+#[test]
+fn the_taste_history_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T02 history tests");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/tests/test_history.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(&root)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/tests/test_history.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste history tests:"))
+        .unwrap_or_else(|| panic!("no history summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste history tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T02 test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 23,
+        "expected at least 23 Taste T02 tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_locked_snapshot_replays_exact_chrome_baseline",
+        "test_locked_snapshot_replays_exact_github_counts",
+        "test_locked_snapshot_replays_to_the_same_digest_twice",
+        "test_replay_makes_no_network_calls",
+        "test_429_is_rate_limited_unknown_never_zero",
+        "test_403_is_rate_limited_unknown_and_disables_source",
+        "test_incomplete_results_is_unknown_never_zero",
+        "test_missing_november_day_is_unknown_never_zero",
+        "test_empty_response_is_unknown_never_zero",
+        "test_renamed_property_is_refused_as_unknown",
+        "test_structure_change_missing_day_percentage_is_unknown",
+        "test_failed_fetch_keeps_previous_value_and_marks_stale",
+        "test_drift_reports_changes_without_overwriting_locked_snapshot",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_replay_prints_the_t02_locked_snapshot_line() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T02 replay");
+        return;
+    };
+    let root = root();
+    let snapshot = root.join("experiments/taste/snapshots/2026-12-23");
+    let out = std::env::temp_dir().join(format!("harness-taste-t02-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(root.join("experiments/taste/history.py"))
+        .arg("replay")
+        .arg("--snapshot")
+        .arg(&snapshot)
+        .arg("--out")
+        .arg(&out)
+        .current_dir(&root)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(
+        output.status.success(),
+        "history.py replay failed:\n{stdout}\n{stderr}"
+    );
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("replay prints JSON");
+    assert_eq!(report["ok"], serde_json::json!(true));
+    assert_eq!(report["chrome_rounded_2dp"]["2024"], serde_json::json!(22.23));
+    assert_eq!(report["chrome_rounded_2dp"]["2025"], serde_json::json!(28.61));
+    assert_eq!(report["chrome_rounded_2dp"]["2026"], serde_json::json!(38.48));
+    assert_eq!(report["github_total_count"]["2024"], serde_json::json!(371));
+    assert_eq!(report["github_total_count"]["2025"], serde_json::json!(2010));
+    assert_eq!(report["github_total_count"]["2026"], serde_json::json!(4709));
+    assert_eq!(report["t01_records"]["observation"], serde_json::json!(6));
+    assert_eq!(report["diffs"], serde_json::json!([]));
+}
+
 // --- T08 (#148): isolated personal preference, actual exposure and professional judgment -------
 
 #[test]

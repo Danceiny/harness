@@ -8,6 +8,13 @@
 
 ### Added
 
+- **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
+  10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、
+  `zcode-process-hook-argv`、`hooks-unadopted-directory-quiet`、`triage-task-needs-its-task`；留出：
+  `doctor-disabled-hooks-not-wired`），每个都经 `harness rsi seeds --verify` 验证旧版失败、修复通过。被淘汰的 3 个在
+  `rsi/gaps.json` 中记录原因。留出折现在包含一个独立问题，而不只是探索种子的变体，复验端轮换因此能换掉隐藏种子；留出**变体**仍要求
+  同一问题在探索中有种子。`harness rsi seeds --report` 以问题数报告样本规模，并说明有多少留出问题独立于探索
+  （→ [回放种子](rsi/README.md)）。
 - **一个前台会话可以同时在后台做几个任务（#194）。** `harness lane start <任务> <任务>` 给每个任务一个工作树、一个分支和一个无头 Agent。同时运行几条由时间模式和机器压力决定，其余排队并说明原因，人一句话就能调整（`harness lane limit`）。下一次发消息时，每个结果说一次；只有检查在最终代码上通过才算完成。中途死掉的通道显示为中断，用 `harness lane resume` 接着做。在 Orca 里，由 Orca 建工作树并显示通道。测试时用脚本代替了 Agent 和 Orca（→ [通道](docs/concepts.zh-CN.md#通道同时在后台做几个任务)）。
 - **桌面 app 预览版，需从源码构建。** `apps/desktop` 显示什么在等你决定、哪些任务 Agent 说做完了但仍有未通过项、
   每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，不能批准，并内置一个录自真实运行的示例。

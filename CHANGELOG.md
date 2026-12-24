@@ -10,6 +10,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
+  groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
+  (`integrate-symlink-tracked`, `doctor-broken-cli-not-wired`, `brief-closing-line-room`, `zcode-process-hook-argv`,
+  `hooks-unadopted-directory-quiet`, `triage-task-needs-its-task` in exploration, `doctor-disabled-hooks-not-wired`
+  held out), each verified base-fails / fix-passes through `harness rsi seeds --verify`. The three screened out carry
+  their reason in `rsi/gaps.json`. The holdout split now holds a problem of its own, not only a variant of an
+  exploration seed, so a verifier's rotation can swap the hidden seed; a holdout **variant** still needs an
+  exploration seed for its problem. `harness rsi seeds --report` states the sample size in problems and how many
+  held-out problems are independent of exploration (→ [replay seeds](rsi/README.md)).
+
 - **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
   worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
   queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the

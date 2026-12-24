@@ -1,0 +1,25 @@
+{
+  "absolute_margin": -0.6667,
+  "decision": "keep_plain_no_injection",
+  "decision_reasons": [
+    "D-NO-GAIN"
+  ],
+  "input_manifest_sha256": "542a2833300484c15dcfce5874f7eaf32d206981a256476bbe3f2ef7f28a4c74",
+  "judge_blind": true,
+  "mmi_outcome": "no_meaningful_gain",
+  "now": "2026-12-24T12:00:00Z",
+  "plain_adherence": 1.0,
+  "plain_improvement_rate": 0.7778,
+  "plain_win_rate": 0.6667,
+  "protocol_sha256": "838a01b0af3e92faabc841adb2f17b668e100eac613285c3b8d8243ef2ff5028",
+  "relative_change_pct": -100.0,
+  "result_digest": "d0c9cf4d0d574f774f03082bda4162e7f10ee92aaae9a4ad91947c727570abcc",
+  "schema": "harness.taste.creation.summary/v1",
+  "seed": 20261224,
+  "simulated": true,
+  "synthetic": true,
+  "tasks": 9,
+  "trend_adherence": 1.0,
+  "trend_improvement_rate": 0.7778,
+  "trend_win_rate": 0.0
+}

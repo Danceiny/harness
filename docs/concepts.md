@@ -166,8 +166,8 @@ that declares no level is verified as before.
 
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
 is ignored and reported. And it cannot quietly loosen itself: the engineer remembers the contract it accepted
-for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, a
-generic item switched off — is a question for the human, not in force until they say yes
+for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, an
+operation's approval dropped, a generic item switched off — is a question for the human, not in force until they say yes
 (→ [the project contract](authorization.md#the-project-contract)).
 
 ## Task

@@ -344,9 +344,9 @@ again) and a `run` (commands), one or a list each. A level missing either is not
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
-accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` and `[[auth.rule]]` — and
-treats a change that **loosens** them (another `verify` command, a check or tripwire removed or changed, a
-generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` and `[[auth.rule]]`, and
+the `scenario` of every `[tools.<name>]` — and treats a change that **loosens** them (another `verify` command, a
+check or tripwire removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
 and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
 `harness init --accept`. → [Authorization](authorization.md#the-project-contract)
 

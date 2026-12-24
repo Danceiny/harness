@@ -138,7 +138,7 @@ resource prune	--apply --go --ts
 resource reclaim	--apply --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
-retro	--all --days --hygiene -a
+retro	--all --days --hygiene --task -a -t
 route	
 rsi	
 rsi adopt	--baseline --manifest
@@ -156,6 +156,7 @@ task
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
+task debt	--cost --in --task -t
 task depth	--from --task -t
 task detach	--session
 task due	--task -t
@@ -165,6 +166,7 @@ task export	--out
 task focus	--from
 task fork	--check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
+task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
 task new	--check --dod --due --expect --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent --why-important --why-urgent
@@ -172,6 +174,7 @@ task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t
 task relate	
+task rollout	--task -t
 task show	--json
 task suggest-context	--json --limit
 task transfer	--to

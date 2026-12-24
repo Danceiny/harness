@@ -33,6 +33,8 @@ Out of scope: replacing the organization's own command line, holding its credent
   request and waits for the human first. Without one, the command text goes through the usual rules.
 - When both files declare the same name, the repository's `run` and `about` are used, and the `scenario` of both is kept.
   Different requirements are asked together, and no approval is spent until all of them are there.
+- The approvals a repository's entries ask for are part of the contract the engineer accepted. Dropping or changing one,
+  or removing the entry, is a question for the human. Until the answer, the accepted approval stays in force.
 - An approval requirement binds only `harness x`. The pre-tool hook does not know the catalogue.
 - `harness tools` shows which entries need approval. It does not show which file an entry came from.
 - Any other key in an entry is accepted and ignored. A misspelled `scenario` value gives an error when it is run, not
@@ -83,6 +85,7 @@ rollback = "rollback-api"   # the name of another entry
 | List, merge, run | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`, `cmd_x`, `tools_of`, `engineer_tools` |
 | The entry | [config.rs](../../rust/src/config.rs) | `pub struct Tool`, `scenario`, `scope` |
 | The request and the general gate | [auth.rs](../../rust/src/auth.rs) | `file_request`, `file_unspent`, `gate` |
+| The accepted approvals | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`, `weakenings` |
 | Method | [environment.md](../../rust/data/playbooks/environment.md) | `harness tools` |
 
 ### What is left
@@ -110,6 +113,7 @@ rollback = "rollback-api"   # the name of another entry
 | Two scopes declare `rotate` with different scenarios | Asked for each (works today) |
 | `./rotate.sh` typed directly, declared with `data-loss` | Asked (today it runs) |
 | `harness x rotate` with the declaration in force | Waits for a plan and an approval (works today) |
+| A repository drops the `scenario` of its own entry | Still asked, until the human accepts the change (works today) |
 | A release entry without `rollback` | Listed with a warning |
 | Negative: an entry for reading logs, no `scenario` | Runs at once and is recorded |
 
@@ -124,7 +128,9 @@ name the built-in rules know (`make migrate-prod`) was still stopped when typed 
 
 Later the same day, on the change that made requirements add up, three more unit tests passed on Linux:
 `a_repository_entry_cannot_lift_the_approval_the_engineer_asked_for`, `a_repository_entry_can_add_an_approval` and
-`different_requirements_are_each_asked_and_none_is_spent_early`.
+`different_requirements_are_each_asked_and_none_is_spent_early`. Two more passed on the change that keeps accepted
+approvals: `a_repository_cannot_drop_its_own_approval_without_the_human` and
+`an_operation_that_stops_asking_is_a_weakening_and_keeps_asking`.
 
 ### What this cannot show
 

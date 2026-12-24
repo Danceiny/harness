@@ -326,11 +326,11 @@ policy file does not load or contains something it had to ignore.
 ## The project contract
 
 What "done" means in a repository — the `verify` gate, the `[[dod.item]]` checks, the generic items it
-switches off, its own tripwires — is in `.harness/project.toml`, a file the agent can edit. So the engineer
+switches off, its own tripwires, the approvals its operations need — is in `.harness/project.toml`, a file the agent can edit. So the engineer
 remembers the contract it accepted for each checkout, and compares:
 
 - **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
-- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check or a tripwire, disabling a generic item
+- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check or a tripwire, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
   — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
   dispute keeps the task from closing.
 - `harness init --accept`, run by you, takes the file as it stands.

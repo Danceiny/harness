@@ -4,7 +4,7 @@
 //! to the project's gates can edit it. This engineer therefore remembers the
 //! contract it last accepted for each checkout, and a change that *weakens* it — a
 //! different verification command, a Definition-of-Done item switched off, a
-//! project check or tripwire removed or rewritten — is not in force until the human
+//! project check or tripwire removed or rewritten, an operation's approval dropped — is not in force until the human
 //! says yes. The question is an ordinary authorization request (scenario
 //! `owner-decision`): `approve R-…` in the chat, `harness auth approve R-…`
 //! or `harness init --accept` in a terminal. Changes that only add or tighten
@@ -17,13 +17,14 @@
 //! LayerFS Workspace that cannot be named has no place to compare with, so its first contract
 //! is a question too. A project file that cannot be read changes nothing — the accepted
 //! contract stays in force until the file is repaired.
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use serde_json::{Map, Value};
 
 use crate::bail;
-use crate::config::{self, ProjectConfig};
+use crate::config::{self, Approval, ProjectConfig};
 use crate::journal;
 use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
@@ -31,7 +32,7 @@ use crate::util::{self, HarnessError, Result};
 /// The contract terms as plain, comparable JSON: verify, disable, items, rules —
 /// keys sorted, the way the Python oracle stores and compares them — and `core`, the
 /// paths whose dependencies are the human's to decide (H7), which the Python does not have
-/// and ignores.
+/// and ignores. `tools`, the approvals the project's operations need, is there only when one needs any.
 pub type Terms = Value;
 
 pub const SCENARIO: &str = "owner-decision";
@@ -154,6 +155,16 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     // Unusable parts are no parts: the whole gate runs.
     let parts = config.gates.parts().unwrap_or_default();
     terms.insert("parts".to_string(), serde_json::json!(parts));
+    // Left out when no operation asks: such a contract reads as it did before these were kept, and a
+    // question already open or refused about it stays the same question.
+    let tools: Map<String, Value> = config
+        .tools
+        .iter()
+        .filter_map(|(name, tool)| Some((name.clone(), serde_json::json!([tool.approval(name)?]))))
+        .collect();
+    if !tools.is_empty() {
+        terms.insert("tools".to_string(), Value::Object(tools));
+    }
     let risk = config::RiskConfig {
         low: config.risk.low.neat(),
         high: config.risk.high.neat(),
@@ -523,7 +534,33 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             }
         }
     }
+    // The whole operation gone counts too: it could come back, or under another name, without asking.
+    let now = approvals_of(new);
+    for (name, needed) in approvals_of(old) {
+        for approval in needed {
+            if !now.get(&name).is_some_and(|kept| kept.contains(&approval)) {
+                out.push(format!(
+                    "operation `{}` no longer needs approval ({} / {})",
+                    name, approval.scenario, approval.scope
+                ));
+            }
+        }
+    }
     out
+}
+
+/// The approvals each operation of the project needs, by its name.
+fn approvals_of(terms: &Value) -> BTreeMap<String, Vec<Approval>> {
+    terms
+        .get("tools")
+        .and_then(|tools| serde_json::from_value(tools.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// The approvals in force for the project's operations: what the file asks for, and what it asked for
+/// when it was accepted, until the human lets that go.
+pub fn operation_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>> {
+    approvals_of(&in_force(project))
 }
 
 fn parts_of(terms: &Value) -> Vec<Value> {
@@ -650,6 +687,18 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     let (was, is) = (parts_of(old), parts_of(new));
     let parts = if old_verify.is_empty() || is.is_empty() { is } else { was };
     put(&mut terms, "parts", Value::Array(parts));
+    let mut tools = approvals_of(old);
+    for (name, needed) in approvals_of(new) {
+        let kept = tools.entry(name).or_default();
+        for approval in needed {
+            if !kept.contains(&approval) {
+                kept.push(approval);
+            }
+        }
+    }
+    if !tools.is_empty() {
+        put(&mut terms, "tools", serde_json::json!(tools));
+    }
     let (was, is) = (risk_of(old), risk_of(new));
     let mut high = was.high.clone();
     if high.run.is_empty() {
@@ -1678,6 +1727,51 @@ mod tests {
                 .is_some(),
             "the accepted tripwire is still demanded"
         );
+    }
+
+    #[test]
+    fn an_operation_that_stops_asking_is_a_weakening_and_keeps_asking() {
+        let _home = Home::new("contract-tools-");
+        let (_dir, repo) = repo_dir("contract-tools-");
+        let base = "[project]\nid = \"demo\"\n\n[tools.wipe]\nrun = \"echo wiping\"\n";
+        let asks = format!("{base}scenario = \"data-loss\"\nscope = \"cache\"\n");
+        let path = repo.join(".harness/project.toml");
+        let now = |text: &str| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+            Project::new(&repo)
+        };
+        // Accepted without an approval, as a contract from before these were kept reads: asking for one
+        // is a tightening.
+        assert_eq!(state_of(&review(&now(base), "", "").unwrap()), "ok");
+        assert!(record_on_disk(&repo)["contract"].get("tools").is_none());
+        assert_eq!(state_of(&review(&now(&asks), "", "").unwrap()), "ok");
+        let accepted = |project: &Project| operation_approvals(project)["wipe"].clone();
+        let cache = accepted(&now(&asks));
+        assert_eq!(cache.len(), 1);
+        // Another command is no weakening: the human reads the command each time.
+        let project = now(&asks.replace("wiping", "gone"));
+        assert_eq!(dispute(&project), Vec::<String>::new());
+        for loosened in [
+            base.to_string(),
+            "[project]\nid = \"demo\"\n".to_string(),
+            base.replace("tools.wipe", "tools.wipe2"),
+            asks.replace("data-loss", "shared-change"),
+            asks.replace("\"cache\"", "\"scratch\""),
+        ] {
+            let project = now(&loosened);
+            assert_eq!(
+                dispute(&project),
+                ["operation `wipe` no longer needs approval (data-loss / cache)"],
+                "{loosened}"
+            );
+            assert_eq!(state_of(&review(&project, "", "").unwrap()), "pending");
+            assert!(accepted(&project).contains(&cache[0]), "{loosened}");
+        }
+        // The human lets it go.
+        let project = now(base);
+        accept(&project, "test").unwrap();
+        assert!(operation_approvals(&project).is_empty());
     }
 
     #[test]

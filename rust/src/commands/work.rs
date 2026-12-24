@@ -1290,7 +1290,7 @@ pub fn cmd_task_detach(args: &Args) -> Result<i32> {
         } else {
             let active: Vec<Task> = tasks::all_tasks()?
                 .into_iter()
-                .filter(|other| other.state == "active" && tasks::in_checkout(&other.root, &root))
+                .filter(|other| other.state == "active" && tasks::in_checkout(other, &root))
                 .collect();
             if active.len() == 1 {
                 active[0].id.clone()
@@ -2100,7 +2100,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     let mut following: Vec<Task> = tasks::all_tasks()?
         .into_iter()
         .filter(|other| {
-            tasks::in_checkout(&other.root, &root)
+            tasks::in_checkout(other, &root)
                 && (other.state == "queued" || other.state == "paused")
         })
         .collect();
@@ -2332,7 +2332,7 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
     };
     if scope == "project"
         && !target.as_ref().is_some_and(|t| {
-            tasks::in_checkout(&t.root, &root) && tasks::OPEN_STATES.contains(&t.state.as_str())
+            tasks::in_checkout(t, &root) && tasks::OPEN_STATES.contains(&t.state.as_str())
         })
     {
         bail!("project rules need an open task in this checkout. Create one or use --task <id>");

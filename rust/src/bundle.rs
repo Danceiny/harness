@@ -755,6 +755,7 @@ fn resolve_local_root(task: &Task, given: Option<&Path>, cwd: &Path) -> Result<L
 /// not change when the record moves.
 fn repoint(task: &mut Task, local: &Path) {
     task.root = local.to_string_lossy().into_owned();
+    task.workspace = tasks::workspace_of(local);
     for baseline in &mut task.baselines {
         let repo = if baseline.path.is_empty() {
             local.to_path_buf()

@@ -36,9 +36,18 @@ All notable changes to this project are recorded here. The format follows
   refused. Older records are shown as not verified and keep working. An artifact that could not be kept is listed
   with the reason instead of vanishing. Whoever can write the store can still rebuild the whole chain: quote a
   seal elsewhere to show that (→ [architecture](docs/architecture.md#evidence-is-sealed-in-a-chain)).
+- **Work follows a LayerFS Branch, not the path it is mounted at.** In a LayerFS Workspace mounted on this
+  computer, approvals and the accepted contract cover the whole LayerFS project, and the task in hand stays with
+  its Branch when the Branch is mounted somewhere else. A Workspace harness cannot identify waits for your
+  approval of its contract. Run on Linux with LayerFS 2.0.0; macOS and LayerFS Sandboxes are not tested
+  (→ [LayerFS](docs/integrations.md#layerfs--workspace-identity)).
 
 ### Changed
 
+- **A new worktree no longer gets around the accepted contract.** Its first contract used to be trusted whatever it
+  said, so weakening `verify` in a fresh worktree passed without a question. It is now compared with what you
+  accepted in the repository's other checkouts: the same or stricter is taken at once, looser asks you.
+  **If you relied on it:** a worktree whose `.harness/project.toml` demands less than its siblings' needs one approval.
 - **Long command lines are checked faster.** What each built-in tripwire can begin with is worked out once, not for
   every command on the line. 14,000 chained commands: 2.4 s to 0.35 s in a debug build.
 - **A red line is explained before you are asked, and approved by naming its target.** The agent first files

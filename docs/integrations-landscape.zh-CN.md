@@ -79,6 +79,10 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 
 - [LoopX ↔ OpenViking 归属](https://loopx-project.github.io/loopx/docs/architecture/rfcs/agent-im-openviking-collaboration-v0/)适用：召回只是建议性的。
 
+### LayerFS（工作区身份）
+
+[LayerFS](https://github.com/Ephemeral-AI-Lab/layerfs) 拥有文件、分支和 Workspace。harness 只读取某个挂载里是哪个分支，不改动它的任何东西。见[集成](integrations.zh-CN.md#layerfs--工作区身份)。
+
 ### Mem0（试验性第二后端）
 
 - 同样的默认放行规则；完成标准永远不依赖它。

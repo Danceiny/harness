@@ -70,6 +70,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `clock` | Time modes, wait budgets, presence |
 | `auth` | Policy, requests, streaks, standing grants, who is answering, self-protection |
 | `shell`, `tripwires` | Reading a command line as the simple commands it runs; the detectors a pattern cannot express |
+| `layerfs` | Which LayerFS project and Branch a mounted Workspace is |
 | `contract` | The project contract an engineer accepted, and what counts as loosening it |
 | `lineage` | Process ancestry: is this shell an agent tool's? |
 | `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
@@ -182,9 +183,31 @@ repository, the cheapest way to pass a gate is to rewrite it. Sibling worktrees 
 place, so one place-wide accepted contract let a tightening accepted in worktree A become B's terms
 silently, and a pending request raised in A held B's Definition of Done.
 
-**Cost.** The first contract seen by each checkout is trusted. Review it before adopting a repository you
-did not write. Each checkout starts from its own baseline, a weakening is asked per checkout, and an old
-place-level record is seeded into one checkout only.
+A checkout seen for the first time is measured against what its place has accepted. Terms no looser than one
+of those records are taken at once; looser ones are the same question. Otherwise a new worktree would be the
+cheapest way around the memory: weaken the file there, and its first sight is a clean one.
+
+**Cost.** The first contract seen in each place is trusted. Review it before adopting a repository you
+did not write. A copy of a repository at another path is another place. A weakening is asked per checkout,
+except where a sibling's human already took those terms, and an old place-level record is seeded into one
+checkout only.
+
+### A LayerFS Workspace is named by its Branch
+
+**Decision.** In a mounted LayerFS Workspace the place is the LayerFS project and the checkout is the Branch,
+not the git directory. The kernel's mount table says that a directory is a LayerFS mount, and
+`layerfs workspace list` on this computer says which Branch it holds. A task records its Branch, and works
+wherever that Branch is mounted now. A mount those records do not name inherits nothing, and its contract is
+the human's to accept.
+
+**Why.** Every Workspace carries a whole `.git`, so two Branches of one project looked like two repositories:
+grants stopped at the mount, and each one's first contract was trusted. One path holds different Branches in
+turn, so the next Branch there took up the last one's task. No file in the tree is asked, because the agent
+writes the tree.
+
+**Cost.** One `layerfs` command per process, inside a LayerFS mount only. It is looked up on `PATH`, as `git`
+is. A Branch is known by its name: one that is removed and made again under the same name is the same
+checkout. A `layerfs project export` folder is an ordinary directory, with a place of its own.
 
 ### The task in hand belongs to a checkout
 

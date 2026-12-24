@@ -188,7 +188,7 @@ pub fn resume(project: &Project) -> String {
     let Some(task) = (!focus.contains(['/', '\\']) && focus.starts_with("T-"))
         .then(|| task_in_hand_in(&project.root))
         .flatten()
-        .filter(|task| task.id == focus && tasks::in_checkout(&task.root, &project.root))
+        .filter(|task| task.id == focus && tasks::in_checkout(task, &project.root))
     else {
         return "Cannot read a task for this checkout. Check `harness task list` and `harness task focus --help`.".into();
     };

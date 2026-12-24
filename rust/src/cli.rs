@@ -1914,7 +1914,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi adopt",
-            "After validation: check:* → evolve instructions; playbook/tool/config/source → owner-decision ask. Optional economics baseline. Never writes the base branch or merges.",
+            "After validation: check:* → evolve instructions; playbook/tool/config/source → owner-decision ask. A source candidate also needs an independent `rsi reverify` accept bound to its base/candidate SHAs and diff. Optional economics baseline. Never writes the base branch or merges.",
             false,
             vec![
                 opt("manifest", "filename inside the directory (default: manifest.json)")
@@ -1922,6 +1922,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt(
                     "baseline",
                     "economics Score JSON from before the change; refuse if reward indicators regressed",
+                )
+                .with_value_name("PATH"),
+                opt(
+                    "reverify",
+                    "the verifier's reverification report (default: <dir>/reverify/report.json)",
                 )
                 .with_value_name("PATH"),
             ],

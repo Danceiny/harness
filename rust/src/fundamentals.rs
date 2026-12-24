@@ -265,47 +265,12 @@ pub fn release(task: &Task, changed: &[String]) -> Option<String> {
     })
 }
 
-/// Files and new lines of code from which a change is more than one task's worth: chosen on the merges of
-/// this repository, so that a rename across sixteen files is below it.
-const LARGE: (usize, usize) = (8, 400);
-
-/// Why this change is large, said as a reason: a new component, or much new code over many files.
-pub fn large(task: &Task, changed: &[String]) -> Option<String> {
-    let root = std::path::Path::new(&task.root);
-    let ours = |path: &str| is_product_code(path) && !is_made(path);
-    let files = changed.iter().filter(|path| ours(path)).count();
-    let added = crate::loosened::edited(root, task, is_package).into_iter().find_map(|(path, before, _)| {
-        let (directory, _) = path.rsplit_once('/')?;
-        let holds = changed.iter().any(|other| ours(other) && other.starts_with(&format!("{directory}/")));
-        (before.is_none() && holds).then(|| format!("it adds a component ({directory})"))
-    });
-    if added.is_some() || files < LARGE.0 {
-        return added;
-    }
-    let lines = crate::loosened::added_lines(root, task, ours).len();
-    (lines >= LARGE.1).then(|| format!("it changes {files} files of code and adds {lines} lines"))
-}
-
 /// What in a change costs more than a revert when it is wrong.
 pub fn weights(changed: &[String], core: &[String]) -> Vec<String> {
     changed.iter().filter_map(|path| weight(path, core)).map(|(_, why)| why).collect()
 }
 
-/// The contract others call by that is among these files, said as a reason.
-pub fn contract_in(changed: &[String]) -> Option<String> {
-    changed.iter().filter_map(|path| weight(path, &[])).find(|(weight, _)| *weight == Weight::Contract).map(|(_, why)| why)
-}
-
-/// The data structure or infrastructure among these files, said as a reason.
-pub fn structure_in(changed: &[String]) -> Option<String> {
-    changed.iter().filter_map(|path| weight(path, &[])).find(|(weight, _)| matches!(weight, Weight::Data | Weight::Infrastructure)).map(|(_, why)| why)
-}
-
 /// The basics a layer asks for of this engineer.
-pub fn added_at(layer: &str) -> String {
-    asked_at(layer).join(", ")
-}
-
 fn asked_at(layer: &str) -> Vec<&'static str> {
     let position = crate::position::current();
     let asked = |known: &&Fundamental| {
@@ -678,29 +643,6 @@ mod tests {
             put(&repo, &[(path, after)]);
             let ids: Vec<String> = owed(&task, &[path]).into_iter().map(|(id, _)| id).collect();
             assert_eq!(ids, if releases { &["rollback", "rollout", "observed"][..] } else { &[] }, "{at} {path}");
-        }
-    }
-
-    #[test]
-    fn much_new_code_or_a_new_component_is_large_and_a_wide_small_edit_is_not() {
-        let home = Home::new("basics-large-");
-        let names: Vec<String> = (0..16).map(|n| format!("src/part{n}.py")).collect();
-        let old: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a = 1\n")).collect();
-        let changed = |files: &[(&str, &str)]| files.iter().map(|(path, _)| path.to_string()).collect::<Vec<_>>();
-        let long: String = (0..60).map(|n| format!("b{n} = {n}\n")).collect();
-        for (at, (files, wanted)) in [
-            (names[..8].iter().map(|name| (name.as_str(), long.as_str())).collect::<Vec<_>>(), "it changes 8 files of code and adds 480 lines"),
-            (vec![("apps/desktop/package.json", "{}"), ("apps/desktop/main.ts", "x\n")], "it adds a component (apps/desktop)"),
-            (names.iter().map(|name| (name.as_str(), "a = 2\n")).collect(), ""),
-            (names[..7].iter().map(|name| (name.as_str(), long.as_str())).collect(), ""),
-            (vec![("vendor/x/package.json", "{}"), ("vendor/x/main.js", "x\n")], ""),
-            (vec![("package.json", "{}"), ("main.ts", "x\n")], ""),
-        ].into_iter().enumerate() {
-            let (repo, task) = begun(&home, &format!("large-{at}"), &old);
-            put(&repo, &files);
-            assert_eq!(large(&task, &changed(&files)).unwrap_or_default(), wanted, "{at}");
-            let line = crate::breakdown::suggestion(&task);
-            assert_eq!(line.is_some_and(|line| line.contains("P6") && line.contains(wanted)), !wanted.is_empty(), "{at}");
         }
     }
 

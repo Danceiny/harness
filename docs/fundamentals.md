@@ -37,13 +37,15 @@ ask for them. Set the layer with `harness task edit --layer system`. `harness do
 harness sees that a section says something. It cannot tell whether the plan would work: read it in review, or
 try the rollback once and record it with `harness prove`.
 
-### When nobody stated a layer
+### A layer is an angle, not a size
 
-`harness dod check` proposes one when the change points above a single task: two owners' areas (P8), a contract others
-call, several repositories or several parts (P7), data structure or infrastructure, a new component, or eight files of code
-and 400 new lines (P6). It is one line, and nothing
-is asked until somebody sets the layer. An agent can raise a layer. To lower one it names the message in which the
-human said so: `harness task edit --layer task --from M-4`.
+The layer is the height from which somebody thinks about the work. It does not follow from the number of files or lines,
+nor from which files change: one line can be P8 work, and thousands can be P5. So harness never derives a layer from a
+change. What a change touches is its risk, and [weighty changes](#weighty-changes) and [releases](#a-release) are asked
+about on every layer.
+
+An agent can raise a layer. To lower one it names the message in which the human said so:
+`harness task edit --layer task --from M-4`.
 
 ### A release
 

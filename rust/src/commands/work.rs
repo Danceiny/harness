@@ -2147,10 +2147,6 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
         say(&auth::python_json(&payload, false, false, Some(2)));
     } else {
         print_dod(&task, &results)?;
-        if let Some(line) = crate::breakdown::suggestion(&task) {
-            say("");
-            say(&line);
-        }
         if !open_items.is_empty() {
             say("");
             say(&format!(

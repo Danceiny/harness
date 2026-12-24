@@ -93,7 +93,7 @@ fn one(position: &str, title: &str, layer: &str, files: &[&str], owed: &str) -> 
     let (open, said) = world.asked(title, layer, files);
     assert_eq!(open, owed, "{position}\n{said}");
     let (open, said) = world.asked("Reword the button", "", &["src/button.tsx"]);
-    assert!(open.is_empty() && !said.contains("This looks like"), "{position}: wording\n{said}");
+    assert!(open.is_empty(), "{position}: wording\n{said}");
     (world, said)
 }
 
@@ -112,10 +112,12 @@ fn a_founder_looks_after_a_release_and_has_no_other_team_to_agree_with() {
 }
 
 #[test]
-fn an_engineer_in_a_large_organization_is_told_when_the_work_outgrows_its_layer() {
+fn an_engineer_in_a_large_organization_answers_for_the_contract_and_the_layer_stays_theirs() {
     let (world, _) = one("ic", "Partial refund", "module", &["src/orders.ts"], "scope tested rollback");
-    let (_, said) = world.asked("Add a refund field", "", &["api/openapi.yaml"]);
-    assert!(said.contains("This looks like P7 (`system`): api/openapi.yaml is a contract others call by"), "{said}");
+    // What a change touches is its risk. It says nothing about the layer: that is how somebody thinks about the work.
+    let (open, said) = world.asked("Add a refund field", "", &["api/openapi.yaml"]);
+    assert_eq!(open, "reviewed decided", "{said}");
+    assert!(!said.contains("--layer"), "{said}");
     // Taking a stated layer down asks for less, so an agent cannot.
     world.run(&["task", "new", "Rework search", "--dod", "x", "--layer", "system"]);
     let (passed, said) = world.output(&["task", "edit", "--layer", "task"]);

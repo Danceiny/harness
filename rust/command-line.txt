@@ -125,7 +125,9 @@ queue status
 record	--json --period --project
 report	--for --task -t
 resource	
+resource archive	--apply --restore
 resource disk	--apply --path
+resource reclaim	--apply --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene -a

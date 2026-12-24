@@ -29,7 +29,7 @@ pub const TAIL_LINES_PASS: usize = 6;
 /// How far back [`tail`] reads: logs are read at the end, never whole.
 const TAIL_WINDOW_BYTES: u64 = 64 * 1024;
 /// Above this a `keep_file` fallback copy is refused; a hard link is what usually happens.
-const KEEP_COPY_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const KEEP_COPY_LIMIT: u64 = 64 * 1024 * 1024;
 
 thread_local! {
     static ECHO: std::cell::RefCell<Option<Box<dyn FnMut(&[u8])>>> =
@@ -952,6 +952,12 @@ pub fn keep_file(project: &Project, source: &Path, name: &str) -> Result<String>
     private_mkdir(&store(project))?;
     private_mkdir(&directory)?;
     let target = directory.join(name);
+    let _guard = crate::transcript_archive::lock(project)?;
+    if name.ends_with(".jsonl") && std::env::var("HARNESS_ARCHIVE_TRANSCRIPTS").as_deref()==Ok("1") {
+        if let Some(saved) = crate::transcript_archive::save_new(source,&target)? {
+            return Ok(saved.to_string_lossy().into_owned());
+        }
+    }
     if target.exists() && fs::remove_file(&target).is_err() {
         return Ok(String::new());
     }

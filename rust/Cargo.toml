@@ -34,6 +34,7 @@ sha2 = "0.10"
 unicode-width = "0.2"
 clap = { version = "4", features = ["derive"] }
 toml_edit = "0.25"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [profile.dev]
 debug = 0

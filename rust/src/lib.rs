@@ -31,6 +31,7 @@ pub mod doctor;
 pub mod economics;
 pub mod evolve;
 pub mod evidence;
+mod transcript_archive;
 pub mod formal;
 pub mod handoff;
 pub mod intake;

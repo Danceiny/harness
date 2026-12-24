@@ -774,6 +774,10 @@ pub(crate) fn remember_outputs(project: &Project, task: &Task) -> Result<()> {
 }
 
 fn write_session_state(project: &Project, session: &str, state: &mut SessionState) -> Result<()> {
+    let _archive = crate::transcript_archive::lock(project)?;
+    if !state.kept.is_empty() {
+        crate::transcript_archive::resolve_kept(&mut state.kept);
+    }
     state.seen = util::iso(util::now());
     let value =
         serde_json::to_value(&*state).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -2695,6 +2699,11 @@ fn session_end(run: &mut Run) -> Result<()> {
     state.ended = util::iso(util::now());
     state.kept = kept.clone();
     save_session(run, &mut state)?;
+    if std::env::var("HARNESS_MIGRATE_TRANSCRIPTS").as_deref() == Ok("1") {
+        if let Some(project) = run.project.as_ref() {
+            quiet("archive", || crate::transcript_archive::migrate_next(project));
+        }
+    }
     journal::log(
         "session.end",
         run.project.as_ref(),

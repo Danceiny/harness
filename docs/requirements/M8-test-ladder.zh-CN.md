@@ -27,6 +27,10 @@
   再到 Cargo、Go、pytest、Maven 或 Gradle 的默认命令。
 - 在一个临时仓库里放了 `test`、`test:integration`、`test:api`、`test:e2e` 四个脚本和 Playwright 配置，`harness init` 写入的是
   `npm run test`，`harness bootstrap` 只列出 `test` 一步，另外三个都没有提到。
+- `harness bootstrap --environments` 不运行任何东西，只列出仓库里写明的验证环境：闸门、名字声明了级别的 Makefile 目标和
+  package 脚本、浏览器测试配置、清单里的 Testcontainers、CI 流水线、compose 服务和 fixture 目录，最后列出哪几级没有任何东西提到。
+  在上面那个仓库里四级都能找到。它不写文件，`init` 仍然只起草一条闸门。
+- `verifiable-environment` 手册是配套的做法：从断言倒推它会在哪一级出错，先找再搭，证明检查打到了目标，那一级在别人手里时尽早请示。
 - 带 `when` 的 `[[dod.item]]` 能让某项检查对指定路径成为必做。新生成的项目文件里有一个这样的 API 测试示例，是注释。
 - 任务自己的检查项，Agent 写明理由就能豁免。项目级检查项不能为单个任务豁免。
 - 测试手册讲了四级测试，但没有任何东西拿改动去对照。
@@ -78,16 +82,19 @@
 | 部分 | 文件 | 符号 |
 |---|---|---|
 | 探测一条命令 | [bootstrap.rs](../../rust/src/bootstrap.rs) | `detect_gate`、`make_targets`、`node_command`、`init` |
+| 列出级别、流水线、服务和 fixture | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`level_of`、`render_environments` |
 | 项目检查项和注释示例 | [config.rs](../../rust/src/config.rs) | `ProjectItem`、`project_toml` |
 | 按路径生效的检查项、豁免 | [tasks.rs](../../rust/src/tasks.rs) | `applies`、`dod_waive_with`、`waiver_expired` |
 | 删除检查项要问人 | [contract.rs](../../rust/src/contract.rs) | `weakenings`、`in_force` |
 | 发现测试被删 | [loosened.rs](../../rust/src/loosened.rs) | `found`、`ITEM` |
 | 做法 | [testing.md](../../rust/data/playbooks/testing.md) | `harness prove`、`[[gates.part]]` |
+| 在哪里验证一个断言 | [verifiable-environment.md](../../rust/data/playbooks/verifiable-environment.md) | `harness bootstrap --environments` |
 
 ### 剩余工作
 
 1. 增加 `level`，并在 `harness dod check` 中显示。完成标准：没有这个字段的项目，结果逐字节不变。
-2. 识别四级并起草。完成标准：上面的临时仓库得到四个有名字的级别；只有一条命令的仓库，文件和现在一样，只多一份缺失清单。
+2. 把四级起草进项目文件。识别已经有了（`find_environments`），`init` 还没用上。完成标准：上面的临时仓库得到四个有名字、写成注释的检查项；
+   只有一条命令的仓库，文件和现在一样，只多一份缺失清单。
 3. 按风险等级规定最低级别。要等 M2 的等级（#185）。完成标准：下面的用例通过。
 
 ## 评测
@@ -118,9 +125,14 @@
 `a_project_item_applies_only_when_matching_files_changed` 通过。用编译好的二进制在临时 home 中运行，上面那个有四个脚本的仓库
 只得到一条闸门和一个步骤。在那里建任务新增 `db/q.sql`，只带一项标为单元测试的检查，没有任何检查项要求集成测试。
 
+2026-12-24 在 Linux 上，基于 `3b2cc86`：`find_environments` 的 4 个测试和
+`bootstrap_environments_lists_what_the_repository_describes_and_writes_nothing` 通过。用编译好的二进制在临时 home 中运行，
+`harness bootstrap --environments` 在那个四脚本仓库里列出了全部四级；在本仓库列出闸门、三个 Makefile 目标、两条 CI 流水线和四个
+fixture 目录，并指出集成、API 和端到端没有任何东西提到。
+
 ### 说明不了什么
 
-还没有标注过测试仓库，所以识别质量未知。某一级通过只说明命令是绿的，不说明测试覆盖了这次改动，这仍要靠评审。
+还没有标注过测试仓库，所以识别质量未知。列出靠的是名字：叫 `test:integration` 的脚本也可能 mock 了数据库。某一级通过只说明命令是绿的，不说明测试覆盖了这次改动，这仍要靠评审。
 
 ## 待决问题
 

@@ -542,7 +542,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "bootstrap",
             "Detect this repository's toolchain and print its manifest.",
             false,
-            vec![flag("write", "write .harness/tools.toml and the step scripts")],
+            vec![
+                flag("write", "write .harness/tools.toml and the step scripts"),
+                flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
+            ],
             vec![],
         );
         entry(

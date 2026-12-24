@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Finding where a claim can be checked (Refs #189).** `harness bootstrap --environments` lists, without running
+  anything, the test levels a repository's Makefile targets and package scripts name, browser-test configurations,
+  Testcontainers, CI pipelines, compose services and fixture directories, and says which of unit, integration, API and
+  end to end nothing names. The new `verifiable-environment` playbook is the method: from the claim to the level where it
+  fails, find before building, prove the check reached its target and could fail, and ask early when that level is
+  someone else's.
 - **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
   money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new

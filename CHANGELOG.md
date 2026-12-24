@@ -99,6 +99,16 @@ All notable changes to this project are recorded here. The format follows
   end to end nothing names. The new `verifiable-environment` playbook is the method: from the claim to the level where it
   fails, find before building, prove the check reached its target and could fail, and ask early when that level is
   someone else's.
+- **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
+  worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
+  queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the
+  final tree. A lane that died is shown as interrupted and `harness lane resume` goes on. Inside Orca, Orca makes the worktree and shows the
+  lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
+- **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
+  work as: which items are asked earlier and who reports are written for. A part says what it carries
+  (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
+  answer. `harness dod check` proposes a layer when a change outgrows one task. P9 writes down what the work is worth.
+  **If an agent lowered layers for you:** it now needs your message, `harness task edit --layer … --from M-n`.
 - **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
   refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
   machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders

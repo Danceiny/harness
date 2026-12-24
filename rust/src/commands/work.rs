@@ -186,6 +186,7 @@ pub fn cmd_setup(args: &Args) -> Result<i32> {
         id: args.opt("id").to_string(),
         name: args.opt("name").to_string(),
         role: args.opt("role").to_string(),
+        works_as: crate::position::named(args.opt("works_as"))?.map_or("", |known| known.id).to_string(),
         focus: args
             .opt("focus")
             .split(',')
@@ -264,6 +265,7 @@ pub fn cmd_engineer_add(args: &Args) -> Result<i32> {
         id: args.opt("id").to_string(),
         name: args.opt("name").to_string(),
         role: args.opt("role").to_string(),
+        works_as: crate::position::named(args.opt("works_as"))?.map_or("", |known| known.id).to_string(),
         focus: args
             .opt("focus")
             .split(',')
@@ -704,7 +706,8 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut parent = tasks::resolve(args.opt("task"))?;
     let title = args.first("");
-    let child = tasks::fork(
+    let carries = crate::breakdown::known_items(&parent, &args.list("carries"))?;
+    let mut child = tasks::fork(
         &mut parent,
         &title,
         args.opt("goal"),
@@ -727,6 +730,9 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
             None
         },
     )?;
+    if !carries.is_empty() {
+        crate::breakdown::carry(&mut child, &parent, &carries)?;
+    }
     say(&format!(
         "fork {} ({}) (parent {} ({}))",
         child.title, child.id, parent.title, parent.id
@@ -791,6 +797,44 @@ pub fn cmd_task_debt(args: &Args) -> Result<i32> {
     let from = task_for(args)?;
     let debt = tasks::debt(&from, &args.first(""), args.opt("cost"), args.opt("in"))?;
     say(&format!("{} is due {}. Mark the place in the code: `TODO({})`. The task closes when that marker is gone.", debt.named(), debt.deadline.clone().unwrap_or_default(), debt.id));
+    Ok(EXIT_OK)
+}
+
+/// A split task on one page, or what is late and waiting over all of them.
+pub fn cmd_task_plan(args: &Args) -> Result<i32> {
+    say(&if args.flag("all") { crate::breakdown::all_risks()? } else { crate::breakdown::plan(&task_for(args)?)? });
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_needs(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let other = tasks::resolve(&args.first(""))?;
+    let drop = args.flag("drop");
+    let against = crate::breakdown::need(&mut task, &other, drop)?;
+    say(&format!("{} {} {}.", task.named(), if drop { "no longer waits for" } else { "waits for" }, other.named()));
+    if let Some(against) = against {
+        say(&format!("  The dates do not fit: {against}"));
+    }
+    Ok(EXIT_OK)
+}
+
+/// What the engineer works as. Choosing it moves what is asked for, so it is the human's.
+pub fn cmd_engineer_as(args: &Args) -> Result<i32> {
+    let wanted = args.first("");
+    if wanted.is_empty() {
+        for line in crate::position::listed() {
+            say(&line);
+        }
+        say("Choose one: `harness engineer as <position>`. A change of data structure, a contract, money or access asks the same of all of them.");
+        return Ok(EXIT_OK);
+    }
+    if human_word(args)?.is_empty() {
+        bail!("what the engineer works as is the human's to say: name the message in which they said it (--from M-n)");
+    }
+    match crate::position::choose(&wanted)? {
+        Some(chosen) => say(&format!("Works as {}: {}.", chosen.id, chosen.who)),
+        None => say("Works as nobody in particular: the usual basics."),
+    }
     Ok(EXIT_OK)
 }
 
@@ -1613,6 +1657,7 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
     }
     if let Some(raw) = args.given("layer") {
         let layer = tasks::normalize_layer(raw)?;
+        crate::breakdown::may_lower(&task, &layer, &human_word(args)?)?;
         fields.push(("layer", Value::String(layer.clone())));
         what.push(if layer.is_empty() {
             "layer cleared".to_string()
@@ -1670,7 +1715,7 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
 /// Put the human's own order on the board: `harness task order <id> <id> ...`.
 /// Whose word a command carries: the human's message named with `--from`, the human at their own terminal, or
 /// nobody's (empty).
-fn human_word(args: &Args) -> Result<String> {
+pub(crate) fn human_word(args: &Args) -> Result<String> {
     let said = args.opt("said");
     if said.is_empty() {
         let here = !commands::is_agent() && !auth::human_channel().is_empty();
@@ -2102,6 +2147,10 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
         say(&auth::python_json(&payload, false, false, Some(2)));
     } else {
         print_dod(&task, &results)?;
+        if let Some(line) = crate::breakdown::suggestion(&task) {
+            say("");
+            say(&line);
+        }
         if !open_items.is_empty() {
             say("");
             say(&format!(
@@ -2324,7 +2373,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         ));
     }
     say(
-        "Report it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).",
+        &format!("Report it conclusion-first: `harness report --for {}` (or programmer, architect, quality, business ...).", crate::position::current().map_or("lead", |known| known.reader)),
     );
     Ok(EXIT_OK)
 }
@@ -2660,6 +2709,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task debt" => cmd_task_debt,
         "task improve" => cmd_task_improve,
         "task rollout" => cmd_task_rollout,
+        "task plan" => cmd_task_plan,
+        "task needs" => cmd_task_needs,
         "task watch" => cmd_task_watch,
         "incident" => cmd_incident,
         "task suggest-context" => cmd_task_suggest_context,
@@ -2696,6 +2747,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "sync" => cmd_sync,
         "engineer list" => cmd_engineer_list,
         "engineer add" => cmd_engineer_add,
+        "engineer as" => cmd_engineer_as,
         "engineer default" => cmd_engineer_default,
         "engineer remove" => cmd_engineer_remove,
         "inbox list" => cmd_inbox_list,

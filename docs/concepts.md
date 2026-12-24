@@ -233,7 +233,8 @@ this rule.
 
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
 `task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
-stored as the name; empty means not stated. It is shown in `harness task show`, the session brief and the
+stored as the name; empty means not stated. An agent can raise a stated layer; lowering it takes the human's
+message (`--from M-n`). It is shown in `harness task show`, the session brief and the
 handoff; `harness task escalate --layer <above> --why "<the root cause>"` records a root cause above the
 task's layer, and the `escalation` Definition-of-Done item refuses a fix below it until the task is
 raised to that layer or an ask carries it to that layer's owner
@@ -561,6 +562,42 @@ keeps the output as evidence. What comes back is a claim: the Definition of Done
 agent on the task in hand, checks the Definition of Done when the agent stops, and sends it back with the
 open items until the task is done, blocked, or the iteration and time budgets are spent — then it marks the
 task `stalled` and notifies the human.
+
+### Lanes: several tasks in the background
+
+One session can keep talking to you while other tasks are worked on:
+
+```sh
+harness task new "Export as CSV" --no-focus --check "exports :: make test-export"
+harness lane start T-export T-retry     # a worktree, a branch and a headless agent for each
+harness lane list                       # how each stands
+harness lane wait                       # returns when one has something to tell; run it in the background
+harness lane stop T-retry               # ends the worker, keeps its work
+harness lane resume T-retry             # goes on from the handoff
+harness lane limit 1                    # fewer at once from now on
+```
+
+- **Apart.** Each lane has a worktree on its own branch, in `<repository>-lanes/` beside the checkout, and its own
+  agent sessions and handoff. It starts from the last commit: what is not committed here is not in it.
+- **Limited.** The task's time mode sets how many work at once: 2 without a deadline, 4 beyond a day, otherwise 3
+  (`[lanes] most` in the [configuration](configuration.md#engineertoml) fixes the number). Elevated machine
+  pressure takes one away, critical pressure starts none. The rest queue in the board's order, and `harness lane list`
+  says why. `[lanes] limit` in `.harness/project.toml` lowers the number for one project.
+- **Changed in a sentence.** Say "run five" or "one at a time": the agent records it with
+  `harness lane limit <n> --from M-n`. It holds at once, for this repository, until you say otherwise; `auto` goes back.
+  On its own an agent can only lower the number.
+- **Reported from the record.** The next prompt or session start in the checkout says once what became of each lane:
+  done, not done, blocked, interrupted, or a question that waits. *Done* means that the task was closed and its
+  Definition of Done passed again on the final tree; a worker's word changes nothing.
+- **Continued.** A lane whose process died is shown as interrupted. `harness lane resume` goes on in the same worktree,
+  from the handoff. It refuses while anything the last run started is alive, so two agents never share a worktree.
+- **Merged by you or the front session.** harness merges nothing. It names files that more than one lane changed.
+  The worktree of a finished lane is given back and its branch stays; one with uncommitted work is kept.
+  `harness lane drop` gives up a lane that is not finished, by the same rule. Files git ignores go with a worktree.
+- **In a worktree you made.** `--worktree <path>` works in one that exists, and never removes it.
+
+When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
+([integrations](integrations.md#orca-and-cc-switch--coexist)).
 
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.

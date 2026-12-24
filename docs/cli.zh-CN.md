@@ -30,6 +30,7 @@ harness [-C <dir>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness setup` | 创建本机工程师：身份、策略、记忆。再次运行保留已有内容；`--force`（*人的*）重写身份 |
+| `harness engineer as` | 这位工程师的角色；由*人*选择（Agent 要加 `--from M-n`） → [工程基本功](fundamentals.zh-CN.md#选择角色) |
 | `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
@@ -51,6 +52,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness incident` | 用一个事实新建事故并请人宣布；不带参数时显示当前生效的事故和已准备的步骤 → [工程基本功](fundamentals.zh-CN.md#事故期间) |
 | `harness task debt` | 把留到以后的事建成有期限、有代价说明的任务；代码里的标记消失后才能关闭 → [工程基本功](fundamentals.zh-CN.md#留到以后的事) |
 | `harness task improve` | 把以后要改进的做法建成有期限的任务 → [工程基本功](fundamentals.zh-CN.md#复盘) |
+| `harness task needs` | 写明一个任务要等另一个完成；`--drop` 取消 |
+| `harness task plan` | 拆解后的任务：谁承接什么、什么决定日期、哪里有风险；`--all` 汇总所有未关闭任务里需要你处理的 → [工程基本功](fundamentals.zh-CN.md#拆解) |
 | `harness task rollout` | 用一页说明这次发什么、还缺什么 → [工程基本功](fundamentals.zh-CN.md#上线之前) |
 | `harness task watch` | 留下一个任务，到期提醒查看上线效果 |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
@@ -142,6 +145,13 @@ harness [-C <dir>] <command> [<args>]
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
+| `harness lane start` | 在后台做任务，每个任务一个工作树；超出上限的排队。`--worktree <path>` 使用已有的工作树 → [通道](concepts.zh-CN.md#通道同时在后台做几个任务) |
+| `harness lane list` | 按任务记录和检查结果列出每条通道的状态；`--all` 列出所有检出，`--json` |
+| `harness lane wait` | 有通道需要汇报时返回 |
+| `harness lane limit` | 从现在起同时运行更多或更少的通道；`auto` 恢复配置。Agent 要调高必须指明人的消息：`--from M-n` |
+| `harness lane stop` | 结束通道，保留它的工作 |
+| `harness lane resume` | 从交接继续停下或中断的通道 |
+| `harness lane drop` | 取消通道并归还工作树；里面有未提交的内容时拒绝 |
 | `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿 |
 
 ## 记忆

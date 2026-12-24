@@ -26,6 +26,7 @@
 id = "ada-buildbox"          # unique per engineer; in every journal line and evidence record
 name = "Ada"
 role = "backend engineer"    # any role you can name: frontend, SRE, QA, data, mobile, architect ...
+works_as = ""                # founder | ic | owner | lead | field | cio | device: `harness engineer as`
 focus = ["go", "postgres", "payments"]
 level = ""                   # display shorthand (e.g. P5); structured grade below
 language = ""                # language for reports to people; empty follows the person
@@ -169,6 +170,11 @@ auto_reclaim = true          # give back processes, containers and worktrees onc
 disk_percent = 90            # say so once when a disk harness works on is this full; 0 never does
 load_per_core = 2.0          # the same for the five-minute load per core
 
+# --- lanes: tasks worked on in the background --------------------------------------------------
+[lanes]
+most = 0                     # how many work at once on this machine; 0 goes by the time mode of the task
+orca = true                  # let Orca make the worktree and show the lane, when the front session runs in Orca
+
 # --- updates -----------------------------------------------------------------------------------
 [update]
 auto = true                  # false on any engineer of this machine stops it for the one binary they share
@@ -224,6 +230,9 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+
+[lanes]
+limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
 
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]

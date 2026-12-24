@@ -1836,6 +1836,8 @@ pub fn runs_a_check(command: &str, cwd: &str) -> bool {
             match verbs.next().map(String::as_str) {
                 Some("verify" | "prove" | "done") => true,
                 Some("dod") => verbs.next().map(String::as_str) == Some("check"),
+                // Ends when a lane has something to tell.
+                Some("lane") => verbs.next().map(String::as_str) == Some("wait"),
                 _ => false,
             }
         })

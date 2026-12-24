@@ -75,6 +75,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `hooks` | `harness hook` 背后的事件处理器 |
 | `route` | 模型分层、工单、`delegate`、`drive` |
 | `memory` | 记忆文件、教训及其提升 |
+| `lanes` | 在后台做的任务，每个一个工作树：排队、进程、状态、汇报 |
 | `leases`、`reclaim` | 任务启动了什么，以及如何归还 |
 | `integrations`, `bootstrap`, `doctor` | 接入 Agent 工具；setup 与 init；健康检查 |
 | `bridge::{loopx,openviking}`, `notify` | 桥（第五波抽离的模块边界；见[全景](integrations-landscape.zh-CN.md)） |

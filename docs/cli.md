@@ -134,6 +134,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
+| `harness auth audit` | anyone | What ran without a question, by reason (`--task`, `--reason`, `--json`), where the project [keeps an audit](authorization.md#what-ran-without-a-question). `on`, `off` or `auto` switches it; less needs the human's message: `--from M-n` |
 | `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |

@@ -130,6 +130,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
 | `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
+| `harness auth audit` | 任何人 | 哪些操作没有询问就执行了，按原因分组（`--task`、`--reason`、`--json`），需要项目[开启审计](authorization.zh-CN.md#哪些操作没有询问就执行了)。`on`、`off`、`auto` 切换；少记要引用人的消息：`--from M-n` |
 | `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |

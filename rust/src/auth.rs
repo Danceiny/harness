@@ -910,6 +910,23 @@ impl Policy {
         self.level_of(field("scenario"), "", field("scope")) != RED
     }
 
+    /// Whether any rule in force asks about some use of this program.
+    pub fn knows(&self, program: &str) -> bool {
+        tripwires::DETECTED_PROGRAMS.contains(&program)
+            || self
+                .rules
+                .iter()
+                .filter(|rule| rule.decision != ALLOW)
+                .any(|rule| {
+                    rule.command.as_ref().is_some_and(|command| {
+                        let openings = command.openings.get_or_init(|| openings(&command.text));
+                        openings.as_ref().is_some_and(|openings| {
+                            openings.iter().any(|opening| opening == program)
+                        })
+                    })
+                })
+    }
+
     pub fn scenario(&self, name: &str) -> Option<&Map<String, Value>> {
         self.scenarios.get(name).and_then(Value::as_object)
     }
@@ -1474,8 +1491,14 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
-const AUTHORITY_FILES: [&str; 4] = ["auth.json", "policy.toml", "engineer.toml", "secret-leases.json"];
-const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
+const AUTHORITY_FILES: [&str; 5] = [
+    "auth.json",
+    "policy.toml",
+    "engineer.toml",
+    "secret-leases.json",
+    "audit-switch.json",
+];
+const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
 const HUMAN_VERBS: [(&str, &str); 8] = [
     ("auth", "approve"),
     ("auth", "codex-reply"),

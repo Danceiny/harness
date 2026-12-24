@@ -12,6 +12,7 @@ ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
 auth approve	--always --note --once
+auth audit	--from --json --reason --task -t
 auth check	--json --path --tool
 auth codex	
 auth codex-dialog	

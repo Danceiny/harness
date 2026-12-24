@@ -10,6 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
+  authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
+  since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
+  can switch it on; switching it off takes your word (→ [what ran without a question](docs/authorization.md#what-ran-without-a-question)).
 - **Credentials by name (#198).** You register a credential once, with the place you already keep it: the system keychain,
   an environment variable, or a tool such as 1Password. `harness secret run --use <name> -- <command>` hands the value to
   that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and

@@ -7,16 +7,18 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const [heard, pictures] = process.argv.slice(2)
 const APP = 'local.harness.phone'
-const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1 << 26 })
+// Nothing may wait for ever: a call that does not come back says which one it was.
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 30_000 })
 const shell = command => adb('shell', command)
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 const decided = () => [...readFileSync(heard, 'utf8').matchAll(/^DECIDED (.*)$/gm)].map(([, one]) => JSON.parse(one))
 mkdirSync(pictures, { recursive: true })
 let shots = 0
 let on
-const picture = name => writeFileSync(`${pictures}/${++shots}-${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }))
+const picture = name => writeFileSync(`${pictures}/${++shots}-${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26, timeout: 30_000 }))
 
 async function until(what, check, seconds = 40) {
+  console.log(new Date().toISOString().slice(11, 19), what)
   for (let left = seconds * 2; left > 0; left--) {
     const found = await check()
     if (found) return found
@@ -40,14 +42,15 @@ async function page() {
     return list.length > 0 && list
   })
   const socket = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail })
+  await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; setTimeout(fail, 10_000, new Error('the page does not take a connection')) })
   const waiting = new Map()
   let last = 0
   socket.onmessage = ({ data }) => {
-    const { id, result } = JSON.parse(data)
-    waiting.get(id)?.(result)
+    const { id, result, error } = JSON.parse(data)
+    waiting.get(id)?.(result ?? { exceptionDetails: error })
   }
   return expression => new Promise((done, fail) => {
+    setTimeout(fail, 10_000, new Error(`the page does not answer: ${expression}`))
     waiting.set(++last, ({ result, exceptionDetails }) => (exceptionDetails ? fail(new Error(JSON.stringify(exceptionDetails))) : done(result.value)))
     socket.send(JSON.stringify({ id: last, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true, userGesture: true } }))
   })

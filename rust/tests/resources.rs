@@ -955,3 +955,82 @@ fn reclaim_only_recognized_idle_sessions_in_the_selected_checkout() {
     assert_eq!(report(h,&apply)["entries"],serde_json::json!([]));
     assert!(!cli(h).args(["reclaim","--path","../target","--apply"]).output().unwrap().status.success());
 }
+
+fn age_stock(path: &Path) {
+    let old=std::time::UNIX_EPOCH+Duration::from_secs(1_000_000_000);
+    fs::File::open(path).unwrap().set_modified(old).unwrap();
+}
+
+#[test]
+fn cold_go_entries_must_match_their_ids_and_can_only_be_removed_while_idle() {
+    use sha2::{Sha256,Digest};
+    let tmp=TempDir::new("go-stock-").unwrap();
+    let h=tmp.path();
+    let cache=h.join("go-build");
+    let bytes=b"compiler data";
+    let id=format!("{:x}",Sha256::digest(bytes));
+    let shard=cache.join(&id[..2]);
+    fs::create_dir_all(&shard).unwrap();
+    let valid=shard.join(format!("{id}-d"));
+    let fake=shard.join(format!("{}{}-d",&id[..2],"0".repeat(62)));
+    let other=shard.join(format!("{id}-a"));
+    for path in [&valid,&fake,&other] {
+        fs::write(path,bytes).unwrap();
+        age_stock(path);
+    }
+    let make_cmd=||{
+        let mut cmd=cli(h);
+        cmd.env("GOCACHE",&cache).env_remove("GOCACHEPROG").env("HARNESS_RESOURCE_AUTOCLEAN","go");
+        cmd
+    };
+    let apply=["prune","--go","--apply"];
+    assert!(!make_cmd().args(apply).output().unwrap().status.success());
+    fs::write(cache.join("README"),"This directory holds cached build artifacts from the Go build system.\n").unwrap();
+    let mut live=make_cmd().args(["run","--","sh","-c","touch started; while ! test -f stop; do sleep 0.1; done; exit 17"]).spawn().unwrap();
+    until("build started",15,||h.join("started").exists());
+    let result=make_cmd().args(apply).output().unwrap();
+    fs::write(h.join("stop"),"").unwrap();
+    assert_eq!(live.wait().unwrap().code(),Some(17));
+    assert_eq!(serde_json::from_slice::<Value>(&result.stdout).unwrap()["state"],"busy");
+    assert!(valid.exists());
+    assert!(make_cmd().args(["run","--","true"]).status().unwrap().success());
+    assert!(!valid.exists()&&fake.exists()&&other.exists());
+    fs::write(&valid,bytes).unwrap();
+    age_stock(&valid);
+    assert!(make_cmd().args(["run","--","true"]).status().unwrap().success());
+    assert!(valid.exists(),"automatic daily throttle");
+    assert!(make_cmd().args(apply).status().unwrap().success());
+    assert!(!valid.exists());
+}
+
+#[test]
+fn ts_prune_preserves_tracked_recent_unknown_and_dependency_files() {
+    let tmp=TempDir::new("ts-stock-").unwrap();
+    let h=tmp.path();
+    let git=|args:&[&str]|assert!(Command::new("git").current_dir(h).args(args).status().unwrap().success());
+    git(&["init","-q"]);
+    fs::write(h.join(".gitignore"),"*.tsbuildinfo\n!owned.tsbuildinfo\n").unwrap();
+    let body=br#"{"version":"5.9.3","root":[1],"fileNames":["a.ts"]}"#;
+    let keep=["tracked","owned","invalid","recent","node_modules/pkg/tsconfig","dist/project","linked","second","outside"];
+    for name in keep.iter().chain(["app/tsconfig"].iter()) {
+        let p=h.join(format!("{name}.tsbuildinfo"));
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p,body).unwrap();
+        if *name!="recent"{age_stock(&p)}
+    }
+    fs::write(h.join("invalid.tsbuildinfo"),"{}").unwrap();
+    age_stock(&h.join("invalid.tsbuildinfo"));
+    git(&["add","-f","tracked.tsbuildinfo"]);
+    fs::hard_link(h.join("linked.tsbuildinfo"),h.join("second.link")).unwrap();
+    fs::hard_link(h.join("second.tsbuildinfo"),h.join("outside.tsbuildinfo.link")).unwrap();
+    symlink(h.join("linked.tsbuildinfo"),h.join("pointer.tsbuildinfo")).unwrap();
+    fs::rename(h.join("outside.tsbuildinfo"),h.join("secret")).unwrap();
+    symlink(h.join("secret"),h.join("outside.tsbuildinfo")).unwrap();
+    let preview=report(h,&["prune","--ts"]);
+    assert_eq!(preview["entries"].as_array().unwrap().len(),1);
+    assert!(h.join("app/tsconfig.tsbuildinfo").exists());
+    assert_eq!(report(h,&["prune","--ts","--apply"])["removed"],1);
+    assert_eq!(report(h,&["prune","--ts","--apply"])["removed"],0);
+    for name in keep {assert!(h.join(format!("{name}.tsbuildinfo")).exists(),"{name}")}
+    assert!(h.join("pointer.tsbuildinfo").is_symlink());
+}

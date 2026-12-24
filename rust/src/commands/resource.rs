@@ -2,6 +2,8 @@
 //!
 //! P1-2 (#103): heavy foreground commands are scheduled by machine pressure (with hysteresis),
 //! an interactive reserve, a priority queue that ages waiting jobs, and a per-parent slot budget.
+mod stock;
+
 use super::{say, task_arg};
 use crate::{
     cli::Args,
@@ -28,6 +30,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "resource run" => Some(cmd_run(args)),
         "resource status" => Some(cmd_status(args)),
         "resource archive" => Some(cmd_archive(args)),
+        "resource prune" => Some(cmd_prune(args)),
         "resource reclaim" => Some(cmd_reclaim(args)),
         "resource disk" => Some(cmd_disk(args)),
         _ => None,
@@ -1293,6 +1296,10 @@ fn cmd_run(args: &Args) -> Result<i32> {
     let update = util::write_json(&record, &owner, 0o600);
     let status = child.wait()?;
     update?;
+    drop(guard);
+    if status.success() {
+        stock::after_success(&root);
+    }
     Ok(status
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or_default()))
@@ -1470,6 +1477,17 @@ fn report(disk: Option<&Args>) -> Result<i32> {
         "waiters":waiters,"entries":entries})
         .to_string(),
     );
+    Ok(0)
+}
+
+fn cmd_prune(args: &Args) -> Result<i32> {
+    let go = args.flag("go");
+    let ts = args.flag("ts");
+    if !go && !ts {
+        return Err(HarnessError::new("select --go, --ts or both"));
+    }
+    let report = stock::sweep(&root()?, go, ts, args.flag("apply"), false)?;
+    say(&report.to_string());
     Ok(0)
 }
 

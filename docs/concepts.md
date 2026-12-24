@@ -352,6 +352,14 @@ tool hands them over.
 
 The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
 
+**A record that changed is not a pass.** Each record's files are digested when it is made, and the digests are
+chained outside the record. If the log, the metadata or an artifact differs later, `harness evidence show` names
+the file and exits 2, `harness dod check` and `harness done` run the check again, and an attestation or a final
+message that cites the run is refused. A record made before harness kept digests is shown as not verified; it
+is not taken for a changed one. An artifact that could not be kept is listed with the reason. To show later that
+nothing was rewritten, quote the `seal:` line of `harness evidence show` somewhere this machine cannot edit
+(→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
+
 ## The clock
 
 Every task with a deadline is in a time mode, recomputed whenever it is looked at:

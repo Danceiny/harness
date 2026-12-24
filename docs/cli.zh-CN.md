@@ -101,7 +101,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness evidence list` | 最近运行（`--json`） |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
-| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，以及输出末尾（`--log` 查看全部，`--json`） |
+| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
 | `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
 | `harness x` | 运行已登记的操作：经过授权、有记录 |
 

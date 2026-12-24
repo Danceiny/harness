@@ -142,6 +142,7 @@ fn last_check(project: &Project, task: &Task) -> String {
         run.id == id
             && run.task == task.id
             && row["exit_code"].as_i64() == Some(i64::from(run.exit_code))
+            && crate::seal::altered(run).is_none()
     }) else {
         return "Last check unavailable. Run a fresh check.".into();
     };

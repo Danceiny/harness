@@ -2751,6 +2751,7 @@ fn session_end(run: &mut Run) -> Result<()> {
         transcript = state.transcript.clone();
     }
     let mut kept = String::new();
+    let mut not_kept = String::new();
     if !transcript.is_empty() {
         let name = format!(
             "{}{}",
@@ -2761,11 +2762,14 @@ fn session_end(run: &mut Run) -> Result<()> {
             }),
             extension_of(&transcript)
         );
-        kept = evidence::keep_file(
+        match evidence::keep_file(
             run.project.as_ref().expect("the project is found"),
             Path::new(&transcript),
             &name,
-        )?;
+        )? {
+            Ok(path) => kept = path,
+            Err(why) => not_kept = why,
+        }
     }
     state.ended = util::iso(util::now());
     state.kept = kept.clone();
@@ -2775,15 +2779,15 @@ fn session_end(run: &mut Run) -> Result<()> {
             quiet("archive", || crate::transcript_archive::migrate_next(project));
         }
     }
-    journal::log(
-        "session.end",
-        run.project.as_ref(),
-        vec![
-            ("agent", Value::String(run.agent.clone())),
-            ("reason", Value::String(run.text("reason"))),
-            ("transcript_kept", Value::Bool(!kept.is_empty())),
-        ],
-    );
+    let mut fields = vec![
+        ("agent", Value::String(run.agent.clone())),
+        ("reason", Value::String(run.text("reason"))),
+        ("transcript_kept", Value::Bool(!kept.is_empty())),
+    ];
+    if !not_kept.is_empty() {
+        fields.push(("transcript_not_kept", Value::String(not_kept)));
+    }
+    journal::log("session.end", run.project.as_ref(), fields);
     Ok(())
 }
 

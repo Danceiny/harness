@@ -107,6 +107,8 @@ pub fn normalize_for(text: &str, root: &str, repo: &str, machine: &str) -> Strin
     out = regex(r"(?<![\d.])\d+\.\d+ GB\b")
         .replace_all(&out, "<GB>")
         .into_owned();
+    // A seal covers the record's times.
+    out = regex(r"seal: [0-9a-f]{64}").replace_all(&out, "seal: <SEAL>").into_owned();
     out = regex(r"\bharness \d+\.\d+\.\d+\b")
         .replace_all(&out, "harness <VER>")
         .into_owned();

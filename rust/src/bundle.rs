@@ -391,6 +391,12 @@ fn export_evidence(
         );
     }
     let (project, day) = (parts[0].clone(), parts[1].clone());
+    // The store that imports it vouches for what it is given: a changed record must not come out clean.
+    if let Ok(record) = evidence::read_at(&directory) {
+        if let Some(why) = crate::seal::altered(&record) {
+            bail!("evidence {id} is not what was written when it ran ({why}): refusing to export it");
+        }
+    }
     let meta_bytes = read_bytes(&directory.join("meta.json"))?;
     let log_bytes = read_bytes(&directory.join("output.log"))?;
     let meta: Evidence = serde_json::from_slice(&meta_bytes).map_err(|error| {
@@ -1597,6 +1603,24 @@ mod tests {
             !paths::home().join("tasks/index.json").exists(),
             "no index was written"
         );
+    }
+
+    #[test]
+    fn a_changed_record_is_not_exported_and_an_imported_one_is_vouched_for() {
+        let (home, root) = sandbox("bundle-sealed-");
+        let (original, evidence_id) = closed_task(&root);
+        let exported = export(&original.id).unwrap();
+        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+        let directory = evidence_dir(&paths::home(), &evidence_id);
+        std::fs::write(directory.join("output.log"), "something else entirely\n").unwrap();
+        let error = export(&original.id).unwrap_err();
+        assert!(error.message.contains("output.log was changed"), "{}", error.message);
+
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
+        import(&path, "", None, &root).unwrap();
+        let record = evidence::load(&Project::new(&root), &evidence_id).unwrap();
+        assert_eq!(crate::seal::standing(&record).word(), "verified");
     }
 
     #[test]

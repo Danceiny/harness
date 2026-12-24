@@ -122,12 +122,27 @@ pub struct Evidence {
     /// [`crate::layerfs::Subject::record`]. Absent for every other run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layerfs: Option<Value>,
+    /// Artifacts that were named and could not be kept, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub artifacts_not_kept: Vec<NotKept>,
+    /// The record has a line of digests in the store's chain ([`crate::seal`]); absent in a record made
+    /// before there were any.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sealed: bool,
     /// Set on the returned record only: the directory holding `output.log`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// Set on the returned record only: the last lines of the output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tail: Option<String>,
+}
+
+/// An artifact that is not with the evidence, and why.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotKept {
+    pub path: String,
+    pub why: String,
 }
 
 impl Default for Evidence {
@@ -149,6 +164,8 @@ impl Default for Evidence {
             platform: String::new(),
             artifacts: Vec::new(),
             layerfs: None,
+            artifacts_not_kept: Vec::new(),
+            sealed: false,
             path: None,
             tail: None,
         }
@@ -292,13 +309,18 @@ pub fn run_recorded_about(
         platform: platform(),
         artifacts: Vec::new(),
         layerfs: about.cloned(),
+        artifacts_not_kept: Vec::new(),
+        sealed: true,
         path: None,
         tail: None,
     };
     for artifact in artifacts {
-        let saved = keep_artifact(project, &directory, artifact);
-        if !saved.is_empty() {
-            meta.artifacts.push(saved);
+        match keep_artifact(project, &directory, artifact) {
+            Ok(saved) => meta.artifacts.push(saved),
+            Err(why) => meta.artifacts_not_kept.push(NotKept {
+                path: artifact.to_string(),
+                why,
+            }),
         }
     }
     util::write_json(
@@ -306,6 +328,7 @@ pub fn run_recorded_about(
         &serde_json::to_value(&meta).map_err(|error| HarnessError::new(error.to_string()))?,
         util::PRIVATE_MODE,
     )?;
+    crate::seal::add(&store(project), &meta.id, &meta.started, &directory)?;
     util::append_jsonl(
         &store(project).join("index.jsonl"),
         &util::object(vec![
@@ -616,8 +639,12 @@ fn set_nonblocking(fd: RawFd) {
 }
 
 /// Keep one artifact (a file or a directory tree, symlinks kept as links) with the evidence;
-/// `` when there was nothing to keep or the copy failed.
-fn keep_artifact(project: &Project, directory: &Path, artifact: &str) -> String {
+/// the error says why it was not kept.
+fn keep_artifact(
+    project: &Project,
+    directory: &Path,
+    artifact: &str,
+) -> std::result::Result<String, String> {
     let source = Path::new(artifact);
     let source = if source.is_absolute() {
         source.to_path_buf()
@@ -625,12 +652,12 @@ fn keep_artifact(project: &Project, directory: &Path, artifact: &str) -> String 
         project.root.join(source)
     };
     if !source.exists() {
-        return String::new();
+        return Err("no such file or directory".to_string());
     }
     let target_dir = directory.join("artifacts");
     if let Err(error) = fs::create_dir(&target_dir) {
         if error.kind() != io::ErrorKind::AlreadyExists {
-            return String::new();
+            return Err(error.to_string());
         }
     }
     let name = source
@@ -638,15 +665,24 @@ fn keep_artifact(project: &Project, directory: &Path, artifact: &str) -> String 
         .map(|name| name.to_os_string())
         .unwrap_or_default();
     let target = target_dir.join(name);
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("another artifact of this run has the same name".to_string());
+    }
     let copied = if source.is_dir() {
         copy_tree(&source, &target)
     } else {
         fs::copy(&source, &target).map(|_| ())
     };
-    if copied.is_err() {
-        return String::new();
+    if let Err(error) = copied {
+        // Half a copy would pass for the artifact.
+        let _ = if target.is_dir() {
+            fs::remove_dir_all(&target)
+        } else {
+            fs::remove_file(&target)
+        };
+        return Err(format!("the copy failed: {error}"));
     }
-    project.relative(&source)
+    Ok(project.relative(&source))
 }
 
 /// `shutil.copytree(..., symlinks=True)`: the tree with its links, without directory mtimes.
@@ -780,12 +816,12 @@ pub fn answers_for(project: &Project, key: &str, evidence_id: &str) -> Result<()
     )
 }
 
-/// The run that answers for `key`, if it passed and its record is still kept.
+/// The run that answers for `key`, if it passed and its record is kept as it was written.
 pub fn passed_for(project: &Project, key: &str) -> Option<Evidence> {
     let row = util::read_jsonl(&store(project).join("answers.jsonl"))
         .into_iter()
         .rfind(|row| row.get("key").and_then(Value::as_str) == Some(key))?;
-    load(project, row.get("id")?.as_str()?)
+    load_intact(project, row.get("id")?.as_str()?)
         .ok()
         .filter(|run| run.exit_code == 0 && !run.timed_out)
 }
@@ -897,6 +933,8 @@ pub fn write_in(
     fs::write(&log_path, log_bytes)
         .map_err(|error| HarnessError::new(format!("{}: {}", log_path.display(), error)))?;
     let _ = fs::set_permissions(&log_path, fs::Permissions::from_mode(0o600));
+    // From here on this store vouches for it: the bundle's own digests were checked before.
+    crate::seal::add(&store, evidence_id, &meta.started, &directory)?;
     let index = store.join("index.jsonl");
     let already = util::read_jsonl(&index)
         .iter()
@@ -929,6 +967,17 @@ pub fn load(project: &Project, evidence_id: &str) -> Result<Evidence> {
         ))
     })?;
     read_at(&directory)
+}
+
+/// [`load`] for a run something is about to be concluded from: one that changed since is refused.
+pub fn load_intact(project: &Project, evidence_id: &str) -> Result<Evidence> {
+    let meta = load(project, evidence_id)?;
+    match crate::seal::altered(&meta) {
+        None => Ok(meta),
+        Some(why) => Err(HarnessError::new(format!(
+            "the record of {evidence_id} is not what was written when it ran ({why}): run the check again"
+        ))),
+    }
 }
 
 /// Where a run was found and, when it was not this engineer's, whose it is: an evidence id is
@@ -979,7 +1028,7 @@ pub fn load_anywhere(project: &Project, evidence_id: &str) -> Result<Found> {
     )))
 }
 
-fn read_at(directory: &Path) -> Result<Evidence> {
+pub(crate) fn read_at(directory: &Path) -> Result<Evidence> {
     let value = util::read_json_or(&directory.join("meta.json"), serde_json::json!({}))?;
     let mut meta: Evidence = serde_json::from_value(value).map_err(|error| {
         HarnessError::new(format!(
@@ -995,10 +1044,15 @@ fn read_at(directory: &Path) -> Result<Evidence> {
 /// Keep a copy of a file (a session transcript, a screenshot) with the evidence.
 ///
 /// A hard link first: instant, and it survives the tool pruning its own copy; a
-/// plain copy when the link cannot be made, and nothing at all above 64 MB.
-pub fn keep_file(project: &Project, source: &Path, name: &str) -> Result<String> {
+/// plain copy when the link cannot be made, and nothing at all above 64 MB. The inner error says why
+/// it was not kept.
+pub fn keep_file(
+    project: &Project,
+    source: &Path,
+    name: &str,
+) -> Result<std::result::Result<String, String>> {
     if !source.is_file() {
-        return Ok(String::new());
+        return Ok(Err("no such file".to_string()));
     }
     let directory = day_dir(project, util::now()).join("sessions");
     private_mkdir(&store(project))?;
@@ -1007,24 +1061,30 @@ pub fn keep_file(project: &Project, source: &Path, name: &str) -> Result<String>
     let _guard = crate::transcript_archive::lock(project)?;
     if name.ends_with(".jsonl") && std::env::var("HARNESS_ARCHIVE_TRANSCRIPTS").as_deref()==Ok("1") {
         if let Some(saved) = crate::transcript_archive::save_new(source,&target)? {
-            return Ok(saved.to_string_lossy().into_owned());
+            return Ok(Ok(saved.to_string_lossy().into_owned()));
         }
     }
-    if target.exists() && fs::remove_file(&target).is_err() {
-        return Ok(String::new());
+    if target.exists() {
+        if let Err(error) = fs::remove_file(&target) {
+            return Ok(Err(format!("the earlier copy cannot be replaced: {error}")));
+        }
     }
     if fs::hard_link(source, &target).is_err() {
         let size = fs::symlink_metadata(source)
             .map(|meta| meta.len())
             .unwrap_or(0);
         if size > KEEP_COPY_LIMIT {
-            return Ok(String::new());
+            return Ok(Err(format!(
+                "{} is over the limit of {} for a copy",
+                util::human_size(size),
+                util::human_size(KEEP_COPY_LIMIT)
+            )));
         }
-        if fs::copy(source, &target).is_err() {
-            return Ok(String::new());
+        if let Err(error) = fs::copy(source, &target) {
+            return Ok(Err(format!("the copy failed: {error}")));
         }
     }
-    Ok(target.to_string_lossy().into_owned())
+    Ok(Ok(target.to_string_lossy().into_owned()))
 }
 
 // --- retention ----------------------------------------------------------------------------------------
@@ -1084,7 +1144,14 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let ids: Vec<String> = fs::read_dir(day)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
         let _ = fs::remove_dir_all(day);
+        crate::seal::forget(&store, &ids)?;
         freed += size;
         let index = store.join("index.jsonl");
         if index.is_file() {

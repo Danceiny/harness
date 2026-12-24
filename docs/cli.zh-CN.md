@@ -67,7 +67,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness dod list` | 该任务的完成含义 |
 | `harness dod add` | 添加验收项，可选带 `--check <command>` |
 | `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
-| `harness dod attest` | 为命令无法证明的项做书面证明，带 `--evidence` |
+| `harness dod attest` | 为命令无法证明的项做证明，`--evidence` 要指明一次通过的运行（`E-…`）或人的消息（`M-…`） |
 | `harness dod waive` | 豁免一项，记入档案，带 `--why`；可选 `--until <when>`（到期后重新打开该项并留下一个后续任务）、`--compensate "<control>"` 和 `--because <class>`（优先级阶梯上的等级） |
 | `harness dod check` | 评估所有项。只有全部通过才退出 0；`--json` 供工具使用 |
 | `harness done` | 关闭任务：运行整套完成标准，仅在通过时关闭 |
@@ -101,7 +101,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness evidence list` | 最近运行（`--json`） |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
-| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，以及输出末尾（`--log` 查看全部，`--json`） |
+| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
 | `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
 | `harness x` | 运行已登记的操作：经过授权、有记录 |
 
@@ -231,7 +231,7 @@ harness task new "Rate-limit the export endpoint" --due 4h \
     --check "Limiter tests pass :: make test-limiter"
 # ... work ...
 harness checkpoint -m "Token bucket per account; 429 with Retry-After; next: wire the config flag"
-harness dod attest D1 --evidence "API owner agreed 60/min in the design thread"
+harness dod attest D1 --evidence "API owner agreed 60/min, M-3"
 harness dod check
 git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too
 harness done --summary "Export endpoint is limited to 60 requests a minute per account"

@@ -1788,12 +1788,32 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::attest_review(
-        &mut task,
-        &args.first(""),
-        args.opt("evidence"),
-        args.opt("review"),
-    )?;
+    let (id, given) = (args.first(""), args.opt("evidence"));
+    let project = cwd_project();
+    let human = !commands::is_agent() && !auth::human_channel().is_empty();
+    if id == crate::loosened::ITEM {
+        crate::loosened::look(&mut task, &project, given, args.opt("review"), human)?;
+        say("Recorded: what verifies this work was looked at, as it stands now.");
+        return Ok(EXIT_OK);
+    }
+    // The human's word is evidence. So is a file another session read under a review digest: a
+    // review of one's own work is one's own word again. Anything else an agent writes has to point
+    // at something that can be checked.
+    let session = tasks::current_session();
+    let reviewed = !args.opt("review").is_empty()
+        && !session.is_empty()
+        && !task.session.is_empty()
+        && session != task.session;
+    let by_hand = task
+        .dod
+        .iter()
+        .any(|item| item.id.eq_ignore_ascii_case(&id) && item.check.is_empty());
+    let evidence = if human || reviewed || !by_hand || given.trim().is_empty() {
+        given.to_string()
+    } else {
+        crate::claims::attestation(given, &task, &project)?
+    };
+    let item = tasks::attest_review(&mut task, &id, &evidence, args.opt("review"))?;
     say(&format!(
         "Attested {} at {}.",
         item.id,
@@ -2667,6 +2687,22 @@ mod tests {
         }
     }
 
+    /// A run that passed, recorded for this repository: what an attestation can cite.
+    fn proof(root: &Path) -> Value {
+        let out = cli_in(root, &["prove", "--", "test", "-d", "."]);
+        let at = out.find("E-").expect("prove prints the id of the run");
+        word(&format!("read it; {}", &out[at..at + 17]))
+    }
+
+    fn cli_in(root: &Path, words: &[&str]) -> String {
+        let old = std::env::current_dir().unwrap();
+        std::env::set_current_dir(root).unwrap();
+        let (code, out, err) = cli(words);
+        std::env::set_current_dir(old).unwrap();
+        assert_eq!(code, 0, "{words:?}: {out}{err}");
+        out
+    }
+
     /// `checkpoint`, attest, commit, push: the task that `harness done` closes.
     fn ready_task(home: &mut Home, root: &Path, title: &str) -> String {
         if !paths::engineer_config().is_file() {
@@ -2681,10 +2717,11 @@ mod tests {
             ))
         });
         assert_ok(&result);
+        let shown = proof(root);
         let (result, _cell) = run_in(root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word("integration test in tests/test_retry.py"))],
+                &[("evidence", shown.clone())],
                 &["D1"],
             ))
         });
@@ -3868,8 +3905,9 @@ mod tests {
             cmd_checkpoint(&args("checkpoint", &[("message", word("did it"))], &[]))
         });
         assert_ok(&result);
+        let shown = proof(&a);
         let (result, _cell) = run_in(&a, || {
-            cmd_dod_attest(&args("dod attest", &[("evidence", word("ran it"))], &["D1"]))
+            cmd_dod_attest(&args("dod attest", &[("evidence", shown.clone())], &["D1"]))
         });
         assert_ok(&result);
         let (result, _cell) = run_in(&a, || {
@@ -4045,6 +4083,27 @@ mod tests {
     }
 
     #[test]
+    fn a_review_of_ones_own_work_is_still_ones_own_word() {
+        let mut home = Home::new("work-own-review-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        home.set_more("HARNESS_SESSION", "worker");
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("Idempotency reviewed"))], "Add retry");
+        let mut task = tasks::load(&id).unwrap();
+        assert_eq!(task.session, "worker");
+        let item = tasks::dod_review(&mut task, "D1", "app.txt", Vec::new()).unwrap();
+        let digest = item.review.unwrap().digest;
+        let read = || {
+            let given = [("evidence", word("read it")), ("review", word(&digest))];
+            run_in(&root, || cmd_dod_attest(&args("dod attest", &given, &["D1"]))).0
+        };
+        assert!(read().is_err(), "the session that did the work opened and read it itself");
+        home.set_more("HARNESS_SESSION", "reviewer");
+        assert_ok(&read());
+    }
+
+    #[test]
     fn test_an_item_without_a_command_needs_an_attestation_with_evidence() {
         let mut home = Home::new("work-dod-attest-");
         scrub(&mut home);
@@ -4071,16 +4130,16 @@ mod tests {
             result.is_err(),
             "an attestation without evidence is a claim"
         );
-        let (result, _cell) = run_in(&root, || {
-            cmd_dod_attest(&args(
-                "dod attest",
-                &[(
-                    "evidence",
-                    word("client sends an idempotency key; see payment_client.py"),
-                )],
-                &["D1"],
-            ))
-        });
+        let attest = |evidence: Value| {
+            run_in(&root, || {
+                cmd_dod_attest(&args("dod attest", &[("evidence", evidence)], &["D1"]))
+            })
+            .0
+        };
+        for prose in ["looks good to me", "see payment_client.py", "the owner agreed in M-99"] {
+            assert!(attest(word(prose)).is_err(), "{prose}: nothing there can be checked");
+        }
+        let result = attest(proof(&root));
         assert_ok(&result);
         let verdicts = verdict(&root);
         let item = verdicts["results"]
@@ -4393,10 +4452,11 @@ mod tests {
             ))
         });
         assert_ok(&result);
+        let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word("integration test in tests/test_retry.py"))],
+                &[("evidence", shown.clone())],
                 &["D1"],
             ))
         });
@@ -4658,10 +4718,11 @@ mod tests {
             cmd_checkpoint(&args("checkpoint", &[("message", word("did it"))], &[]))
         });
         assert_ok(&result);
+        let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word("ran it"))],
+                &[("evidence", shown.clone())],
                 &["D1"],
             ))
         });
@@ -4730,10 +4791,11 @@ mod tests {
                 &[],
             ))
         });
+        let shown = proof(&root);
         let (_result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word("integration test in tests/test_retry.py"))],
+                &[("evidence", shown)],
                 &["D1"],
             ))
         });

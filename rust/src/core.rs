@@ -450,7 +450,7 @@ pub fn unapproved(task: &Task) -> Result<Vec<Owed>, util::HarnessError> {
 
 /// The commit the change is read from: where `base` and the branch last agreed, so a rebase onto
 /// new work does not make that work look like this task's.
-fn ancestor(repo: &Path, base: &str) -> String {
+pub(crate) fn ancestor(repo: &Path, base: &str) -> String {
     let (code, out, _) = util::git(repo, &["merge-base", base, "HEAD"]);
     if code == 0 && !out.is_empty() {
         out

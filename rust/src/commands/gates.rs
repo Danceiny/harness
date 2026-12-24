@@ -36,6 +36,7 @@ use crate::journal;
 use crate::leases;
 use crate::paths::{self, Project};
 use crate::retro;
+use crate::seal::{self, Standing};
 use crate::shell;
 use crate::snapshot;
 use crate::tasks::{self, Task};
@@ -1314,11 +1315,18 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     let meta = tasks::prove(&project, &spec, args.opt("label"), &task_id, timeout, &artifact_refs)?;
     say("");
     say(&evidence::receipt(&meta));
+    say_not_kept(&meta);
     Ok(if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
     } else {
         EXIT_ERROR
     })
+}
+
+fn say_not_kept(meta: &evidence::Evidence) {
+    for lost in &meta.artifacts_not_kept {
+        say(&format!("artifact NOT kept: {} — {}", lost.path, lost.why));
+    }
 }
 
 pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
@@ -1357,6 +1365,12 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     let project = project()?;
     let found = evidence::load_anywhere(&project, &args.first(""))?;
     let meta = &found.evidence;
+    let standing = seal::standing(meta);
+    // A changed record is shown, and never as a success.
+    let code = match standing {
+        Standing::Altered(_) => EXIT_NOT_DONE,
+        _ => EXIT_OK,
+    };
     if args.flag("json") {
         let record = serde_json::to_value(meta).map_err(|error| HarnessError::new(error.to_string()))?;
         let log = Path::new(&meta.path.clone().unwrap_or_default()).join("output.log");
@@ -1369,10 +1383,17 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
         } else {
             Value::Null
         };
-        return say_json(
+        let mut integrity = json!({"state": standing.word()});
+        match &standing {
+            Standing::Verified(seal) => integrity["seal"] = json!(seal),
+            Standing::Altered(wrong) => integrity["problems"] = json!(wrong),
+            Standing::Unverified => {}
+        }
+        say_json(
             snapshot::EVIDENCE,
             vec![
                 ("evidence", record),
+                ("integrity", integrity),
                 (
                     "recorded_by",
                     found.engineer.clone().map(Value::String).unwrap_or(Value::Null),
@@ -1380,7 +1401,14 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 ("output", output),
                 ("output_complete", Value::Bool(args.flag("log"))),
             ],
-        );
+        )?;
+        return Ok(code);
+    }
+    if let Standing::Altered(wrong) = &standing {
+        say("ALTERED since it was recorded — do not rely on what follows:");
+        for one in wrong {
+            say(&format!("  {one}"));
+        }
     }
     say(&evidence::receipt(meta));
     for key in [
@@ -1399,6 +1427,12 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
+    }
+    say_not_kept(meta);
+    match &standing {
+        Standing::Verified(seal) => say(&format!("unchanged since it was recorded; seal: {seal}")),
+        Standing::Unverified => say("not verified: recorded before harness kept digests"),
+        Standing::Altered(_) => {}
     }
     let directory = meta
         .path
@@ -1424,7 +1458,7 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
             meta.id
         ));
     }
-    Ok(EXIT_OK)
+    Ok(code)
 }
 
 // --- the organization's operations ----------------------------------------------------------------

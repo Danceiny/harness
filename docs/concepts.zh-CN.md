@@ -170,14 +170,17 @@ harness task import payment-retry.task.json            # here; --to <engineer> f
 | `committed` | 没有未提交的内容 |
 | `pushed` | 分支已推送到远端 |
 | `leases` | 任务启动的东西没有还在运行或遗留 |
+| `checks` | 仅当改动放松了验证它的检查时出现：做这件事的 agent 以外的人或会话已看过 |
 
 再加上项目的 `[[dod.item]]` 条目，以及**任务自己的项**（`D1`、`D2`、……），在创建时定义、范围变化时修改（`harness dod add`、`harness dod rm --why`）。修改「完成」的含义是允许的，但绝不静默：被移除的项连同理由于留在记录中，并像豁免一样列在给人看的关闭报告里。通用项不能为单个任务移除或豁免；人可以在 `[dod] disable` 下为项目关闭某一项。
 
 一项通过三种方式之一判定：
 
 - **命令**——`harness dod add "Retry tests pass" --check "make test-retry"`；退出码 0 即通过，运行留存为证据；
-- **证明（attestation）**——`harness dod attest D1 --evidence "reviewed with the payments owner, see PR thread"`；用于命令无法判定的事，且绝不能不说证据是什么；
+- **证明（attestation）**——`harness dod attest D1 --evidence "limits read against the contract, E-20261224-8c9e54"`；用于命令无法判定的事。只有 agent 自己的说法会被拒绝：证据要指明一次通过的运行（`harness prove -- <command>`，在任务开始后记录，且不是单纯的 `echo` 或 `true`），或人确认此事的那条消息（`M-3`，原话会引在记录里）。人在自己的终端里可以用自己的话证明；另一个 agent 会话在 `harness dod review` 下读过成品文件后，用 `--review <digest>` 证明；
 - **豁免（waiver）**——`harness dod waive D2 --why "<reason>"`；在交接和关闭记录中可见。带 `--until <when>` 时为有期限豁免，时刻过去后该项重新打开；`--compensate "<control>"` 和 `--because <class>` 记录补偿控制及其所属阶梯等级。
+
+**改动不能靠自己放松过的检查来验证。** 契约记住的是门禁的命令行；命令实际运行的内容是文件，测试也是文件。harness 把任务与它开始时的提交比较（包括未提交的改动）：门禁背后的 make 目标、package 脚本或脚本文件运行的内容变了，或者整个改动里测试、断言变少，或跳过的测试变多，就会出现 `checks`。新增测试、移动测试、改注释都不会触发。如果改动是对的，由另一个 agent 会话读过 diff，或由人同意，再带上 `harness dod check` 显示的摘要记录下来：`harness dod attest checks --review <digest> --evidence "<what was compared, or M-3>"`。之后再改这些地方会重新要求。它只计数，不理解含义：断言被换成更弱的，或测试运行器自身配置的改动，它看不到；是哪个会话在说话，取自该会话的环境变量。
 
 `harness dod check` 评估全部内容，只有全部通过才退出 0。`harness done --summary "<one line: the outcome>"` 关闭任务并记录验证时的提交和证据 id（记录留在工程师主目录，永不提交）。
 
@@ -205,6 +208,8 @@ harness evidence show E-20260301-9d8892
 每条记录保存命令、工作目录、退出码、耗时、完整输出、提交和分支，以及用 `--artifact` 指名的文件。记录至少保留 90 天——这个下限无法通过配置取消——`harness gc` 移除更旧的记录。Agent 工具交出会话记录时也会一并保存。
 
 完成标准和关闭记录通过 ID 引用证据，所以「它通过了」永远可以被打开查看。
+
+**被改过的记录不算通过。** 每条记录生成时会计算各文件的摘要，并在记录之外串成链。之后日志、元数据或产物有变化时，`harness evidence show` 指出是哪个文件并以 2 退出，`harness dod check` 和 `harness done` 会重新运行该检查，引用这次运行的确认和最终消息会被拒绝。harness 开始保存摘要之前的记录显示为「未校验」（`not verified`），不会被当成改过。没能保存的产物会连同原因一起列出。如果以后要证明没有被改写过，把 `harness evidence show` 输出的 `seal:` 一行贴到这台机器改不到的地方（→ [这条链看不出什么](architecture.zh-CN.md#证据用链式摘要封存)）。
 
 ## 时钟
 

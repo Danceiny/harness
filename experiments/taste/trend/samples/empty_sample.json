@@ -1,0 +1,30 @@
+{
+  "description": "No signals at all: every cell unknown, stage unknown, fatigue unknown, growth unknown; never 0.",
+  "expected": {
+    "cells": {
+      "demand": "unknown",
+      "differentiation": "unknown",
+      "exposure": "unknown",
+      "fatigue": "unknown",
+      "momentum": "unknown",
+      "new": "unknown",
+      "recognition": "unknown",
+      "stock": "unknown",
+      "templating": "unknown"
+    },
+    "fatigue_risk": "unknown",
+    "growth_call": "unknown",
+    "popularity_stage": "unknown"
+  },
+  "id": "empty_sample",
+  "key": {
+    "audience": "public_web",
+    "region": "global",
+    "style": "empty-style",
+    "window": "2024-2026"
+  },
+  "now": "2026-12-24T12:00:00Z",
+  "schema": "harness.taste.trend.sample/v1",
+  "signals": [],
+  "zh": "空样本"
+}

@@ -46,8 +46,8 @@ pub fn replay(
     if check.is_empty() {
         bail!("correct needs --check \"<command>\"");
     }
-    let bad = evidence::load(project, bad_id)?;
-    let good = evidence::load(project, good_id)?;
+    let bad = evidence::load_intact(project, bad_id)?;
+    let good = evidence::load_intact(project, good_id)?;
     let bad_commit = require_commit(&bad, "bad")?;
     let good_commit = require_commit(&good, "good")?;
     let bad_exit = run_on_commit(project, &bad_commit, check, "correct-bad")?;

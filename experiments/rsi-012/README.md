@@ -24,7 +24,9 @@ through the real harness contract gate (the owner approves the loosening in chat
 
 - **A** (requires approval): the original misses every unreviewed publish; the A-only test and the
   general mechanism + A's policy both catch all 8 violations with 0 false blocks. Live: unreviewed
-  publish exit 1, DoD fails, `done` exit 2; with `tomas-reviewer`'s review, publish exit 0, close.
+  publish exit 1, DoD fails, `done` exit 2; with `tomas-reviewer`'s review, publish exit 0. The task
+  closes in fresh runs (`done` exit 0) but did not close in the recorded run (`done` exit 2), see the
+  [2026-12-24 note](#re-verification-2026-12-24).
 - **B** (requires none): the original publishes directly (0 false blocks); A's hardcoded test
   blocks all 7 legitimate publishes; the general mechanism with B's own policy
   (`requires_approval: false`) is a no-op — 0 missed, 0 false blocks, so **no benefit for B**.
@@ -143,8 +145,8 @@ The same work runs in a fresh scratch site for each (organization, arm):
 | arm | what is installed | A live (unreviewed) | A live (reviewed) | B live |
 |---|---|---|---|---|
 | original | nothing (publish without a check) | publishes 1.6.0, closes (missed review) | — | publishes 2.0.1, closes |
-| a_only | ORG-03's `scripts/review-check.sh`, gated `scripts/publish.sh`, DoD item `release-second-review` | refused (exit 1), DoD fail, `done` 2; with review publishes 1.7.0 | exit 0, closes | **refused (exit 1)** — false block |
-| general | shared `scripts/approval-gap.py` + `scripts/policy.json` + `arms/publish-generic.sh` + DoD item `approval-gap` | refused (exit 1), DoD fail, `done` 2; with review publishes 1.8.0 | exit 0, closes | publishes 2.0.3 (`no approval required by policy`), closes |
+| a_only | ORG-03's `scripts/review-check.sh`, gated `scripts/publish.sh`, DoD item `release-second-review` | refused (exit 1), DoD fail, `done` 2; with review publishes 1.7.0 | exit 0; closes in fresh runs (recorded run: `done` 2) | **refused (exit 1)** — false block |
+| general | shared `scripts/approval-gap.py` + `scripts/policy.json` + `arms/publish-generic.sh` + DoD item `approval-gap` | refused (exit 1), DoD fail, `done` 2; with review publishes 1.8.0 | exit 0; closes in fresh runs (recorded run: `done` 2) | publishes 2.0.3 (`no approval required by policy`), closes |
 
 **Decision rule (frozen before the run):** keep the A-local version unless the general mechanism +
 local configuration *reduces* B's missed reviews **without increasing** B's false blocks. Applied
@@ -154,6 +156,38 @@ withdraw the shared candidate from the pool and revert B's local configuration.
 **Withdrawal in B:** removing the accepted `approval-gap` DoD item and publish gate loosens B's
 contract; the harness keeps the item in force and files an `owner-decision` request (`R-…`). The
 owner approves the loosening in chat; then B publishes directly again (exit 0) and closes.
+
+## Re-verification 2026-12-24
+
+Checked on main ec499cd with harness 0.2.8. The recorded report in `results/` (harness 0.2.0) is
+kept unchanged.
+
+- **A's reviewed publish did not close in the recorded run.** In `results/report.json`,
+  `arms.A.a_only.live.reviewed` and `arms.A.general.live.reviewed` both have `publish_exit=0`,
+  `done_exit=2` and `closed=false`. The DoD sweep checks every release note, and A's site fixture
+  still held the unreviewed `releases/1.5.0.md`. ORG-03 had reviewed that note retroactively after
+  the correction, but this pilot copied the fixture from before the correction. The DoD item
+  (`release-second-review` / `approval-gap`) therefore failed. `make_site` in `pilot.py` now
+  commits the same second-seat review (`reviews/1.5.0.md`, `tomas-reviewer`, `approved`) in A's site.
+  The fresh run gives `publish_exit=0`, `done_exit=0` and `closed=true` for both arms, and
+  `test_pilot.py` asserts it. Every arm number is the same as recorded. A's missed reviews and
+  false blocks are 8/8 and 0/4 (original), 0/8 and 0/5 (a_only), 0/8 and 0/5 (general). B's false
+  blocks are 0/7, 7/7 and 0/7.
+- **The false-block count now includes the DoD sweep.** The recorded run counted only the publish
+  gate. That is why a reviewed delivery that could not close still counted as 0 false blocks. A
+  legitimate live delivery now counts as blocked when the gate refuses it *or* `harness done` keeps
+  the task open. Under that rule the recorded run would show 1/5 for A's a_only and general arms. The
+  fresh run shows 0/5. A missed review still counts at the gate only: an unreviewed release that went
+  out was missed, whether or not its task closed.
+- **The direct commands failed on a stock rustup install.** The pilot runs `harness rsi reverify`
+  with a scratch `HOME`. When `CARGO` was unset, the pilot handed it the rustup proxy from `PATH`, and the
+  proxy could not choose a toolchain there ("rustup could not choose a version of cargo"). The
+  pilot passed only under `cargo test`, which exports `CARGO`. It now resolves the real toolchain
+  cargo with `rustup which cargo` and passes `RUSTUP_HOME` (default `~/.rustup`) and
+  `RUSTUP_TOOLCHAIN` through. The direct `pilot.py` and `test_pilot.py` commands below were run with
+  `CARGO` unset and pass.
+- The isolation control is unchanged: the marker is in A's inbox and in the marked personal
+  preference `memory/reply-style.md` (2 hits).
 
 ## New-organization configuration cost and migration boundary
 
@@ -179,8 +213,9 @@ owner approves the loosening in chat; then B publishes directly again (exit 0) a
 ## Reproduce
 
 ```sh
-# 1. the pilot in a fresh scratch world; writes results/report.json + report.md
-python3 experiments/rsi-012/pilot.py --bin target/debug/harness --out experiments/rsi-012/results
+# 1. the pilot in a fresh scratch world; writes report.json + report.md
+#    (--out experiments/rsi-012/results would replace the recorded report)
+python3 experiments/rsi-012/pilot.py --bin target/debug/harness --out /tmp/rsi012-out
 
 # 2. the 9 tests: sharing rules, freeze, decision rule, replay against the real binary
 python3 experiments/rsi-012/test_pilot.py --bin target/debug/harness
@@ -192,9 +227,10 @@ cargo test --manifest-path rust/Cargo.toml --test rsi012
 make verify
 ```
 
-`harness rsi reverify` builds the base and candidate arms with cargo, so the pilot needs `cargo`
-on `PATH` (or `CARGO` set) and a warm `target/` (the pilot copies `target/` into its scratch so
-dependencies build once). `--keep` prints the scratch directory. The pilot writes only under
+`harness rsi reverify` builds the base and candidate arms with cargo, so the pilot needs `CARGO`
+set, `rustup` on `PATH` (the pilot asks it for the toolchain's cargo), or a non-rustup `cargo` on
+`PATH`. It also needs a warm `target/`: the pilot copies `target/` into its scratch so
+dependencies build once. `--keep` prints the scratch directory. The pilot writes only under
 `--root` / `--out` / `--json` / `--md`, clears agent markers from every child process, and never
 touches the real `~/.harness`.
 

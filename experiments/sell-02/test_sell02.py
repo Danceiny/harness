@@ -333,6 +333,12 @@ def test_comparison_human_minutes_and_first_delivery(tmp):
     assert a["human_minutes_manual"]["value"] == 1.0 and a["human_minutes_reuse"]["value"] == 0.0
     assert a["check_ms_manual"] == 196.91 and a["check_ms_reuse"] == 49.35
     assert a["check_ms_reduction_pct"] == 74.94
+    # the recorded latencies are one load-dependent sample each: kept as recorded, never claimed
+    # as a saving (re-measured on 2026-12-24 the hand-written check was the faster one)
+    for note in (comparison["caliber"]["check_ms_note"], a["check_ms_note"]):
+        assert "2026-12-24" in note and "41.43" in note and "137.65" in note, note
+    for claim in (a["verdict"], comparison["conclusion"]):
+        assert "faster" not in claim and "no per-check latency difference is claimed" in claim.lower(), claim
     assert a["configuration_files_manual"] == 3 and a["configuration_files_reuse"] == 4
     assert a["policy_fields_reuse"] == 11
     fqd = comparison["first_qualified_delivery"]

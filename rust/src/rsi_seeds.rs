@@ -748,13 +748,71 @@ pub struct BlindTask {
     pub card: SeedCard,
 }
 
-/// What the generator sees: blind tasks for one split.
+/// What the generator sees: blind tasks for one split, and what was held back from it.
 pub struct BlindBundle {
     pub split: String,
     pub tasks: Vec<BlindTask>,
+    /// Seeds left out of this bundle because their starting tree **is** another bundled task's
+    /// answer — `(seed id, why)`. Verifier-side only: the bundle itself carries the count, never
+    /// the id.
+    pub withheld: Vec<(String, String)>,
+}
+
+/// Tasks whose starting tree is another bundled task's fixing (or merge) commit: holding both in
+/// one bundle hands the generator the answer as a diff between the two exported start trees, with
+/// no reference diff and no hidden assertion anywhere in sight. The history is a chain, so this is
+/// a real shape, not a mistake in the catalog: #10's fix is #12's start.
+///
+/// Returns the index of the task to hold back (the one that starts at the other's answer) and a
+/// message naming both seeds.
+fn conflicting_tasks(tasks: &[BlindTask], joined: &[Joined]) -> Vec<(usize, String)> {
+    let bundled: BTreeSet<&str> = tasks.iter().map(|task| task.card.id.as_str()).collect();
+    let mut found = Vec::new();
+    for (index, task) in tasks.iter().enumerate() {
+        for seed in joined {
+            if seed.card.id == task.card.id || !bundled.contains(seed.card.id.as_str()) {
+                continue;
+            }
+            for (which, sha) in [
+                ("fixing", &seed.reference.fix_sha),
+                ("merge", &seed.reference.merge_sha),
+            ] {
+                if sha.is_empty() || sha != &task.card.start_sha {
+                    continue;
+                }
+                found.push((
+                    index,
+                    format!(
+                        "seed {} starts at the {} commit of seed {} ({}): one bundle with both \
+                         hands the generator that answer as a diff between the two starting trees",
+                        task.card.id,
+                        which,
+                        seed.card.id,
+                        util::one_line(sha, 12)
+                    ),
+                ));
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// Every pair in `tasks` where one task's start SHA is another's fix or merge SHA, as a message
+/// naming both seeds. `write_blind` refuses a bundle for which this is not empty; `blind_bundle`
+/// holds the offending task back so a chained catalog still produces a bundle.
+pub fn answer_conflicts(tasks: &[BlindTask], joined: &[Joined]) -> Vec<String> {
+    conflicting_tasks(tasks, joined)
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect()
 }
 
 /// Build the blind bundle for a split: exploration (the default), holdout for a verifier, or all.
+///
+/// A task whose starting tree is another task of the same bundle's answer is held back (and
+/// reported in `withheld`) rather than written: the bundle keeps the seed whose answer it would
+/// have leaked.
 pub fn blind_bundle(joined: &[Joined], split: &str) -> Result<BlindBundle> {
     if !["exploration", "holdout", "all"].contains(&split) {
         bail!("a blind bundle is built for exploration, holdout or all; got {split:?}");
@@ -768,9 +826,28 @@ pub fn blind_bundle(joined: &[Joined], split: &str) -> Result<BlindBundle> {
         })
         .collect();
     tasks.sort_by(|a, b| a.blind_id.cmp(&b.blind_id));
+    // Hold back until nothing left in the bundle starts at another bundled task's answer. One
+    // pass can expose the next link of a chain, so repeat; each pass drops at least one task.
+    let mut withheld: Vec<(String, String)> = Vec::new();
+    loop {
+        let conflicts = conflicting_tasks(&tasks, joined);
+        if conflicts.is_empty() {
+            break;
+        }
+        let mut dropping: BTreeMap<usize, String> = BTreeMap::new();
+        for (index, message) in conflicts {
+            dropping.entry(index).or_insert(message);
+        }
+        for (index, message) in dropping.iter().rev() {
+            withheld.push((tasks[*index].card.id.clone(), message.clone()));
+            tasks.remove(*index);
+        }
+    }
+    withheld.sort();
     Ok(BlindBundle {
         split: split.to_string(),
         tasks,
+        withheld,
     })
 }
 
@@ -792,8 +869,22 @@ pub fn blind_task_json(task: &BlindTask) -> Result<Value> {
 /// hidden script name or a hidden assertion, a forbidden field key or a private log marker.
 ///
 /// `allowed_start` is the start SHA the task belongs to: a fixing commit of one seed may be the
-/// start of another (the history is a chain), so the task's own start is visible by design.
+/// start of another (the history is a chain), so the task's own start is visible by design. A text
+/// that covers several tasks at once (the bundle manifest) goes through [`bundle_leak_problems`],
+/// which allows every start SHA the bundle carries — and `write_blind` refuses a bundle in which
+/// one of those starts is another bundled task's answer, so the wider exemption leaks nothing.
 pub fn leak_problems(text: &str, joined: &[Joined], allowed_start: &str) -> Vec<String> {
+    let allowed = [allowed_start.to_string()];
+    bundle_leak_problems(text, joined, &allowed)
+}
+
+/// [`leak_problems`] for a text that belongs to more than one task: every SHA in `allowed_starts`
+/// is a start the bundle already shows.
+pub fn bundle_leak_problems(
+    text: &str,
+    joined: &[Joined],
+    allowed_starts: &[String],
+) -> Vec<String> {
     let mut leaks = Vec::new();
     for seed in joined {
         let id = seed.card.id.as_str();
@@ -812,7 +903,7 @@ pub fn leak_problems(text: &str, joined: &[Joined], allowed_start: &str) -> Vec<
             .chain(std::iter::once(&seed.reference.base_tree))
             .chain(std::iter::once(&seed.reference.fix_tree))
         {
-            if sha.is_empty() || sha == allowed_start {
+            if sha.is_empty() || allowed_starts.iter().any(|start| start == sha) {
                 continue;
             }
             let short = &sha[..sha.len().min(12)];
@@ -857,7 +948,9 @@ pub fn leak_problems(text: &str, joined: &[Joined], allowed_start: &str) -> Vec<
 /// with the opaque ids and the split, `start/<blind-id>.sh` with the command that exports the
 /// starting tree without git history, and `README.md` restating the rule.
 ///
-/// Refuses to write anything when any seed's card leaks a reference answer or a private marker.
+/// Refuses to write anything when any seed's card leaks a reference answer or a private marker,
+/// when the manifest it would write leaks one, or when two tasks of the bundle are each other's
+/// answer (one's start SHA is the other's fix or merge SHA).
 pub fn write_blind(out: &Path, joined: &[Joined], split: &str) -> Result<BlindBundle> {
     let mut problems = Vec::new();
     for seed in joined {
@@ -868,17 +961,17 @@ pub fn write_blind(out: &Path, joined: &[Joined], split: &str) -> Result<BlindBu
         bail!("refusing to write a blind bundle: {}", problems.join("; "));
     }
     let bundle = blind_bundle(joined, split)?;
-    let tasks_dir = out.join("tasks");
-    let start_dir = out.join("start");
-    fs::create_dir_all(&tasks_dir).map_err(|error| {
-        HarnessError::new(format!("cannot create {}: {error}", tasks_dir.display()))
-    })?;
-    fs::create_dir_all(&start_dir).map_err(|error| {
-        HarnessError::new(format!("cannot create {}: {error}", start_dir.display()))
-    })?;
+    // `blind_bundle` holds such a task back, so this is the second door: any other way of building
+    // the task list is refused here rather than written.
+    let conflicts = answer_conflicts(&bundle.tasks, joined);
+    if !conflicts.is_empty() {
+        bail!("refusing to write a blind bundle: {}", conflicts.join("; "));
+    }
 
-    // Check every task before writing any, so a leak leaves no half-written bundle.
+    // Check every task and the manifest before writing any of it, so a leak leaves no
+    // half-written bundle.
     let mut prepared = Vec::new();
+    let mut listed = Vec::new();
     for task in &bundle.tasks {
         let value = blind_task_json(task)?;
         let text = util::json_text(&value)?;
@@ -890,9 +983,45 @@ pub fn write_blind(out: &Path, joined: &[Joined], split: &str) -> Result<BlindBu
                 leaks.join("; ")
             );
         }
+        listed.push(util::object(vec![
+            ("blind_id", Value::String(task.blind_id.clone())),
+            ("start_sha", Value::String(task.card.start_sha.clone())),
+            ("task_title", Value::String(task.card.task.title.clone())),
+            ("task_file", Value::String(format!("tasks/{}.json", task.blind_id))),
+        ]));
         prepared.push((task, text));
     }
-    let mut listed = Vec::new();
+    // The manifest covers every task at once, so every start SHA it carries is allowed; nothing
+    // else of any seed's reference may appear in it.
+    let starts: Vec<String> = bundle
+        .tasks
+        .iter()
+        .map(|task| task.card.start_sha.clone())
+        .collect();
+    let mut manifest_fields = vec![
+        ("schema", Value::String(BLIND_SCHEMA.to_string())),
+        ("split", Value::String(bundle.split.clone())),
+        ("tasks", Value::Array(listed)),
+    ];
+    if !bundle.withheld.is_empty() {
+        // The count only: naming the held-back seed would be the leak it was held back for.
+        manifest_fields.push(("withheld", Value::from(bundle.withheld.len())));
+    }
+    let manifest = util::object(manifest_fields);
+    let manifest_text = util::json_text(&manifest)?;
+    let leaks = bundle_leak_problems(&manifest_text, joined, &starts);
+    if !leaks.is_empty() {
+        bail!("refusing to write the bundle manifest: {}", leaks.join("; "));
+    }
+
+    let tasks_dir = out.join("tasks");
+    let start_dir = out.join("start");
+    fs::create_dir_all(&tasks_dir).map_err(|error| {
+        HarnessError::new(format!("cannot create {}: {error}", tasks_dir.display()))
+    })?;
+    fs::create_dir_all(&start_dir).map_err(|error| {
+        HarnessError::new(format!("cannot create {}: {error}", start_dir.display()))
+    })?;
     for (task, text) in &prepared {
         fs::write(tasks_dir.join(format!("{}.json", task.blind_id)), text).map_err(|error| {
             HarnessError::new(format!("cannot write the blind task: {error}"))
@@ -911,25 +1040,23 @@ pub fn write_blind(out: &Path, joined: &[Joined], split: &str) -> Result<BlindBu
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&start_path, fs::Permissions::from_mode(0o755));
         }
-        listed.push(util::object(vec![
-            ("blind_id", Value::String(task.blind_id.clone())),
-            ("start_sha", Value::String(task.card.start_sha.clone())),
-            ("task_title", Value::String(task.card.task.title.clone())),
-            ("task_file", Value::String(format!("tasks/{}.json", task.blind_id))),
-        ]));
     }
-    let manifest = util::object(vec![
-        ("schema", Value::String(BLIND_SCHEMA.to_string())),
-        ("split", Value::String(bundle.split.clone())),
-        ("tasks", Value::Array(listed)),
-    ]);
     util::write_json(&out.join("manifest.json"), &manifest, util::DEFAULT_MODE)?;
-    let readme = "# Blind generator bundle\n\n\
+    let mut readme = String::from(
+        "# Blind generator bundle\n\n\
 Each file under `tasks/` is one replay task: a start SHA, a task description and its environment —\n\
 nothing about the reference fix or the hidden assertions. `start/<blind-id>.sh <repo> <workdir>`\n\
 exports the starting tree with `git archive` (no `.git`, no later commits).\n\n\
 Never copy this directory into the repository under test and never give the generator a clone of\n\
-the full history: later commits hold the fix.\n";
+the full history: later commits hold the fix.\n",
+    );
+    if !bundle.withheld.is_empty() {
+        readme.push_str(&format!(
+            "\n{} task(s) of this split are not in this bundle: their starting tree is another\n\
+             task's answer here, so the two together would give the fix away.\n",
+            bundle.withheld.len()
+        ));
+    }
     fs::write(out.join("README.md"), readme).map_err(|error| {
         HarnessError::new(format!("cannot write the bundle README: {error}"))
     })?;
@@ -1872,6 +1999,58 @@ mod tests {
         let ids: Vec<String> = bundle.tasks.iter().map(|t| t.card.id.clone()).collect();
         assert!(!ids.contains(&"beta".to_string()), "{ids:?}");
         assert!(!out.join("tasks").join("beta.json").exists());
+    }
+
+    #[test]
+    fn a_task_that_starts_at_another_bundled_task_s_answer_is_held_back() {
+        let catalog = catalog("rsi-seeds-chain-");
+        // The history is a chain: gamma now starts at the commit that fixes alpha, and both are
+        // exploration seeds. One bundle with both hands the generator alpha's fix as a diff
+        // between the two exported starting trees — no reference diff needed.
+        let path = catalog.dir.join("seeds/gamma.json");
+        let mut card: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        card["start_sha"] = Value::String(sha('b'));
+        fs::write(&path, serde_json::to_string_pretty(&card).unwrap()).unwrap();
+        let (_manifest, joined) = validate_catalog(&catalog.dir).unwrap();
+
+        // The rule, on the task list before anything is held back: both seeds are named.
+        let every_task: Vec<BlindTask> = joined
+            .iter()
+            .filter(|seed| seed.reference.split == "exploration")
+            .map(|seed| BlindTask {
+                blind_id: blind_id(&seed.card.id, &seed.reference.fix_sha),
+                card: seed.card.clone(),
+            })
+            .collect();
+        let conflicts = answer_conflicts(&every_task, &joined);
+        assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+        assert!(
+            conflicts[0].contains("seed gamma") && conflicts[0].contains("seed alpha"),
+            "{conflicts:?}"
+        );
+
+        // The bundle keeps the seed whose answer would have leaked and holds the other back.
+        let out = catalog.root.join("blind-chain");
+        let bundle = write_blind(&out, &joined, "exploration").unwrap();
+        assert_eq!(bundle.tasks.len(), 1);
+        assert_eq!(bundle.tasks[0].card.id, "alpha");
+        assert_eq!(bundle.withheld.len(), 1);
+        assert_eq!(bundle.withheld[0].0, "gamma");
+        assert!(bundle.withheld[0].1.contains("seed alpha"), "{:?}", bundle.withheld);
+        assert!(answer_conflicts(&bundle.tasks, &joined).is_empty());
+
+        // The manifest says how many were held back, never which: alpha's fix (gamma's start) is
+        // nowhere in the bundle, and the manifest itself goes through the leak check.
+        let manifest = fs::read_to_string(out.join("manifest.json")).unwrap();
+        assert!(manifest.contains("\"withheld\": 1"), "{manifest}");
+        assert!(!manifest.contains("gamma"), "{manifest}");
+        assert!(!manifest.contains(&sha('b')[..12]), "{manifest}");
+        let starts = vec![bundle.tasks[0].card.start_sha.clone()];
+        assert!(bundle_leak_problems(&manifest, &joined, &starts).is_empty(), "{manifest}");
+        assert_eq!(fs::read_dir(out.join("tasks")).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(out.join("start")).unwrap().count(), 1);
+        let readme = fs::read_to_string(out.join("README.md")).unwrap();
+        assert!(readme.contains("1 task(s) of this split are not in this bundle"), "{readme}");
     }
 
     #[test]

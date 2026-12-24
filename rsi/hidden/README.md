@@ -13,8 +13,14 @@ The generator-facing side is `../seeds/<id>.json`: start SHA, task description a
 - `rsi/hidden/` — hidden acceptance scripts and reference metadata. Read by the verifier only.
 - `rsi/manifest.json` and `rsi/gaps.json` — verifier-side catalog and screening record.
 - `harness rsi seeds --blind <dir>` — writes the generator bundle: opaque ids (`rsi-<8 hex>`), start
-  SHA, task and environment. The command refuses to write a bundle that contains a `fix_sha`, an
-  original seed id, an assertion sentence, `accept.sh`, `hidden/`, a diff key or a private log marker.
+  SHA, task and environment. The command refuses to write a bundle (manifest included) that contains
+  a `fix_sha`, an original seed id, an assertion sentence, `accept.sh`, `hidden/`, a diff key or a
+  private log marker, and holds back a task whose starting tree is another bundled task's fix — two
+  such starting trees differ by exactly that fix.
+- Editing an `accept.sh` or its assertions means re-verifying that seed against its recorded trees
+  (`harness rsi seeds --verify --only <seed-id> --repo <local-clone>`): a script that follows main's
+  wording stops describing the tree it was written for. See
+  [`../README.md`](../README.md#editing-a-hidden-acceptance).
 - Exporting the starting tree: `git archive <start_sha> | tar -x -C <workdir>` gives the generator a
   tree with no `.git` and no later commits; a normal clone of `main` would hand it the fix.
 

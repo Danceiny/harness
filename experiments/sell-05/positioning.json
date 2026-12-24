@@ -1,6 +1,7 @@
 {
   "schema": "harness.sell.positioning/v1",
-  "opportunity_id": "opp-parallel-verify-wait",
+  "opportunity_id": "opp-20261221-parallel-verify-wait",
+  "opportunity_id_note": "2026-12-24: was opp-parallel-verify-wait; now the id of the #34 problem card (experiments/sell-03/problem-card.json) and the #35 opportunity record (experiments/sell-04/opportunity.json)",
   "issue": "Danceiny/harness#36",
   "roadmap": "Danceiny/harness#14",
   "owner": "harness creator worker (branch rsi/36-positioning)",
@@ -23,7 +24,7 @@
       "experiments/rsi-006/results/evidence/E-20261221-ae4c2a.meta.json",
       "experiments/rsi-006/results/evidence/E-20261221-dc5480.meta.json"
     ],
-    "harness_version": "0.2.0 (rust/Cargo.toml); release tag v0.2.0 is b48e1bb and predates the fix",
+    "harness_version": "0.2.0 (rust/Cargo.toml when measured, 2026-12-21); the fix shipped in release 0.2.1 (CHANGELOG.md). As written on 2026-12-21: release tag v0.2.0 is b48e1bb and predates the fix",
     "fix_commit": "4c53daedb073a19c554819a4e77f5448e9fa80f0 (merged in d5cb9deadf7fda0d88e8b9511a389b8e7d59c2f9)",
     "limitations": "n=1 per condition, one 14-core macOS machine, golden corpus only (17 cases); no real-user validation, no payment validation"
   },
@@ -31,7 +32,7 @@
     "action": "sh experiments/sell-05/try.sh",
     "expected_output": "sell05-try-ok",
     "script": "experiments/sell-05/try.sh",
-    "compatible_version": "harness 0.2.0 at d5cb9de or later (requires private seat roots: fn private_seat_root in rust/tests/support/mod.rs)",
+    "compatible_version": "a checkout at d5cb9de or later, first released as harness 0.2.1 (requires private seat roots: fn private_seat_root in rust/tests/support/mod.rs)",
     "evidence_commit": "4a9dc42",
     "evidence_ids": [
       "E-20261221-f3dbd3",

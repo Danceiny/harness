@@ -93,6 +93,12 @@ python3 experiments/worker-01/run.py --offline
 `codex` 用 `CODEX_HOME=<scratch>/codex-home`（只软链 `auth.json`，`--ignore-user-config --ephemeral`、`-s workspace-write`、`--add-dir` 同上）。
 结果中的机器路径已替换为 `<SCRATCH>`、`<REPO>`、`<HARNESS_BIN>` 等占位符。
 
+复核（2026-12-24，main ec499cd，harness 0.2.8）：0f04650 起"手上的任务"按 checkout 记（键是 checkout 的 git 目录），
+原 `run.py` 先 `task new` 后 `git init`，线上重跑在第一次模型调用前就停在 `no task in focus here`。现改为先 `git init` 并提交工作区、再 `task new`。
+验证只用了无模型回放：把 `claude_call`/`codex_call` 换成改写交付物并 `harness prove` 的桩，其余照跑当前二进制，
+`assert_results.py` 对回放输出 84/86（缺的两条是"handoff 带日志"，要真实 agent 自己写 checkpoint）。未重跑真实的 claude/codex；
+上面第 4 节的数字仍是 2026-12-21 那次实跑。
+
 ## 6. 迁移样例（`migration/`）
 
 `migration/old-engineer/` 是旧 Engineer 数据：只有身份与档位的 `engineer.toml`、没有 `worker.json`、任务记录缺 `root`/`baselines`/`layer`/`parent` 等新字段。

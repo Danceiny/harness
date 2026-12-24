@@ -212,6 +212,9 @@ def main(argv=None):
             decision = policy.select(
                 queue_doc, "", mapping, policy.validate_mapping(mapping), {}, reconcile, pause, parent,
                 started, state_doc, events_all, now, model=model,
+                # Only the cases this --timing file declares count as #86 decisions; a default the
+                # binary synthesized for an undecided queue entry is refused, not read as evidence.
+                timing_cases=policy.explicit_case_ids(timing),
             )
             policy.save_deferral_state(str(deferrals_path), state_doc)
             row = {

@@ -7,7 +7,7 @@ Issue [#36](https://github.com/Danceiny/harness/issues/36)（路线图 #14，依
 
 **结论。** 两版表达各有 5 份素材（共 10 份），全部指向同一个试用动作 `sh experiments/sell-05/try.sh` → 末行 `sell05-try-ok`；
 每条性能数字都绑定版本（harness 0.2.0）、提交（`4c53dae` / `d5cb9de` / `5bd0270` / `b3858d1` / `4a9dc42`）和证据 id（`E-20261221-9649e7`、
-`E-20261221-ae4c2a`、`E-20261221-dc5480`、`E-20261221-2b0acd`、`E-20261221-f3dbd3`、`E-20261221-9ab3ac`），没有绑定的一律标为假设（`[H…]`）或
+`E-20261221-ae4c2a`、`E-20261221-dc5480`、`E-20261221-2b0acd`、`E-20261221-f3dbd3`、`E-20261221-9ab3ac`；2026-12-24 起 `C5` 绑定 `E-20261221-8d4417`），没有绑定的一律标为假设（`[H…]`）或
 示例算术（`[EX1]`）；`claims.json` 定义全部标签，`test_materials.py` 自动检查"未绑定的性能数字为 0"。定位版本（v1）、目标群体、
 想让读者记住的一句话与**复述测试**保存在 `positioning.json` 与 `restatement-test.md`；PR 模板片段在 `pr-template-snippet.md`，
 并已写入 `.github/PULL_REQUEST_TEMPLATE.md`。**复述测试未对真人执行**（属于对外触达，需单独授权），所以两版状态都是
@@ -55,7 +55,7 @@ Issue [#36](https://github.com/Danceiny/harness/issues/36)（路线图 #14，依
 | `C2` | 测量 | 同一次并发运行：等待 0.0 分钟、0 次重跑、0 次结果混用 | 同上 | 同上 | 证据 id 的 head/exit 各自绑定 lane（0 / 101） |
 | `C3` | 测量 | 一次被动观测：全量 `make verify` 1447.92 s（24 分 08 秒），单测 1267.42 s、golden 154.95 s；第三条 lane 等锁 689 s（11 分 29 秒） | 0.2.0 / `5bd0270` | `E-20261221-2b0acd` | `experiments/sell-03/results/observation.json`；被动 n=1，非受控 |
 | `C4` | 测量 | 修复前（`b3858d1`）两条回放共用固定席位：一路读到另一路的文件，两个席位都消失 | 0.2.0 / `b3858d1` | 无证据 id（见下） | `experiments/rsi-006/results/results.jsonl` 的 `old-seat-repro`；确定性复现 |
-| `C5` | 测量（仅定性，不引用时长） | SIGKILL 一路后另一路仍 exit 0 完成；下一次回放清扫残留席位根 | 0.2.0 / `4c53dae` | 无证据 id（见下） | `results.jsonl` 的 `interrupt`；只跑 `golden_tasks_v1` 一个区 |
+| `C5` | 测量（仅定性，不引用时长） | SIGKILL 一路后另一路仍 exit 0 完成；下一次回放清扫残留席位根 | 0.2.0 / `8eee4dc`（含修复；2026-12-21 原绑定 `4c53dae`） | `E-20261221-8d4417`（2026-12-24 绑定；原为无证据 id，见下） | `experiments/rsi-006/results/full-gate-metrics.json` 的 `other_experiments` 中 `interrupt`（全量 `make verify`，杀后 242.02 s 另一路完成，n=1）；原绑定是 `results.jsonl` 的 `interrupt`，只跑 `golden_tasks_v1` 一个区 |
 | `C6` | 测量 | 席位隔离只去掉损坏与席位等待，不改变门禁自身时长（golden 约 3.5 分钟，全量门禁由单测主导） | 0.2.0 / `5bd0270`、`4c53dae` | `E-20261221-2b0acd`、`E-20261221-ae4c2a` | 同上；n=1 |
 | `C7` | 测量 | 本试用脚本在 14 核 macOS 上的墙钟：热构建 15.65 s、冷构建 29.02 s | 0.2.0 / `4a9dc42` | `E-20261221-f3dbd3`（热）、`E-20261221-9ab3ac`（冷） | `results/trial.json`；n=1，各一次 |
 | `EX1` | 示例算术（非测量） | 11.5 分钟 × 1 条被阻塞 lane × $1/分钟 = 每次交付 $11.50 | — | 输入 11.5 分钟来自 `C3` / `E-20261221-2b0acd` | 单价是假设，不是报价 |
@@ -65,6 +65,14 @@ Issue [#36](https://github.com/Danceiny/harness/issues/36)（路线图 #14，依
 `experiments/rsi-006/run.py` 直接跑 `cargo`/Python 并把 JSON 追加到 `results.jsonl`，**没有经过 `harness prove`，所以没有 E-id**；
 本材料如实写"无证据 id"并给出可复核的 `results.jsonl` 模式名，没有补造 id。版本说明：`rust/Cargo.toml` 是 `0.2.0`，
 最新发布标签 `v0.2.0`（`b48e1bb`）**早于**修复，修复在未发布的 0.2.0 主线树里（首次引入 `65ec82e`，`4c53dae` 定型，合并为 `d5cb9de`）。
+
+**复核说明（2026-12-24，main `ec499cd`，harness 0.2.8）**：上段是 2026-12-21 写作时的状态，原样保留。之后有两处变化：
+① 修复已随 **0.2.1** 发布（[CHANGELOG.md](../../CHANGELOG.md) 0.2.1 的 "Two `make verify` runs at once no longer corrupt each other"），
+main 现为 0.2.8，`try.sh` 打印 `version=0.2.8`；10 份素材里"未发布 / `v0.2.0` 标签早于修复"的说法已改为"随 0.2.1 发布"
+（测量仍是在 0.2.0 开发树上做的，绑定里照写）。② #18 交付了全量 `make verify` 的中断实验并留了证据 id，
+`C5` 改绑 `E-20261221-8d4417`（元数据副本 [experiments/rsi-006/results/evidence-full/E-20261221-8d4417.meta.json](../rsi-006/results/evidence-full/E-20261221-8d4417.meta.json)），
+声明与文案不变；原绑定保留在 `claims.json` 的 `C5.binding_v1`。`C4` 仍无证据 id。`positioning.json` 的机会 id 改为
+`opp-20261221-parallel-verify-wait`（与 #34 问题卡、#35 机会记录一致；原为 `opp-parallel-verify-wait`）。
 
 ## 可计时试用（统一入口）
 

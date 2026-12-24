@@ -7,7 +7,9 @@ launch failure -> change onboarding, real delivery failure -> candidate for #25,
 evidence -> pause expansion, weak demand -> pause expansion, demand signal -> continue,
 insufficient evidence -> hold), Builder reject / RSI dispute suppressing the candidate, the
 provenance guards (synthetic keeps the market-validation TODO; a trial is never a purchase),
-and the next-round verdicts (keep / revert / insufficient). Python 3 standard library only.
+the next-round verdicts (keep / revert / insufficient), the trial's harness version against the
+frozen one (a recorded deviation), and that the dry run writes scratch output unless asked to
+refresh the committed results. Python 3 standard library only.
 
     python3 experiments/sell-07/test_feedback.py
 """
@@ -237,6 +239,53 @@ def test_freeze_before_dry_run_is_enforced(tmp):
     code, decision, candidate, err = decide_in(tmp, round_doc([]), freeze=freeze_copy)
     assert code == 1 and "freeze check failed" in err, (code, err)
     return "freeze-before-dry-run enforced: early start, stale digest and tampered freeze all refused (exit 1)"
+
+
+def test_harness_version_mismatch_is_a_recorded_deviation(tmp):
+    # The committed dry run predates the field: its version comes from try.sh's line in results/trial.log.
+    code, out, err = run_feedback("check-freeze", "--freeze", FREEZE, "--rules", RULES, "--dry-run", os.path.join(RESULTS, "dry-run.json"))
+    assert code == 0, err or out
+    doc = json.loads(out)
+    assert (doc["trial_harness_version"], doc["trial_harness_version_source"], doc["deviations"]) == ("0.2.0", "trial.log", []), doc
+    dry = read_json(os.path.join(RESULTS, "dry-run.json"))
+    # A trial on another build than the frozen 0.2.0 is a recorded deviation, not a refusal.
+    for version, deviations in (("0.2.8", 1), ("0.2.0", 0)):
+        moved = copy.deepcopy(dry)
+        moved["trial_action"]["harness_version"] = version
+        path = os.path.join(tmp, "dry-run-%s.json" % version)
+        write_json(path, moved)
+        code, out, err = run_feedback("check-freeze", "--freeze", FREEZE, "--rules", RULES, "--dry-run", path)
+        result = json.loads(out)
+        assert code == 0 and result["ok"] is True and result["frozen_before_dry_run"] is True, (code, out, err)
+        assert result["trial_harness_version"] == version and len(result["deviations"]) == deviations, result
+    assert "built 0.2.8, the freeze fixed 0.2.0" in json.dumps(json.loads(run_feedback(
+        "check-freeze", "--freeze", FREEZE, "--rules", RULES, "--dry-run", os.path.join(tmp, "dry-run-0.2.8.json"))[1])["deviations"]), "deviation text"
+    # No version and no trial.log beside the dry run: it cannot be compared, which is also recorded.
+    bare = copy.deepcopy(dry)
+    bare["trial_action"].pop("harness_version", None)
+    path = os.path.join(tmp, "dry-run-bare.json")
+    write_json(path, bare)
+    code, out, err = run_feedback("check-freeze", "--freeze", FREEZE, "--rules", RULES, "--dry-run", path)
+    result = json.loads(out)
+    assert code == 0 and result["trial_harness_version"] == "unknown" and "not recorded" in result["deviations"][0], result
+    return "trial harness_version vs frozen 0.2.0: committed 0.2.0 (trial.log) no deviation; 0.2.8 recorded as a deviation (still ok); unrecorded noted"
+
+
+def test_dry_run_defaults_to_scratch_and_records_the_trial_version(tmp):
+    def committed():
+        return {name: hashlib.sha256(open(os.path.join(RESULTS, name), "rb").read()).hexdigest()
+                for name in sorted(os.listdir(RESULTS)) if os.path.isfile(os.path.join(RESULTS, name))}
+    before = committed()
+    out = os.path.join(tmp, "out")
+    proc = subprocess.run(["sh", os.path.join(HERE, "run_dry_run.sh"), "--no-trial", "--out", out],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert committed() == before, "run_dry_run.sh without --results rewrote experiments/sell-07/results"
+    dry = read_json(os.path.join(out, "results", "dry-run.json"))
+    assert dry["ok"] is True and dry["trial_action"]["harness_version"] == "0.2.0" and dry["deviations"] == [], dry["trial_action"]
+    last = proc.stdout.strip().splitlines()[-1]
+    assert last.startswith("sell07-dry-run-ok ") and last.endswith(" harness_version=0.2.0 deviations=0"), last
+    return "without --results the dry run writes <out>/results and leaves the committed results untouched; trial version 0.2.0, 0 deviations"
 
 
 # --- the dry-run sample and the committed decision record -------------------------------------
@@ -541,6 +590,8 @@ TESTS = [
     test_freeze_check_holds_and_binds_hashes,
     test_freeze_check_catches_tampering,
     test_freeze_before_dry_run_is_enforced,
+    test_harness_version_mismatch_is_a_recorded_deviation,
+    test_dry_run_defaults_to_scratch_and_records_the_trial_version,
     test_dry_run_decision_and_candidate,
     test_dry_run_remeasure_keep,
     test_rule_understanding_gap_changes_the_message,

@@ -21,7 +21,7 @@
 | [results/demo-run.log](results/demo-run.log) | 本次 `demo.sh` 经 `harness prove` 的完整输出（`E-20261221-a19eb9`，exit 0，25.5 s） |
 | [results/evidence/E-20261221-a19eb9.meta.json](results/evidence/E-20261221-a19eb9.meta.json) | 演示证据元数据副本（记录在临时 `HARNESS_HOME=/tmp/sell-01/evidence-home`，未触碰真实 `~/.harness`） |
 | [results/evidence/index.jsonl](results/evidence/index.jsonl) | 该临时证据库的索引（只含本次演示一条） |
-| [results/verify-pr-branch-summary.txt](results/verify-pr-branch-summary.txt) | 本 PR 分支经机器级锁 `make verify` 的测试摘要行（见 [README 末节](#本-pr-分支的门禁)） |
+| [results/verify-pr-branch-summary.txt](results/verify-pr-branch-summary.txt) | 本 PR 分支的门禁结果：原定的机器级锁 `make verify` 未留下记录；文件里是 PR #57 的 GitHub CI `make verify` 摘要行（见 [README 末节](#本-pr-分支的门禁)） |
 | [scripts/check_stories.py](scripts/check_stories.py) | 最小校验脚本：必需文件、两份故事的三个标签与否证条件、证据 id 都有元数据副本、演示四要素、五个问题/报价/否决条件、无本机绝对路径、`demo.sh` 可执行且语法合法 |
 
 ## 证据总表（每个数字的出处）
@@ -74,10 +74,24 @@ python3 experiments/sell-01/scripts/check_stories.py experiments/sell-01
    逐字复制该块会在第 2 步报找不到二进制。`demo.sh` 是修正后的可执行版本。
 2. 重新构建出的二进制 sha256 与记录的 `b4e4e864…` / `353a898d…` 不同（构建路径嵌入产物），断言结果相同；因此演示比对的是**断言结果与 diff**，不是二进制哈希。
 
+**浅克隆（2026-12-24 复核，main `ec499cd`）**：`demo.sh` 第 1 步原用 `git fetch <本仓路径> cb50517`，在浅克隆里会被拒
+（`shallow roots are not allowed to be updated`，随后 `FETCH_HEAD` 不是提交）。现改为 `git fetch --depth=1 file://<本仓> cb50517`，
+并在开头检查本仓含 `cb50517` 与 `2b710a9^`（浅克隆截得太短时直接说明原因并退出 2）。改后各复跑一次：浅克隆（`--shallow-since=2026-12-20`）
+109 s、完整克隆 160 s，两次都是 REPRODUCED（旧版 exit 1、20/23，失败 `tail.skills`、`tail.method`、`tail.done`；候选 exit 0、23/23；diff 相同）。
+两次用的 scratch 根比 `/tmp/sell-01-demo` 短 6 个字符，brief 字符数相应为 1452/1461/951 与 1737/1462/952；这两次没有经 `harness prove` 记录。
+
 ## 本 PR 分支的门禁
 
-见 [results/verify-pr-branch-summary.txt](results/verify-pr-branch-summary.txt) 与 `results/evidence/` 下对应的元数据副本；
-本节在门禁跑完后由后续提交补上结果行（经机器级锁 `sh /tmp/harness-verify-locked.sh make verify`，用 `harness prove` 记录）。
+原计划：经机器级锁 `sh /tmp/harness-verify-locked.sh make verify` 跑本分支门禁，用 `harness prove` 记录，跑完后由后续提交补上结果行。
+
+**复核说明（2026-12-24，main `ec499cd`，harness 0.2.8）**：那次经锁的本地门禁**没有留下记录**——没有证据 id，
+PR #57 于 2026-12-21T07:55:00Z 合入，之后也没有评论补上；这里不补写它的结果。
+实际留下的门禁记录是 PR #57 上的 GitHub CI（2026-12-24 从 check-runs API 与作业日志读回）：
+CI 检出 `refs/pull/57/merge` = `1147dba`（PR 头 `de1d21e` 合在 main `c3e1032` 之上），跑 `make verify`：
+`verify (Linux)` success（lib 980 过/0 败、docs 18、golden 15、rsi_seeds 5、bridge 8），
+`verify and installer (macOS)` success（同样的计数），`installer (Linux)` success。
+摘要行与作业编号见 [results/verify-pr-branch-summary.txt](results/verify-pr-branch-summary.txt)。
+这是 CI 记录，不是 `harness prove` 证据，因此 `results/evidence/` 下没有对应的元数据副本。
 
 ## 未做 / 未解决
 

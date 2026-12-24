@@ -60,7 +60,7 @@ harness evidence show E-…                               # reads a peer's recor
 ## 会话简报
 
 会话开始（或恢复、或压缩）时给出简报：你是谁、时间、手上的任务，以及简报里会改变你下一步动作的内容。
-`harness brief` 打印它；session-start hook 注入同一段文本。预算由 `[brief] max_chars` 字符控制（默认 2000）。
+`harness brief` 打印它；session-start hook 注入同一段文本。预算由 `[brief] max_chars` 字符控制（默认 2400）。
 
 有两种版式，由 `engineer.toml` 的 `[brief] mode` 或单次运行的 `harness brief --mode` 选择：
 

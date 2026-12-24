@@ -8,9 +8,13 @@
 
 ### Added
 
+- **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
+  即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
+  （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。
+- **按名字使用凭据（#198）。** 凭据由你登记一次，写明你平时放在哪里：系统钥匙串、环境变量，或 1Password 之类的工具。你同意后，`harness secret run --use <名字> -- <命令>` 只把真值交给那一条命令，并从输出里换掉，编码后的也换。同意管多久、管多宽由项目给基准，你的话随时可以调整，Agent 只能收紧。生产凭据每次都问（→ [按名字使用凭据](docs/authorization.zh-CN.md#按名字使用凭据)）。
 - **一个前台会话可以同时在后台做几个任务（#194）。** `harness lane start <任务> <任务>` 给每个任务一个工作树、一个分支和一个无头 Agent。同时运行几条由时间模式和机器压力决定，其余排队并说明原因，人一句话就能调整（`harness lane limit`）。下一次发消息时，每个结果说一次；只有检查在最终代码上通过才算完成。中途死掉的通道显示为中断，用 `harness lane resume` 接着做。在 Orca 里，由 Orca 建工作树并显示通道。测试时用脚本代替了 Agent 和 Orca（→ [通道](docs/concepts.zh-CN.md#通道同时在后台做几个任务)）。
 - **桌面 app 预览版，需从源码构建。** `apps/desktop` 显示什么在等你决定、哪些任务 Agent 说做完了但仍有未通过项、
-  每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，不能批准，并内置一个录自真实运行的示例。
+  每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，并内置一个录自真实运行的示例。
   只在 Linux 上运行过，macOS 未测试（→ [桌面 app](docs/desktop.zh-CN.md)）。为此新增 `harness handoff --json`：
   输出上次写入的交接，不写入任何内容。
 - **LayerFS 分支验证过才能发布。** Agent 运行 `layerfs branch publish` 时，如果 Commit 没有通过的验证、契约被放宽或 main 已前进，会被拒绝，批准也不能绕过。命令必须写明 Commit 和验证时的 main；通过检查后会询问你，直到三次批准。`harness verify --workspace <sandbox>:<name> --publishable` 是给脚本用的同一检查，并给出命令。删除 LayerFS Store 或项目、用 `--force` 发布，每次都询问；`layerfs workspace exec` 里的命令按平常的规则读取。LayerFS 本身不强制这些（→ [发布前检查](docs/integrations.zh-CN.md#发布前检查)）。
@@ -19,6 +23,7 @@
   没有任何东西提到。新增的 `verifiable-environment` 手册讲做法：从断言倒推它在哪一级出错，先找再搭，证明检查打到了目标、也确实会失败，
   那一级在别人手里时尽早请示。
 - **设计、评审和测试按改动对象来要求。** 改数据结构、接口契约、基础设施、钱或权限，或项目自己的 `[core]` 路径，任何层级都要由别人读过，每条意见都是一个验收项。改数据结构和契约还要记录决定，改迁移不能只靠单元测试。新增的 `TODO` 要写明归属，`harness task debt` 可以建一个有期限的任务。改文案和日常代码不受影响。**如果觉得太多：** `[dod] disable = ["reviewed"]`，或 `tested`、`debt`。
+- **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
 - **七类角色、拆解和层级建议。** 用 `harness engineer as`（或 `harness setup --as`）选择角色，它决定哪些条目更早要求、报告写给谁看。拆出的每一块写明承接哪些验收项（`harness task fork --carries`），`harness task plan` 显示没人承接的、有风险的和等人答复的。改动超出单个任务时，`harness dod check` 会建议层级。P9 要写明这件事值不值得做。**如果你让 Agent 调低过层级：** 现在要写明你的消息，`harness task edit --layer … --from M-n`。
 - **从上线到复盘。** `harness task rollout` 列出这次发什么、还缺什么。`harness retro -t` 用一页复盘一个任务：计划和实际用时、变更、返工、之后的修复和改进项。修缺陷的任务会连到之前改过同一份代码的任务。`harness task improve` 留下有负责人、有期限的改进项。P7 及以上要写明怎么上线（`rollout`）。**如果有未关闭的事故：** 负责根因的任务现在必须有期限。
 - **风险多大，就验多深（#185）。** `.harness/project.toml` 的 `[risk.low]` 写明哪些路径的改动只跑自己的轻量检查、不跑门禁；`[risk.high]` 写明哪些改动除门禁外还要多跑检查。高风险检查只有人能豁免，并留下记录。Agent 要扩大 `low` 或缩小 `high` 必须先问。人发话时，`harness task depth` 可以临时调整单个任务。两个表都不写时，行为不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
@@ -30,8 +35,11 @@
 - **盲测种子包不再把答案以 diff 的形式交出去（#16）。** `harness rsi seeds --blind` 会把一个起点正是另一个已入包任务修复提交的任务也放进同一个包，对比两个起点树就能拿到那个修复。现在这样的任务会被留下，命令行点名（包里只写数量），包的 manifest 也做泄漏检查。ZCode 回放种子的隐藏验收曾被改成跟随 main，结果在它自己的修复树上失败；现在重新检查接线本身，`--verify` 恢复 4/4。
 - **`harness rsi sample` 接受相对目录。** 以前 `harness rsi sample ./dir` 会在 `git init` 失败。
 - **会话简报重新保住结尾一行（#15）。** 简报后来又变长了（优先级阶梯、授权行里的审批、任务的优先级与用时），满任务的简报占满 2000 字符预算，最后一行 ``Method: … Done is `harness done`, never a sentence.`` 又是第一个被挤掉，和 RSI-000 修复前一样。现在这一行先占住自己的位置，挤不下时先去掉它上面的可选行。`[brief] max_chars` 默认改为 2400，满任务的交接、阶梯和结尾一行都放得下。**如果你依赖旧行为：** 在 `engineer.toml` 里设 `[brief] max_chars = 2000`。
+- **无论 Agent 怎么写路径，你的批准记录都受保护。** 设置了 `HARNESS_HOME` 时，命令可以写入 `$HARNESS_HOME/engineers/<名字>/auth.json`，等于自己批准自己；程序里写 `~/.harness/…/secret-leases.json` 可以给自己放行凭据。现在两种都会被拒绝。
+- **写在模板空白小节之后的同名交接小节现在能读到。** 以前会被当成没写。
 - **仓库不能再不经询问就去掉自己操作的审批。** 以前已接受的契约不包括 `[tools.<name>]`，从 `project.toml` 删掉 `scenario` 一行，`harness x` 就会不问直接执行。现在去掉或更改审批、删掉这个操作，都算削弱契约：会先问你，你同意之前已接受的审批继续有效。**如果你依赖旧行为：** 用 `harness init --accept` 接受这类改动。
 - **仓库不能再取消你要求的审批。** 以前 `engineer.toml` 和仓库的 `project.toml` 声明同名操作时，仓库条目会整个取代你的条目，连 `scenario` 也一起换掉，于是你标明要先批准的操作，`harness x` 可能不问就执行。现在 `run` 仍以仓库为准，两边的审批要求累加。**如果你依赖旧行为：** 从自己的 `engineer.toml` 里删掉那条 `scenario`。
+- **`harness prove -- npm publish` 和 `npm publish` 一样会先问你。** 以前写在 `harness prove`、`harness queue run`、`harness resource run` 后面的命令没有被检查，红线操作可能不经询问就执行。
 
 ## [0.2.8] - 2026-12-24
 

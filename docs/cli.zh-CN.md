@@ -130,11 +130,16 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
 | `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
-| `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
+| `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--shown <digest>` 在请求已不是当时显示的那条时拒绝。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |
 | `harness auth revoke` | 人 | 撤销长期授权 |
+| `harness auth channel` | 人 | 允许你的某个程序转达你的答复：[桌面 app](desktop.zh-CN.md) 用 `harness auth channel desktop`。`--remove` 取消。只能在你自己的终端运行 |
+| `harness secret run` | Agent | 运行一条命令，凭据放进它的环境变量，并从输出里换掉：`--use <名字> -- <命令>`。先问你；`--for`、`--commands`、`--from M-n` 说明同意管多远 → [按名字使用凭据](authorization.zh-CN.md#按名字使用凭据) |
+| `harness secret list` | 任何人 | 已登记的凭据、现在允许什么、最近一次使用；`--json`。从不显示真值 |
+| `harness secret check` | 人 | 凭据能否读到。不显示真值 |
+| `harness secret revoke` | 任何人 | 从现在起重新询问 |
 
 ## 思考与委派
 
@@ -168,6 +173,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
+| `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |
 | `harness record` | 工程师的关闭记录，只读：按项目，把当前周期与上一个等长周期对比（`--period`，默认 `7d`）——已关闭任务（分母）、每个已关闭任务的纠正、停止闸门拒绝、无支撑断言和决定、保留检查的命中、授权使用情况；少于 3 个已关闭任务时不可比较；跨模型更换时按模型分别报告；`--project`、`--json` → [关闭记录](record.zh-CN.md) |
 | `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
 | `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep） |

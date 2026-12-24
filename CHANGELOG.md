@@ -10,14 +10,23 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
+  **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
+  counts only for the request as it was shown, and an app that an agent started is refused. Off by default
+  (→ [allow the buttons](docs/desktop.md#allow-the-buttons)).
+- **Credentials by name (#198).** You register a credential once, with the place you already keep it: the system keychain,
+  an environment variable, or a tool such as 1Password. `harness secret run --use <name> -- <command>` hands the value to
+  that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
+  how wide a yes holds; your words change it while the work goes on, and an agent can only take less. Production
+  credentials ask every time (→ [credentials by name](docs/authorization.md#credentials-by-name)).
 - **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
   worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
   queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the
   final tree. A lane that died is shown as interrupted and `harness lane resume` goes on. Inside Orca, Orca makes the worktree and shows the
   lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
 - **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
-  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
-  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
+  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON
+  and comes with an example recorded from a real run. Run on Linux only; macOS is untested
   (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
   nothing.
 - **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
@@ -38,6 +47,9 @@ All notable changes to this project are recorded here. The format follows
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
   `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
   **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
+  result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
+  score.
 - **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
   work as: which items are asked earlier and who reports are written for. A part says what it carries
   (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
@@ -74,6 +86,10 @@ All notable changes to this project are recorded here. The format follows
   RSI-000's fix. That line now keeps its room: an optional line above it is left out first. The default
   `[brief] max_chars` is 2400, so a full task's handoff, ladder and closing line fit. **If you relied on it:** set
   `[brief] max_chars = 2000` in `engineer.toml`.
+- **Your approvals are protected under every path an agent may write.** With `HARNESS_HOME` set, a command could write
+  `$HARNESS_HOME/engineers/<name>/auth.json` and so approve itself. A program that named `~/.harness/…/secret-leases.json`
+  could allow itself a credential. Both are refused now.
+- **A handoff section added below the template's empty one is read.** It used to count as empty.
 - **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
   `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
   operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
@@ -84,6 +100,8 @@ All notable changes to this project are recorded here. The format follows
   included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
   still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
   `engineer.toml`.
+- **`harness prove -- npm publish` asks like `npm publish` does.** A command behind `harness prove`, `harness queue run` or
+  `harness resource run` was not looked at, so a red line could be crossed unasked.
 
 ## [0.2.8] - 2026-12-24
 

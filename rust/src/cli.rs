@@ -1394,6 +1394,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth audit",
+            "What ran without a question, by reason, where the project keeps an audit; `on`, `off` or `auto` switches it.",
+            false,
+            vec![
+                task_opt(),
+                opt("reason", "only these").with_choices(&["unmatched", "judged", "exempt", "granted", "approved"]),
+                opt("said", "the human message that said so (an agent needs one to write less down)").with_long("from").with_value_name("M-n"),
+                flag("json", "every entry"),
+            ],
+            vec![text_opt("switch", "on, off, or auto (what project.toml says)").with_choices(&["on", "off", "auto"])],
+        );
+        entry(
+            &mut all,
             "auth approve",
             "Approve a request (human only).",
             false,

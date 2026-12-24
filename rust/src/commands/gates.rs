@@ -20,6 +20,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::asks;
+use crate::audit;
 use crate::auth::{self, Outcome};
 use crate::bail;
 use crate::cli::Args;
@@ -699,6 +700,69 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
     }
     approval_help(&request);
     Ok(auth::EXIT_ASK)
+}
+
+pub fn cmd_auth_audit(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let switch = args.first("");
+    if !switch.is_empty() {
+        audit::switch(&project, &switch, &crate::commands::work::human_word(args)?)?;
+    }
+    let state = match (audit::on(&project), audit::said(&project)) {
+        (on, Some((_, by))) => {
+            format!(
+                "{} (switched {})",
+                if on { "on" } else { "off" },
+                if by.is_empty() { "by the agent" } else { &by }
+            )
+        }
+        (true, None) => "on ([audit] in project.toml)".to_string(),
+        (false, None) => {
+            "off. `harness auth audit on`, or `[audit] on = true` in project.toml, starts it"
+                .to_string()
+        }
+    };
+    if !switch.is_empty() {
+        say(&format!("Audit: {state}"));
+        return Ok(EXIT_OK);
+    }
+    let task = if args.opt("task").is_empty() {
+        String::new()
+    } else {
+        tasks::resolve(args.opt("task"))?.id
+    };
+    let mut entries = audit::entries(&project, &task);
+    if !args.opt("reason").is_empty() {
+        entries.retain(|entry| entry["reason"] == args.opt("reason"));
+    }
+    if args.flag("json") {
+        say(&util::json_text(&json!(entries))?);
+        return Ok(EXIT_OK);
+    }
+    say(&format!("Audit: {state}"));
+    if let Some((count, at, why)) = audit::failed(&project) {
+        say(&format!(
+            "! {count} entries could not be written, last {at}: {why}"
+        ));
+    }
+    let mut heading = String::new();
+    for (reason, what, times, last) in audit::grouped(&entries) {
+        if reason != heading {
+            say(&match reason.as_str() {
+                "unmatched" => "unmatched: no rule knows this program".to_string(),
+                "judged" => {
+                    "judged: a rule knows the program and does not ask about this use".to_string()
+                }
+                "exempt" => "exempt: let through by a rule of the human's".to_string(),
+                "granted" => "granted: a standing grant covered it".to_string(),
+                "approved" => "approved: the human said yes to it".to_string(),
+                other => other.to_string(),
+            });
+            heading = reason;
+        }
+        say(&format!("  {times:>4}x  {what}  (last {last})"));
+    }
+    Ok(EXIT_OK)
 }
 
 pub fn cmd_auth_wait(args: &Args) -> Result<i32> {
@@ -3007,6 +3071,9 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         crate::commands::project()?;
         task = tasks::resolve(args.given("task").unwrap_or_default())?.id;
     }
+    if let Some(project) = project.as_ref().filter(|_| !args.flag("dry_run")) {
+        audit::trim(project);
+    }
     let due = leases::due(project.as_ref(), &task, args.flag("release_all"))?;
     let expired = if task.is_empty() {
         evidence::expired(project.as_ref().map(|project| project.id()).as_deref())?
@@ -3429,6 +3496,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth show" => cmd_auth_show,
         "auth codex" | "auth codex-dialog" | "auth codex-reply" => cmd_auth_codex,
         "auth request" => cmd_auth_request,
+        "auth audit" => cmd_auth_audit,
         "auth wait" => cmd_auth_wait,
         "auth approve" => cmd_auth_approve,
         "auth deny" => cmd_auth_deny,

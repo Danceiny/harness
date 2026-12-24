@@ -10,6 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
+  authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
+  since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
+  can switch it on; switching it off takes your word (→ [what ran without a question](docs/authorization.md#what-ran-without-a-question)).
 - **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
   **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
   counts only for the request as it was shown, and an app that an agent started is refused. Off by default

@@ -19,6 +19,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Check the Orca release tree and concurrent installs
+        run: |
+          sh tests/orca-release-tree.sh
+          sh tests/orca-install.sh
       - name: make verify
         run: make verify
       - name: Codex host adapter against the built CLI
@@ -54,7 +58,9 @@ jobs:
   macos:
     name: verify and installer (macOS)
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-latest
+    # Exercise both macOS architectures. Keep PRs runnable when the ARM pool
+    # is saturated, and verify the merged commit on Apple Silicon.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

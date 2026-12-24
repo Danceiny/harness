@@ -64,3 +64,26 @@ fn the_sell04_validator_and_replay_hold() {
     assert!(stdout.contains("ok - test_internal_refactor_can_skip_market_steps"), "{stdout}");
     assert!(stdout.contains("ok - test_unauthorized_trial_stays_draft"), "{stdout}");
 }
+
+#[test]
+fn early_bridge_exit_reports_an_error_instead_of_killing_the_cli() {
+    let home = harness::util::TempDir::new("sell04-bridge-").unwrap();
+    let engineer = home.path().join("engineers/default");
+    std::fs::create_dir_all(&engineer).unwrap();
+    std::fs::write(
+        engineer.join("engineer.toml"),
+        "[task_recall]\nprovider='command'\nsuggest='exit 7'\n",
+    )
+    .unwrap();
+    // JSON escaping expands this beyond pipe capacity even if the writer runs first.
+    let output = Command::new(env!("CARGO_BIN_EXE_harness"))
+        .current_dir(home.path())
+        .env("HARNESS_HOME", home.path())
+        .env("HARNESS_ENGINEER", "default")
+        .args(["task", "suggest-context", &"\x01".repeat(100_000)])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("task recall bridge exited 7"), "{stderr}");
+}

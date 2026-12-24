@@ -25,6 +25,7 @@ Where the binary comes from:
                on a machine that has no release.
 
 Options (each can also be set through the environment variable named next to it):
+  --if-missing      keep an existing install, including one started by another terminal
   --version VER     a release tag, or `latest`                 HARNESS_VERSION     (latest)
   --source          build from source instead of downloading    HARNESS_INSTALL=source
   --release         download a release even from a checkout        HARNESS_INSTALL=release
@@ -66,6 +67,7 @@ IN_PLACE=0
 SETUP=1
 INTEGRATE=1
 UNINSTALL=0
+IF_MISSING=0
 NAME="" ROLE="" FOCUS="" LANGUAGE="" AGENTS=""
 
 say() { printf '%s\n' "$*"; }
@@ -76,6 +78,7 @@ need_value() { [ "$#" -ge 2 ] || die "$1 needs a value"; }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --if-missing) IF_MISSING=1; shift ;;
     --version) need_value "$@"; VERSION="$2"; shift 2 ;;
     --source) MODE=source; shift ;;
     --release) MODE=release; shift ;;
@@ -208,11 +211,35 @@ fi
 [ "$IN_PLACE" -eq 0 ] || [ "$CHECKOUT" -eq 1 ] || die "--in-place only works when install.sh is run from a checkout"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/harness-install.XXXXXX")" || die "cannot make a scratch directory"
-trap 'rm -rf "$WORK"' EXIT
+LOCK=""
+cleanup() {
+  rm -rf "$WORK"
+  if [ -n "$LOCK" ]; then rmdir "$LOCK" 2>/dev/null || :; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# Orca may deliver a delayed open after the caller has timed out. Serialize
+# the download, link and setup across terminals and across worker restarts.
+mkdir -p "$BIN"
+if ! mkdir "$BIN/.harness-install.lock" 2>/dev/null; then
+  [ -d "$BIN/.harness-install.lock" ] || die "cannot create the installation lock in $BIN"
+  say "Another Harness installation may be running. Check its terminal first."
+  say "Only if it was interrupted and has stopped, remove the empty lock with rmdir \"$BIN/.harness-install.lock\"."
+  [ "$IF_MISSING" -eq 1 ] && exit 0
+  exit 1
+fi
+LOCK="$BIN/.harness-install.lock"
+if [ "$IF_MISSING" -eq 1 ] && { command -v harness >/dev/null 2>&1 || [ -e "$BIN/harness" ] || [ -e "$DIR/.install" ]; }; then
+  say "Existing Harness kept. Choose Check installation to inspect it."
+  exit 0
+fi
 HARNESS="$WORK/harness"
 
 fetch() {  # fetch URL DEST
-  if command -v curl >/dev/null 2>&1; then curl -fsSL "$1" -o "$2" && return 0
+  if command -v curl >/dev/null 2>&1; then
+    # Some curl versions exit zero after a failed file:// transfer with --retry.
+    curl -fsSL --retry 3 --retry-delay 2 "$1" -o "$2" && [ -s "$2" ] && return 0
   elif command -v wget >/dev/null 2>&1; then wget -q "$1" -O "$2" && return 0
   else die "curl or wget is required to download a release (or build it: --source)"
   fi
@@ -336,8 +363,11 @@ if [ "$IN_PLACE" -eq 1 ]; then
 else
   BINARY="$DIR/bin/harness"
   mkdir -p "$DIR/bin"
-  cp "$HARNESS" "$BINARY.new" && chmod 755 "$BINARY.new" || die "cannot write $BINARY"
-  mv -f "$BINARY.new" "$BINARY"
+  staged="$(mktemp "$BINARY.XXXXXXXX")" || die "cannot stage $BINARY"
+  if ! (cp "$HARNESS" "$staged" && chmod 755 "$staged" && mv -f "$staged" "$BINARY"); then
+    rm -f "$staged"
+    die "cannot write $BINARY"
+  fi
 fi
 
 # --- the command ----------------------------------------------------------------------------------
@@ -406,4 +436,8 @@ if [ "$INTEGRATE" -eq 1 ]; then
   say 'Next, open another session in the same checkout. Ask what task is open and how to prove it done.'
   say 'Check: run `harness brief` again. You should see the same task ID and Definition of Done.'
   say 'If the task is missing, check the agent tool history and run `harness doctor`.'
+fi
+
+if [ "$IF_MISSING" -eq 1 ]; then
+  say "$INSTALLED installed. Restart your agent and choose Initialize project in the Harness panel."
 fi

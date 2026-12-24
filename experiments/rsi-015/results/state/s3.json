@@ -16,6 +16,7 @@
       "detail": "Fund one attempt and have a second worker check reuse.",
       "via": "re_review",
       "pilot": null,
+      "parent_suggested": false,
       "plan": {
         "patch": "experiments/rsi-005/patches/brief-budget.patch",
         "allowed_paths": [

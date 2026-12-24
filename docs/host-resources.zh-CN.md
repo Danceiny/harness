@@ -35,9 +35,59 @@ harness resource disk --apply
 
 仅包装重型前台阶段。短检查、交互命令、常驻服务直接运行。可在现有验证命令内显式接入，普通 shell、验证和委派不会自动被拦截。Cargo、Go 和 Rust 测试默认设置 CARGO_BUILD_JOBS、GOMAXPROCS、RUST_TEST_THREADS，保留已有环境覆盖和命令参数。Node 构建工具需要自行将 HARNESS_RESOURCE_JOBS 映射到线程设置。这里没有内核级 CPU 或内存硬限额。
 
-- **准入。** 对编号文件尝试非阻塞排他 flock，失败后每 20 毫秒重试。监督进程和子进程共同持有文件描述符，最后关闭时由内核释放。后代进程继承描述符会延迟释放。如果子进程主动关闭继承的描述符且监督进程退出，保护会失效。取消时应终止整个前台进程组。同一目录拒绝嵌套包装。当前不保证先到先得、抢占或防饥饿。
-- **观察。** JSON 列出 CPU 并行度、内存、文件系统、槽位、工程师、任务、目录、程序名、等待时间、开始时间和进程号。ps 仅采样直接子进程的 CPU 百分比和 RSS（KiB）。采样时进程可能退出，缺失值为 null。避免记录完整参数和环境变量，保护本地元数据。Linux procfs 可能显示宿主机数据，Mac 已用交换空间不能反映实时压力。
+- **准入。** 对编号文件尝试非阻塞排他 flock，失败后每 20 毫秒重试。监督进程和子进程共同持有文件描述符，最后关闭时由内核释放。后代进程继承描述符会延迟释放。如果子进程主动关闭继承的描述符且监督进程退出，保护会失效。取消时应终止整个前台进程组。同一目录拒绝嵌套包装。P1-2 下重型等待者按优先级与等待时间排队，但仍拒绝同一主目录的嵌套包装。
+- **观察。** JSON 列出 CPU 并行度、内存、文件系统、槽位、工程师、任务、目录、程序名、等待时间、开始时间和进程号。ps 仅采样直接子进程的 CPU 百分比和 RSS（KiB）。采样时进程可能退出，缺失值为 null。避免记录完整参数和环境变量，保护本地元数据。Linux procfs 可能显示宿主机数据，Mac 已用交换空间不能反映实时压力。`pressure`、`waiters`、`interactive_slots`、`parent_slots`、`aging_per_sec` 与 `heavy_limit` 是下文 P1-2 新增字段；原有键名与结构不变。
 - **磁盘。** 每次提供独立的 HARNESS_RESOURCE_SCRATCH，仅放可丢弃数据。工具需显式使用此目录。普通源码和产物位置不变。du -sk 逐目录统计，可能较慢。额外指定的路径仅作测量。清理尝试获取调度锁，跳过忙碌槽位，校验真实目录和归属记录，仅在显式执行时删除闲置的托管临时目录。无保留期，不可撤销。预览是瞬时快照，任务结束后应重新查看。登记前崩溃的目录保留供人工检查。同一账户恶意篡改不在信任模型内。已有租约继续管理工作区和服务。
+
+## 使用 P1-2：压力、优先级与父预算
+
+在 P0 之上扩展：仍然使用同一批槽位和 `harness resource run` 包装，默认行为不变（`harness resource run -- <cmd>` 是 `normal` 重型任务）。只有下面列出的标志和环境变量会启用新策略；不给出它们时行为与以前相同，只是等待现在按公平规则排队。模拟器与竞争轨迹位于 [`experiments/host-103/`](../experiments/host-103/README.md)；`sh experiments/host-103/replay.sh` 可重放。
+
+### 压力
+
+压力快照取值为 `ok`、`elevated`、`critical`，或不可用（信号为 `null` 且 `available: false`）。缺失数据按 `ok` 处理，绝不阻塞准入。
+
+* **Linux。** 读取 `/proc/pressure/{cpu,memory,io}` 的 PSI（`some`/`full` 的 avg10、avg60、avg300，以及相对上次采样的 `delta_total`），再读取进程自身 cgroup v2（`/sys/fs/cgroup` 拼接 `/proc/self/cgroup`：`memory.max`、`memory.current`、`cpu.max`、`cpu.stat`、`memory.events`、`memory.pressure` 及 `memory_ratio`）。阈值：内存 `avg10` ≥ 20 为 elevated、≥ 60 为 critical；CPU ≥ 60 / ≥ 85；I/O ≥ 50 / ≥ 80；cgroup 内存占比 ≥ 0.85 为 elevated、≥ 0.95 为 critical；`memory.events` 新增 `max` 为 elevated，新增 `oom`/`oom_kill` 为 critical。VPS 上 `/proc/pressure` 可能描述宿主机而 cgroup 描述容器，两者分别上报。
+* **macOS。** 读取 `memory_pressure` 的 “System-wide memory free percentage”（≤ 20% 为 elevated、≤ 10% 为 critical）、`sysctl -n vm.swapusage` 的已用字节及两次采样间的增量（增 ≥ 128 MiB 为 elevated、≥ 1 GiB 为 critical），以及 `vm_stat` 的压缩页与 swapout 增量（页数 × 页大小，同一阈值）。**仅凭已用交换空间不能反映当前压力**：机器可能在交换很高时仍有健康的空闲比例，因此以空闲比例为主，增量只用于上调级别。
+* **覆盖（测试与运维）。** `HARNESS_RESOURCE_PRESSURE_FILE` 指向一个 JSON 快照，如 `{"level":"elevated"}`（可选原始数值原样作为 `signals` 透传）。文件缺失或不可读时报告不可用并按 `ok` 处理。测试只通过这一方式让压力确定可复现，此时不读取真实主机传感器。
+
+**迟滞。** 报告的级别只在连续 `HARNESS_RESOURCE_PRESSURE_SAMPLES`（默认 2）次采样都等于新原始级别、且距上次变化至少 `HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS`（默认 2000 ms，0 关闭冷却）时才变化。采样状态保存在 `$HARNESS_HOME/resources-v1/pressure.json`，含 `changed_at`、`changed_ms`、`changes` 与当前 `pending` 目标，便于重放断言单次尖峰没有翻转级别。`HARNESS_RESOURCE_PRESSURE_INTERVAL_MS`（默认 250 ms）限制重采样频率：准入探测与 `harness resource status` 复用尚未过期的采样；状态文件缺失时每次调用采样一次。压力**只会减少重型任务准入**，绝不终止或暂停正在运行的任务。
+
+### 交互保留位、优先级与老化
+
+`harness resource run --priority interactive -- <cmd>`（简写 `--interactive`）把前台命令标记为交互任务。交互任务：
+
+* 跳过重型上限，可使用保留容量，因此即使重型槽位已满或压力升高，也不会排在重型任务后面；
+* 排在任何重型等待者之前，无论重型任务已经等了多久。
+
+保留位是**额外容量**：`HARNESS_RESOURCE_SLOTS` 仍表示重型槽位数（同 P0），`HARNESS_RESOURCE_INTERACTIVE_SLOTS`（`HARNESS_RESOURCE_SLOTS` ≥ 2 时默认 1，单槽时 0）在其后追加同样多的交互专用槽位（总数上限 64）。重型准入上限作用于重型槽位：`ok` → `slots`；`elevated` → `slots - 1`（最少 0）；`critical` → 0。单槽时没有可保留的余量，压力不会把它降到 1 以下。交互任务可使用任意空闲槽位（重型或额外），且不计入重型上限。被压力压住的重型等待者，等待达到 `HARNESS_RESOURCE_PRESSURE_HOLD_MS`（默认 5000 ms）且存在空闲重型槽位时仍会被准入，因此等待有界。
+
+重型任务优先级为 `normal`（默认）或 `low`（另有 `interactive`）。准入分数为 `base + 等待秒数 × HARNESS_RESOURCE_AGING_PER_SEC`（默认 10；基数 interactive 300、normal 200、low 100；0 关闭老化）。分数最高且符合条件的等待者先被准入；不符合条件者（压力或父预算）被跳过，不会阻塞其他人。`harness resource status` 的 `waiters` 按准入顺序列出 `priority`、`base_priority`、`effective_priority`、`waited_ms` 与 `waited_s`。进程已消失的等待者（Linux 上僵尸进程也算）会在下次探测或状态查询时被移出队列，绝不阻塞队列。
+
+### 父预算
+
+每个槽位持有者都记入一个父：优先 `--parent <id>`，否则 `HARNESS_RESOURCE_GROUP`（后代继承），否则任务 id（显式 `--task` 或当前焦点任务），最后才由任务自身 id 派生。被包装命令内部启动的子进程通过 `HARNESS_RESOURCE_GROUP` 继承该分组。一个父同时最多持有 `HARNESS_RESOURCE_PARENT_SLOTS`（默认 2，取值 1..64）个重型槽位；超出预算的该父子任务等待，而其他父的任务优先被考虑——子任务之间不会互相死锁。`harness resource status` 在每个持有者条目和等待者上显示 `parent` 与 `priority`。
+
+### 环境变量（P1-2）
+
+| 变量 | 默认值 | 含义 |
+| --- | --- | --- |
+| `HARNESS_RESOURCE_INTERACTIVE_SLOTS` | 1（单槽为 0） | 额外的交互专用槽位数（总数上限 64） |
+| `HARNESS_RESOURCE_PARENT_SLOTS` | 2 | 一个父最多持有的重型槽位数（1..64） |
+| `HARNESS_RESOURCE_AGING_PER_SEC` | 10 | 每秒等待增加的优先级分数 |
+| `HARNESS_RESOURCE_PRESSURE_HOLD_MS` | 5000 | 压力最多压住重型等待者的时间 |
+| `HARNESS_RESOURCE_PRESSURE_SAMPLES` | 2 | 级别变化前需要的连续采样次数 |
+| `HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS` | 2000 | 两次级别变化之间的最小间隔 |
+| `HARNESS_RESOURCE_PRESSURE_INTERVAL_MS` | 250 | 两次压力采样之间的最小间隔 |
+| `HARNESS_RESOURCE_PRESSURE_FILE` | — | JSON 快照覆盖（测试与运维；`{"level":"ok\|elevated\|critical"}`） |
+
+状态 JSON 保留 `slots`、`cpus`、`memory_kib`、`filesystem` 与 `entries` 不变，新增 `pressure`（级别、来源、`available`、`changed_at`、`changed_ms`、`changes`、原始 `signals`、迟滞设置）、`interactive_slots`、`parent_slots`、`aging_per_sec`、`heavy_limit` 与 `waiters`。绝不记录命令行参数、完整环境变量或压力快照之外的任何内容。
+
+### 局限与重放证明
+
+本地元数据属于隐私且仅作参考：探测与 exec 之间仍可能发生竞态（flock 才是事实），同一账户的恶意进程不在信任模型内。压力是对主机的观测，不是内核限额。macOS 仅凭交换空间不能反映当前压力；容器内的 Linux `/proc/pressure` 可能描述宿主机。
+
+`experiments/host-103/sim.py` 镜像上述规则，把五条竞争轨迹与同轨迹的 FIFO/无策略基线对比重放。在突发轨迹（2 个重型槽位 + 1 个交互保留槽位，10 个重型任务 + 6 个交互探测）上，策略下交互 p95 为 **10 ms**，基线为 **950 ms**；所有任务都被准入（16/16）。压力尖峰轨迹恰好变化 **2** 次级别（`ok → critical → ok`），忽略单次尖峰。饥饿轨迹中低优先级任务在老化下等待 **2600 ms**，关闭老化则为 **4000 ms**。扇出轨迹把父限制在 2 个重型持有者，而另一个父的任务只等待 **10 ms**。死亡等待者轨迹丢弃死亡等待者并准入其后的任务。`rust/tests/resources.rs` 中的 Rust 测试用夹具压力文件通过真实二进制验证同样行为。
 
 ## 推广与验证
 
@@ -79,3 +129,46 @@ Rust 集成测试在临时主目录中执行真实命令。Linux CI 通过 make 
 
 外部路径即使传入 --apply 仍为 observe_only。受管临时目录显示 idle、busy 或 removed。
 removed 表示已删除目录，不能保证磁盘可用块数增加。
+
+## 自适应前台调度（[#138](https://github.com/Danceiny/harness/issues/138)）
+
+用 `harness resource run --adaptive -- pnpm run build` 显式启用。建议先取消
+HARNESS_RESOURCE_SLOTS 和 HARNESS_RESOURCE_JOBS，已有设置作为上限。固定模式仍默认
+2 个槽位、每任务 2 个 worker。同一主机的工作区应共用策略和机器目录。两种模式均保留
+监督进程、槽位锁和所有者记录。Node 项目仍需主动读取 worker 预算。
+
+先让各构建获得一个 worker，再考虑内部并行。新任务入队时采样，等待时每 250 毫秒重新计算。
+最多 8 个槽位。一分钟负载达到可用 CPU 数后只用单 worker，达到两倍后将 CPU 容量减半并向上取整。
+Mac 内存压力正常、警告和严重时分别最多用 8、4、1 个槽位。Linux 取 MemAvailable 和可见的
+根 cgroup 剩余额度中的较小值，预留 512 MiB 后每槽按 512 MiB 估算。内存信号缺失时最多两个槽位。
+至少保留一个槽位。这是启发式预算，嵌套配额、不同任务的内存差异和滞后负载都会影响准确度。
+缩容限制新任务可选的槽位编号，已运行的任务自然退出，瞬时并发可能超过新预算。
+
+使用 4 个独立 worktree 和固定版本的子模块复测反例。
+
+```sh
+python3 scripts/resource-bench.py target/debug/harness --agents 4 --packages 2 --rounds 12 --compare-adaptive
+```
+
+每六轮遍历三种模式的全部排列。每批计时包含启动和等待四个进程结束，在同一台机器上比较中位数。
+准入计时截至获得槽位锁，提交到脚本启动的墙钟时间还包含进程启动和准备工作。Node CPU 和单进程
+峰值 RSS 中位数不含监督进程。每台机器内部各组产物哈希必须一致。不同 Node 和压缩库版本可能产生不同字节。
+
+`--adaptive` 与 [P1-2](#使用-p1-2压力优先级与父预算) 一起生效：自适应任务在同一队列中等待，遵守同样的优先级、压力级别和父预算；负载与内存估算只会进一步减少重型槽位和 worker。运行中的占用者计入这个更低的数量。共享同一父（例如同一任务）的作业仍受 `HARNESS_RESOURCE_PARENT_SLOTS`（默认 2）限制。下面的测量早于两者合并，尚未重测。
+
+### 四路并发反例复测
+
+2026-12-23 使用四个脚本构建代理。直跑每任务 8 个 worker，固定模式 2 槽 × 2 个 worker，
+自适应实际均为单 worker。下表为各主机 12 轮中每批四个构建的中位秒数，同机产物哈希一致。
+
+| 主机 | 直跑 | 固定 | 自适应 | 自适应胜固定 |
+| --- | ---: | ---: | ---: | ---: |
+| Mac arm64，14 逻辑核，Node 26 | 0.160 | 0.262 | 0.150 | 11/12 |
+| Linux x86_64 VPS，4 核，Node 24 | 3.805 | 1.827 | 1.063 | 12/12 |
+
+此前固定组吞吐只有直跑的 21.3%，该比例随背景负载波动。Mac 首版在内存警告时仅放行两个任务，
+六轮吞吐仍只有直跑的 34.6%。警告时改为四槽后，Mac 准入等待中位数降至零。Linux 有四轮选四槽，
+八轮选两槽。另做六轮单 worker 对照，固定组改用四槽。直跑、固定、自适应在 Mac 上分别为
+0.147、0.234、0.152 秒，在 Linux 上分别为 1.031、0.928、0.975 秒。减少内层并发很重要，
+手调预算也可能胜出。单 worker 路径还省去了创建 Node 线程池的开销。机器上有其他任务运行，
+合成负载的数据无法外推到所有项目。

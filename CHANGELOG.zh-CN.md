@@ -6,9 +6,32 @@
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-23
+
 ### Added
 
+- **在 Orca 里接着上次的工作做。** 点 **Resume work**，直接看当前任务上次检查的结果、证据编号、交接记录和下一步。安装时会尽量自动切到结果终端，重复点击不会并发安装。实验数据保留在主分支，发布标签保留完整 CLI，符合社区商店的包大小限制。
+
 - **只验证改动可能弄坏的部分。** 用 `[[gates.part]]` 写明门禁的各部分及其读取的文件，`harness verify` 和 `harness done` 就只重跑所读文件有变化的部分。变化的文件不属于任何部分时运行整个门禁，`harness verify --whole` 也一样。新增或修改部分要先问人。
+
+- 通过 `harness resource run --adaptive -- pnpm run build` 按 CPU 和内存压力调整前台并发。用[前端基准](docs/host-resources.zh-CN.md)对比直跑、固定限流和自适应调度（#138）。
+- **按压力、优先级与父预算调度（Refs #103）。** `harness resource run` 现按主机压力（带迟滞）、交互保留位、带老化的优先级队列和父预算来调度重型前台命令。`harness resource status` 新增 `pressure`（级别 `ok|elevated|critical`、来源、`available`、`changed_at`、`changes` 与原始信号；Linux 读 PSI `/proc/pressure/*` 与 cgroup v2 限制，macOS 读 `memory_pressure` 空闲比例与交换/换出增量，测试可用 `HARNESS_RESOURCE_PRESSURE_FILE` JSON 覆盖；数据缺失按 `ok` 处理且绝不阻塞）、`waiters`（优先级、基础/有效优先级、等待毫秒/秒、父）、`interactive_slots`、`parent_slots`、`aging_per_sec` 与 `heavy_limit`；原有键保持不变。`harness resource run` 新增 `--priority interactive|normal|low`（默认 `normal`）、`--interactive` 与 `--parent <id>`；交互任务使用额外的交互保留槽位（`HARNESS_RESOURCE_INTERACTIVE_SLOTS`，默认 1）并排在重型等待者之前，且不计入重型上限，重型准入在 `elevated`/`critical` 压力下收紧（`slots`、`slots-1`、0；绝不终止运行中的任务）并在有界等待后放行，等待者按 `HARNESS_RESOURCE_AGING_PER_SEC` 老化，死亡等待者被移除，后代共享父预算（`HARNESS_RESOURCE_PARENT_SLOTS`，默认 2）且不会死锁。默认的 `harness resource run -- <cmd>` 行为与嵌套调用拒绝保持不变。`experiments/host-103/` 重放五条竞争轨迹（突发、压力尖峰、饥饿、父扇出、死亡等待者）：交互 p95 为 10 ms，FIFO 基线为 950 ms；压力级别变化上限为 2；低优先级任务在老化下 2600 ms 获准（关闭老化 4000 ms）；由 `rust/tests/host_103.rs` 接入 `make verify`。文档（中英双语）：host-resources、cli；重新生成 `rust/command-line.txt`。
+
+- **研究循环的时机策略守住自己的规则（#90，取自 #207）。** 映射不能再放行时机决定仍要求授权的候选。符合条件的候选中优先选父轮建议的那个。小实验只有在比较得出结论时才算拿到答案；没有结论时可在 `max_attempts`（默认 1）和同一上限内重试，上限现在计入缓存 Token 和未知用量，停止后关闭任务。均为离线测试，没有调用模型。
+
+- **独立交付验收试点 V01–V05（Refs #123–#127）。** `experiments/idv/` 新增验收方一侧（`verifier/`：冻结契约记录并按版本修订、12 例合成留出集与答案、模拟只读探针、两轮离线盲测脚本、中文交付单与结果记录），执行方一侧保留在 `pilot.py`（清单绑定的摘要、三态判定、失效传播、保留 `first_failure` 的 `recheck_only`）。`rust/tests/idv_pilot.rs` 在 `make verify` 中运行公开回归、验收方测试与盲测。离线合成试点：签定身份、探针与时钟均为模拟，不构成真实验收签署。
+
+### Changed
+
+- **红线每次都问。** `money`、`data-loss`、`exposure` 和 `publish` 不再变成长期授权：批准三次、用 `always` 或 `harness auth grant` 都不行，在工具自带的提示里点一下也不够。**如果你依赖旧行为：** `disable`、`decision = "allow"` 和 `mode = "allow"` 不再能关掉它们；用 `[[reclassify]]` 把一个确切目标移出红线，移出后仍然会问。旧的红线授权会保留但不生效，`harness doctor` 会点名。你自己的规则也可以设成红线：`level = "red"`。
+- **红线先说明再问你，批准时要写出目标名。** Agent 先提交 `harness auth plan <id> --impact … --rollback …`（或 `--no-rollback "<原因>"`）。通知里把 harness 自己读到的内容（例如强推会丢掉的提交）和 Agent 的说法分开。你答复 `approve <id> <目标名>`；写错或没写都不算批准，Codex 卡片和对话框里也一样。同意只管一次，30 分钟内有效，要推送的提交变了就失效。**如果你依赖旧行为：** 用 `harness auth approve <id>` 答复红线的脚本或聊天桥，现在要一并传入目标名。
+- **一次强推或删除多个受保护分支时，全部列出。** 此前只显示第一个。
+- **公开口径与当前接线一致。** 能力矩阵不再把 OpenCode 或 GitHub Copilot 的停止列写成尚未接线：两者仍是 `experimental`，在 agent-hooks 或 agentseam 位于 PATH 时走借用适配器。Grok Build 与 CodeBuddy 按公开契约写入 hook。集成全景导语与同页表格一致。Claude Code 的 `disableAllHooks` 为 true 时，`harness doctor` 仍发出警告，并且不再同时把 Claude Code 报成已接入或 OK。README 与命令参考写明 doctor 会报告该键。集成级别未改。
+- **ECO-01 补上当前级别说明。** 2026-12-22 的 ECO-01 实测页保留每一个实测单元格，包括把 ZCode 记为当天的 `enforced`。ECO-01 README、两份能力矩阵与设计纲要现在各有一句带日期的当前说明：当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true；`harness doctor` 在能读到 Claude Code 的 `disableAllHooks` 设置时报告它；当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`，这三行仍是 2026-12-22 的实测记录；当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`；Antigravity 的原生 `hooks.json` 未接线，当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`；OpenCode 与 GitHub Copilot 为 `experimental`，它们的 Stop 并不是简单接上，当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。原先写 doctor 不检查 `disableAllHooks` 的句子，以及保持 ZCode `enforced` 的计划，都标成 2026-12-22 的发现或计划。这 19 个工具的支持并不相同。设计纲要里的级别计数与 `integrations.rs` 一致：二十五个工具，一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。没有把任何工具升到 `enforced`。这次改动没有跑现场模型会话。
+
+### Fixed
+
+- **卸载 ZCode 时还原 `hooks.enabled`。** 此前卸掉 harness 自己的 hook 后，若文件里仍有其他 hook，`hooks.enabled` 会留在 true，看起来像 hook 仍开着。现在卸载会把开关还原为接入前的值。ZCode 仍是 `documented`；此处没有重跑真实 ZCode 会话。
 
 ## [0.2.6] - 2026-12-23
 
@@ -29,6 +52,8 @@
 
 - **给面板或 app 用的 JSON。** `harness board --json` 一次给出打开和已关闭的任务、最近判定、等待中的请求和请示。`auth list`、`auth show`、`ask list`、`evidence list` 和 `evidence show` 也支持 `--json`。它们不运行检查，也不写入任何内容。每组判定都说明代码树此后有没有改过。
 - **自动复核交付文件。** 已接入的项目会在停止和完成摘要中识别下载目录里的常用成品及检出目录里的办公文档。下载目录的结构化写入可提前触发。另一有标识的会话须对该版本签收。普通问答和代码引用无需新增操作。
+
+- 按任务保留远端交付链接，按服务选择是否强制核对回读版本。Stop 重试时仍检查入口。
 
 - **项目规范优先（#163）。** 收到可能的团队要求时，在分流和记忆写入前提示复核。新反馈须指定 `--scope personal|task|project`。项目规则由关联任务检查已提交的 `--rule` 引用。接入项目后，反馈记忆须通过 `--from` 引用个人偏好。旧归类不追溯阻断。
 
@@ -285,7 +310,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Danceiny/harness/compare/v0.2.3...v0.2.4

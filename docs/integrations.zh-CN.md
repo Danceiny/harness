@@ -93,7 +93,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 需要知道两件事：
 
 - Codex 在运行 hook 前会审查它们：打开 Codex，运行 `/hooks`，信任 harness 条目——每次 `harness integrate codex` 后都要重做，因为信任绑定文件内容。
-- Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复。
+- Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复，红线还要写上目标名。
 
 **已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
 
@@ -101,7 +101,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 **安装**（user 范围）：`~/.zcode/cli/config.json` 里五个 hook（会话简报、提示、工具前、工具后、停止），约定写入 `~/.zcode/AGENTS.md`，skill 放在 `~/.zcode/skills/harness`。`PermissionRequest` 与 `PostToolUseFailure` 未接入。每回合最多拒绝停止三次。接入会把 `hooks.enabled` 设为 true。
 
-hook 按已记录的契约安装。这次改动没有重跑真实 ZCode 会话，因此级别是 `documented`，不是 `enforced`。先前的卸载把 `hooks.enabled` 留在 true，没有逐字节还原。
+hook 按已记录的契约安装。这次改动没有重跑真实 ZCode 会话，因此级别是 `documented`，不是 `enforced`。卸载会把 `hooks.enabled` 还原为接入前的值，即使文件里仍留有其他 hook。
 
 ## Qoder、MiniMax Code，以及任何读取 `AGENTS.md` 的工具 — `contract`
 
@@ -141,6 +141,26 @@ harness drive          # runs the agent on the task in hand until the Definition
 ```
 
 harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
+
+## 远端交付物
+
+已接入项目的宿主转发 PostToolUse 时，成功写入会把服务名和稳定的 HTTPS 入口登记到当前任务。Stop 逐项检查最终回复中的可见入口，重试时继续检查。关单后用 `harness task show` 加任务编号找回入口。没有任务时只保留本轮记录。没有回执时，部分常见的完成表述会触发缺链提示，无法据此识别具体对象。
+
+内置支持单个 lark-cli docs +create、+update 或 +fetch 操作的结构化成功回执，以及 Codex Gmail 的 send_email、send_draft、read_email 返回的消息和会话编号。在 .harness/project.toml 按工具全名接入预览服务或其他供应方，返回形如 `{"ok":true,"url":"https://preview.example.org/app","revision_id":7}` 的对象。
+
+```toml
+[delivery.ui]
+hosts = ["preview.example.org"]
+writes = ["publish_preview"]
+reads = ["read_preview"]
+require_readback = true
+```
+
+```sh
+harness task output ui https://preview.example.org/app --revision 7
+```
+
+默认只要求入口，未回读会明确标注。开启强校验后，关单要求在最近写入后读到相同入口和版本。手动补录入口和预期版本不能代替回读。缺入口时补录，避免重复发送或发布。仅登记允许共享的永久链接，任务记录可能被同步。检查不请求外部服务，不验证收件人权限或页面内容。
 
 ## LoopX — `bridge`
 

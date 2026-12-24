@@ -183,7 +183,7 @@ false)`.
 name carries no engineer and no repository: `harness hook <event>` resolves the engineer on every
 invocation (`machine::current()`) and the repository from the working directory the event names.
 
-**ZCode is wired, to the documented level.** No live ZCode session was re-run for the current level, and earlier removal left `hooks.enabled` true. Its contract, verified against its bundle (`glm/zcode.cjs`,
+**ZCode is wired, to the documented level.** No live ZCode session was re-run for the current level, and uninstall restores `hooks.enabled`. Its contract, verified against its bundle (`glm/zcode.cjs`,
 read-only; see "ZCode's hook contract" below): seven events — `SessionStart`, `UserPromptSubmit`,
 `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostToolUseFailure`, `Stop`; a hook is a process whose
 stdout must be one strict-JSON object (an unknown key is dropped, a line that is not JSON breaks the

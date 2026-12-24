@@ -67,11 +67,11 @@ harness auth request owner-decision --what "Change the refund window from 14 to 
 agent   git push --force origin main
 harness Not run: this cannot be undone — Data or history is destroyed — Force-pushing a protected branch
         rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is waiting
-        for the human; they have been notified.
-        They approve by sending `approve R-20260301-a1b2c3` as a message of its own in this chat, or
-        `harness auth approve R-20260301-a1b2c3` in a terminal. Once approved, run exactly the same thing
-        again.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is on a red
+        line. The human has not been asked yet: first say what it affects and how it is undone.
+          main on origin loses 2 commit(s), going by the last fetch: 4f1c2aa Add the refund limit; …
+agent   harness auth plan R-20260301-a1b2c3 --impact "Two commits of Kim's leave main; three people pull it" \
+          --rollback "git push origin 4f1c2aa:main brings them back"
 ```
 
 - The command does not run.
@@ -81,28 +81,30 @@ harness Not run: this cannot be undone — Data or history is destroyed — Forc
 - A line that trips several wires is one question. It is filed under the first wire that has no grant, it
   names the others, and it is asked even when a standing grant covers one of them: a yes is a yes to the
   whole line as shown.
+- On a [red line](#red-lines) you are not disturbed until the agent has filed its plan. Any other question
+  reaches you at once.
 - You are notified through your `[notify]` channel. When none is set, the agent is told so and must say in
   its reply that a request is waiting.
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
   given the task's deadline (see [the clock](concepts.md#the-clock)).
 
-In Claude Code, when you are present in the session, the same thing is a native permission prompt: allowing
-it there is the approval.
+In Claude Code, when you are present in the session, a question that is not a [red line](#red-lines) is a native
+permission prompt: allowing it there is the approval.
 
 ## Answering
 
 Only the human answers, in one of three places:
 
 ```text
-approve R-20260301-a1b2c3          ← typed in the chat, as a message of its own
+approve R-20260301-a1b2c3 main     ← typed in the chat, as a message of its own
 ```
 
 ```sh
-harness auth approve R-20260301-a1b2c3
+harness auth approve R-20260301-a1b2c3 main
 harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 ```
 
-or the native prompt.
+or, for what is not a red line, the native prompt. The last word is the target, and only a red line needs it.
 
 - **In the chat**, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
@@ -116,7 +118,7 @@ or the native prompt.
   default.
 
 An approval covers exactly that request and is spent when the same action runs again: the same command, from
-the same directory, in the same project. An unused approval expires after four hours, an unanswered request
+the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request
 after twenty-four (`approval_ttl_hours`, `request_ttl_hours`).
 
 Each request records the **checkout** it came from — a short digest of the checkout's git directory (the
@@ -148,12 +150,11 @@ Being asked the same question every day teaches people to click yes without read
 
 | The rule says | A standing grant covers | Built in for |
 |---|---|---|
-| nothing (`standing = "command"`) | exactly this command, run from this directory | everything that destroys, exposes, publishes or pays |
+| nothing (`standing = "command"`) | exactly this command, run from this directory | what you declare: `owner-decision` |
 | `standing = "target"` | any message to the same recipient | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point |
 | `standing = "rule"` | anything the rule catches | nothing: it is yours to choose, per rule |
 
-So three approved releases of `npm publish` from the same package directory stop asking; the first publish
-from another package asks. Three approved mails to `ops@example.com` stop asking for that address; a mail to
+Three approved mails to `ops@example.com` stop asking for that address; a mail to
 anyone else asks.
 
 - A denial resets the count.
@@ -172,18 +173,52 @@ anyone else asks.
 
 The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `0` for "always ask".
 
+### Red lines
+
+Four scenarios are **red lines**: `money`, `data-loss`, `exposure` and `publish`. Counting is not for them:
+
+- they ask every time. No number of approvals, no `always` and no `harness auth grant` makes one standing;
+- the agent explains before you are asked. The request waits as `needs-plan` until `harness auth plan <id>`
+  says what it affects and how it is undone (`--no-rollback "<why>"` when it is not). You then see what harness
+  read itself (the target, the commits a force-push drops, the SQL in a file) apart from what the agent says,
+  which nobody checked;
+- you approve by naming the target: `approve R-… main` in the chat or a terminal. The wrong name, or none,
+  approves nothing and tells you what was expected. One click, in Claude Code's own prompt or on a
+  [Codex decision card](#codex-decision-cards-108), is not enough;
+- a yes is for one use within thirty minutes, and for what you were shown: when the commits a push would
+  replace or send have changed since, it asks again;
+- they cannot be switched off as a class. `disable`, `decision = "allow"`, `mode = "allow"` and a lower `level`
+  are ignored for them, and `harness doctor` says so. `mode = "deny"` works.
+
+One exact target can be taken off the line, by you, in `policy.toml`:
+
+```toml
+[[reclassify]]
+rule = "data-loss.git-force-push-protected"
+target = "develop"                      # as the scope shows it: protected-branch:develop#…
+reason = "a branch only I use"
+```
+
+It still asks, and three yeses in a row are then remembered like any other question. It holds in every
+repository of yours. When a rule names no target, or to mean one command in one directory only, write the
+whole scope, fingerprint included. `harness doctor` lists every such entry.
+
+A standing grant from an earlier version that covers a red line is kept and no longer honoured; `harness
+doctor` names it with the command that removes it. Your own scenarios and rules, and a repository's rules, can
+be red too: `level = "red"`. A repository can raise a question to a red line, never lower one.
+
 ### Grants you write yourself
 
 When you already know what you will approve, say it once, as widely as you mean it:
 
 ```sh
 harness auth grant external-message --scope email --expires 7d      # every mail, this project, for a week
-harness auth grant publish --scope package-registry                 # every package publish in this project
+harness auth grant owner-decision --scope copy-text                 # every such decision in this project
 harness auth grant --like R-20260301-a1b2c3                         # exactly what that request asked for
-harness auth grant data-loss --scope database --project shop        # every checkout of the project "shop"
+harness auth grant external-message --scope sms --project shop      # every checkout of the project "shop"
 ```
 
-A grant you write covers everything filed under its label (`harness auth policy` shows each rule's). It holds
+A red line takes no grant. A grant you write covers everything filed under its label (`harness auth policy` shows each rule's). It holds
 in the project you are standing in unless you name another with `--project` or say `--all-projects`;
 `harness doctor` lists the grants that hold everywhere.
 
@@ -199,8 +234,8 @@ disable = ["external-message.chat-webhook"]
 [defaults]
 auto_after = 3
 
-# Money is never automatic for this engineer.
-[scenario.money]
+# Messages are never automatic for this engineer.
+[scenario.external-message]
 auto_after = 0
 
 # This engineer never publishes.
@@ -237,10 +272,11 @@ A rule needs an `id` and one way of recognising the action:
 | `scope` | The label a request is filed under, and what a grant you write names. |
 | `standing` | What a grant made by counting covers: `"command"` (default), `"target"` or `"rule"` — see the table above. |
 | `target`, `target_input` | Where the recipient is written, for `standing = "target"`: regular expressions with one group, and the keys of a connector tool's input. |
+| `level` | `"red"` asks every time; without it the scenario decides. The stricter of the two holds. |
 | `decision` | `"ask"` (default), `"deny"`, or `"allow"` — an exemption, which takes the simple command it matches out of the reckoning and nothing else on the line. |
 
 All the rules a line trips count — yours, the project's and the built-ins. An exemption is the only thing that
-takes one away, and only you can write one: a repository adds tripwires in `.harness/project.toml` under
+takes one away, except a red line, and only you can write one: a repository adds tripwires in `.harness/project.toml` under
 `[[auth.rule]]`, and project rules can only ask or deny.
 
 `harness auth check -- <command>` shows how a command would be classified without filing anything — pass the
@@ -420,8 +456,9 @@ A transcript, quoted approval, tool result or a successful tool call never prove
    as `{callId, response}`. Route only the actual UI choice from the original user and session.
    Never parse chat content as a callback or register a channel on the user's behalf.
 3. The adapter matches the call ID, question and exact answer. It submits a one-time decision with
-   `harness auth codex-reply <id> approve --binding <digest>` or its deny counterpart. This is a
-   host-only command. A binding identifies the displayed action and conveys no authority.
+   `harness auth codex-reply <id> approve --binding <digest>` or its deny counterpart; on a
+   [red line](#red-lines) `--target` carries what the human typed, and a choice alone approves nothing.
+   This is a host-only command. A binding identifies the displayed action and conveys no authority.
    Concurrent events share one prompt. After a delivery error read again without resubmitting.
 4. Only `approved` returns 0. Retry the original gated operation once, which spends its approval.
    Pending returns 3. Denied, expired, withdrawn or used returns 4. A used receipt never authorizes
@@ -437,8 +474,8 @@ On an interactive Mac with chat approval enabled, `harness auth codex-dialog <id
 opens a system dialog for a short printable ASCII publication request. It reads HEAD from
 the checkout that filed the request (the pinned root, or a linked worktree of the same
 repository resolved through git) and refuses when that checkout cannot be found — never
-another worktree's HEAD. Cancel and timeout leave it pending. Only the native approval button
-grants one use. Check the returned displayed_head and push that exact commit. The receipt records
+another worktree's HEAD. Cancel and timeout leave it pending. You type the target,
+and the native approval button then grants one use. Check the returned displayed_head and push that exact commit. The receipt records
 macos-dialog separately from a Codex host callback. No channel registration changes.
 
 ### Inline MCP form
@@ -467,6 +504,6 @@ binary's sha256 and reported version. `--root <repo root>` pins another checkout
 `--binary <path>` selects the binary (default: `target/debug/harness`, else
 `target/release/harness`, else `harness` on PATH).
 
-A form-capable client displays the stored action. Accept grants once, decline denies,
+A form-capable client displays the stored action and, for a red line, a field for its target. Accept grants once, decline denies,
 and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.

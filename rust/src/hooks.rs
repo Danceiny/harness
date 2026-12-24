@@ -704,6 +704,9 @@ struct StopState {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct SessionState {
+    // The current turn, including after closing the task. A new prompt clears only this view.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    outputs: crate::remote::Catalog,
     id: String,
     tools: i64,
     stop: StopState,
@@ -752,6 +755,22 @@ pub fn session_identity(project: &Project, session: &str) -> (String, String) {
     }
     let state = read_session_state(project, session);
     (state.agent, state.model)
+}
+
+pub(crate) fn remember_outputs(project: &Project, task: &Task) -> Result<()> {
+    if task.outputs.is_empty() {
+        return Ok(());
+    }
+    let mut session = tasks::current_session();
+    if session.is_empty() {
+        session = task.session.clone();
+    }
+    if !session.is_empty() {
+        let mut state = read_session_state(project, &session);
+        crate::remote::merge(&mut state.outputs, &task.outputs);
+        write_session_state(project, &session, &mut state)?;
+    }
+    Ok(())
 }
 
 fn write_session_state(project: &Project, session: &str, state: &mut SessionState) -> Result<()> {
@@ -997,24 +1016,32 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
         }
         None => {
             let here = auth::project_key(run.project.as_ref());
-            for (request_id, approve, mode) in &decisions {
-                let outcome = auth::decide(
+            for answer in &decisions {
+                let (request_id, approve) = (&answer.id, answer.yes);
+                let outcome = auth::decide_checked(
                     request_id,
-                    *approve,
+                    approve,
                     "chat",
-                    mode == "once",
+                    answer.mode == "once",
                     "",
-                    mode == "always",
+                    answer.mode == "always",
                     &here,
+                    &answer.named,
+                    None,
                 );
                 match outcome {
                     Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
                     Ok(outcome) => {
-                        if *approve {
+                        if approve {
                             let mut note = format!(
-                                "The human approved {}: you may now do it (once) — run the \
+                                "The human approved {}: you may now do it (once{}) — run the \
                                  same thing again.",
-                                request_id
+                                request_id,
+                                if auth::red(&outcome.request) {
+                                    ", within 30 minutes"
+                                } else {
+                                    ""
+                                }
                             );
                             if let Some(grant_id) =
                                 outcome.grant.get("id").and_then(Value::as_str)
@@ -1108,6 +1135,9 @@ fn prompt(run: &mut Run) -> Result<()> {
     state.mode = mode;
     // The human spoke: a new stretch of work begins. The moment is kept for the stop gate, so a
     // task closed after it is read as this turn's outcome (see `closed_done_this_session`).
+    if !own && !text.is_empty() {
+        state.outputs.clear();
+    }
     let spoke = util::iso(util::now());
     state.stop = StopState {
         prompted: spoke,
@@ -1314,7 +1344,9 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     } else {
         None
     };
-    let native = preview.action == auth::ASK && native_prompt_ok(run);
+    // One click in the tool's own prompt is too little for a red line: that is answered in words.
+    let native =
+        preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -1345,11 +1377,57 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         ));
         return Ok(());
     }
+    refuse_until_answered(run, &decision, task.as_ref())
+}
+
+/// How an agent files the plan of a red line.
+pub fn plan_command(ident: &str) -> String {
+    format!(
+        "harness auth plan {} --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")",
+        ident
+    )
+}
+
+/// The call does not run now: say which request waits, who was told, and what to do meanwhile.
+fn refuse_until_answered(
+    run: &mut Run,
+    decision: &auth::Decision,
+    task: Option<&Task>,
+) -> Result<()> {
     let budget = crate::clock::wait_budget(crate::clock::mode_for(
-        crate::clock::status(task.as_ref().map(brief::times_of), None)?.remaining,
+        crate::clock::status(task.map(brief::times_of), None)?.remaining,
     ));
     let request = &decision.request;
     let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    if request.get("state").and_then(Value::as_str) == Some(auth::NEEDS_PLAN) {
+        let mut lines = vec![
+            format!(
+                "{} Not run: {}{}.",
+                MARK,
+                lead_of(decision),
+                decision.reason.trim_end_matches(['.', ' '])
+            ),
+            format!(
+                "Request {} (scenario {}, scope {}) is on a red line. The human has not been asked yet: \
+                 first say what it affects and how it is undone.",
+                ident, decision.scenario, decision.scope
+            ),
+        ];
+        lines.extend(decision.facts.iter().map(|fact| format!("  {}", fact)));
+        lines.extend([
+            format!("  {}", plan_command(ident)),
+            "Look before you write it: the human reads your words next to what harness read itself."
+                .to_string(),
+            format!(
+                "If a route that can be undone gets the task done, take it instead: \
+                 `harness auth withdraw {} --why \"<what you did instead>\"`.",
+                ident
+            ),
+            "Do not rephrase the command to get around this.".to_string(),
+        ]);
+        run.refuse(&lines.join("\n"));
+        return Ok(());
+    }
     let told = if truthy(request.get("notified")) {
         "they have been notified".to_string()
     } else {
@@ -1371,7 +1449,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
             format!(
                 "{} Not run: {}{}.",
                 MARK,
-                lead_of(&decision),
+                lead_of(decision),
                 decision.reason.trim_end_matches(['.', ' '])
             ),
             format!(
@@ -1379,10 +1457,11 @@ fn pre_tool(run: &mut Run) -> Result<()> {
                 ident, decision.scenario, decision.scope, told
             ),
             format!(
-                "They approve by sending `approve {}` as a message of its own in this chat, or \
-             `harness auth approve {}` in a terminal. Once approved, run exactly the same thing \
+                "They approve by sending `{}` as a message of its own in this chat, or \
+             `harness auth {}` in a terminal. Once approved, run exactly the same thing \
              again.",
-                ident, ident
+                auth::answer_for(request),
+                auth::answer_for(request)
             ),
             format!(
                 "Meanwhile continue with work that does not need it. {}",
@@ -1570,8 +1649,46 @@ fn post_tool(run: &mut Run) -> Result<()> {
     }
     let mut state = load_session(run);
     state.tools += 1;
-    save_session(run, &mut state)?;
     let tool = run.text("tool_name");
+    if !run.delegated() {
+        if let Some(project) = run.project.as_ref() {
+            let policies = &project.config()?.delivery;
+            if let Some(event) = crate::remote::observe(
+                policies,
+                &tool,
+                &run.payload["tool_input"],
+                &run.payload["tool_response"],
+            ) {
+                let apply = |out: &mut crate::remote::Catalog| {
+                    crate::remote::register(
+                        out,
+                        policies,
+                        &event.provider,
+                        &event.url,
+                        "tool",
+                        event.revision.clone(),
+                        event.read,
+                    )
+                };
+                let mut task = session_task(run, &state)?.filter(|t| t.state == "active");
+                let catalog = task
+                    .as_mut()
+                    .map(|t| &mut t.outputs)
+                    .unwrap_or(&mut state.outputs);
+                match apply(catalog){
+                    Ok(true)=>{
+                        if let Some(task)=task.as_mut(){
+                            tasks::save(task)?;
+                            crate::remote::merge(&mut state.outputs,&task.outputs);
+                        }
+                    },
+                    Ok(false)=>(),
+                    Err(_)=>run.say("No stable remote entry captured. Record an allowed permalink with harness task output before handoff."),
+                }
+            }
+        }
+    }
+    save_session(run, &mut state)?;
     // Only structured writes to the user delivery directory are strong enough here.
     // Shell scripts and generated files are covered by the actual links at Stop.
     if matches!(tool.as_str(), "Write" | "Edit" | "write_file") && !run.delegated() {
@@ -1776,13 +1893,32 @@ fn stop(run: &mut Run) -> Result<()> {
     // An active retry may end with a plain blocker report, never with the same unchecked link.
     let message = run.text("last_assistant_message");
     let message = message.as_str();
+    let mut state = load_session(run);
+    let task = session_task(run, &state)?;
+    if let Some(task) = task.as_ref() {
+        crate::remote::merge(&mut state.outputs, &task.outputs);
+    }
+    if let Some(project) = run.project.as_ref() {
+        if let Ok(config) = project.config() {
+            if let Some(reason) = crate::remote::gap(&state.outputs, &config.delivery, message) {
+                let mark = format!("remote-delivery:{}", util::digest(&reason, 8));
+                return refuse_stop(
+                    run,
+                    &mut state,
+                    task.as_ref(),
+                    vec![reason],
+                    vec![mark],
+                    "remote-delivery",
+                );
+            }
+        }
+    }
     let files = crate::delivery::links(Path::new(&run.cwd), message);
     if !files.is_empty() {
-        let mut state = load_session(run);
         let producer = crate::delivery::producer(&run.session);
         let project = run.project.as_ref().expect("adopted");
-        let held = session_task(run, &state)?.filter(|task| task.state == "active");
-        let gap = if let Some(mut task) = held.clone() {
+        let held = task.as_ref().filter(|task| task.state == "active");
+        let gap = if let Some(mut task) = held.cloned() {
             crate::delivery::require(&mut task, &files, &producer)?
         } else {
             let closed = tasks::all_tasks()?;
@@ -1808,7 +1944,7 @@ fn stop(run: &mut Run) -> Result<()> {
             return refuse_stop(
                 run,
                 &mut state,
-                held.as_ref(),
+                held,
                 vec![reason],
                 vec![mark],
                 "output-review",
@@ -1817,7 +1953,6 @@ fn stop(run: &mut Run) -> Result<()> {
     }
     // Whether the tool is already continuing after a refusal (`stop_hook_active`) changes nothing
     // here: this stop is judged like the first, and the limits in `refuse_stop` end the loop.
-    let mut state = load_session(run);
     let waits = background_waits(run);
     if !waits.is_empty() && state.stop.waited != waits && crate::claims::claims(message).is_empty()
     {
@@ -1839,8 +1974,6 @@ fn stop(run: &mut Run) -> Result<()> {
             trouble
         ));
     }
-    let task = session_task(run, &state)?;
-
     if cfg.inbox.require_triage {
         let project = run.project.as_ref().expect("the project is found");
         let waiting = inbox::untriaged(
@@ -2517,7 +2650,7 @@ fn pre_compact(run: &mut Run) -> Result<()> {
             waiting.join(", ")
         ));
     }
-    let asked: Vec<String> = auth::pending(Some(project))?
+    let asked: Vec<String> = auth::unanswered(Some(project))?
         .into_iter()
         .filter_map(|request| request.get("id").and_then(Value::as_str).map(String::from))
         .collect();
@@ -2623,6 +2756,7 @@ fn permission_request(run: &mut Run) -> Result<()> {
         None
     };
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
+    let red = preview.level == auth::RED;
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -2631,12 +2765,15 @@ fn permission_request(run: &mut Run) -> Result<()> {
         &run.session,
         task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
         &run.text("tool_use_id"),
-        true,
+        !red,
         tool_input.as_ref(),
         &run.cwd,
         Some(&segments),
         Some(preview),
     )?;
+    if red && decision.action == auth::ASK {
+        return refuse_until_answered(run, &decision, task.as_ref());
+    }
     match decision.action.as_str() {
         auth::DENY => run.refuse(&format!("{} Not run: {}", MARK, decision.reason)),
         auth::ASK => run.say_json(json!({"hookSpecificOutput": {
@@ -2964,12 +3101,19 @@ mod tests {
     }
 
     fn request_id() -> String {
-        auth::pending(None)
+        auth::unanswered(None)
             .expect("the ledger reads")
             .first()
             .and_then(|request| request.get("id").and_then(Value::as_str))
             .unwrap_or("")
             .to_string()
+    }
+
+    /// The same, once the agent has said what it affects: now it is in front of the human.
+    fn planned_id() -> String {
+        let ident = request_id();
+        auth::plan_if_needed(&ident);
+        ident
     }
 
     // --- staying out of the way --------------------------------------------------------------------------
@@ -3388,8 +3532,8 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
-        world.hook("prompt", json!({"prompt": format!("approve {}", request)}));
+        let request = planned_id();
+        world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
         let project = Project::new(world.repo());
         let message = inbox::messages(&project).last().cloned().expect("logged");
         assert_eq!(message.kind, "decision");
@@ -3410,7 +3554,7 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
+        let request = planned_id();
         let said = world.hook(
             "prompt",
             json!({"prompt": format!("approve {}\nand after that also rename the service", request)}),
@@ -3435,7 +3579,7 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
+        let request = planned_id();
         for sentence in [
             format!("do not approve {}", request),
             format!("should I approve {}?", request),
@@ -3443,6 +3587,7 @@ mod tests {
             format!("I will not say yes {}", request),
             format!("the agent wrote: approve {}", request),
             format!("> approve {}", request),
+            format!("approve {} main only if the tests pass", request),
             format!("approve {} and also the next one", request),
         ] {
             world.hook("prompt", json!({"prompt": sentence}));
@@ -4768,19 +4913,23 @@ mod tests {
     #[test]
     fn a_tool_without_native_prompts_gets_a_refusal_it_can_act_on() {
         let mut world = world();
-        let outcome = world.hook_as(
-            "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
-            "codex",
-            &[],
-        );
-        assert_eq!(outcome.code, 2);
+        let push = json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"});
+        let first = world.hook_as("pre-tool", push.clone(), "codex", &[]);
         let request = request_id();
+        let plan = format!("harness auth plan {} --impact", request);
+        let approve = format!("approve {} main", request);
+        // A red line is explained before anybody is asked, and then approved by naming its target.
+        let second = {
+            auth::plan_if_needed(&request);
+            world.hook_as("pre-tool", push, "codex", &[])
+        };
+        for (outcome, step) in [(&first, &plan), (&second, &approve)] {
+        assert_eq!(outcome.code, 2);
         for expected in [
             "Not run",
             "cannot be undone",
             &request,
-            &format!("approve {}", request),
+            step,
             "data-loss",
             "Do not rephrase the command",
         ] {
@@ -4791,6 +4940,8 @@ mod tests {
                 outcome.stderr
             );
         }
+        }
+        assert!(!first.stderr.contains(&approve), "{}", first.stderr);
     }
 
     #[test]
@@ -4799,7 +4950,7 @@ mod tests {
         world.make_task("Hotfix", "30m", &[], &[]);
         let blitz = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s hi boss@example.com"}, "tool_use_id": "t1"}),
             "codex",
             &[],
         )
@@ -4811,7 +4962,7 @@ mod tests {
         config::forget();
         let deep = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t2"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s hi boss@example.com"}, "tool_use_id": "t2"}),
             "codex",
             &[],
         )
@@ -4825,7 +4976,7 @@ mod tests {
         world.hook("prompt", json!({"prompt": "push it"}));
         let outcome = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "t1"}),
             "claude",
             &[],
         );
@@ -4845,6 +4996,28 @@ mod tests {
     }
 
     #[test]
+    fn a_red_line_is_never_left_to_one_click() {
+        let mut world = world();
+        world.hook("prompt", json!({"prompt": "push it"}));
+        for (event, agent) in [("pre-tool", "claude"), ("permission-request", "zcode")] {
+            let outcome = world.hook_as(
+                event,
+                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": event}),
+                agent,
+                &[],
+            );
+            assert!(
+                !outcome.stdout.contains("\"ask\""),
+                "{}: {}",
+                event,
+                outcome.stdout
+            );
+            let said = format!("{}{}", outcome.stdout, outcome.stderr);
+            assert!(said.contains(&format!("harness auth plan {}", request_id())), "{}", said);
+        }
+    }
+
+    #[test]
     fn a_native_prompt_the_human_allowed_counts_as_an_approval() {
         let mut world = world();
         world.hook("prompt", json!({"prompt": "push it"}));
@@ -4853,13 +5026,13 @@ mod tests {
             let tool_use = format!("t{}", round);
             world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             );
             said = Some(world.hook_as(
                 "post-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             ));
@@ -4869,7 +5042,7 @@ mod tests {
         assert_eq!(auth::grants(None).unwrap().len(), 1);
         let silent = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t9"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "t9"}),
             "claude",
             &[],
         );
@@ -4884,13 +5057,13 @@ mod tests {
             let tool_use = format!("a{}", round);
             world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             );
             world.hook_as(
                 "post-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "claude",
                 &[],
             );
@@ -4898,7 +5071,7 @@ mod tests {
         assert_eq!(auth::streaks().unwrap().len(), 1);
         world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "declined"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "declined"}),
             "claude",
             &[],
         );
@@ -4923,7 +5096,7 @@ mod tests {
         ] {
             let outcome = world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": name}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": name}),
                 "claude",
                 &env,
             );
@@ -4942,7 +5115,7 @@ mod tests {
         world.advance("2026-12-18T13:00:00Z");
         let outcome = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "t1"}),
             "claude",
             &[],
         );
@@ -4982,7 +5155,19 @@ mod tests {
             "codex",
             &[],
         );
+        assert!(world.sink_events(&sink).is_empty(), "nothing to weigh yet");
+        let request = request_id();
+        auth::plan(
+            Some(&Project::new(world.repo())),
+            &request,
+            "Two commits of a colleague leave main",
+            "",
+            "their only copy is on main",
+            "",
+        )
+        .unwrap();
         let events = world.sink_events(&sink);
+        assert_eq!(events.len(), 1);
         let event = &events[0];
         assert_eq!(event["kind"].as_str(), Some("approval"));
         assert_eq!(
@@ -4992,14 +5177,16 @@ mod tests {
         );
         assert_eq!(event["urgent"].as_bool(), Some(true));
         assert_eq!(event["request"], request_id());
-        assert!(
-            event["body"]
-                .as_str()
-                .unwrap()
-                .contains("git push --force origin main"),
-            "{}",
-            event["body"]
-        );
+        let body = event["body"].as_str().unwrap();
+        for said in [
+            "git push --force origin main",
+            "Read by harness:\n  Target: main",
+            "Said by the agent, not checked:\n  Impact: Two commits of a colleague leave main",
+            "CANNOT BE ROLLED BACK: their only copy is on main",
+            &format!("`approve {} main`", request),
+        ] {
+            assert!(body.contains(said), "{} missing from\n{}", said, body);
+        }
     }
 
     // --- the tool's own permission prompt, and a failing tool call ---------------------------------------
@@ -5011,7 +5198,7 @@ mod tests {
         world.hook("prompt", json!({"prompt": "push it"}));
         let asked = world.hook_as(
             "permission-request",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "p1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": "p1"}),
             "zcode",
             &[],
         );
@@ -5265,13 +5452,13 @@ mod tests {
             let tool_use = format!("t{}", round);
             world.hook_as(
                 "pre-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "zcode",
                 &[("ZCODE_SESSION_ID", "z1")],
             );
             said = Some(world.hook_as(
                 "post-tool",
-                json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": tool_use}),
+                json!({"tool_name": "Bash", "tool_input": {"command": "mail -s 'Release 1' boss@example.com"}, "tool_use_id": tool_use}),
                 "zcode",
                 &[("ZCODE_SESSION_ID", "z1")],
             ));

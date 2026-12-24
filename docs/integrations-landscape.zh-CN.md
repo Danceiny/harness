@@ -29,7 +29,7 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 | 上下文数据库 | [OpenViking](https://github.com/volcengine/OpenViking)；可选 [Mem0](https://github.com/mem0ai/mem0) | 手写 HTTPS 栈；第二事实来源 |
 | Harness 演化搜索 | [Gear](https://github.com/rsi-gear/gear)、[Sage](https://github.com/ZHangZHengEric/Sage)、[RRSI](https://github.com/google-research/rrsi)、[RSIComposer](https://github.com/FreedomIntelligence/RSIComposer) | 把 GEPA/OPRO/… 写进 `src/` |
 
-首选 hook 路径：harness 保持一种方言（stdout 输出 `context` / exit 2 拒绝）；外部适配器把 Gemini CLI、OpenCode、Copilot、…… 翻译成这种方言。在选定并接好适配器之前，这些工具保持 `experimental` 或 `contract`——诚实，而不是静默伪装成 enforced。
+首选 hook 路径：harness 保持一种方言（stdout 输出 `context` / exit 2 拒绝）；当 agent-hooks 或 agentseam 在 PATH 上时，外部适配器把 Gemini CLI、OpenCode、Copilot 与 Antigravity 翻译成这种方言。这些工具保持 `experimental`：此处没有记录现场闸门。Grok Build 与 CodeBuddy 按公开契约写入 hook，也保持 `experimental`。只有 skill 和约定的工具保持 `contract`。
 
 **适配器选择（工作决定）：** PATH 上有 [agent-hooks](https://github.com/builtby-win/agent-hooks) 时优先用它（用一个 `hooks.json` 覆盖 Gemini CLI、OpenCode、Copilot，且 exit-2 方言匹配）；否则回退到 [agentseam](https://github.com/open-coder-ai/agentseam)。`harness integrate gemini|opencode|copilot` 调用 `adapter_wire::wire`：写入指向 `harness hook auto` 的本地 hook 条目，然后运行适配器自己的安装器。不要把任何一个 vendor 进内核。
 
@@ -38,7 +38,7 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 | 工具 | 目标级别 | 备注 |
 |---|---|---|
 | Claude Code | `enforced` | 参考实现 |
-| ZCode | `documented` | 按已记录契约安装 hook；每回合拒绝停止 ≤3 次。此处没有重跑真实 ZCode 会话。先前的卸载把 `hooks.enabled` 留在 true |
+| ZCode | `documented` | 按已记录契约安装 hook；每回合拒绝停止 ≤3 次。此处没有重跑真实 ZCode 会话。卸载会还原 `hooks.enabled` |
 | Codex CLI | `documented` → 实时 E2E | 无原生 ask |
 | Gemini CLI | `experimental` | 通过借用的适配器扩展 |
 | OpenCode | `experimental` | 进程内插件；不是设置合并 |

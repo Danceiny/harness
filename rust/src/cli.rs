@@ -560,6 +560,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 hidden("source"),
+                flag("resume", "show the focused task, last check, checkpoint and next step"),
                 opt("mode", "brief layout: default (recorded) or trimmed (must-have fields first)")
                     .with_choices(&["default", "trimmed"]),
             ],
@@ -748,6 +749,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![flag("all", "include closed tasks").with_short('a'), flag("json", "")],
             vec![],
+        );
+        entry(
+            &mut all,
+            "task output",
+            "Record a remote permalink without claiming the provider has verified it.",
+            false,
+            vec![task_opt(),opt("revision","expected remote version for a later readback")],
+            vec![text("provider","feishu, ui, mail or a project delivery provider"), text("url","stable HTTPS entry")],
         );
         entry(
             &mut all,
@@ -1188,7 +1197,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth codex-reply",
             "Registered Codex host only: record a bound, one-time human choice.",
             false,
-            vec![required("binding", "the binding from the displayed card")],
+            vec![
+                required("binding", "the binding from the displayed card"),
+                opt("target", "the target the human typed; a red line needs it"),
+            ],
             vec![text("id", ""), text("choice", "").with_choices(&["approve", "deny"])],
         );
         entry(
@@ -1197,6 +1209,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Show a request. Exit 0 approved, 3 waiting, 4 denied or gone.",
             false,
             vec![flag("json", "")],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "auth plan",
+            "Say what a red line affects and how it is undone; only then is the human asked.",
+            false,
+            vec![
+                required("impact", "who and what changes, and how much"),
+                opt("rollback", "the steps that undo it"),
+                opt("no_rollback", "why it cannot be undone, when it cannot"),
+                opt("evidence", "a recorded check that supports this"),
+            ],
             vec![text("id", "")],
         );
         entry(
@@ -1236,7 +1261,10 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("always", "and from now on: a standing grant for exactly this"),
                 opt("note", ""),
             ],
-            vec![text("id", "")],
+            vec![
+                text("id", ""),
+                text_opt("target", "what it is about: a red line is approved by typing it"),
+            ],
         );
         entry(
             &mut all,
@@ -1866,8 +1894,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![tail("command", "-- <command> [args]")],
         );
         entry(&mut all, "resource", "Coordinate heavy commands across worktrees.", true, vec![], vec![]);
-        entry(&mut all, "resource run", "Wait for a shared slot and run a foreground command.", false, vec![task_opt()], vec![tail("command", "-- <command> [args]")]);
-        entry(&mut all, "resource status", "Show host capacity and active command owners as JSON.", false, vec![], vec![]);
+        entry(&mut all, "resource run", "Wait for a shared slot and run a foreground command.", false, vec![
+            task_opt(),
+            flag("adaptive", "adjust slots and workers to host pressure within configured ceilings"),
+            opt("priority", "interactive, normal (default) or low; heavy jobs queue by priority and wait age").with_value_name("CLASS"),
+            flag("interactive", "reserve interactive capacity: wait only behind interactive jobs, never behind heavy ones"),
+            opt("parent", "common parent whose slot budget this job is charged to (default: its task, else itself)").with_value_name("ID"),
+        ], vec![tail("command", "-- <command> [args]")]);
+        entry(&mut all, "resource status", "Show host capacity, pressure, active command owners and waiters as JSON.", false, vec![], vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(

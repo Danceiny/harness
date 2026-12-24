@@ -17,14 +17,14 @@
 //!
 //! The threat model is an over-eager agent, not an adversary with a shell: these
 //! are tripwires and a memory, not a sandbox.
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use fancy_regex::Regex as FancyRegex;
+use fancy_regex::{Assertion, Expr, Regex as FancyRegex};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
@@ -484,6 +484,9 @@ pub struct Match<'a> {
     /// What a grant made by counting covers: exactly this action, unless the rule names a wider class —
     /// "target" (the same recipient, when one is written) or "rule" (anything the rule catches).
     pub exact: bool,
+    /// What it would do right now, and what was read about it: see [`Hit`].
+    pub content: String,
+    pub facts: Vec<String>,
 }
 
 impl<'a> Match<'a> {
@@ -495,6 +498,8 @@ impl<'a> Match<'a> {
             basis,
             text,
             exact,
+            content: String::new(),
+            facts: Vec::new(),
         }
     }
 
@@ -518,6 +523,31 @@ impl<'a> Match<'a> {
 /// The source of the rules that ship with harness.
 const BUILT_IN: &str = "built-in";
 
+/// Reject an impossible built-in match before running the backtracking VM. A
+/// concatenation needs all its literal parts, an alternative needs any branch.
+/// Unknown constructs (including repetitions and lookarounds) impose no filter.
+/// Only the original regex can confirm a match.
+fn possible(expr: &Expr, text: &str, anchored: bool) -> bool {
+    match expr {
+        Expr::Alt(branches) => branches
+            .iter()
+            .any(|branch| possible(branch, text, anchored)),
+        Expr::Concat(parts) => {
+            let (parts, anchored) = match parts.as_slice() {
+                [Expr::Assertion(Assertion::StartText), rest @ ..] => (rest, true),
+                rest => (rest, anchored),
+            };
+            parts
+                .iter()
+                .enumerate()
+                .all(|(i, part)| possible(part, text, anchored && i == 0))
+        }
+        Expr::Literal { val, casei: false } if anchored => text.starts_with(val),
+        Expr::Literal { val, casei: false } => text.contains(val),
+        _ => true,
+    }
+}
+
 /// One tripwire, as a person wrote it.
 #[derive(Clone)]
 pub struct Rule {
@@ -525,6 +555,7 @@ pub struct Rule {
     pub scenario: String,
     pub decision: String,
     command: Option<Pattern>,
+    filter: OnceLock<Option<std::sync::Arc<Expr>>>,
     unless: Option<Pattern>,
     targets: Vec<Pattern>,
     pub detect: String,
@@ -535,6 +566,8 @@ pub struct Rule {
     pub standing: String,
     pub reason: String,
     pub source: String,
+    /// `red` when this rule draws a red line whatever its scenario says; empty otherwise.
+    pub level: String,
 }
 
 impl Rule {
@@ -580,6 +613,7 @@ impl Rule {
             id: string("id", "").trim().to_string(),
             scenario: string("scenario", "").trim().to_string(),
             decision: string("decision", ASK).trim().to_lowercase(),
+            filter: OnceLock::new(),
             command: pattern(optional_text("command").as_deref(), lazy)?,
             unless: pattern(optional_text("unless").as_deref(), lazy)?,
             targets: targets.into_iter().flatten().collect(),
@@ -591,11 +625,18 @@ impl Rule {
             standing: string("standing", "command").trim().to_lowercase(),
             reason: string("reason", ""),
             source: source.to_string(),
+            level: string("level", "").trim().to_lowercase(),
         })
     }
 
-    fn on_segment(&self, segment: &Segment, context: &Context) -> Option<Match<'_>> {
+    fn on_segment(
+        &self,
+        segment: &Segment,
+        context: &Context,
+        text: &OnceCell<String>,
+    ) -> Option<Match<'_>> {
         let (mut target, mut basis) = (String::new(), String::new());
+        let (mut content, mut facts) = (String::new(), Vec::new());
         if !self.detect.is_empty() {
             // A detector that cannot read a command asks about it; it never waves it on.
             let hit = match tripwires::detector(&self.detect) {
@@ -610,14 +651,34 @@ impl Rule {
             }?;
             target = hit.target;
             basis = hit.basis;
+            content = hit.content;
+            facts = hit.facts;
         } else {
             let command = self.command.as_ref()?;
-            if !command.trips(&segment.text()) {
+            let rendered = text.get_or_init(|| segment.text());
+            // Keep the first short lookup lazy. Large commands and repeated
+            // segments benefit from checking required literals before matching.
+            if self.source == BUILT_IN
+                && (rendered.len() > 1024 || matches!(command.compiled.get(), Some(Ok(_))))
+                && self
+                    .filter
+                    .get_or_init(|| {
+                        // Parse the expanded pattern, including the options grammar.
+                        Expr::parse_tree(command.get()?.as_str())
+                            .ok()
+                            .map(|tree| std::sync::Arc::new(tree.expr))
+                    })
+                    .as_ref()
+                    .is_some_and(|expr| !possible(expr, rendered, false))
+            {
+                return None;
+            }
+            if !command.trips(rendered) {
                 return None;
             }
         }
         if let Some(unless) = &self.unless {
-            if unless.exempts(&segment.text()) {
+            if unless.exempts(text.get_or_init(|| segment.text())) {
                 return None;
             }
         }
@@ -656,7 +717,10 @@ impl Rule {
             fed,
             basis
         );
-        Some(Match::new(self, target, identity, segment.full()))
+        let mut found = Match::new(self, target, identity, segment.full());
+        found.content = content;
+        found.facts = facts;
+        Some(found)
     }
 
     fn on_tool(&self, tool: &str, tool_input: Option<&Value>) -> Option<Match<'_>> {
@@ -740,9 +804,98 @@ pub struct Policy {
     pub auto_after: i64,
     pub protected: Vec<String>,
     pub problems: Vec<String>,
+    /// The exact targets the human took off a red line.
+    reclassified: Vec<Reclassified>,
+}
+
+/// One `[[reclassify]]` of the human's own policy: this rule, on exactly this target, is remembered
+/// like any other question. It still asks.
+#[derive(Clone)]
+pub struct Reclassified {
+    pub rule: String,
+    pub target: String,
+    pub reason: String,
+}
+
+impl Reclassified {
+    /// `scope` reads `label[:target][#fingerprint]`; a rule that knows no target is named by the
+    /// whole scope, as the question shows it.
+    fn is(&self, scope: &str) -> bool {
+        let body = scope.rsplit_once('#').map_or(scope, |(body, _)| body);
+        self.target == scope
+            || body
+                .split_once(':')
+                .is_some_and(|(_, target)| target == self.target)
+    }
 }
 
 impl Policy {
+    fn scenario_is_red(&self, name: &str) -> bool {
+        self.scenario(name)
+            .and_then(|table| table.get("level"))
+            .and_then(Value::as_str)
+            .is_some_and(|level| level.trim().eq_ignore_ascii_case(RED))
+    }
+
+    /// Whether a rule draws a red line: its own level or its scenario's, the stricter of the two.
+    pub fn is_red(&self, rule: &Rule) -> bool {
+        rule.decision != ALLOW && (rule.level == RED || self.scenario_is_red(&rule.scenario))
+    }
+
+    pub fn reclassified(&self) -> &[Reclassified] {
+        &self.reclassified
+    }
+
+    fn off_the_line(&self, scenario: &str, rule: &str, scope: &str) -> bool {
+        self.reclassified.iter().any(|entry| {
+            entry.is(scope)
+                && if rule.is_empty() {
+                    // No rule is named: the human's own words, or a scope the agent chose. Only
+                    // the entry's own rule, by its own label, counts.
+                    self.rules.iter().any(|known| {
+                        known.id == entry.rule
+                            && known.scenario == scenario
+                            && scope
+                                .strip_prefix(known.scope.as_str())
+                                .is_some_and(|rest| rest.starts_with([':', '#']))
+                    })
+                } else {
+                    entry.rule == rule
+                }
+        })
+    }
+
+    /// The level of one question: `red` is asked every time and never becomes standing.
+    pub fn level_of(&self, scenario: &str, rule: &str, scope: &str) -> &'static str {
+        let red = self.scenario_is_red(scenario)
+            || self
+                .rules
+                .iter()
+                .any(|known| known.id == rule && self.is_red(known));
+        if red && !self.off_the_line(scenario, rule, scope) {
+            RED
+        } else {
+            ORDINARY
+        }
+    }
+
+    /// The level of a request that was filed: what it was filed at, unless the human has since taken
+    /// exactly this off the line. A project's rule may have raised it, which this policy cannot see.
+    fn level_of_request(&self, request: &Value) -> &'static str {
+        let field = |name: &str| request.get(name).and_then(Value::as_str).unwrap_or_default();
+        let (scenario, rule, scope) = (field("scenario"), field("rule"), field("scope"));
+        if field("level") == RED && !self.off_the_line(scenario, rule, scope) {
+            return RED;
+        }
+        self.level_of(scenario, rule, scope)
+    }
+
+    /// Whether a standing grant still does anything: one on a red line is kept and not honoured.
+    pub fn honours(&self, grant: &Value) -> bool {
+        let field = |name: &str| grant.get(name).and_then(Value::as_str).unwrap_or_default();
+        self.level_of(field("scenario"), "", field("scope")) != RED
+    }
+
     pub fn scenario(&self, name: &str) -> Option<&Map<String, Value>> {
         self.scenarios.get(name).and_then(Value::as_object)
     }
@@ -873,6 +1026,13 @@ fn add_rules(
             ));
             continue;
         }
+        if !rule.level.is_empty() && rule.level != RED && rule.level != ORDINARY {
+            policy.problems.push(format!(
+                "{} rule {}: level must be \"red\" or \"scenario\"",
+                source, rule.id
+            ));
+            continue;
+        }
         if tighten_only && rule.decision == ALLOW {
             // A repository must not be able to grant itself authority.
             policy.problems.push(format!(
@@ -967,6 +1127,7 @@ fn build_policy(project: Option<&Project>) -> Policy {
     config::deep_merge(&mut merged, &user_scenarios);
     scenarios = merged.as_object().cloned().unwrap_or_default();
     policy.scenarios = scenarios;
+    hold_the_red_lines(&mut policy, builtin);
 
     policy.auto_after = settings.auto_after;
     // The threshold: engineer.toml [auth] auto_after, overridden by policy.toml [defaults].
@@ -1057,31 +1218,33 @@ fn build_policy(project: Option<&Project>) -> Policy {
             );
         }
     }
-    let builtin_rules_raw: Vec<Value> = builtin
-        .get("rule")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|raw| {
-            raw.get("id")
-                .and_then(Value::as_str)
-                .map(|id| !disabled.contains(id))
-                .unwrap_or(true)
-        })
-        .collect();
+    let builtin_rules_raw = builtin.get("rule").and_then(Value::as_array).cloned();
     add_rules(
         &mut policy,
-        Some(&builtin_rules_raw),
+        builtin_rules_raw.as_ref(),
         BUILT_IN,
         &mut builtin_rules,
         false,
     );
+    builtin_rules.retain(|rule| {
+        if !disabled.contains(&rule.id) {
+            return true;
+        }
+        let red = policy.is_red(rule);
+        if red {
+            policy.problems.push(format!(
+                "policy.toml: `disable` cannot switch off {}: it guards a red line; name an exact target in [[reclassify]] instead",
+                rule.id
+            ));
+        }
+        red
+    });
     // Asked about in this order: the human's own rules, the built-ins, then the project's.
     let mut rules = user_rules;
     rules.extend(builtin_rules);
     rules.extend(project_rules);
     policy.rules = rules;
+    read_reclassified(&mut policy, user.get("reclassify"));
     let mut seen = Vec::new();
     for name in protected {
         if !seen.contains(&name) {
@@ -1099,12 +1262,78 @@ fn build_policy(project: Option<&Project>) -> Policy {
     policy
 }
 
+/// The built-in red lines stay where they are, whatever the human's file says about the scenario:
+/// they can be forbidden (`mode = "deny"`), not switched off as a class.
+fn hold_the_red_lines(policy: &mut Policy, builtin: &Value) {
+    let Some(built_in) = builtin.get("scenario").and_then(Value::as_object) else {
+        return;
+    };
+    for (name, table) in built_in {
+        if table.get("level").and_then(Value::as_str) != Some(RED) {
+            continue;
+        }
+        let lowered = !policy.scenario_is_red(name);
+        let allowed = policy.mode(name) == ALLOW;
+        let Some(scenario) = policy.scenarios.get_mut(name).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        if lowered {
+            scenario.insert("level".to_string(), Value::from(RED));
+            policy.problems.push(format!(
+                "policy.toml: [scenario.{}] level cannot be lowered; it stays red",
+                name
+            ));
+        }
+        if allowed {
+            scenario.insert("mode".to_string(), Value::from(ASK));
+            policy.problems.push(format!(
+                "policy.toml: [scenario.{}] mode = \"allow\" is ignored: a red line always asks; name an exact target in [[reclassify]] instead",
+                name
+            ));
+        }
+    }
+}
+
+fn read_reclassified(policy: &mut Policy, raw: Option<&Value>) {
+    for entry in raw.and_then(Value::as_array).into_iter().flatten() {
+        let field = |name: &str| {
+            entry
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+        let (rule, target, reason) = (field("rule"), field("target"), field("reason"));
+        let trouble = if !policy.rules.iter().any(|known| known.id == rule) {
+            "names no rule in force"
+        } else if target.is_empty() || target.contains('*') {
+            "needs one exact `target`, without `*`"
+        } else if reason.is_empty() {
+            "needs a `reason`"
+        } else {
+            policy.reclassified.push(Reclassified {
+                rule,
+                target,
+                reason,
+            });
+            continue;
+        };
+        policy.problems.push(format!(
+            "policy.toml: [[reclassify]] {}: {}; ignored",
+            repr(&Value::String(rule)),
+            trouble
+        ));
+    }
+}
+
 /// Every tripwire an action trips, in the order to ask about them.
 ///
 /// All of them, not the first: a broad rule that already has a standing grant
 /// must not hide a narrower one that has none. A rule with `decision = "allow"`
 /// (the human's exemption) takes the simple command it matches out of the
 /// reckoning, and nothing else; `exempted` collects the ids of those that did.
+/// It does not reach a red line, which is asked about whatever is exempt.
 pub fn classify<'a>(
     policy: &'a Policy,
     tool: &str,
@@ -1135,19 +1364,20 @@ pub fn classify<'a>(
     }
 
     for segment in segments {
+        let text = OnceCell::new();
         let mut waved = false;
         for rule in &exempt {
-            if rule.on_segment(segment, context).is_some() {
+            if rule.on_segment(segment, context, &text).is_some() {
                 note_exemption(rule, &mut exempted);
                 waved = true;
                 break;
             }
         }
-        if waved {
-            continue;
-        }
         for rule in &live {
-            if let Some(found_match) = rule.on_segment(segment, context) {
+            if waved && !policy.is_red(rule) {
+                continue;
+            }
+            if let Some(found_match) = rule.on_segment(segment, context, &text) {
                 found.push(found_match);
             }
         }
@@ -1161,11 +1391,12 @@ pub fn classify<'a>(
                 break;
             }
         }
-        if !waved {
-            for rule in &live {
-                if let Some(found_match) = rule.on_tool(tool, tool_input) {
-                    found.push(found_match);
-                }
+        for rule in &live {
+            if waved && !policy.is_red(rule) {
+                continue;
+            }
+            if let Some(found_match) = rule.on_tool(tool, tool_input) {
+                found.push(found_match);
             }
         }
     }
@@ -1178,11 +1409,12 @@ pub fn classify<'a>(
                 break;
             }
         }
-        if !waved {
-            for rule in &live {
-                if let Some(found_match) = rule.on_path(path) {
-                    found.push(found_match);
-                }
+        for rule in &live {
+            if waved && !policy.is_red(rule) {
+                continue;
+            }
+            if let Some(found_match) = rule.on_path(path) {
+                found.push(found_match);
             }
         }
     }
@@ -1190,6 +1422,15 @@ pub fn classify<'a>(
 }
 
 // --- self-protection (not configurable) --------------------------------------------------
+
+/// The levels of a question. A red line is asked about every time; the rest is remembered.
+pub const RED: &str = "red";
+/// A red line's yes is for now: it was given on what the human just read.
+const RED_APPROVAL_MINUTES: i64 = 30;
+/// Waiting for the human, and waiting for the asker to say what a red line affects.
+pub const PENDING: &str = "pending";
+pub const NEEDS_PLAN: &str = "needs-plan";
+pub const ORDINARY: &str = "scenario";
 
 const AUTHORITY_FILES: [&str; 3] = ["auth.json", "policy.toml", "engineer.toml"];
 const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
@@ -1439,7 +1680,11 @@ fn authority() -> Authority {
 /// Cheap on purpose: only a word that spells a path under the home is resolved,
 /// so a command with thousands of arguments costs no file-system calls.
 fn in_home(word: &str, segment: &Segment, spellings: &[String]) -> String {
-    let value = shell::expand(word, Some(&segment.variables));
+    let value = if word.starts_with('~') || word.contains('$') {
+        shell::expand(word, Some(&segment.variables))
+    } else {
+        word.to_owned()
+    };
     if value.is_empty() || value.contains('$') || value.contains('`') {
         return String::new();
     }
@@ -1451,10 +1696,11 @@ fn in_home(word: &str, segment: &Segment, spellings: &[String]) -> String {
         value = shell::join_path(&segment.cwd, &value);
     }
     value = shell::normpath(&value);
-    if !spellings
-        .iter()
-        .any(|spelling| value == *spelling || value.starts_with(&format!("{}/", spelling)))
-    {
+    if !spellings.iter().any(|spelling| {
+        value
+            .strip_prefix(spelling.as_str())
+            .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+    }) {
         return String::new();
     }
     shell::realpath(&value)
@@ -1517,7 +1763,7 @@ fn basename(path: &str) -> &str {
 /// The arguments of a `harness` invocation, or None when the command is something else.
 fn harness_words(segment: &Segment) -> Option<Vec<String>> {
     let name = segment.name();
-    let mut args: Vec<String> = segment.args().to_vec();
+    let mut args = segment.args();
     if name != "harness" && name != "harness.py" {
         static PYTHON: OnceLock<Regex> = OnceLock::new();
         let is_python = PYTHON
@@ -1528,7 +1774,7 @@ fn harness_words(segment: &Segment) -> Option<Vec<String>> {
         if !(is_python && runs_harness) {
             return None;
         }
-        args = args[1..].to_vec();
+        args = &args[1..];
     }
     let mut words = Vec::new();
     let mut index = 0;
@@ -1644,12 +1890,8 @@ fn touches_authority(segment: &Segment, held: &Authority) -> String {
     let mut whole: i64 = -1;
     let mut whole_path = String::new();
     for (index, word) in args.iter().enumerate() {
-        let mut pieces: Vec<&str> = vec![word.as_str()];
-        let tail = word.split_once('=').map(|(_, tail)| tail).unwrap_or(word);
-        if tail != word {
-            pieces.push(tail);
-        }
-        for piece in pieces {
+        let tail = word.split_once('=').map(|(_, tail)| tail);
+        for piece in std::iter::once(word.as_str()).chain(tail) {
             let path = in_home(piece, segment, &held.spellings);
             let hit = guarded(&path, held);
             if !hit.is_empty() {
@@ -1912,12 +2154,17 @@ fn normalise(state: &mut Value) -> Result<()> {
             let request = &mut state["requests"][ident.as_str()];
             let created = when(request.get("created")).unwrap_or(moment);
             let state_name = request.get("state").and_then(Value::as_str).unwrap_or("");
-            if state_name == "pending" && moment - created > request_ttl {
+            if matches!(state_name, PENDING | NEEDS_PLAN) && moment - created > request_ttl {
                 request["state"] = Value::String("expired".into());
                 request["decided"] = Value::String(util::iso(moment));
             } else if state_name == "approved" {
                 let decided = when(request.get("decided")).unwrap_or(created);
-                if moment - decided > approval_ttl {
+                let ttl = if red(request) {
+                    approval_ttl.min(chrono::TimeDelta::minutes(RED_APPROVAL_MINUTES))
+                } else {
+                    approval_ttl
+                };
+                if moment - decided > ttl {
                     request["state"] = Value::String("expired".into());
                 }
             }
@@ -2025,7 +2272,18 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
             == kind
 }
 
-fn find_grant(state: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> Option<Value> {
+/// The standing grant that covers a question. A red line has none, whatever the record holds.
+fn find_grant(
+    state: &Value,
+    level: &str,
+    scenario: &str,
+    scope: &str,
+    key: &str,
+    kind: &str,
+) -> Option<Value> {
+    if level == RED {
+        return None;
+    }
     state
         .get("grants")
         .and_then(Value::as_array)?
@@ -2043,8 +2301,10 @@ pub fn standing(
 ) -> Result<Option<Value>, HarnessError> {
     let mut state = read_state()?;
     normalise(&mut state)?;
+    let policy = load_policy(project, false);
     Ok(find_grant(
         &state,
+        policy.level_of(scenario, "", scope),
         scenario,
         scope,
         &project_key(project),
@@ -2067,6 +2327,10 @@ pub struct Decision {
     pub grants: Vec<Value>,
     pub mark: String,
     pub what: String,
+    /// `red` for a question that is asked every time.
+    pub level: String,
+    /// What harness read about the action, for the human who is asked.
+    pub facts: Vec<String>,
 }
 
 impl Default for Decision {
@@ -2082,6 +2346,8 @@ impl Default for Decision {
             grants: Vec::new(),
             mark: String::new(),
             what: String::new(),
+            level: String::new(),
+            facts: Vec::new(),
         }
     }
 }
@@ -2377,6 +2643,7 @@ pub fn inspect(
         }
         let grant = find_grant(
             state.as_ref().expect("the state was just read"),
+            policy.level_of(&rule.scenario, &rule.id, &found.scope()),
             &rule.scenario,
             &found.scope(),
             &key,
@@ -2400,7 +2667,11 @@ pub fn inspect(
         return decision;
     }
     // One question per action: filed under the first wire without a grant, and naming every other one,
-    // so a yes is a yes to the whole line as it is shown.
+    // so a yes is a yes to the whole line as it is shown. A red line goes first: filed under a wire
+    // that is remembered, it would ride along on that one's grant.
+    let level =
+        |found: &Match| policy.level_of(&found.rule.scenario, &found.rule.id, &found.scope());
+    uncovered.sort_by_key(|(found, _)| level(found) != RED);
     let (first, why) = {
         let (found, reason) = &uncovered[0];
         (*found, reason.clone())
@@ -2428,7 +2699,23 @@ pub fn inspect(
     asked.scenario = first.rule.scenario.clone();
     asked.scope = first.scope();
     asked.rule = first.rule.id.clone();
+    asked.level = level(first).to_string();
     asked.mark = mark_for(tool, command, path, tool_input);
+    let content: Vec<&str> = uncovered
+        .iter()
+        .map(|(found, _)| found.content.as_str())
+        .filter(|content| !content.is_empty())
+        .collect();
+    if !content.is_empty() {
+        asked.mark = util::digest(&format!("{}\0{}", asked.mark, content.join("\0")), 16);
+    }
+    for (found, _) in &uncovered {
+        for fact in &found.facts {
+            if !asked.facts.contains(fact) {
+                asked.facts.push(fact.clone());
+            }
+        }
+    }
     let shown: Vec<&Match> = uncovered.iter().map(|(found, _)| *found).collect();
     asked.what = describe(&shown, tool, command, path, tool_input);
     asked
@@ -2573,7 +2860,7 @@ pub fn gate(
         }
         return Ok(decision);
     }
-    let (request, status) = file_request(
+    let (request, status) = file_with(
         project,
         &decision.scenario,
         &decision.scope,
@@ -2586,6 +2873,7 @@ pub fn gate(
         tool_use_id,
         &decision.reason,
         &decision.mark,
+        &decision.facts,
     )?;
     decision.request = request.clone();
     if status == "approved" {
@@ -2684,7 +2972,10 @@ fn spend_covered(state: &mut Value, grant: &Value, to_state: &str) -> Result<()>
     Ok(())
 }
 
-/// Ask the human. Returns (request, status): `granted` | `approved` | `pending`.
+/// Ask the human. Returns (request, status): `granted` | `approved` | `pending` | `needs-plan`.
+///
+/// `needs-plan` is a red line nobody has been told about yet: the asker first says what it affects and
+/// how it is undone ([`plan`]).
 ///
 /// `granted` means a standing grant covers it (no request is filed);
 /// `approved` means the human already said yes to exactly this and the yes is
@@ -2704,6 +2995,28 @@ pub fn file_request(
     tool_use_id: &str,
     reason: &str,
     mark: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        project, scenario, scope, what, command, rule, origin, task, session, tool_use_id, reason,
+        mark, &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn file_with(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    rule: &str,
+    origin: &str,
+    task: &str,
+    session: &str,
+    tool_use_id: &str,
+    reason: &str,
+    mark: &str,
+    facts: &[String],
 ) -> Result<(Value, String)> {
     let policy = load_policy(project, false);
     if !policy.scenarios.contains_key(scenario) {
@@ -2743,9 +3056,11 @@ pub fn file_request(
         // under one label never add up to a standing grant for the label.
         scope = format!("{}#{}", scope, &mark[..10.min(mark.len())]);
     }
+    let level = policy.level_of(scenario, rule, &scope);
     let mut grant_id: Option<String> = None;
     let mut spent: Option<Value> = None;
     let mut fresh: Option<Value> = None;
+    let mut newly_asked = false;
     {
         let scenario = scenario.to_string();
         let command = command.to_string();
@@ -2765,7 +3080,7 @@ pub fn file_request(
             util::PRIVATE_MODE,
             |state| {
                 normalise(state)?;
-                if let Some(grant) = find_grant(state, &scenario, &scope, &key, &kind) {
+                if let Some(grant) = find_grant(state, level, &scenario, &scope, &key, &kind) {
                     count_use(state, &grant)?;
                     grant_id = grant.get("id").and_then(Value::as_str).map(str::to_string);
                 } else {
@@ -2798,6 +3113,21 @@ pub fn file_request(
                             .and_then(Value::as_str)
                             .unwrap_or("");
                         if request_mark != mark
+                            && !command.is_empty()
+                            && scope.contains('#')
+                            && request.get("command").and_then(Value::as_str)
+                                == Some(util::truncate(&command, 2000).as_str())
+                            && matches!(state_of(&request), PENDING | NEEDS_PLAN)
+                        {
+                            // The same command would now do something else: the old question is moot.
+                            let stored = &mut state["requests"][ident.as_str()];
+                            stored["state"] = Value::String("withdrawn".into());
+                            stored["decided"] = Value::String(util::iso(util::now()));
+                            stored["note"] =
+                                Value::String("what the command would do has changed since".into());
+                            continue;
+                        }
+                        if request_mark != mark
                             || kind_of(request.get("origin").and_then(Value::as_str).unwrap_or(""))
                                 != kind
                         {
@@ -2816,7 +3146,10 @@ pub fn file_request(
                             spent = Some(request);
                             break;
                         }
-                        if state_name == "pending" {
+                        if matches!(state_name, PENDING | NEEDS_PLAN) {
+                            let waits = waits_as(level, &request);
+                            // Taken off the line meanwhile: now it is a question for the human.
+                            newly_asked = state_name == NEEDS_PLAN && waits == PENDING;
                             if let Some(stored) = state
                                 .get_mut("requests")
                                 .and_then(Value::as_object_mut)
@@ -2825,6 +3158,8 @@ pub fn file_request(
                                 if !tool_use_id.is_empty() {
                                     stored["tool_use_id"] = Value::String(tool_use_id.clone());
                                 }
+                                stored["level"] = Value::String(level.into());
+                                stored["state"] = Value::String(waits.into());
                                 if origin == "native" {
                                     stored["origin"] = Value::String("native".into());
                                 }
@@ -2873,8 +3208,9 @@ pub fn file_request(
                             ("fingerprint", Value::String(mark.clone())),
                             ("rule", Value::String(rule.clone())),
                             ("reason", Value::String(reason.clone())),
+                            ("level", Value::String(level.into())),
                             ("origin", Value::String(origin.clone())),
-                            ("state", Value::String("pending".into())),
+                            ("state", Value::String(waits_as(level, &Value::Null).into())),
                             ("created", Value::String(util::iso(util::now()))),
                             ("decided", Value::String(String::new())),
                             ("via", Value::String(String::new())),
@@ -2883,6 +3219,9 @@ pub fn file_request(
                             ("tool_use_id", Value::String(tool_use_id.clone())),
                             ("notified", Value::Bool(false)),
                         ]);
+                        if !facts.is_empty() {
+                            fields.push(("facts", Value::from(facts.to_vec())));
+                        }
                         let record = util::object(fields);
                         if let Some(requests) =
                             state.get_mut("requests").and_then(Value::as_object_mut)
@@ -2959,43 +3298,204 @@ pub fn file_request(
                 ("what", Value::String(what.to_string())),
             ],
         );
-        if origin != "native" {
-            // a native prompt is already in front of the human
-            let title = scenario_title(&policy, scenario);
-            let notified = notify::send(
-                "approval",
-                &format!("Approval needed: {} ({})", title, scope),
-                &format!(
-                    "{}\n\nApprove: harness auth approve {}   (or type `approve {}` in the chat)\n\
-                     Deny:    harness auth deny {}",
-                    what, ident, ident, ident
-                ),
-                project,
-                task,
-                &ident,
-                true,
-            )?;
-            fresh["notified"] = Value::Bool(notified);
-            if notified {
-                util::update_json(
-                    &paths::auth_state(),
-                    empty_state(),
-                    util::PRIVATE_MODE,
-                    |state| {
-                        if let Some(request) = state
-                            .get_mut("requests")
-                            .and_then(Value::as_object_mut)
-                            .and_then(|requests| requests.get_mut(&ident))
-                        {
-                            request["notified"] = Value::Bool(true);
-                        }
-                        Ok(())
-                    },
-                )?;
-            }
-        }
     }
-    Ok((fresh, "pending".to_string()))
+    let status = state_of(&fresh).to_string();
+    // A native prompt is already in front of the human; a red line without a plan is not worth their time.
+    if (!existing || newly_asked) && status == PENDING && origin != "native" {
+        tell_human(&policy, &mut fresh, project)?;
+    }
+    Ok((fresh, status))
+}
+
+/// How an unanswered request waits: a red line first needs its plan.
+fn waits_as(level: &str, request: &Value) -> &'static str {
+    if level == RED && request.get("plan").is_none() {
+        NEEDS_PLAN
+    } else {
+        PENDING
+    }
+}
+
+/// Put one request in front of the human, and record whether anything carried it there.
+fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -> Result<()> {
+    let field = |name: &str| {
+        request
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (ident, scope, what, task) = (field("id"), field("scope"), field("what"), field("task"));
+    let title = scenario_title(policy, &field("scenario"));
+    let answer = answer_for(request);
+    let detail = plan_lines(request);
+    let (kind, detail) = if detail.is_empty() {
+        ("Approval needed", String::new())
+    } else {
+        ("Red line", format!("\n\n{}", detail.join("\n")))
+    };
+    let notified = notify::send(
+        "approval",
+        &format!("{}: {} ({})", kind, title, scope),
+        &format!(
+            "{}{}\n\nApprove: harness auth {}   (or type `{}` in the chat)\n\
+             Deny:    harness auth deny {}",
+            what, detail, answer, answer, ident
+        ),
+        project,
+        &task,
+        &ident,
+        true,
+    )?;
+    request["notified"] = Value::Bool(notified);
+    if notified {
+        util::update_json(
+            &paths::auth_state(),
+            empty_state(),
+            util::PRIVATE_MODE,
+            |state| {
+                if let Some(request) = state
+                    .get_mut("requests")
+                    .and_then(Value::as_object_mut)
+                    .and_then(|requests| requests.get_mut(&ident))
+                {
+                    request["notified"] = Value::Bool(true);
+                }
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
+}
+
+// --- a red line's plan ------------------------------------------------------------------------
+
+/// Whether a request was filed as a red line.
+pub fn red(request: &Value) -> bool {
+    request.get("level").and_then(Value::as_str) == Some(RED)
+}
+
+/// What a request is about, in the one word the human types to approve a red line: the branch, the
+/// host, the package. A rule that found no target gives the name of its class.
+pub fn target_of(request: &Value) -> String {
+    let field = |name: &str| request.get(name).and_then(Value::as_str).unwrap_or_default();
+    let scope = field("scope").split('#').next().unwrap_or_default();
+    let named = if kind_of(field("origin")) == "tripwire" {
+        scope.split_once(':').map(|(_, target)| target).unwrap_or(scope)
+    } else {
+        scope
+    };
+    named.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// The words that approve a request: `approve R-…`, and for a red line its target.
+pub fn answer_for(request: &Value) -> String {
+    let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    if red(request) {
+        format!("approve {} {}", ident, target_of(request))
+    } else {
+        format!("approve {}", ident)
+    }
+}
+
+/// What the human weighs on a red line: first what harness read itself, then what the asker says.
+pub fn plan_lines(request: &Value) -> Vec<String> {
+    let Some(plan) = request.get("plan") else {
+        return Vec::new();
+    };
+    let said = |name: &str| plan.get(name).and_then(Value::as_str).unwrap_or_default();
+    let mut lines = vec![
+        "Read by harness:".to_string(),
+        format!("  Target: {}", target_of(request)),
+    ];
+    for fact in request.get("facts").and_then(Value::as_array).into_iter().flatten() {
+        lines.push(format!("  {}", fact.as_str().unwrap_or_default()));
+    }
+    lines.push("Said by the agent, not checked:".to_string());
+    lines.push(format!("  Impact: {}", said("impact")));
+    lines.push(if said("no_rollback").is_empty() {
+        format!("  Rollback: {}", said("rollback"))
+    } else {
+        format!("  CANNOT BE ROLLED BACK: {}", said("no_rollback"))
+    });
+    if !said("evidence").is_empty() {
+        lines.push(format!("  Evidence: {}", said("evidence")));
+    }
+    lines
+}
+
+/// The asker says what a red line affects and how it is undone; only then is the human asked.
+pub fn plan(
+    project: Option<&Project>,
+    request_id: &str,
+    impact: &str,
+    rollback: &str,
+    no_rollback: &str,
+    evidence: &str,
+) -> Result<Value> {
+    let impact = util::one_line(impact, 500);
+    let rollback = util::one_line(rollback, 500);
+    let no_rollback = util::one_line(no_rollback, 500);
+    let too_short = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count() < 4;
+    if too_short(&impact) {
+        bail!("say what it affects: --impact \"<who and what changes, and how much>\"");
+    }
+    if rollback.is_empty() == no_rollback.is_empty() {
+        bail!(
+            "say how it is undone: --rollback \"<the steps>\", or --no-rollback \"<why it cannot be>\""
+        );
+    }
+    if too_short(&format!("{rollback}{no_rollback}")) {
+        bail!("say how it is undone in a sentence the human can act on");
+    }
+    let mut planned = Value::Null;
+    util::update_json(
+        &paths::auth_state(),
+        empty_state(),
+        util::PRIVATE_MODE,
+        |state| {
+            normalise(state)?;
+            let Some(request) = state
+                .get_mut("requests")
+                .and_then(Value::as_object_mut)
+                .and_then(|requests| requests.get_mut(request_id))
+            else {
+                bail!("no request {} (see `harness auth list --all`)", request_id);
+            };
+            if state_of(request) == PENDING {
+                bail!(
+                    "request {} is already in front of the human: to change what they weigh, take it \
+                     back (`harness auth withdraw`) and ask again",
+                    request_id
+                );
+            }
+            if state_of(request) != NEEDS_PLAN {
+                bail!("request {} is already {}", request_id, state_of(request));
+            }
+            request["plan"] = util::object(vec![
+                ("impact", Value::String(impact.clone())),
+                ("rollback", Value::String(rollback.clone())),
+                ("no_rollback", Value::String(no_rollback.clone())),
+                ("evidence", Value::String(evidence.to_string())),
+                ("at", Value::String(util::iso(util::now()))),
+            ]);
+            request["state"] = Value::String(PENDING.into());
+            planned = request.clone();
+            Ok(())
+        },
+    )?;
+    journal::log(
+        "auth.plan",
+        project,
+        vec![
+            ("request", Value::String(request_id.to_string())),
+            ("impact", Value::String(impact.clone())),
+            ("rollback", Value::String(rollback.clone())),
+            ("no_rollback", Value::String(no_rollback.clone())),
+        ],
+    );
+    tell_human(&load_policy(project, false), &mut planned, project)?;
+    Ok(planned)
 }
 
 // --- the human's answer -----------------------------------------------------------------------
@@ -3033,10 +3533,11 @@ pub fn decide(
     always: bool,
     within: &str,
 ) -> Result<Outcome> {
-    decide_checked(request_id, approve, via, once, note, always, within, None)
+    decide_checked(request_id, approve, via, once, note, always, within, "", None)
 }
 
-/// Recheck a displayed request under the same lock that records the decision.
+/// The human's answer with the target they typed (`named`; a red line is approved only by it), and
+/// recheck a displayed request under the same lock that records the decision.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decide_checked(
     request_id: &str,
@@ -3046,6 +3547,7 @@ pub(crate) fn decide_checked(
     note: &str,
     always: bool,
     within: &str,
+    named: &str,
     displayed: Option<&Value>,
 ) -> Result<Outcome> {
     let mut outcome = Outcome {
@@ -3083,7 +3585,16 @@ pub(crate) fn decide_checked(
                 {
                     bail!("no request {} (see `harness auth list --all`)", request_id);
                 }
-                if state_name != "pending" {
+                // Whoever runs it at their own keyboard needs nobody to explain it to them.
+                let own_hands = via == "tty" && displayed.is_some();
+                if state_name == NEEDS_PLAN && approve && !own_hands {
+                    bail!(
+                        "request {} is on a red line and has no plan yet: the agent first says what it \
+                         affects and how it is undone, then you are asked",
+                        request_id
+                    );
+                }
+                if state_name != PENDING && state_name != NEEDS_PLAN {
                     bail!("request {} is already {}", request_id, state_name);
                 }
                 if displayed.is_some_and(|old| old != &state["requests"][request_id.as_str()]) {
@@ -3100,6 +3611,35 @@ pub(crate) fn decide_checked(
                         request_id,
                         project_name(&holder),
                         request_id
+                    );
+                }
+                let policy = load_policy(None, false);
+                let red = policy.level_of_request(&state["requests"][request_id.as_str()]) == RED;
+                if red && approve && always {
+                    bail!(
+                        "request {} is on a red line: it is approved one at a time and never becomes \
+                         standing. Approve it without `always`",
+                        request_id
+                    );
+                }
+                let target = target_of(&state["requests"][request_id.as_str()]);
+                if red && approve && named.is_empty() {
+                    bail!(
+                        "request {} is on a red line: approve it by naming what it is about, \
+                         `approve {} {}`",
+                        request_id,
+                        request_id,
+                        target
+                    );
+                }
+                if approve && !named.is_empty() && named.to_lowercase() != target.to_lowercase() {
+                    bail!(
+                        "request {} is about {}, not {}: if that is what you mean, send `approve {} {}`",
+                        request_id,
+                        target,
+                        util::one_line(named, 60),
+                        request_id,
+                        target
                     );
                 }
                 let scenario = state["requests"][request_id.as_str()]
@@ -3143,8 +3683,7 @@ pub(crate) fn decide_checked(
                 if !approve {
                     state["streaks"][streak_key.as_str()] = Value::from(0);
                 } else {
-                    let policy = load_policy(None, false);
-                    let threshold = if kind != "contract" {
+                    let threshold = if kind != "contract" && !red {
                         policy.threshold(&scenario)
                     } else {
                         0
@@ -3323,7 +3862,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
                     bail!("no request {} (see `harness auth list --all`)", request_id);
                 };
                 let state_name = record.get("state").and_then(Value::as_str).unwrap_or("");
-                if state_name != "pending" && state_name != "approved" {
+                if !matches!(state_name, PENDING | NEEDS_PLAN | "approved") {
                     bail!(
                         "request {} is {}: there is nothing to withdraw",
                         request_id,
@@ -3534,7 +4073,12 @@ pub fn requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>
 }
 
 pub fn pending(project: Option<&Project>) -> Result<Vec<Value>> {
-    requests(project, &["pending"])
+    requests(project, &[PENDING])
+}
+
+/// Everything without an answer: what waits for the human, and what the asker still owes a plan.
+pub fn unanswered(project: Option<&Project>) -> Result<Vec<Value>> {
+    requests(project, &[PENDING, NEEDS_PLAN])
 }
 
 /// Whether a request belongs to the checkout at `root`.
@@ -3562,9 +4106,9 @@ pub fn requests_for(project: Option<&Project>, states: &[&str]) -> Result<Vec<Va
     Ok(found)
 }
 
-/// Requests waiting for the human in the calling checkout of one project.
-pub fn pending_for(project: Option<&Project>) -> Result<Vec<Value>> {
-    requests_for(project, &["pending"])
+/// Requests without an answer in the calling checkout of one project.
+pub fn unanswered_for(project: Option<&Project>) -> Result<Vec<Value>> {
+    requests_for(project, &[PENDING, NEEDS_PLAN])
 }
 
 fn newest_of(found: Vec<Value>, scenario: &str, scope: &str) -> Option<Value> {
@@ -3631,10 +4175,14 @@ pub fn wait(request_id: &str, timeout: Duration, poll: f64) -> Result<Value> {
     }
 }
 
+fn state_of(request: &Value) -> &str {
+    request.get("state").and_then(Value::as_str).unwrap_or("")
+}
+
 pub fn exit_code(request_state: &str) -> i32 {
     match request_state {
         "approved" | "used" | "granted" => EXIT_ALLOW,
-        "pending" => EXIT_ASK,
+        PENDING | NEEDS_PLAN => EXIT_ASK,
         // denied, unconfirmed, withdrawn, expired: there is no yes to act on
         _ => EXIT_DENY,
     }
@@ -3749,6 +4297,18 @@ pub fn add_grant(
                 .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join(", ")
+        );
+    }
+    let red = if like.is_empty() {
+        !policy.honours(&grant)
+    } else {
+        policy.level_of_request(&get_request(like)?) == RED
+    };
+    if red {
+        bail!(
+            "{} is a red line: it is approved one at a time and no standing grant covers it. To have \
+             one exact target remembered, name it in [[reclassify]] (`harness auth policy --edit`)",
+            named
         );
     }
     util::update_json(
@@ -4071,12 +4631,14 @@ fn chat_decision_regex() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     SLOT.get_or_init(|| {
         FancyRegex::new(&format!(
-            "(?im){}(?:\\s+(once|always|仅此一次|只这一次|以后都可以|一直可以))?\\s*[.。!！]?\\s*$",
+            "(?im){}(?:[ \\t]+(?!{MODES}\\s*[.。!！]?\\s*$)(\\S+?))?(?:\\s+({MODES}))?\\s*[.。!！]?\\s*$",
             CHAT_WORDS
         ))
         .expect("the chat decision pattern compiles")
     })
 }
+
+const MODES: &str = "(?:once|always|仅此一次|只这一次|以后都可以|一直可以)";
 
 fn chat_modes() -> &'static HashMap<&'static str, &'static str> {
     static MODES: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
@@ -4101,14 +4663,25 @@ fn chat_yes(word: &str) -> bool {
     )
 }
 
-/// Decisions the human typed: ([(request id, approve?, "" | "once" | "always")], nothing else in the message?).
+/// One answer the human typed in the chat.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChatDecision {
+    pub id: String,
+    pub yes: bool,
+    /// "" | "once" | "always"
+    pub mode: String,
+    /// The target they named, as a red line needs; "" when they named none.
+    pub named: String,
+}
+
+/// Decisions the human typed: (the answers, nothing else in the message?).
 ///
 /// A decision counts only as a message of its own. A line that looks like one
 /// inside a longer text — a pasted log, a quoted transcript — is somebody
 /// else's words.
-pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
+pub fn chat_decisions(text: &str) -> (Vec<ChatDecision>, bool) {
     let decision = chat_decision_regex();
-    let mut found: Vec<(String, bool, String)> = Vec::new();
+    let mut found: Vec<ChatDecision> = Vec::new();
     for captures in decision.captures_iter(text).flatten() {
         let word = captures
             .get(1)
@@ -4119,17 +4692,21 @@ pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
             .map(|m| m.as_str().to_string())
             .unwrap_or_default();
         let mode = captures
-            .get(3)
+            .get(4)
             .map(|m| m.as_str().to_lowercase())
             .and_then(|mode| chat_modes().get(mode.as_str()).copied().map(str::to_string))
             .unwrap_or_default();
-        found.push((ident, chat_yes(&word), mode));
+        let named = captures
+            .get(3)
+            .map(|m| m.as_str().trim_matches(['`', '"', '\'']).to_string())
+            .unwrap_or_default();
+        found.push(ChatDecision { id: ident, yes: chat_yes(&word), mode, named });
     }
     let rest = decision.replace_all(text, "");
     let alone = !found.is_empty() && rest.trim().is_empty();
     if !alone {
         // "approve R-1 and then carry on": told apart from a decision so the human hears that it did not count.
-        let seen: HashSet<String> = found.iter().map(|(ident, _, _)| ident.clone()).collect();
+        let seen: HashSet<String> = found.iter().map(|answer| answer.id.clone()).collect();
         for captures in chat_word_regex().captures_iter(text).flatten() {
             let ident = captures
                 .get(2)
@@ -4142,7 +4719,7 @@ pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
                 .get(1)
                 .map(|m| m.as_str().to_lowercase())
                 .unwrap_or_default();
-            found.push((ident, chat_yes(&word), String::new()));
+            found.push(ChatDecision { id: ident, yes: chat_yes(&word), ..Default::default() });
         }
     }
     (found, alone)
@@ -4165,13 +4742,21 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # auto_after = 3            # approvals in a row before a standing grant; 0 = always ask
 
 # Change a scenario: its threshold, or its mode ("ask" | "deny" | "allow").
-# [scenario.money]
-# auto_after = 0            # money is never automatic here
+# [scenario.external-message]
+# auto_after = 0            # messages are never automatic here
 #
 # [scenario.publish]
 # mode = "deny"             # this engineer never publishes
 
-# Add a scenario of your own.
+# Red lines (money, data-loss, exposure, publish) ask every time and never become
+# standing. They can be forbidden, not switched off. One exact target can be taken
+# off the line: it still asks, and three yeses in a row are remembered.
+# [[reclassify]]
+# rule = "data-loss.git-force-push-protected"
+# target = "develop"
+# reason = "a branch only this engineer uses"
+
+# Add a scenario of your own. `level = "red"` makes it a red line.
 # [scenario.customer-data]
 # title = "Customer data leaves the database"
 # about = "Exports, dumps or queries that copy customer records off the server."
@@ -4193,6 +4778,25 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # decision = "allow"
 # command = 'hooks\.slack\.com/services/T000/B000/'
 "#;
+
+/// For tests: the plan an agent files, when the request still needs one.
+#[cfg(test)]
+pub(crate) fn plan_if_needed(request_id: &str) -> Value {
+    let request = get_request(request_id).expect("the request is there");
+    if state_of(&request) != NEEDS_PLAN {
+        return request;
+    }
+    plan(None, request_id, "Everyone who pulls it", "Push the previous commit back", "", "")
+        .expect("the plan is filed")
+}
+
+/// For tests: the plan is filed, and the human approves by naming the target.
+#[cfg(test)]
+pub(crate) fn approve_as_human(request_id: &str) -> Outcome {
+    let target = target_of(&plan_if_needed(request_id));
+    decide_checked(request_id, true, "tty", false, "", false, "", &target, None)
+        .expect("the human approves")
+}
 
 #[cfg(test)]
 mod tests {
@@ -4358,13 +4962,11 @@ mod tests {
     }
 
     fn first_pending_id() -> String {
-        let requests = pending(None).expect("the ledger reads");
+        let requests = unanswered(None).expect("the ledger reads");
         assert!(!requests.is_empty(), "a request was filed");
-        requests[0]
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
+        let ident = requests[0]["id"].as_str().unwrap_or_default().to_string();
+        plan_if_needed(&ident);
+        ident
     }
 
     /// One gate round for a command: ask, approve as the human, ask again.
@@ -4404,9 +5006,23 @@ mod tests {
         .expect("the gate decides")
     }
 
+    /// A remembered question: exactly this command, on a named target. Red lines have no ledger.
+    const SHIP: &str = "[[rule]]\nid = \"ship\"\nscenario = \"owner-decision\"\nscope = \"ship\"\n\
+                        command = '^make ship\\b'\ntarget = 'ship (\\S+)'\n\n\
+                        [[rule]]\nid = \"drop\"\nscenario = \"owner-decision\"\nscope = \"drop\"\n\
+                        command = '^make drop\\b'\n";
+
+    fn ship_home(prefix: &str) -> Home {
+        let home = Home::new(prefix);
+        write_policy(&home, SHIP);
+        home
+    }
+
     fn approve_pending(approve: bool, once: bool, always: bool) -> Outcome {
         let ident = first_pending_id();
-        decide(&ident, approve, "tty", once, "", always, "").expect("the human answers")
+        let target = target_of(&get_request(&ident).expect("the request is there"));
+        decide_checked(&ident, approve, "tty", once, "", always, "", &target, None)
+            .expect("the human answers")
     }
 
     #[test]
@@ -5012,6 +5628,34 @@ mod tests {
     }
 
     #[test]
+    fn built_in_filter_keeps_anchored_and_unanchored_matches() {
+        let _home = Home::new("auth-filter-");
+        let policy = load_policy(None, true);
+        for text in [
+            "echo data > /dev/sda",
+            "dd if=test of=/dev/disk1",
+            "git -C dir send-email patch",
+            "pnpm publish",
+            "curl https://hooks.slack.com/services/example",
+        ] {
+            let mut matched = false;
+            for rule in &policy.rules {
+                if let Some(pattern) = &rule.command {
+                    if trips(pattern.get().unwrap(), text) {
+                        matched = true;
+                        assert!(
+                            possible(&Expr::parse_tree(pattern.get().unwrap().as_str()).unwrap().expr, text, false),
+                            "{} filtered out {text}",
+                            rule.id
+                        );
+                    }
+                }
+            }
+            assert!(matched, "no rule exercised for {text}");
+        }
+    }
+
+    #[test]
     fn a_very_long_command_is_weighed_quickly() {
         let _home = Home::new("auth-long-");
         let (_dir, work) = work_dir("auth-long-");
@@ -5526,8 +6170,8 @@ mod tests {
     fn the_human_can_switch_a_tripwire_off() {
         let home = Home::new("auth-over-");
         let (_dir, work) = work_dir("auth-over-");
-        write_policy(&home, "disable = [\"publish.registry\"]\n");
-        assert_eq!(decide_at(&work, "npm publish").action, ALLOW);
+        write_policy(&home, "disable = [\"external-message.mail\"]\n");
+        assert_eq!(decide_at(&work, "mail -s hi boss@example.com").action, ALLOW);
         assert_eq!(decide_at(&work, "terraform destroy").action, ASK);
     }
 
@@ -5537,16 +6181,16 @@ mod tests {
         let (_dir, work) = work_dir("auth-over-");
         write_policy(
             &home,
-            "[[rule]]\nid = \"sandbox-db\"\ndecision = \"allow\"\ncommand = \'-h sandbox-db\\b\'\n",
+            "[[rule]]\nid = \"sandbox-mail\"\ndecision = \"allow\"\ncommand = \'@sandbox-mail\\b\'\n",
         );
-        let decision = decide_at(&work, "mysql -h sandbox-db -e 'drop table t'");
+        let decision = decide_at(&work, "mail -s hi me@sandbox-mail");
         assert_eq!(decision.action, ALLOW);
         assert_eq!(
             decision.reason,
-            "exempted by rule sandbox-db in this engineer's policy"
+            "exempted by rule sandbox-mail in this engineer's policy"
         );
         assert_eq!(
-            decide_at(&work, "mysql -h prod-db -e 'drop table t'").action,
+            decide_at(&work, "mail -s hi boss@example.com").action,
             ASK
         );
     }
@@ -5637,13 +6281,13 @@ mod tests {
     fn a_scenario_set_to_always_ask_never_becomes_standing() {
         let home = Home::new("auth-always-");
         let (_dir, work) = work_dir("auth-always-");
-        write_policy(&home, "[scenario.data-loss]\nauto_after = 0\n");
+        write_policy(&home, &format!("[scenario.owner-decision]\nauto_after = 0\n\n{SHIP}"));
         for round in 0..4 {
-            let decision = gate_cmd(&work, "git push --force origin main", "a");
+            let decision = gate_cmd(&work, "make ship main", "a");
             assert_eq!(decision.action, ASK, "round {}", round);
             approve_pending(true, false, false);
             // the second gate spends the yes; nothing is asserted about it
-            gate_cmd(&work, "git push --force origin main", "b");
+            gate_cmd(&work, "make ship main", "b");
             let _ = round;
         }
         assert!(grants(None).expect("the ledger reads").is_empty());
@@ -5738,7 +6382,7 @@ mod tests {
                 .any(|rule| rule.id == "external-message.chat-webhook"),
             "the disabled rule is off"
         );
-        assert_eq!(policy.threshold("money"), 0);
+        assert_eq!(policy.threshold("external-message"), 0);
         assert_eq!(
             decide_at(&work, "npm publish").action,
             DENY,
@@ -5782,6 +6426,315 @@ mod tests {
         assert_eq!(decide_at(&work, "terraform destroy").action, ASK);
     }
 
+    // --- red lines -------------------------------------------------------------------------------
+
+    const FORCE: &str = "git push --force origin main";
+
+    #[test]
+    fn a_red_line_is_explained_before_the_human_is_asked() {
+        let _home = Home::new("auth-plan-");
+        let (_dir, work) = work_dir("auth-plan-");
+        let asked = gate_cmd(&work, FORCE, "a");
+        let ident = asked.request["id"].as_str().unwrap().to_string();
+        assert_eq!((asked.action.as_str(), state_of(&asked.request)), (ASK, NEEDS_PLAN));
+        assert_eq!(exit_code(NEEDS_PLAN), exit_code(PENDING));
+        assert!(pending(None).unwrap().is_empty(), "nothing in front of the human");
+        for via in ["chat", "tty", "channel:codex"] {
+            let error = decide_checked(&ident, true, via, false, "", false, "", "main", None).unwrap_err();
+            assert!(error.message.contains("no plan yet"), "{}", error.message);
+        }
+        for (impact, rollback, never) in [
+            ("", "push the old commit back", ""),
+            ("the team loses two commits", "", ""),
+            ("the team loses two commits", "push it back", "cannot"),
+            ("the team loses two commits", "-", ""),
+        ] {
+            assert!(plan(None, &ident, impact, rollback, never, "").is_err());
+        }
+        let planned = plan(None, &ident, "the team loses two commits", "push the old commit back", "", "").unwrap();
+        assert_eq!(state_of(&planned), PENDING);
+        assert_eq!(state_of(&gate_cmd(&work, FORCE, "b").request), PENDING, "asked once, planned once");
+        let error = plan(None, &ident, "nothing at all happens", "push the old commit back", "", "").unwrap_err();
+        assert!(error.message.contains("already in front of the human"), "{}", error.message);
+        assert!(decide(&ident, false, "chat", false, "", false, "").is_ok(), "a no needs no target");
+    }
+
+    #[test]
+    fn a_red_line_is_approved_only_by_naming_its_target() {
+        let _home = Home::new("auth-named-");
+        let (_dir, work) = work_dir("auth-named-");
+        let ident = gate_cmd(&work, FORCE, "a").request["id"].as_str().unwrap().to_string();
+        plan_if_needed(&ident);
+        for (named, said) in [("", "by naming"), ("master", "is about main, not master")] {
+            let error = decide_checked(&ident, true, "chat", false, "", false, "", named, None).unwrap_err();
+            assert!(error.message.contains(said), "{}", error.message);
+            assert!(error.message.contains(&format!("`approve {} main`", ident)), "{}", error.message);
+            assert_eq!(gate_cmd(&work, FORCE, "b").action, ASK);
+        }
+        decide_checked(&ident, true, "chat", false, "", false, "", "Main", None).unwrap();
+        assert_eq!(gate_cmd(&work, FORCE, "c").action, ALLOW);
+        assert_eq!(gate_cmd(&work, FORCE, "d").action, ASK, "good for one use");
+    }
+
+    #[test]
+    fn a_yes_to_a_red_line_is_for_now() {
+        let mut home = Home::new("auth-red-ttl-");
+        let (_dir, work) = work_dir("auth-red-ttl-");
+        for (at, then, expected) in [("00:00", "00:29", ALLOW), ("01:00", "01:31", ASK)] {
+            home.set_more("HARNESS_NOW", &format!("2026-03-01T{}:00Z", at));
+            gate_cmd(&work, FORCE, "a");
+            approve_pending(true, false, false);
+            home.set_more("HARNESS_NOW", &format!("2026-03-01T{}:00Z", then));
+            assert_eq!(gate_cmd(&work, FORCE, "b").action, expected, "{}", then);
+        }
+        // An ordinary approval still lasts for hours.
+        let mail = "mail -s hi boss@example.com";
+        home.set_more("HARNESS_NOW", "2026-03-02T00:00:00Z");
+        let ident = gate_cmd(&work, mail, "c").request["id"].as_str().unwrap().to_string();
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-02T03:00:00Z");
+        assert_eq!(gate_cmd(&work, mail, "d").action, ALLOW);
+    }
+
+    #[test]
+    fn a_yes_to_a_force_push_is_for_the_commits_that_were_shown() {
+        let _home = Home::new("auth-content-");
+        let (_dir, work) = work_dir("auth-content-");
+        testutil::repository(&work);
+        let git = |args: &[&str]| {
+            let mut argv = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+            argv.extend(args);
+            let (code, out, err) = util::git(&work, &argv);
+            assert_eq!(code, 0, "{:?} {}", args, err);
+            out.trim().to_string()
+        };
+        git(&["checkout", "-q", "-B", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "a colleague's work"]);
+        git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(&["reset", "-q", "--hard", "HEAD~1"]);
+
+        let first = gate_cmd(&work, FORCE, "a");
+        assert_eq!(first.facts.len(), 1);
+        assert!(first.facts[0].contains("main on origin loses 1 commit(s)"), "{:?}", first.facts);
+        assert!(first.facts[0].contains("a colleague's work"), "{:?}", first.facts);
+        let ident = approve_pending(true, false, false).request["id"].as_str().unwrap().to_string();
+
+        git(&["commit", "-q", "--allow-empty", "-m", "one more"]);
+        let second = gate_cmd(&work, FORCE, "b");
+        assert_eq!(second.action, ASK, "what was approved is not what would be pushed now");
+        assert_ne!(second.request["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(second.scope, first.scope, "still the same question to count and to reclassify");
+
+        // Nobody has to clean up a question that events have overtaken.
+        git(&["commit", "-q", "--allow-empty", "-m", "and another"]);
+        let third = gate_cmd(&work, FORCE, "c");
+        let overtaken = get_request(second.request["id"].as_str().unwrap()).unwrap();
+        assert_eq!(state_of(&overtaken), "withdrawn");
+        assert_eq!(unanswered(None).unwrap().len(), 1);
+        approve_as_human(third.request["id"].as_str().unwrap());
+        assert_eq!(gate_cmd(&work, FORCE, "d").action, ALLOW);
+    }
+
+    #[test]
+    fn a_question_taken_off_the_line_no_longer_needs_a_plan() {
+        let home = Home::new("auth-off-plan-");
+        let (_dir, work) = work_dir("auth-off-plan-");
+        let ident = gate_cmd(&work, FORCE, "a").request["id"].as_str().unwrap().to_string();
+        write_policy(
+            &home,
+            "[[reclassify]]\nrule = \"data-loss.git-force-push-protected\"\ntarget = \"main\"\nreason = \"mine alone\"\n",
+        );
+        let again = gate_cmd(&work, FORCE, "b");
+        assert_eq!(again.request["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(state_of(&again.request), PENDING);
+        decide(&ident, true, "chat", false, "", false, "").unwrap();
+        assert_eq!(gate_cmd(&work, FORCE, "c").action, ALLOW);
+    }
+
+    #[test]
+    fn the_target_is_the_word_after_the_class() {
+        for (origin, scope, target) in [
+            ("tripwire", "protected-branch:main#0a1b2c3d4e", "main"),
+            ("tripwire", "database:db.prod:3306#0a1b2c3d4e", "db.prod:3306"),
+            ("tripwire", "package-registry#0a1b2c3d4e", "package-registry"),
+            ("declared", "api#0a1b2c3d4e", "api"),
+            ("declared", "db:3306#0a1b2c3d4e", "db:3306"),
+        ] {
+            assert_eq!(target_of(&json!({"origin": origin, "scope": scope})), target, "{}", scope);
+        }
+    }
+
+    #[test]
+    fn a_red_line_asks_every_time_however_often_it_is_approved() {
+        let _home = Home::new("auth-red-count-");
+        let (_dir, work) = work_dir("auth-red-count-");
+        for round in 0..5 {
+            let asked = gate_cmd(&work, FORCE, "a");
+            assert_eq!((asked.action.as_str(), asked.level.as_str()), (ASK, RED));
+            let outcome = approve_pending(true, false, false);
+            assert!(outcome.grant.is_null(), "round {}", round);
+            assert_eq!((outcome.streak, outcome.threshold), (0, 0));
+            assert_eq!(gate_cmd(&work, FORCE, "b").action, ALLOW);
+        }
+        assert!(grants(None).unwrap().is_empty());
+        assert!(streaks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn always_on_a_red_line_changes_nothing_and_leaves_the_question_open() {
+        let _home = Home::new("auth-red-always-");
+        let (_dir, work) = work_dir("auth-red-always-");
+        gate_cmd(&work, FORCE, "a");
+        let ident = first_pending_id();
+        let error = decide(&ident, true, "chat", false, "", true, "").unwrap_err();
+        assert!(error.message.contains("red line"), "{}", error.message);
+        assert_eq!(first_pending_id(), ident);
+        assert!(decide(&ident, false, "chat", false, "", true, "").is_ok(), "a no is a no");
+    }
+
+    #[test]
+    fn no_standing_grant_can_be_written_for_a_red_line() {
+        let _home = Home::new("auth-red-grant-");
+        let (_dir, work) = work_dir("auth-red-grant-");
+        gate_cmd(&work, FORCE, "a");
+        let ident = first_pending_id();
+        assert!(add_grant("", "", "", "", "", &ident).is_err());
+        for scenario in ["money", "data-loss", "exposure", "publish"] {
+            assert!(add_grant(scenario, WILDCARD, WILDCARD, "", "", "").is_err());
+        }
+        assert!(grants(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_grant_from_before_the_red_lines_is_kept_and_not_honoured() {
+        let _home = Home::new("auth-red-old-");
+        let (_dir, work) = work_dir("auth-red-old-");
+        let old = json!({"id": "G-1", "scenario": "data-loss", "scope": WILDCARD,
+            "project": WILDCARD, "source": "manual", "expires": "", "uses": 0});
+        let mut state = empty_state();
+        state["grants"] = json!([old]);
+        util::write_json(&paths::auth_state(), &state, util::PRIVATE_MODE).unwrap();
+        assert_eq!(gate_cmd(&work, FORCE, "a").action, ASK);
+        let kept = grants(None).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert!(!load_policy(None, true).honours(&kept[0]));
+        assert!(revoke("G-1").is_ok());
+    }
+
+    #[test]
+    fn a_request_filed_before_levels_is_read_by_its_scenario() {
+        let _home = Home::new("auth-red-legacy-");
+        let (_dir, work) = work_dir("auth-red-legacy-");
+        gate_cmd(&work, FORCE, "a");
+        let ident = first_pending_id();
+        util::update_json(&paths::auth_state(), empty_state(), util::PRIVATE_MODE, |state| {
+            let request = state["requests"][ident.as_str()].as_object_mut().unwrap();
+            request.remove("level");
+            Ok(())
+        })
+        .unwrap();
+        assert!(decide(&ident, true, "tty", false, "", true, "").is_err());
+    }
+
+    #[test]
+    fn a_red_line_cannot_be_switched_off_only_forbidden() {
+        let home = Home::new("auth-red-off-");
+        let (_dir, work) = work_dir("auth-red-off-");
+        for (text, says) in [
+            ("disable = [\"data-loss.git-force-push-protected\"]\n", "cannot switch off"),
+            ("[scenario.data-loss]\nmode = \"allow\"\n", "always asks"),
+            ("[scenario.data-loss]\nlevel = \"scenario\"\n", "stays red"),
+        ] {
+            write_policy(&home, text);
+            let policy = load_policy(None, true);
+            assert!(
+                policy.problems.iter().any(|problem| problem.contains(says)),
+                "{:?}",
+                policy.problems
+            );
+            assert_eq!(decide_at(&work, FORCE).action, ASK, "{}", text);
+        }
+        write_policy(
+            &home,
+            "[[rule]]\nid = \"mine\"\ndecision = \"allow\"\ncommand = '^git push'\n",
+        );
+        assert_eq!(decide_at(&work, FORCE).action, ASK, "no exemption reaches it");
+        write_policy(&home, "[scenario.data-loss]\nmode = \"deny\"\n");
+        assert_eq!(decide_at(&work, FORCE).action, DENY);
+    }
+
+    #[test]
+    fn one_exact_target_can_be_taken_off_the_line_and_still_asks() {
+        let home = Home::new("auth-red-reclass-");
+        let (_dir, work) = work_dir("auth-red-reclass-");
+        write_policy(
+            &home,
+            "[[reclassify]]\nrule = \"data-loss.git-force-push-protected\"\ntarget = \"develop\"\n\
+             reason = \"only I use it\"\n",
+        );
+        let develop = "git push --force origin develop";
+        for _ in 0..3 {
+            let asked = gate_cmd(&work, develop, "a");
+            assert_eq!((asked.action.as_str(), asked.level.as_str()), (ASK, ORDINARY));
+            approve_pending(true, false, false);
+            gate_cmd(&work, develop, "b");
+        }
+        assert_eq!(gate_cmd(&work, develop, "c").action, ALLOW, "three yeses are remembered");
+        assert_eq!(decide_at(&work, FORCE).level, RED, "another branch stays on it");
+        assert_eq!(
+            decide_at(&work, "git push --force origin develop main").level,
+            RED,
+            "and so does a line that also reaches another"
+        );
+        let (declared, _) = file_request(
+            None, "data-loss", "mine:develop", "x", "", "", "declared", "", "", "", "", "",
+        )
+        .unwrap();
+        assert_eq!(declared["level"], RED, "a label the agent chose is not the target");
+        for (entry, says) in [
+            ("rule = \"no.such\"\ntarget = \"x\"\nreason = \"y\"\n", "names no rule"),
+            ("rule = \"publish.registry\"\ntarget = \"*\"\nreason = \"y\"\n", "exact"),
+            ("rule = \"publish.registry\"\ntarget = \"x\"\n", "reason"),
+        ] {
+            write_policy(&home, &format!("[[reclassify]]\n{}", entry));
+            let policy = load_policy(None, true);
+            assert!(policy.reclassified().is_empty());
+            assert!(policy.problems[0].contains(says), "{:?}", policy.problems);
+        }
+    }
+
+    #[test]
+    fn a_red_line_is_not_filed_under_a_remembered_wire_beside_it() {
+        let _home = Home::new("auth-red-first-");
+        let (_dir, work) = work_dir("auth-red-first-");
+        let decision = decide_at(
+            &work,
+            "mail -s hi boss@example.com && git push --force origin main",
+        );
+        assert_eq!((decision.scenario.as_str(), decision.level.as_str()), ("data-loss", RED));
+        assert!(decision.reason.contains("and also"), "{}", decision.reason);
+    }
+
+    #[test]
+    fn a_repository_can_raise_a_question_to_a_red_line_and_not_lower_one() {
+        let _home = Home::new("auth-red-raise-");
+        let (_dir, repo) = repo_dir("auth-red-raise-");
+        let project = project_with(
+            &repo,
+            "\n[[auth.rule]]\nid = \"ship\"\nscenario = \"owner-decision\"\nlevel = \"red\"\n\
+             command = '^make ship'\n\n\
+             [[auth.rule]]\nid = \"wipe\"\nscenario = \"data-loss\"\nlevel = \"scenario\"\n\
+             command = '^make wipe'\n",
+        );
+        for command in ["make ship", "make wipe"] {
+            assert_eq!(gate_in(&project, &repo, command, "a").level, RED, "{}", command);
+            let error = decide(&first_pending_id(), true, "tty", false, "", true, "").unwrap_err();
+            assert!(error.message.contains("red line"), "{}", error.message);
+            approve_pending(false, false, false);
+        }
+    }
+
     // --- the ledger ------------------------------------------------------------------------------
 
     /// One gate round for the force push: the gate is what files the request.
@@ -5801,7 +6754,7 @@ mod tests {
             .and_then(Value::as_str)
             .expect("a request id")
             .to_string();
-        assert_eq!(pending(None).expect("reads").len(), 1);
+        assert_eq!(unanswered(None).expect("reads").len(), 1);
 
         let again = gate_cmd(&work, "git push --force origin main", "t2");
         assert_eq!(
@@ -5824,11 +6777,11 @@ mod tests {
 
     #[test]
     fn three_approvals_in_a_row_become_a_standing_grant() {
-        let _home = Home::new("auth-streak-");
+        let _home = ship_home("auth-streak-");
         let (_dir, repo) = repo_dir("auth-streak-");
         let project = project_with(&repo, "");
         let gate_at = |tool_use_id: &str| {
-            gate_in(&project, &repo, "git push --force origin main", tool_use_id)
+            gate_in(&project, &repo, "make ship main", tool_use_id)
         };
         for round in 0..3 {
             let decision = gate_at("t1");
@@ -5842,13 +6795,13 @@ mod tests {
         let grant = &standing[0];
         assert_eq!(
             grant.get("scenario").and_then(Value::as_str),
-            Some("data-loss")
+            Some("owner-decision")
         );
         assert!(grant
             .get("scope")
             .and_then(Value::as_str)
             .unwrap_or("")
-            .starts_with("protected-branch:main#"));
+            .starts_with("ship:main#"));
         let holder = grant.get("project").and_then(Value::as_str).unwrap_or("");
         assert_eq!(holder.split_once('@').map(|(name, _)| name), Some("demo"));
         assert_eq!(
@@ -5875,26 +6828,26 @@ mod tests {
 
     #[test]
     fn a_grant_made_by_counting_covers_exactly_what_was_approved() {
-        let _home = Home::new("auth-exact-");
+        let _home = ship_home("auth-exact-");
         let (_dir, work) = work_dir("auth-exact-");
         for _round in 0..3 {
-            gate_cmd(&work, "git push --force origin main", "t1");
+            gate_cmd(&work, "make ship main", "t1");
             approve_pending(true, false, false);
             assert_eq!(
-                gate_cmd(&work, "git push --force origin main", "t2").action,
+                gate_cmd(&work, "make ship main", "t2").action,
                 ALLOW
             );
         }
         for command in [
-            "git push --force origin production",
-            "git push --force-with-lease origin main",
-            "git push --force origin main master",
+            "make ship production",
+            "make ship main --lease",
+            "make ship main master",
         ] {
             let decision = gate_cmd(&work, command, "x");
             assert_eq!(decision.action, ASK, "{}", command);
             approve_pending(false, false, false);
         }
-        let decision = gate_cmd(&work, "git push --force origin main", "y");
+        let decision = gate_cmd(&work, "make ship main", "y");
         assert_eq!(
             decision.action, ALLOW,
             "the thing that was approved three times"
@@ -5934,35 +6887,35 @@ mod tests {
 
     #[test]
     fn a_grant_does_not_reach_other_scenarios_scopes_or_projects() {
-        let _home = Home::new("auth-reach-");
+        let _home = ship_home("auth-reach-");
         let (_dir, work) = work_dir("auth-reach-");
-        add_grant("data-loss", "protected-branch", NO_PROJECT, "", "", "")
+        add_grant("owner-decision", "ship", NO_PROJECT, "", "", "")
             .expect("the human grants");
-        assert_eq!(force_push(&work).action, ALLOW);
-        let decision = gate_cmd(&work, "terraform destroy", "x");
+        assert_eq!(gate_cmd(&work, "make ship main", "fp").action, ALLOW);
+        let decision = gate_cmd(&work, "make drop main", "x");
         assert_eq!(decision.action, ASK, "same scenario, another scope");
     }
 
     #[test]
     fn the_human_can_narrow_a_grant_to_one_target() {
-        let _home = Home::new("auth-narrow-");
+        let _home = ship_home("auth-narrow-");
         let (_dir, work) = work_dir("auth-narrow-");
-        add_grant("data-loss", "protected-branch:main", NO_PROJECT, "", "", "")
+        add_grant("owner-decision", "ship:main", NO_PROJECT, "", "", "")
             .expect("the human grants");
-        assert_eq!(force_push(&work).action, ALLOW);
-        let decision = gate_cmd(&work, "git push -f origin production", "x");
+        assert_eq!(gate_cmd(&work, "make ship main", "fp").action, ALLOW);
+        let decision = gate_cmd(&work, "make ship production", "x");
         assert_eq!(decision.action, ASK);
     }
 
     #[test]
     fn once_approvals_do_not_count_towards_a_standing_grant() {
-        let _home = Home::new("auth-once-");
+        let _home = ship_home("auth-once-");
         let (_dir, work) = work_dir("auth-once-");
         for round in 0..4 {
-            gate_cmd(&work, "git push --force origin main", "t1");
+            gate_cmd(&work, "make ship main", "t1");
             approve_pending(true, true, false);
             assert_eq!(
-                gate_cmd(&work, "git push --force origin main", "t2").action,
+                gate_cmd(&work, "make ship main", "t2").action,
                 ALLOW,
                 "round {}",
                 round
@@ -5973,9 +6926,9 @@ mod tests {
 
     #[test]
     fn always_makes_it_standing_at_once() {
-        let _home = Home::new("auth-st-always-");
+        let _home = ship_home("auth-st-always-");
         let (_dir, work) = work_dir("auth-st-always-");
-        let decision = gate_cmd(&work, "git push --force origin main", "t1");
+        let decision = gate_cmd(&work, "make ship main", "t1");
         assert_eq!(decision.action, ASK);
         let outcome = approve_pending(true, false, true);
         assert!(!outcome.grant.is_null(), "always makes it standing");
@@ -5984,16 +6937,16 @@ mod tests {
             Some("the human said always")
         );
         assert_eq!(
-            gate_cmd(&work, "git push --force origin main", "t2").action,
+            gate_cmd(&work, "make ship main", "t2").action,
             ALLOW
         );
         assert_eq!(
-            gate_cmd(&work, "git push --force origin main", "t3").action,
+            gate_cmd(&work, "make ship main", "t3").action,
             ALLOW,
             "and again: it is standing, not a single approval"
         );
         assert_ne!(
-            gate_cmd(&work, "git push --force origin production", "t4").action,
+            gate_cmd(&work, "make ship production", "t4").action,
             ALLOW,
             "exactly that, no wider"
         );
@@ -6005,9 +6958,9 @@ mod tests {
 
     #[test]
     fn the_human_can_grant_exactly_what_a_request_asked_for() {
-        let _home = Home::new("auth-like-");
+        let _home = ship_home("auth-like-");
         let (_dir, work) = work_dir("auth-like-");
-        let decision = gate_cmd(&work, "git push --force origin main", "t1");
+        let decision = gate_cmd(&work, "make ship main", "t1");
         let ident = decision
             .request
             .get("id")
@@ -6019,31 +6972,31 @@ mod tests {
             add_grant("", "", "", "", "", &ident).expect("the human grants like the request");
         assert_eq!(
             grant.get("scenario").and_then(Value::as_str),
-            Some("data-loss")
+            Some("owner-decision")
         );
         assert_eq!(grant.get("source").and_then(Value::as_str), Some("human"));
         assert_eq!(
-            gate_cmd(&work, "git push --force origin main", "t2").action,
+            gate_cmd(&work, "make ship main", "t2").action,
             ALLOW
         );
         assert_ne!(
-            gate_cmd(&work, "git push --force origin production", "t3").action,
+            gate_cmd(&work, "make ship production", "t3").action,
             ALLOW
         );
     }
 
     #[test]
     fn a_denial_restarts_the_count() {
-        let _home = Home::new("auth-deny-count-");
+        let _home = ship_home("auth-deny-count-");
         let (_dir, work) = work_dir("auth-deny-count-");
         let one_round = || {
-            gate_cmd(&work, "git push --force origin main", "a");
+            gate_cmd(&work, "make ship main", "a");
             approve_pending(true, false, false);
-            gate_cmd(&work, "git push --force origin main", "b");
+            gate_cmd(&work, "make ship main", "b");
         };
         one_round();
         one_round();
-        let decision = gate_cmd(&work, "git push --force origin main", "deny");
+        let decision = gate_cmd(&work, "make ship main", "deny");
         approve_pending(false, false, false);
         let _ = decision;
         one_round();
@@ -6077,7 +7030,7 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        approve_as_human(&ident);
         assert_eq!(gate_cmd(&work, line, "t2").action, ALLOW);
         assert_ne!(
             gate_cmd(&work, "gh repo edit o/r --visibility public", "t3").action,
@@ -6169,7 +7122,7 @@ mod tests {
         let ask = |what: &str| {
             file_request(
                 None,
-                "data-loss",
+                "owner-decision",
                 "staging-db",
                 what,
                 "",
@@ -6232,7 +7185,7 @@ mod tests {
             .unwrap()
             .to_string();
         home.set_more("HARNESS_NOW", "2026-03-02T01:00:00Z");
-        assert!(pending(None).expect("reads").is_empty());
+        assert!(unanswered(None).expect("reads").is_empty());
         let request = get_request(&ident).unwrap();
         assert_eq!(
             request.get("state").and_then(Value::as_str),
@@ -6243,7 +7196,7 @@ mod tests {
         home.set_more("HARNESS_NOW", "2026-03-01T00:00:00Z");
         gate_cmd(&work, "git push --force origin main", "t2");
         approve_pending(true, false, false);
-        home.set_more("HARNESS_NOW", "2026-03-01T05:00:00Z");
+        home.set_more("HARNESS_NOW", "2026-03-01T00:31:00Z");
         let decision = gate_cmd(&work, "git push --force origin main", "late");
         assert_eq!(
             decision.action, ASK,
@@ -6269,7 +7222,7 @@ mod tests {
             Some("withdrawn")
         );
         assert_eq!(request.get("via").and_then(Value::as_str), Some("asker"));
-        assert!(pending(None).expect("reads").is_empty());
+        assert!(unanswered(None).expect("reads").is_empty());
         assert_eq!(exit_code("withdrawn"), EXIT_DENY);
         assert!(
             decide(&ident, true, "tty", false, "", false, "").is_err(),
@@ -6293,7 +7246,7 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        approve_as_human(&ident);
         withdraw(&ident, "No longer needed: the release was cancelled").unwrap();
         assert_ne!(
             gate_cmd(&work, "git push --force origin main", "t4").action,
@@ -6321,7 +7274,7 @@ mod tests {
                 .and_then(Value::as_str)
                 .unwrap()
                 .to_string();
-            decide(&ident, true, "tty", false, "", false, "").unwrap();
+            approve_as_human(&ident);
             gate_cmd(&work, "git push --force origin main", "t7");
         }
         let before = streaks().expect("reads");
@@ -6368,7 +7321,7 @@ mod tests {
     fn the_ledger_is_private_to_the_user() {
         let _home = Home::new("auth-private-");
         add_grant(
-            "publish",
+            "external-message",
             WILDCARD,
             WILDCARD,
             "releases are mine to approve once",
@@ -6684,7 +7637,12 @@ mod tests {
             assert!(alone, "{:?} -> {:?}", text, found);
             assert_eq!(
                 found,
-                vec![(ident.to_string(), approve, mode.to_string())],
+                vec![ChatDecision {
+                    id: ident.to_string(),
+                    yes: approve,
+                    mode: mode.to_string(),
+                    named: String::new(),
+                }],
                 "{}",
                 text
             );
@@ -6698,10 +7656,26 @@ mod tests {
             assert!(!alone, "{:?}", text);
             assert_eq!(found.len(), 1, "{:?}", text);
             assert_eq!(
-                found[0].2, "",
+                found[0].mode, "",
                 "a line that is not a message of its own carries no mode"
             );
         }
+        for (text, named, mode) in [
+            ("approve R-20261217-ab12cd main", "main", ""),
+            ("approve R-20261217-ab12cd `release/1.2` once.", "release/1.2", "once"),
+            ("批准 R-20261217-ab12cd db.prod 仅此一次", "db.prod", "once"),
+            ("approve R-20261217-ab12cd once", "", "once"),
+            ("approve R-20261217-ab12cd\n", "", ""),
+        ] {
+            let (found, alone) = chat_decisions(text);
+            assert!(alone, "{:?} -> {:?}", text, found);
+            assert_eq!((found[0].named.as_str(), found[0].mode.as_str()), (named, mode), "{}", text);
+        }
+        let (found, alone) = chat_decisions("approve R-20261217-ab12cd main\nthanks");
+        assert!(!alone, "{:?}", found);
+        let (found, alone) = chat_decisions("approve R-20261217-ab12cd\napprove R-20261217-ab12ce main");
+        assert!(alone);
+        assert_eq!((found[0].named.as_str(), found[1].named.as_str()), ("", "main"));
         assert!(chat_decisions("carry on").0.is_empty());
     }
 
@@ -6968,13 +7942,13 @@ mod tests {
         let decision = gate(
             None,
             "Bash",
-            "git push --force origin main",
+            "mail -s hi boss@example.com",
             "",
             "SNAT",
             "",
             "tool-1",
             true,
-            Some(&json!({"command": "git push --force origin main"})),
+            Some(&json!({"command": "mail -s hi boss@example.com"})),
             work.to_str().unwrap(),
             None,
             None,
@@ -7006,13 +7980,13 @@ mod tests {
         let decision = gate(
             None,
             "Bash",
-            "git push --force origin main",
+            "mail -s hi boss@example.com",
             "",
             "SNAT",
             "",
             "tool-2",
             true,
-            Some(&json!({"command": "git push --force origin main"})),
+            Some(&json!({"command": "mail -s hi boss@example.com"})),
             work.to_str().unwrap(),
             None,
             None,
@@ -7066,7 +8040,7 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            find(None, "data-loss", decision.scope.as_str(), &["pending"])
+            find(None, "data-loss", decision.scope.as_str(), &[NEEDS_PLAN])
                 .unwrap()
                 .unwrap()
                 .get("id")
@@ -7092,6 +8066,10 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
+        // Nobody can answer yet, so there is nothing to wait for.
+        let request = wait(&ident, Duration::from_secs(60), 0.02).unwrap();
+        assert_eq!(state_of(&request), NEEDS_PLAN);
+        plan_if_needed(&ident);
         let request = wait(&ident, Duration::from_millis(50), 0.02).unwrap();
         assert_eq!(
             request.get("state").and_then(Value::as_str),
@@ -7118,7 +8096,7 @@ mod tests {
     #[test]
     fn grants_and_streaks_read_back() {
         let _home = Home::new("auth-read-");
-        add_grant("publish", WILDCARD, WILDCARD, "", "", "").unwrap();
+        add_grant("external-message", WILDCARD, WILDCARD, "", "", "").unwrap();
         let all = grants(None).expect("reads");
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].get("project").and_then(Value::as_str), Some("*"));
@@ -7134,15 +8112,15 @@ mod tests {
 
     #[test]
     fn a_manual_grant_by_name_follows_every_checkout_of_that_name() {
-        let _home = Home::new("auth-name-");
+        let _home = ship_home("auth-name-");
         let (_dir, repo) = repo_dir("auth-name-");
         let project = project_with(&repo, "");
-        add_grant("data-loss", "protected-branch", "demo", "", "", "")
+        add_grant("owner-decision", "ship", "demo", "", "", "")
             .expect("the human grants by name");
         let decision = inspect(
             Some(&project),
             "Bash",
-            "git push --force origin main",
+            "make ship main",
             "",
             None,
             repo.to_str().unwrap(),
@@ -7156,9 +8134,9 @@ mod tests {
 
     #[test]
     fn revoked_grants_spend_the_approvals_they_cover() {
-        let _home = Home::new("auth-revoke-");
+        let _home = ship_home("auth-revoke-");
         let (_dir, work) = work_dir("auth-revoke-");
-        let decision = force_push(&work);
+        let decision = gate_cmd(&work, "make ship main", "fp");
         let ident = decision
             .request
             .get("id")
@@ -7184,21 +8162,21 @@ mod tests {
 
     #[test]
     fn an_expired_grant_covers_nothing() {
-        let mut home = Home::new("auth-expiry-");
+        let mut home = ship_home("auth-expiry-");
         let (_dir, work) = work_dir("auth-expiry-");
         home.set_more("HARNESS_NOW", "2026-03-01T00:00:00Z");
         add_grant(
-            "data-loss",
-            "protected-branch",
+            "owner-decision",
+            "ship",
             NO_PROJECT,
             "",
             "2026-03-02T00:00:00Z",
             "",
         )
         .unwrap();
-        assert_eq!(force_push(&work).action, ALLOW);
+        assert_eq!(gate_cmd(&work, "make ship main", "fp").action, ALLOW);
         home.set_more("HARNESS_NOW", "2026-03-03T00:00:00Z");
-        assert_eq!(force_push(&work).action, ASK, "the grant expired");
+        assert_eq!(gate_cmd(&work, "make ship main", "fp").action, ASK, "the grant expired");
         assert!(grants(None).expect("reads").is_empty());
     }
 
@@ -7317,13 +8295,13 @@ mod tests {
             "the human's list is project-wide"
         );
         assert_eq!(pending(Some(&sibling)).expect("reads").len(), 2);
-        let mine = pending_for(Some(&main)).expect("reads");
+        let mine = unanswered_for(Some(&main)).expect("reads");
         assert_eq!(mine.len(), 1);
         assert_eq!(
             mine[0].get("id").and_then(Value::as_str),
             first.get("id").and_then(Value::as_str)
         );
-        let theirs = pending_for(Some(&sibling)).expect("reads");
+        let theirs = unanswered_for(Some(&sibling)).expect("reads");
         assert_eq!(theirs.len(), 1);
         assert_eq!(
             theirs[0].get("id").and_then(Value::as_str),
@@ -7408,12 +8386,12 @@ mod tests {
         assert_eq!(pending(Some(&main)).expect("reads").len(), 1, "project-wide");
         assert_eq!(pending(Some(&sibling)).expect("reads").len(), 1);
         assert_eq!(
-            pending_for(Some(&main)).expect("reads").len(),
+            unanswered_for(Some(&main)).expect("reads").len(),
             1,
             "a request from before requests carried a checkout is the main checkout's"
         );
         assert!(
-            pending_for(Some(&sibling)).expect("reads").is_empty(),
+            unanswered_for(Some(&sibling)).expect("reads").is_empty(),
             "a linked worktree does not inherit it"
         );
     }
@@ -7428,7 +8406,7 @@ mod tests {
         let ask = |project: &Project| {
             file_request(
                 Some(project),
-                "data-loss",
+                "owner-decision",
                 "staging-db",
                 "Rebuild the staging search index",
                 "",
@@ -7483,7 +8461,7 @@ mod tests {
             assert_eq!(status, "granted", "the standing grant covers both checkouts");
             assert_eq!(
                 request.get("scenario").and_then(Value::as_str),
-                Some("data-loss")
+                Some("owner-decision")
             );
         }
     }

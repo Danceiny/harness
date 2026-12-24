@@ -33,12 +33,17 @@ test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
   run(binary,['init','--id','fixture','--verify','true']);
   const request=['auth','request','publish','--what','Synthetic publication only'];
   const id=run(binary,request,3).match(/R-\d{8}-[a-f0-9]{6}/)[0];
+  run(binary,['auth','plan',id,'--impact','Synthetic readers only','--rollback','Withdraw the draft'],3);
   appendFileSync(join(env.HARNESS_HOME,'engineers/default/engineer.toml'),'\n[auth]\nchannels = ["codex"]\n');
   const client=new Client({name:'fixture',version:'1'},{capabilities:{elicitation:{form:{}}}});
   let clicks=0;
   client.setRequestHandler(ElicitRequestSchema, async ({params})=>{
     assert.ok(params.message.includes(id) && params.message.includes(request[4]));
-    return ++clicks===1 ? {action:'cancel'} : {action:'accept',content:{}};
+    assert.ok(params.message.includes('Synthetic readers only'));
+    assert.deepEqual(params.requestedSchema.required,['target']);
+    clicks++;
+    if (clicks===1) return {action:'cancel'};
+    return {action:'accept',content:{target:clicks===2 ? 'something else' : 'publish'}};
   });
   await client.connect(new StdioClientTransport({command:process.execPath,
     args:[fileURLToPath(new URL('./host.mjs',import.meta.url)),binary,cwd],
@@ -53,11 +58,12 @@ test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
       return JSON.parse(result.content[0].text);
     }
     assert.equal((await read()).next,'dismissed');
+    assert.equal((await call({id})).isError,true,'the wrong target approves nothing');
     assert.equal((await read()).state,'approved');
     assert.equal((await read()).once,true);
     run(binary,request);
     assert.equal((await read()).state,'used');
-    assert.equal(clicks,2);
+    assert.equal(clicks,3);
   } finally {await client.close()}
 });
 
@@ -85,6 +91,7 @@ test('pinned main checkout presents and replies to a request filed in a linked w
   const request=['auth','request','publish','--what','Draft PR from the sibling worktree'];
   const filed=run(binary,request,3,sibling);
   const id=filed.match(/R-\d{8}-[a-f0-9]{6}/)[0];
+  run(binary,['auth','plan',id,'--impact','Synthetic readers only','--rollback','Withdraw the draft'],3,sibling);
   appendFileSync(join(env.HARNESS_HOME,'engineers/default/engineer.toml'),'\n[auth]\nchannels = ["codex"]\n');
   // The card shown to the human names the requesting (sibling) checkout, not the pinned root.
   const siblingCard=JSON.parse(run(binary,['-C',sibling,'auth','codex',id],3));
@@ -95,7 +102,7 @@ test('pinned main checkout presents and replies to a request filed in a linked w
   client.setRequestHandler(ElicitRequestSchema, async ({params})=>{
     shown=params.message;
     clicks++;
-    return {action:'accept',content:{}};
+    return {action:'accept',content:{target:'publish'}};
   });
   // The MCP host is pinned to the main checkout, not the worktree that filed the request.
   await client.connect(new StdioClientTransport({command:process.execPath,
@@ -122,7 +129,7 @@ test('pinned main checkout presents and replies to a request filed in a linked w
     assert.equal(spent.action.checkout,siblingCard.action.checkout);
     // A second retry in the worktree files a fresh pending request, never an auto-approval.
     const again=run(binary,request,3,sibling);
-    assert.ok(again.includes('Waiting for the human'));
+    assert.ok(again.includes('has not been asked yet'));
     assert.ok(!again.includes(id));
 
     // A request filed in another repository is refused by the pinned host.

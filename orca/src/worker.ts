@@ -1,13 +1,55 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { commands } from './commands'
 
+type Terminal = { terminalId: string }
+
 export default function activate(orca: OrcaWorkerApi) {
-  orca.panels.handle('harness.run', async ({action, workspaceId}) => {
+  // A panel can time out or be remounted while the host is still opening a tab.
+  // Share the request until it resolves. Keep the tab id even if the shell renames it.
+  const opening = new Map<string, Promise<Terminal>>()
+  const installs = new Map<string, string>()
+
+  orca.panels.handle('harness.run', async ({action, workspaceId}, {signal}) => {
     if (typeof action !== 'string' || !Object.hasOwn(commands, action)) throw Error('Unknown action')
     const current = await orca.host.call('workspace.readContext')
     if (!workspaceId || current?.workspaceId !== workspaceId) throw Error('Workspace changed. Try again.')
-    return orca.host.call('terminal.create', {
-      workspaceId, title: 'Harness · ' + action, command: commands[action]
-    })
+    if (signal.aborted) throw Error('Request cancelled before opening a terminal.')
+
+    const installing = action === 'release' || action === 'source'
+    let reused = false
+    const open = async (): Promise<Terminal> => {
+      const terminal = await orca.host.call('terminal.create', {
+        workspaceId, title: 'Harness · ' + action, command: commands[action]
+      })
+      if (installing) installs.set(workspaceId, terminal.terminalId)
+      return terminal
+    }
+    const existing = installs.get(workspaceId)
+    let terminal: Terminal
+    if (installing && existing && current.terminals.some(t => t.id === existing)) {
+      reused = true
+      terminal = {terminalId: existing}
+    } else if (installing) {
+      const pending = opening.get(workspaceId)
+      reused = !!pending
+      const request = pending || open()
+      opening.set(workspaceId, request)
+      try { terminal = await request }
+      finally { if (opening.get(workspaceId) === request) opening.delete(workspaceId) }
+    } else {
+      terminal = await open()
+    }
+
+    // A focus failure must never turn a successful launch into a retry.
+    let focused = false
+    if (!signal.aborted && orca.host.has('terminal.focus')) {
+      try {
+        const here = await orca.host.call('workspace.readContext')
+        if (!signal.aborted && here?.workspaceId === workspaceId) {
+          focused = (await orca.host.call('terminal.focus', terminal)).focused
+        }
+      } catch { /* An older or headless host can still run the command. */ }
+    }
+    return {terminalId: terminal.terminalId, focused, reused}
   })
 }

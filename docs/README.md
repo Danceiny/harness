@@ -1,5 +1,7 @@
 # Documentation
 
+[Independent delivery verification pilot](../experiments/idv/README.md)
+
 [简体中文](README.zh-CN.md)
 
 Start with the [README](../README.md): the first act of the company loop, why human attention is the bottleneck, how Builder, Seller, independent verification and RSI fit together, and how to install. Setup detail is in [Engineering setup](engineering-start.md) · [工程师接入指南](engineering-start.zh-CN.md). The staff model is [Org](org.md).

@@ -144,3 +144,347 @@ fn the_taste_replay_runs_end_to_end() {
         "{stdout}"
     );
 }
+
+#[test]
+fn the_taste_history_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T02 history tests");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/tests/test_history.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(&root)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/tests/test_history.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste history tests:"))
+        .unwrap_or_else(|| panic!("no history summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste history tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T02 test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 23,
+        "expected at least 23 Taste T02 tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_locked_snapshot_replays_exact_chrome_baseline",
+        "test_locked_snapshot_replays_exact_github_counts",
+        "test_locked_snapshot_replays_to_the_same_digest_twice",
+        "test_replay_makes_no_network_calls",
+        "test_429_is_rate_limited_unknown_never_zero",
+        "test_403_is_rate_limited_unknown_and_disables_source",
+        "test_incomplete_results_is_unknown_never_zero",
+        "test_missing_november_day_is_unknown_never_zero",
+        "test_empty_response_is_unknown_never_zero",
+        "test_renamed_property_is_refused_as_unknown",
+        "test_structure_change_missing_day_percentage_is_unknown",
+        "test_failed_fetch_keeps_previous_value_and_marks_stale",
+        "test_drift_reports_changes_without_overwriting_locked_snapshot",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_replay_prints_the_t02_locked_snapshot_line() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T02 replay");
+        return;
+    };
+    let root = root();
+    let snapshot = root.join("experiments/taste/snapshots/2026-12-23");
+    let out = std::env::temp_dir().join(format!("harness-taste-t02-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(root.join("experiments/taste/history.py"))
+        .arg("replay")
+        .arg("--snapshot")
+        .arg(&snapshot)
+        .arg("--out")
+        .arg(&out)
+        .current_dir(&root)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(
+        output.status.success(),
+        "history.py replay failed:\n{stdout}\n{stderr}"
+    );
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("replay prints JSON");
+    assert_eq!(report["ok"], serde_json::json!(true));
+    assert_eq!(report["chrome_rounded_2dp"]["2024"], serde_json::json!(22.23));
+    assert_eq!(report["chrome_rounded_2dp"]["2025"], serde_json::json!(28.61));
+    assert_eq!(report["chrome_rounded_2dp"]["2026"], serde_json::json!(38.48));
+    assert_eq!(report["github_total_count"]["2024"], serde_json::json!(371));
+    assert_eq!(report["github_total_count"]["2025"], serde_json::json!(2010));
+    assert_eq!(report["github_total_count"]["2026"], serde_json::json!(4709));
+    assert_eq!(report["t01_records"]["observation"], serde_json::json!(6));
+    assert_eq!(report["diffs"], serde_json::json!([]));
+}
+
+// --- Taste RSI T09 (#149): calibrated blind aesthetic judge with anonymous pairwise comparison ---
+// Runs `experiments/taste/judge/tests/test_judge.py` and `experiments/taste/judge/replay.sh` with
+// `PYTHONDONTWRITEBYTECODE=1`; asserts the summary line, the assertable last line and the required
+// test names. Standard library Python only; offline (no network, no model calls); skipped with a
+// message when no python3 is on PATH.
+
+#[test]
+fn the_taste_judge_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T09 judge tests");
+        return;
+    };
+    let script = root().join("experiments/taste/judge/tests/test_judge.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/judge/tests/test_judge.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste judge tests:"))
+        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste judge tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T09 judge test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 34,
+        "expected at least 34 Taste T09 judge tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_bank_is_frozen_and_hashed",
+        "test_protocol_is_frozen_and_hashed",
+        "test_editing_the_protocol_changes_its_hash_and_check_fails",
+        "test_bank_freeze_refuses_overwrite_and_amend_creates_v2",
+        "test_holdout_split_is_frozen_and_nonempty",
+        "test_blind_view_hides_author_version_popularity_and_anchors",
+        "test_blind_view_randomizes_order_by_seed_and_records_it",
+        "test_answer_is_mapped_back_to_the_original_variant",
+        "test_tie_and_abstain_are_counted_separately_not_as_wins",
+        "test_constant_left_judge_detected_with_100_percent_left_bias",
+        "test_minimalist_bias_judge_detected",
+        "test_pretty_but_harmful_judge_detected_by_improvement_rate",
+        "test_honest_oracle_is_qualified_with_agreement_ci",
+        "test_abstainer_is_flagged",
+        "test_no_independent_anchor_judge_is_advisory_only_never_qualified",
+        "test_same_model_family_anchor_is_advisory_only",
+        "test_expired_qualification_needs_reexam",
+        "test_judge_version_change_needs_reexam",
+        "test_bank_amend_requires_reexam",
+        "test_wilson_interval_matches_reference",
+        "test_tiny_fixture_metrics_hand_computed",
+        "test_empty_sample_is_unknown_not_zero",
+        "test_qualification_table_statuses_match_the_rules",
+        "test_holdout_report_identifies_the_required_counterexamples",
+        "test_calibration_is_deterministic_across_runs",
+        "test_result_writes_are_atomic_for_concurrent_readers",
+        "test_no_network_or_model_client_is_imported",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_judge_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T09 judge replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/judge/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/judge/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-judge-ok "),
+        "the replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=34/34"), "unexpected test count: {last}");
+    assert!(last.contains("judges=8"), "unexpected judge count: {last}");
+    assert!(last.contains("qualified=1"), "unexpected qualified count: {last}");
+    assert!(last.contains("advisory=3"), "unexpected advisory count: {last}");
+    assert!(last.contains("disqualified=4"), "unexpected disqualified count: {last}");
+    assert!(
+        stdout.contains("ok - deterministic replay: results identical across two regenerations"),
+        "missing deterministic replay line:\n{stdout}"
+    );
+    for marker in [
+        "ok - protocol sha256=",
+        "ok - bank sha256=",
+        "ok - identified 恒选左边 constant_left status=disqualified",
+        "ok - identified 偏爱极简 minimalist_bias status=disqualified",
+        "ok - identified 批评漂亮但改坏作品 pretty_but_harmful status=disqualified",
+        "ok - identified 缺独立锚点 self_anchored,same_family_oracle status=advisory_only",
+    ] {
+        assert!(stdout.contains(marker), "missing {marker:?} in:\n{stdout}");
+    }
+}
+
+// --- T08 (#148): isolated personal preference, actual exposure and professional judgment -------
+
+#[test]
+fn the_taste_preference_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T08 preference tests");
+        return;
+    };
+    let script = root().join("experiments/taste/preference/tests/test_preference.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/preference/tests/test_preference.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste preference tests:"))
+        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
+    let counts = summary
+        .trim_start_matches("taste preference tests: ")
+        .trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(
+        passed, total,
+        "not every Taste T08 preference test passed: {summary}"
+    );
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 56,
+        "expected at least 56 Taste T08 preference tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_refuses_unauthorized_preference_write",
+        "test_refuses_unauthorized_exposure_write",
+        "test_unauthorized_brief_reads_only_the_current_call_constraints",
+        "test_cross_user_isolation",
+        "test_cross_project_isolation",
+        "test_public_sample_isolation",
+        "test_public_sample_exposure_never_counts_for_a_user",
+        "test_four_kinds_are_stored_separately_and_never_rewritten",
+        "test_explicit_requirement_is_never_rewritten_as_inferred_and_vice_versa",
+        "test_task_constraint_only_applies_to_its_task",
+        "test_brief_orders_explicit_first_task_second_project_standard_third_inferred_last",
+        "test_generated_but_not_shown_never_counts_as_exposure",
+        "test_selected_modified_rejected_do_not_add_to_exposure_score",
+        "test_exposure_decays_exponentially_with_the_half_life",
+        "test_effective_confidence_decays_and_drops_on_rejection",
+        "test_one_rejection_does_not_lower_the_professional_judgment_of_the_work",
+        "test_professional_score_is_unknown_without_a_judgment_not_zero",
+        "test_brand_consistency_is_not_fatigue_by_itself",
+        "test_exposure_alone_without_rejection_is_not_fatigue",
+        "test_expired_preference_stops_influencing_the_brief",
+        "test_revoked_preference_stops_influencing_the_brief_immediately",
+        "test_reexplore_clears_suppression_and_opens_a_low_confidence_exploration_window",
+        "test_second_rejection_after_re_exploration_decays_the_inferred_preference",
+        "test_route_personal_is_user_scoped_only",
+        "test_route_task_is_a_task_constraint_for_the_current_brief_only",
+        "test_route_project_is_a_project_standard_shared_with_the_project",
+        "test_route_with_no_scope_stays_in_the_current_brief_only",
+        "test_route_project_a_never_appears_in_project_b_brief",
+        "test_replay_is_deterministic_and_prints_the_assertable_summary",
+        "test_synthetic_samples_validate_and_pass_the_private_data_scanner",
+        "test_t01_records_remain_compatible_and_reusable",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_preference_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T08 preference replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/preference/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/preference/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-preference-ok "),
+        "the replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=56/56"), "unexpected test count: {last}");
+    assert!(last.contains("scenarios="), "missing scenario count: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    for line in [
+        "ok - scenario deterministic store digest=",
+        "ok - scenario users isolated ",
+        "ok - scenario projects isolated proj-a!=proj-b",
+        "ok - scenario unauthorized brief uses current call only",
+        "ok - scenario shown-only exposure score=",
+        "ok - scenario professional judgment independent score=",
+        "ok - scenario brand consistency not fatigue ",
+        "ok - scenario expiry+revoke+reexplore ok ",
+        "ok - scenario public sample isolated",
+        "ok - scenario cli_brief items=",
+    ] {
+        assert!(stdout.contains(line), "missing {line:?} in:\n{stdout}");
+    }
+}

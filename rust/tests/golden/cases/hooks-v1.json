@@ -525,7 +525,21 @@
               "command": "git push --force origin main"
             },
             "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
           }
+        },
+        {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
         },
         {
           "hook": "pre-tool",
@@ -581,6 +595,41 @@
     },
     {
       "id": "hooks-v1/pre-tool-native-prompt",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "push it"
+          }
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "claude",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mail -s 'Release 1' boss@example.com"
+            },
+            "tool_use_id": "t1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/pre-tool-native-prompt-red-line",
       "steps": [
         {
           "argv": [
@@ -716,7 +765,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a1"
           }
@@ -727,7 +776,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a1"
           }
@@ -738,7 +787,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a2"
           }
@@ -749,7 +798,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a2"
           }
@@ -760,7 +809,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a3"
           }
@@ -771,7 +820,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a3"
           }
@@ -782,7 +831,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "a9"
           }
@@ -822,10 +871,28 @@
           }
         },
         {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
+        },
+        {
           "hook": "prompt",
           "agent": "claude",
           "stdin": {
             "prompt": "approve $R"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R main"
           }
         },
         {
@@ -862,7 +929,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push --force origin main"
+              "command": "mail -s 'Release 1' boss@example.com"
             },
             "tool_use_id": "t1"
           },
@@ -875,6 +942,55 @@
           "agent": "claude",
           "stdin": {
             "prompt": "approve $R always"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hooks-v1/chat-approve-always-red-line",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "hook": "pre-tool",
+          "agent": "codex",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            },
+            "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R main always"
           }
         }
       ]
@@ -907,6 +1023,17 @@
           "capture": {
             "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
           }
+        },
+        {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
         },
         {
           "hook": "prompt",
@@ -958,6 +1085,17 @@
           }
         },
         {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
+        },
+        {
           "hook": "prompt",
           "agent": "claude",
           "stdin": {
@@ -1001,6 +1139,17 @@
           "capture": {
             "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
           }
+        },
+        {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
         },
         {
           "hook": "prompt",

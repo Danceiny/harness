@@ -64,8 +64,9 @@ When the agent reaches for an action that cannot be undone, the seat stops and w
 ```text
 agent   git push --force origin main
 harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-you     approve R-20260301-a1b2c3
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is on a red line.
+agent   harness auth plan R-20260301-a1b2c3 --impact "two commits leave main" --rollback "push 4f1c2aa back"
+you     approve R-20260301-a1b2c3 main
 ```
 
 Close the session. Open another with the same engineer in the same checkout and ask what is still
@@ -243,7 +244,7 @@ line between what 0.2 enforces today and what is still under research or constru
   silently. Irreversible actions map to six scenarios (`money`, `external-message`, `data-loss`,
   `exposure`, `publish`, `owner-decision`) and wait for human approval. Agent process trees cannot
   approve their own requests. Three consecutive approvals for the same scoped action in the same
-  project become a revocable standing grant. → [docs/authorization.md](docs/authorization.md)
+  project become a revocable standing grant; money, data loss, exposure and publishing ask every time. → [docs/authorization.md](docs/authorization.md)
 - **Clock & portable handoff.** Deadlines pick a time mode (`blitz`, `sprint`, `standard`, `deep`)
   that guides parallelism, check depth, and approval wait budgets. `harness checkpoint` writes state,
   decisions, and next steps into `HANDOFF.md`, so work moves across sessions, models, tools, and
@@ -342,9 +343,9 @@ Every page in `docs/` is available in English and Simplified Chinese: the index 
 
 | Tool | Level | What is installed |
 |---|---|---|
-| Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin |
+| Claude Code | enforced | Hooks (brief, message log, auth gate, stop gate, compaction, transcript), skill, contract; also a plugin. `harness doctor` reports `disableAllHooks: true` when it can read that key |
 | Codex CLI | documented | The same hooks through `hooks.json`, skill, contract |
-| ZCode | documented | Five of its seven hook events (brief, prompt, auth gate, progress, stop; a stop is refused at most three times per turn), skill, contract. No live ZCode session was re-run here. Earlier removal left `hooks.enabled` true |
+| ZCode | documented | Five of its seven hook events (brief, prompt, auth gate, progress, stop; a stop is refused at most three times per turn), skill, contract. No live ZCode session was re-run here. Uninstall restores `hooks.enabled` |
 | Qoder · MiniMax Code · any `AGENTS.md` reader | contract | Skill and contract; `harness drive` holds the loop |
 | Gemini CLI · OpenCode · GitHub Copilot · Grok Build · Antigravity CLI · CodeBuddy CLI | experimental | Named on `harness integrate --list`. Gemini, OpenCode, Copilot and Antigravity use a borrowed adapter when one is on PATH. Grok Build and CodeBuddy get hooks from their published contracts. None is enforced: no live gate has been recorded here for these six |
 | Other CC Switch tools (Kimi Code, Hermes, …) | contract | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |

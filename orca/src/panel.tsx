@@ -2,7 +2,7 @@ import { atom, Button, Heading, host, plugin, read, set, Stack, Text } from 'orc
 import { revision } from './version.ts'
 import type { Action } from './commands'
 
-const message = atom('Open a trusted workspace to begin.')
+const message = atom('Pick a trusted workspace. Results open in a new terminal.')
 const pending = atom<{action: Action, workspaceId: string} | null>(null)
 const busy = atom(false)
 const labels = {
@@ -19,7 +19,8 @@ async function run(action: Action) {
   if (read(busy)) return
   set(busy, true)
   try {
-    const ctx = await host.call('workspace.readContext')
+    set(message, 'Checking the active workspace…')
+    const ctx = await host.call('workspace.readContext', undefined, {timeoutMs: 30000})
     if (!ctx?.workspaceId) throw Error('Open an Orca workspace first.')
     const workspaceId = ctx.workspaceId
     const confirmed = read(pending)
@@ -35,9 +36,18 @@ async function run(action: Action) {
         return
       }
     }
-    await plugin.request('harness.run', {action, workspaceId})
-    set(message, 'See terminal “Harness · ' + action + '” for progress and results.')
-  } catch (e) { set(message, String(e)) }
+    set(message, 'Opening the ' + labels[action] + ' terminal…')
+    const result = await plugin.request('harness.run', {action, workspaceId}, {timeoutMs: 120000})
+    const progress = result.reused
+      ? 'Reusing the installation terminal. Close it after it finishes to start a new install.'
+      : 'Check the terminal for the actual result.'
+    set(message, result.focused ? progress : 'Open the Harness tab in this workspace. ' + progress)
+  } catch (e) {
+    const detail = String(e)
+    set(message, /timeout|timed out|did not answer/i.test(detail)
+      ? 'Orca took too long to respond. Look for a new terminal before retrying. An install may still be running.'
+      : detail)
+  }
   finally { set(busy, false) }
 }
 
@@ -48,21 +58,20 @@ export default function Panel() {
     <Heading>Harness</Heading>
     <Text>{read(message)}</Text>
     {confirm ? <Stack gap="sm">
-      <Button onPress={() => run(confirm.action)}>Confirm</Button>
-      <Button variant="ghost" onPress={() => {set(pending,null); set(message,'Cancelled.')}}>Cancel</Button>
+      <Button disabled={read(busy)} onPress={() => run(confirm.action)}>Confirm</Button>
+      <Button disabled={read(busy)} variant="ghost" onPress={() => {set(pending,null); set(message,'Cancelled.')}}>Cancel</Button>
     </Stack> : <Stack gap="sm">
-      <Heading>Two taps. One charge?</Heading>
-      <Text>Watch a retry fail. Switch sessions and reuse the same test to prove the fix.</Text>
-      {button('demo')}
-      <Text muted>Temporary checkout. Needs Git. No model, payment service or project setup.</Text>
-      <Heading>Your workspace</Heading>
-      {button('brief')}{button('review')}
-      <Text muted>Switch agents in this checkout. Ask which claim still needs proof.</Text>
-      <Heading>First time here?</Heading>
-      <Text muted>Install once per host. Restart your agent, then initialize each project once.</Text>
+      <Heading>Set up this workspace</Heading>
+      <Text muted>Install once per host, then initialize each project once.</Text>
       {button('release')}{button('init')}{button('doctor')}
-      <Text muted>Prefer a source build? Requires Git and Rust 1.85+.</Text>
-      {button('source')}{button('cli')}
+      <Heading>Continue a task</Heading>
+      <Text muted>See the last check, your handoff and the next step.</Text>
+      {button('brief')}{button('review')}
+      <Heading>More options</Heading>
+      {button('cli')}{button('source')}
+      <Text muted>Source builds need Git and Rust 1.85+.</Text>
+      {button('demo')}
+      <Text muted>Optional replay in a temporary checkout. No real payments.</Text>
     </Stack>}
   </Stack>
 }

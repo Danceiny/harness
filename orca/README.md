@@ -34,10 +34,10 @@ This is how the [team principles](../docs/principles.md) show up in a review. Th
 
 ## Install and start
 
-1. In Orca 1.4.247+ install **Harness** by Danceiny from Community Plugins. For a local checkout run `orca plugin install .` at the repository root. Review the trusted worker, workspace read and terminal access request.
+1. In Orca 1.4.248+ install **Harness** by Danceiny from Community Plugins. For a local checkout run `orca plugin install .` at the repository root. Review the trusted worker, workspace and terminal permissions. The worker uses workspace write access to focus the new terminal when supported.
 2. Open **Harness** in a trusted macOS or Linux workspace with a POSIX shell. Choose **Install full release** (curl, tar and SHA-256 tools) or **Build from source** (Git and Rust 1.85+). Both use the plugin's release tag. Check the host before confirming, including on SSH. If already installed, use **Check installation**.
-3. Watch the new Harness terminal for the actual result. Setup installs the command, creates an engineer and wires detected agent tools for this OS user across projects. Add `~/.local/bin` to PATH, restart agents and review Codex hooks with `/hooks`.
-4. Choose **Initialize project** once per workspace root and review the generated files. **Open full CLI** shows all commands. **Resume work** opens the task brief.
+3. Watch the new Harness terminal for the actual result. If it stays in the background, open its tab. A repeated install request returns to the same tab. Close it after a failed attempt before trying again. Setup installs the command, creates an engineer and wires detected agent tools for this OS user across projects. Add `~/.local/bin` to PATH, restart agents and review Codex hooks with `/hooks`.
+4. Choose **Initialize project** once per workspace root and review the generated files. **Open full CLI** shows all commands. **Resume work** runs `harness brief --resume` in a new terminal. It shows the current task, the last check and its evidence ID, the latest handoff and the next step. Include “Next: …” or “下一步…” in a checkpoint to leave a specific action. With an older CLI you get the handoff and a reminder to update.
 
 Try the [first act](../README.md#the-first-act) in a scratch checkout. Switch agents, then check whether you can resume without repeating the goal. Report missing context or installation problems in GitHub issues without private logs. No plugin telemetry.
 
@@ -47,6 +47,22 @@ The worker runs fixed commands in fresh terminals and does not read their output
 
 Use a single tag matching the Cargo package version, both plugin manifests and `orca/src/version.ts`. Update the installer digest in `orca/src/commands.ts` when install.sh changes. Mirror the skill from rust/data/skill into skills/harness as a regular file. The distribution test checks these invariants. Keep generated experiment binaries out of Git.
 
-Run `orca plugin types .`, `npx -p typescript@5.9.3 tsc -p orca`, `orca plugin check .`, `orca plugin test .` and, after committing, `orca plugin release-entry .`. After the tag and release assets exist, run `cd orca && node smoke.mjs && node smoke.mjs --source` with Node 24+ and rustup. These tests use temporary homes.
+Run `make verify` on the full reviewed source, then `orca plugin types .`, `npx -p typescript@5.9.3 tsc -p orca`, `orca plugin check .`, `sh orca/test.sh`, `sh tests/orca-install.sh` and `sh tests/orca-release-tree.sh`. The Orca test runner is isolated from the Claude Code test suite.
+
+Orca counts the entire tagged tree, including directories. Prepare a child commit of the reviewed main commit for the release tag. Only the experiment fixtures stay behind on main. Build the full CLI and both plugins from this same tag. In a clean checkout of the reviewed commit run the following before tagging.
+
+```sh
+set -eu
+source_commit=$(git rev-parse HEAD)
+tree=$(sh scripts/orca-release-tree.sh "$source_commit")
+release=$(git commit-tree "$tree" -p "$source_commit" -m "Prepare release without experiment fixtures")
+dir=$(mktemp -d)
+git worktree add --detach "$dir" "$release"
+(cd "$dir" && orca plugin release-entry .)
+git worktree remove "$dir"
+printf 'Tag this release commit %s\n' "$release"
+```
+
+After the tag and release assets exist, run `cd orca && node smoke.mjs && node smoke.mjs --source` with Node 24+ and rustup. These tests use temporary homes.
 
 Edit the fixture in `orca/handoff.sh`, then run `node orca/embed-demo.mjs` to refresh the worker copy. Run `node orca/demo-smoke.mjs` with the CLI on PATH or add `--download` to exercise temporary installation. Both paths use Node 24+ for the test runner only.

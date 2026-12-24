@@ -161,7 +161,7 @@ Two things to know:
 - Codex reviews hooks before it runs them: open Codex, run `/hooks`, and trust the harness entries — again
   after each `harness integrate codex`, because trust is tied to the file's content.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
-  answer with `approve <id>` in the chat or `harness auth approve <id>`.
+  answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
 
 **Verified:** the hook dialect with the Codex event shapes, in the test suite. **Not verified:** a live Codex
 session end to end. Treat it as built to the published contract until you have seen it work on your machine;
@@ -175,8 +175,8 @@ after a tool, stop), the contract in `~/.zcode/AGENTS.md`, the skill at `~/.zcod
 turn. Integrating sets `hooks.enabled` to true.
 
 Hooks are installed from the recorded contract. This change did not re-run a live ZCode session, so the
-level is `documented`, not `enforced`. Earlier removal left `hooks.enabled` true rather than restoring
-the file byte for byte.
+level is `documented`, not `enforced`. Uninstall restores `hooks.enabled` to the pre-install value,
+including when other hooks remain in the file.
 
 ## Qoder, MiniMax Code, and anything that reads `AGENTS.md` — `contract`
 
@@ -234,6 +234,26 @@ harness ships runners for `claude` and `codex` only. For any other tool, take th
 that tool's own documentation — it differs per tool and version, and harness does not guess it.
 ZCode can load Claude-format plugins, which may bring the hooks with it — that route is `experimental`:
 nobody has verified it end to end.
+
+## Remote outputs
+
+When an adopted host forwards PostToolUse, a successful write records the provider and stable HTTPS entry on the active task. Stop checks each entry in the visible reply, even on retry. Find the links later with `harness task show`. Without a task only the current turn is covered. Common completion phrases prompt a missing-link warning when there is no receipt. This fallback cannot identify an unknown object.
+
+Built-ins recognize a single lark-cli docs +create, +update or +fetch operation with a structured success response, and Codex Gmail send_email, send_draft and read_email results with a message ID and thread ID. Connect a preview service or another provider by exact tool names in .harness/project.toml. Return an object such as `{"ok":true,"url":"https://preview.example.org/app","revision_id":7}`.
+
+```toml
+[delivery.ui]
+hosts = ["preview.example.org"]
+writes = ["publish_preview"]
+reads = ["read_preview"]
+require_readback = true
+```
+
+```sh
+harness task output ui https://preview.example.org/app --revision 7
+```
+
+By default an entry suffices and missing readback is labeled. With strict checks, closure requires the same URL and revision read after the latest write. Manual registration sets an expected version and cannot attest a read. Supply missing links without repeating sends or publishes. Only record shareable permanent links since task records may sync. Checks make no service calls and cannot verify recipient access or page content.
 
 ## LoopX — `bridge`
 

@@ -5,7 +5,7 @@ test('installation requires confirmation and can be cancelled', async () => {
   const actions: string[] = []
   const host = mockHost({
     results: {'workspace.readContext': {workspaceId:'w', displayName:'example', branch:'main', terminals:[]}},
-    requests: {'harness.run': ({action}) => { actions.push(action); return {terminalId:'t'} }}
+    requests: {'harness.run': ({action}) => { actions.push(action); return {terminalId:'t', focused:true, reused:false} }}
   })
   const view = await mount(panel, {host})
   await view.press({text:/Install full release/})
@@ -23,7 +23,7 @@ test('demo and live review are separate terminal actions', async () => {
   const actions: string[] = []
   const host = mockHost({
     results: {'workspace.readContext': {workspaceId:'w', displayName:'sample', branch:'main', terminals:[]}},
-    requests: {'harness.run': ({action}) => { actions.push(action); return {terminalId:'t'} }}
+    requests: {'harness.run': ({action}) => { actions.push(action); return {terminalId:'t', focused:true, reused:false} }}
   })
   const view = await mount(panel, {host})
   await view.press({text:'Run the double-charge demo'})

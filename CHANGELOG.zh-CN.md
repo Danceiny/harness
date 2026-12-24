@@ -8,6 +8,9 @@
 
 ### Added
 
+- **Android app 预览版，需从源码构建。** `apps/android` 在手机上显示桌面 app 的内容，也能批准一次或拒绝。它直接连桌面 app，
+  没有服务器，不需要账号，扫码配对。运行 `harness auth channel phone` 之后才有按钮，批准时要通过手机的锁屏验证。只在模拟器里
+  运行过，没有在真手机上运行（→ [Android app](docs/android.zh-CN.md)）。
 - **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
   即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
   （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。

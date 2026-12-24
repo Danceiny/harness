@@ -70,6 +70,7 @@ pub mod toml_edit;
 pub mod toolgen;
 pub mod tools;
 pub mod tripwires;
+pub mod update;
 pub mod util;
 pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

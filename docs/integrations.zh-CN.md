@@ -211,6 +211,12 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 
 **已验证（契约 mock）：** 公开 HTTP API 由 `bridge::openviking` 测试中的 crate 内替身服务器演练（find/sessions/commit）。普通 `http://` 用 std 客户端；`https://` 通过 PATH 上的 `curl`（无 Rust TLS 依赖）——由 `https_urls_are_routed_through_curl_on_path` 覆盖。**真实服务器：** 针对 `OPENVIKING_URL` 的可选 `rust/tests/openviking_live.sh`（官方容器 `ghcr.io/volcengine/openviking`）；不属于默认 `make verify`。Mem0 仅保留为试验性第二后端；见[全景](integrations-landscape.zh-CN.md)。
 
+## LayerFS — 工作区身份
+
+在本机挂载的 LayerFS Workspace（`layerfs workspace mount <project> <branch> --host`）里，常设授权和已接受的契约跟随 LayerFS 项目，手头任务跟随分支，与挂载路径无关。不需要安装什么：目录是 LayerFS 挂载时，harness 会询问 `layerfs workspace list`。`layerfs` 要在 `PATH` 上，并且看到与挂载时相同的 `LAYERFS_ROOT`；否则契约会等你批准，而不是直接被信任。
+
+**跑过什么。** 从源码构建的 LayerFS 2.0.0，Linux：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试），以及在 LayerFS Sandbox 内运行 harness——那里读不到本机记录，预计每个 Workspace 都会询问。证据仍绑定 git 树，不绑定 LayerFS Commit；LayerFS 自己的破坏性命令还没有绊线。
+
 ## Orca 与 CC Switch — `coexist`
 
 **Orca** 在面板里运行 Agent，并安装它自己的 hook。harness 把自己的 hook 合并到旁边，卸载时保持它们不动，并记录会话在哪个面板运行。

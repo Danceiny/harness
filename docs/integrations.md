@@ -322,6 +322,20 @@ goes through `curl` on PATH (no Rust TLS dependency) — covered by
 `ghcr.io/volcengine/openviking`); not part of default `make verify`. Mem0 is reserved as an
 experimental second backend only; see [landscape](integrations-landscape.md).
 
+## LayerFS — workspace identity
+
+In a LayerFS Workspace mounted on this computer (`layerfs workspace mount <project> <branch> --host`),
+standing grants and the accepted contract follow the LayerFS project, and the task in hand follows the
+Branch, whatever path it is mounted at. There is nothing to install: harness asks `layerfs workspace list`
+when the directory is a LayerFS mount. `layerfs` has to be on the `PATH` and see the same `LAYERFS_ROOT` as
+the mount; when it does not, the contract waits for your approval instead of being trusted.
+
+**What was run.** LayerFS 2.0.0 built from source, on Linux: two Branches of one project mounted at once, one
+moved to another path, a third mounted at the path it left, and a mount whose records could not be read.
+**Not run:** macOS (the code there is untested), and harness inside a LayerFS Sandbox, where this computer's
+records are out of reach and every Workspace is expected to ask. Evidence is still bound to the git tree, not to a LayerFS
+Commit, and LayerFS's own destructive commands have no tripwires.
+
 ## Orca and CC Switch — `coexist`
 
 **Orca** runs agents in panes and installs hooks of its own. harness merges its hooks next to them, leaves

@@ -30,7 +30,8 @@ const CLOSED_LIMIT: usize = 20;
 /// Everything of this engineer a person may have to look at, across projects.
 pub fn board() -> Result<Value> {
     let moment = util::now();
-    let engineer = config::load_engineer()?.engineer;
+    let config = config::load_engineer()?;
+    let engineer = config.engineer;
     let everything = tasks::all_tasks()?;
 
     let mut open: Vec<&Task> = everything
@@ -56,6 +57,7 @@ pub fn board() -> Result<Value> {
         "schema": BOARD,
         "at": util::iso(moment),
         "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role},
+        "channels": config.auth.channels,
         "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
         "asks": waiting,
         "open": open.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
@@ -100,6 +102,8 @@ pub fn request(record: &Value) -> Value {
     out["facts"] = record.get("facts").cloned().unwrap_or_else(|| json!([]));
     out["plan"] = record.get("plan").cloned().unwrap_or(Value::Null);
     out["once"] = json!(record.get("once").and_then(Value::as_bool).unwrap_or(false));
+    // Names what is shown here, for `harness auth approve --shown`. Not a secret and not an approval.
+    out["digest"] = json!(util::digest(&out.to_string(), 32));
     out
 }
 

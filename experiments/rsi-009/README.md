@@ -6,7 +6,9 @@ which every candidate carries its **source**, a **hypothesis**, **expected impac
 `unknown` with its reason, never `0`. On the historical sample (one engineer's records of
 2026-12-20/21: 7 tasks, 412 journal events — 61 `stop.block` and 4 `stop.stall` — 348 inbox lines,
 21 evidence runs on the harness project) it merges duplicate events into **20 candidates** (12
-stall, 4 upstream, 2 hand-fix, 2 claim; 0 correction, 0 repeated failure) and ranks the **top
+stall, 4 upstream, 2 hand-fix, 2 claim; 0 correction, 0 repeated failure — as recorded on
+2026-12-21; the upstream share is computed against the live checkout and moves with `HEAD`, see
+[Re-verification](#re-verification-2026-12-24--main-ec499cd)) and ranks the **top
 three**: the untriaged-messages wall of task `T-harness-20261221-claim-and-complete-github-issue`
 (score 18.519), the shared `verify` wall (14.815) and the shared `handoff` wall (10.101).
 Rejection, reopening on new evidence, the exploration allowance, manual scores and
@@ -14,9 +16,11 @@ predicted-vs-actual review all work on the same sample.
 
 ## The queue on the historical sample — top three and why
 
-Run: `sh experiments/rsi-009/scripts/run_queue.sh experiments/rsi-009/results` (scratch
+Recorded with `sh experiments/rsi-009/scripts/run_queue.sh experiments/rsi-009/results` (scratch
 `HARNESS_HOME`; the real `~/.harness` is never touched). Output: `results/queue.txt`,
-`results/queue.json`, `results/queue-all.json`, `results/queue-adjusted.txt`.
+`results/queue.json`, `results/queue-all.json`, `results/queue-adjusted.txt`. That argument is what
+re-records the committed artifacts; a plain replay takes a scratch directory instead (see
+[Reproduce](#reproduce)).
 
 | Rank | Id | Check id | Source kind | What it is | repeat | impact | verify cost | score | Why it ranks here |
 |---|---|---|---|---|---|---|---|---|---|
@@ -33,7 +37,8 @@ harness project (19 runs for the claim task, 2.97 s; measured from the evidence 
 `unknown` (evidence runs are not token-metered) and cost is `unknown` (the phrasing agent's model
 is not known yet). The full 20-candidate list and each candidate's `reasons` are in
 `results/queue-all.json`; the top-8 printed queue (10 slots, 2 held for exploration) is
-`results/queue.txt`.
+`results/queue.txt`. The list is 20 candidates **as recorded on 2026-12-21**; a replay today sees
+more upstream candidates (see [Re-verification](#re-verification-2026-12-24--main-ec499cd)).
 
 ### What merged, and what the sample shows
 
@@ -53,7 +58,9 @@ is not known yet). The full 20-candidate list and each candidate's `reasons` are
   `rust/data/skill/SKILL.md`; commits `a2b4b5b`, `d9cf502`) become 4 candidates, one per base..head
   range, merged across tasks that saw the same range. Their impact, repeat and budget are
   `unknown` (an upgrade drill has not been run), so their scores are unknown and they sort after
-  every scored candidate.
+  every scored candidate. **This count is not reproducible across time**: the check compares each
+  task's `base` with the live checkout's head, so both the number of candidates and the pins each
+  one names move with `HEAD` (see [Re-verification](#re-verification-2026-12-24--main-ec499cd)).
 - **Hand fixes and claims.** Two hand fixes (`make verify` after a missing `cargo` on the PATH;
   `cargo test --test docs --offline` after the binary could not start) and two sent-back claims
   (one per task-day) are candidates 13–16, each score 0.337. No correction was heard twice in the
@@ -85,6 +92,38 @@ the next round:
 | `Q-1063a97f` (untriaged messages wall) | 11 | 2.97 s | unknown | unknown | the wall stops appearing once the messages are triaged at the gate; if it keeps appearing, the cause is not triage timing |
 | `Q-efa92ec1` (shared `verify` wall) | 11 | 2.97 s | unknown | unknown | a check that fails where `verify` is open passes where it is closed; if the same mark keeps appearing after keep, the wall is the gate's own command, not a missing check |
 | `Q-67fa2afc` (shared `handoff` wall) | 6 | 2.97 s | unknown | unknown | the handoff item passes on the trees where it was open after the handoff is updated; if not, the item's check is wrong |
+
+### Re-verification (2026-12-24 · main `ec499cd`)
+
+Everything above is the record of the 2026-12-21 run and is kept as it stands. Replayed today on
+main `ec499cd` with harness 0.2.8 (`sh experiments/rsi-009/scripts/run_queue.sh <scratch dir>`, the
+committed `results/` untouched), the scored part of the queue is unchanged and the upstream part has
+moved:
+
+| | Recorded (2026-12-21, head `4a9dc42`) | Replay (2026-12-24, head `ec499cd`) |
+|---|---:|---:|
+| Candidates in `queue-all.json` | **20** | **22** |
+| stall / hand-fix / claim | 12 / 2 / 2 | 12 / 2 / 2 |
+| upstream | **4** | **6** |
+| Top three and their scores | `Q-1063a97f` 18.519, `Q-efa92ec1` 14.815, `Q-67fa2afc` 10.101 | identical, byte for byte |
+
+Why: `queue::upstream_changes()` compares each task's recorded `base` with the **live** checkout's
+head, so a replay sees whatever has been merged since. Between the two runs the repository took
+~200 more commits, which (a) puts two more task bases behind the head, and (b) widens every
+base..head range, so the upstream candidates are different candidates with different ids and a
+longer list of moved pins (`rust/data/**`, `rust/Cargo.lock`, `.harness/project.toml` … beside the
+recorded `rsi/manifest.json`, `rsi/gaps.json`, `rust/data/contract.md`, `rust/data/skill/SKILL.md`).
+The records in `sample/` are frozen, so the 16 scored candidates, their order and their reasons do
+not move; only the upstream (unknown-score) tail does. A replay that must match the recorded
+artifacts exactly has to be run against the recorded head.
+
+Two smaller differences in the same replay, neither of which changes a score: the verify-cost
+proxy now reads `median of 20 recorded run(s)` where the record says 19 (the median is still
+2.97 s), and `results/reject-reopen-review.txt` replays identically apart from its timestamps
+(reject → still suppressed on the same evidence → reopened by the newer `stop.block` with impact
+12 and repeat 5 → `review` `partial`, predicted impact 11 vs 1 effective delivery, $0.136500).
+The replay also no longer writes into the committed `results/` by default: with no output
+directory `scripts/run_queue.sh` now makes a scratch one and prints its path.
 
 ### Actual consumption (实耗)
 
@@ -120,9 +159,12 @@ refusal count against the baseline of 11. If the wall persists, the next candida
 
 ## Reproduce
 
+The replay writes to a scratch directory, so the committed `results/` are left alone. Pass
+`experiments/rsi-009/results` instead only to re-record them on purpose.
+
 ```sh
 (cd rust && cargo build --locked --bin harness)
-sh experiments/rsi-009/scripts/run_queue.sh experiments/rsi-009/results
+sh experiments/rsi-009/scripts/run_queue.sh /tmp/rsi-009-replay
 sh /tmp/harness-verify-locked.sh cargo test --manifest-path rust/Cargo.toml --offline --lib evolve::queue
 sh /tmp/harness-verify-locked.sh cargo test --manifest-path rust/Cargo.toml --offline --lib commands::evolve
 sh /tmp/harness-verify-locked.sh cargo test --manifest-path rust/Cargo.toml --offline --test docs

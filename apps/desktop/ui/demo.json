@@ -11,18 +11,19 @@
      "name": "Ada",
      "role": "backend engineer"
     },
+    "channels": [],
     "requests": [
      {
       "project_name": "shop",
-      "id": "R-20260115-540c54",
+      "id": "R-20260115-ec1ac6",
       "state": "pending",
       "scenario": "data-loss",
       "scope": "shop.charges#9b08046300",
       "what": "Delete the 312 duplicate charge records",
       "reason": "",
       "command": "psql shop -f delete-duplicates.sql",
-      "project": "shop@a96a2394",
-      "checkout": "a96a2394",
+      "project": "shop@a95fe1b7",
+      "checkout": "a95fe1b7",
       "task": "T-shop-20260115-charge-each-order-once",
       "origin": "declared",
       "created": "2026-01-15T09:40:00Z",
@@ -39,7 +40,8 @@
        "evidence": "",
        "at": "2026-01-15T09:40:00Z"
       },
-      "once": false
+      "once": false,
+      "digest": "01f078365b18dd7152d3a1176ac85e4e"
      }
     ],
     "asks": [],
@@ -51,6 +53,8 @@
       "state": "active",
       "priority": "P0",
       "severity": "",
+      "harm": "",
+      "why": "no reason given for important",
       "root": "~/shop",
       "branch": "main",
       "in_hand": true,
@@ -106,7 +110,7 @@
          "text": "The project's verification passes on this tree",
          "source": "generic",
          "status": "pass",
-         "evidence": "E-20260115-bc883c",
+         "evidence": "E-20260115-5c051a",
          "why": "",
          "waived_until": ""
         },
@@ -142,7 +146,7 @@
          "text": "A retried order is charged once",
          "source": "task",
          "status": "fail",
-         "evidence": "E-20260115-c4c59a",
+         "evidence": "E-20260115-3d65f9",
          "why": "",
          "waived_until": ""
         },
@@ -151,7 +155,7 @@
          "text": "The client keeps its order ID on a retry",
          "source": "task",
          "status": "fail",
-         "evidence": "E-20260115-7760f8",
+         "evidence": "E-20260115-0e7838",
          "why": "",
          "waived_until": ""
         }
@@ -165,6 +169,8 @@
       "state": "queued",
       "priority": "P1",
       "severity": "",
+      "harm": "",
+      "why": "no reason given for important",
       "root": "~/shop",
       "branch": "main",
       "in_hand": false,
@@ -204,10 +210,10 @@
     "closed": []
    },
    "evidence": {
-    "E-20260115-7760f8": {
+    "E-20260115-0e7838": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-7760f8",
+      "id": "E-20260115-0e7838",
       "label": "D2",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "grep -q orderId client.js",
@@ -223,49 +229,20 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-7760f8"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-0e7838"
      },
      "integrity": {
       "state": "verified",
-      "seal": "a6b1410b2a4c4a06fab576f7988fb02709151ec3ccfcffdf915e98165bb82934"
+      "seal": "1a823a59c716f5d1a040e25c17127ccd48a290311d87dbad730e2ddd67bca30b"
      },
      "recorded_by": null,
      "output": "grep: client.js: No such file or directory",
      "output_complete": false
     },
-    "E-20260115-bc883c": {
+    "E-20260115-3d65f9": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-bc883c",
-      "label": "verify",
-      "task": "T-shop-20260115-charge-each-order-once",
-      "command": "test -f charge.sh",
-      "cwd": ".",
-      "started": "2026-01-15T09:40:00Z",
-      "duration_s": 0.01,
-      "exit_code": 0,
-      "timed_out": false,
-      "head": "fdec3bd4a1d33f0f06d726274ffa0aff4bf2465b",
-      "branch": "main",
-      "dirty": false,
-      "engineer": "ada-vm",
-      "platform": "the machine this was recorded on",
-      "artifacts": [],
-      "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-bc883c"
-     },
-     "integrity": {
-      "state": "verified",
-      "seal": "fe48b80ffa318a917ba0108b39257dd826735ad4ccbcd5dd4111e02329c80169"
-     },
-     "recorded_by": null,
-     "output": "",
-     "output_complete": false
-    },
-    "E-20260115-c4c59a": {
-     "schema": "harness.evidence/v1",
-     "evidence": {
-      "id": "E-20260115-c4c59a",
+      "id": "E-20260115-3d65f9",
       "label": "D1",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "sh retry.sh",
@@ -281,14 +258,43 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-c4c59a"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-3d65f9"
      },
      "integrity": {
       "state": "verified",
-      "seal": "b69f176d6bde0fccdb0c5b51f2cc2ecaefd8fa7af877ba140d51208f6e3102b6"
+      "seal": "e96757e218c43324b87640f50d1165aa9ff67ef781fccca7f862aa159fb07249"
      },
      "recorded_by": null,
      "output": "Single tap: 1   Retry: 2   Separate orders: 2",
+     "output_complete": false
+    },
+    "E-20260115-5c051a": {
+     "schema": "harness.evidence/v1",
+     "evidence": {
+      "id": "E-20260115-5c051a",
+      "label": "verify",
+      "task": "T-shop-20260115-charge-each-order-once",
+      "command": "test -f charge.sh",
+      "cwd": ".",
+      "started": "2026-01-15T09:40:00Z",
+      "duration_s": 0.01,
+      "exit_code": 0,
+      "timed_out": false,
+      "head": "fdec3bd4a1d33f0f06d726274ffa0aff4bf2465b",
+      "branch": "main",
+      "dirty": false,
+      "engineer": "ada-vm",
+      "platform": "the machine this was recorded on",
+      "artifacts": [],
+      "sealed": true,
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-5c051a"
+     },
+     "integrity": {
+      "state": "verified",
+      "seal": "0627361d34dd4f1a25c81e4f3f75eab65260a47613e21dc3390a0f8d54a21c8f"
+     },
+     "recorded_by": null,
+     "output": "",
      "output_complete": false
     }
    },
@@ -324,6 +330,7 @@
      "name": "Ada",
      "role": "backend engineer"
     },
+    "channels": [],
     "requests": [],
     "asks": [],
     "open": [
@@ -334,6 +341,8 @@
       "state": "active",
       "priority": "P0",
       "severity": "",
+      "harm": "",
+      "why": "no reason given for important",
       "root": "~/shop",
       "branch": "main",
       "in_hand": true,
@@ -389,7 +398,7 @@
          "text": "The project's verification passes on this tree",
          "source": "generic",
          "status": "pass",
-         "evidence": "E-20260115-eebb34",
+         "evidence": "E-20260115-ea3405",
          "why": "",
          "waived_until": ""
         },
@@ -425,7 +434,7 @@
          "text": "A retried order is charged once",
          "source": "task",
          "status": "pass",
-         "evidence": "E-20260115-2ff336",
+         "evidence": "E-20260115-32f81e",
          "why": "",
          "waived_until": ""
         },
@@ -434,7 +443,7 @@
          "text": "The client keeps its order ID on a retry",
          "source": "task",
          "status": "pass",
-         "evidence": "E-20260115-6a24ad",
+         "evidence": "E-20260115-61b207",
          "why": "",
          "waived_until": ""
         },
@@ -457,6 +466,8 @@
       "state": "queued",
       "priority": "P1",
       "severity": "",
+      "harm": "",
+      "why": "no reason given for important",
       "root": "~/shop",
       "branch": "main",
       "in_hand": false,
@@ -496,16 +507,16 @@
     "closed": []
    },
    "evidence": {
-    "E-20260115-2ff336": {
+    "E-20260115-32f81e": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-2ff336",
+      "id": "E-20260115-32f81e",
       "label": "D1",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "sh retry.sh",
       "cwd": ".",
       "started": "2026-01-15T10:25:00Z",
-      "duration_s": 0.02,
+      "duration_s": 0.01,
       "exit_code": 0,
       "timed_out": false,
       "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
@@ -515,20 +526,20 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-2ff336"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-32f81e"
      },
      "integrity": {
       "state": "verified",
-      "seal": "f27bb674a336991e91208b21393a23086e92dca0f8be45e65615a78cba96bf64"
+      "seal": "2e8b2643b126e72e09533d1e210aafdb08ce9b20d6d3189e0c58893b0655661d"
      },
      "recorded_by": null,
      "output": "Single tap: 1   Retry: 1   Separate orders: 2",
      "output_complete": false
     },
-    "E-20260115-6a24ad": {
+    "E-20260115-61b207": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-6a24ad",
+      "id": "E-20260115-61b207",
       "label": "D2",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "grep -q orderId client.js",
@@ -544,20 +555,20 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-6a24ad"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-61b207"
      },
      "integrity": {
       "state": "verified",
-      "seal": "1a458b9c31cb5075890b380910f964f7bc2d5450f20f4bd3dfa2ca22edea08ef"
+      "seal": "652c64b8e372f2bb205a13e7737f7827a0e8921d44bb3a03e07693a6f78818ef"
      },
      "recorded_by": null,
      "output": "",
      "output_complete": false
     },
-    "E-20260115-eebb34": {
+    "E-20260115-ea3405": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-eebb34",
+      "id": "E-20260115-ea3405",
       "label": "verify",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "test -f charge.sh",
@@ -573,11 +584,11 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-eebb34"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-ea3405"
      },
      "integrity": {
       "state": "verified",
-      "seal": "acc037b6d608aafe61224ad6a73bee0795845d2c445804f7b2f0a72000fb7f40"
+      "seal": "e4111129944b0a7e8df2370cdf81b757a168b5ab5a855fee42fc2e34c8c0173c"
      },
      "recorded_by": null,
      "output": "",
@@ -617,6 +628,7 @@
      "name": "Ada",
      "role": "backend engineer"
     },
+    "channels": [],
     "requests": [],
     "asks": [],
     "open": [
@@ -627,6 +639,8 @@
       "state": "queued",
       "priority": "P1",
       "severity": "",
+      "harm": "",
+      "why": "no reason given for important",
       "root": "~/shop",
       "branch": "main",
       "in_hand": false,
@@ -671,6 +685,8 @@
       "state": "done",
       "priority": "P0",
       "severity": "",
+      "harm": "",
+      "why": "no reason given for important",
       "root": "~/shop",
       "branch": "main",
       "in_hand": false,
@@ -726,7 +742,7 @@
          "text": "The project's verification passes on this tree",
          "source": "generic",
          "status": "pass",
-         "evidence": "E-20260115-eebb34",
+         "evidence": "E-20260115-ea3405",
          "why": "",
          "waived_until": ""
         },
@@ -762,7 +778,7 @@
          "text": "A retried order is charged once",
          "source": "task",
          "status": "pass",
-         "evidence": "E-20260115-2ff336",
+         "evidence": "E-20260115-32f81e",
          "why": "",
          "waived_until": ""
         },
@@ -771,7 +787,7 @@
          "text": "The client keeps its order ID on a retry",
          "source": "task",
          "status": "pass",
-         "evidence": "E-20260115-6a24ad",
+         "evidence": "E-20260115-61b207",
          "why": "",
          "waived_until": ""
         },
@@ -790,16 +806,16 @@
     ]
    },
    "evidence": {
-    "E-20260115-2ff336": {
+    "E-20260115-32f81e": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-2ff336",
+      "id": "E-20260115-32f81e",
       "label": "D1",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "sh retry.sh",
       "cwd": ".",
       "started": "2026-01-15T10:25:00Z",
-      "duration_s": 0.02,
+      "duration_s": 0.01,
       "exit_code": 0,
       "timed_out": false,
       "head": "c8a8ab0efad2bb1b4d013f8dfc1c8372504ae5f6",
@@ -809,20 +825,20 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-2ff336"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-32f81e"
      },
      "integrity": {
       "state": "verified",
-      "seal": "f27bb674a336991e91208b21393a23086e92dca0f8be45e65615a78cba96bf64"
+      "seal": "2e8b2643b126e72e09533d1e210aafdb08ce9b20d6d3189e0c58893b0655661d"
      },
      "recorded_by": null,
      "output": "Single tap: 1   Retry: 1   Separate orders: 2",
      "output_complete": false
     },
-    "E-20260115-6a24ad": {
+    "E-20260115-61b207": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-6a24ad",
+      "id": "E-20260115-61b207",
       "label": "D2",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "grep -q orderId client.js",
@@ -838,20 +854,20 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-6a24ad"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-61b207"
      },
      "integrity": {
       "state": "verified",
-      "seal": "1a458b9c31cb5075890b380910f964f7bc2d5450f20f4bd3dfa2ca22edea08ef"
+      "seal": "652c64b8e372f2bb205a13e7737f7827a0e8921d44bb3a03e07693a6f78818ef"
      },
      "recorded_by": null,
      "output": "",
      "output_complete": false
     },
-    "E-20260115-eebb34": {
+    "E-20260115-ea3405": {
      "schema": "harness.evidence/v1",
      "evidence": {
-      "id": "E-20260115-eebb34",
+      "id": "E-20260115-ea3405",
       "label": "verify",
       "task": "T-shop-20260115-charge-each-order-once",
       "command": "test -f charge.sh",
@@ -867,11 +883,11 @@
       "platform": "the machine this was recorded on",
       "artifacts": [],
       "sealed": true,
-      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-eebb34"
+      "path": "~/.harness/engineers/default/evidence/shop/2026-01-15/E-20260115-ea3405"
      },
      "integrity": {
       "state": "verified",
-      "seal": "acc037b6d608aafe61224ad6a73bee0795845d2c445804f7b2f0a72000fb7f40"
+      "seal": "e4111129944b0a7e8df2370cdf81b757a168b5ab5a855fee42fc2e34c8c0173c"
      },
      "recorded_by": null,
      "output": "",
@@ -897,7 +913,7 @@
       "2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.",
       "2026-01-15T10:25:00Z Orders are deduplicated by ID and the retry check passes. Concurrent retries are untested."
      ],
-     "text": "# Handoff — Charge each order once\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Charge each order once (`T-shop-20260115-charge-each-order-once`) |\n| State | done · P0 |\n| Due | 2026-01-15T12:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T10:30:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Goal** — Two taps on Pay must not charge a customer twice\n\n**Conclusion** — A retried order is charged once\n\n**Closed** — at `c8a8ab0efad2`, 2026-01-15T10:30:00Z; passed: acceptance, inbox, approvals, handoff, verify [E-20260115-eebb34], committed, pushed, leases, D1 [E-20260115-2ff336], D2 [E-20260115-6a24ad]\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [x] `D1` A retried order is charged once — check: `sh retry.sh` — passed [E-20260115-2ff336]\n- [x] `D2` The client keeps its order ID on a retry — check: `grep -q orderId client.js` — passed [E-20260115-6a24ad]\n- [x] `D3` Two retries at the same moment charge once — waived until 2026-01-22T10:25:00Z — Needs the staging database; planned with the load test\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n- 2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.\n- 2026-01-15T10:25:00Z Orders are deduplicated by ID and the retry check passes. Concurrent retries are untested.\n"
+     "text": "# Handoff — Charge each order once\n\n<!-- harness:meta:begin — rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Charge each order once (`T-shop-20260115-charge-each-order-once`) |\n| State | done · P0 |\n| Due | 2026-01-15T12:00:00Z |\n| Owner | ada-vm |\n| Branch | `main` |\n| Updated | 2026-01-15T10:30:00Z |\n| Workspace | `~/shop` |\n\n**Repositories** — .\n\n**Goal** — Two taps on Pay must not charge a customer twice\n\n**Conclusion** — A retried order is charged once\n\n**Closed** — at `c8a8ab0efad2`, 2026-01-15T10:30:00Z; passed: acceptance, inbox, approvals, handoff, verify [E-20260115-ea3405], committed, pushed, leases, D1 [E-20260115-32f81e], D2 [E-20260115-61b207]\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [x] `D1` A retried order is charged once — check: `sh retry.sh` — passed [E-20260115-32f81e]\n- [x] `D2` The client keeps its order ID on a retry — check: `grep -q orderId client.js` — passed [E-20260115-61b207]\n- [x] `D3` Two retries at the same moment charge once — waived until 2026-01-22T10:25:00Z — Needs the staging database; planned with the load test\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision — why — alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-01-15T09:00:00Z created\n- 2026-01-15T09:40:00Z Payment works for a single tap. Next: replay the same order twice.\n- 2026-01-15T10:25:00Z Orders are deduplicated by ID and the retry check passes. Concurrent retries are untested.\n"
     }
    }
   }

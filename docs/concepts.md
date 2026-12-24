@@ -74,7 +74,7 @@ key. It is how the same work continues when the executing tool changes (→ [wor
 
 A session starts (or resumes, or is compacted) with the brief: who you are, the time, the task in hand,
 and what in the brief changes what you do next. `harness brief` prints it; the session-start hook injects
-the same text. The budget is `[brief] max_chars` characters (2000 by default).
+the same text. The budget is `[brief] max_chars` characters (2400 by default).
 
 Two layouts exist, chosen by `[brief] mode` in `engineer.toml` or one run with `harness brief --mode`:
 

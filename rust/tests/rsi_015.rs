@@ -7,6 +7,7 @@
 //! mock. Standard library Python only; skipped with a message when no python3 is on PATH. Nothing
 //! here touches the network or the real home.
 
+use harness::util::TempDir;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -60,8 +61,8 @@ fn the_rsi015_tests_hold() {
     assert_eq!(passed, total, "not every RSI-015 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 38,
-        "expected at least 38 RSI-015 tests, got {passed}:\n{stdout}"
+        passed >= 42,
+        "expected at least 42 RSI-015 tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_first_deferred_next_eligible_selected_with_reason_and_exploration_kept",
@@ -85,6 +86,10 @@ fn the_rsi015_tests_hold() {
         "test_pilot_runs_only_registered_step_and_stops_at_question_or_cap",
         "test_pilot_token_cap_stops_before_a_step_would_exceed_it",
         "test_a_mapping_cannot_grant_what_the_timing_decision_does_not",
+        "test_a_mapping_cannot_borrow_another_candidates_timing_decision",
+        "test_a_default_decision_synthesized_by_the_binary_is_not_evidence",
+        "test_an_unreadable_ledger_is_missing_key_evidence_not_replay_only",
+        "test_an_expired_deferral_reports_the_handoff_not_a_stale_review_time",
         "test_the_parents_suggestion_is_first_among_the_eligible",
         "test_pilot_retries_an_inconclusive_comparison_and_settles_each_attempt",
         "test_pilot_without_an_answer_says_so_and_closes_its_task",
@@ -101,10 +106,15 @@ fn the_rsi015_tests_hold() {
 fn the_rsi015_demo_replay_runs_end_to_end() {
     let root = root();
     let script = root.join("experiments/rsi-015/replay.sh");
+    // The replay regenerates the demo results. Send them to a scratch directory (`RSI015_OUT`)
+    // so a test run never rewrites the tracked `experiments/rsi-015/results/`; the script then
+    // compares what it produced with the shipped results and fails if they differ.
+    let out = TempDir::new("rsi015-replay-").expect("a scratch output directory");
     let mut cmd = Command::new("sh");
     cmd.arg(&script).current_dir(&root);
     cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     cmd.env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"));
+    cmd.env("RSI015_OUT", out.path().join("results"));
     let output = cmd.output().expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -125,4 +135,9 @@ fn the_rsi015_demo_replay_runs_end_to_end() {
     assert!(last.contains("all_ok=true"), "demo checks must pass: {last}");
     assert!(stdout.contains("ok - s1 deferred=cand_rsi015_a_doc_fix started=cand_rsi015_b_explore"), "{stdout}");
     assert!(stdout.contains("ok - s3 started=cand_rsi015_a_doc_fix via=re_review"), "{stdout}");
+    // The results the replay just produced in the scratch directory are the shipped ones.
+    assert!(
+        stdout.contains("ok - regenerated results match the shipped experiments/rsi-015/results"),
+        "the replay must compare its output with the tracked results:\n{stdout}"
+    );
 }

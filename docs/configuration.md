@@ -116,7 +116,7 @@ max_highlights = 5           # bold key points: more than this and nothing is ke
 check_hedging = true         # flag vague hedging ("probably", "mostly done", "基本完成") in the opening conclusion
 
 [brief]
-max_chars = 2000             # budget of the session brief
+max_chars = 2400             # budget of the session brief
 mode = "default"             # "default" (recorded layout) | "trimmed" (must-have fields first; RSI-008)
 
 # --- memory ------------------------------------------------------------------------------------

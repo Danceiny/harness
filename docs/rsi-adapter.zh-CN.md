@@ -94,10 +94,14 @@
 ```sh
 harness rsi sample /tmp/rsi-sample                 # generate a self-contained sample candidate
 harness rsi check /tmp/rsi-sample                  # validate the binding, scope and round
-harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (no write to main)
+cd /tmp/rsi-sample/repo                            # adopt runs inside a repository...
+harness task new "Review the sample RSI candidate" # ...with a focused task to hang the ask on
+harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (exit 2; no write to main)
 harness rsi pr /tmp/rsi-sample --out pr.md         # reviewable PR draft (text only; never pushes)
 harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a detached scratch worktree
 ```
+
+样例路径请用绝对路径。`adopt` 把请示挂在聚焦任务上，所以工作目录必须在某个仓库里、手上必须有任务：否则以 `1` 退出（`not inside a repository`，或 `needs a focused task to hang the owner-decision ask on`）。演示时用样例自带的 `repo/` 即可。`task new` 和 `adopt` 会把任务和请示写进工程师主目录；把 `HARNESS_HOME` 设成临时目录，演示就不会进入你自己的主目录。
 
 `harness rsi sample <dir>` 在 `main` 上写一个仓库，base 提交带轮次描述符，一个分离的链接工作树持有候选提交，以及 `manifest.json` 绑定两个 SHA、diff 哈希、允许范围和回滚指令。它只在 `<dir>` 下写入。
 
@@ -187,9 +191,9 @@ harness 不实现 GEPA、OPRO、ACE 或 RRSI 搜索。当那些**输出**携带�
 
 带前三名和理由的历史样例报告在 [`experiments/rsi-009/`](../experiments/rsi-009/README.md)。
 
-市场反馈轮次也可以喂给队列：SELL-07 反馈闭环（[`experiments/sell-07/`](../experiments/sell-07/README.md)）把一轮的漏斗结果映射到一个动作（认知缺口 → 改文案；发布失败 → 改上手引导；真实交付失败 → 作为 #25 的候选；没有需求证据 → 暂停扩张），当走的是真实交付失败分支且 Builder 接受工程建议时，会产出一个候选（`harness.sell.feedback.candidate/v1`），它的 `evolve_entry` 具有 `evolve queue` 条目的形状（`source_kind = repeated-failure`，记录无法估计时为未知预算），以便 RSI 折叠进 `harness evolve queue --json` 或用 `--manual` 打分。该闭环仅离线运行：试运行使用合成数据，保留市场验证 TODO，绝不把试用当作购买；没有改动任何 Rust 核心命令。
+市场反馈轮次也可以喂给队列：SELL-07 反馈闭环（[`experiments/sell-07/`](../experiments/sell-07/README.md)）把一轮的漏斗结果映射到一个动作（认知缺口 → 改文案；发布失败 → 改上手引导；真实交付失败 → 作为 #25 的候选；没有需求证据 → 暂停扩张），当走的是真实交付失败分支且 Builder 接受工程建议时，会产出一个候选（`harness.sell.feedback.candidate/v1`），它的 `evolve_entry` 具有 `evolve queue` 条目的形状（`source_kind = repeated-failure`，记录无法估计时为未知预算）。它是一个与 `harness::evolve::queue::Entry` 同形的文件（`rust/tests/sell07.rs` 会反序列化它），不是真实队列里的条目：`harness evolve queue` 没有导入路径，`harness evolve queue --manual` 和 `harness evolve reject` 会拒绝真实队列里没有的 id。它的 id（`Q-sell07-…`）也与真实队列的 `Q-<8 位十六进制>` 不同。该闭环仅离线运行：试运行使用合成数据，保留市场验证 TODO，绝不把试用当作购买；没有改动任何 Rust 核心命令。
 
-客户试用窗口也可以同样进入队列：SELL-08 试用窗口样例（[`experiments/sell-08/`](../experiments/sell-08/README.md)）复用 SELL-07 的机会 id、受众、渠道和试用动作，记录观察窗口起止与时区、准备与复验耗时、错过窗口会失去什么和最小可回退替代动作，并把首次合格交付、再次使用和付费分开记（未知金额写 `unknown`，绝不写 0）。同一机会只入队一次，条目形状同 `evolve queue`（`source_kind = trial-window`，估算未知，分数为 null）；窗口在下次复查前结束就立即重评并安排可回退小试验（或交负责人），窗口尚有余量且上游有可核对改动则暂缓完整开发。它的 `experiments/sell-08/samples/timing.json` 用 `harness evolve queue --timing` 回放同一批窗口事实。仅合成数据：不发布、不联系客户、无遥测、不宣称已付费。
+客户试用窗口也可以同样进入队列：SELL-08 试用窗口样例（[`experiments/sell-08/`](../experiments/sell-08/README.md)）复用 SELL-07 的机会 id、受众、渠道和试用动作，记录观察窗口起止与时区、准备与复验耗时、错过窗口会失去什么和最小可回退替代动作，并把首次合格交付、再次使用和付费分开记（未知金额写 `unknown`，绝不写 0）。同一机会只在样例自己的队列文件里入队一次，条目与 `harness::evolve::queue::Entry` 同形（`source_kind = trial-window`，估算未知，分数为 null），同样不进入真实队列；窗口在下次复查前结束就立即重评并安排可回退小试验（或交负责人），窗口尚有余量且上游有可核对改动则暂缓完整开发，暂缓以 RSI-014 记录（`harness.rsi014.deferral/v1`）输出（金额预算未知，RSI-014 会点名这几项）。它的 `experiments/sell-08/samples/timing.json` 用 `harness evolve queue --timing` 回放同一批窗口事实。仅合成数据：不发布、不联系客户、无遥测、不宣称已付费。
 
 ## 何时开工（RSI-013）
 

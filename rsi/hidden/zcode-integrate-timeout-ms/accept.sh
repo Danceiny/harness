@@ -45,7 +45,12 @@ else
 fi
 
 run doctor > "$ROOT/doctor.out" 2>&1
-if grep -F -q -- "ZCode [documented]: wired in (user)" "$ROOT/doctor.out"; then
+# Amended 2026-12-24 (rsi/README.md records why). The frozen assertion read
+# `ZCode [enforced]: wired in (user)`; commit 2b7097b rewrote it to `[documented]` to follow main,
+# which broke the seed against its own fixing tree, where doctor prints `[enforced]`. This seed is
+# about the hook timeout being read in the right field so a wired ZCode counts as wired — not
+# about the policy level in brackets, which main lowered later. Assert the fact, not the label.
+if grep -F -- "ZCode" "$ROOT/doctor.out" | grep -F -q -- "wired in (user)"; then
   ok "doctor reports ZCode wired in"
 else
   bad "doctor reports ZCode wired in" "$(grep -F 'ZCode' "$ROOT/doctor.out" | head -1)"

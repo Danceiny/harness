@@ -1417,6 +1417,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 ),
                 flag("always", "and from now on: a standing grant for exactly this"),
                 opt("note", ""),
+                opt("shown", "the request's digest in `--json`: refuse if it has changed since"),
             ],
             vec![
                 text("id", ""),
@@ -1428,8 +1429,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth deny",
             "Deny a request (human only).",
             false,
-            vec![opt("note", "")],
+            vec![
+                opt("note", ""),
+                opt("shown", "the request's digest in `--json`: refuse if it has changed since"),
+            ],
             vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "auth channel",
+            "Let a program of yours pass on your answers, such as the desktop app (human only, in a terminal).",
+            false,
+            vec![flag("remove", "stop accepting answers through it")],
+            vec![text("name", "the name it answers under; `desktop` is the desktop app")],
         );
         entry(
             &mut all,

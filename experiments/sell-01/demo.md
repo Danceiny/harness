@@ -86,18 +86,21 @@ sh experiments/sell-01/demo.sh
 
 ## 复跑命令（逐步，等价于 `demo.sh`）
 
+> 2026-12-24 复核（main `ec499cd`）：原块用 `git fetch "$PWD" <sha>`，在浅克隆里会被拒（`shallow roots are not allowed to be updated`，
+> 随后 `FETCH_HEAD` 不是提交）。现改为 `--depth=1 "file://$PWD"`，浅克隆与完整克隆都能用；浅克隆须仍包含 `cb50517` 与 `2b710a9^`。
+
 ```sh
 export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
 W=/tmp/sell-01-demo            # 短路径；不要用 macOS 的 $TMPDIR
 rm -rf "$W" && mkdir -p "$W"
 
 # 1) 旧版（cb50517）
-git init -q "$W/old" && git -C "$W/old" fetch -q "$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
+git init -q "$W/old" && git -C "$W/old" fetch -q --depth=1 "file://$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
 git -C "$W/old" checkout -q -b old FETCH_HEAD
 (cd "$W/old/rust" && cargo build --locked --offline)        # 产物在 $W/old/target/debug/harness
 
 # 2) 候选（cb50517 + candidate.diff）
-git init -q "$W/candidate" && git -C "$W/candidate" fetch -q "$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
+git init -q "$W/candidate" && git -C "$W/candidate" fetch -q --depth=1 "file://$PWD" cb505175c0f8cdbafaeee90572414bfe340c5d3c
 git -C "$W/candidate" checkout -q -b candidate FETCH_HEAD
 git -C "$W/candidate" apply "$PWD/experiments/rsi-000/candidate.diff"
 (cd "$W/candidate/rust" && cargo build --locked --offline)  # 产物在 $W/candidate/target/debug/harness

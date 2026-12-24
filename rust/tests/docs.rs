@@ -1121,3 +1121,15 @@ fn the_examples_are_what_their_readme_lists_and_they_load() {
         "{tomls} TOML files, {scripts} scripts"
     );
 }
+
+#[test]
+fn disposable_worktrees_do_not_accumulate_compiler_sessions() {
+    let manifest = include_str!("../Cargo.toml").parse::<toml::Table>().unwrap();
+    for profile in ["dev", "test"] {
+        assert_eq!(
+            manifest["profile"][profile]["incremental"].as_bool(),
+            Some(false),
+            "{profile} builds must opt in to persistent incremental state"
+        );
+    }
+}

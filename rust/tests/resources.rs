@@ -176,6 +176,26 @@ fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
 }
 
 #[test]
+fn inventory_existing_outputs_without_adopting_them() {
+    let tmp = TempDir::new("resource-stock-").unwrap();
+    let h = tmp.path();
+    let root = h.join("target");
+    fs::create_dir_all(root.join("debug/deps")).unwrap();
+    fs::write(root.join(".rustc_info.json"), "{}").unwrap();
+    let keep = root.join("debug/deps/existing");
+    fs::write(&keep, vec![42u8; 65536]).unwrap();
+    symlink(h, root.join("debug/incremental")).unwrap();
+    let external = report(h, &["disk", "--path", "target", "--apply"]);
+    let entry = &external["entries"][0];
+    assert_eq!(entry["disposition"], "observe_only");
+    assert_eq!(entry["removed"], false);
+    let parts = &entry["cargo_components"];
+    assert!(parts[0]["kib"].as_u64().unwrap() > 0);
+    assert_eq!(parts[1]["skipped"], true);
+    assert_eq!(fs::read(keep).unwrap(), vec![42u8; 65536]);
+}
+
+#[test]
 fn adaptive_uses_existing_locks_and_respects_ceilings() {
     let tmp = TempDir::new("adaptive-").unwrap();
     let home = tmp.path();

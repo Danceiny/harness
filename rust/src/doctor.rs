@@ -9,6 +9,7 @@
 //! whether a repository has been adopted — a repository needs nothing installed to be worked in.
 use std::ffi::CString;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -146,15 +147,18 @@ fn advice(obstacle: &str, command: impl FnOnce() -> String) -> String {
     }
 }
 
-fn disk_free(path: &Path) -> Option<u64> {
-    let target = CString::new(path.to_string_lossy().into_owned()).ok()?;
+fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    let target = CString::new(path.as_os_str().as_bytes()).ok()?;
     #[cfg(target_os = "macos")]
     {
         let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
         if unsafe { libc::statfs(target.as_ptr(), &mut stat) } != 0 {
             return None;
         }
-        Some((stat.f_bsize as u64).saturating_mul(stat.f_bavail as u64))
+        let unit = stat.f_bsize as u64;
+        let capacity = unit.checked_mul(stat.f_blocks as u64)?;
+        let free = unit.checked_mul(stat.f_bavail as u64)?;
+        (capacity > 0 && free <= capacity).then_some((capacity, free))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -162,12 +166,12 @@ fn disk_free(path: &Path) -> Option<u64> {
         if unsafe { libc::statvfs(target.as_ptr(), &mut stat) } != 0 {
             return None;
         }
-        Some((stat.f_frsize as u64).saturating_mul(stat.f_bavail as u64))
+        let unit = stat.f_frsize as u64;
+        let capacity = unit.checked_mul(stat.f_blocks as u64)?;
+        let free = unit.checked_mul(stat.f_bavail as u64)?;
+        (capacity > 0 && free <= capacity).then_some((capacity, free))
     }
 }
-
-/// Two gibibytes: enough for a day of evidence, logs and build caches.
-const LOW_DISK: u64 = 2 * 1024 * 1024 * 1024;
 
 pub fn run(project: Option<&Project>) -> Report {
     let mut report = Report::new();
@@ -804,15 +808,28 @@ pub fn run(project: Option<&Project>) -> Report {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| home.clone())
     };
-    if let Some(free) = disk_free(&probe) {
+    if let Some((capacity, free, low)) = disk_space(&probe).and_then(|(capacity, free)| {
+        crate::disk_budget::watermarks(capacity, None, None).map(|(low, _)| (capacity, free, low))
+    }) {
         report.add(
-            if free > LOW_DISK { OK } else { WARN },
-            format!("disk free: {}", util::human_size(free)),
-            if free > LOW_DISK {
+            if free > low { OK } else { WARN },
+            format!(
+                "disk free: {} of {} (capacity-only warning at {})",
+                util::human_size(free),
+                util::human_size(capacity),
+                util::human_size(low)
+            ),
+            if free > low {
                 ""
             } else {
-                "low: `harness gc`, then clean build caches"
+                "low: inspect disk usage and idle build caches"
             },
+        );
+    } else {
+        report.add(
+            WARN,
+            "disk capacity unavailable",
+            "check the engineer home filesystem",
         );
     }
     report

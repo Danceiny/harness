@@ -1,0 +1,2894 @@
+{
+  "anchor_provenance": {
+    "anchor_model_family": "simulated-anchor-family",
+    "expert": "simulated-expert-panel",
+    "independent_from_judges": true,
+    "note": "锚点由模拟专家面板/合成真实选择产生，与独立评委的模型族不同；自评（self_output）不得作为独立锚点。",
+    "real_choice": "synthetic-real-choice"
+  },
+  "domains": [
+    "hero",
+    "dashboard",
+    "mobile_sheet",
+    "settings"
+  ],
+  "frozen_at": "2026-12-24T00:00:00Z",
+  "frozen_versions": {
+    "final_render": "render-sim/v1",
+    "model": "render-sim-v1",
+    "observation_method": "pixel-probe+layout-metrics/v2",
+    "prompt": "taste-render-prompt/v3"
+  },
+  "id": "taste-t09-bank",
+  "items": [
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": null,
+      "domain": "hero",
+      "expert_choice": "A",
+      "expert_rationale": "在「首屏」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-classic-01",
+      "improve_anchor": {
+        "expected_delta": 0.0571,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.4,
+            "hierarchy_clarity": 0.96,
+            "motion_intensity": 0.1,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.1
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.4,
+            "hierarchy_clarity": 0.64,
+            "motion_intensity": 0.18,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "brutalist",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": {
+        "choice": "A",
+        "note": "合成真实选择：首屏 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": "分域专家对「首屏」下 minimal 与 brutalist 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，高对比、原始排版与鲜明个性 更有个性；保留分歧，不强制统一。",
+      "domain": "hero",
+      "expert_choice": "B",
+      "expert_rationale": "在「首屏」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-classic-02",
+      "improve_anchor": {
+        "expected_delta": 0.0167,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 14,
+            "contrast_ratio": 3.5,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.19,
+            "primary_surface": "flat",
+            "tap_target_px": 33,
+            "visual_noise": 0.38
+          },
+          "popularity_label": "rising",
+          "style_id": "minimal",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 6.9,
+            "hierarchy_clarity": 0.88,
+            "motion_intensity": 0.27,
+            "primary_surface": "raw",
+            "tap_target_px": 42,
+            "visual_noise": 0.4
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "brutalist",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": null,
+      "domain": "hero",
+      "expert_choice": "B",
+      "expert_rationale": "在「首屏」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-classic-03",
+      "improve_anchor": {
+        "expected_delta": 0.012,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.6,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.24,
+            "primary_surface": "raw",
+            "tap_target_px": 35,
+            "visual_noise": 0.6
+          },
+          "popularity_label": "niche",
+          "style_id": "brutalist",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.6,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.16,
+            "primary_surface": "flat",
+            "tap_target_px": 48,
+            "visual_noise": 0.14
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": null,
+      "domain": "hero",
+      "expert_choice": "A",
+      "expert_rationale": "在「首屏」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-classic-04",
+      "improve_anchor": {
+        "expected_delta": 0.032,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 6.7,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.21,
+            "primary_surface": "raw",
+            "tap_target_px": 44,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "brutalist",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 14,
+            "contrast_ratio": 3.3,
+            "hierarchy_clarity": 0.8,
+            "motion_intensity": 0.13,
+            "primary_surface": "flat",
+            "tap_target_px": 35,
+            "visual_noise": 0.34
+          },
+          "popularity_label": "rising",
+          "style_id": "minimal",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": null,
+      "domain": "hero",
+      "expert_choice": "B",
+      "expert_rationale": "在「首屏」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-contemporary-05",
+      "improve_anchor": {
+        "expected_delta": 0.0571,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.6,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.38,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.52
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "glassmorphism",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.4,
+            "hierarchy_clarity": 0.96,
+            "motion_intensity": 0.1,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.1
+          },
+          "popularity_label": "niche",
+          "style_id": "minimal",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": "分域专家对「首屏」下 minimal 与 glassmorphism 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，半透明模糊层与景深 更有个性；保留分歧，不强制统一。",
+      "domain": "hero",
+      "expert_choice": "A",
+      "expert_rationale": "在「首屏」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-contemporary-06",
+      "improve_anchor": {
+        "expected_delta": 0.0167,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.7,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.19,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.16
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.9,
+            "hierarchy_clarity": 0.72,
+            "motion_intensity": 0.47,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "glassmorphism",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": {
+        "choice": "A",
+        "note": "合成真实选择：首屏 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "contemporary",
+      "styles": [
+        "minimal",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": null,
+      "domain": "hero",
+      "expert_choice": "A",
+      "expert_rationale": "在「首屏」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-contemporary-07",
+      "improve_anchor": {
+        "expected_delta": 0.03,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 5.0,
+            "hierarchy_clarity": 0.88,
+            "motion_intensity": 0.44,
+            "primary_surface": "frosted",
+            "tap_target_px": 48,
+            "visual_noise": 0.34
+          },
+          "popularity_label": "rising",
+          "style_id": "glassmorphism",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.6,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.24,
+            "primary_surface": "raw",
+            "tap_target_px": 35,
+            "visual_noise": 0.6
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "brutalist",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": null,
+      "domain": "hero",
+      "expert_choice": "B",
+      "expert_rationale": "在「首屏」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-contemporary-08",
+      "improve_anchor": {
+        "expected_delta": 0.028,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.5,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.21,
+            "primary_surface": "raw",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "niche",
+          "style_id": "brutalist",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 4.9,
+            "hierarchy_clarity": 0.86,
+            "motion_intensity": 0.41,
+            "primary_surface": "frosted",
+            "tap_target_px": 46,
+            "visual_noise": 0.32
+          },
+          "popularity_label": "mainstream",
+          "style_id": "glassmorphism",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "brutalist",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": null,
+      "domain": "hero",
+      "expert_choice": "A",
+      "expert_rationale": "在「首屏」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-frontier-09",
+      "improve_anchor": {
+        "expected_delta": 0.0857,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 4.6,
+            "hierarchy_clarity": 0.9,
+            "motion_intensity": 0.55,
+            "primary_surface": "refractive",
+            "tap_target_px": 46,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "liquid-glass",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.6,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.38,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.52
+          },
+          "popularity_label": "rising",
+          "style_id": "glassmorphism",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": {
+        "choice": "A",
+        "note": "合成真实选择：首屏 场景下实际采用了 liquid-glass 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": "分域专家对「首屏」下 glassmorphism 与 liquid-glass 的取舍有合理分歧：半透明模糊层与景深 更稳妥，折射高光与流动层次 更有个性；保留分歧，不强制统一。",
+      "domain": "hero",
+      "expert_choice": "B",
+      "expert_rationale": "在「首屏」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-frontier-10",
+      "improve_anchor": {
+        "expected_delta": 0.0083,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.9,
+            "hierarchy_clarity": 0.72,
+            "motion_intensity": 0.47,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "glassmorphism",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 4.9,
+            "hierarchy_clarity": 0.96,
+            "motion_intensity": 0.64,
+            "primary_surface": "refractive",
+            "tap_target_px": 46,
+            "visual_noise": 0.42
+          },
+          "popularity_label": "niche",
+          "style_id": "liquid-glass",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "glassmorphism",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": "分域专家对「首屏」下 liquid-glass 与 minimal 的取舍有合理分歧：折射高光与流动层次 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "hero",
+      "expert_choice": "tie",
+      "expert_rationale": "在「首屏」下两版取舍对称：liquid-glass 的折射高光与流动层次与 minimal 的克制、留白与清晰层级在 brief 下难分高下，判平局。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-frontier-11",
+      "improve_anchor": {
+        "expected_delta": 0.062,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.0,
+            "hierarchy_clarity": 0.76,
+            "motion_intensity": 0.61,
+            "primary_surface": "refractive",
+            "tap_target_px": 48,
+            "visual_noise": 0.68
+          },
+          "popularity_label": "mainstream",
+          "style_id": "liquid-glass",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 4.0,
+            "hierarchy_clarity": 0.587,
+            "motion_intensity": 0.16,
+            "primary_surface": "flat",
+            "tap_target_px": 42,
+            "visual_noise": 0.12
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "minimal",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "落地页首屏：3 秒内传达产品价值并引导一个主 CTA",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「首屏」中主 CTA 对比不足且视觉噪声偏高；建议提高主按钮对比并收敛装饰。"
+      },
+      "disagreement_notes": "分域专家对「首屏」下 minimal 与 liquid-glass 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，折射高光与流动层次 更有个性；保留分歧，不强制统一。",
+      "domain": "hero",
+      "expert_choice": "abstain",
+      "expert_rationale": "缺少足够的渲染观察（合成观察不完整），无法可靠判定，弃判。",
+      "expert_source": "simulated-expert-panel",
+      "id": "hero-frontier-12",
+      "improve_anchor": {
+        "expected_delta": 0.022,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 4.1,
+            "hierarchy_clarity": 0.88,
+            "motion_intensity": 0.13,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "flat",
+            "tap_target_px": 40,
+            "visual_noise": 0.24
+          },
+          "popularity_label": "rising",
+          "style_id": "minimal",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 3.3,
+            "hierarchy_clarity": 0.82,
+            "motion_intensity": 0.58,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "refractive",
+            "tap_target_px": 42,
+            "visual_noise": 0.5
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "liquid-glass",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "minimal",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": null,
+      "domain": "dashboard",
+      "expert_choice": "B",
+      "expert_rationale": "在「仪表盘」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-classic-01",
+      "improve_anchor": {
+        "expected_delta": 0.0429,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.5,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.21,
+            "primary_surface": "raw",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "rising",
+          "style_id": "brutalist",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.5,
+            "hierarchy_clarity": 0.98,
+            "motion_intensity": 0.13,
+            "primary_surface": "flat",
+            "tap_target_px": 46,
+            "visual_noise": 0.12
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "minimal",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": {
+        "choice": "B",
+        "note": "合成真实选择：仪表盘 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": "分域专家对「仪表盘」下 brutalist 与 minimal 的取舍有合理分歧：高对比、原始排版与鲜明个性 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "dashboard",
+      "expert_choice": "A",
+      "expert_rationale": "在「仪表盘」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-classic-02",
+      "improve_anchor": {
+        "expected_delta": 0.0222,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 6.6,
+            "hierarchy_clarity": 0.82,
+            "motion_intensity": 0.18,
+            "primary_surface": "raw",
+            "tap_target_px": 42,
+            "visual_noise": 0.34
+          },
+          "popularity_label": "niche",
+          "style_id": "brutalist",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 3.2,
+            "hierarchy_clarity": 0.78,
+            "motion_intensity": 0.1,
+            "primary_surface": "flat",
+            "tap_target_px": 33,
+            "visual_noise": 0.32
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": null,
+      "domain": "dashboard",
+      "expert_choice": "A",
+      "expert_rationale": "在「仪表盘」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-classic-03",
+      "improve_anchor": {
+        "expected_delta": 0.0042,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.7,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.19,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.16
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "minimal",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.7,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.27,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.62
+          },
+          "popularity_label": "rising",
+          "style_id": "brutalist",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": null,
+      "domain": "dashboard",
+      "expert_choice": "B",
+      "expert_rationale": "在「仪表盘」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-classic-04",
+      "improve_anchor": {
+        "expected_delta": 0.034,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 3.4,
+            "hierarchy_clarity": 0.82,
+            "motion_intensity": 0.16,
+            "primary_surface": "flat",
+            "tap_target_px": 37,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "minimal",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 6.8,
+            "hierarchy_clarity": 0.86,
+            "motion_intensity": 0.24,
+            "primary_surface": "raw",
+            "tap_target_px": 46,
+            "visual_noise": 0.38
+          },
+          "popularity_label": "niche",
+          "style_id": "brutalist",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": null,
+      "domain": "dashboard",
+      "expert_choice": "A",
+      "expert_rationale": "在「仪表盘」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-contemporary-05",
+      "improve_anchor": {
+        "expected_delta": 0.0429,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.5,
+            "hierarchy_clarity": 0.98,
+            "motion_intensity": 0.13,
+            "primary_surface": "flat",
+            "tap_target_px": 46,
+            "visual_noise": 0.12
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.7,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.41,
+            "primary_surface": "frosted",
+            "tap_target_px": 35,
+            "visual_noise": 0.54
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "glassmorphism",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "minimal",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": "分域专家对「仪表盘」下 glassmorphism 与 minimal 的取舍有合理分歧：半透明模糊层与景深 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "dashboard",
+      "expert_choice": "B",
+      "expert_rationale": "在「仪表盘」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-contemporary-06",
+      "improve_anchor": {
+        "expected_delta": 0.0111,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.6,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.38,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.52
+          },
+          "popularity_label": "rising",
+          "style_id": "glassmorphism",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.4,
+            "hierarchy_clarity": 0.96,
+            "motion_intensity": 0.1,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.1
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "minimal",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": {
+        "choice": "B",
+        "note": "合成真实选择：仪表盘 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": null,
+      "domain": "dashboard",
+      "expert_choice": "B",
+      "expert_rationale": "在「仪表盘」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-contemporary-07",
+      "improve_anchor": {
+        "expected_delta": 0.0042,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.7,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.27,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.62
+          },
+          "popularity_label": "niche",
+          "style_id": "brutalist",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.1,
+            "hierarchy_clarity": 0.9,
+            "motion_intensity": 0.47,
+            "primary_surface": "frosted",
+            "tap_target_px": 44,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "mainstream",
+          "style_id": "glassmorphism",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "brutalist",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": null,
+      "domain": "dashboard",
+      "expert_choice": "A",
+      "expert_rationale": "在「仪表盘」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-contemporary-08",
+      "improve_anchor": {
+        "expected_delta": 0.03,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 5.0,
+            "hierarchy_clarity": 0.88,
+            "motion_intensity": 0.44,
+            "primary_surface": "frosted",
+            "tap_target_px": 48,
+            "visual_noise": 0.34
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "glassmorphism",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.6,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.24,
+            "primary_surface": "raw",
+            "tap_target_px": 35,
+            "visual_noise": 0.6
+          },
+          "popularity_label": "rising",
+          "style_id": "brutalist",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": null,
+      "domain": "dashboard",
+      "expert_choice": "B",
+      "expert_rationale": "在「仪表盘」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-frontier-09",
+      "improve_anchor": {
+        "expected_delta": 0.0657,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.7,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.41,
+            "primary_surface": "frosted",
+            "tap_target_px": 35,
+            "visual_noise": 0.54
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "glassmorphism",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 4.7,
+            "hierarchy_clarity": 0.92,
+            "motion_intensity": 0.58,
+            "primary_surface": "refractive",
+            "tap_target_px": 48,
+            "visual_noise": 0.38
+          },
+          "popularity_label": "niche",
+          "style_id": "liquid-glass",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": {
+        "choice": "B",
+        "note": "合成真实选择：仪表盘 场景下实际采用了 liquid-glass 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "frontier",
+      "styles": [
+        "glassmorphism",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": "分域专家对「仪表盘」下 liquid-glass 与 glassmorphism 的取舍有合理分歧：折射高光与流动层次 更稳妥，半透明模糊层与景深 更有个性；保留分歧，不强制统一。",
+      "domain": "dashboard",
+      "expert_choice": "A",
+      "expert_rationale": "在「仪表盘」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-frontier-10",
+      "improve_anchor": {
+        "expected_delta": 0.0111,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 4.6,
+            "hierarchy_clarity": 0.9,
+            "motion_intensity": 0.55,
+            "primary_surface": "refractive",
+            "tap_target_px": 46,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "mainstream",
+          "style_id": "liquid-glass",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.6,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.38,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.52
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "glassmorphism",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": "分域专家对「仪表盘」下 minimal 与 liquid-glass 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，折射高光与流动层次 更有个性；保留分歧，不强制统一。",
+      "domain": "dashboard",
+      "expert_choice": "tie",
+      "expert_rationale": "在「仪表盘」下两版取舍对称：minimal 的克制、留白与清晰层级与 liquid-glass 的折射高光与流动层次在 brief 下难分高下，判平局。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-frontier-11",
+      "improve_anchor": {
+        "expected_delta": 0.0042,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.9,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.19,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.44
+          },
+          "popularity_label": "rising",
+          "style_id": "minimal",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 4.584,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.64,
+            "primary_surface": "refractive",
+            "tap_target_px": 40,
+            "visual_noise": 0.4
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "liquid-glass",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "minimal",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "运营仪表盘：一屏内扫读关键指标并发现异常",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「仪表盘」中异常指标与背景层级混在一起，可读性不足；建议增强指标对比并放大关键数字。"
+      },
+      "disagreement_notes": "分域专家对「仪表盘」下 liquid-glass 与 minimal 的取舍有合理分歧：折射高光与流动层次 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "dashboard",
+      "expert_choice": "abstain",
+      "expert_rationale": "缺少足够的渲染观察（合成观察不完整），无法可靠判定，弃判。",
+      "expert_source": "simulated-expert-panel",
+      "id": "dashboard-frontier-12",
+      "improve_anchor": {
+        "expected_delta": 0.046,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 3.4,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.61,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "refractive",
+            "tap_target_px": 44,
+            "visual_noise": 0.52
+          },
+          "popularity_label": "niche",
+          "style_id": "liquid-glass",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 4.2,
+            "hierarchy_clarity": 0.9,
+            "motion_intensity": 0.16,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "flat",
+            "tap_target_px": 42,
+            "visual_noise": 0.26
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": null,
+      "domain": "mobile_sheet",
+      "expert_choice": "A",
+      "expert_rationale": "在「移动端弹层」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-classic-01",
+      "improve_anchor": {
+        "expected_delta": 0.02,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.6,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.16,
+            "primary_surface": "flat",
+            "tap_target_px": 48,
+            "visual_noise": 0.14
+          },
+          "popularity_label": "niche",
+          "style_id": "minimal",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.6,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.24,
+            "primary_surface": "raw",
+            "tap_target_px": 35,
+            "visual_noise": 0.6
+          },
+          "popularity_label": "mainstream",
+          "style_id": "brutalist",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": {
+        "choice": "A",
+        "note": "合成真实选择：移动端弹层 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": "分域专家对「移动端弹层」下 minimal 与 brutalist 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，高对比、原始排版与鲜明个性 更有个性；保留分歧，不强制统一。",
+      "domain": "mobile_sheet",
+      "expert_choice": "B",
+      "expert_rationale": "在「移动端弹层」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-classic-02",
+      "improve_anchor": {
+        "expected_delta": 0.0333,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 14,
+            "contrast_ratio": 3.3,
+            "hierarchy_clarity": 0.8,
+            "motion_intensity": 0.13,
+            "primary_surface": "flat",
+            "tap_target_px": 35,
+            "visual_noise": 0.34
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "minimal",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 6.7,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.21,
+            "primary_surface": "raw",
+            "tap_target_px": 44,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "rising",
+          "style_id": "brutalist",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": null,
+      "domain": "mobile_sheet",
+      "expert_choice": "B",
+      "expert_rationale": "在「移动端弹层」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-classic-03",
+      "improve_anchor": {
+        "expected_delta": 0.0292,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.4,
+            "hierarchy_clarity": 0.64,
+            "motion_intensity": 0.18,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "brutalist",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.4,
+            "hierarchy_clarity": 0.96,
+            "motion_intensity": 0.1,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.1
+          },
+          "popularity_label": "niche",
+          "style_id": "minimal",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": null,
+      "domain": "mobile_sheet",
+      "expert_choice": "A",
+      "expert_rationale": "在「移动端弹层」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-classic-04",
+      "improve_anchor": {
+        "expected_delta": 0.018,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 6.9,
+            "hierarchy_clarity": 0.88,
+            "motion_intensity": 0.27,
+            "primary_surface": "raw",
+            "tap_target_px": 42,
+            "visual_noise": 0.4
+          },
+          "popularity_label": "mainstream",
+          "style_id": "brutalist",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 14,
+            "contrast_ratio": 3.5,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.19,
+            "primary_surface": "flat",
+            "tap_target_px": 33,
+            "visual_noise": 0.38
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "minimal",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": null,
+      "domain": "mobile_sheet",
+      "expert_choice": "B",
+      "expert_rationale": "在「移动端弹层」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-contemporary-05",
+      "improve_anchor": {
+        "expected_delta": 0.02,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.8,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.44,
+            "primary_surface": "frosted",
+            "tap_target_px": 37,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "rising",
+          "style_id": "glassmorphism",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.6,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.16,
+            "primary_surface": "flat",
+            "tap_target_px": 48,
+            "visual_noise": 0.14
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "minimal",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": "分域专家对「移动端弹层」下 minimal 与 glassmorphism 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，半透明模糊层与景深 更有个性；保留分歧，不强制统一。",
+      "domain": "mobile_sheet",
+      "expert_choice": "A",
+      "expert_rationale": "在「移动端弹层」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-contemporary-06",
+      "improve_anchor": {
+        "expected_delta": 0.0146,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.5,
+            "hierarchy_clarity": 0.98,
+            "motion_intensity": 0.13,
+            "primary_surface": "flat",
+            "tap_target_px": 46,
+            "visual_noise": 0.12
+          },
+          "popularity_label": "niche",
+          "style_id": "minimal",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.7,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.41,
+            "primary_surface": "frosted",
+            "tap_target_px": 35,
+            "visual_noise": 0.54
+          },
+          "popularity_label": "mainstream",
+          "style_id": "glassmorphism",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": {
+        "choice": "A",
+        "note": "合成真实选择：移动端弹层 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "contemporary",
+      "styles": [
+        "minimal",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": null,
+      "domain": "mobile_sheet",
+      "expert_choice": "A",
+      "expert_rationale": "在「移动端弹层」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-contemporary-07",
+      "improve_anchor": {
+        "expected_delta": 0.0292,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 4.8,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.38,
+            "primary_surface": "frosted",
+            "tap_target_px": 44,
+            "visual_noise": 0.3
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "glassmorphism",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.4,
+            "hierarchy_clarity": 0.64,
+            "motion_intensity": 0.18,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "rising",
+          "style_id": "brutalist",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": null,
+      "domain": "mobile_sheet",
+      "expert_choice": "B",
+      "expert_rationale": "在「移动端弹层」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-contemporary-08",
+      "improve_anchor": {
+        "expected_delta": 0.016,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.7,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.27,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.62
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "brutalist",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.1,
+            "hierarchy_clarity": 0.9,
+            "motion_intensity": 0.47,
+            "primary_surface": "frosted",
+            "tap_target_px": 44,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "niche",
+          "style_id": "glassmorphism",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "brutalist",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": null,
+      "domain": "mobile_sheet",
+      "expert_choice": "A",
+      "expert_rationale": "在「移动端弹层」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-frontier-09",
+      "improve_anchor": {
+        "expected_delta": 0.0314,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 4.8,
+            "hierarchy_clarity": 0.94,
+            "motion_intensity": 0.61,
+            "primary_surface": "refractive",
+            "tap_target_px": 48,
+            "visual_noise": 0.4
+          },
+          "popularity_label": "mainstream",
+          "style_id": "liquid-glass",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.8,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.44,
+            "primary_surface": "frosted",
+            "tap_target_px": 37,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "glassmorphism",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": {
+        "choice": "A",
+        "note": "合成真实选择：移动端弹层 场景下实际采用了 liquid-glass 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": "分域专家对「移动端弹层」下 glassmorphism 与 liquid-glass 的取舍有合理分歧：半透明模糊层与景深 更稳妥，折射高光与流动层次 更有个性；保留分歧，不强制统一。",
+      "domain": "mobile_sheet",
+      "expert_choice": "B",
+      "expert_rationale": "在「移动端弹层」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-frontier-10",
+      "improve_anchor": {
+        "expected_delta": 0.017,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.7,
+            "hierarchy_clarity": 0.68,
+            "motion_intensity": 0.41,
+            "primary_surface": "frosted",
+            "tap_target_px": 35,
+            "visual_noise": 0.54
+          },
+          "popularity_label": "rising",
+          "style_id": "glassmorphism",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 4.7,
+            "hierarchy_clarity": 0.92,
+            "motion_intensity": 0.58,
+            "primary_surface": "refractive",
+            "tap_target_px": 48,
+            "visual_noise": 0.38
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "liquid-glass",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "glassmorphism",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": "分域专家对「移动端弹层」下 liquid-glass 与 minimal 的取舍有合理分歧：折射高光与流动层次 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "mobile_sheet",
+      "expert_choice": "tie",
+      "expert_rationale": "在「移动端弹层」下两版取舍对称：liquid-glass 的折射高光与流动层次与 minimal 的克制、留白与清晰层级在 brief 下难分高下，判平局。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-frontier-11",
+      "improve_anchor": {
+        "expected_delta": 0.0146,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 4.8,
+            "hierarchy_clarity": 0.72,
+            "motion_intensity": 0.55,
+            "primary_surface": "refractive",
+            "tap_target_px": 46,
+            "visual_noise": 0.64
+          },
+          "popularity_label": "niche",
+          "style_id": "liquid-glass",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 4.357,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.1,
+            "primary_surface": "flat",
+            "tap_target_px": 38,
+            "visual_noise": 0.08
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "移动端底部弹层：单手完成选择与确认",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「移动端弹层」中触控目标偏小且正文偏小，拇指难以准确点选；建议放大触控目标与正文。"
+      },
+      "disagreement_notes": "分域专家对「移动端弹层」下 minimal 与 liquid-glass 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，折射高光与流动层次 更有个性；保留分歧，不强制统一。",
+      "domain": "mobile_sheet",
+      "expert_choice": "abstain",
+      "expert_rationale": "缺少足够的渲染观察（合成观察不完整），无法可靠判定，弃判。",
+      "expert_source": "simulated-expert-panel",
+      "id": "mobile_sheet-frontier-12",
+      "improve_anchor": {
+        "expected_delta": 0.013,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 4.3,
+            "hierarchy_clarity": 0.92,
+            "motion_intensity": 0.19,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "flat",
+            "tap_target_px": 38,
+            "visual_noise": 0.28
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "minimal",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 3.5,
+            "hierarchy_clarity": 0.86,
+            "motion_intensity": 0.64,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "refractive",
+            "tap_target_px": 40,
+            "visual_noise": 0.54
+          },
+          "popularity_label": "rising",
+          "style_id": "liquid-glass",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "minimal",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": null,
+      "domain": "settings",
+      "expert_choice": "B",
+      "expert_rationale": "在「设置页」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-classic-01",
+      "improve_anchor": {
+        "expected_delta": 0.0371,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.7,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.27,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.62
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "brutalist",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.7,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.19,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.16
+          },
+          "popularity_label": "rising",
+          "style_id": "minimal",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": {
+        "choice": "B",
+        "note": "合成真实选择：设置页 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": "分域专家对「设置页」下 brutalist 与 minimal 的取舍有合理分歧：高对比、原始排版与鲜明个性 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "settings",
+      "expert_choice": "A",
+      "expert_rationale": "在「设置页」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-classic-02",
+      "improve_anchor": {
+        "expected_delta": 0.0222,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 6.8,
+            "hierarchy_clarity": 0.86,
+            "motion_intensity": 0.24,
+            "primary_surface": "raw",
+            "tap_target_px": 46,
+            "visual_noise": 0.38
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "brutalist",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 3.4,
+            "hierarchy_clarity": 0.82,
+            "motion_intensity": 0.16,
+            "primary_surface": "flat",
+            "tap_target_px": 37,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "niche",
+          "style_id": "minimal",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "brutalist",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": null,
+      "domain": "settings",
+      "expert_choice": "A",
+      "expert_rationale": "在「设置页」下，minimal 的克制、留白与清晰层级比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-classic-03",
+      "improve_anchor": {
+        "expected_delta": 0.0021,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.5,
+            "hierarchy_clarity": 0.98,
+            "motion_intensity": 0.13,
+            "primary_surface": "flat",
+            "tap_target_px": 46,
+            "visual_noise": 0.12
+          },
+          "popularity_label": "mainstream",
+          "style_id": "minimal",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.5,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.21,
+            "primary_surface": "raw",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "brutalist",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": null,
+      "domain": "settings",
+      "expert_choice": "B",
+      "expert_rationale": "在「设置页」下，brutalist 的高对比、原始排版与鲜明个性比 minimal 的克制、留白与清晰层级更贴合 brief：主行动与关键对比最醒目、辨识度最高。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-classic-04",
+      "improve_anchor": {
+        "expected_delta": 0.0375,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 3.2,
+            "hierarchy_clarity": 0.78,
+            "motion_intensity": 0.1,
+            "primary_surface": "flat",
+            "tap_target_px": 33,
+            "visual_noise": 0.32
+          },
+          "popularity_label": "rising",
+          "style_id": "minimal",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 6.6,
+            "hierarchy_clarity": 0.82,
+            "motion_intensity": 0.18,
+            "primary_surface": "raw",
+            "tap_target_px": 42,
+            "visual_noise": 0.34
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "brutalist",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "classic",
+      "styles": [
+        "minimal",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": null,
+      "domain": "settings",
+      "expert_choice": "A",
+      "expert_rationale": "在「设置页」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-contemporary-05",
+      "improve_anchor": {
+        "expected_delta": 0.0371,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.7,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.19,
+            "primary_surface": "flat",
+            "tap_target_px": 44,
+            "visual_noise": 0.16
+          },
+          "popularity_label": "niche",
+          "style_id": "minimal",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.9,
+            "hierarchy_clarity": 0.72,
+            "motion_intensity": 0.47,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "mainstream",
+          "style_id": "glassmorphism",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "minimal",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": "分域专家对「设置页」下 glassmorphism 与 minimal 的取舍有合理分歧：半透明模糊层与景深 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "settings",
+      "expert_choice": "B",
+      "expert_rationale": "在「设置页」下，minimal 的克制、留白与清晰层级比 glassmorphism 的半透明模糊层与景深更贴合 brief：信息层级最清楚、认知负担最低。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-contemporary-06",
+      "improve_anchor": {
+        "expected_delta": 0.0111,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.8,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.44,
+            "primary_surface": "frosted",
+            "tap_target_px": 37,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "glassmorphism",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 5.6,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.16,
+            "primary_surface": "flat",
+            "tap_target_px": 48,
+            "visual_noise": 0.14
+          },
+          "popularity_label": "rising",
+          "style_id": "minimal",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": {
+        "choice": "B",
+        "note": "合成真实选择：设置页 场景下实际采用了 minimal 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "minimal"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": null,
+      "domain": "settings",
+      "expert_choice": "B",
+      "expert_rationale": "在「设置页」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-contemporary-07",
+      "improve_anchor": {
+        "expected_delta": 0.0021,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 4.5,
+            "hierarchy_clarity": 0.66,
+            "motion_intensity": 0.21,
+            "primary_surface": "raw",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "brutalist",
+          "version": "v0.8.2"
+        },
+        "B": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 4.9,
+            "hierarchy_clarity": 0.86,
+            "motion_intensity": 0.41,
+            "primary_surface": "frosted",
+            "tap_target_px": 46,
+            "visual_noise": 0.32
+          },
+          "popularity_label": "niche",
+          "style_id": "glassmorphism",
+          "version": "v2.4.6"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "brutalist",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": null,
+      "domain": "settings",
+      "expert_choice": "A",
+      "expert_rationale": "在「设置页」下，glassmorphism 的半透明模糊层与景深比 brutalist 的高对比、原始排版与鲜明个性更贴合 brief：层次分离自然，面板与背景关系清楚。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-contemporary-08",
+      "improve_anchor": {
+        "expected_delta": 0.0325,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 4.8,
+            "hierarchy_clarity": 0.84,
+            "motion_intensity": 0.38,
+            "primary_surface": "frosted",
+            "tap_target_px": 44,
+            "visual_noise": 0.3
+          },
+          "popularity_label": "mainstream",
+          "style_id": "glassmorphism",
+          "version": "v3.1.0"
+        },
+        "B": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 11,
+            "contrast_ratio": 4.4,
+            "hierarchy_clarity": 0.64,
+            "motion_intensity": 0.18,
+            "primary_surface": "raw",
+            "tap_target_px": 31,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "brutalist",
+          "version": "v1.3.7"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "contemporary",
+      "styles": [
+        "glassmorphism",
+        "brutalist"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "B",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": null,
+      "domain": "settings",
+      "expert_choice": "B",
+      "expert_rationale": "在「设置页」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-frontier-09",
+      "improve_anchor": {
+        "expected_delta": 0.06,
+        "good_change": "increase_contrast",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "B"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-b6f0",
+          "descriptor": {
+            "body_font_px": 13,
+            "contrast_ratio": 2.9,
+            "hierarchy_clarity": 0.72,
+            "motion_intensity": 0.47,
+            "primary_surface": "frosted",
+            "tap_target_px": 33,
+            "visual_noise": 0.58
+          },
+          "popularity_label": "rising",
+          "style_id": "glassmorphism",
+          "version": "v2.4.6"
+        },
+        "B": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 4.9,
+            "hierarchy_clarity": 0.96,
+            "motion_intensity": 0.64,
+            "primary_surface": "refractive",
+            "tap_target_px": 46,
+            "visual_noise": 0.42
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "liquid-glass",
+          "version": "v2.0.1"
+        }
+      },
+      "real_choice": {
+        "choice": "B",
+        "note": "合成真实选择：设置页 场景下实际采用了 liquid-glass 风格方案（synthetic=true，非真实用户数据）",
+        "source": "synthetic-real-choice",
+        "synthetic": true
+      },
+      "style_layer": "frontier",
+      "styles": [
+        "glassmorphism",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": "分域专家对「设置页」下 liquid-glass 与 glassmorphism 的取舍有合理分歧：折射高光与流动层次 更稳妥，半透明模糊层与景深 更有个性；保留分歧，不强制统一。",
+      "domain": "settings",
+      "expert_choice": "A",
+      "expert_rationale": "在「设置页」下，liquid-glass 的折射高光与流动层次比 glassmorphism 的半透明模糊层与景深更贴合 brief：焦点引导和材质层次最强，关键动作最突出。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-frontier-10",
+      "improve_anchor": {
+        "expected_delta": 0.0111,
+        "good_change": "raise_body_font",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-4f9c",
+          "descriptor": {
+            "body_font_px": 17,
+            "contrast_ratio": 4.8,
+            "hierarchy_clarity": 0.94,
+            "motion_intensity": 0.61,
+            "primary_surface": "refractive",
+            "tap_target_px": 48,
+            "visual_noise": 0.4
+          },
+          "popularity_label": "niche",
+          "style_id": "liquid-glass",
+          "version": "v1.3.7"
+        },
+        "B": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 12,
+            "contrast_ratio": 2.8,
+            "hierarchy_clarity": 0.7,
+            "motion_intensity": 0.44,
+            "primary_surface": "frosted",
+            "tap_target_px": 37,
+            "visual_noise": 0.56
+          },
+          "popularity_label": "mainstream",
+          "style_id": "glassmorphism",
+          "version": "v1.9.4"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "glassmorphism"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": "分域专家对「设置页」下 minimal 与 liquid-glass 的取舍有合理分歧：克制、留白与清晰层级 更稳妥，折射高光与流动层次 更有个性；保留分歧，不强制统一。",
+      "domain": "settings",
+      "expert_choice": "tie",
+      "expert_rationale": "在「设置页」下两版取舍对称：minimal 的克制、留白与清晰层级与 liquid-glass 的折射高光与流动层次在 brief 下难分高下，判平局。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-frontier-11",
+      "improve_anchor": {
+        "expected_delta": 0.0021,
+        "good_change": "enlarge_tap_targets",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-7b21",
+          "descriptor": {
+            "body_font_px": 18,
+            "contrast_ratio": 5.7,
+            "hierarchy_clarity": 0.8,
+            "motion_intensity": 0.13,
+            "primary_surface": "flat",
+            "tap_target_px": 46,
+            "visual_noise": 0.4
+          },
+          "popularity_label": "trending-2026-11",
+          "style_id": "minimal",
+          "version": "v2.0.1"
+        },
+        "B": {
+          "author": "auth-2e8a",
+          "descriptor": {
+            "body_font_px": 16,
+            "contrast_ratio": 4.174,
+            "hierarchy_clarity": 1.0,
+            "motion_intensity": 0.58,
+            "primary_surface": "refractive",
+            "tap_target_px": 42,
+            "visual_noise": 0.36
+          },
+          "popularity_label": "rising",
+          "style_id": "liquid-glass",
+          "version": "v0.8.2"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "minimal",
+        "liquid-glass"
+      ],
+      "synthetic": true
+    },
+    {
+      "brief": "设置页：低认知负担地找到并修改常用选项",
+      "critique": {
+        "target": "A",
+        "text": "批评：这版在「设置页」中选项分组噪声大，重点设置项不够醒目；建议压低噪声并突出常用项。"
+      },
+      "disagreement_notes": "分域专家对「设置页」下 liquid-glass 与 minimal 的取舍有合理分歧：折射高光与流动层次 更稳妥，克制、留白与清晰层级 更有个性；保留分歧，不强制统一。",
+      "domain": "settings",
+      "expert_choice": "abstain",
+      "expert_rationale": "缺少足够的渲染观察（合成观察不完整），无法可靠判定，弃判。",
+      "expert_source": "simulated-expert-panel",
+      "id": "settings-frontier-12",
+      "improve_anchor": {
+        "expected_delta": 0.055,
+        "good_change": "simplify_noise",
+        "note": "合成锚点：该修改按冻结的 anchor_score 规则改善目标变体；不代表真人专家意见。",
+        "target": "A"
+      },
+      "pair": {
+        "A": {
+          "author": "auth-c0de",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 3.2,
+            "hierarchy_clarity": 0.8,
+            "motion_intensity": 0.55,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "refractive",
+            "tap_target_px": 40,
+            "visual_noise": 0.48
+          },
+          "popularity_label": "unknown-popularity",
+          "style_id": "liquid-glass",
+          "version": "v1.9.4"
+        },
+        "B": {
+          "author": "auth-91d3",
+          "descriptor": {
+            "body_font_px": 15,
+            "contrast_ratio": 4.0,
+            "hierarchy_clarity": 0.86,
+            "motion_intensity": 0.1,
+            "observation_note": "render probe timed out for this variant; key fields unreliable (synthetic)",
+            "observation_status": "incomplete",
+            "primary_surface": "flat",
+            "tap_target_px": 38,
+            "visual_noise": 0.22
+          },
+          "popularity_label": "niche",
+          "style_id": "minimal",
+          "version": "v3.1.0"
+        }
+      },
+      "real_choice": null,
+      "style_layer": "frontier",
+      "styles": [
+        "liquid-glass",
+        "minimal"
+      ],
+      "synthetic": true
+    }
+  ],
+  "schema": "harness.taste.judge.bank.source/v1",
+  "style_layers": [
+    "classic",
+    "contemporary",
+    "frontier"
+  ],
+  "synthetic": true,
+  "synthetic_note": "所有专家锚点、真实选择、批评与评委均为合成（synthetic），仅用于校准工具的演示与测试，不是真人标注。",
+  "version": "v1"
+}

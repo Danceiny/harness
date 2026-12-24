@@ -15,15 +15,18 @@ committed, pushed, handoff. The rest appears only where it applies.
 |---|---|---|
 | `scope` | from `module` (P6) up | `## Scope` in the handoff: who it is for, what shows it worked, what is left out |
 | `reproduced` | when the title says a defect is fixed and code changed | one command of the task that failed and later passed, or `## Reproduction` in the handoff |
+| `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
+| `reviewed` | from `system` (P7) up; on any layer for weighty changes | another agent session, or the human, read the change |
+| `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files | `## Rollback` in the handoff |
-| `decided` | from `system` (P7) up | an answered question, or `## Decisions` in the handoff |
+| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, or `## Decisions` in the handoff |
 | `observed` | from `system` (P7) up | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
 | `adoption` | `platform` (P9) | `## Adoption` in the handoff |
 | `timeline` | on an incident | `## Timeline` in the handoff |
 | `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task that owns the cause |
 
-The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `rollback`, `observed` or `adoption`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
+The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollback`, `observed` or `adoption`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
 ask for them. Set the layer with `harness task edit --layer system`. `harness dod list` shows what a task owes.
 
 harness sees that a section says something. It cannot tell whether the plan would work: read it in review, or
@@ -63,6 +66,44 @@ test with the wrong assertion.
 Run the command that shows the defect with `harness prove` before the fix, and the same command after it. If the fix is
 already in, take it out with `git stash` and run the command once. Fixes of typos, wording and formatting are not
 asked. harness cannot tell a failure caused by the defect from one you caused along the way.
+
+## Design, review and tests
+
+### Weighty changes
+
+What a change touches decides how carefully it is handled, whatever the layer says. These paths weigh more:
+
+| Touched | Known by |
+|---|---|
+| Data structure | migration directories, versioned `.sql`, `schema.sql`, `schema.prisma` |
+| A contract others call by | `.proto`, `.thrift`, `.avsc`, `.graphql`, files named `openapi` or `swagger` |
+| What production runs on | Terraform, Helm, Kubernetes |
+| Money or access | code with `payment`, `billing`, `refund`, `auth`, `permission` and the like as a word in its path |
+| Your own core paths | [`[core] path`](configuration.md) |
+
+A file named another way is not recognised: declare it under `[core]`. Tests and prose never weigh.
+
+### Review by somebody else
+
+`harness dod check` prints a digest of the change. A second agent session reads the diff, or the human says yes in the
+chat. The session that did the work cannot sign.
+
+```sh
+harness dod add "The refund is not locked against a second request" -t T-20260301-refund    # each finding is an item
+harness dod attest reviewed -t T-20260301-refund --review 3f9c2a1b77de0412 --evidence "read the diff for races and rounding"
+```
+
+A finding, or a comment on the pull request, becomes an item, so it is met, waived or removed with a reason. harness
+does not read comments from GitHub itself. Editing the code after the review asks for it again. Editing tests does not.
+
+### Something left for later
+
+```sh
+harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
+```
+
+This makes a task with a date. Put its id in the comment, `TODO(T-…)`. The task closes only when the id is gone from
+the code. Markers that were there before are left alone.
 
 ## After release
 

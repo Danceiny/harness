@@ -159,6 +159,9 @@ pub struct Task {
     /// somebody did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks_review: Option<crate::loosened::Looked>,
+    /// Somebody else read the change itself, as it stood then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change_review: Option<crate::loosened::Looked>,
     /// The task's class on the project's priority ladder (`[priority] ladder` in
     /// `.harness/project.toml`; the default is `incident > exposure > gate > hygiene`). Empty means
     /// not stated, and is kept out of the record so older records stay byte for byte as they were.
@@ -356,6 +359,7 @@ impl Default for Task {
             layer: String::new(),
             session: String::new(),
             checks_review: None,
+            change_review: None,
             escalation: None,
             severity: String::new(),
             severity_evidence: String::new(),
@@ -1819,6 +1823,25 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
     Ok(task)
 }
 
+/// A task that owns something left for later: it closes when the marker that names it is gone from the code.
+pub fn debt(from: &Task, what: &str, cost: &str, when: &str) -> Result<Task> {
+    let what = util::one_line(what, 140);
+    let cost = util::one_line(cost, 240);
+    if what.is_empty() || cost.is_empty() {
+        bail!("say what is left and what it costs meanwhile: `harness task debt \"retry is a fixed sleep\" --cost \"slow under load\" --in 30d`");
+    }
+    let title = format!("{}{}", crate::fundamentals::DEBT, what);
+    let mut task = create(
+        Path::new(&from.root), Some(Path::new(&from.root)), &title, &cost, when, Some(false), true,
+        &[&what], &[], &[], Some(false),
+    )?;
+    let check = format!("! git grep -qF {}", task.id);
+    add_item(&mut task, "Its marker is gone from the code", &check, &[])?;
+    save(&mut task)?;
+    relate(&mut task, &from.id)?;
+    Ok(task)
+}
+
 /// Ordered task ids whose conclusions and inquiry archives feed an inquire prefix.
 pub fn inquiry_context_ids(parent: &Task, extra: &[&str]) -> Result<Vec<String>> {
     let mut ids = Vec::new();
@@ -2005,6 +2028,7 @@ fn spawn_lineage(
         },
         escalation: None,
         checks_review: None,
+        change_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
@@ -2335,6 +2359,7 @@ pub fn create(
         },
         escalation: None,
         checks_review: None,
+        change_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
@@ -4029,6 +4054,11 @@ impl<'a> Evaluation<'a> {
 const APPEARED_NOTE: &str = "the repository appeared under the root after the task began; everything in it is this task's work";
 
 /// The work is committed check for one repository.
+/// The files the task changed, over all its repositories; None when that cannot be told.
+pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
+    Ok(Evaluation::new(root, task, false)?.changed())
+}
+
 fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
     let entries = match util::git_status(repo) {
         None => {
@@ -4285,7 +4315,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
-    results.extend(crate::fundamentals::results(task, &changed, &others));
+    results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path));
 
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the

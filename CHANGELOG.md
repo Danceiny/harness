@@ -127,6 +127,11 @@ All notable changes to this project are recorded here. The format follows
 - **Changed: `harness dod attest` reads what it is given.** A message that says the item is untested no longer signs it
   off. From P6 up a run is cited with `--quote`, the words that show the item. When a later message changes the
   requirement, what was attested before it opens again.
+- **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
+  money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
+  an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
+  `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
+  **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
 - **Incidents.** `harness incident` opens one and asks the human to declare it. While it is declared, for at most four
   hours, steps approved beforehand with `harness auth grant --incident` run without asking. Red lines still ask.
 - **Production by hand now asks.** Changing rows, structure or sessions of a production database, and printing a

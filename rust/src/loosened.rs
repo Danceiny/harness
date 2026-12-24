@@ -8,7 +8,7 @@
 //!
 //! It counts, it does not understand: an assertion replaced by a weaker one is not seen.
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -62,10 +62,27 @@ impl Found {
     }
 }
 
-/// What this task's change loosened, over all its repositories. None when nothing was.
-pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
-    let mut lines = Vec::new();
-    let mut seen = String::new();
+/// One repository of the task, with where the task began in it and the files changed since.
+struct Changed {
+    repo: PathBuf,
+    /// Where the repository sits in the workspace; '' for the root.
+    path: String,
+    base: String,
+    files: Vec<String>,
+}
+
+impl Changed {
+    fn label(&self, file: &str) -> String {
+        match self.path.as_str() {
+            "" => file.to_string(),
+            path => format!("{path}/{file}"),
+        }
+    }
+}
+
+/// The repositories this task changed.
+fn repositories(root: &Path, task: &Task) -> Vec<Changed> {
+    let mut out = Vec::new();
     for repository in tasks::baselines(root) {
         let repo = root.join(&repository.path);
         let base = task
@@ -76,26 +93,64 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
             .filter(|head| !head.is_empty())
             .or_else(|| repository.path.is_empty().then(|| task.base.clone()))
             .unwrap_or_default();
-        // A repository with no commit when the task began had no check to loosen.
+        // A repository with no commit when the task began has nothing to compare with.
         if base.is_empty() {
             continue;
         }
         let base = crate::core::ancestor(&repo, &base);
-        let changed = changed(&repo, &base);
-        if changed.is_empty() {
-            continue;
+        let files = changed(&repo, &base);
+        if !files.is_empty() {
+            out.push(Changed { repo, path: repository.path, base, files });
         }
-        let label = |file: &str| match repository.path.as_str() {
-            "" => file.to_string(),
-            path => format!("{path}/{file}"),
-        };
-        let gate = tasks::gate_for(&repo)?;
-        for (name, now) in gate_changes(&repo, &base, &gate)? {
-            lines.push(format!("the gate `{gate}` does not run what it ran: {} changed", label(&name)));
+    }
+    out
+}
+
+/// Whether the change adds or edits a test.
+pub fn tests_changed(root: &Path, task: &Task) -> bool {
+    repositories(root, task).iter().any(|one| {
+        one.files.iter().any(|file| {
+            let now = held_now(&one.repo, file).unwrap_or_default();
+            let now = tested(file, &now);
+            !now.is_empty() && now != tested(file, &held_at(&one.repo, &one.base, file).unwrap_or_default())
+        })
+    })
+}
+
+/// The lines the change adds, each with its file. A line that only moved is not among them.
+pub fn added_lines(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for one in repositories(root, task) {
+        let mut added = Vec::new();
+        let mut had = BTreeSet::new();
+        for file in one.files.iter().filter(|file| wanted(file)) {
+            let before = held_at(&one.repo, &one.base, file).unwrap_or_default();
+            had.extend(before.lines().map(|line| line.trim().to_string()));
+            let now = held_now(&one.repo, file).unwrap_or_default();
+            added.extend(now.lines().map(|line| (one.label(file), line.trim().to_string())));
+        }
+        added.retain(|(_, line)| !line.is_empty() && !had.contains(line));
+        out.extend(added);
+    }
+    out
+}
+
+pub fn is_test(path: &str) -> bool {
+    marks().test_file.is_match(path)
+}
+
+/// What this task's change loosened, over all its repositories. None when nothing was.
+pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
+    let mut lines = Vec::new();
+    let mut seen = String::new();
+    for one in repositories(root, task) {
+        let gate = tasks::gate_for(&one.repo)?;
+        for (name, now) in gate_changes(&one.repo, &one.base, &gate)? {
+            lines.push(format!("the gate `{gate}` does not run what it ran: {} changed", one.label(&name)));
             seen.push_str(&now);
         }
-        for (file, line, now) in fewer_tests(&repo, &base, &changed) {
-            lines.push(format!("{}: {line}", label(&file)));
+        for (file, line, now) in fewer_tests(&one.repo, &one.base, &one.files) {
+            lines.push(format!("{}: {line}", one.label(&file)));
             seen.push_str(&now);
         }
     }
@@ -118,20 +173,7 @@ pub fn look(task: &mut Task, project: &Project, evidence: &str, digest: &str, hu
     if evidence.trim().is_empty() {
         bail!("say what was compared, with --evidence");
     }
-    let by = if human {
-        "the human".to_string()
-    } else if let Some(quoted) = crate::claims::human_word(evidence, task, project)? {
-        format!("the human, {quoted}")
-    } else {
-        let session = tasks::current_session();
-        if session.is_empty() || task.session.is_empty() || session == task.session {
-            bail!(
-                "the session that did the work cannot also be the one that looks. Another agent session can, or the \
-                 human: name the message in which they said yes (M-…)"
-            );
-        }
-        format!("session {session}")
-    };
+    let by = somebody_else(task, project, evidence, human)?;
     task.checks_review = Some(Looked {
         digest: found.digest,
         evidence: format!("{} [{by}]", evidence.trim()),
@@ -139,6 +181,31 @@ pub fn look(task: &mut Task, project: &Project, evidence: &str, digest: &str, hu
     });
     tasks::note(task, &format!("dod.attest {ITEM}"));
     tasks::save(task)
+}
+
+/// Who looked, when it was not the session that did the work: the human, or another session.
+pub fn somebody_else(task: &Task, project: &Project, evidence: &str, human: bool) -> Result<String> {
+    Ok(if human {
+        "the human".to_string()
+    } else if let Some(quoted) = crate::claims::human_word(evidence, task, project)? {
+        format!("the human, {quoted}")
+    } else {
+        let session = tasks::current_session();
+        if session.is_empty() || task.session.is_empty() {
+            bail!(
+                "which session did the work and which one looks is not known here (`HARNESS_SESSION`, set by harness's \
+                 session hook: `harness integrate`), so this cannot count as somebody else. The human can say yes: name \
+                 the message (M-…)"
+            );
+        }
+        if session == task.session {
+            bail!(
+                "the session that did the work cannot also be the one that looks. Another agent session can, or the \
+                 human: name the message in which they said yes (M-…)"
+            );
+        }
+        format!("session {session}")
+    })
 }
 
 /// The files of `repo` that are not as they were at `base`, the uncommitted and new ones included.

@@ -726,6 +726,18 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task debt",
+            "Leave something for later as a task with a date; it closes when its marker is gone from the code.",
+            false,
+            vec![
+                required("cost", "what it costs while it is there"),
+                opt("in", "when it is paid back, e.g. 14d, 30d").with_value_name("WHEN").with_default("30d"),
+                task_opt(),
+            ],
+            vec![text("what", "what was left")],
+        );
+        entry(
+            &mut all,
             "task suggest-context",
             "Semantic task ids for a question (OpenViking); use with inquire --context or task relate.",
             false,

@@ -12,15 +12,18 @@
 |---|---|---|
 | `scope` | `module`（P6）及以上 | 交接里的 `## Scope`：给谁用、怎样算有效、这次不做什么 |
 | `reproduced` | 标题表明在修缺陷，且改动了代码 | 同一条命令先失败、后通过，或交接里的 `## Reproduction` |
+| `tested` | `module`（P6）及以上改动了代码；[分量重的改动](#分量重的改动)在任何层级都要求，基础设施除外 | 新增或修改了测试；改数据结构时，要有名字带 `integration`、`e2e`、`api` 或 `migrate` 的通过记录；或交接里的 `## Tests` |
+| `reviewed` | `system`（P7）及以上；分量重的改动在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
+| `debt` | 改动新增了 `TODO`、`FIXME`、`HACK` 或 `XXX`，却没写对应的任务或 issue | 标记里写明任务或 issue，或已删掉标记 |
 | `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件时，任何层级都要求 | 交接里的 `## Rollback` |
-| `decided` | `system`（P7）及以上 | 有答复的疑问，或交接里的 `## Decisions` |
+| `decided` | `system`（P7）及以上；改数据结构或接口契约时，任何层级都要求 | 有答复的疑问，或交接里的 `## Decisions` |
 | `observed` | `system`（P7）及以上 | 用 `harness task watch` 留下的任务 |
 | `agreed` | `cross_org`（P8）及以上 | 交接里的 `## Owner map` |
 | `adoption` | `platform`（P9） | 交接里的 `## Adoption` |
 | `timeline` | 事故 | 交接里的 `## Timeline` |
 | `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因的关联任务 |
 
-按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
+按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
 
 harness 只能看到这一节写了内容，判断不了方案是否可行。请在评审时读一遍，或者真的演练一次回滚，用 `harness prove` 记录。
 
@@ -50,6 +53,41 @@ harness ask answer Q-20260301-a1b2c3 "Yes, rounded down" --from M-4
 ### 修缺陷
 
 修之前用 `harness prove` 运行能暴露缺陷的命令，修好后再运行同一条命令。如果已经改完，用 `git stash` 暂时撤掉改动，再运行一次。错别字、文案和格式类的修正不要求。harness 分不清失败是由缺陷引起的，还是你中途改坏的。
+
+## 设计、评审和测试
+
+### 分量重的改动
+
+改了什么决定要多谨慎，与任务写的层级无关。以下路径分量更重：
+
+| 改动对象 | 识别方式 |
+|---|---|
+| 数据结构 | 迁移目录、带版本号的 `.sql`、`schema.sql`、`schema.prisma` |
+| 供他人调用的契约 | `.proto`、`.thrift`、`.avsc`、`.graphql`，以及名字带 `openapi` 或 `swagger` 的文件 |
+| 生产运行环境 | Terraform、Helm、Kubernetes |
+| 钱或权限 | 路径中有 `payment`、`billing`、`refund`、`auth`、`permission` 等单词的代码 |
+| 项目自己的核心路径 | [`[core] path`](configuration.zh-CN.md) |
+
+换个名字就识别不出来，请在 `[core]` 里声明。测试和文档不算。
+
+### 由别人评审
+
+`harness dod check` 会给出这次改动的摘要。由另一个 agent 会话读 diff，或由人在对话里同意。做这项工作的会话不能给自己签字。
+
+```sh
+harness dod add "The refund is not locked against a second request" -t T-20260301-refund    # each finding is an item
+harness dod attest reviewed -t T-20260301-refund --review 3f9c2a1b77de0412 --evidence "read the diff for races and rounding"
+```
+
+每条评审意见（包括 PR 上的评论）都变成一个验收项，因此必须解决、豁免，或写明理由后删除。harness 不会自己读取 GitHub 上的评论。评审后又改了代码，需要重新评审；只改测试不需要。
+
+### 留到以后的事
+
+```sh
+harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
+```
+
+它会新建一个有期限的任务。把任务编号写进注释：`TODO(T-…)`。代码里没有这个编号了，任务才能关闭。原来就有的标记不追究。
 
 ## 上线之后
 

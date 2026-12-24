@@ -769,6 +769,14 @@ pub fn cmd_task_watch(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Leave something for later, with an owner and a date, and the marker that names it.
+pub fn cmd_task_debt(args: &Args) -> Result<i32> {
+    let from = task_for(args)?;
+    let debt = tasks::debt(&from, &args.first(""), args.opt("cost"), args.opt("in"))?;
+    say(&format!("{} is due {}. Mark the place in the code: `TODO({})`. The task closes when that marker is gone.", debt.named(), debt.deadline.clone().unwrap_or_default(), debt.id));
+    Ok(EXIT_OK)
+}
+
 /// Open an incident, or say which one is in force. The agent opens it; only the human declares it.
 pub fn cmd_incident(args: &Args) -> Result<i32> {
     let project = cwd_project();
@@ -1852,6 +1860,11 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let (id, given) = (args.first(""), args.opt("evidence"));
     let project = cwd_project();
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
+    if id == "reviewed" {
+        crate::fundamentals::review(&mut task, &project, given, args.opt("review"), human)?;
+        say("Recorded: somebody other than its author read the change, as it stands now.");
+        return Ok(EXIT_OK);
+    }
     if id == crate::loosened::ITEM {
         crate::loosened::look(&mut task, &project, given, args.opt("review"), human)?;
         say("Recorded: what verifies this work was looked at, as it stands now.");
@@ -2524,6 +2537,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task fork" => cmd_task_fork,
         "task-recall bridge" => cmd_task_recall_bridge,
         "task relate" => cmd_task_relate,
+        "task debt" => cmd_task_debt,
         "task watch" => cmd_task_watch,
         "incident" => cmd_incident,
         "task suggest-context" => cmd_task_suggest_context,

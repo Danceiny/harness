@@ -21,7 +21,7 @@ Hold code to the translator's standard (xin-da-ya): faithful to the requirement 
 7. **Make errors explicit**: wrap with context; keep not-found, invalid-input and dependency-failure distinguishable; log once at the boundary; never swallow. Produces: error paths a test can assert.
 8. **Keep the diff small and reversible**: one concern per commit, no drive-by reformatting or renames; every changed line traces to the request or to a defect found on the way. Produces: focused commits.
 9. **Fix what you find on the way**: a defect, dead code, a stale test or a misleading comment in code you touched is fixed in the same delivery (its own commit), or filed if it needs an owner's decision (`harness task new "<title>" --no-focus`). Do not widen into unrelated refactors. Produces: fix commits or filed tasks.
-10. **Self-review**: read the whole diff as a reviewer; for each hunk ask "does the requirement need this?"; delete what fails. Produces: final diff.
+10. **Self-review**: read the whole diff as a reviewer; for each hunk ask "does the requirement need this?"; delete what fails. A change to data structure, a contract, money or access is also read by another session (`reviewed`); each finding or pull request comment becomes an item (`harness dod add`). Produces: final diff.
 
 ## Checks
 - Does every changed line trace to the requirement or to a defect found on the way?

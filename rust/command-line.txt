@@ -150,6 +150,7 @@ task
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
+task debt	--cost --in --task -t
 task detach	--session
 task due	--task -t
 task edit	--goal --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent -t

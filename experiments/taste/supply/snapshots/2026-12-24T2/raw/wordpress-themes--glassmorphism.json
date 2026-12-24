@@ -1,0 +1,84 @@
+{
+  "name": "wordpress-themes--glassmorphism",
+  "package": null,
+  "payload": {
+    "info": {
+      "page": 1,
+      "pages": 1,
+      "results": 6
+    },
+    "term": "glassmorphism",
+    "themes": [
+      {
+        "active_installs": 0,
+        "author": "scpthemes",
+        "downloaded": 111,
+        "homepage": "https://wordpress.org/themes/scp-glassmorphism-restaurant/",
+        "last_updated": "2026-11-21",
+        "name": "SCP Glassmorphism Restaurant",
+        "preview_url": "https://wp-themes.com/scp-glassmorphism-restaurant/",
+        "slug": "scp-glassmorphism-restaurant",
+        "version": "1.0.2"
+      },
+      {
+        "active_installs": 70,
+        "author": "dopeestudio",
+        "downloaded": 311,
+        "homepage": "https://wordpress.org/themes/dopee/",
+        "last_updated": "2026-12-22",
+        "name": "Dopee",
+        "preview_url": "https://wp-themes.com/dopee/",
+        "slug": "dopee",
+        "version": "1.3.0"
+      },
+      {
+        "active_installs": 80,
+        "author": "buzbuz",
+        "downloaded": 459,
+        "homepage": "https://wordpress.org/themes/simple-portfolio7z/",
+        "last_updated": "2026-08-25",
+        "name": "simple-portfolio7z",
+        "preview_url": "https://wp-themes.com/simple-portfolio7z/",
+        "slug": "simple-portfolio7z",
+        "version": "1.0.3"
+      },
+      {
+        "active_installs": 100,
+        "author": "mindfu",
+        "downloaded": 1164,
+        "homepage": "https://wordpress.org/themes/technicalistic/",
+        "last_updated": "2026-06-05",
+        "name": "Technicalistic",
+        "preview_url": "https://wp-themes.com/technicalistic/",
+        "slug": "technicalistic",
+        "version": "3.5.1"
+      },
+      {
+        "active_installs": 100,
+        "author": "gohelkunjan",
+        "downloaded": 4391,
+        "homepage": "https://wordpress.org/themes/bharat-ai-marketing/",
+        "last_updated": "2026-12-19",
+        "name": "Bharat AI Marketing",
+        "preview_url": "https://wp-themes.com/bharat-ai-marketing/",
+        "slug": "bharat-ai-marketing",
+        "version": "3.0.0"
+      },
+      {
+        "active_installs": 80,
+        "author": "asyntai",
+        "downloaded": 1343,
+        "homepage": "https://wordpress.org/themes/nova-business/",
+        "last_updated": "2026-02-18",
+        "name": "Nova Business",
+        "preview_url": "https://wp-themes.com/nova-business/",
+        "slug": "nova-business",
+        "version": "1.0.8"
+      }
+    ]
+  },
+  "schema": "harness.taste.supply.raw/v1",
+  "source_id": "wordpress-themes",
+  "term": "glassmorphism",
+  "url": "https://api.wordpress.org/themes/info/1.2/?action=query_themes&request[search]=glassmorphism&request[per_page]=100&request[page]=1&request[fields][last_updated]=1&request[fields][last_updated_time]=1&request[fields][downloaded]=1&request[fields][active_installs]=1&request[fields][description]=1&request[fields][preview_url]=1&request[fields][homepage]=1&request[fields][author]=1"
+}

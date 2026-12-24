@@ -1,0 +1,14 @@
+{
+  "name": "npm-downloads--mawtech__glass-ui",
+  "package": "@mawtech/glass-ui",
+  "payload": {
+    "downloads": 180,
+    "end": "2026-12-23",
+    "package": "@mawtech/glass-ui",
+    "start": "2026-12-17"
+  },
+  "schema": "harness.taste.supply.raw/v1",
+  "source_id": "npm-downloads",
+  "term": null,
+  "url": "https://api.npmjs.org/downloads/point/last-week/@mawtech/glass-ui"
+}

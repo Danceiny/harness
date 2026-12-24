@@ -48,8 +48,13 @@ All notable changes to this project are recorded here. The format follows
 - **Work follows a LayerFS Branch, not the path it is mounted at.** In a LayerFS Workspace mounted on this
   computer, approvals and the accepted contract cover the whole LayerFS project, and the task in hand stays with
   its Branch when the Branch is mounted somewhere else. A Workspace harness cannot identify waits for your
-  approval of its contract. Run on Linux with LayerFS 2.0.0; macOS and LayerFS Sandboxes are not tested
+  approval of its contract. Run on Linux with LayerFS 2.0.0; macOS is not tested
   (→ [LayerFS](docs/integrations.md#layerfs--workspace-identity)).
+- **Verify a LayerFS Commit, on this computer or in a Sandbox.** `harness verify --workspace <sandbox>:<name>` runs
+  the project's gate in that Workspace and records the Commit, root, contract digest and environment. A pass is
+  reused only for the same tree, files git ignores included. Nothing is installed in the Sandbox
+  (→ [Verify a Commit](docs/integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox)). In a Workspace
+  mounted on this computer, plain `harness verify` now also runs again when an ignored file changed.
 
 ### Changed
 

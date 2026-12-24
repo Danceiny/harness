@@ -219,7 +219,25 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 
 在本机挂载的 LayerFS Workspace（`layerfs workspace mount <project> <branch> --host`）里，常设授权和已接受的契约跟随 LayerFS 项目，手头任务跟随分支，与挂载路径无关。不需要安装什么：目录是 LayerFS 挂载时，harness 会询问 `layerfs workspace list`。`layerfs` 要在 `PATH` 上，并且看到与挂载时相同的 `LAYERFS_ROOT`；否则契约会等你批准，而不是直接被信任。
 
-**跑过什么。** 从源码构建的 LayerFS 2.0.0，Linux：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试），以及在 LayerFS Sandbox 内运行 harness——那里读不到本机记录，预计每个 Workspace 都会询问。证据仍绑定 git 树，不绑定 LayerFS Commit；LayerFS 自己的破坏性命令还没有绊线。
+### 验证一个 Commit：本机或 Sandbox
+
+harness 留在本机。Sandbox 里不安装它的任何东西，也看不到它的记录和批准。harness 用句柄指代 Workspace，两种 Workspace 用同一条命令：
+
+```sh
+harness verify --workspace host:a       # 挂载在本机
+harness verify --workspace box:b        # 挂载在 Sandbox `box` 里
+```
+
+它在分支头 Commit 上读取项目的 `[gates] verify`，按已接受的契约核对，再通过 `layerfs workspace exec` 运行。证据记录项目、分支、Commit、root、契约摘要和运行环境（Sandbox 的镜像，或本机）。
+
+- **先提交。** 运行时，Workspace 必须正好是分支头 Commit，没有未提交改动。
+- **通过的结果可以复用**，条件是文件树、命令、契约和环境都相同。root 覆盖每个文件，包括 git 忽略的文件，所以把改坏的 `node_modules` 提交后就是另一棵树，会重新运行。有未提交改动时，结论仍然只针对那个 Commit，并会说明这些改动不在内。
+- **总是运行整条命令。** 这里不使用 `[[gates.part]]`。
+- `--task` 把证据记到任务名下，但不会勾掉任务的 `verify` 条目；那一条要在本机挂载着任务文件的地方检查。
+
+在本机挂载的 Workspace 里，普通的 `harness verify`、`harness dod check` 和停止钩子也会看到 git 忽略的文件：这类文件变了就重新运行门禁，有新的 LayerFS Commit 也会。门禁自己写出的文件不会触发重跑。门禁运行期间如果别人改了被忽略的文件，harness 无法把它和门禁自己的写入区分开。
+
+**跑过什么。** 从源码构建的 LayerFS 2.0.0，Linux，`host` 挂载和 namespaces 后端的 Sandbox：两边走同样的步骤（通过、复用、改坏被忽略的依赖、提交、修好、放宽契约）；在 Sandbox 里还跑了一次超时的门禁，它被停止，Agent 自己的命令继续运行。身份部分：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试）、其他 Sandbox 后端、PostgreSQL 存储和多台机器。Sandbox 里的 Agent 没有 harness 钩子：没有绊线，也没有停止闸门。LayerFS 自己的破坏性命令也还没有绊线。
 
 ## Orca 与 CC Switch — `coexist`
 

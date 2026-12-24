@@ -1228,6 +1228,18 @@ fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
 }
 
 pub fn cmd_verify(args: &Args) -> Result<i32> {
+    if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
+        let task = args.given("task").filter(|task| !task.is_empty());
+        let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
+        let (result, note) =
+            tasks::verify_workspace(workspace, task.as_deref(), args.flag("whole"))?;
+        let code = say_verdict(&result);
+        say(&format!("  {}", result.text));
+        if !note.is_empty() {
+            say(&format!("  {note}"));
+        }
+        return Ok(code);
+    }
     let project = project()?;
     let mut task: Option<Task> = None;
     if !args.given("task").unwrap_or_default().is_empty()
@@ -1237,12 +1249,7 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     }
     let root = workspace_of(task.as_ref(), &project);
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
-    say(&format!(
-        "{} verify [{}] {}",
-        mark_of(&result.status),
-        result.evidence,
-        result.detail.split('\n').next().unwrap_or("")
-    ));
+    let code = say_verdict(&result);
     if let Some(why) = Project::new(&root)
         .config()
         .ok()
@@ -1250,6 +1257,22 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     {
         say(&format!("  the whole gate ran, no part of it is used: {why}"));
     }
+    Ok(code)
+}
+
+/// Say what the gate answered, with the end of its output when it failed; the exit code to leave with.
+fn say_verdict(result: &tasks::ItemResult) -> i32 {
+    let evidence = if result.evidence.is_empty() {
+        String::new()
+    } else {
+        format!("[{}] ", result.evidence)
+    };
+    say(&format!(
+        "{} verify {}{}",
+        mark_of(&result.status),
+        evidence,
+        result.detail.split('\n').next().unwrap_or("")
+    ));
     if result.status != "pass" {
         let mut parts = result.detail.splitn(2, '\n');
         let _first = parts.next();
@@ -1258,9 +1281,9 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
                 say(rest);
             }
         }
-        return Ok(EXIT_NOT_DONE);
+        return EXIT_NOT_DONE;
     }
-    Ok(EXIT_OK)
+    EXIT_OK
 }
 
 pub fn cmd_prove(args: &Args) -> Result<i32> {

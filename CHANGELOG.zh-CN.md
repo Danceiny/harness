@@ -15,7 +15,8 @@
 - **被改过的证据不再算通过（#181）。** 每次运行的日志、元数据和产物都会计算摘要，并串成链。文件有变化时，`harness evidence show` 指出是哪个并以 2 退出，`harness dod check` 和 `harness done` 重新运行该检查，引用这次运行的确认或完成声明会被拒绝。旧记录显示为未校验，照常可用。没能保存的产物会列出原因，不再悄悄消失。能写证据目录的人仍可以重建整条链；要能看出这种情况，需要把封印贴到别处（→ [架构](docs/architecture.zh-CN.md#证据用链式摘要封存)）。
 - **会话留下的东西会自动归还（#182）。** hook 把 Claude Code 会话启动的后台进程、容器和工作树登记到手头任务名下，会话结束时归还；会话崩溃时由下一次 hook 补上。只处理能证明属于本会话的：可能还在为别人服务的守护进程列为未知，里面还有工作的工作树会保留。**如果你依赖旧行为：** 用 `nohup … &` 启动的服务现在会随会话结束（用 `harness lease add process <pid> --ttl 3d` 保留），你登记的进程、容器、工作树租约到期后不用运行 `harness gc` 也会归还。`[resources] auto_reclaim = false` 关闭（→ [租约](docs/concepts.zh-CN.md#租约与回收)）。
 - **机器资源吃紧时提醒（#182）。** 磁盘用到 90% 或负载达到每核 2 时提醒一次，并指出登记的东西占用最多的任务。阈值在 `[resources]` 里。
-- **工作跟随 LayerFS 分支，不跟随挂载路径。** 在本机挂载的 LayerFS Workspace 里，批准和已接受的契约覆盖整个 LayerFS 项目；分支换到别处挂载，手头任务仍跟着它。harness 识别不了的 Workspace，契约要等你批准。已在 Linux 上用 LayerFS 2.0.0 实际跑过；macOS 和 LayerFS Sandbox 未测试（→ [LayerFS](docs/integrations.zh-CN.md#layerfs--工作区身份)）。
+- **工作跟随 LayerFS 分支，不跟随挂载路径。** 在本机挂载的 LayerFS Workspace 里，批准和已接受的契约覆盖整个 LayerFS 项目；分支换到别处挂载，手头任务仍跟着它。harness 识别不了的 Workspace，契约要等你批准。已在 Linux 上用 LayerFS 2.0.0 实际跑过；macOS 未测试（→ [LayerFS](docs/integrations.zh-CN.md#layerfs--工作区身份)）。
+- **验证一个 LayerFS Commit，本机或 Sandbox 都可以。** `harness verify --workspace <sandbox>:<name>` 在那个 Workspace 里运行项目门禁，记录 Commit、root、契约摘要和运行环境。只有文件树完全相同（包括 git 忽略的文件）才复用通过的结果。Sandbox 里不需要安装任何东西（→ [验证一个 Commit](docs/integrations.zh-CN.md#验证一个-commit本机或-sandbox)）。在本机挂载的 Workspace 里，普通的 `harness verify` 现在也会在被忽略的文件变化后重新运行。
 
 ### Changed
 

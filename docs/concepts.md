@@ -129,8 +129,9 @@ runs again only when a file it reads differs from the tree it last passed on. `h
 - A changed file that no part reads runs the whole command. So does a change that touches every part.
 - `reads` must name everything that can change the part's answer, shared code and fixtures too. harness cannot
   check that. Start from `**` and leave out with `!` what you know does not matter.
-- Files git ignores, and tools outside the repository, are not seen. `harness verify --whole` runs everything,
-  and if it fails, what was remembered for this tree is dropped. Keep the whole command in CI.
+- Files git ignores, and tools outside the repository, are not seen (a mounted
+  [LayerFS Workspace](integrations.md#layerfs--workspace-identity) sees the ignored files).
+  `harness verify --whole` runs everything, and if it fails, what was remembered for this tree is dropped. Keep the whole command in CI.
 - Adding or changing parts lets the gate skip work, so it is a question for the human like any other weakening.
 
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`

@@ -70,7 +70,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `clock` | Time modes, wait budgets, presence |
 | `auth` | Policy, requests, streaks, standing grants, who is answering, self-protection |
 | `shell`, `tripwires` | Reading a command line as the simple commands it runs; the detectors a pattern cannot express |
-| `layerfs` | Which LayerFS project and Branch a mounted Workspace is |
+| `layerfs` | Which LayerFS project and Branch a Workspace is, and what it holds that git does not see |
 | `contract` | The project contract an engineer accepted, and what counts as loosening it |
 | `lineage` | Process ancestry: is this shell an agent tool's? |
 | `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
@@ -208,6 +208,19 @@ writes the tree.
 **Cost.** One `layerfs` command per process, inside a LayerFS mount only. It is looked up on `PATH`, as `git`
 is. A Branch is known by its name: one that is removed and made again under the same name is the same
 checkout. A `layerfs project export` folder is an ordinary directory, with a place of its own.
+
+### A Sandbox is verified from outside
+
+**Decision.** harness runs on the host and reaches a LayerFS Workspace by its handle, through public `layerfs`
+commands, whether it is mounted on this computer or in a Sandbox. `harness verify --workspace` keys a pass by the
+LayerFS root, the command, the contract in force and the environment.
+
+**Why.** Records and approvals mounted into a Sandbox would be the agent's to write. The root covers files git
+ignores, so a pass cannot outlive a dependency it read. One path for both kinds leaves nothing to install.
+
+**Cost.** Evidence is about a Commit, so work is committed before it is verified, and an agent in a Sandbox has
+no hooks. In a mounted Workspace, every new Commit runs the gate once more, because which ignored files it
+changed is not known.
 
 ### The task in hand belongs to a checkout
 

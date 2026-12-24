@@ -929,7 +929,10 @@ mod tests {
 
     #[test]
     fn a_name_needs_exactly_one_row_at_the_mount() {
-        let row = |path: &str, branch: &str| {
+        // The root comes from `LAYERFS_ROOT` or the home, read twice below: no other test may change them
+        // in between.
+        let _env = crate::testutil::Env::none();
+        let row =|path: &str, branch: &str| {
             serde_json::json!({"path": path, "project": "shop/api", "branch": branch, "workspace": "host:w"})
         };
         let answer = |rows: Vec<Value>| serde_json::json!({ "items": rows });

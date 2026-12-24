@@ -1,0 +1,43 @@
+{
+  "inputs": {
+    "t01_protocol": {
+      "path": "experiments/taste/protocol.json",
+      "sha256": "57ea1098cd3e81f41b9603dd2e8ecfe938a3da06fd22501780e2ae421721d4d6"
+    },
+    "t01_validator": {
+      "path": "experiments/taste/taste.py",
+      "sha256": "cf472bc53ecf0be57ded88e94bd4ad21a7954e0dc404fe79db9824af4f902735"
+    },
+    "t05_classify": {
+      "path": "experiments/taste/fatigue/classify.py",
+      "sha256": "af4b2bd4993b808e9ca067383a15bfb6f1d425816839e88e06953bd4fc4a2406"
+    },
+    "t08_exposure": {
+      "path": "experiments/taste/preference/exposure.py",
+      "sha256": "b26e1ed87004cc3ba6d62f4ff6bc833c87015d1eb16ea3da8e97766e0889c0e7"
+    },
+    "t09_arena": {
+      "path": "experiments/taste/judge/arena.py",
+      "sha256": "2cceeec28d37d3174b25e5fc0e2a9c4dd82b071e1a277174fc0d07fd12c06475"
+    },
+    "t09_bank": {
+      "path": "experiments/taste/judge/items/bank.json",
+      "sha256": "37ed9f795d597416adf22f4af0c65eab0493e14c8d0d06e37b44518416822226"
+    },
+    "t09_calibrate": {
+      "path": "experiments/taste/judge/calibrate.py",
+      "sha256": "90acd611a0aaac80817425aa33ff09f7d71952319809850b5d074ec2440966b6"
+    },
+    "t09_judges": {
+      "path": "experiments/taste/judge/judges.py",
+      "sha256": "5eb23044ac73689b417d2baa66a779d199c285319a88300ada18d1184f703d4b"
+    },
+    "t09_protocol": {
+      "path": "experiments/taste/judge/protocol.json",
+      "sha256": "ade8d6f36ba842dc943c8f56882199932c9aaa42efa1afd87abaad43dcd49936"
+    }
+  },
+  "note": "输入版本：本实验消费的 T01/T05/T08/T09 冻结文件（只读，未修改）。sha256 为文件字节摘要；复跑时校验，改动即报 input_version_mismatch。",
+  "schema": "harness.taste.exposure.inputs/v1",
+  "synthetic": true
+}

@@ -1,0 +1,2877 @@
+{
+  "not_human_results": true,
+  "note": "演练只是检验判定规则的可复跑性；不是人类结果；status 保持 pending_real_audience。",
+  "protocol_sha256": "854a8b2d62bb88b454c61b72f188454d8f36f62fd65d3b2917211ce29ca06787",
+  "rehearsal_only": true,
+  "scenarios": [
+    {
+      "bootstrap": {
+        "iterations": 1000,
+        "method": "participants_bootstrap",
+        "seed": 20261224
+      },
+      "ci": [
+        -0.1368,
+        0.0984
+      ],
+      "classification": {
+        "label": "first_sight_dislike",
+        "label_zh": "初见不喜欢",
+        "reasons": [
+          "T0 preference below 0.5 with no further decline and no fatigue-reason increase"
+        ],
+        "rule_hits": {
+          "fatigue": {
+            "full_screen_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            },
+            "partial_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            }
+          },
+          "first_sight_dislike": {
+            "full_screen_glass_vs_no_glass": true,
+            "partial_glass_vs_no_glass": true
+          },
+          "usability_failure_override": {}
+        },
+        "rules_version": "exposure-protocol/v1"
+      },
+      "classified_label": "first_sight_dislike",
+      "compliance": {
+        "full_screen_glass": {
+          "churned": 7,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "no_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "partial_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        }
+      },
+      "contrasts": {
+        "full_screen_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.1368,
+              0.0984
+            ],
+            "did": -0.0171,
+            "late_did": -0.0062,
+            "raw_did": -0.0171,
+            "t0_diff_ci95": [
+              -0.2814,
+              -0.1184
+            ],
+            "t0_diff_raw": -0.2083
+          },
+          "churn": {
+            "ci95": [
+              -0.0333,
+              0.025
+            ],
+            "did": -0.0042,
+            "late_did": -0.0042,
+            "raw_did": 0.0042,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.0771,
+              0.0387
+            ],
+            "did": -0.0172,
+            "late_did": -0.0238,
+            "raw_did": 0.0172,
+            "t0_diff_ci95": [
+              -0.0554,
+              0.026
+            ],
+            "t0_diff_raw": -0.0167
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.077,
+              0.0601
+            ],
+            "did": -0.0042,
+            "late_did": 0.0168,
+            "raw_did": 0.0042,
+            "t0_diff_ci95": [
+              -0.0339,
+              0.069
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.2402,
+              -0.0043
+            ],
+            "did": -0.1224,
+            "late_did": -0.0452,
+            "raw_did": -0.1224,
+            "t0_diff_ci95": [
+              -0.0823,
+              0.1575
+            ],
+            "t0_diff_raw": 0.032
+          },
+          "task_time_s": {
+            "ci95": [
+              -0.9051,
+              0.3756
+            ],
+            "did": -0.2573,
+            "late_did": -0.3124,
+            "raw_did": 0.2573,
+            "t0_diff_ci95": [
+              -0.7765,
+              0.6364
+            ],
+            "t0_diff_raw": -0.068
+          }
+        },
+        "partial_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.1282,
+              0.1198
+            ],
+            "did": 0.0,
+            "late_did": -0.067,
+            "raw_did": 0.0,
+            "t0_diff_ci95": [
+              -0.1453,
+              0.0343
+            ],
+            "t0_diff_raw": -0.0666
+          },
+          "churn": {
+            "ci95": [
+              -0.0292,
+              0.0292
+            ],
+            "did": 0.0,
+            "late_did": 0.0,
+            "raw_did": 0.0,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.047,
+              0.0684
+            ],
+            "did": 0.0128,
+            "late_did": 0.0098,
+            "raw_did": -0.0128,
+            "t0_diff_ci95": [
+              -0.0256,
+              0.0641
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.0855,
+              0.047
+            ],
+            "did": -0.0171,
+            "late_did": 0.0014,
+            "raw_did": 0.0171,
+            "t0_diff_ci95": [
+              -0.047,
+              0.0598
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.2695,
+              -0.016
+            ],
+            "did": -0.141,
+            "late_did": -0.0833,
+            "raw_did": -0.141,
+            "t0_diff_ci95": [
+              -0.0167,
+              0.2109
+            ],
+            "t0_diff_raw": 0.1026
+          },
+          "task_time_s": {
+            "ci95": [
+              -0.3997,
+              0.8885
+            ],
+            "did": 0.2879,
+            "late_did": 0.4252,
+            "raw_did": -0.2879,
+            "t0_diff_ci95": [
+              -0.2325,
+              1.0945
+            ],
+            "t0_diff_raw": 0.37
+          }
+        }
+      },
+      "dataset_digest": "fe546f69b3e3710d7604f929bc88cb1590cd16c7baeb76979b3d97d5808c2080",
+      "dataset_id": "taste-t10-rehearsal-first_sight_dislike-seed20261224",
+      "estimate": -0.0171,
+      "expected_label": "first_sight_dislike",
+      "human_results": false,
+      "not_human_results": true,
+      "note": "合成演练（synthetic=true, simulated=true）：不是人类结果；状态保持 pending_real_audience（待验证）。合成参与者/模拟评委永远不能代替人类结果。",
+      "per_arm": {
+        "full_screen_glass": {
+          "choice_gap": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.0329,
+            "n": 233,
+            "oriented_change": -0.0086,
+            "raw_change": -0.0086,
+            "t0_choice": {
+              "k": 60,
+              "mean": 0.25,
+              "n": 240,
+              "wilson_ci95": [
+                0.1994,
+                0.3084
+              ]
+            },
+            "t0_mean": 0.25,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.2446,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.0292,
+            "n": 240,
+            "oriented_change": -0.0292,
+            "raw_change": 0.0292,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0292,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.0224,
+            "n": 233,
+            "oriented_change": -0.0129,
+            "raw_change": 0.0129,
+            "t0_mean": 0.0458,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0601,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_errors": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.0098,
+            "n": 233,
+            "oriented_change": 0.0086,
+            "raw_change": -0.0086,
+            "t0_mean": 0.1125,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.103,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_rating": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.0013,
+            "n": 233,
+            "oriented_change": -0.014,
+            "raw_change": -0.014,
+            "t0_mean": 3.9533,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.9475,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "task_time_s": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.2379,
+            "n": 233,
+            "oriented_change": -0.2931,
+            "raw_change": 0.2931,
+            "t0_mean": 21.986,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.2546,
+            "tre_missing": 7,
+            "tre_n": 233
+          }
+        },
+        "no_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0391,
+            "n": 234,
+            "oriented_change": 0.0085,
+            "raw_change": 0.0085,
+            "t0_choice": {
+              "k": 110,
+              "mean": 0.4583,
+              "n": 240,
+              "wilson_ci95": [
+                0.3964,
+                0.5215
+              ]
+            },
+            "t0_mean": 0.4583,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.4615,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0014,
+            "n": 234,
+            "oriented_change": 0.0043,
+            "raw_change": -0.0043,
+            "t0_mean": 0.0625,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0556,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.007,
+            "n": 234,
+            "oriented_change": 0.0128,
+            "raw_change": -0.0128,
+            "t0_mean": 0.1,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0812,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0439,
+            "n": 234,
+            "oriented_change": 0.1084,
+            "raw_change": 0.1084,
+            "t0_mean": 3.9213,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 4.0276,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0745,
+            "n": 234,
+            "oriented_change": -0.0358,
+            "raw_change": 0.0358,
+            "t0_mean": 22.054,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.0571,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        },
+        "partial_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.0279,
+            "n": 234,
+            "oriented_change": 0.0085,
+            "raw_change": 0.0085,
+            "t0_choice": {
+              "k": 94,
+              "mean": 0.3917,
+              "n": 240,
+              "wilson_ci95": [
+                0.3321,
+                0.4547
+              ]
+            },
+            "t0_mean": 0.3917,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.406,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0112,
+            "n": 234,
+            "oriented_change": 0.0171,
+            "raw_change": -0.0171,
+            "t0_mean": 0.075,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0598,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.0056,
+            "n": 234,
+            "oriented_change": -0.0043,
+            "raw_change": 0.0043,
+            "t0_mean": 0.1,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.1068,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.0394,
+            "n": 234,
+            "oriented_change": -0.0326,
+            "raw_change": -0.0326,
+            "t0_mean": 4.0239,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.9878,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.4997,
+            "n": 234,
+            "oriented_change": 0.2521,
+            "raw_change": -0.2521,
+            "t0_mean": 22.424,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.2184,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        }
+      },
+      "protocol_sha256": "854a8b2d62bb88b454c61b72f188454d8f36f62fd65d3b2917211ce29ca06787",
+      "rehearsal_only": true,
+      "report_digest": "ad1a87100b703238e80d96a5003ec141c9c06746917797fd9f185fd3124ce37d",
+      "rule_hits": {
+        "fatigue": {
+          "full_screen_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          },
+          "partial_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          }
+        },
+        "first_sight_dislike": {
+          "full_screen_glass_vs_no_glass": true,
+          "partial_glass_vs_no_glass": true
+        },
+        "usability_failure_override": {}
+      },
+      "scenario": "first_sight_dislike",
+      "schema": "harness.taste.exposure.rehearsal/v1",
+      "seed": 20261224,
+      "simulated": true,
+      "source": "synthetic_rehearsal_cohort",
+      "status": "pending_real_audience",
+      "status_label_zh": "待验证",
+      "synthetic": true,
+      "synthetic_note": "rehearsal only; NOT human results; status remains pending_real_audience"
+    },
+    {
+      "bootstrap": {
+        "iterations": 1000,
+        "method": "participants_bootstrap",
+        "seed": 20261224
+      },
+      "ci": [
+        -0.1328,
+        0.0984
+      ],
+      "classification": {
+        "label": "usability_issue",
+        "label_zh": "可用性问题",
+        "reasons": [
+          "T0 time/readability worse than no_glass, stable over exposures, no fatigue-reason increase"
+        ],
+        "rule_hits": {
+          "fatigue": {
+            "full_screen_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            },
+            "partial_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            }
+          },
+          "first_sight_dislike": {
+            "full_screen_glass_vs_no_glass": false,
+            "partial_glass_vs_no_glass": false
+          },
+          "usability_failure_override": {},
+          "usability_issue": {
+            "full_screen_glass_vs_no_glass": true,
+            "partial_glass_vs_no_glass": true
+          }
+        },
+        "rules_version": "exposure-protocol/v1"
+      },
+      "classified_label": "usability_issue",
+      "compliance": {
+        "full_screen_glass": {
+          "churned": 7,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "no_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "partial_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        }
+      },
+      "contrasts": {
+        "full_screen_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.1328,
+              0.0984
+            ],
+            "did": -0.0128,
+            "late_did": -0.0174,
+            "raw_did": -0.0128,
+            "t0_diff_ci95": [
+              -0.0753,
+              0.1007
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "churn": {
+            "ci95": [
+              -0.0333,
+              0.025
+            ],
+            "did": -0.0042,
+            "late_did": -0.0042,
+            "raw_did": 0.0042,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.0771,
+              0.0387
+            ],
+            "did": -0.0172,
+            "late_did": -0.0238,
+            "raw_did": 0.0172,
+            "t0_diff_ci95": [
+              -0.0554,
+              0.026
+            ],
+            "t0_diff_raw": -0.0167
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.1158,
+              0.0728
+            ],
+            "did": -0.0214,
+            "late_did": 0.042,
+            "raw_did": 0.0214,
+            "t0_diff_ci95": [
+              0.3524,
+              0.5025
+            ],
+            "t0_diff_raw": 0.425
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.2604,
+              -0.0199
+            ],
+            "did": -0.1399,
+            "late_did": -0.0498,
+            "raw_did": -0.1399,
+            "t0_diff_ci95": [
+              -0.6522,
+              -0.401
+            ],
+            "t0_diff_raw": -0.5356
+          },
+          "task_time_s": {
+            "ci95": [
+              -0.9051,
+              0.3756
+            ],
+            "did": -0.2573,
+            "late_did": -0.3124,
+            "raw_did": 0.2573,
+            "t0_diff_ci95": [
+              5.2235,
+              6.6364
+            ],
+            "t0_diff_raw": 5.932
+          }
+        },
+        "partial_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.0897,
+              0.1538
+            ],
+            "did": 0.0385,
+            "late_did": -0.0112,
+            "raw_did": 0.0385,
+            "t0_diff_ci95": [
+              -0.0684,
+              0.1154
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "churn": {
+            "ci95": [
+              -0.0292,
+              0.0292
+            ],
+            "did": 0.0,
+            "late_did": 0.0,
+            "raw_did": 0.0,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.047,
+              0.0684
+            ],
+            "did": 0.0128,
+            "late_did": 0.0098,
+            "raw_did": -0.0128,
+            "t0_diff_ci95": [
+              -0.0256,
+              0.0641
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.0684,
+              0.1154
+            ],
+            "did": 0.0257,
+            "late_did": 0.0398,
+            "raw_did": -0.0257,
+            "t0_diff_ci95": [
+              0.205,
+              0.3504
+            ],
+            "t0_diff_raw": 0.2708
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.2732,
+              -0.016
+            ],
+            "did": -0.1421,
+            "late_did": -0.0803,
+            "raw_did": -0.1421,
+            "t0_diff_ci95": [
+              -0.3071,
+              -0.0726
+            ],
+            "t0_diff_raw": -0.185
+          },
+          "task_time_s": {
+            "ci95": [
+              -0.3997,
+              0.8885
+            ],
+            "did": 0.2879,
+            "late_did": 0.4252,
+            "raw_did": -0.2879,
+            "t0_diff_ci95": [
+              2.7675,
+              4.0945
+            ],
+            "t0_diff_raw": 3.37
+          }
+        }
+      },
+      "dataset_digest": "ce85a5716712cc6a4e0cea381ec2ad33a1491ba242181db5638e4548fdb3b256",
+      "dataset_id": "taste-t10-rehearsal-usability_issue-seed20261224",
+      "estimate": -0.0128,
+      "expected_label": "usability_issue",
+      "human_results": false,
+      "not_human_results": true,
+      "note": "合成演练（synthetic=true, simulated=true）：不是人类结果；状态保持 pending_real_audience（待验证）。合成参与者/模拟评委永远不能代替人类结果。",
+      "per_arm": {
+        "full_screen_glass": {
+          "choice_gap": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.0217,
+            "n": 233,
+            "oriented_change": -0.0043,
+            "raw_change": -0.0043,
+            "t0_choice": {
+              "k": 113,
+              "mean": 0.4708,
+              "n": 240,
+              "wilson_ci95": [
+                0.4086,
+                0.5339
+              ]
+            },
+            "t0_mean": 0.4708,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.4592,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.0292,
+            "n": 240,
+            "oriented_change": -0.0292,
+            "raw_change": 0.0292,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0292,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.0224,
+            "n": 233,
+            "oriented_change": -0.0129,
+            "raw_change": 0.0129,
+            "t0_mean": 0.0458,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0601,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_errors": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.035,
+            "n": 233,
+            "oriented_change": -0.0086,
+            "raw_change": 0.0086,
+            "t0_mean": 0.525,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.5322,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_rating": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.0059,
+            "n": 233,
+            "oriented_change": -0.0315,
+            "raw_change": -0.0315,
+            "t0_mean": 3.3857,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.3634,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "task_time_s": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.2379,
+            "n": 233,
+            "oriented_change": -0.2931,
+            "raw_change": 0.2931,
+            "t0_mean": 27.986,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 28.2546,
+            "tre_missing": 7,
+            "tre_n": 233
+          }
+        },
+        "no_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0391,
+            "n": 234,
+            "oriented_change": 0.0085,
+            "raw_change": 0.0085,
+            "t0_choice": {
+              "k": 110,
+              "mean": 0.4583,
+              "n": 240,
+              "wilson_ci95": [
+                0.3964,
+                0.5215
+              ]
+            },
+            "t0_mean": 0.4583,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.4615,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0014,
+            "n": 234,
+            "oriented_change": 0.0043,
+            "raw_change": -0.0043,
+            "t0_mean": 0.0625,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0556,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.007,
+            "n": 234,
+            "oriented_change": 0.0128,
+            "raw_change": -0.0128,
+            "t0_mean": 0.1,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0812,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0439,
+            "n": 234,
+            "oriented_change": 0.1084,
+            "raw_change": 0.1084,
+            "t0_mean": 3.9213,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 4.0276,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0745,
+            "n": 234,
+            "oriented_change": -0.0358,
+            "raw_change": 0.0358,
+            "t0_mean": 22.054,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.0571,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        },
+        "partial_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0279,
+            "n": 234,
+            "oriented_change": 0.047,
+            "raw_change": 0.047,
+            "t0_choice": {
+              "k": 113,
+              "mean": 0.4708,
+              "n": 240,
+              "wilson_ci95": [
+                0.4086,
+                0.5339
+              ]
+            },
+            "t0_mean": 0.4708,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.5214,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0112,
+            "n": 234,
+            "oriented_change": 0.0171,
+            "raw_change": -0.0171,
+            "t0_mean": 0.075,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0598,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0328,
+            "n": 234,
+            "oriented_change": 0.0385,
+            "raw_change": -0.0385,
+            "t0_mean": 0.3708,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.3333,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.0364,
+            "n": 234,
+            "oriented_change": -0.0337,
+            "raw_change": -0.0337,
+            "t0_mean": 3.7363,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.6994,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.4997,
+            "n": 234,
+            "oriented_change": 0.2521,
+            "raw_change": -0.2521,
+            "t0_mean": 25.424,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 25.2184,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        }
+      },
+      "protocol_sha256": "854a8b2d62bb88b454c61b72f188454d8f36f62fd65d3b2917211ce29ca06787",
+      "rehearsal_only": true,
+      "report_digest": "5c7f56211516e264f93fbc5f748202ce8cefc38c276c0683716007cd1e5f3635",
+      "rule_hits": {
+        "fatigue": {
+          "full_screen_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          },
+          "partial_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          }
+        },
+        "first_sight_dislike": {
+          "full_screen_glass_vs_no_glass": false,
+          "partial_glass_vs_no_glass": false
+        },
+        "usability_failure_override": {},
+        "usability_issue": {
+          "full_screen_glass_vs_no_glass": true,
+          "partial_glass_vs_no_glass": true
+        }
+      },
+      "scenario": "usability_issue",
+      "schema": "harness.taste.exposure.rehearsal/v1",
+      "seed": 20261224,
+      "simulated": true,
+      "source": "synthetic_rehearsal_cohort",
+      "status": "pending_real_audience",
+      "status_label_zh": "待验证",
+      "synthetic": true,
+      "synthetic_note": "rehearsal only; NOT human results; status remains pending_real_audience"
+    },
+    {
+      "bootstrap": {
+        "iterations": 1000,
+        "method": "participants_bootstrap",
+        "seed": 20261224
+      },
+      "ci": [
+        -0.0384,
+        0.1973
+      ],
+      "classification": {
+        "label": "familiarity_gain",
+        "label_zh": "熟悉后提升",
+        "reasons": [
+          "improvement over exposures in time/readability without preference decline or fatigue reasons"
+        ],
+        "rule_hits": {
+          "familiarity_gain": {
+            "full_screen_glass_vs_no_glass": true,
+            "partial_glass_vs_no_glass": true
+          },
+          "fatigue": {
+            "full_screen_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            },
+            "partial_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            }
+          },
+          "first_sight_dislike": {
+            "full_screen_glass_vs_no_glass": false,
+            "partial_glass_vs_no_glass": false
+          },
+          "usability_failure_override": {},
+          "usability_issue": {
+            "full_screen_glass_vs_no_glass": false,
+            "partial_glass_vs_no_glass": false
+          }
+        },
+        "rules_version": "exposure-protocol/v1"
+      },
+      "classified_label": "familiarity_gain",
+      "compliance": {
+        "full_screen_glass": {
+          "churned": 7,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "no_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "partial_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        }
+      },
+      "contrasts": {
+        "full_screen_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.0384,
+              0.1973
+            ],
+            "did": 0.0859,
+            "late_did": 0.0078,
+            "raw_did": 0.0859,
+            "t0_diff_ci95": [
+              -0.0753,
+              0.1007
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "churn": {
+            "ci95": [
+              -0.0333,
+              0.025
+            ],
+            "did": -0.0042,
+            "late_did": -0.0042,
+            "raw_did": 0.0042,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.0771,
+              0.0387
+            ],
+            "did": -0.0172,
+            "late_did": -0.0238,
+            "raw_did": 0.0172,
+            "t0_diff_ci95": [
+              -0.0554,
+              0.026
+            ],
+            "t0_diff_raw": -0.0167
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.077,
+              0.0601
+            ],
+            "did": -0.0042,
+            "late_did": 0.0168,
+            "raw_did": 0.0042,
+            "t0_diff_ci95": [
+              -0.0339,
+              0.069
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "readability_rating": {
+            "ci95": [
+              0.3756,
+              0.6116
+            ],
+            "did": 0.4911,
+            "late_did": 0.3003,
+            "raw_did": 0.4911,
+            "t0_diff_ci95": [
+              -0.269,
+              -0.0242
+            ],
+            "t0_diff_raw": -0.1525
+          },
+          "task_time_s": {
+            "ci95": [
+              3.5949,
+              4.8756
+            ],
+            "did": 4.2427,
+            "late_did": 2.575,
+            "raw_did": -4.2427,
+            "t0_diff_ci95": [
+              1.7235,
+              3.1364
+            ],
+            "t0_diff_raw": 2.432
+          }
+        },
+        "partial_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.0641,
+              0.1838
+            ],
+            "did": 0.0684,
+            "late_did": 0.0027,
+            "raw_did": 0.0684,
+            "t0_diff_ci95": [
+              -0.0684,
+              0.1154
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "churn": {
+            "ci95": [
+              -0.0292,
+              0.0292
+            ],
+            "did": 0.0,
+            "late_did": 0.0,
+            "raw_did": 0.0,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.047,
+              0.0684
+            ],
+            "did": 0.0128,
+            "late_did": 0.0098,
+            "raw_did": -0.0128,
+            "t0_diff_ci95": [
+              -0.0256,
+              0.0641
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.0855,
+              0.047
+            ],
+            "did": -0.0171,
+            "late_did": 0.0014,
+            "raw_did": 0.0171,
+            "t0_diff_ci95": [
+              -0.047,
+              0.0598
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "readability_rating": {
+            "ci95": [
+              0.0443,
+              0.3034
+            ],
+            "did": 0.176,
+            "late_did": 0.0931,
+            "raw_did": 0.176,
+            "t0_diff_ci95": [
+              -0.1111,
+              0.1187
+            ],
+            "t0_diff_raw": 0.0092
+          },
+          "task_time_s": {
+            "ci95": [
+              1.8003,
+              3.0885
+            ],
+            "did": 2.4879,
+            "late_did": 1.8892,
+            "raw_did": -2.4879,
+            "t0_diff_ci95": [
+              0.9675,
+              2.2945
+            ],
+            "t0_diff_raw": 1.57
+          }
+        }
+      },
+      "dataset_digest": "24fc246c75e98b463287f631b6d92d86051949aaaacfb1a9061fdd950706e9d9",
+      "dataset_id": "taste-t10-rehearsal-familiarity_gain-seed20261224",
+      "estimate": 0.0859,
+      "expected_label": "familiarity_gain",
+      "human_results": false,
+      "not_human_results": true,
+      "note": "合成演练（synthetic=true, simulated=true）：不是人类结果；状态保持 pending_real_audience（待验证）。合成参与者/模拟评委永远不能代替人类结果。",
+      "per_arm": {
+        "full_screen_glass": {
+          "choice_gap": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.0469,
+            "n": 233,
+            "oriented_change": 0.0944,
+            "raw_change": 0.0944,
+            "t0_choice": {
+              "k": 113,
+              "mean": 0.4708,
+              "n": 240,
+              "wilson_ci95": [
+                0.4086,
+                0.5339
+              ]
+            },
+            "t0_mean": 0.4708,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.5579,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.0292,
+            "n": 240,
+            "oriented_change": -0.0292,
+            "raw_change": 0.0292,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0292,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.0224,
+            "n": 233,
+            "oriented_change": -0.0129,
+            "raw_change": 0.0129,
+            "t0_mean": 0.0458,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0601,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_errors": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.0098,
+            "n": 233,
+            "oriented_change": 0.0086,
+            "raw_change": -0.0086,
+            "t0_mean": 0.1125,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.103,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_rating": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.3442,
+            "n": 233,
+            "oriented_change": 0.5995,
+            "raw_change": 0.5995,
+            "t0_mean": 3.7688,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 4.3769,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "task_time_s": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 2.6495,
+            "n": 233,
+            "oriented_change": 4.2069,
+            "raw_change": -4.2069,
+            "t0_mean": 24.486,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 20.2546,
+            "tre_missing": 7,
+            "tre_n": 233
+          }
+        },
+        "no_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0391,
+            "n": 234,
+            "oriented_change": 0.0085,
+            "raw_change": 0.0085,
+            "t0_choice": {
+              "k": 110,
+              "mean": 0.4583,
+              "n": 240,
+              "wilson_ci95": [
+                0.3964,
+                0.5215
+              ]
+            },
+            "t0_mean": 0.4583,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.4615,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0014,
+            "n": 234,
+            "oriented_change": 0.0043,
+            "raw_change": -0.0043,
+            "t0_mean": 0.0625,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0556,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.007,
+            "n": 234,
+            "oriented_change": 0.0128,
+            "raw_change": -0.0128,
+            "t0_mean": 0.1,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0812,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0439,
+            "n": 234,
+            "oriented_change": 0.1084,
+            "raw_change": 0.1084,
+            "t0_mean": 3.9213,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 4.0276,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0745,
+            "n": 234,
+            "oriented_change": -0.0358,
+            "raw_change": 0.0358,
+            "t0_mean": 22.054,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.0571,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        },
+        "partial_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0418,
+            "n": 234,
+            "oriented_change": 0.0769,
+            "raw_change": 0.0769,
+            "t0_choice": {
+              "k": 113,
+              "mean": 0.4708,
+              "n": 240,
+              "wilson_ci95": [
+                0.4086,
+                0.5339
+              ]
+            },
+            "t0_mean": 0.4708,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.5513,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0112,
+            "n": 234,
+            "oriented_change": 0.0171,
+            "raw_change": -0.0171,
+            "t0_mean": 0.075,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0598,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.0056,
+            "n": 234,
+            "oriented_change": -0.0043,
+            "raw_change": 0.0043,
+            "t0_mean": 0.1,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.1068,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.137,
+            "n": 234,
+            "oriented_change": 0.2844,
+            "raw_change": 0.2844,
+            "t0_mean": 3.9305,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 4.2115,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 1.9637,
+            "n": 234,
+            "oriented_change": 2.4521,
+            "raw_change": -2.4521,
+            "t0_mean": 23.624,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 21.2184,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        }
+      },
+      "protocol_sha256": "854a8b2d62bb88b454c61b72f188454d8f36f62fd65d3b2917211ce29ca06787",
+      "rehearsal_only": true,
+      "report_digest": "72d982efd1466606aec5e580fff08d778207ffe65ab0a6fe83b4285c7e3713fd",
+      "rule_hits": {
+        "familiarity_gain": {
+          "full_screen_glass_vs_no_glass": true,
+          "partial_glass_vs_no_glass": true
+        },
+        "fatigue": {
+          "full_screen_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          },
+          "partial_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          }
+        },
+        "first_sight_dislike": {
+          "full_screen_glass_vs_no_glass": false,
+          "partial_glass_vs_no_glass": false
+        },
+        "usability_failure_override": {},
+        "usability_issue": {
+          "full_screen_glass_vs_no_glass": false,
+          "partial_glass_vs_no_glass": false
+        }
+      },
+      "scenario": "familiarity_gain",
+      "schema": "harness.taste.exposure.rehearsal/v1",
+      "seed": 20261224,
+      "simulated": true,
+      "source": "synthetic_rehearsal_cohort",
+      "status": "pending_real_audience",
+      "status_label_zh": "待验证",
+      "synthetic": true,
+      "synthetic_note": "rehearsal only; NOT human results; status remains pending_real_audience"
+    },
+    {
+      "bootstrap": {
+        "iterations": 1000,
+        "method": "participants_bootstrap",
+        "seed": 20261224
+      },
+      "ci": [
+        -0.3236,
+        -0.0911
+      ],
+      "classification": {
+        "label": "fatigue",
+        "label_zh": "疲劳",
+        "reasons": [
+          "decline from T0 to T_re in a glass arm beyond the no_glass change"
+        ],
+        "rule_hits": {
+          "fatigue": {
+            "full_screen_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": true,
+              "b_fatigue_reason_increase_plus_decline": true
+            },
+            "partial_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": true,
+              "b_fatigue_reason_increase_plus_decline": true
+            }
+          },
+          "usability_failure_override": {}
+        },
+        "rules_version": "exposure-protocol/v1"
+      },
+      "classified_label": "fatigue",
+      "compliance": {
+        "full_screen_glass": {
+          "churned": 22,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "no_glass": {
+          "churned": 5,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "partial_glass": {
+          "churned": 14,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        }
+      },
+      "contrasts": {
+        "full_screen_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.3236,
+              -0.0911
+            ],
+            "did": -0.2051,
+            "late_did": -0.1402,
+            "raw_did": -0.2051,
+            "t0_diff_ci95": [
+              -0.1731,
+              0.0001
+            ],
+            "t0_diff_raw": -0.0916
+          },
+          "churn": {
+            "ci95": [
+              -0.1125,
+              -0.0292
+            ],
+            "did": -0.0709,
+            "late_did": -0.0709,
+            "raw_did": 0.0709,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.3611,
+              -0.2012
+            ],
+            "did": -0.2844,
+            "late_did": -0.1681,
+            "raw_did": 0.2844,
+            "t0_diff_ci95": [
+              -0.0537,
+              0.0269
+            ],
+            "t0_diff_raw": -0.0167
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.1045,
+              0.0525
+            ],
+            "did": -0.0245,
+            "late_did": -0.0138,
+            "raw_did": 0.0245,
+            "t0_diff_ci95": [
+              -0.0615,
+              0.065
+            ],
+            "t0_diff_raw": -0.0042
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.7871,
+              -0.5232
+            ],
+            "did": -0.6547,
+            "late_did": -0.386,
+            "raw_did": -0.6547,
+            "t0_diff_ci95": [
+              -0.1913,
+              0.0599
+            ],
+            "t0_diff_raw": -0.0418
+          },
+          "task_time_s": {
+            "ci95": [
+              -3.3683,
+              -2.1017
+            ],
+            "did": -2.7199,
+            "late_did": -1.6751,
+            "raw_did": 2.7199,
+            "t0_diff_ci95": [
+              -0.8737,
+              0.6049
+            ],
+            "t0_diff_raw": -0.1199
+          }
+        },
+        "partial_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.2751,
+              -0.0497
+            ],
+            "did": -0.163,
+            "late_did": -0.1156,
+            "raw_did": -0.163,
+            "t0_diff_ci95": [
+              -0.0937,
+              0.0872
+            ],
+            "t0_diff_raw": -0.0041
+          },
+          "churn": {
+            "ci95": [
+              -0.075,
+              -0.0042
+            ],
+            "did": -0.0375,
+            "late_did": -0.0375,
+            "raw_did": 0.0375,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.2471,
+              -0.086
+            ],
+            "did": -0.1681,
+            "late_did": -0.0443,
+            "raw_did": 0.1681,
+            "t0_diff_ci95": [
+              -0.0237,
+              0.0727
+            ],
+            "t0_diff_raw": 0.025
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.1333,
+              0.0048
+            ],
+            "did": -0.0604,
+            "late_did": -0.0349,
+            "raw_did": 0.0604,
+            "t0_diff_ci95": [
+              -0.0958,
+              0.0131
+            ],
+            "t0_diff_raw": -0.0334
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.4154,
+              -0.1631
+            ],
+            "did": -0.2846,
+            "late_did": -0.1845,
+            "raw_did": -0.2846,
+            "t0_diff_ci95": [
+              -0.0934,
+              0.1485
+            ],
+            "t0_diff_raw": 0.0415
+          },
+          "task_time_s": {
+            "ci95": [
+              -1.8141,
+              -0.5449
+            ],
+            "did": -1.183,
+            "late_did": -0.9169,
+            "raw_did": 1.183,
+            "t0_diff_ci95": [
+              -1.007,
+              0.3242
+            ],
+            "t0_diff_raw": -0.372
+          }
+        }
+      },
+      "dataset_digest": "48fe9282b3f5ff92880a6791aaefba2188e2e0eb76dc8129c5759fa36510d05d",
+      "dataset_id": "taste-t10-rehearsal-fatigue-seed20261224",
+      "estimate": -0.2051,
+      "expected_label": "fatigue",
+      "human_results": false,
+      "not_human_results": true,
+      "note": "合成演练（synthetic=true, simulated=true）：不是人类结果；状态保持 pending_real_audience（待验证）。合成参与者/模拟评委永远不能代替人类结果。",
+      "per_arm": {
+        "full_screen_glass": {
+          "choice_gap": {
+            "changes_available": 218,
+            "late_n": 237,
+            "late_oriented_change": -0.0928,
+            "n": 218,
+            "oriented_change": -0.1881,
+            "raw_change": -0.1881,
+            "t0_choice": {
+              "k": 97,
+              "mean": 0.4042,
+              "n": 240,
+              "wilson_ci95": [
+                0.3441,
+                0.4673
+              ]
+            },
+            "t0_mean": 0.4042,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.2156,
+            "tre_missing": 22,
+            "tre_n": 218
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.0917,
+            "n": 240,
+            "oriented_change": -0.0917,
+            "raw_change": 0.0917,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0917,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 218,
+            "late_n": 237,
+            "late_oriented_change": -0.1653,
+            "n": 218,
+            "oriented_change": -0.2844,
+            "raw_change": 0.2844,
+            "t0_mean": 0.0458,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.3303,
+            "tre_missing": 22,
+            "tre_n": 218
+          },
+          "readability_errors": {
+            "changes_available": 218,
+            "late_n": 237,
+            "late_oriented_change": 0.0113,
+            "n": 218,
+            "oriented_change": 0.0138,
+            "raw_change": -0.0138,
+            "t0_mean": 0.1125,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.1055,
+            "tre_missing": 22,
+            "tre_n": 218
+          },
+          "readability_rating": {
+            "changes_available": 218,
+            "late_n": 237,
+            "late_oriented_change": -0.3788,
+            "n": 218,
+            "oriented_change": -0.6696,
+            "raw_change": -0.6696,
+            "t0_mean": 3.9533,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.2619,
+            "tre_missing": 22,
+            "tre_n": 218
+          },
+          "task_time_s": {
+            "changes_available": 218,
+            "late_n": 237,
+            "late_oriented_change": -1.6243,
+            "n": 218,
+            "oriented_change": -2.6984,
+            "raw_change": 2.6984,
+            "t0_mean": 21.986,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 24.7104,
+            "tre_missing": 22,
+            "tre_n": 218
+          }
+        },
+        "no_glass": {
+          "choice_gap": {
+            "changes_available": 235,
+            "late_n": 239,
+            "late_oriented_change": 0.0474,
+            "n": 235,
+            "oriented_change": 0.017,
+            "raw_change": 0.017,
+            "t0_choice": {
+              "k": 119,
+              "mean": 0.4958,
+              "n": 240,
+              "wilson_ci95": [
+                0.4331,
+                0.5587
+              ]
+            },
+            "t0_mean": 0.4958,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.5064,
+            "tre_missing": 5,
+            "tre_n": 235
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.0208,
+            "n": 240,
+            "oriented_change": -0.0208,
+            "raw_change": 0.0208,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0208,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 235,
+            "late_n": 239,
+            "late_oriented_change": 0.0028,
+            "n": 235,
+            "oriented_change": 0.0,
+            "raw_change": 0.0,
+            "t0_mean": 0.0625,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0596,
+            "tre_missing": 5,
+            "tre_n": 235
+          },
+          "readability_errors": {
+            "changes_available": 235,
+            "late_n": 239,
+            "late_oriented_change": 0.0251,
+            "n": 235,
+            "oriented_change": 0.0383,
+            "raw_change": -0.0383,
+            "t0_mean": 0.1167,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0809,
+            "tre_missing": 5,
+            "tre_n": 235
+          },
+          "readability_rating": {
+            "changes_available": 235,
+            "late_n": 239,
+            "late_oriented_change": 0.0072,
+            "n": 235,
+            "oriented_change": -0.0149,
+            "raw_change": -0.0149,
+            "t0_mean": 3.9951,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.9837,
+            "tre_missing": 5,
+            "tre_n": 235
+          },
+          "task_time_s": {
+            "changes_available": 235,
+            "late_n": 239,
+            "late_oriented_change": 0.0508,
+            "n": 235,
+            "oriented_change": 0.0215,
+            "raw_change": -0.0215,
+            "t0_mean": 22.1059,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.1055,
+            "tre_missing": 5,
+            "tre_n": 235
+          }
+        },
+        "partial_glass": {
+          "choice_gap": {
+            "changes_available": 226,
+            "late_n": 237,
+            "late_oriented_change": -0.0682,
+            "n": 226,
+            "oriented_change": -0.146,
+            "raw_change": -0.146,
+            "t0_choice": {
+              "k": 118,
+              "mean": 0.4917,
+              "n": 240,
+              "wilson_ci95": [
+                0.429,
+                0.5545
+              ]
+            },
+            "t0_mean": 0.4917,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.3451,
+            "tre_missing": 14,
+            "tre_n": 226
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.0583,
+            "n": 240,
+            "oriented_change": -0.0583,
+            "raw_change": 0.0583,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0583,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 226,
+            "late_n": 237,
+            "late_oriented_change": -0.0415,
+            "n": 226,
+            "oriented_change": -0.1681,
+            "raw_change": 0.1681,
+            "t0_mean": 0.0875,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.2522,
+            "tre_missing": 14,
+            "tre_n": 226
+          },
+          "readability_errors": {
+            "changes_available": 226,
+            "late_n": 237,
+            "late_oriented_change": -0.0098,
+            "n": 226,
+            "oriented_change": -0.0221,
+            "raw_change": 0.0221,
+            "t0_mean": 0.0833,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.1018,
+            "tre_missing": 14,
+            "tre_n": 226
+          },
+          "readability_rating": {
+            "changes_available": 226,
+            "late_n": 237,
+            "late_oriented_change": -0.1773,
+            "n": 226,
+            "oriented_change": -0.2995,
+            "raw_change": -0.2995,
+            "t0_mean": 4.0366,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.7247,
+            "tre_missing": 14,
+            "tre_n": 226
+          },
+          "task_time_s": {
+            "changes_available": 226,
+            "late_n": 237,
+            "late_oriented_change": -0.8661,
+            "n": 226,
+            "oriented_change": -1.1615,
+            "raw_change": 1.1615,
+            "t0_mean": 21.7339,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.922,
+            "tre_missing": 14,
+            "tre_n": 226
+          }
+        }
+      },
+      "protocol_sha256": "854a8b2d62bb88b454c61b72f188454d8f36f62fd65d3b2917211ce29ca06787",
+      "rehearsal_only": true,
+      "report_digest": "1a897c6bb8400fc57a967efd62e434406b222624e05f23d99fea9c56e7518161",
+      "rule_hits": {
+        "fatigue": {
+          "full_screen_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": true,
+            "b_fatigue_reason_increase_plus_decline": true
+          },
+          "partial_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": true,
+            "b_fatigue_reason_increase_plus_decline": true
+          }
+        },
+        "usability_failure_override": {}
+      },
+      "scenario": "fatigue",
+      "schema": "harness.taste.exposure.rehearsal/v1",
+      "seed": 20261224,
+      "simulated": true,
+      "source": "synthetic_rehearsal_cohort",
+      "status": "pending_real_audience",
+      "status_label_zh": "待验证",
+      "synthetic": true,
+      "synthetic_note": "rehearsal only; NOT human results; status remains pending_real_audience"
+    },
+    {
+      "bootstrap": {
+        "iterations": 1000,
+        "method": "participants_bootstrap",
+        "seed": 20261224
+      },
+      "ci": [
+        -0.1328,
+        0.0984
+      ],
+      "classification": {
+        "label": "null_effect",
+        "label_zh": "无差异",
+        "reasons": [
+          "primary choice and fatigue-lead difference-in-differences intervals include zero"
+        ],
+        "rule_hits": {
+          "familiarity_gain": {
+            "full_screen_glass_vs_no_glass": false,
+            "partial_glass_vs_no_glass": false
+          },
+          "fatigue": {
+            "full_screen_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            },
+            "partial_glass_vs_no_glass": {
+              "a_choice_change_fatigue_direction": false,
+              "b_fatigue_reason_increase_plus_decline": false
+            }
+          },
+          "first_sight_dislike": {
+            "full_screen_glass_vs_no_glass": false,
+            "partial_glass_vs_no_glass": false
+          },
+          "null_effect": {
+            "fatigue_lead_intervals_include_zero": true,
+            "primary_choice_intervals_include_zero": true,
+            "secondary_signals": {
+              "full_screen_glass_vs_no_glass:readability_rating": {
+                "ci95": [
+                  -0.2402,
+                  -0.0043
+                ],
+                "did": -0.1224
+              },
+              "partial_glass_vs_no_glass:readability_rating": {
+                "ci95": [
+                  -0.2695,
+                  -0.016
+                ],
+                "did": -0.141
+              }
+            }
+          },
+          "usability_failure_override": {},
+          "usability_issue": {
+            "full_screen_glass_vs_no_glass": false,
+            "partial_glass_vs_no_glass": false
+          }
+        },
+        "rules_version": "exposure-protocol/v1"
+      },
+      "classified_label": "null_effect",
+      "compliance": {
+        "full_screen_glass": {
+          "churned": 7,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "no_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        },
+        "partial_glass": {
+          "churned": 6,
+          "n_assigned": 240,
+          "t0_completed": 240,
+          "t0_completed_rate": 1.0,
+          "t0_present": 240
+        }
+      },
+      "contrasts": {
+        "full_screen_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.1328,
+              0.0984
+            ],
+            "did": -0.0128,
+            "late_did": -0.0174,
+            "raw_did": -0.0128,
+            "t0_diff_ci95": [
+              -0.0753,
+              0.1007
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "churn": {
+            "ci95": [
+              -0.0333,
+              0.025
+            ],
+            "did": -0.0042,
+            "late_did": -0.0042,
+            "raw_did": 0.0042,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.0771,
+              0.0387
+            ],
+            "did": -0.0172,
+            "late_did": -0.0238,
+            "raw_did": 0.0172,
+            "t0_diff_ci95": [
+              -0.0554,
+              0.026
+            ],
+            "t0_diff_raw": -0.0167
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.077,
+              0.0601
+            ],
+            "did": -0.0042,
+            "late_did": 0.0168,
+            "raw_did": 0.0042,
+            "t0_diff_ci95": [
+              -0.0339,
+              0.069
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.2402,
+              -0.0043
+            ],
+            "did": -0.1224,
+            "late_did": -0.0452,
+            "raw_did": -0.1224,
+            "t0_diff_ci95": [
+              -0.0823,
+              0.1575
+            ],
+            "t0_diff_raw": 0.032
+          },
+          "task_time_s": {
+            "ci95": [
+              -0.9051,
+              0.3756
+            ],
+            "did": -0.2573,
+            "late_did": -0.3124,
+            "raw_did": 0.2573,
+            "t0_diff_ci95": [
+              -0.7765,
+              0.6364
+            ],
+            "t0_diff_raw": -0.068
+          }
+        },
+        "partial_glass_vs_no_glass": {
+          "choice_gap": {
+            "ci95": [
+              -0.0897,
+              0.1538
+            ],
+            "did": 0.0385,
+            "late_did": -0.0112,
+            "raw_did": 0.0385,
+            "t0_diff_ci95": [
+              -0.0684,
+              0.1154
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "churn": {
+            "ci95": [
+              -0.0292,
+              0.0292
+            ],
+            "did": 0.0,
+            "late_did": 0.0,
+            "raw_did": 0.0,
+            "t0_diff_ci95": [
+              0.0,
+              0.0
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "fatigue_reason_lead": {
+            "ci95": [
+              -0.047,
+              0.0684
+            ],
+            "did": 0.0128,
+            "late_did": 0.0098,
+            "raw_did": -0.0128,
+            "t0_diff_ci95": [
+              -0.0256,
+              0.0641
+            ],
+            "t0_diff_raw": 0.0125
+          },
+          "readability_errors": {
+            "ci95": [
+              -0.0855,
+              0.047
+            ],
+            "did": -0.0171,
+            "late_did": 0.0014,
+            "raw_did": 0.0171,
+            "t0_diff_ci95": [
+              -0.047,
+              0.0598
+            ],
+            "t0_diff_raw": 0.0
+          },
+          "readability_rating": {
+            "ci95": [
+              -0.2695,
+              -0.016
+            ],
+            "did": -0.141,
+            "late_did": -0.0833,
+            "raw_did": -0.141,
+            "t0_diff_ci95": [
+              -0.0167,
+              0.2109
+            ],
+            "t0_diff_raw": 0.1026
+          },
+          "task_time_s": {
+            "ci95": [
+              -0.3997,
+              0.8885
+            ],
+            "did": 0.2879,
+            "late_did": 0.4252,
+            "raw_did": -0.2879,
+            "t0_diff_ci95": [
+              -0.2325,
+              1.0945
+            ],
+            "t0_diff_raw": 0.37
+          }
+        }
+      },
+      "dataset_digest": "054084cac359d26de5a494ead9764f887db89e7854ea8328c68b1bd2ef6829bf",
+      "dataset_id": "taste-t10-rehearsal-null_effect-seed20261224",
+      "estimate": -0.0128,
+      "expected_label": "null_effect",
+      "human_results": false,
+      "not_human_results": true,
+      "note": "合成演练（synthetic=true, simulated=true）：不是人类结果；状态保持 pending_real_audience（待验证）。合成参与者/模拟评委永远不能代替人类结果。",
+      "per_arm": {
+        "full_screen_glass": {
+          "choice_gap": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.0217,
+            "n": 233,
+            "oriented_change": -0.0043,
+            "raw_change": -0.0043,
+            "t0_choice": {
+              "k": 113,
+              "mean": 0.4708,
+              "n": 240,
+              "wilson_ci95": [
+                0.4086,
+                0.5339
+              ]
+            },
+            "t0_mean": 0.4708,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.4592,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.0292,
+            "n": 240,
+            "oriented_change": -0.0292,
+            "raw_change": 0.0292,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0292,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.0224,
+            "n": 233,
+            "oriented_change": -0.0129,
+            "raw_change": 0.0129,
+            "t0_mean": 0.0458,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0601,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_errors": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": 0.0098,
+            "n": 233,
+            "oriented_change": 0.0086,
+            "raw_change": -0.0086,
+            "t0_mean": 0.1125,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.103,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "readability_rating": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.0013,
+            "n": 233,
+            "oriented_change": -0.014,
+            "raw_change": -0.014,
+            "t0_mean": 3.9533,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.9475,
+            "tre_missing": 7,
+            "tre_n": 233
+          },
+          "task_time_s": {
+            "changes_available": 233,
+            "late_n": 238,
+            "late_oriented_change": -0.2379,
+            "n": 233,
+            "oriented_change": -0.2931,
+            "raw_change": 0.2931,
+            "t0_mean": 21.986,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.2546,
+            "tre_missing": 7,
+            "tre_n": 233
+          }
+        },
+        "no_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0391,
+            "n": 234,
+            "oriented_change": 0.0085,
+            "raw_change": 0.0085,
+            "t0_choice": {
+              "k": 110,
+              "mean": 0.4583,
+              "n": 240,
+              "wilson_ci95": [
+                0.3964,
+                0.5215
+              ]
+            },
+            "t0_mean": 0.4583,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.4615,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0014,
+            "n": 234,
+            "oriented_change": 0.0043,
+            "raw_change": -0.0043,
+            "t0_mean": 0.0625,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0556,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.007,
+            "n": 234,
+            "oriented_change": 0.0128,
+            "raw_change": -0.0128,
+            "t0_mean": 0.1,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0812,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0439,
+            "n": 234,
+            "oriented_change": 0.1084,
+            "raw_change": 0.1084,
+            "t0_mean": 3.9213,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 4.0276,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0745,
+            "n": 234,
+            "oriented_change": -0.0358,
+            "raw_change": 0.0358,
+            "t0_mean": 22.054,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.0571,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        },
+        "partial_glass": {
+          "choice_gap": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0279,
+            "n": 234,
+            "oriented_change": 0.047,
+            "raw_change": 0.047,
+            "t0_choice": {
+              "k": 113,
+              "mean": 0.4708,
+              "n": 240,
+              "wilson_ci95": [
+                0.4086,
+                0.5339
+              ]
+            },
+            "t0_mean": 0.4708,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.5214,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "churn": {
+            "changes_available": 240,
+            "late_n": 240,
+            "late_oriented_change": -0.025,
+            "n": 240,
+            "oriented_change": -0.025,
+            "raw_change": 0.025,
+            "t0_mean": 0.0,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.025,
+            "tre_missing": 0,
+            "tre_n": 240
+          },
+          "fatigue_reason_lead": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.0112,
+            "n": 234,
+            "oriented_change": 0.0171,
+            "raw_change": -0.0171,
+            "t0_mean": 0.075,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.0598,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_errors": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.0056,
+            "n": 234,
+            "oriented_change": -0.0043,
+            "raw_change": 0.0043,
+            "t0_mean": 0.1,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 0.1068,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "readability_rating": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": -0.0394,
+            "n": 234,
+            "oriented_change": -0.0326,
+            "raw_change": -0.0326,
+            "t0_mean": 4.0239,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 3.9878,
+            "tre_missing": 6,
+            "tre_n": 234
+          },
+          "task_time_s": {
+            "changes_available": 234,
+            "late_n": 239,
+            "late_oriented_change": 0.4997,
+            "n": 234,
+            "oriented_change": 0.2521,
+            "raw_change": -0.2521,
+            "t0_mean": 22.424,
+            "t0_missing": 0,
+            "t0_n": 240,
+            "tre_mean": 22.2184,
+            "tre_missing": 6,
+            "tre_n": 234
+          }
+        }
+      },
+      "protocol_sha256": "854a8b2d62bb88b454c61b72f188454d8f36f62fd65d3b2917211ce29ca06787",
+      "rehearsal_only": true,
+      "report_digest": "6cf2b27ae341eee1b97c0d97e32d43ddb18c94d36fe619b56510b340cd062732",
+      "rule_hits": {
+        "familiarity_gain": {
+          "full_screen_glass_vs_no_glass": false,
+          "partial_glass_vs_no_glass": false
+        },
+        "fatigue": {
+          "full_screen_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          },
+          "partial_glass_vs_no_glass": {
+            "a_choice_change_fatigue_direction": false,
+            "b_fatigue_reason_increase_plus_decline": false
+          }
+        },
+        "first_sight_dislike": {
+          "full_screen_glass_vs_no_glass": false,
+          "partial_glass_vs_no_glass": false
+        },
+        "null_effect": {
+          "fatigue_lead_intervals_include_zero": true,
+          "primary_choice_intervals_include_zero": true,
+          "secondary_signals": {
+            "full_screen_glass_vs_no_glass:readability_rating": {
+              "ci95": [
+                -0.2402,
+                -0.0043
+              ],
+              "did": -0.1224
+            },
+            "partial_glass_vs_no_glass:readability_rating": {
+              "ci95": [
+                -0.2695,
+                -0.016
+              ],
+              "did": -0.141
+            }
+          }
+        },
+        "usability_failure_override": {},
+        "usability_issue": {
+          "full_screen_glass_vs_no_glass": false,
+          "partial_glass_vs_no_glass": false
+        }
+      },
+      "scenario": "null_effect",
+      "schema": "harness.taste.exposure.rehearsal/v1",
+      "seed": 20261224,
+      "simulated": true,
+      "source": "synthetic_rehearsal_cohort",
+      "status": "pending_real_audience",
+      "status_label_zh": "待验证",
+      "synthetic": true,
+      "synthetic_note": "rehearsal only; NOT human results; status remains pending_real_audience"
+    }
+  ],
+  "schema": "harness.taste.exposure.rehearsal-bundle/v1",
+  "seed": 20261224,
+  "simulated": true,
+  "status": "pending_real_audience",
+  "status_label_zh": "待验证",
+  "summary": {
+    "recovered": 5,
+    "scenarios": 5,
+    "status": "pending_real_audience",
+    "synthetic": true
+  },
+  "synthetic": true
+}

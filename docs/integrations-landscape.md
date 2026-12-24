@@ -96,6 +96,11 @@ adapter's own installer. Do not vendor either into the kernel.
 - [LoopX ↔ OpenViking ownership](https://loopx-project.github.io/loopx/docs/architecture/rfcs/agent-im-openviking-collaboration-v0/)
   applies: recall is advisory.
 
+### LayerFS (workspace identity)
+
+[LayerFS](https://github.com/Ephemeral-AI-Lab/layerfs) owns the files, Branches and Workspaces. harness reads
+which Branch a mount holds, and changes nothing there. See [integrations](integrations.md#layerfs--workspace-identity).
+
 ### Mem0 (experimental second backend)
 
 - Same fail-open rule; never required for DoD.

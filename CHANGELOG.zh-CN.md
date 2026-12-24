@@ -151,6 +151,12 @@
 
 ### Added
 
+- **核心路径的依赖行没有你的同意不能关闭任务（#266）。** 声明 `[core]` 后，shell 或编辑工具增删的依赖行通过新的完成标准项 `core-deps`
+  挡住每次停止和 `harness done`，直到批准、长期授权或你的已归类消息覆盖它。授权写明文件和行（`core-path:<文件>#<摘要>`），
+  三个不同行的同意不再累加成覆盖整个项目的授权。此前靠计数得到的项目级授权保留记录但不生效，`harness doctor` 会点名。
+  `harness auth grant owner-decision --scope core-path`（或 `--scope core-path:<文件>`）仍可由人写出宽授权。
+  `harness auth approve`、聊天里的确认语、`harness auth list` 和 `harness auth grants` 现在写明覆盖什么——这一行、收件人，
+  或共享改动的目标——不再说「正是这一件」。没有 `[core]` 的仓库不会被问，也不会多出这一项（→ [配置](docs/configuration.zh-CN.md)）。
 - **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。

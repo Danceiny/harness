@@ -226,15 +226,22 @@ pub fn waiting(board: &Value) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A stand-in for the CLI that runs `body`.
     fn cli(name: &str, body: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("harness-desktop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Another process writes it. Were it open for writing here, a test that starts a program at that moment
+        // would pass it on, and running it would fail: "Text file busy".
+        let written = Command::new("sh")
+            .args([
+                "-c",
+                r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
+            ])
+            .args(["sh".as_ref(), path.as_os_str(), body.as_ref()])
+            .status();
+        assert!(written.unwrap().success());
         path
     }
 

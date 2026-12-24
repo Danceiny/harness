@@ -16,12 +16,11 @@ All notable changes to this project are recorded here. The format follows
   end to end nothing names. The new `verifiable-environment` playbook is the method: from the claim to the level where it
   fails, find before building, prove the check reached its target and could fail, and ask early when that level is
   someone else's.
-- **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
-  refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
-  machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
-  with decision windows on synthetic streams: half the interruptions on the primary stream, but 10 of 10,000 further
-  synthetic days gain an omitted or overdue item, so per-item stays the default. Human minutes are modelled, not
-  measured.
+
+## [0.2.8] - 2026-12-24
+
+### Added
+
 - **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
   hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
   says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and
@@ -70,6 +69,12 @@ All notable changes to this project are recorded here. The format follows
 - **Every requirement of the design brief has its own page.** Each of the 36 states its design, what enforces it and
   where, what is left and how it is evaluated ([design brief](docs/design-brief.md)). The brief was read against the
   code again: 10 requirements are built, 23 partial, 3 only advice. A test holds rows, pages and named code together.
+- **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
+  refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
+  machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
+  with decision windows on synthetic streams: half the interruptions on the primary stream, but 10 of 10,000 further
+  synthetic days gain an omitted or overdue item, so per-item stays the default. Human minutes are modelled, not
+  measured.
 
 ### Changed
 
@@ -915,7 +920,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5

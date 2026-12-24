@@ -294,6 +294,14 @@ fn the_cli_accepts_the_fix_rejects_the_three_counterexamples_and_needs_repeats()
         "{evidence:?}"
     );
 
+    // The rollback demonstration is part of the decision record the verifier reads.
+    assert_eq!(report["rollback"]["restored"], true, "{report}");
+    assert_eq!(report["rollback"]["problem"], "", "{report}");
+    // Who proposed and who verified: the manifest's host, and the verifier's own home identity.
+    assert_eq!(report["parties"]["author"], "test", "{report}");
+    let verifier = report["parties"]["verifier"].as_str().unwrap_or("");
+    assert!(!verifier.is_empty() && verifier != "test", "verifier: {verifier:?}");
+
     // Proposer-side summary: no check id, no evidence id, no assertion text.
     let summary_path = toy.dir.join("results/accept/proposer-summary.json");
     let summary = fs::read_to_string(&summary_path).expect("proposer summary written");
@@ -442,4 +450,76 @@ fn the_fold_rotates_after_the_declared_uses() {
         .unwrap();
     let text = String::from_utf8_lossy(&help.stdout);
     assert!(!text.contains("--min-gain"), "pre-declared gain is not overridable: {text}");
+}
+
+/// The stitch RSI-004 and RSI-011 were missing: the verifier's own report is what lets
+/// `harness rsi adopt` file the owner-decision ask, and nothing else does.
+#[test]
+fn only_the_verifiers_accept_report_lets_adopt_file_the_owner_ask() {
+    let toy = Toy::new("adopt");
+    let spec = toy.spec(2, 2);
+    let fixed = toy.candidate("fixed", "fixed", "let _ = \"a plain fix\";");
+    let (code, stdout, stderr) = toy.run("accept", &fixed, &spec, &[]);
+    assert_eq!(code, 0, "accept exit\nstdout: {stdout}\nstderr: {stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("report JSON on stdout");
+    assert_eq!(report["verdict"]["decision"], "accept");
+    let report_path = toy.dir.join("results/accept/report.json");
+    assert!(report_path.is_file(), "the verifier report is written to --out");
+
+    // A harness project in the toy repository, with a task to hang the owner decision on.
+    fs::create_dir_all(toy.repo.join(".harness")).unwrap();
+    fs::write(
+        toy.repo.join(".harness/project.toml"),
+        "[project]\nid = \"toy\"\nname = \"Toy\"\n",
+    )
+    .unwrap();
+    let cmd = |args: &[&str]| -> (i32, String, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .args(args)
+            .current_dir(&toy.repo)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", toy.dir.join("user"))
+            .env("HARNESS_HOME", toy.dir.join("home").join("owner"))
+            .env("LANG", "en_US.UTF-8")
+            .env("TZ", "UTC")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .expect("the harness binary runs");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let (code, out, err) = cmd(&["task", "new", "Review the toy candidate", "--due", "2h", "--dod", "reviewed"]);
+    assert_eq!(code, 0, "task new\n{out}\n{err}");
+
+    let candidate = fixed.to_string_lossy().into_owned();
+    // Without a report at all: refused, and the refusal names what it looked for.
+    let (code, out, err) = cmd(&["rsi", "adopt", &candidate]);
+    assert_ne!(code, 0, "adoption without a report must be refused\n{out}\n{err}");
+    let said = format!("{out}{err}");
+    assert!(said.contains("needs an independent reverification report"), "{said}");
+    assert!(said.contains("reverify/report.json"), "{said}");
+
+    // With the verifier's accept report: the owner-decision ask is filed and cites the verifier.
+    let report_arg = report_path.to_string_lossy().into_owned();
+    let (code, out, err) = cmd(&["rsi", "adopt", &candidate, "--reverify", &report_arg]);
+    assert_eq!(code, 2, "owner decision still required\n{out}\n{err}");
+    assert!(out.contains("independent reverification"), "{out}");
+    assert!(out.contains("owner decision still required"), "{out}");
+    let (code, asks, err) = cmd(&["ask", "list"]);
+    assert_eq!(code, 0, "{asks}\n{err}");
+    assert!(asks.contains("reverified accept by"), "{asks}");
+
+    // main never moved and the candidate was never merged.
+    assert_eq!(git(&toy.repo, &["rev-parse", "HEAD"]), toy.base);
+    let merged = Command::new("git")
+        .args(["merge-base", "--is-ancestor", report["candidate_sha"].as_str().unwrap(), "main"])
+        .current_dir(&toy.repo)
+        .output()
+        .expect("git runs");
+    assert!(!merged.status.success(), "the candidate must not be reachable from main");
 }

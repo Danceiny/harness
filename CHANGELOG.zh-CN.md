@@ -8,15 +8,26 @@
 
 ### Added
 
+- **查看哪些操作没有询问就执行了（#183）。** 默认关闭。在 `.harness/project.toml` 写上 `[audit]` 后，授权闸门放行的每次调用都留一行：哪个程序、为哪个任务、因为什么。参数和输出可能含密钥，不写入。`harness auth audit` 按原因分组，能看出哪些程序没有规则认识。Agent 可以开启，关闭要有你的话（→ [哪些操作没有询问就执行了](docs/authorization.zh-CN.md#哪些操作没有询问就执行了)）。
 - **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
   即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
   （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。
 - **按名字使用凭据（#198）。** 凭据由你登记一次，写明你平时放在哪里：系统钥匙串、环境变量，或 1Password 之类的工具。你同意后，`harness secret run --use <名字> -- <命令>` 只把真值交给那一条命令，并从输出里换掉，编码后的也换。同意管多久、管多宽由项目给基准，你的话随时可以调整，Agent 只能收紧。生产凭据每次都问（→ [按名字使用凭据](docs/authorization.zh-CN.md#按名字使用凭据)）。
 - **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
 
+### Changed
+
+- **另一组织的同伴邮件不再进来（#29，ORG-02）。** worker 不再向另一组织的 worker 发请示、读取、回复它的同伴邮件，brief 里也不再出现：对它执行 `harness ask send --channel engineer` 被拒绝（退出码 4，请示仍是草稿）；另一组织留在邮箱里的邮件不列出，`harness brief` 只说扣下了几条；对它执行 `harness ask reply` 被拒绝（退出码 4）。没有 worker 记录的工程师没有组织，邮件照旧可读（→ [worker 记录](docs/worker-record.zh-CN.md#三条保证)）。
+- **`harness worker use` 自己找到会话（#29）。** `HARNESS_SESSION` 为空时（例如 Agent 自己运行的命令），这一步记录该 Agent 的 session-start hook 为命令上方的 Agent 进程记下的会话。找不到时这一步不记会话并明说，绝不猜（→ [worker 记录](docs/worker-record.zh-CN.md#命令)）。
+- **一次交付，两边同时记账（#29）。** `harness worker deliver` 把它的交付键在 worker 的轮次里标为有效（`harness economics reconcile` 计数的地方）；该轮次不存在时拒绝交付。无论 `worker deliver` 与 `harness economics round --effective` 谁先，一个键只标一次（→ [经济](docs/economics.zh-CN.md#轮次预算预留结算对账a3-记账)）。
+
 ### Fixed
 
 - **`harness rsi reverify` 遇到日期晚于本机时钟的提交不再卡住（#32）。** 它把基线树和候选树喂给 `tar` 的线程，同时也是读取 `tar` 报错的线程。归档里的日期在未来时，GNU tar 每个文件警告一次，几千条警告就把管道写满，两个进程永远互相等待。现在喂数据放在单独的线程里。由 RSI-012 第二轮发现：它的临时提交日期晚于本机时钟。
+- **查看 lane 不会再让某个 lane 多花一次 Agent 运行。** `harness lane list` 和前台会话里报告 lane 的 hook 会在每个
+  lane 的 worktree 里运行 `git status`，git 这时会短暂锁住那个 worktree 的 index 去更新它。worker 的 `git add` 或
+  `git commit` 碰上这把锁就会失败，这一轮白做，lane 只好就同一个任务再跑一次 Agent，也就是多付一次钱。harness 只读的
+  git 命令现在都不再拿这把锁，Agent 在你的工作目录里提交时也不会再因它失败。
 - **盲测种子包不再把答案以 diff 的形式交出去（#16）。** `harness rsi seeds --blind` 会把一个起点正是另一个已入包任务修复提交的任务也放进同一个包，对比两个起点树就能拿到那个修复。现在这样的任务会被留下，命令行点名（包里只写数量），包的 manifest 也做泄漏检查。ZCode 回放种子的隐藏验收曾被改成跟随 main，结果在它自己的修复树上失败；现在重新检查接线本身，`--verify` 恢复 4/4。
 - **`harness rsi sample` 接受相对目录。** 以前 `harness rsi sample ./dir` 会在 `git init` 失败。
 - **会话简报重新保住结尾一行（#15）。** 简报后来又变长了（优先级阶梯、授权行里的审批、任务的优先级与用时），满任务的简报占满 2000 字符预算，最后一行 ``Method: … Done is `harness done`, never a sentence.`` 又是第一个被挤掉，和 RSI-000 修复前一样。现在这一行先占住自己的位置，挤不下时先去掉它上面的可选行。`[brief] max_chars` 默认改为 2400，满任务的交接、阶梯和结尾一行都放得下。**如果你依赖旧行为：** 在 `engineer.toml` 里设 `[brief] max_chars = 2000`。
@@ -58,6 +69,8 @@
 - **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，但另外 10,000 个合成日中有 10 天新增漏报或超期，因此默认仍为逐条提醒。人的处理时间是模型假设，不是实测。
 
 ### Changed
+
+- **RSI 源码候选只有经独立复验才能走到 owner 决策（Refs #21 #19）。** 以前 `harness rsi adopt <dir>` 只凭自身校验就为源码候选提交 owner 决策请示。现在，除非有一份复验报告 accept 了这个候选本身——`base_sha`、`candidate_sha` 和 diff 哈希完全一致，由候选作者之外的验证者产出（报告里的 `parties.author` / `parties.verifier`），且 `verdict.decision` 为 `accept`——否则一律拒绝。拒绝会点名它读的那份报告（缺失、过期、属于别的候选，或是 reject），并引用 reject 的理由与证据 id。`harness rsi reverify` 现在每次运行都演示一次回退并记入报告：没有恢复 base 树的演示，就是验证方读到的一条 reject 理由。**如果你依赖旧行为：** 用 `harness rsi adopt <dir> --reverify <report.json>` 传入验证方报告，或把它放在 `<dir>/reverify/report.json`；v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变（→ [采用闸门](docs/rsi-adapter.zh-CN.md#采用闸门rsi-011--rsi-004)）。
 
 - **只凭 agent 一句话，不再能关闭验收项。** `harness dod attest` 以前接受任何文字，写「看起来没问题」就够了。现在证据要指明任务开始后一次通过的运行（`E-…`），或人自己的消息（`M-…`），原话会引在记录里。**如果你依赖旧行为：** 只给 URL、文件或提交会被拒绝，做事的会话自己给自己做的 `dod review` 也不算；用 `harness prove -- <command>` 记录一次运行，或在你自己的终端里证明，那里写什么都可以。以前已证明的项仍然有效。
 - **改动不能再靠自己放松过的检查来验证。** 契约以前只记住 `make verify` 这条命令，背后的脚本被清空也看不出来。现在，门禁实际运行的内容变了，或改动里测试、断言变少、跳过的测试变多，任务就会多出 `checks` 项。由另一个 agent 会话或人看过后，用 `harness dod attest checks --review <digest>` 记录。**如果你依赖旧行为：** `[dod] disable = ["checks"]` 可关闭该项（→ [概念](docs/concepts.zh-CN.md)）。

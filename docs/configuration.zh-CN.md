@@ -239,6 +239,12 @@ limit = 2                    # background lanes at once: lowers what the time mo
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
 commands = "one"             # or any: every command of the task
 
+# Write down what ran without a question (`harness auth audit`). Off by default; switching it off again asks the human.
+[audit]
+on = true
+days = 30
+megabytes = 5
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"

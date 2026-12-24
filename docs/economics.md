@@ -214,6 +214,10 @@ to the session it names. The reconciliation lists per session and per delivery (
 effective delivery** — only deliveries marked effective (`round --id <id> --effective <delivery>`)
 count — and names the **zero-delivery** cases: deliveries that spent with no effective delivery,
 with their spend. With no effective delivery, cost per delivery is `n/a`, never a division by zero.
+A delivery is marked effective once: marking it again writes nothing. `harness worker deliver`
+marks its delivery key in the worker's round itself ([worker record](worker-record.md#commands)),
+so a scheduler that books a delivery in the worker record has booked it here too, and one that
+also runs `round --effective` still counts it once.
 
 **Offline replay.** `economics reconcile --round <id> --offline --events <file|json|->` replays raw
 usage events (JSON array, object or JSON Lines) over the round's cap and pricing: dedupes retries and

@@ -150,7 +150,7 @@ harness economics reconcile --round round-1
 
 **实际与估算分开。** 当厂商报告了成本（`--actual-cost` / `actual_cost_micro`）时结算为 `actual`；按轮次 `pricing.json` 对用量计价时为 `estimate`（每百万 token 的微美元，按模型，包括缓存读/写）。轮次会指明定价版本；内置列表只是占位符。
 
-**50/10/40 结算。** 每个会话的上限是轮次上限的份额：`rsi` 50%、`seller` 10%（Storyteller & Seller）、`org` 40%（Organization & Ecosystem）。每次已结算调用只向它点名的会话计费一次。对账按会话和按交付（`run:candidate`，主线改动为 `mainline:run`）列出 token、实际成本、估算成本以及**每次有效交付的成本**——只有标记为有效的交付（`round --id <id> --effective <delivery>`）才计入——并点名**零交付**情况：有开销但没有有效交付的交付及其花费。没有有效交付时，每次交付成本为 `n/a`，绝不除零。
+**50/10/40 结算。** 每个会话的上限是轮次上限的份额：`rsi` 50%、`seller` 10%（Storyteller & Seller）、`org` 40%（Organization & Ecosystem）。每次已结算调用只向它点名的会话计费一次。对账按会话和按交付（`run:candidate`，主线改动为 `mainline:run`）列出 token、实际成本、估算成本以及**每次有效交付的成本**——只有标记为有效的交付（`round --id <id> --effective <delivery>`）才计入——并点名**零交付**情况：有开销但没有有效交付的交付及其花费。没有有效交付时，每次交付成本为 `n/a`，绝不除零。一个交付只标记一次有效：再标不写任何东西。`harness worker deliver` 会自己把它的交付键标在 worker 的轮次里（[worker 记录](worker-record.zh-CN.md#命令)），所以调度器在 worker 记录里记下交付时，这里也已记下；同时再跑 `round --effective` 也只计一次。
 
 **离线回放。** `economics reconcile --round <id> --offline --events <file|json|->` 在轮次的上限和定价上回放原始用量事件（JSON 数组、对象或 JSON Lines）：去重重试和重复事件，单独保留未知项，不写任何东西，也不派发任何东西。它也能在未封顶轮次上工作，这是未封顶轮次唯一能对账的方式。
 

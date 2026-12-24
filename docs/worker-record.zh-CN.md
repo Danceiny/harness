@@ -48,23 +48,24 @@ harness worker check                                    # exit 0 when sound; 2 w
 harness worker migrate --org harness-rd                 # old Engineer data → a v1 record (prints; --write writes)
 ```
 
-- `worker use <tool> --version <v> [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]` 追加一次执行（`seq` 1、2、……），设置 `current`，并把权限摘要与上一步比较。它永不写 `engineer.toml` 或 `policy.toml`。
+- `worker use <tool> --version <v> [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]` 追加一次执行（`seq` 1、2、……），设置 `current`，并把权限摘要与上一步比较。它永不写 `engineer.toml` 或 `policy.toml`。这一步的 `session` 在设置了 `HARNESS_SESSION` 时取它（hook 与 Claude Code 的 env 文件会导出）；为空时——Agent 自己调用命令、Codex 的 shell——取该 Agent 的 session-start hook 为本命令所在的 Agent 进程记下的会话（按进程表的 pid 与启动时间匹配）。两者都没有时，这一步不记会话并明说；它绝不取认领任务的会话，因为工具切换后那是上一个工具的会话。
 - `worker deliver <path> --delivery <key> [--evidence E] [--task T] [--root DIR] [--note TEXT]` 对工作区内的文件做内容寻址。一个交付物是 `(delivery, path)`：
   - 内容相同——不新增（「不重复添加」）；
   - 内容变化——同一交付物的**新修订**，交付键不变；
   - 同一键下的第二个文件——同键的第二个交付物。
-  一个交付键就是轮次账本里的一行，无论消耗了多少次执行、文件和修订，都只计费一次。
+  一个交付键就是轮次账本里的一行，无论消耗了多少次执行、文件和修订，都只计费一次。worker 记录了 `round` 时，同一条命令把这个键在该轮次标为**有效交付**（`rounds/<id>/effective.jsonl`，即 `harness economics reconcile` 计数的地方），只标一次：再次交付，或用 `harness economics round --id <id> --effective <key>` 再标，都不写任何东西。记录的轮次不存在时，交付在两边都写入之前被拒绝，因此不会出现记录里记了、账本里没记的交付。没有轮次的 worker 只记记录，并说明账本未标记。
 - `worker check` 校验 schema、id、执行顺序与版本、权限摘要、磁盘上的交付物（SHA-256）、本主目录证据库中的证据 id，以及轮次预算（`over_budget` 算问题）。缺失的轮次或缺失的交付物算问题，绝不猜一个值。
 
 ## 三条保证
 
-**拒绝跨组织访问。** 同一台机器上的两个工程师主目录都有带组织的 worker 记录且组织不同时，当前 worker 不能读取对方的记录、检查它、按 id 查看其证据、在团队看板列出其任务，或向其移交任务。每项都以退出码 4 拒绝，消息为 `cross-organization access refused: this worker belongs to organization …`。`harness board --team` 按名字和组织列出另一组织的工程师并打印 `another organization — not shown`，不读取他们的任何任务。**没有** worker 记录的主目录没有组织，所以旧 Engineer 数据照常工作。
+**拒绝跨组织访问。** 同一台机器上的两个工程师主目录都有带组织的 worker 记录且组织不同时，当前 worker 不能读取对方的记录、检查它、按 id 查看其证据、在团队看板列出其任务，或向其移交任务。每项都以退出码 4 拒绝，消息为 `cross-organization access refused: this worker belongs to organization …`。`harness board --team` 按名字和组织列出另一组织的工程师并打印 `another organization — not shown`，不读取他们的任何任务。对等邮箱守同一条线：向另一组织的 worker 执行 `harness ask send <id> --channel engineer --to <name>` 被拒绝（退出码 4，不投递，ask 仍是草稿）；另一组织仍留在本邮箱里的 peer ask 或回复（旧版二进制、手工编辑；按发送方在每条事件上盖的 `org`，或按发送方的 worker 记录判断）不列出、`harness brief` 不显示——只说扣下了几条——对它执行 `harness ask reply` 被拒绝（退出码 4，不回写任何东西）。**没有** worker 记录的主目录没有组织，所以旧 Engineer 数据照常工作。
 
 **权限不会随工具扩大。** 授权内核只读 `policy.toml` 和 `engineer.toml`。`harness worker use` 在每次执行旁记录这两个文件的摘要；切换前后摘要相同，`harness auth policy` 逐字节一致，`harness auth check` 对同一命令返回同样判定，pre-tool hook 在新工具名下拒绝同一命令。人工修改规则时 `worker check` 报告 `authority changed since execution N`——它永不回滚这些修改。
 
 **同一交付不会重复计费。** 分两部分：
 - worker 记录：一个交付键 → 一行账本；同键下的修订和额外文件不增加第二次交付；重复交付相同内容不会新增；
-- 轮次账本：`harness economics reserve` 拒绝已被预留或结算的 call id，`harness economics settle` 把重复的 `event_id`（或同一 `call_id` 的重试）折叠为一次计费，`harness economics reconcile` 每个交付键列一行。
+- 轮次账本：`harness economics reserve` 拒绝已被预留或结算的 call id，`harness economics settle` 把重复的 `event_id`（或同一 `call_id` 的重试）折叠为一次计费，`harness economics reconcile` 每个交付键列一行；
+- 两者联动：`harness worker deliver` 把它的交付键在 worker 的轮次里标为有效，无论 `worker deliver` 与 `economics round --effective` 谁先，一个键只标一次，`effective_deliveries` 只计一次。
 
 ## 旧 Engineer 数据与迁移
 

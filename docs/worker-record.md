@@ -64,14 +64,25 @@ harness worker migrate --org harness-rd                 # old Engineer data → 
 
 - `worker use <tool> --version <v> [--model M] [--task T] [--evidence E] [--round R] [--note TEXT]`
   appends one execution (`seq` 1, 2, …), sets `current`, and compares the authority digest with
-  the previous step. It never writes `engineer.toml` or `policy.toml`.
+  the previous step. It never writes `engineer.toml` or `policy.toml`. The step's `session` is
+  `HARNESS_SESSION` when it is set (the hooks and Claude Code's env file export it); when it is
+  empty — an agent calling the command itself, a Codex shell — it is the session the agent's
+  session-start hook noted for the agent process this command runs under (the process table,
+  matched by pid and start time). When neither is there the step is recorded without a session
+  and the command says so; it never takes the session that claimed the task, which after a tool
+  switch is the previous tool's.
 - `worker deliver <path> --delivery <key> [--evidence E] [--task T] [--root DIR] [--note TEXT]`
   content-addresses a file inside the workspace. A deliverable is `(delivery, path)`:
   - same content again — nothing is added ("not added twice");
   - changed content — a **new revision** of the same deliverable, same delivery key;
   - a second file under the same key — a second deliverable with the same key.
   One delivery key is one row in the round ledger and is charged once however many executions,
-  files and revisions it took.
+  files and revisions it took. When the worker names a `round`, the same command marks that key
+  **effective** in the round (`rounds/<id>/effective.jsonl`, what `harness economics reconcile`
+  counts), once: delivering again, or marking it again with `harness economics round --id <id>
+  --effective <key>`, writes nothing. A named round that does not exist refuses the delivery
+  before either is written, so a delivery is never booked in the record and not in the ledger. A
+  worker without a round books the record only and says the ledger was not marked.
 - `worker check` validates the schema, ids, the execution sequence and versions, the authority
   digest, the deliverables on disk (SHA-256), the evidence ids in this home's store, and the
   round's budget (`over_budget` is a problem). A missing round or a missing deliverable is a
@@ -83,7 +94,13 @@ harness worker migrate --org harness-rd                 # old Engineer data → 
 worker record with an organization and the organizations differ, the current worker cannot read
 the other's record, check it, show its evidence by id, list its tasks on the team board or
 transfer a task to it. Each is refused with exit 4 and the message `cross-organization access
-refused: this worker belongs to organization …`. `harness board --team` lists the other
+refused: this worker belongs to organization …`. The peer mailbox holds the same line:
+`harness ask send <id> --channel engineer --to <name>` to another organization's worker is
+refused (exit 4, nothing delivered, the ask stays a draft); a peer ask or reply that another
+organization left in this mailbox anyway (an older binary, a hand edit; by the `org` the sender
+stamps on each event, or by the sender's worker record) is not listed, not shown by
+`harness brief` — which says only how many were withheld — and `harness ask reply` to it is
+refused (exit 4, nothing written back). `harness board --team` lists the other
 organization's engineer by name and org and prints `another organization — not shown`; none of
 their tasks are read. A home **without** a worker record has no organization, so old Engineer data
 keeps working exactly as before.
@@ -100,7 +117,10 @@ pre-tool hook refuses the same command under the new tool's name. `worker check`
   add no second delivery; the same content delivered again is not added;
 - the round ledger: `harness economics reserve` refuses a call id already held or settled,
   `harness economics settle` folds a repeated `event_id` (or a retry of the same `call_id`) into
-  the one charge, and `harness economics reconcile` lists one row per delivery key.
+  the one charge, and `harness economics reconcile` lists one row per delivery key;
+- the two together: `harness worker deliver` marks its delivery key effective in the worker's
+  round, and a key is marked once whichever of `worker deliver` and `economics round --effective`
+  came first, so `effective_deliveries` counts it once.
 
 ## Old Engineer data and migration
 

@@ -27,7 +27,8 @@ use crate::commands::{
     maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK,
 };
 use crate::economics;
-use crate::config::{self, Tool};
+use crate::config::{self, Approval, Tool};
+use crate::contract;
 use crate::evidence::{self, CommandSpec};
 use crate::rsi;
 use crate::hooks;
@@ -139,39 +140,44 @@ fn tool_value(tool: &Tool) -> Value {
 struct Operation {
     /// The entry in force: the repository's where it has one, else the engineer's.
     spec: Value,
-    /// Every (scenario, scope) that either file asks for. The human answers each.
-    requires: Vec<(String, String)>,
+    /// Everything that either file asks for. The human answers each.
+    requires: Vec<Approval>,
 }
 
 /// The operations this engineer may run: engineer.toml first, the repository's `run` and `about` in
 /// place of it. What needs the human's yes adds up instead: a repository file is written by agents, so
-/// it may add a requirement to an operation of the same name and never lift one.
+/// it may add a requirement to an operation of the same name and never lift one. Nor can it drop its own
+/// before the human agrees: those are read from the contract in force.
 fn tools_of(project: Option<&Project>) -> Result<BTreeMap<String, Operation>> {
-    let mut entries: Vec<(String, Value)> = engineer_tools()?.into_iter().collect();
+    let mut found: BTreeMap<String, Operation> = BTreeMap::new();
+    let mut needed: Vec<(String, Approval)> = Vec::new();
+    let mut entries: Vec<(String, Value)> = Vec::new();
+    for (name, spec) in engineer_tools()? {
+        let asked = Approval::new(&name, &text_of(&spec, "scenario"), &text_of(&spec, "scope"));
+        needed.extend(asked.map(|approval| (name.clone(), approval)));
+        entries.push((name, spec));
+    }
     if let Some(project) = project {
         for (name, tool) in &project.config()?.tools {
             entries.push((name.clone(), tool_value(tool)));
         }
+        for (name, approvals) in contract::operation_approvals(project) {
+            needed.extend(approvals.into_iter().map(|approval| (name.clone(), approval)));
+        }
     }
-    let mut found: BTreeMap<String, Operation> = BTreeMap::new();
     for (name, spec) in entries {
-        let operation = found.entry(name.clone()).or_insert_with(|| Operation {
-            spec: Value::Null,
-            requires: Vec::new(),
-        });
-        let scenario = text_of(&spec, "scenario");
-        if !scenario.is_empty() {
-            let given = text_of(&spec, "scope");
-            let needed = (scenario, if given.is_empty() { name } else { given });
-            if !operation.requires.contains(&needed) {
-                operation.requires.push(needed);
+        if !text_of(&spec, "run").is_empty() {
+            let requires = Vec::new();
+            found.insert(name, Operation { spec, requires });
+        }
+    }
+    for (name, approval) in needed {
+        if let Some(operation) = found.get_mut(&name) {
+            if !operation.requires.contains(&approval) {
+                operation.requires.push(approval);
             }
         }
-        if !text_of(&spec, "run").is_empty() {
-            operation.spec = spec;
-        }
     }
-    found.retain(|_, operation| !operation.spec.is_null());
     Ok(found)
 }
 
@@ -1501,7 +1507,7 @@ pub fn cmd_tools(_args: &Args) -> Result<i32> {
         .unwrap_or(0);
     for (name, Operation { spec, requires }) in &found {
         let mut scenarios: Vec<&str> = Vec::new();
-        for (scenario, _) in requires {
+        for Approval { scenario, .. } in requires {
             if !scenarios.contains(&scenario.as_str()) {
                 scenarios.push(scenario);
             }
@@ -1666,7 +1672,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
         if requires.len() > 1 && !asks_at_the_keyboard() {
             // All the questions at once, and no yes spent until every one of them is there.
             let mut waiting = false;
-            for (scenario, scope) in requires {
+            for Approval { scenario, scope } in requires {
                 let (request, status) = auth::file_unspent(
                     Some(&project),
                     scenario,
@@ -1687,7 +1693,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
                 return Ok(auth::EXIT_ASK);
             }
         }
-        for (scenario, scope) in requires {
+        for Approval { scenario, scope } in requires {
             if let Some(code) =
                 ask_for_operation(&project, scenario, scope, &what, &command, &rule, &focus)?
             {
@@ -4169,6 +4175,24 @@ mod command_tests {
         sandbox
             .run("x", &["rotate"], &[])
             .ends_with("x rotate", auth::EXIT_ASK);
+    }
+
+    #[test]
+    fn a_repository_cannot_drop_its_own_approval_without_the_human() {
+        let mut sandbox = operations_sandbox("gates-ops-drop-");
+        crate::contract::review(&sandbox.project(), "", "").unwrap();
+        let path = sandbox.repo.join(".harness/project.toml");
+        let accepted = fs::read_to_string(&path).unwrap();
+        let dropped = accepted.replace("scenario = \"data-loss\"\nscope = \"shared-cache\"\n", "");
+        assert_ne!(dropped, accepted);
+        fs::write(&path, dropped).unwrap();
+        sandbox.ok("tools", &[]).says("[needs approval: data-loss]");
+        let outcome = sandbox
+            .run("x", &["wipe-cache"], &[])
+            .ends_with("x wipe-cache", auth::EXIT_ASK);
+        assert!(!outcome.out.contains("PASS"), "it ran: {}", outcome.out);
+        sandbox.human("init", &["--accept"]).ends_with("init", EXIT_OK);
+        sandbox.ok("x", &["wipe-cache"]).says("wiping").says("PASS");
     }
 
     #[test]

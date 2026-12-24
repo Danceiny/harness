@@ -94,6 +94,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
+  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
+  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
+  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
+  accept such an edit with `harness init --accept`.
 - **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
   `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
   included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`

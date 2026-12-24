@@ -8,6 +8,10 @@
 
 ### Added
 
+- **找到能验证断言的地方（Refs #189）。** `harness bootstrap --environments` 不运行任何东西，列出仓库的 Makefile 目标和 package
+  脚本声明的测试级别、浏览器测试配置、Testcontainers、CI 流水线、compose 服务和 fixture 目录，并指出单元、集成、API、端到端里哪几级
+  没有任何东西提到。新增的 `verifiable-environment` 手册讲做法：从断言倒推它在哪一级出错，先找再搭，证明检查打到了目标、也确实会失败，
+  那一级在别人手里时尽早请示。
 - **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，但另外 10,000 个合成日中有 10 天新增漏报或超期，因此默认仍为逐条提醒。人的处理时间是模型假设，不是实测。
 - **harness 会自己升级到最新发布版（#200）。** 只要在用就行：后台进行，最多每小时一次，下载、校验、试运行后替换，什么都不用等。下一次会话用几行话说明改了什么。`harness self changes` 看全部，`harness self rollback` 退回，`[update] auto = false` 关闭。0.2.7 及更早的版本需要再跑一次安装脚本（→ [自动升级](docs/updates.zh-CN.md)）。**如果你依赖旧行为：** harness 以前自己不发网络请求；现在安装好的发布版会向 GitHub 询问最新版本。
 - **凭据、权限和共享环境的改动会先问你。** 新增两类场景。`access` 是红线：云端角色和密钥，仓库的密钥、成员和分支保护，生产集群的密钥和角色。`shared-change` 包括写入生产集群或主机、`terraform apply` 一类命令、指向生产的部署脚本、推送镜像、合并 PR，以及直接推送受保护分支；对同一目标批准三次后自动放行，PR 编号或镜像标签不同也算同一目标。推送到其他所有者的仓库现在是 `publish` 红线，在远程数据库上删列或执行没有过滤条件的 `UPDATE` 归入 `data-loss`。**如果觉得问得太多：** 用 `disable = ["shared-change.image-push"]` 关掉单条规则。

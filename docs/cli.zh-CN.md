@@ -37,7 +37,10 @@ harness [-C <dir>] <command> [<args>]
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行；`deliver` 在一个交付键下记录内容寻址的交付物；`check` 校验它；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
 | `harness self path` | harness 安装在哪里 |
-| `harness self update` | 更新安装 |
+| `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
+| `harness self changes` | 上次升级改了什么；`--short` 只看当时提示的那几行 |
+| `harness self rollback` | 退回上次升级之前的版本；那个版本不会再自动装上 |
+| `harness self refresh` | 把已经接入的 hook、约定和技能更新到当前版本；每次升级都会运行它 |
 
 ## 工作
 
@@ -102,6 +105,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
 | `harness x` | 运行已登记的操作：经过授权、有记录 |
 
+当命令与项目验证命令完全一致时，`harness prove` 遵守项目超时限制，也可以指定更短的时间。在同一工作区上验证通过且内容未变时，`harness verify` 和 `harness done` 会复用该证据。请直接运行验证命令。包含其他操作的包装脚本只保留自身的执行记录。
+
 ## 授权
 
 | 命令 | 谁 | 做什么 |
@@ -109,11 +114,12 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth check` | 任何人 | 这个操作需要批准吗？不改变任何东西。单个参数会被当作整条命令行（`'cd pkg && npm publish'`）；多个参数是同一命令的多个词 |
 | `harness auth request` | Agent | 在绊线抓不到的不可撤销操作前请示 |
 | `harness auth wait` | Agent | 阻塞直到请求被答复 |
+| `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
 | `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
-| `harness auth approve` | 人 | 批准请求；`--once` 不计入连续次数，`--always` 立即生成长期授权 |
+| `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |

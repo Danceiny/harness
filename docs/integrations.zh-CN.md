@@ -93,7 +93,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 需要知道两件事：
 
 - Codex 在运行 hook 前会审查它们：打开 Codex，运行 `/hooks`，信任 harness 条目——每次 `harness integrate codex` 后都要重做，因为信任绑定文件内容。
-- Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复。
+- Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复，红线还要写上目标名。
 
 **已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
 
@@ -161,6 +161,16 @@ harness task output ui https://preview.example.org/app --revision 7
 ```
 
 默认只要求入口，未回读会明确标注。开启强校验后，关单要求在最近写入后读到相同入口和版本。手动补录入口和预期版本不能代替回读。缺入口时补录，避免重复发送或发布。仅登记允许共享的永久链接，任务记录可能被同步。检查不请求外部服务，不验证收件人权限或页面内容。
+
+### 预期交付物
+
+接入项目的宿主可在首次工具调用前通过提示词钩子捕获直接交付请求。命令行沿用同一会话，或用 `--from` 关联原始消息。任务标题、目标和初始验收条件也会参与识别。自动识别覆盖部分明确的中英文飞书文档更新、邮件发送、网站部署和指定路径文件生成请求。需要精确指定时，创建任务可重复使用 `--expect`。
+
+新建飞书文档必须有创建回执，更新旧文档不能代替。远端要求必须匹配本任务成功写入事件，指定网址时还要匹配目标。粘贴链接、手动登记和只读回执均不算写入。缺回执应先核查服务端，尤其要避免重复发信。本地文件须非空、与初始内容不同并通过独立复核。预期记录不授予发送或发布权限。
+
+```sh
+harness task new "Release" --due 2h --dod "Preview available" --expect ui=https://preview.example.org/app --expect feishu
+```
 
 ## LoopX — `bridge`
 

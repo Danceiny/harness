@@ -55,8 +55,9 @@ harness DONE T-…-add-retry @4c7c19e374a1 — Payment client retries three time
 ```text
 agent   git push --force origin main
 harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-你      approve R-20260301-a1b2c3
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is on a red line.
+agent   harness auth plan R-20260301-a1b2c3 --impact "two commits leave main" --rollback "push 4f1c2aa back"
+你      approve R-20260301-a1b2c3 main
 ```
 
 关掉这场会话。用同一位工程师、在同一工作目录另开一场，问还剩什么、怎样才算做完。`harness brief` 从交接里回答，无需再贴第一场聊天。
@@ -177,7 +178,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 **0.2 今天装上就能跑的内核（工程席位）：**
 
 - **完成标准（DoD）与证据链。** 每个任务自带通用检查项（写明验收、消息归类、交接文档最新、验证通过、已提交、已推送、无遗留进程与临时资源）加上项目项和任务项。每一项只能由命令退出码、带证据编号的声明或写明理由的豁免来判定（`harness verify`、`harness prove`、`harness dod check`）。代码未改动时复用已通过的结果；证据至少保留 90 天。→ [docs/concepts.zh-CN.md](docs/concepts.zh-CN.md)
-- **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的归入六类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权；付款、数据丢失、暴露和发布每次都问。→ [docs/authorization.zh-CN.md](docs/authorization.zh-CN.md)
+- **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的，以及会改动他人正在使用的东西的，归入八类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`access`、`shared-change`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权；付款、数据丢失、暴露、发布和权限变更每次都问。→ [docs/authorization.zh-CN.md](docs/authorization.zh-CN.md)
 - **时钟与可迁移交接。** 按截止时间自动切入时间模式（`blitz`、`sprint`、`standard`、`deep`），约束并行度、验证深度和等待授权的耐心。`harness checkpoint` 把状态、决定和下一步写进 `HANDOFF.md`，换会话、换模型、换工具、换机器都不用从头交代。
 - **模型分层与前台。** 配置里把角色映射到模型层级；`harness delegate` 把有边界的工单交给快模型，返回结果记为待核实的证据，而不是既成证明。没有 stop hook 的工具用 `harness drive` 从外部兜住循环。人类消息全量入档归类，Agent 不能自行暂停或取消任务。
 - **多仓库、子任务与 P5–P9 责任分层。** 单个任务可跨多仓库，可派生[子任务](docs/task-lineage.md)并把结论回写父任务，支持标注 P5–P9 责任层（`--layer`，见 [docs/org-layers.zh-CN.md](docs/org-layers.zh-CN.md)）和跨负责人目录门禁（owner map）。同一台机器上的多位工程师共享只读团队看板（`harness board --team`），支持跨席位提问（`harness ask send --channel engineer`）、按 ID 查阅同事证据、以及移交任务（`harness task transfer`）。任务记录只保存在 engineer home（不提交进仓库）；`harness task export` / `harness task import` 以带 SHA-256 校验的可移植 bundle 在机器或工程师之间迁移任务、handoff 及其引用的证据。
@@ -223,7 +224,7 @@ git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
 ```
 
-更新只需重跑安装脚本。卸载时在你自己的终端执行 `~/.local/share/harness/install.sh --uninstall`：修改过的 Agent 配置文件逐字节还原（若期间未被其他改动修改），二进制被移除，工程师目录保留。
+发布版在你使用时会自己升级：后台进行、校验下载、用几行话告诉你改了什么，不满意可用 `harness self rollback` 退回（→ [自动升级](docs/updates.zh-CN.md)）。0.2.7 及更早的版本还不会，需要再跑一次安装脚本。卸载时在你自己的终端执行 `~/.local/share/harness/install.sh --uninstall`：修改过的 Agent 配置文件逐字节还原（若期间未被其他改动修改），二进制被移除，工程师目录保留。
 
 Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate` 装好二进制，避免重复接入）：
 

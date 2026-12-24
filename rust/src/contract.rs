@@ -1847,8 +1847,8 @@ mod tests {
         );
         let id_a = request_of(&first);
         let id_b = request_of(&second);
-        let waiting_a = auth::pending_for(Some(&main)).unwrap();
-        let waiting_b = auth::pending_for(Some(&sibling)).unwrap();
+        let waiting_a = auth::unanswered_for(Some(&main)).unwrap();
+        let waiting_b = auth::unanswered_for(Some(&sibling)).unwrap();
         assert_eq!(waiting_a.len(), 1);
         assert_eq!(waiting_b.len(), 1);
         assert_eq!(

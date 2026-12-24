@@ -64,8 +64,9 @@ When the agent reaches for an action that cannot be undone, the seat stops and w
 ```text
 agent   git push --force origin main
 harness Not run: this cannot be undone — force-pushing a protected branch rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is waiting for the human.
-you     approve R-20260301-a1b2c3
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main) is on a red line.
+agent   harness auth plan R-20260301-a1b2c3 --impact "two commits leave main" --rollback "push 4f1c2aa back"
+you     approve R-20260301-a1b2c3 main
 ```
 
 Close the session. Open another with the same engineer in the same checkout and ask what is still
@@ -240,10 +241,10 @@ line between what 0.2 enforces today and what is still under research or constru
   `harness prove`, `harness dod check`). Passed commands are cached against an unchanged working tree;
   evidence is retained for at least 90 days. → [docs/concepts.md](docs/concepts.md)
 - **Reversibility-based authorization.** One question: *can this be undone?* Undoable actions run
-  silently. Irreversible actions map to six scenarios (`money`, `external-message`, `data-loss`,
-  `exposure`, `publish`, `owner-decision`) and wait for human approval. Agent process trees cannot
+  silently. Irreversible actions, and changes to what other people use, map to eight scenarios (`money`,
+  `external-message`, `data-loss`, `exposure`, `publish`, `access`, `shared-change`, `owner-decision`) and wait for human approval. Agent process trees cannot
   approve their own requests. Three consecutive approvals for the same scoped action in the same
-  project become a revocable standing grant; money, data loss, exposure and publishing ask every time. → [docs/authorization.md](docs/authorization.md)
+  project become a revocable standing grant; money, data loss, exposure, publishing and access ask every time. → [docs/authorization.md](docs/authorization.md)
 - **Clock & portable handoff.** Deadlines pick a time mode (`blitz`, `sprint`, `standard`, `deep`)
   that guides parallelism, check depth, and approval wait budgets. `harness checkpoint` writes state,
   decisions, and next steps into `HANDOFF.md`, so work moves across sessions, models, tools, and
@@ -316,7 +317,9 @@ git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
 ```
 
-Run the installer again to update. To uninstall, run `~/.local/share/harness/install.sh --uninstall`
+A release keeps itself current while you use it: in the background, checksum-verified, with a few lines on
+what changed and `harness self rollback` to go back (→ [updates](docs/updates.md)). A harness up to 0.2.7 cannot
+yet: run the installer once more. To uninstall, run `~/.local/share/harness/install.sh --uninstall`
 from your own terminal: agent tool configs are restored byte for byte (when unmodified elsewhere),
 the binary is removed, and your engineer home is kept.
 

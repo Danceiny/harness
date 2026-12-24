@@ -161,7 +161,7 @@ Two things to know:
 - Codex reviews hooks before it runs them: open Codex, run `/hooks`, and trust the harness entries — again
   after each `harness integrate codex`, because trust is tied to the file's content.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
-  answer with `approve <id>` in the chat or `harness auth approve <id>`.
+  answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
 
 **Verified:** the hook dialect with the Codex event shapes, in the test suite. **Not verified:** a live Codex
 session end to end. Treat it as built to the published contract until you have seen it work on your machine;
@@ -254,6 +254,16 @@ harness task output ui https://preview.example.org/app --revision 7
 ```
 
 By default an entry suffices and missing readback is labeled. With strict checks, closure requires the same URL and revision read after the latest write. Manual registration sets an expected version and cannot attest a read. Supply missing links without repeating sends or publishes. Only record shareable permanent links since task records may sync. Checks make no service calls and cannot verify recipient access or page content.
+
+### Expected deliveries
+
+Before the first tool call, an adopted host can capture a direct request through its prompt hook. Use the same session for the CLI or attach the original message with `--from`. Title, goal and initial acceptance text also supply hints. Inference covers some direct English and Chinese requests for Feishu documents, sending email, deploying a site and creating a named local file. For unambiguous targets use repeatable `--expect` at task creation.
+
+A request to create a Feishu document requires a create event. Updating an existing document does not count. A remote requirement needs a successful write event on this task. An exact URL also checks the target. A pasted link, manual entry or read cannot satisfy it. Inspect the provider before retrying a missing receipt, especially for mail. A local file must be nonempty, differ from its initial contents and pass independent review. A requirement never authorizes a send or publish.
+
+```sh
+harness task new "Release" --due 2h --dod "Preview available" --expect ui=https://preview.example.org/app --expect feishu
+```
 
 ## LoopX — `bridge`
 

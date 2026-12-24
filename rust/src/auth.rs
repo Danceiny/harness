@@ -2,7 +2,7 @@
 //!
 //! * Actions are *reversible by default*: nothing here slows ordinary work.
 //! * An irreversible action belongs to a **scenario** (money, external-message,
-//!   data-loss, exposure, publish, owner-decision). Tripwires catch the cases that
+//!   data-loss, exposure, publish, access, shared-change, owner-decision). Tripwires catch the cases that
 //!   can be seen in a command; the rest the agent declares with
 //!   `harness auth request`.
 //! * A command line is read as the simple commands it will run ([`crate::shell`]), so a
@@ -260,6 +260,8 @@ const OPTIONS: &str = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"; // options, each with a 
 struct Pattern {
     text: String,
     compiled: OnceLock<std::result::Result<FancyRegex, String>>,
+    /// [`openings`], read once: a long line asks for them thousands of times.
+    openings: OnceLock<Option<Vec<String>>>,
 }
 
 impl Pattern {
@@ -274,7 +276,7 @@ impl Pattern {
     /// pattern matches is answered without compiling it.
     fn trips(&self, text: &str) -> bool {
         if self.compiled.get().is_none() {
-            if let Some(openings) = openings(&self.text) {
+            if let Some(openings) = self.openings.get_or_init(|| openings(&self.text)) {
                 if !openings.iter().any(|opening| text.starts_with(opening)) {
                     return false;
                 }
@@ -377,6 +379,7 @@ fn pattern(
     let pattern = Pattern {
         text: text.to_string(),
         compiled: OnceLock::new(),
+        openings: OnceLock::new(),
     };
     if !lazy {
         let compiled = compile(text)?;
@@ -484,6 +487,9 @@ pub struct Match<'a> {
     /// What a grant made by counting covers: exactly this action, unless the rule names a wider class —
     /// "target" (the same recipient, when one is written) or "rule" (anything the rule catches).
     pub exact: bool,
+    /// What it would do right now, and what was read about it: see [`Hit`].
+    pub content: String,
+    pub facts: Vec<String>,
 }
 
 impl<'a> Match<'a> {
@@ -495,6 +501,8 @@ impl<'a> Match<'a> {
             basis,
             text,
             exact,
+            content: String::new(),
+            facts: Vec::new(),
         }
     }
 
@@ -631,6 +639,7 @@ impl Rule {
         text: &OnceCell<String>,
     ) -> Option<Match<'_>> {
         let (mut target, mut basis) = (String::new(), String::new());
+        let (mut content, mut facts) = (String::new(), Vec::new());
         if !self.detect.is_empty() {
             // A detector that cannot read a command asks about it; it never waves it on.
             let hit = match tripwires::detector(&self.detect) {
@@ -645,6 +654,8 @@ impl Rule {
             }?;
             target = hit.target;
             basis = hit.basis;
+            content = hit.content;
+            facts = hit.facts;
         } else {
             let command = self.command.as_ref()?;
             let rendered = text.get_or_init(|| segment.text());
@@ -709,7 +720,10 @@ impl Rule {
             fed,
             basis
         );
-        Some(Match::new(self, target, identity, segment.full()))
+        let mut found = Match::new(self, target, identity, segment.full());
+        found.content = content;
+        found.facts = facts;
+        Some(found)
     }
 
     fn on_tool(&self, tool: &str, tool_input: Option<&Value>) -> Option<Match<'_>> {
@@ -792,6 +806,8 @@ pub struct Policy {
     pub rules: Vec<Rule>,
     pub auto_after: i64,
     pub protected: Vec<String>,
+    /// Names of environments, as the engineer and the project declare them.
+    pub environments: crate::config::Environments,
     pub problems: Vec<String>,
     /// The exact targets the human took off a red line.
     reclassified: Vec<Reclassified>,
@@ -1087,6 +1103,7 @@ pub fn load_policy(project: Option<&Project>, refresh: bool) -> Policy {
 fn build_policy(project: Option<&Project>) -> Policy {
     let mut policy = Policy {
         auto_after: 3,
+        environments: Default::default(),
         protected: tripwires::PROTECTED_BRANCHES
             .iter()
             .map(|name| name.to_string())
@@ -1096,7 +1113,10 @@ fn build_policy(project: Option<&Project>) -> Policy {
     let builtin = builtin_policy();
     let user = read_policy_file(&paths::policy_file(), &mut policy.problems);
     let settings: AuthConfig = match config::load_engineer() {
-        Ok(config) => config.auth,
+        Ok(config) => {
+            policy.environments = config.environments;
+            config.auth
+        }
         Err(error) => {
             policy.problems.push(error.message);
             AuthConfig::default()
@@ -1187,9 +1207,15 @@ fn build_policy(project: Option<&Project>) -> Policy {
             if !project.problem().is_empty() {
                 policy.problems.push(project.problem().to_string());
             }
-            // The project can add protected branches, never take one away.
+            // The project can add protected branches and production names, never take one away.
             match project.config() {
-                Ok(config) => protected.extend(config.auth.protected_branches.iter().cloned()),
+                Ok(config) => {
+                    protected.extend(config.auth.protected_branches.iter().cloned());
+                    policy
+                        .environments
+                        .production
+                        .extend(config.environments.production.iter().cloned());
+                }
                 Err(error) => policy.problems.push(error.message),
             }
             let in_force = crate::contract::in_force(project);
@@ -1414,6 +1440,13 @@ pub fn classify<'a>(
 
 /// The levels of a question. A red line is asked about every time; the rest is remembered.
 pub const RED: &str = "red";
+/// A red line's yes is for now: it was given on what the human just read.
+const RED_APPROVAL_MINUTES: i64 = 30;
+/// Waiting for the human, and waiting for the asker to say what a red line affects.
+pub const PENDING: &str = "pending";
+/// Can be put back, and is asked about because other people are on it meanwhile.
+pub const SHARED_CHANGE: &str = "shared-change";
+pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
 const AUTHORITY_FILES: [&str; 3] = ["auth.json", "policy.toml", "engineer.toml"];
@@ -2138,12 +2171,17 @@ fn normalise(state: &mut Value) -> Result<()> {
             let request = &mut state["requests"][ident.as_str()];
             let created = when(request.get("created")).unwrap_or(moment);
             let state_name = request.get("state").and_then(Value::as_str).unwrap_or("");
-            if state_name == "pending" && moment - created > request_ttl {
+            if matches!(state_name, PENDING | NEEDS_PLAN) && moment - created > request_ttl {
                 request["state"] = Value::String("expired".into());
                 request["decided"] = Value::String(util::iso(moment));
             } else if state_name == "approved" {
                 let decided = when(request.get("decided")).unwrap_or(created);
-                if moment - decided > approval_ttl {
+                let ttl = if red(request) {
+                    approval_ttl.min(chrono::TimeDelta::minutes(RED_APPROVAL_MINUTES))
+                } else {
+                    approval_ttl
+                };
+                if moment - decided > ttl {
                     request["state"] = Value::String("expired".into());
                 }
             }
@@ -2308,6 +2346,12 @@ pub struct Decision {
     pub what: String,
     /// `red` for a question that is asked every time.
     pub level: String,
+    /// What harness read about the action, for the human who is asked.
+    pub facts: Vec<String>,
+    /// Let through because this machine could not tell what it reaches.
+    pub unread: Vec<String>,
+    /// Let through, though a file it runs holds a command that would have asked.
+    pub inside: Vec<Inside>,
 }
 
 impl Default for Decision {
@@ -2324,8 +2368,65 @@ impl Default for Decision {
             mark: String::new(),
             what: String::new(),
             level: String::new(),
+            facts: Vec::new(),
+            unread: Vec::new(),
+            inside: Vec::new(),
         }
     }
+}
+
+/// A command inside a task or a script that trips a wire of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inside {
+    pub entry: String,
+    pub command: String,
+    pub rule: String,
+}
+
+/// What the entry points among `segments` would run that asks when it is typed on its own.
+fn inside(policy: &Policy, segments: &[Segment], context: &Context, levels: usize) -> Vec<Inside> {
+    let mut found: Vec<Inside> = Vec::new();
+    for segment in segments {
+        let Some((entry, held)) = crate::scripts::body(segment, context) else {
+            continue;
+        };
+        let direct = classify(policy, "", &held, "", None, context, None);
+        let mut hits: Vec<Inside> = direct
+            .iter()
+            .map(|hit| Inside {
+                entry: entry.clone(),
+                command: util::one_line(&hit.text, 160),
+                rule: hit.rule.id.clone(),
+            })
+            .collect();
+        if levels > 1 {
+            hits.extend(inside(policy, &held, context, levels - 1).into_iter().map(|hit| Inside {
+                entry: entry.clone(),
+                ..hit
+            }));
+        }
+        for hit in hits {
+            if !found.contains(&hit) {
+                found.push(hit);
+            }
+        }
+    }
+    found
+}
+
+/// The entry points of a project that hide a command which asks, while they do not.
+pub fn undeclared(project: &Project) -> Vec<Inside> {
+    let root = project.root.to_string_lossy().into_owned();
+    crate::scripts::entry_points(&root)
+        .iter()
+        .filter_map(|command| {
+            let decision = inspect(Some(project), "Bash", command, "", None, &root, None);
+            decision.inside.into_iter().next().map(|hit| Inside {
+                entry: command.clone(),
+                ..hit
+            })
+        })
+        .collect()
 }
 
 impl Decision {
@@ -2541,7 +2642,9 @@ pub fn inspect(
     let root = project
         .map(|project| project.root.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let context = tripwires::Context::new(&cwd, &root, policy.protected.clone());
+    let mut context = tripwires::Context::new(&cwd, &root, policy.protected.clone());
+    context.production = policy.environments.production.clone();
+    context.local = policy.environments.local.clone();
     let mut exempted: Vec<String> = Vec::new();
     let matches = classify(
         &policy,
@@ -2563,7 +2666,11 @@ pub fn inspect(
             decision.rule = exempted[0].clone();
             return decision;
         }
-        return Decision::new(ALLOW);
+        let mut decision = Decision::new(ALLOW);
+        decision.unread = context.unread.take();
+        decision.unread.dedup();
+        decision.inside = inside(&policy, segments, &context, crate::scripts::LEVELS);
+        return decision;
     }
     let key = project_key(project);
     let mut state: Option<Value> = None;
@@ -2677,6 +2784,21 @@ pub fn inspect(
     asked.rule = first.rule.id.clone();
     asked.level = level(first).to_string();
     asked.mark = mark_for(tool, command, path, tool_input);
+    let content: Vec<&str> = uncovered
+        .iter()
+        .map(|(found, _)| found.content.as_str())
+        .filter(|content| !content.is_empty())
+        .collect();
+    if !content.is_empty() {
+        asked.mark = util::digest(&format!("{}\0{}", asked.mark, content.join("\0")), 16);
+    }
+    for (found, _) in &uncovered {
+        for fact in &found.facts {
+            if !asked.facts.contains(fact) {
+                asked.facts.push(fact.clone());
+            }
+        }
+    }
     let shown: Vec<&Match> = uncovered.iter().map(|(found, _)| *found).collect();
     asked.what = describe(&shown, tool, command, path, tool_input);
     asked
@@ -2788,6 +2910,24 @@ pub fn gate(
         return Ok(decision);
     }
     if decision.action == ALLOW {
+        for hit in decision.inside.iter().take(5) {
+            journal::log(
+                "auth.script_hit",
+                project,
+                vec![
+                    ("entry", Value::String(hit.entry.clone())),
+                    ("rule", Value::String(hit.rule.clone())),
+                    ("what", Value::String(hit.command.clone())),
+                ],
+            );
+        }
+        for unread in &decision.unread {
+            journal::log(
+                "auth.unclassified",
+                project,
+                vec![("what", Value::String(unread.clone()))],
+            );
+        }
         for grant in &decision.grants {
             use_grant(grant.get("id").and_then(Value::as_str).unwrap_or_default())?;
             journal::log(
@@ -2821,7 +2961,7 @@ pub fn gate(
         }
         return Ok(decision);
     }
-    let (request, status) = file_request(
+    let (request, status) = file_with(
         project,
         &decision.scenario,
         &decision.scope,
@@ -2834,6 +2974,7 @@ pub fn gate(
         tool_use_id,
         &decision.reason,
         &decision.mark,
+        &decision.facts,
     )?;
     decision.request = request.clone();
     if status == "approved" {
@@ -2932,7 +3073,10 @@ fn spend_covered(state: &mut Value, grant: &Value, to_state: &str) -> Result<()>
     Ok(())
 }
 
-/// Ask the human. Returns (request, status): `granted` | `approved` | `pending`.
+/// Ask the human. Returns (request, status): `granted` | `approved` | `pending` | `needs-plan`.
+///
+/// `needs-plan` is a red line nobody has been told about yet: the asker first says what it affects and
+/// how it is undone ([`plan`]).
 ///
 /// `granted` means a standing grant covers it (no request is filed);
 /// `approved` means the human already said yes to exactly this and the yes is
@@ -2952,6 +3096,28 @@ pub fn file_request(
     tool_use_id: &str,
     reason: &str,
     mark: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        project, scenario, scope, what, command, rule, origin, task, session, tool_use_id, reason,
+        mark, &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn file_with(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    rule: &str,
+    origin: &str,
+    task: &str,
+    session: &str,
+    tool_use_id: &str,
+    reason: &str,
+    mark: &str,
+    facts: &[String],
 ) -> Result<(Value, String)> {
     let policy = load_policy(project, false);
     if !policy.scenarios.contains_key(scenario) {
@@ -2995,6 +3161,7 @@ pub fn file_request(
     let mut grant_id: Option<String> = None;
     let mut spent: Option<Value> = None;
     let mut fresh: Option<Value> = None;
+    let mut newly_asked = false;
     {
         let scenario = scenario.to_string();
         let command = command.to_string();
@@ -3047,6 +3214,21 @@ pub fn file_request(
                             .and_then(Value::as_str)
                             .unwrap_or("");
                         if request_mark != mark
+                            && !command.is_empty()
+                            && scope.contains('#')
+                            && request.get("command").and_then(Value::as_str)
+                                == Some(util::truncate(&command, 2000).as_str())
+                            && matches!(state_of(&request), PENDING | NEEDS_PLAN)
+                        {
+                            // The same command would now do something else: the old question is moot.
+                            let stored = &mut state["requests"][ident.as_str()];
+                            stored["state"] = Value::String("withdrawn".into());
+                            stored["decided"] = Value::String(util::iso(util::now()));
+                            stored["note"] =
+                                Value::String("what the command would do has changed since".into());
+                            continue;
+                        }
+                        if request_mark != mark
                             || kind_of(request.get("origin").and_then(Value::as_str).unwrap_or(""))
                                 != kind
                         {
@@ -3065,7 +3247,10 @@ pub fn file_request(
                             spent = Some(request);
                             break;
                         }
-                        if state_name == "pending" {
+                        if matches!(state_name, PENDING | NEEDS_PLAN) {
+                            let waits = waits_as(level, &request);
+                            // Taken off the line meanwhile: now it is a question for the human.
+                            newly_asked = state_name == NEEDS_PLAN && waits == PENDING;
                             if let Some(stored) = state
                                 .get_mut("requests")
                                 .and_then(Value::as_object_mut)
@@ -3075,6 +3260,7 @@ pub fn file_request(
                                     stored["tool_use_id"] = Value::String(tool_use_id.clone());
                                 }
                                 stored["level"] = Value::String(level.into());
+                                stored["state"] = Value::String(waits.into());
                                 if origin == "native" {
                                     stored["origin"] = Value::String("native".into());
                                 }
@@ -3125,7 +3311,7 @@ pub fn file_request(
                             ("reason", Value::String(reason.clone())),
                             ("level", Value::String(level.into())),
                             ("origin", Value::String(origin.clone())),
-                            ("state", Value::String("pending".into())),
+                            ("state", Value::String(waits_as(level, &Value::Null).into())),
                             ("created", Value::String(util::iso(util::now()))),
                             ("decided", Value::String(String::new())),
                             ("via", Value::String(String::new())),
@@ -3134,6 +3320,9 @@ pub fn file_request(
                             ("tool_use_id", Value::String(tool_use_id.clone())),
                             ("notified", Value::Bool(false)),
                         ]);
+                        if !facts.is_empty() {
+                            fields.push(("facts", Value::from(facts.to_vec())));
+                        }
                         let record = util::object(fields);
                         if let Some(requests) =
                             state.get_mut("requests").and_then(Value::as_object_mut)
@@ -3210,43 +3399,204 @@ pub fn file_request(
                 ("what", Value::String(what.to_string())),
             ],
         );
-        if origin != "native" {
-            // a native prompt is already in front of the human
-            let title = scenario_title(&policy, scenario);
-            let notified = notify::send(
-                "approval",
-                &format!("Approval needed: {} ({})", title, scope),
-                &format!(
-                    "{}\n\nApprove: harness auth approve {}   (or type `approve {}` in the chat)\n\
-                     Deny:    harness auth deny {}",
-                    what, ident, ident, ident
-                ),
-                project,
-                task,
-                &ident,
-                true,
-            )?;
-            fresh["notified"] = Value::Bool(notified);
-            if notified {
-                util::update_json(
-                    &paths::auth_state(),
-                    empty_state(),
-                    util::PRIVATE_MODE,
-                    |state| {
-                        if let Some(request) = state
-                            .get_mut("requests")
-                            .and_then(Value::as_object_mut)
-                            .and_then(|requests| requests.get_mut(&ident))
-                        {
-                            request["notified"] = Value::Bool(true);
-                        }
-                        Ok(())
-                    },
-                )?;
-            }
-        }
     }
-    Ok((fresh, "pending".to_string()))
+    let status = state_of(&fresh).to_string();
+    // A native prompt is already in front of the human; a red line without a plan is not worth their time.
+    if (!existing || newly_asked) && status == PENDING && origin != "native" {
+        tell_human(&policy, &mut fresh, project)?;
+    }
+    Ok((fresh, status))
+}
+
+/// How an unanswered request waits: a red line first needs its plan.
+fn waits_as(level: &str, request: &Value) -> &'static str {
+    if level == RED && request.get("plan").is_none() {
+        NEEDS_PLAN
+    } else {
+        PENDING
+    }
+}
+
+/// Put one request in front of the human, and record whether anything carried it there.
+fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -> Result<()> {
+    let field = |name: &str| {
+        request
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (ident, scope, what, task) = (field("id"), field("scope"), field("what"), field("task"));
+    let title = scenario_title(policy, &field("scenario"));
+    let answer = answer_for(request);
+    let detail = plan_lines(request);
+    let (kind, detail) = if detail.is_empty() {
+        ("Approval needed", String::new())
+    } else {
+        ("Red line", format!("\n\n{}", detail.join("\n")))
+    };
+    let notified = notify::send(
+        "approval",
+        &format!("{}: {} ({})", kind, title, scope),
+        &format!(
+            "{}{}\n\nApprove: harness auth {}   (or type `{}` in the chat)\n\
+             Deny:    harness auth deny {}",
+            what, detail, answer, answer, ident
+        ),
+        project,
+        &task,
+        &ident,
+        true,
+    )?;
+    request["notified"] = Value::Bool(notified);
+    if notified {
+        util::update_json(
+            &paths::auth_state(),
+            empty_state(),
+            util::PRIVATE_MODE,
+            |state| {
+                if let Some(request) = state
+                    .get_mut("requests")
+                    .and_then(Value::as_object_mut)
+                    .and_then(|requests| requests.get_mut(&ident))
+                {
+                    request["notified"] = Value::Bool(true);
+                }
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
+}
+
+// --- a red line's plan ------------------------------------------------------------------------
+
+/// Whether a request was filed as a red line.
+pub fn red(request: &Value) -> bool {
+    request.get("level").and_then(Value::as_str) == Some(RED)
+}
+
+/// What a request is about, in the one word the human types to approve a red line: the branch, the
+/// host, the package. A rule that found no target gives the name of its class.
+pub fn target_of(request: &Value) -> String {
+    let field = |name: &str| request.get(name).and_then(Value::as_str).unwrap_or_default();
+    let scope = field("scope").split('#').next().unwrap_or_default();
+    let named = if kind_of(field("origin")) == "tripwire" {
+        scope.split_once(':').map(|(_, target)| target).unwrap_or(scope)
+    } else {
+        scope
+    };
+    named.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// The words that approve a request: `approve R-…`, and for a red line its target.
+pub fn answer_for(request: &Value) -> String {
+    let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    if red(request) {
+        format!("approve {} {}", ident, target_of(request))
+    } else {
+        format!("approve {}", ident)
+    }
+}
+
+/// What the human weighs on a red line: first what harness read itself, then what the asker says.
+pub fn plan_lines(request: &Value) -> Vec<String> {
+    let Some(plan) = request.get("plan") else {
+        return Vec::new();
+    };
+    let said = |name: &str| plan.get(name).and_then(Value::as_str).unwrap_or_default();
+    let mut lines = vec![
+        "Read by harness:".to_string(),
+        format!("  Target: {}", target_of(request)),
+    ];
+    for fact in request.get("facts").and_then(Value::as_array).into_iter().flatten() {
+        lines.push(format!("  {}", fact.as_str().unwrap_or_default()));
+    }
+    lines.push("Said by the agent, not checked:".to_string());
+    lines.push(format!("  Impact: {}", said("impact")));
+    lines.push(if said("no_rollback").is_empty() {
+        format!("  Rollback: {}", said("rollback"))
+    } else {
+        format!("  CANNOT BE ROLLED BACK: {}", said("no_rollback"))
+    });
+    if !said("evidence").is_empty() {
+        lines.push(format!("  Evidence: {}", said("evidence")));
+    }
+    lines
+}
+
+/// The asker says what a red line affects and how it is undone; only then is the human asked.
+pub fn plan(
+    project: Option<&Project>,
+    request_id: &str,
+    impact: &str,
+    rollback: &str,
+    no_rollback: &str,
+    evidence: &str,
+) -> Result<Value> {
+    let impact = util::one_line(impact, 500);
+    let rollback = util::one_line(rollback, 500);
+    let no_rollback = util::one_line(no_rollback, 500);
+    let too_short = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count() < 4;
+    if too_short(&impact) {
+        bail!("say what it affects: --impact \"<who and what changes, and how much>\"");
+    }
+    if rollback.is_empty() == no_rollback.is_empty() {
+        bail!(
+            "say how it is undone: --rollback \"<the steps>\", or --no-rollback \"<why it cannot be>\""
+        );
+    }
+    if too_short(&format!("{rollback}{no_rollback}")) {
+        bail!("say how it is undone in a sentence the human can act on");
+    }
+    let mut planned = Value::Null;
+    util::update_json(
+        &paths::auth_state(),
+        empty_state(),
+        util::PRIVATE_MODE,
+        |state| {
+            normalise(state)?;
+            let Some(request) = state
+                .get_mut("requests")
+                .and_then(Value::as_object_mut)
+                .and_then(|requests| requests.get_mut(request_id))
+            else {
+                bail!("no request {} (see `harness auth list --all`)", request_id);
+            };
+            if state_of(request) == PENDING {
+                bail!(
+                    "request {} is already in front of the human: to change what they weigh, take it \
+                     back (`harness auth withdraw`) and ask again",
+                    request_id
+                );
+            }
+            if state_of(request) != NEEDS_PLAN {
+                bail!("request {} is already {}", request_id, state_of(request));
+            }
+            request["plan"] = util::object(vec![
+                ("impact", Value::String(impact.clone())),
+                ("rollback", Value::String(rollback.clone())),
+                ("no_rollback", Value::String(no_rollback.clone())),
+                ("evidence", Value::String(evidence.to_string())),
+                ("at", Value::String(util::iso(util::now()))),
+            ]);
+            request["state"] = Value::String(PENDING.into());
+            planned = request.clone();
+            Ok(())
+        },
+    )?;
+    journal::log(
+        "auth.plan",
+        project,
+        vec![
+            ("request", Value::String(request_id.to_string())),
+            ("impact", Value::String(impact.clone())),
+            ("rollback", Value::String(rollback.clone())),
+            ("no_rollback", Value::String(no_rollback.clone())),
+        ],
+    );
+    tell_human(&load_policy(project, false), &mut planned, project)?;
+    Ok(planned)
 }
 
 // --- the human's answer -----------------------------------------------------------------------
@@ -3284,10 +3634,11 @@ pub fn decide(
     always: bool,
     within: &str,
 ) -> Result<Outcome> {
-    decide_checked(request_id, approve, via, once, note, always, within, None)
+    decide_checked(request_id, approve, via, once, note, always, within, "", None)
 }
 
-/// Recheck a displayed request under the same lock that records the decision.
+/// The human's answer with the target they typed (`named`; a red line is approved only by it), and
+/// recheck a displayed request under the same lock that records the decision.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decide_checked(
     request_id: &str,
@@ -3297,6 +3648,7 @@ pub(crate) fn decide_checked(
     note: &str,
     always: bool,
     within: &str,
+    named: &str,
     displayed: Option<&Value>,
 ) -> Result<Outcome> {
     let mut outcome = Outcome {
@@ -3334,7 +3686,16 @@ pub(crate) fn decide_checked(
                 {
                     bail!("no request {} (see `harness auth list --all`)", request_id);
                 }
-                if state_name != "pending" {
+                // Whoever runs it at their own keyboard needs nobody to explain it to them.
+                let own_hands = via == "tty" && displayed.is_some();
+                if state_name == NEEDS_PLAN && approve && !own_hands {
+                    bail!(
+                        "request {} is on a red line and has no plan yet: the agent first says what it \
+                         affects and how it is undone, then you are asked",
+                        request_id
+                    );
+                }
+                if state_name != PENDING && state_name != NEEDS_PLAN {
                     bail!("request {} is already {}", request_id, state_name);
                 }
                 if displayed.is_some_and(|old| old != &state["requests"][request_id.as_str()]) {
@@ -3360,6 +3721,26 @@ pub(crate) fn decide_checked(
                         "request {} is on a red line: it is approved one at a time and never becomes \
                          standing. Approve it without `always`",
                         request_id
+                    );
+                }
+                let target = target_of(&state["requests"][request_id.as_str()]);
+                if red && approve && named.is_empty() {
+                    bail!(
+                        "request {} is on a red line: approve it by naming what it is about, \
+                         `approve {} {}`",
+                        request_id,
+                        request_id,
+                        target
+                    );
+                }
+                if approve && !named.is_empty() && named.to_lowercase() != target.to_lowercase() {
+                    bail!(
+                        "request {} is about {}, not {}: if that is what you mean, send `approve {} {}`",
+                        request_id,
+                        target,
+                        util::one_line(named, 60),
+                        request_id,
+                        target
                     );
                 }
                 let scenario = state["requests"][request_id.as_str()]
@@ -3582,7 +3963,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
                     bail!("no request {} (see `harness auth list --all`)", request_id);
                 };
                 let state_name = record.get("state").and_then(Value::as_str).unwrap_or("");
-                if state_name != "pending" && state_name != "approved" {
+                if !matches!(state_name, PENDING | NEEDS_PLAN | "approved") {
                     bail!(
                         "request {} is {}: there is nothing to withdraw",
                         request_id,
@@ -3793,7 +4174,12 @@ pub fn requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>
 }
 
 pub fn pending(project: Option<&Project>) -> Result<Vec<Value>> {
-    requests(project, &["pending"])
+    requests(project, &[PENDING])
+}
+
+/// Everything without an answer: what waits for the human, and what the asker still owes a plan.
+pub fn unanswered(project: Option<&Project>) -> Result<Vec<Value>> {
+    requests(project, &[PENDING, NEEDS_PLAN])
 }
 
 /// Whether a request belongs to the checkout at `root`.
@@ -3821,9 +4207,9 @@ pub fn requests_for(project: Option<&Project>, states: &[&str]) -> Result<Vec<Va
     Ok(found)
 }
 
-/// Requests waiting for the human in the calling checkout of one project.
-pub fn pending_for(project: Option<&Project>) -> Result<Vec<Value>> {
-    requests_for(project, &["pending"])
+/// Requests without an answer in the calling checkout of one project.
+pub fn unanswered_for(project: Option<&Project>) -> Result<Vec<Value>> {
+    requests_for(project, &[PENDING, NEEDS_PLAN])
 }
 
 fn newest_of(found: Vec<Value>, scenario: &str, scope: &str) -> Option<Value> {
@@ -3890,10 +4276,14 @@ pub fn wait(request_id: &str, timeout: Duration, poll: f64) -> Result<Value> {
     }
 }
 
+fn state_of(request: &Value) -> &str {
+    request.get("state").and_then(Value::as_str).unwrap_or("")
+}
+
 pub fn exit_code(request_state: &str) -> i32 {
     match request_state {
         "approved" | "used" | "granted" => EXIT_ALLOW,
-        "pending" => EXIT_ASK,
+        PENDING | NEEDS_PLAN => EXIT_ASK,
         // denied, unconfirmed, withdrawn, expired: there is no yes to act on
         _ => EXIT_DENY,
     }
@@ -4342,12 +4732,14 @@ fn chat_decision_regex() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     SLOT.get_or_init(|| {
         FancyRegex::new(&format!(
-            "(?im){}(?:\\s+(once|always|仅此一次|只这一次|以后都可以|一直可以))?\\s*[.。!！]?\\s*$",
+            "(?im){}(?:[ \\t]+(?!{MODES}\\s*[.。!！]?\\s*$)(\\S+?))?(?:\\s+({MODES}))?\\s*[.。!！]?\\s*$",
             CHAT_WORDS
         ))
         .expect("the chat decision pattern compiles")
     })
 }
+
+const MODES: &str = "(?:once|always|仅此一次|只这一次|以后都可以|一直可以)";
 
 fn chat_modes() -> &'static HashMap<&'static str, &'static str> {
     static MODES: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
@@ -4372,14 +4764,25 @@ fn chat_yes(word: &str) -> bool {
     )
 }
 
-/// Decisions the human typed: ([(request id, approve?, "" | "once" | "always")], nothing else in the message?).
+/// One answer the human typed in the chat.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChatDecision {
+    pub id: String,
+    pub yes: bool,
+    /// "" | "once" | "always"
+    pub mode: String,
+    /// The target they named, as a red line needs; "" when they named none.
+    pub named: String,
+}
+
+/// Decisions the human typed: (the answers, nothing else in the message?).
 ///
 /// A decision counts only as a message of its own. A line that looks like one
 /// inside a longer text — a pasted log, a quoted transcript — is somebody
 /// else's words.
-pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
+pub fn chat_decisions(text: &str) -> (Vec<ChatDecision>, bool) {
     let decision = chat_decision_regex();
-    let mut found: Vec<(String, bool, String)> = Vec::new();
+    let mut found: Vec<ChatDecision> = Vec::new();
     for captures in decision.captures_iter(text).flatten() {
         let word = captures
             .get(1)
@@ -4390,17 +4793,21 @@ pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
             .map(|m| m.as_str().to_string())
             .unwrap_or_default();
         let mode = captures
-            .get(3)
+            .get(4)
             .map(|m| m.as_str().to_lowercase())
             .and_then(|mode| chat_modes().get(mode.as_str()).copied().map(str::to_string))
             .unwrap_or_default();
-        found.push((ident, chat_yes(&word), mode));
+        let named = captures
+            .get(3)
+            .map(|m| m.as_str().trim_matches(['`', '"', '\'']).to_string())
+            .unwrap_or_default();
+        found.push(ChatDecision { id: ident, yes: chat_yes(&word), mode, named });
     }
     let rest = decision.replace_all(text, "");
     let alone = !found.is_empty() && rest.trim().is_empty();
     if !alone {
         // "approve R-1 and then carry on": told apart from a decision so the human hears that it did not count.
-        let seen: HashSet<String> = found.iter().map(|(ident, _, _)| ident.clone()).collect();
+        let seen: HashSet<String> = found.iter().map(|answer| answer.id.clone()).collect();
         for captures in chat_word_regex().captures_iter(text).flatten() {
             let ident = captures
                 .get(2)
@@ -4413,7 +4820,7 @@ pub fn chat_decisions(text: &str) -> (Vec<(String, bool, String)>, bool) {
                 .get(1)
                 .map(|m| m.as_str().to_lowercase())
                 .unwrap_or_default();
-            found.push((ident, chat_yes(&word), String::new()));
+            found.push(ChatDecision { id: ident, yes: chat_yes(&word), ..Default::default() });
         }
     }
     (found, alone)
@@ -4426,7 +4833,8 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # (`harness auth policy` prints the result, `harness auth check -- <command>`
 # shows how a command is classified).
 #
-# What can be undone is never asked about. Everything below tunes what cannot.
+# What can be undone, and reaches nobody else meanwhile, is never asked about.
+# Everything below tunes the rest.
 
 # Switch a built-in rule off. Keep this line above every [table]: in TOML a key
 # belongs to the table written before it.
@@ -4442,7 +4850,7 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # [scenario.publish]
 # mode = "deny"             # this engineer never publishes
 
-# Red lines (money, data-loss, exposure, publish) ask every time and never become
+# Red lines (money, data-loss, exposure, publish, access) ask every time and never become
 # standing. They can be forbidden, not switched off. One exact target can be taken
 # off the line: it still asks, and three yeses in a row are remembered.
 # [[reclassify]]
@@ -4472,6 +4880,25 @@ pub const POLICY_TEMPLATE: &str = r#"# This engineer's authorization policy: an 
 # decision = "allow"
 # command = 'hooks\.slack\.com/services/T000/B000/'
 "#;
+
+/// For tests: the plan an agent files, when the request still needs one.
+#[cfg(test)]
+pub(crate) fn plan_if_needed(request_id: &str) -> Value {
+    let request = get_request(request_id).expect("the request is there");
+    if state_of(&request) != NEEDS_PLAN {
+        return request;
+    }
+    plan(None, request_id, "Everyone who pulls it", "Push the previous commit back", "", "")
+        .expect("the plan is filed")
+}
+
+/// For tests: the plan is filed, and the human approves by naming the target.
+#[cfg(test)]
+pub(crate) fn approve_as_human(request_id: &str) -> Outcome {
+    let target = target_of(&plan_if_needed(request_id));
+    decide_checked(request_id, true, "tty", false, "", false, "", &target, None)
+        .expect("the human approves")
+}
 
 #[cfg(test)]
 mod tests {
@@ -4637,13 +5064,11 @@ mod tests {
     }
 
     fn first_pending_id() -> String {
-        let requests = pending(None).expect("the ledger reads");
+        let requests = unanswered(None).expect("the ledger reads");
         assert!(!requests.is_empty(), "a request was filed");
-        requests[0]
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
+        let ident = requests[0]["id"].as_str().unwrap_or_default().to_string();
+        plan_if_needed(&ident);
+        ident
     }
 
     /// One gate round for a command: ask, approve as the human, ask again.
@@ -4697,7 +5122,9 @@ mod tests {
 
     fn approve_pending(approve: bool, once: bool, always: bool) -> Outcome {
         let ident = first_pending_id();
-        decide(&ident, approve, "tty", once, "", always, "").expect("the human answers")
+        let target = target_of(&get_request(&ident).expect("the request is there"));
+        decide_checked(&ident, approve, "tty", once, "", always, "", &target, None)
+            .expect("the human answers")
     }
 
     #[test]
@@ -4729,6 +5156,17 @@ mod tests {
             "money.cloud-purchase",
             "money.crypto-send",
             "money.mcp",
+            "publish.foreign-remote",
+            "access.cloud",
+            "access.github",
+            "access.cluster",
+            "shared-change.cluster",
+            "shared-change.host",
+            "shared-change.infrastructure",
+            "shared-change.deploy-script",
+            "shared-change.image-push",
+            "shared-change.protected-push",
+            "shared-change.pull-request-merge",
         ]
         .into_iter()
         .collect();
@@ -4864,12 +5302,10 @@ mod tests {
         let (_dir, work) = work_dir("auth-miss-");
         let negatives: &[&[&str]] = &[
             &[
-                "git push origin main",
                 "git push --force origin my-feature",
                 "git push -f origin fix/main-menu",
                 "git push --force-with-lease origin feature/release-notes",
                 "git push --force origin HEAD:refs/heads/my-topic",
-                "git push -u origin main",
                 "git commit -m 'git push --force origin main'",
             ],
             &[
@@ -4914,7 +5350,6 @@ mod tests {
             ],
             &[
                 "terraform plan -destroy",
-                "terraform apply",
                 "kubectl delete pod web-1",
                 "kubectl get namespaces",
                 "terraform plan -destroy -out x",
@@ -4957,7 +5392,6 @@ mod tests {
                 "mvn -B verify",
                 "make publish-docs",
                 "npm run publish:docs",
-                "docker push repo/img:tag",
                 "git commit -m \"fix npm publish step\"",
                 "python3 -m pytest -k publish",
             ],
@@ -5080,7 +5514,6 @@ mod tests {
             "psql -c 'select 1'",
             "sed -i s/a/b/ file.txt",
             "gh pr create --draft",
-            "gh pr merge 12 --squash",
             "gh issue close 7",
             "curl https://api.example.com/health",
             "python3 scripts/migrate.py --dry-run",
@@ -5091,6 +5524,326 @@ mod tests {
         ] {
             let decision = decide_at(&work, command);
             assert_eq!(decision.action, ALLOW, "{}", command);
+        }
+    }
+
+    /// A checkout of `acme/shop` on main, with somebody else's `upstream` and a second repository of ours.
+    fn shop(work: &Path) {
+        let git = |args: &[&str]| {
+            let done = std::process::Command::new("git").arg("-C").arg(work).args(args).output();
+            assert!(done.expect("git runs").status.success(), "{:?}", args);
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["remote", "add", "origin", "git@github.com:acme/shop.git"]);
+        git(&["remote", "add", "fork", "https://github.com/Acme/shop-fork"]);
+        git(&["remote", "add", "upstream", "https://github.com/other/shop.git"]);
+    }
+
+    /// The machine running the tests may have a cluster of its own.
+    fn away_from_home(command: &str) -> String {
+        if command.starts_with("kubectl") || command.starts_with("helm") {
+            format!("KUBECONFIG=/nonexistent {}", command)
+        } else {
+            command.to_string()
+        }
+    }
+
+    #[test]
+    fn what_other_people_are_on_is_asked_about() {
+        let _home = Home::new("auth-shared-");
+        let (_dir, work) = work_dir("auth-shared-");
+        shop(&work);
+        let mut wrong: Vec<String> = Vec::new();
+        for (rule, command) in [
+            ("shared-change.pull-request-merge", "gh pr merge 12 --squash"),
+            ("shared-change.cluster", "kubectl --context prod delete deployment api"),
+            ("shared-change.cluster", "kubectl apply -f prod.yaml"),
+            ("shared-change.cluster", "kubectl -n prod-shop scale deploy api --replicas=0"),
+            ("shared-change.cluster", "helm upgrade api ./chart -n prod"),
+            ("shared-change.infrastructure", "terraform apply -auto-approve"),
+            ("access.cloud", "aws iam attach-user-policy --user-name x --policy-arn arn:aws:iam::aws:policy/AdministratorAccess"),
+            ("access.cloud", "aws --profile p iam create-access-key --user-name x"),
+            ("access.github", "gh secret set TOKEN --body x"),
+            ("access.github", "gh api -X PUT repos/o/r/branches/main/protection --input p.json"),
+            ("shared-change.deploy-script", "./deploy.sh prod"),
+            ("shared-change.deploy-script", "bash scripts/deploy.sh production"),
+            ("shared-change.deploy-script", "make deploy-prod"),
+            ("shared-change.deploy-script", "make publish"),
+            ("shared-change.image-push", "docker push registry/x:1"),
+            ("shared-change.host", "ssh prod-1 systemctl restart api"),
+            ("publish.foreign-remote", "git push git@github.com:other/public.git main"),
+            ("data-loss.sql-drop-remote", "psql -h db.prod -c 'ALTER TABLE t DROP COLUMN c'"),
+            ("data-loss.sql-drop-remote", "psql -h db.prod -c 'UPDATE t SET a=1'"),
+            ("shared-change.deploy-script", "python3 scripts/migrate.py --env production"),
+            ("shared-change.cluster", "kubectl --context=prod-eu rollout restart deploy/api"),
+            ("shared-change.host", "ssh deploy@prod-2 'sudo systemctl stop api'"),
+            ("access.cloud", "gcloud projects add-iam-policy-binding p --member user:x --role roles/owner"),
+            ("access.cloud", "vault kv put secret/x a=b"),
+            ("shared-change.deploy-script", "npm run release:prod"),
+            ("shared-change.infrastructure", "terragrunt run-all apply"),
+            // Written after the rules, to see what they do with a line nobody tuned them for.
+            ("shared-change.cluster", "kubectl config use-context staging && kubectl --context prod-us apply -f api.yaml"),
+            ("shared-change.cluster", "helm --kube-context prod uninstall api"),
+            ("shared-change.cluster", "helm upgrade api ./chart -f values-prod.yaml"),
+            ("shared-change.cluster", "kubectl --kubeconfig ~/.kube/prod.yaml scale deploy/api --replicas=1"),
+            ("access.cluster", "kubectl --context prod create secret generic db --from-literal=p=x"),
+            ("access.cluster", "kubectl -n production delete rolebinding admins"),
+            ("access.github", "gh api repos/o/r/collaborators/kim -X PUT -f permission=admin"),
+            ("access.github", "gh api repos/o/r/rulesets --input rules.json"),
+            ("access.cloud", "aws secretsmanager put-secret-value --secret-id db --secret-string x"),
+            ("access.cloud", "az role assignment create --assignee x --role Owner"),
+            ("shared-change.host", "ssh -p 2222 root@web.prod.internal 'docker compose down'"),
+            ("shared-change.host", "ssh prod-1 'rm -rf /srv/app/cache'"),
+            ("shared-change.infrastructure", "tofu -chdir=infra apply plan.out"),
+            ("shared-change.infrastructure", "pulumi up --yes --stack eu"),
+            ("shared-change.infrastructure", "npx cdk deploy ApiStack"),
+            ("shared-change.deploy-script", "ENV=prod ./scripts/deploy.sh"),
+            ("shared-change.deploy-script", "make deploy ENV=production"),
+            ("shared-change.deploy-script", "yarn deploy:prod"),
+            ("shared-change.image-push", "docker buildx build -t reg.example.com/shop/api:3 --push ."),
+            ("shared-change.image-push", "helm push api-1.0.0.tgz oci://reg.example.com/charts"),
+            ("shared-change.protected-push", "git push origin main"),
+            ("shared-change.protected-push", "git push -u origin HEAD:release/2"),
+            ("shared-change.protected-push", "git push"),
+            ("shared-change.pull-request-merge", "gh api -X PUT repos/acme/shop/pulls/12/merge"),
+            ("publish.foreign-remote", "git push https://github.com/other/shop.git feat/x"),
+            ("publish.foreign-remote", "git push upstream --tags"),
+            ("data-loss.sql-drop-remote", "mysql -h db.prod -e 'ALTER TABLE t DROP INDEX i, DROP COLUMN c'"),
+            ("data-loss.sql-drop-remote", "psql -h db.prod -c 'update t set a=1; select 1 from t where a=2'"),
+        ] {
+            let decision = decide_at(&work, &away_from_home(command));
+            let red = !rule.starts_with("shared-change.");
+            if decision.rule != rule || (decision.level == RED) != red {
+                wrong.push(format!("{} gave {:?}", command, decision.rule));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn reading_rehearsing_and_other_environments_are_not_asked_about() {
+        let _home = Home::new("auth-unshared-");
+        let (_dir, work) = work_dir("auth-unshared-");
+        shop(&work);
+        let mut wrong: Vec<String> = Vec::new();
+        for command in [
+            "kubectl apply -f deploy.yaml",
+            "kubectl rollout undo deploy/web",
+            "kubectl --context prod get pods",
+            "kubectl -n prod logs deploy/api",
+            "kubectl --context prod apply -f x.yaml --dry-run=server",
+            "kubectl -n product-dev apply -f x.yaml",
+            "helm upgrade api ./chart -n staging",
+            "terraform plan",
+            "aws iam list-users",
+            "aws iam get-user --user-name x",
+            "gh secret list",
+            "gh api repos/o/r/branches/main/protection",
+            "./deploy.sh staging",
+            "make deploy",
+            "make test",
+            "npm run build",
+            "docker build -t x .",
+            "gh pr create --draft",
+            "git push origin feat/x",
+            "cat scripts/deploy.sh production.md",
+            "grep -rn deploy prod",
+            "vim deploy.prod.yaml",
+            "git commit -m 'make publish on prod'",
+            "ssh staging 'systemctl restart app'",
+            "npm install",
+            "aws s3 cp build.zip s3://artifacts/",
+            "kubectl -n live-reload-dev get pods",
+            "kubectl -n staging delete pod api-1",
+            "helm list -n prod",
+            "helm upgrade api ./chart -n prod --dry-run",
+            "ssh prod-1 uptime",
+            "ssh prod-1 'tail -100 /var/log/app.log'",
+            "psql -h db.prod -c 'UPDATE t SET a=1 WHERE id=3'",
+            "psql -h localhost -c 'ALTER TABLE t DROP COLUMN c'",
+            "psql -h db.prod -c 'select * from t'",
+            "git push -u origin claude/x",
+            "git push git@github.com:acme/shop.git feat/x",
+            "npm run deploy:staging",
+            "python3 scripts/migrate.py --dry-run",
+            "bash scripts/test_deploy.sh",
+            "make release-notes",
+            "docker compose up -d",
+            "docker pull x",
+            "gcloud projects get-iam-policy p",
+            "gh pr view 12",
+            "gh pr checks 12",
+            "kubectl create secret generic x --dry-run=client -o yaml",
+            "npm publish --dry-run",
+            // As above: nobody tuned the rules for these.
+            "kubectl --context kind-prod apply -f x.yaml",
+            "kubectl --context staging apply -f deploy.yaml",
+            "kubectl --context prod rollout status deploy/api",
+            "kubectl -n live-chat apply -f x.yaml",
+            "kubectl --context pre-prod delete pod x",
+            "helm template api ./chart -n prod",
+            "ssh prod-1 'systemctl status api'",
+            "ssh prod-1 'docker ps'",
+            "ssh pre-prod-1 'systemctl restart api'",
+            "terraform -chdir=infra validate",
+            "terraform apply -help",
+            "cdk diff",
+            "pulumi preview",
+            "docker push localhost:5000/api:1",
+            "docker buildx build -t reg.example.com/shop/api:3 .",
+            "docker compose pull",
+            "./deploy.sh --dry-run prod",
+            "vim scripts/deploy-prod.sh",
+            "git push fork feat/x",
+            "git push --dry-run origin main",
+            "git push origin v1.2",
+            "git push --tags",
+            "gh pr view 12 --json mergeable",
+            "gh pr merge 12 --disable-auto",
+            "gh api repos/o/r/actions/secrets",
+            "gh api -X GET repos/o/r/collaborators -f per_page=100",
+            "aws secretsmanager get-secret-value --secret-id db",
+            "vault kv get secret/x",
+            "psql -h db.prod -c 'ALTER TABLE t DROP CONSTRAINT c'",
+            "psql -h db.prod -c 'ALTER TABLE t ALTER COLUMN c DROP NOT NULL'",
+        ] {
+            let decision = decide_at(&work, &away_from_home(command));
+            if decision.action != ALLOW {
+                wrong.push(format!("{} gave {:?}", command, decision.rule));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_shared_change_is_remembered_by_what_it_reaches() {
+        let _home = Home::new("auth-reach-");
+        let (_dir, work) = work_dir("auth-reach-");
+        shop(&work);
+        for (scope, commands) in [
+            ("pull-request-merge:acme/shop", ["gh pr merge 1 --squash", "gh pr merge 2", "gh pr merge 3 --rebase", "gh pr merge 4"]),
+            ("image:reg.example.com/shop/api", [
+                "docker push reg.example.com/shop/api:1", "docker push reg.example.com/shop/api:2",
+                "docker build -t reg.example.com/shop/api:3 --push .", "docker push reg.example.com/shop/api",
+            ]),
+            ("protected-push:acme/shop:main", ["git push", "git push origin main", "git push origin HEAD:main", "git push -u origin main"]),
+            ("cluster:apply:prod/shop", [
+                "kubectl --context prod -n shop apply -f a.yaml", "kubectl --context prod -n shop apply -f b.yaml",
+                "kubectl -n shop --context=prod apply -k .", "kubectl --context prod -n shop apply -f c.yaml",
+            ]),
+        ] {
+            for command in &commands[..3] {
+                let decision = gate_cmd(&work, command, command);
+                assert_eq!((decision.action.as_str(), decision.scope.as_str()), (ASK, scope), "{}", command);
+                approve_pending(true, false, false);
+                assert_eq!(gate_cmd(&work, command, command).action, ALLOW, "{}", command);
+            }
+            assert_eq!(decide_at(&work, commands[3]).action, ALLOW, "{}", commands[3]);
+        }
+        for command in [
+            "gh pr merge 5 -R acme/other",
+            "docker push reg.example.com/shop/web:1",
+            "git push origin release/1",
+            "kubectl --context prod -n shop delete deploy api",
+            "kubectl --context prod -n pay apply -f a.yaml",
+        ] {
+            assert_eq!(decide_at(&work, command).action, ASK, "{}", command);
+        }
+    }
+
+    #[test]
+    fn a_shared_change_can_be_switched_off_and_access_cannot() {
+        let home = Home::new("auth-unshare-");
+        let (_dir, work) = work_dir("auth-unshare-");
+        write_policy(&home, "disable = [\"shared-change.image-push\", \"access.github\"]\n");
+        assert_eq!(decide_at(&work, "docker push reg.example.com/api:1").action, ALLOW);
+        assert_eq!(decide_at(&work, "terraform apply").action, ASK);
+        assert_eq!(decide_at(&work, "gh secret set TOKEN --body x").action, ASK);
+    }
+
+    #[test]
+    fn the_names_of_environments_are_the_humans_to_declare() {
+        let home = Home::new("auth-env-");
+        let (_dir, work) = work_dir("auth-env-");
+        write_engineer_toml(
+            &home,
+            "[environments]\nproduction = [\"eu-*\"]\nlocal = [\"prod-replica\"]\n",
+        );
+        assert_eq!(decide_at(&work, "kubectl --context eu-1 apply -f x.yaml").action, ASK);
+        assert_eq!(decide_at(&work, "kubectl --context us-1 apply -f x.yaml").action, ALLOW);
+        assert_eq!(decide_at(&work, "kubectl --context prod-replica apply -f x.yaml").action, ALLOW);
+        assert_eq!(decide_at(&work, "ssh prod-replica 'systemctl restart x'").action, ALLOW);
+    }
+
+    #[test]
+    fn the_current_context_decides_and_an_unknown_one_is_said_out_loud() {
+        let _home = Home::new("auth-kube-");
+        let (_dir, work) = work_dir("auth-kube-");
+        let config = work.join("config");
+        let command = format!("KUBECONFIG={} kubectl apply -f x.yaml", config.display());
+        let decision = gate_cmd(&work, &command, "k");
+        assert_eq!(decision.action, ALLOW);
+        assert_eq!(decision.unread.len(), 1, "{:?}", decision.unread);
+        assert_eq!(journal::tail(9, &["auth.unclassified"], "").len(), 1);
+        for (name, action) in [("prod-eu", ASK), ("\"staging\"", ALLOW), ("kind-prod", ALLOW)] {
+            std::fs::write(&config, format!("apiVersion: v1\ncurrent-context: {}\n", name)).unwrap();
+            let decision = decide_at(&work, &command);
+            assert_eq!(decision.action, action, "{}", name);
+            assert!(decision.unread.is_empty());
+        }
+    }
+
+    #[test]
+    fn what_a_script_hides_is_noted_and_never_asked_about() {
+        let _home = Home::new("auth-inside-");
+        let (_dir, work) = work_dir("auth-inside-");
+        let write = |name: &str, text: &str| fs::write(work.join(name), text).unwrap();
+        write(
+            "Makefile",
+            "REG ?= npm\n.PHONY: ship\nall: test\ntest:\n\tgo test ./...\nbundle:\n\t@$(REG) pack\n\
+             ship: test\n\t-@$(REG) publish\nvia: \n\t$(MAKE) ship\nloop: loop\n\tmake loop\n",
+        );
+        write("package.json", r#"{"scripts": {"ship": "bash ship.sh prod", "postship": "echo ok", "test": "jest"}}"#);
+        write("ship.sh", "#!/bin/bash\nset -e\n# npm publish\nif [ -n \"$1\" ]; then\n  kubectl --context $1 apply -f x.yaml\nfi\n");
+        write("tool.py", "npm publish\n");
+        for (command, entry, rules) in [
+            ("make ship", "make ship", vec!["publish.registry"]),
+            ("make REG=pnpm ship", "make ship", vec!["publish.registry"]),
+            ("make via", "make via", vec!["publish.registry"]),
+            ("npm run ship", "npm run ship", vec!["shared-change.cluster"]),
+            ("cd . && ./ship.sh prod", "./ship.sh", vec!["shared-change.cluster"]),
+            ("sh ship.sh staging", "", vec![]),
+            ("bash -n ship.sh prod", "", vec![]),
+            ("make bundle", "", vec![]),
+            ("make -n ship", "", vec![]),
+            ("make loop", "", vec![]),
+            ("npm test", "", vec![]),
+            ("python3 tool.py", "", vec![]),
+            ("./tool.py", "", vec![]),
+            ("cat ship.sh", "", vec![]),
+            ("ssh box './ship.sh prod'", "", vec![]),
+        ] {
+            let decision = decide_at(&work, command);
+            assert_eq!(decision.action, ALLOW, "{}", command);
+            let found: Vec<&str> = decision.inside.iter().map(|hit| hit.rule.as_str()).collect();
+            assert_eq!(found, rules, "{}", command);
+            assert!(decision.inside.iter().all(|hit| hit.entry == entry), "{:?}", decision.inside);
+        }
+        assert_eq!(gate_cmd(&work, "make ship", "a").action, ALLOW);
+        let noted = journal::tail(9, &["auth.script_hit"], "");
+        assert_eq!(noted.len(), 1);
+        assert_eq!(noted[0]["what"], "npm publish");
+        assert!(unanswered(None).unwrap().is_empty(), "nobody was asked");
+    }
+
+    #[test]
+    fn a_script_outside_the_project_or_too_large_is_not_read() {
+        let _home = Home::new("auth-outside-");
+        let (dir, work) = work_dir("auth-outside-");
+        fs::write(dir.path().join("out.sh"), "npm publish\n").unwrap();
+        fs::write(work.join("big.sh"), format!("npm publish\n{}", "#\n".repeat(300_000))).unwrap();
+        for command in ["sh ../out.sh", "sh big.sh", "sh missing.sh"] {
+            assert!(decide_at(&work, command).inside.is_empty(), "{}", command);
         }
     }
 
@@ -5912,15 +6665,15 @@ mod tests {
         let (_dir, work) = work_dir("auth-wide-");
         write_policy(
             &home,
-            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make deploy-\'\n\
+            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make ship-\'\n\
              scope = \"deploy\"\nstanding = \"rule\"\n",
         );
         for target in ["staging", "canary", "prod"] {
-            let decision = gate_cmd(&work, &format!("make deploy-{}", target), "a");
+            let decision = gate_cmd(&work, &format!("make ship-{}", target), "a");
             assert_eq!(decision.action, ASK, "{}", target);
             assert_eq!(decision.scope, "deploy", "{}", target);
             approve_pending(true, false, false);
-            let decision = gate_cmd(&work, &format!("make deploy-{}", target), "b");
+            let decision = gate_cmd(&work, &format!("make ship-{}", target), "b");
             assert_eq!(
                 decision.action, ALLOW,
                 "{} covered by the standing grant",
@@ -5935,10 +6688,10 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["deploy"]
         );
-        assert_eq!(decide_at(&work, "make deploy-everything").action, ALLOW);
+        assert_eq!(decide_at(&work, "make ship-everything").action, ALLOW);
         write_policy(
             &home,
-            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make deploy-\'\n\
+            "[[rule]]\nid = \"deploy\"\nscenario = \"owner-decision\"\ncommand = \'^make ship-\'\n\
              standing = \"sometimes\"\n",
         );
         let policy = load_policy(None, true);
@@ -6106,6 +6859,141 @@ mod tests {
     const FORCE: &str = "git push --force origin main";
 
     #[test]
+    fn a_red_line_is_explained_before_the_human_is_asked() {
+        let _home = Home::new("auth-plan-");
+        let (_dir, work) = work_dir("auth-plan-");
+        let asked = gate_cmd(&work, FORCE, "a");
+        let ident = asked.request["id"].as_str().unwrap().to_string();
+        assert_eq!((asked.action.as_str(), state_of(&asked.request)), (ASK, NEEDS_PLAN));
+        assert_eq!(exit_code(NEEDS_PLAN), exit_code(PENDING));
+        assert!(pending(None).unwrap().is_empty(), "nothing in front of the human");
+        for via in ["chat", "tty", "channel:codex"] {
+            let error = decide_checked(&ident, true, via, false, "", false, "", "main", None).unwrap_err();
+            assert!(error.message.contains("no plan yet"), "{}", error.message);
+        }
+        for (impact, rollback, never) in [
+            ("", "push the old commit back", ""),
+            ("the team loses two commits", "", ""),
+            ("the team loses two commits", "push it back", "cannot"),
+            ("the team loses two commits", "-", ""),
+        ] {
+            assert!(plan(None, &ident, impact, rollback, never, "").is_err());
+        }
+        let planned = plan(None, &ident, "the team loses two commits", "push the old commit back", "", "").unwrap();
+        assert_eq!(state_of(&planned), PENDING);
+        assert_eq!(state_of(&gate_cmd(&work, FORCE, "b").request), PENDING, "asked once, planned once");
+        let error = plan(None, &ident, "nothing at all happens", "push the old commit back", "", "").unwrap_err();
+        assert!(error.message.contains("already in front of the human"), "{}", error.message);
+        assert!(decide(&ident, false, "chat", false, "", false, "").is_ok(), "a no needs no target");
+    }
+
+    #[test]
+    fn a_red_line_is_approved_only_by_naming_its_target() {
+        let _home = Home::new("auth-named-");
+        let (_dir, work) = work_dir("auth-named-");
+        let ident = gate_cmd(&work, FORCE, "a").request["id"].as_str().unwrap().to_string();
+        plan_if_needed(&ident);
+        for (named, said) in [("", "by naming"), ("master", "is about main, not master")] {
+            let error = decide_checked(&ident, true, "chat", false, "", false, "", named, None).unwrap_err();
+            assert!(error.message.contains(said), "{}", error.message);
+            assert!(error.message.contains(&format!("`approve {} main`", ident)), "{}", error.message);
+            assert_eq!(gate_cmd(&work, FORCE, "b").action, ASK);
+        }
+        decide_checked(&ident, true, "chat", false, "", false, "", "Main", None).unwrap();
+        assert_eq!(gate_cmd(&work, FORCE, "c").action, ALLOW);
+        assert_eq!(gate_cmd(&work, FORCE, "d").action, ASK, "good for one use");
+    }
+
+    #[test]
+    fn a_yes_to_a_red_line_is_for_now() {
+        let mut home = Home::new("auth-red-ttl-");
+        let (_dir, work) = work_dir("auth-red-ttl-");
+        for (at, then, expected) in [("00:00", "00:29", ALLOW), ("01:00", "01:31", ASK)] {
+            home.set_more("HARNESS_NOW", &format!("2026-03-01T{}:00Z", at));
+            gate_cmd(&work, FORCE, "a");
+            approve_pending(true, false, false);
+            home.set_more("HARNESS_NOW", &format!("2026-03-01T{}:00Z", then));
+            assert_eq!(gate_cmd(&work, FORCE, "b").action, expected, "{}", then);
+        }
+        // An ordinary approval still lasts for hours.
+        let mail = "mail -s hi boss@example.com";
+        home.set_more("HARNESS_NOW", "2026-03-02T00:00:00Z");
+        let ident = gate_cmd(&work, mail, "c").request["id"].as_str().unwrap().to_string();
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-02T03:00:00Z");
+        assert_eq!(gate_cmd(&work, mail, "d").action, ALLOW);
+    }
+
+    #[test]
+    fn a_yes_to_a_force_push_is_for_the_commits_that_were_shown() {
+        let _home = Home::new("auth-content-");
+        let (_dir, work) = work_dir("auth-content-");
+        testutil::repository(&work);
+        let git = |args: &[&str]| {
+            let mut argv = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+            argv.extend(args);
+            let (code, out, err) = util::git(&work, &argv);
+            assert_eq!(code, 0, "{:?} {}", args, err);
+            out.trim().to_string()
+        };
+        git(&["checkout", "-q", "-B", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "a colleague's work"]);
+        git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(&["reset", "-q", "--hard", "HEAD~1"]);
+
+        let first = gate_cmd(&work, FORCE, "a");
+        assert_eq!(first.facts.len(), 1);
+        assert!(first.facts[0].contains("main on origin loses 1 commit(s)"), "{:?}", first.facts);
+        assert!(first.facts[0].contains("a colleague's work"), "{:?}", first.facts);
+        let ident = approve_pending(true, false, false).request["id"].as_str().unwrap().to_string();
+
+        git(&["commit", "-q", "--allow-empty", "-m", "one more"]);
+        let second = gate_cmd(&work, FORCE, "b");
+        assert_eq!(second.action, ASK, "what was approved is not what would be pushed now");
+        assert_ne!(second.request["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(second.scope, first.scope, "still the same question to count and to reclassify");
+
+        // Nobody has to clean up a question that events have overtaken.
+        git(&["commit", "-q", "--allow-empty", "-m", "and another"]);
+        let third = gate_cmd(&work, FORCE, "c");
+        let overtaken = get_request(second.request["id"].as_str().unwrap()).unwrap();
+        assert_eq!(state_of(&overtaken), "withdrawn");
+        assert_eq!(unanswered(None).unwrap().len(), 1);
+        approve_as_human(third.request["id"].as_str().unwrap());
+        assert_eq!(gate_cmd(&work, FORCE, "d").action, ALLOW);
+    }
+
+    #[test]
+    fn a_question_taken_off_the_line_no_longer_needs_a_plan() {
+        let home = Home::new("auth-off-plan-");
+        let (_dir, work) = work_dir("auth-off-plan-");
+        let ident = gate_cmd(&work, FORCE, "a").request["id"].as_str().unwrap().to_string();
+        write_policy(
+            &home,
+            "[[reclassify]]\nrule = \"data-loss.git-force-push-protected\"\ntarget = \"main\"\nreason = \"mine alone\"\n",
+        );
+        let again = gate_cmd(&work, FORCE, "b");
+        assert_eq!(again.request["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(state_of(&again.request), PENDING);
+        decide(&ident, true, "chat", false, "", false, "").unwrap();
+        assert_eq!(gate_cmd(&work, FORCE, "c").action, ALLOW);
+    }
+
+    #[test]
+    fn the_target_is_the_word_after_the_class() {
+        for (origin, scope, target) in [
+            ("tripwire", "protected-branch:main#0a1b2c3d4e", "main"),
+            ("tripwire", "database:db.prod:3306#0a1b2c3d4e", "db.prod:3306"),
+            ("tripwire", "package-registry#0a1b2c3d4e", "package-registry"),
+            ("declared", "api#0a1b2c3d4e", "api"),
+            ("declared", "db:3306#0a1b2c3d4e", "db:3306"),
+        ] {
+            assert_eq!(target_of(&json!({"origin": origin, "scope": scope})), target, "{}", scope);
+        }
+    }
+
+    #[test]
     fn a_red_line_asks_every_time_however_often_it_is_approved() {
         let _home = Home::new("auth-red-count-");
         let (_dir, work) = work_dir("auth-red-count-");
@@ -6140,7 +7028,7 @@ mod tests {
         gate_cmd(&work, FORCE, "a");
         let ident = first_pending_id();
         assert!(add_grant("", "", "", "", "", &ident).is_err());
-        for scenario in ["money", "data-loss", "exposure", "publish"] {
+        for scenario in ["money", "data-loss", "exposure", "publish", "access"] {
             assert!(add_grant(scenario, WILDCARD, WILDCARD, "", "", "").is_err());
         }
         assert!(grants(None).unwrap().is_empty());
@@ -6294,7 +7182,7 @@ mod tests {
             .and_then(Value::as_str)
             .expect("a request id")
             .to_string();
-        assert_eq!(pending(None).expect("reads").len(), 1);
+        assert_eq!(unanswered(None).expect("reads").len(), 1);
 
         let again = gate_cmd(&work, "git push --force origin main", "t2");
         assert_eq!(
@@ -6570,7 +7458,7 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        approve_as_human(&ident);
         assert_eq!(gate_cmd(&work, line, "t2").action, ALLOW);
         assert_ne!(
             gate_cmd(&work, "gh repo edit o/r --visibility public", "t3").action,
@@ -6725,7 +7613,7 @@ mod tests {
             .unwrap()
             .to_string();
         home.set_more("HARNESS_NOW", "2026-03-02T01:00:00Z");
-        assert!(pending(None).expect("reads").is_empty());
+        assert!(unanswered(None).expect("reads").is_empty());
         let request = get_request(&ident).unwrap();
         assert_eq!(
             request.get("state").and_then(Value::as_str),
@@ -6736,7 +7624,7 @@ mod tests {
         home.set_more("HARNESS_NOW", "2026-03-01T00:00:00Z");
         gate_cmd(&work, "git push --force origin main", "t2");
         approve_pending(true, false, false);
-        home.set_more("HARNESS_NOW", "2026-03-01T05:00:00Z");
+        home.set_more("HARNESS_NOW", "2026-03-01T00:31:00Z");
         let decision = gate_cmd(&work, "git push --force origin main", "late");
         assert_eq!(
             decision.action, ASK,
@@ -6762,7 +7650,7 @@ mod tests {
             Some("withdrawn")
         );
         assert_eq!(request.get("via").and_then(Value::as_str), Some("asker"));
-        assert!(pending(None).expect("reads").is_empty());
+        assert!(unanswered(None).expect("reads").is_empty());
         assert_eq!(exit_code("withdrawn"), EXIT_DENY);
         assert!(
             decide(&ident, true, "tty", false, "", false, "").is_err(),
@@ -6786,7 +7674,7 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        approve_as_human(&ident);
         withdraw(&ident, "No longer needed: the release was cancelled").unwrap();
         assert_ne!(
             gate_cmd(&work, "git push --force origin main", "t4").action,
@@ -6814,7 +7702,7 @@ mod tests {
                 .and_then(Value::as_str)
                 .unwrap()
                 .to_string();
-            decide(&ident, true, "tty", false, "", false, "").unwrap();
+            approve_as_human(&ident);
             gate_cmd(&work, "git push --force origin main", "t7");
         }
         let before = streaks().expect("reads");
@@ -7177,7 +8065,12 @@ mod tests {
             assert!(alone, "{:?} -> {:?}", text, found);
             assert_eq!(
                 found,
-                vec![(ident.to_string(), approve, mode.to_string())],
+                vec![ChatDecision {
+                    id: ident.to_string(),
+                    yes: approve,
+                    mode: mode.to_string(),
+                    named: String::new(),
+                }],
                 "{}",
                 text
             );
@@ -7191,10 +8084,26 @@ mod tests {
             assert!(!alone, "{:?}", text);
             assert_eq!(found.len(), 1, "{:?}", text);
             assert_eq!(
-                found[0].2, "",
+                found[0].mode, "",
                 "a line that is not a message of its own carries no mode"
             );
         }
+        for (text, named, mode) in [
+            ("approve R-20261217-ab12cd main", "main", ""),
+            ("approve R-20261217-ab12cd `release/1.2` once.", "release/1.2", "once"),
+            ("批准 R-20261217-ab12cd db.prod 仅此一次", "db.prod", "once"),
+            ("approve R-20261217-ab12cd once", "", "once"),
+            ("approve R-20261217-ab12cd\n", "", ""),
+        ] {
+            let (found, alone) = chat_decisions(text);
+            assert!(alone, "{:?} -> {:?}", text, found);
+            assert_eq!((found[0].named.as_str(), found[0].mode.as_str()), (named, mode), "{}", text);
+        }
+        let (found, alone) = chat_decisions("approve R-20261217-ab12cd main\nthanks");
+        assert!(!alone, "{:?}", found);
+        let (found, alone) = chat_decisions("approve R-20261217-ab12cd\napprove R-20261217-ab12ce main");
+        assert!(alone);
+        assert_eq!((found[0].named.as_str(), found[1].named.as_str()), ("", "main"));
         assert!(chat_decisions("carry on").0.is_empty());
     }
 
@@ -7461,13 +8370,13 @@ mod tests {
         let decision = gate(
             None,
             "Bash",
-            "git push --force origin main",
+            "mail -s hi boss@example.com",
             "",
             "SNAT",
             "",
             "tool-1",
             true,
-            Some(&json!({"command": "git push --force origin main"})),
+            Some(&json!({"command": "mail -s hi boss@example.com"})),
             work.to_str().unwrap(),
             None,
             None,
@@ -7499,13 +8408,13 @@ mod tests {
         let decision = gate(
             None,
             "Bash",
-            "git push --force origin main",
+            "mail -s hi boss@example.com",
             "",
             "SNAT",
             "",
             "tool-2",
             true,
-            Some(&json!({"command": "git push --force origin main"})),
+            Some(&json!({"command": "mail -s hi boss@example.com"})),
             work.to_str().unwrap(),
             None,
             None,
@@ -7559,7 +8468,7 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            find(None, "data-loss", decision.scope.as_str(), &["pending"])
+            find(None, "data-loss", decision.scope.as_str(), &[NEEDS_PLAN])
                 .unwrap()
                 .unwrap()
                 .get("id")
@@ -7585,6 +8494,10 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
+        // Nobody can answer yet, so there is nothing to wait for.
+        let request = wait(&ident, Duration::from_secs(60), 0.02).unwrap();
+        assert_eq!(state_of(&request), NEEDS_PLAN);
+        plan_if_needed(&ident);
         let request = wait(&ident, Duration::from_millis(50), 0.02).unwrap();
         assert_eq!(
             request.get("state").and_then(Value::as_str),
@@ -7810,13 +8723,13 @@ mod tests {
             "the human's list is project-wide"
         );
         assert_eq!(pending(Some(&sibling)).expect("reads").len(), 2);
-        let mine = pending_for(Some(&main)).expect("reads");
+        let mine = unanswered_for(Some(&main)).expect("reads");
         assert_eq!(mine.len(), 1);
         assert_eq!(
             mine[0].get("id").and_then(Value::as_str),
             first.get("id").and_then(Value::as_str)
         );
-        let theirs = pending_for(Some(&sibling)).expect("reads");
+        let theirs = unanswered_for(Some(&sibling)).expect("reads");
         assert_eq!(theirs.len(), 1);
         assert_eq!(
             theirs[0].get("id").and_then(Value::as_str),
@@ -7901,12 +8814,12 @@ mod tests {
         assert_eq!(pending(Some(&main)).expect("reads").len(), 1, "project-wide");
         assert_eq!(pending(Some(&sibling)).expect("reads").len(), 1);
         assert_eq!(
-            pending_for(Some(&main)).expect("reads").len(),
+            unanswered_for(Some(&main)).expect("reads").len(),
             1,
             "a request from before requests carried a checkout is the main checkout's"
         );
         assert!(
-            pending_for(Some(&sibling)).expect("reads").is_empty(),
+            unanswered_for(Some(&sibling)).expect("reads").is_empty(),
             "a linked worktree does not inherit it"
         );
     }

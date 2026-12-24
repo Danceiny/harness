@@ -69,10 +69,13 @@ pub fn request(record: &Value) -> Value {
     let mut out = json!({"project_name": auth::project_name(project)});
     for key in [
         "id", "state", "scenario", "scope", "what", "reason", "command", "project", "checkout",
-        "task", "origin", "created", "decided", "via", "note",
+        "task", "origin", "created", "decided", "via", "note", "level",
     ] {
         out[key] = json!(record.get(key).and_then(Value::as_str).unwrap_or(""));
     }
+    out["target"] = json!(auth::target_of(record));
+    out["facts"] = record.get("facts").cloned().unwrap_or_else(|| json!([]));
+    out["plan"] = record.get("plan").cloned().unwrap_or(Value::Null);
     out["once"] = json!(record.get("once").and_then(Value::as_bool).unwrap_or(false));
     out
 }

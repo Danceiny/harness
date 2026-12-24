@@ -81,6 +81,10 @@ const WALK_VISITS: usize = 20_000;
 pub struct Task {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub outputs: crate::remote::Catalog,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expected: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub expected_baselines: std::collections::BTreeMap<String, String>,
     pub id: String,
     pub title: String,
     pub goal: String,
@@ -311,6 +315,8 @@ impl Default for Task {
             title: String::new(),
             goal: String::new(),
             outputs: Default::default(),
+            expected: Vec::new(),
+            expected_baselines: Default::default(),
             state: "queued".to_string(),
             urgent: None,
             important: true,
@@ -383,7 +389,7 @@ impl Review {
     }
 }
 
-fn snapshot(root: &Path, file: &str) -> Result<String> {
+pub(crate) fn snapshot(root: &Path, file: &str) -> Result<String> {
     use sha2::Digest;
     let path = root.join(file);
     if !path.is_file() {
@@ -1856,6 +1862,7 @@ fn spawn_lineage(
         }
         _ => {}
     }
+    let expected = crate::expected::infer(&format!("{title}\n{goal}\n{}", dod.join("\n")));
     let title = util::one_line(title, 160);
     if title.is_empty() {
         bail!("a lineage task needs a title (the question or thread name)");
@@ -1875,6 +1882,8 @@ fn spawn_lineage(
     let current = focused_in(&root);
     let take_focus = focus.unwrap_or(true);
     let mut child = Task {
+        expected: Vec::new(),
+        expected_baselines: Default::default(),
         outputs: Default::default(),
         id: task_id.clone(),
         title: title.clone(),
@@ -1943,6 +1952,7 @@ fn spawn_lineage(
         rest: Map::new(),
         loaded: None,
     };
+    expect(&mut child, expected);
     if kind == LineageKind::Inquiry {
         child.context_tasks = inquiry_context_ids(parent, extra_context)?;
     }
@@ -2183,6 +2193,7 @@ pub fn create(
     origin: &[&str],
     focus: Option<bool>,
 ) -> Result<Task> {
+    let expected = crate::expected::infer(&format!("{title}\n{goal}\n{}", dod.join("\n")));
     let title = util::one_line(title, 160);
     if title.is_empty() {
         bail!("a task needs a title");
@@ -2212,6 +2223,8 @@ pub fn create(
             .is_none_or(|current| current.state != "active")
     });
     let mut task = Task {
+        expected: Vec::new(),
+        expected_baselines: Default::default(),
         outputs: Default::default(),
         id: task_id.clone(),
         title: title.clone(),
@@ -2291,6 +2304,7 @@ pub fn create(
         }
         add_item(&mut task, text, command, &[])?;
     }
+    expect(&mut task, expected);
     let created_note = if task.baselines.is_empty() {
         "created — no git repository under the root"
     } else {
@@ -3604,7 +3618,7 @@ impl<'a> Evaluation<'a> {
         command: &str,
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
-        let whole = util::digest(&format!("{}\0{}", command, self.content), 24);
+        let whole = self.command_key(command);
         let known = !self.content.is_empty() && self.cache.contains_key(&whole);
         if !self.run || (known && !self.whole) {
             return self.command(project, item_id, text, source, command, timeout_minutes);
@@ -3673,6 +3687,14 @@ impl<'a> Evaluation<'a> {
         Ok(result(item_id, text, source, "pass", &detail, &evidence))
     }
 
+    fn command_key(&self, command: &str) -> String {
+        if self.content.is_empty() {
+            String::new()
+        } else {
+            util::digest(&format!("{}\0{}", command, self.content), 24)
+        }
+    }
+
     fn remember(&mut self, key: &str, evidence: &str, item_id: &str) {
         let receipt = json!({"at": util::iso(util::now()), "evidence": evidence, "item": item_id});
         self.cache.insert(key.to_string(), receipt.clone());
@@ -3688,11 +3710,7 @@ impl<'a> Evaluation<'a> {
         command: &str,
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
-        let key = if self.content.is_empty() {
-            String::new()
-        } else {
-            util::digest(&format!("{}\0{}", command, self.content), 24)
-        };
+        let key = self.command_key(command);
         if !key.is_empty() {
             if let Some(hit) = self.cache.get(&key) {
                 return Ok(ItemResult {
@@ -4000,7 +4018,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     )
                 });
             }
-            "approvals" => match auth::pending_for(Some(&project)) {
+            "approvals" => match auth::unanswered_for(Some(&project)) {
                 Err(error) => results.push(result(
                     item_id,
                     text,
@@ -4373,6 +4391,16 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         !(generic.iter().any(|known| known == base) && disabled.iter().any(|off| off == base))
     });
 
+    for gap in crate::expected::gaps(task) {
+        results.push(result(
+            &format!("expected-{}", util::digest(&gap, 12)),
+            &gap,
+            "task",
+            "fail",
+            "The required deliverable is still open. Do not repeat an external action blindly.",
+            "",
+        ));
+    }
     for (key, output) in &task.outputs {
         let pending =
             output.url.is_empty() || (output.required(&cfg.delivery) && !output.read_back);
@@ -4562,6 +4590,64 @@ fn session_non_empty(session: &str) -> Option<&str> {
     } else {
         Some(session)
     }
+}
+
+/// Prove always executes. Only the exact project gate may also satisfy verify and done.
+/// Never infer a gate from a label, a nested shell command or a historical log.
+pub fn prove(
+    project: &Project,
+    spec: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+) -> Result<evidence::Evidence> {
+    let root = &project.root;
+    let command = gate_for(root).unwrap_or_default();
+    if command.is_empty() || evidence::shown_command(spec) != command {
+        return evidence::run_recorded(
+            project, spec, label, task_id, timeout, artifacts, true, None,
+        );
+    }
+    let slot = crate::place_slots::admit(root, &command, task_id)?;
+    let task = Task::default();
+    let mut ev = Evaluation::new(root, &task, true)?;
+    let head = util::git_head(root);
+    let minutes = project.config()?.gates.timeout_minutes;
+    let limit = minutes as f64 * 60.0;
+    let deadline = if limit > 0.0 {
+        Some(timeout.filter(|t| *t > 0.0).unwrap_or(limit).min(limit))
+    } else {
+        timeout
+    };
+    let meta = evidence::run_recorded_env(
+        project,
+        spec,
+        label,
+        task_id,
+        deadline,
+        artifacts,
+        true,
+        None,
+        &slot.child_env(),
+    )?;
+    if !ev.content.is_empty() && !head.is_empty() {
+        let parts = contract::gate_parts(project, &command);
+        let mut keys = ev.part_keys(root, &command, &parts).unwrap_or_default();
+        keys.push(ev.command_key(&command));
+        if meta.exit_code != 0 || meta.timed_out {
+            ev.disproved.extend(keys);
+        } else if meta.head == head
+            && Evaluation::new(root, &task, false)?.content == ev.content
+            && gate_for(root)? == command
+        {
+            for key in keys {
+                ev.remember(&key, &meta.id, "verify");
+            }
+        }
+        ev.finish(root)?;
+    }
+    Ok(meta)
 }
 
 /// Run the verification gate, recorded as evidence and remembered for this tree. `whole` runs the whole
@@ -7398,6 +7484,84 @@ mod tests {
     }
 
     #[test]
+    fn prove_exact_argv_supplies_verify_and_done_but_a_wrapper_does_not() {
+        let (_home, root) = sandbox("prove-argv-");
+        let project = Project::new(&root);
+        let task = new_task(&root, "Verify the changed app", NewTask::default());
+        std::fs::write(root.join("app.txt"), "modified").unwrap();
+        commit(&root);
+        let receipt = || {
+            evaluate(&root, &task, false)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.id == "verify")
+                .unwrap()
+        };
+        let wrapped = CommandSpec::Shell("test -f app.txt || true".into());
+        prove(&project, &wrapped, "verify", "", None, &[]).unwrap();
+        assert_ne!(receipt().status, "pass");
+        let exact = CommandSpec::Args(lines(&["test", "-f", "app.txt"]));
+        let proof = prove(&project, &exact, "full", "", None, &[]).unwrap();
+        assert_eq!(proof.exit_code, 0);
+        assert_eq!(receipt().evidence, proof.id);
+        assert_eq!(run_verify(&root, None, false).unwrap().evidence, proof.id);
+        std::fs::remove_file(root.join("app.txt")).unwrap();
+        assert_ne!(receipt().status, "pass");
+    }
+
+    #[test]
+    fn prove_whole_seeds_parts_and_a_failed_repeat_invalidates_them() {
+        let (_home, root, log) = sandbox_of_parts("prove-parts-");
+        let project = Project::new(&root);
+        let config = root.join(".harness/project.toml");
+        let contents = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(
+            &config,
+            contents.replace(
+                "echo whole",
+                "if test -f ../stall; then sleep 5; fi; echo whole",
+            ),
+        )
+        .unwrap();
+        commit(&root);
+        let command = CommandSpec::Shell(gate_for(&root).unwrap());
+        let run = || prove(&project, &command, "", "", None, &[]).unwrap();
+        let first = run();
+        assert_eq!(run_verify(&root, None, false).unwrap().evidence, first.id);
+        std::fs::write(root.join("docs/a.md"), "b").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        let stall = root.parent().unwrap().join("stall");
+        std::fs::write(&stall, "").unwrap();
+        let timeout = prove(&project, &command, "", "", Some(0.1), &[]).unwrap();
+        std::fs::remove_file(stall).unwrap();
+        assert!(timeout.timed_out);
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+    }
+
+    #[test]
+    fn prove_does_not_certify_a_tree_changed_during_execution() {
+        let (_home, root) = sandbox("prove-mutation-");
+        let command = "echo changed > app.txt";
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            format!("[project]\nid = \"demo\"\n[gates]\nverify = \"{command}\"\n"),
+        )
+        .unwrap();
+        commit(&root);
+        let proof = prove(
+            &Project::new(&root),
+            &CommandSpec::Shell(command.into()),
+            "",
+            "",
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(proof.exit_code, 0);
+        assert_ne!(run_verify(&root, None, false).unwrap().evidence, proof.id);
+    }
+
+    #[test]
     fn run_verify_runs_the_gate_and_records_it() {
         let (_home, root) = sandbox("tasks-runverify-");
         let outcome = run_verify(&root, None, false).unwrap();
@@ -8713,5 +8877,18 @@ mod tests {
         assert_eq!(get_focus_in(&root), task.id);
         set_focus_in(&root, &other.id).unwrap();
         assert_eq!(get_focus_in(&root), other.id);
+    }
+}
+
+/// Freeze the original bytes once, before an agent can replace the file.
+pub(crate) fn expect(task: &mut Task, specs: Vec<String>) {
+    for spec in specs {
+        if task.expected.contains(&spec) {
+            continue;
+        }
+        if let Some(before) = crate::expected::baseline(&spec) {
+            task.expected_baselines.insert(spec.clone(), before);
+        }
+        task.expected.push(spec);
     }
 }

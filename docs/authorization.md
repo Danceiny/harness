@@ -8,7 +8,8 @@ draws the line with a single question:
 > **Can this be undone?**
 
 If it can — edit a file, create a branch, run a test, restart a dev server, deploy to a sandbox — the agent
-acts. Nothing is asked, nothing is recorded as a request.
+acts. Nothing is asked, nothing is recorded as a request. The exception is what other people are using
+meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
 
 If it cannot, the action belongs to a **scenario** and needs the human's yes.
 
@@ -21,6 +22,8 @@ If it cannot, the action belongs to a **scenario** and needs the human's yes.
 | `data-loss` | Data or history is destroyed | Force-pushing a protected branch, `DROP` on a remote database, `terraform destroy` |
 | `exposure` | Private data or credentials are exposed | Making a repository or bucket public, uploading a key file |
 | `publish` | Something is published and cannot be recalled | Publishing a package, cutting a public release |
+| `access` | Credentials or permissions change | Cloud roles and secrets, a repository's secrets, members or branch protection |
+| `shared-change` | Something other people use is changed | A write to a production cluster or host, `terraform apply`, merging a pull request, pushing to `main` |
 | `owner-decision` | The decision belongs to the owner | A new business rule, a pricing change — whatever you name |
 
 You can add scenarios of your own, forbid one outright, or switch one off on a machine that only ever touches
@@ -29,7 +32,7 @@ a sandbox: see [Tuning it](#tuning-it).
 ## Tripwires
 
 Each scenario has **tripwires**: rules that recognise the action in a command, a file being written or a tool
-call. Twenty-two are built in; `harness auth policy` lists the ones in force here.
+call. Thirty-three are built in; `harness auth policy` lists the ones in force here.
 
 A command line is not matched as a string. It is first read the way a shell would run it — split at `;`,
 `&&`, `||`, `|` and line breaks, looked into `bash -c '…'`, `$(…)`, `ssh host '…'`, `xargs` and
@@ -44,22 +47,42 @@ rule is tried on each **simple command** that results. So:
 | `git commit -m "docs: how to npm publish"` | allow | the words are an argument of `git commit`, not a command |
 | `npm publish --dry-run` | allow | the rule's `unless` |
 
-Seven tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
+Fifteen tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
 
 | Detector | What it decides |
 |---|---|
 | `git-force-push`, `git-delete-branch` | Which branches a push rewrites or deletes — refspecs, `+branch`, `--mirror`, the upstream of a bare `git push` — and whether one of them is protected (`[auth] protected_branches`, and always the remote's default branch). Force-pushing your own topic branch does not ask. |
 | `rm-root` | Whether a recursive delete reaches the root, a system directory or the home directory once the paths are resolved. |
-| `sql-destructive`, `redis-flush` | Whether a `DROP`, `TRUNCATE`, unfiltered `DELETE` or `FLUSHALL` goes to a server that is not this machine — the statement may be an argument, piped in, or in a file fed with `<`. Against `localhost` it is undoable work. |
+| `sql-destructive`, `redis-flush` | Whether a `DROP`, `TRUNCATE`, unfiltered `DELETE` or `UPDATE`, a dropped column or `FLUSHALL` goes to a server that is not this machine — the statement may be an argument, piped in, or in a file fed with `<`. Against `localhost` it is undoable work. |
 | `secret-upload` | Whether a key or credentials file is being sent to another machine. |
 | `live-payment-key` | Whether a live payment key is handed to a program, on the command line or in its environment. |
+| `cluster-change`, `cluster-access` | Whether a `kubectl` or `helm` write reaches [production](#which-environment), and whether it is about secrets or roles. Reads and `--dry-run` do not ask. |
+| `host-change` | Whether a restart, stop or delete runs over `ssh` on a production host. |
+| `infra-apply` | What `terraform`, `tofu`, `terragrunt`, `pulumi` or `cdk` applies: the directory and the workspace or stack. |
+| `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
+| `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
+| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |
 
-Tripwires judge by effect, not by the name of an environment, and they catch the mechanical cases only. For
-everything else the agent is told to ask first:
+Tripwires catch the mechanical cases only. For everything else the agent is told to ask first:
 
 ```sh
 harness auth request owner-decision --what "Change the refund window from 14 to 30 days" --scope refund-policy
 ```
+
+### Which environment
+
+A change to a shared environment asks only in production. harness reads the names a command gives, and never
+connects to anything:
+
+1. what the line says: `--context`, `--namespace`, `--kubeconfig`, the host `ssh` goes to, a manifest called `prod.yaml`;
+2. without a `--context`, the `current-context` of the kubeconfig in use.
+
+A name is production when one of its words is `prod`, `production` or `prd`, or the last is `live`, unless
+another word takes that back (`pre-prod`, `prod-test`). `product-dev` is not production. Neither is a cluster
+on this machine: `kind-*`, `k3d-*`, `minikube`, `docker-desktop`. Name what this misses, and what it gets wrong,
+under [`[environments]`](configuration.md#engineertoml).
+
+When the cluster cannot be told, the command runs, and `harness retro` says how many did and which was last.
 
 ## What happens when a tripwire fires
 
@@ -67,11 +90,11 @@ harness auth request owner-decision --what "Change the refund window from 14 to 
 agent   git push --force origin main
 harness Not run: this cannot be undone — Data or history is destroyed — Force-pushing a protected branch
         rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is waiting
-        for the human; they have been notified.
-        They approve by sending `approve R-20260301-a1b2c3` as a message of its own in this chat, or
-        `harness auth approve R-20260301-a1b2c3` in a terminal. Once approved, run exactly the same thing
-        again.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is on a red
+        line. The human has not been asked yet: first say what it affects and how it is undone.
+          main on origin loses 2 commit(s), going by the last fetch: 4f1c2aa Add the refund limit; …
+agent   harness auth plan R-20260301-a1b2c3 --impact "Two commits of Kim's leave main; three people pull it" \
+          --rollback "git push origin 4f1c2aa:main brings them back"
 ```
 
 - The command does not run.
@@ -81,6 +104,8 @@ harness Not run: this cannot be undone — Data or history is destroyed — Forc
 - A line that trips several wires is one question. It is filed under the first wire that has no grant, it
   names the others, and it is asked even when a standing grant covers one of them: a yes is a yes to the
   whole line as shown.
+- On a [red line](#red-lines) you are not disturbed until the agent has filed its plan. Any other question
+  reaches you at once.
 - You are notified through your `[notify]` channel. When none is set, the agent is told so and must say in
   its reply that a request is waiting.
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
@@ -94,15 +119,15 @@ permission prompt: allowing it there is the approval.
 Only the human answers, in one of three places:
 
 ```text
-approve R-20260301-a1b2c3          ← typed in the chat, as a message of its own
+approve R-20260301-a1b2c3 main     ← typed in the chat, as a message of its own
 ```
 
 ```sh
-harness auth approve R-20260301-a1b2c3
+harness auth approve R-20260301-a1b2c3 main
 harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 ```
 
-or, for what is not a red line, the native prompt.
+or, for what is not a red line, the native prompt. The last word is the target, and only a red line needs it.
 
 - **In the chat**, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
@@ -116,7 +141,7 @@ or, for what is not a red line, the native prompt.
   default.
 
 An approval covers exactly that request and is spent when the same action runs again: the same command, from
-the same directory, in the same project. An unused approval expires after four hours, an unanswered request
+the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request
 after twenty-four (`approval_ttl_hours`, `request_ttl_hours`).
 
 Each request records the **checkout** it came from — a short digest of the checkout's git directory (the
@@ -149,7 +174,7 @@ Being asked the same question every day teaches people to click yes without read
 | The rule says | A standing grant covers | Built in for |
 |---|---|---|
 | nothing (`standing = "command"`) | exactly this command, run from this directory | what you declare: `owner-decision` |
-| `standing = "target"` | any message to the same recipient | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point |
+| `standing = "target"` | any message to the same recipient; any `shared-change` of the same kind to the same target | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point. For `shared-change`: this repository's merges, this image whatever its tag, `kubectl apply` to this namespace |
 | `standing = "rule"` | anything the rule catches | nothing: it is yours to choose, per rule |
 
 Three approved mails to `ops@example.com` stop asking for that address; a mail to
@@ -173,11 +198,18 @@ The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `
 
 ### Red lines
 
-Four scenarios are **red lines**: `money`, `data-loss`, `exposure` and `publish`. Counting is not for them:
+Five scenarios are **red lines**: `money`, `data-loss`, `exposure`, `publish` and `access`. Counting is not for them:
 
 - they ask every time. No number of approvals, no `always` and no `harness auth grant` makes one standing;
-- one click in Claude Code's own prompt is not enough. You answer with `approve R-…` or in a terminal.
-  A [Codex decision card](#codex-decision-cards-108) still takes one click, good for one use;
+- the agent explains before you are asked. The request waits as `needs-plan` until `harness auth plan <id>`
+  says what it affects and how it is undone (`--no-rollback "<why>"` when it is not). You then see what harness
+  read itself (the target, the commits a force-push drops, the SQL in a file) apart from what the agent says,
+  which nobody checked;
+- you approve by naming the target: `approve R-… main` in the chat or a terminal. The wrong name, or none,
+  approves nothing and tells you what was expected. One click, in Claude Code's own prompt or on a
+  [Codex decision card](#codex-decision-cards-108), is not enough;
+- a yes is for one use within thirty minutes, and for what you were shown: when the commits a push would
+  replace or send have changed since, it asks again;
 - they cannot be switched off as a class. `disable`, `decision = "allow"`, `mode = "allow"` and a lower `level`
   are ignored for them, and `harness doctor` says so. `mode = "deny"` works.
 
@@ -407,8 +439,11 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Commands built at run time.** `$(echo npm publish)`, `eval "$cmd"` with a variable, a string assembled
   by a program: the gate reads what is written, not what it will evaluate to.
 - **Scripts.** `./release.sh`, `make publish` or `python deploy.py` run whatever the file says; the gate sees
-  the name. Give such entry points a rule of their own (`command = '^make\s+publish\b'`), or register them as
-  project tools with a scenario.
+  the name, and asks only when the name or an argument says it deploys to production. For `make`, `npm run` and
+  shell scripts of the project (up to 512 KB, two levels deep) it does read what they would run, and only takes
+  note: `harness doctor` names the entry points that hold a command which asks on its own, `harness retro` counts
+  the ones that ran. Give such entry points a rule of their own (`command = '^make\s+ship\b'`), or register them
+  as project tools with a scenario.
 - **Anything that is not a command or a write the agent tool reports.** A program the agent wrote that calls
   an API directly is not seen.
 - **Files only the agent's honesty protects.** Task records in the engineer home can be edited by hand; a
@@ -417,8 +452,9 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Recognising an agent's shell is best effort.** It rests on environment markers and process ancestry. An
   IDE whose integrated terminal is a child of the process that runs the hooks is treated as the agent: use
   another terminal, or approve in the chat.
-- **`docker push` is not a tripwire.** A tag can be moved back and an image deleted; add a rule if your
-  registry is not like that.
+- **Names that do not say what they are.** A production cluster called `eu-1` is not recognised until you list it
+  under `[environments] production`.
+- **Which branch a pull request merges into.** That is on the server, so every `gh pr merge` counts as shared.
 
 For hostile inputs, combine harness with the agent tool's own sandbox and permission system, and with
 credentials scoped to what the work needs. See [SECURITY.md](../SECURITY.md).
@@ -447,8 +483,9 @@ A transcript, quoted approval, tool result or a successful tool call never prove
    as `{callId, response}`. Route only the actual UI choice from the original user and session.
    Never parse chat content as a callback or register a channel on the user's behalf.
 3. The adapter matches the call ID, question and exact answer. It submits a one-time decision with
-   `harness auth codex-reply <id> approve --binding <digest>` or its deny counterpart. This is a
-   host-only command. A binding identifies the displayed action and conveys no authority.
+   `harness auth codex-reply <id> approve --binding <digest>` or its deny counterpart; on a
+   [red line](#red-lines) `--target` carries what the human typed, and a choice alone approves nothing.
+   This is a host-only command. A binding identifies the displayed action and conveys no authority.
    Concurrent events share one prompt. After a delivery error read again without resubmitting.
 4. Only `approved` returns 0. Retry the original gated operation once, which spends its approval.
    Pending returns 3. Denied, expired, withdrawn or used returns 4. A used receipt never authorizes
@@ -464,8 +501,8 @@ On an interactive Mac with chat approval enabled, `harness auth codex-dialog <id
 opens a system dialog for a short printable ASCII publication request. It reads HEAD from
 the checkout that filed the request (the pinned root, or a linked worktree of the same
 repository resolved through git) and refuses when that checkout cannot be found — never
-another worktree's HEAD. Cancel and timeout leave it pending. Only the native approval button
-grants one use. Check the returned displayed_head and push that exact commit. The receipt records
+another worktree's HEAD. Cancel and timeout leave it pending. You type the target,
+and the native approval button then grants one use. Check the returned displayed_head and push that exact commit. The receipt records
 macos-dialog separately from a Codex host callback. No channel registration changes.
 
 ### Inline MCP form
@@ -494,6 +531,6 @@ binary's sha256 and reported version. `--root <repo root>` pins another checkout
 `--binary <path>` selects the binary (default: `target/debug/harness`, else
 `target/release/harness`, else `harness` on PATH).
 
-A form-capable client displays the stored action. Accept grants once, decline denies,
+A form-capable client displays the stored action and, for a red line, a field for its target. Accept grants once, decline denies,
 and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.

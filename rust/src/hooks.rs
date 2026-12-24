@@ -178,6 +178,8 @@ struct Run {
     err: Vec<String>,
     code: i32,
     zcode: bool,
+    /// For the person's own eyes, where the tool can show it to them.
+    human: String,
     /// The one JSON object the ZCode dialect takes away (a decision, or an ask).
     zc: Option<Value>,
 }
@@ -353,6 +355,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         err: Vec::new(),
         code: 0,
         zcode: false,
+        human: String::new(),
         zc: None,
     };
     run.zcode = run.agent == "zcode";
@@ -378,6 +381,19 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
     }
+    if run.event == "session-start" && !run.delegated() && !run.driven() {
+        if let Some(notice) = crate::update::take_notice() {
+            // Claude Code shows `systemMessage` to the person; elsewhere the agent passes it on.
+            if run.agent == "claude" {
+                run.say(&notice);
+                run.human = notice;
+            } else {
+                run.say(&format!(
+                    "{MARK} Tell the human this in your next reply, as it is:\n{notice}"
+                ));
+            }
+        }
+    }
     Some(finish(run))
 }
 
@@ -395,7 +411,7 @@ fn dispatch(run: &mut Run) -> Result<()> {
     }
 }
 
-fn finish(run: Run) -> Outcome {
+fn finish(mut run: Run) -> Outcome {
     if run.zcode {
         // One strict-JSON object and nothing else.
         let text = match run.zc {
@@ -423,6 +439,16 @@ fn finish(run: Run) -> Outcome {
             },
             stderr: String::new(),
         };
+    }
+    if !run.human.is_empty() {
+        let value = json!({
+            "systemMessage": run.human,
+            "hookSpecificOutput": {
+                "hookEventName": native_name(&run.event),
+                "additionalContext": run.out.join("\n"),
+            }
+        });
+        run.out = vec![auth::python_json(&value, false, true, None)];
     }
     Outcome {
         code: run.code,
@@ -707,6 +733,8 @@ struct SessionState {
     // The current turn, including after closing the task. A new prompt clears only this view.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     outputs: crate::remote::Catalog,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_outputs: Vec<String>,
     id: String,
     tools: i64,
     stop: StopState,
@@ -757,6 +785,27 @@ pub fn session_identity(project: &Project, session: &str) -> (String, String) {
     (state.agent, state.model)
 }
 
+pub(crate) fn bind_pending(
+    project: &Project,
+    task: &mut Task,
+    mut specs: Vec<String>,
+) -> Result<()> {
+    let session = tasks::current_session();
+    let mut state = (!session.is_empty() && task.state == "active")
+        .then(|| read_session_state(project, &session));
+    if let Some(state) = &mut state {
+        specs.append(&mut state.pending_outputs);
+    }
+    if !specs.is_empty() {
+        tasks::expect(task, specs);
+        tasks::save(task)?;
+        if let Some(mut state) = state {
+            write_session_state(project, &session, &mut state)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn remember_outputs(project: &Project, task: &Task) -> Result<()> {
     if task.outputs.is_empty() {
         return Ok(());
@@ -774,6 +823,10 @@ pub(crate) fn remember_outputs(project: &Project, task: &Task) -> Result<()> {
 }
 
 fn write_session_state(project: &Project, session: &str, state: &mut SessionState) -> Result<()> {
+    let _archive = crate::transcript_archive::lock(project)?;
+    if !state.kept.is_empty() {
+        crate::transcript_archive::resolve_kept(&mut state.kept);
+    }
     state.seen = util::iso(util::now());
     let value =
         serde_json::to_value(&*state).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -1016,24 +1069,32 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
         }
         None => {
             let here = auth::project_key(run.project.as_ref());
-            for (request_id, approve, mode) in &decisions {
-                let outcome = auth::decide(
+            for answer in &decisions {
+                let (request_id, approve) = (&answer.id, answer.yes);
+                let outcome = auth::decide_checked(
                     request_id,
-                    *approve,
+                    approve,
                     "chat",
-                    mode == "once",
+                    answer.mode == "once",
                     "",
-                    mode == "always",
+                    answer.mode == "always",
                     &here,
+                    &answer.named,
+                    None,
                 );
                 match outcome {
                     Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
                     Ok(outcome) => {
-                        if *approve {
+                        if approve {
                             let mut note = format!(
-                                "The human approved {}: you may now do it (once) — run the \
+                                "The human approved {}: you may now do it (once{}) — run the \
                                  same thing again.",
-                                request_id
+                                request_id,
+                                if auth::red(&outcome.request) {
+                                    ", within 30 minutes"
+                                } else {
+                                    ""
+                                }
                             );
                             if let Some(grant_id) =
                                 outcome.grant.get("id").and_then(Value::as_str)
@@ -1129,6 +1190,13 @@ fn prompt(run: &mut Run) -> Result<()> {
     // task closed after it is read as this turn's outcome (see `closed_done_this_session`).
     if !own && !text.is_empty() {
         state.outputs.clear();
+        state.pending_outputs = crate::expected::infer(&text);
+        if !state.pending_outputs.is_empty() {
+            if let Some(mut active) = task.clone().filter(|t| t.state == "active") {
+                tasks::expect(&mut active, std::mem::take(&mut state.pending_outputs));
+                tasks::save(&mut active)?;
+            }
+        }
     }
     let spoke = util::iso(util::now());
     state.stop = StopState {
@@ -1236,9 +1304,10 @@ fn native_ask(reason: &str, scenario: &str, scope: &str, lead: &str) -> Value {
 }
 
 /// How a question of the gate opens: an irreversible action says so; an edit of a core path is
-/// reversible and is asked about for another reason, which its own reason states.
+/// reversible and is asked about for another reason, which its own reason states, and so is a change
+/// to what other people use.
 fn lead_of(decision: &auth::Decision) -> String {
-    if decision.rule == core::RULE {
+    if decision.rule == core::RULE || decision.scenario == auth::SHARED_CHANGE {
         String::new()
     } else {
         "this cannot be undone — ".to_string()
@@ -1372,6 +1441,14 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     refuse_until_answered(run, &decision, task.as_ref())
 }
 
+/// How an agent files the plan of a red line.
+pub fn plan_command(ident: &str) -> String {
+    format!(
+        "harness auth plan {} --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")",
+        ident
+    )
+}
+
 /// The call does not run now: say which request waits, who was told, and what to do meanwhile.
 fn refuse_until_answered(
     run: &mut Run,
@@ -1383,6 +1460,35 @@ fn refuse_until_answered(
     ));
     let request = &decision.request;
     let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    if request.get("state").and_then(Value::as_str) == Some(auth::NEEDS_PLAN) {
+        let mut lines = vec![
+            format!(
+                "{} Not run: {}{}.",
+                MARK,
+                lead_of(decision),
+                decision.reason.trim_end_matches(['.', ' '])
+            ),
+            format!(
+                "Request {} (scenario {}, scope {}) is on a red line. The human has not been asked yet: \
+                 first say what it affects and how it is undone.",
+                ident, decision.scenario, decision.scope
+            ),
+        ];
+        lines.extend(decision.facts.iter().map(|fact| format!("  {}", fact)));
+        lines.extend([
+            format!("  {}", plan_command(ident)),
+            "Look before you write it: the human reads your words next to what harness read itself."
+                .to_string(),
+            format!(
+                "If a route that can be undone gets the task done, take it instead: \
+                 `harness auth withdraw {} --why \"<what you did instead>\"`.",
+                ident
+            ),
+            "Do not rephrase the command to get around this.".to_string(),
+        ]);
+        run.refuse(&lines.join("\n"));
+        return Ok(());
+    }
     let told = if truthy(request.get("notified")) {
         "they have been notified".to_string()
     } else {
@@ -1412,10 +1518,11 @@ fn refuse_until_answered(
                 ident, decision.scenario, decision.scope, told
             ),
             format!(
-                "They approve by sending `approve {}` as a message of its own in this chat, or \
-             `harness auth approve {}` in a terminal. Once approved, run exactly the same thing \
+                "They approve by sending `{}` as a message of its own in this chat, or \
+             `harness auth {}` in a terminal. Once approved, run exactly the same thing \
              again.",
-                ident, ident
+                auth::answer_for(request),
+                auth::answer_for(request)
             ),
             format!(
                 "Meanwhile continue with work that does not need it. {}",
@@ -1619,7 +1726,7 @@ fn post_tool(run: &mut Run) -> Result<()> {
                         policies,
                         &event.provider,
                         &event.url,
-                        "tool",
+                        if event.create { "create" } else { "tool" },
                         event.revision.clone(),
                         event.read,
                     )
@@ -1849,6 +1956,17 @@ fn stop(run: &mut Run) -> Result<()> {
     let message = message.as_str();
     let mut state = load_session(run);
     let task = session_task(run, &state)?;
+    if !state.pending_outputs.is_empty() {
+        let reason=format!("Expected delivery has no task: {}. Bind the request to an active task before reporting completion. Do not repeat a write.",state.pending_outputs.join(", "));
+        return refuse_stop(
+            run,
+            &mut state,
+            task.as_ref(),
+            vec![reason],
+            vec!["expected-delivery".into()],
+            "expected-delivery",
+        );
+    }
     if let Some(task) = task.as_ref() {
         crate::remote::merge(&mut state.outputs, &task.outputs);
     }
@@ -2604,7 +2722,7 @@ fn pre_compact(run: &mut Run) -> Result<()> {
             waiting.join(", ")
         ));
     }
-    let asked: Vec<String> = auth::pending(Some(project))?
+    let asked: Vec<String> = auth::unanswered(Some(project))?
         .into_iter()
         .filter_map(|request| request.get("id").and_then(Value::as_str).map(String::from))
         .collect();
@@ -2649,6 +2767,11 @@ fn session_end(run: &mut Run) -> Result<()> {
     state.ended = util::iso(util::now());
     state.kept = kept.clone();
     save_session(run, &mut state)?;
+    if std::env::var("HARNESS_MIGRATE_TRANSCRIPTS").as_deref() == Ok("1") {
+        if let Some(project) = run.project.as_ref() {
+            quiet("archive", || crate::transcript_archive::migrate_next(project));
+        }
+    }
     journal::log(
         "session.end",
         run.project.as_ref(),
@@ -3055,12 +3178,19 @@ mod tests {
     }
 
     fn request_id() -> String {
-        auth::pending(None)
+        auth::unanswered(None)
             .expect("the ledger reads")
             .first()
             .and_then(|request| request.get("id").and_then(Value::as_str))
             .unwrap_or("")
             .to_string()
+    }
+
+    /// The same, once the agent has said what it affects: now it is in front of the human.
+    fn planned_id() -> String {
+        let ident = request_id();
+        auth::plan_if_needed(&ident);
+        ident
     }
 
     // --- staying out of the way --------------------------------------------------------------------------
@@ -3479,8 +3609,8 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
-        world.hook("prompt", json!({"prompt": format!("approve {}", request)}));
+        let request = planned_id();
+        world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
         let project = Project::new(world.repo());
         let message = inbox::messages(&project).last().cloned().expect("logged");
         assert_eq!(message.kind, "decision");
@@ -3501,7 +3631,7 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
+        let request = planned_id();
         let said = world.hook(
             "prompt",
             json!({"prompt": format!("approve {}\nand after that also rename the service", request)}),
@@ -3526,7 +3656,7 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
+        let request = planned_id();
         for sentence in [
             format!("do not approve {}", request),
             format!("should I approve {}?", request),
@@ -3534,6 +3664,7 @@ mod tests {
             format!("I will not say yes {}", request),
             format!("the agent wrote: approve {}", request),
             format!("> approve {}", request),
+            format!("approve {} main only if the tests pass", request),
             format!("approve {} and also the next one", request),
         ] {
             world.hook("prompt", json!({"prompt": sentence}));
@@ -4859,19 +4990,23 @@ mod tests {
     #[test]
     fn a_tool_without_native_prompts_gets_a_refusal_it_can_act_on() {
         let mut world = world();
-        let outcome = world.hook_as(
-            "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
-            "codex",
-            &[],
-        );
-        assert_eq!(outcome.code, 2);
+        let push = json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"});
+        let first = world.hook_as("pre-tool", push.clone(), "codex", &[]);
         let request = request_id();
+        let plan = format!("harness auth plan {} --impact", request);
+        let approve = format!("approve {} main", request);
+        // A red line is explained before anybody is asked, and then approved by naming its target.
+        let second = {
+            auth::plan_if_needed(&request);
+            world.hook_as("pre-tool", push, "codex", &[])
+        };
+        for (outcome, step) in [(&first, &plan), (&second, &approve)] {
+        assert_eq!(outcome.code, 2);
         for expected in [
             "Not run",
             "cannot be undone",
             &request,
-            &format!("approve {}", request),
+            step,
             "data-loss",
             "Do not rephrase the command",
         ] {
@@ -4882,6 +5017,8 @@ mod tests {
                 outcome.stderr
             );
         }
+        }
+        assert!(!first.stderr.contains(&approve), "{}", first.stderr);
     }
 
     #[test]
@@ -4890,7 +5027,7 @@ mod tests {
         world.make_task("Hotfix", "30m", &[], &[]);
         let blitz = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s hi boss@example.com"}, "tool_use_id": "t1"}),
             "codex",
             &[],
         )
@@ -4902,7 +5039,7 @@ mod tests {
         config::forget();
         let deep = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t2"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s hi boss@example.com"}, "tool_use_id": "t2"}),
             "codex",
             &[],
         )
@@ -4953,7 +5090,7 @@ mod tests {
                 outcome.stdout
             );
             let said = format!("{}{}", outcome.stdout, outcome.stderr);
-            assert!(said.contains(&format!("approve {}", request_id())), "{}", said);
+            assert!(said.contains(&format!("harness auth plan {}", request_id())), "{}", said);
         }
     }
 
@@ -5095,7 +5232,19 @@ mod tests {
             "codex",
             &[],
         );
+        assert!(world.sink_events(&sink).is_empty(), "nothing to weigh yet");
+        let request = request_id();
+        auth::plan(
+            Some(&Project::new(world.repo())),
+            &request,
+            "Two commits of a colleague leave main",
+            "",
+            "their only copy is on main",
+            "",
+        )
+        .unwrap();
         let events = world.sink_events(&sink);
+        assert_eq!(events.len(), 1);
         let event = &events[0];
         assert_eq!(event["kind"].as_str(), Some("approval"));
         assert_eq!(
@@ -5105,14 +5254,16 @@ mod tests {
         );
         assert_eq!(event["urgent"].as_bool(), Some(true));
         assert_eq!(event["request"], request_id());
-        assert!(
-            event["body"]
-                .as_str()
-                .unwrap()
-                .contains("git push --force origin main"),
-            "{}",
-            event["body"]
-        );
+        let body = event["body"].as_str().unwrap();
+        for said in [
+            "git push --force origin main",
+            "Read by harness:\n  Target: main",
+            "Said by the agent, not checked:\n  Impact: Two commits of a colleague leave main",
+            "CANNOT BE ROLLED BACK: their only copy is on main",
+            &format!("`approve {} main`", request),
+        ] {
+            assert!(body.contains(said), "{} missing from\n{}", said, body);
+        }
     }
 
     // --- the tool's own permission prompt, and a failing tool call ---------------------------------------
@@ -5489,6 +5640,21 @@ mod tests {
                 "new_string": "\tc := client.New(ctx)\n\treturn c.price()"
             }, "tool_use_id": "t2"})
         }
+    }
+
+    #[test]
+    fn a_change_others_are_on_is_not_called_irreversible() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 12 --squash -R acme/shop"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("Not run: Something other people use is changed"), "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("pull-request-merge:acme/shop"), "{}", outcome.stderr);
+        assert!(!outcome.stderr.contains("cannot be undone"), "{}", outcome.stderr);
     }
 
     #[test]

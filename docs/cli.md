@@ -41,7 +41,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution; `deliver` records a content-addressed deliverable under one delivery key; `check` validates it; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
 | `harness version` | The version |
 | `harness self path` | Where harness is installed |
-| `harness self update` | Update the installation |
+| `harness self update` | Update now. An installed release does this by itself while you use it → [updates](updates.md) |
+| `harness self changes` | What the last update changed; `--short` for the few lines it announced |
+| `harness self rollback` | Go back to the version before the last update; that update is not installed again by itself |
+| `harness self refresh` | Bring the hooks, contract and skill already wired for you up to this version; every update runs it |
 
 ## Work
 
@@ -106,6 +109,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
 
+When the command exactly matches the project gate, `harness prove` runs it with the project time limit or a shorter requested timeout. A pass on an unchanged checkout supplies the evidence for `harness verify` and `harness done`. Run the gate directly. A wrapper that also runs other commands keeps its own evidence only.
+
 ## Authorize
 
 | Command | Who | What it does |
@@ -113,11 +118,12 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness auth check` | anyone | Would this action need approval? Changes nothing. One argument is read as a command line (`'cd pkg && npm publish'`); several are the words of one command |
 | `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
 | `harness auth wait` | agent | Block until a request is answered |
+| `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
-| `harness auth approve` | human | Approve a request; `--once` keeps it out of the count, `--always` makes it a standing grant now |
+| `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |

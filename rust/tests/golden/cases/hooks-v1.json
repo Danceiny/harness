@@ -525,7 +525,21 @@
               "command": "git push --force origin main"
             },
             "tool_use_id": "t1"
+          },
+          "capture": {
+            "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
           }
+        },
+        {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
         },
         {
           "hook": "pre-tool",
@@ -857,10 +871,28 @@
           }
         },
         {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
+        },
+        {
           "hook": "prompt",
           "agent": "claude",
           "stdin": {
             "prompt": "approve $R"
+          }
+        },
+        {
+          "hook": "prompt",
+          "agent": "claude",
+          "stdin": {
+            "prompt": "approve $R main"
           }
         },
         {
@@ -944,10 +976,21 @@
           }
         },
         {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
+        },
+        {
           "hook": "prompt",
           "agent": "claude",
           "stdin": {
-            "prompt": "approve $R always"
+            "prompt": "approve $R main always"
           }
         }
       ]
@@ -980,6 +1023,17 @@
           "capture": {
             "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
           }
+        },
+        {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
         },
         {
           "hook": "prompt",
@@ -1031,6 +1085,17 @@
           }
         },
         {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
+        },
+        {
           "hook": "prompt",
           "agent": "claude",
           "stdin": {
@@ -1074,6 +1139,17 @@
           "capture": {
             "R": "err:R-[0-9]{8}-[0-9a-f]{6}"
           }
+        },
+        {
+          "argv": [
+            "auth",
+            "plan",
+            "$R",
+            "--impact",
+            "Everyone who pulls main gets rewritten history",
+            "--rollback",
+            "Push the previous commit back"
+          ]
         },
         {
           "hook": "prompt",

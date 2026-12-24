@@ -36,16 +36,16 @@ Pause, cancel or switch only on the human's word. Cite it
 *Can this be undone?*
 
 - **Yes** — code, branches, commits, config, test data: decide and act within the goal and constraints.
-- **No** — needs the human once per scenario. Tripwires catch common commands; for anything else:
+- **No**, or others are on it (prod, `main`) — needs the human. Tripwires catch some; else:
 
 ```
 harness auth request <scenario> --what "<what happens, to what>" [--scope <target>] [--command "<exact command>"]
 ```
 
-Scenarios: `external-message`, `owner-decision`, red lines `money`, `data-loss`, `exposure`, `publish`
-(`harness auth policy` lists them with tripwires). Exit 0 go, 3 wait (work on unblocked items or take the
-reversible route), 4 denied. The human answers in chat (`approve R-…`) or terminal. Three straight
-approvals of one thing make a standing grant; red lines always ask.
+Scenarios: `external-message`, `shared-change`, `owner-decision`, red lines `money`, `data-loss`, `exposure`,
+`publish`, `access` (see `harness auth policy`). Exit 0 go, 3 wait (work on unblocked items or take the
+reversible route), 4 denied. A red line first needs `harness auth plan <id> --impact … --rollback …`,
+then the human is asked. Three approvals of others make a grant.
 Never run `harness auth approve` or edit policy; once approved, re-run that exact command.
 
 ## The human's messages

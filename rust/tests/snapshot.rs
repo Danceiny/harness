@@ -164,6 +164,11 @@ fn reading_changes_no_file() {
     world.ok(&["task", "new", "Add retry", "--check", "Tests pass :: echo the-output"]);
     world.run(&["dod", "check"]);
     world.run(&["auth", "request", "publish", "--what", "Publish 1.0"]);
+    assert_eq!(world.board()["requests"], serde_json::json!([]), "nobody has to look at it yet");
+    let listed = world.json(&["auth", "list", "--json"], 0);
+    assert_eq!(listed["requests"][0]["state"], "needs-plan");
+    let unplanned = listed["requests"][0]["id"].as_str().unwrap();
+    world.run(&["auth", "plan", unplanned, "--impact", "Readers get 1.0", "--rollback", "Yank it"]);
     world.ok(&["ask", "add", "Rotate the key", "--who", "ops", "--why", "Only ops can reach the vault"]);
     // Content git has not stored yet: naming its tree is what would write an object.
     world.write("code.txt", "never stored\n");
@@ -175,6 +180,8 @@ fn reading_changes_no_file() {
     let evidence = item(&board["open"][0], "D1")["evidence"].as_str().unwrap();
 
     assert_eq!(board["requests"][0]["what"], "Publish 1.0");
+    assert_eq!(board["requests"][0]["target"], "publish");
+    assert_eq!(board["requests"][0]["plan"]["impact"], "Readers get 1.0");
     assert!(board["requests"][0].get("fingerprint").is_none());
     assert_eq!(board["asks"][0]["who"], "ops");
     let task_id = board["open"][0]["id"].as_str().unwrap();

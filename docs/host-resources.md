@@ -250,6 +250,19 @@ A tighter budget reduced peak RSS but delayed completion. Initial two-slot trial
 regressed on tiny commands. Other jobs were active and host time jumped during the test
 session. These small samples cannot establish a universal speedup or predict VPS performance.
 
+See the [disk budget RFC](disk-budget.md) for the proposed protocol and rollout gates.
+
+## Existing disk usage
+
+Pass an existing Cargo target directory to `harness resource disk --path target`. A regular
+.rustc_info.json marker enables separate measurements for deps, incremental and build under
+debug and release. Components overlap the parent. Custom profiles and cross-target trees
+remain in the parent total. Each measurement runs du separately, so hard links and concurrent
+changes make these figures unsuitable for forecasting released space.
+
+External entries remain observe_only even with --apply. Managed scratch reports idle, busy
+or removed. Removal describes a directory operation, with no guarantee about free blocks.
+
 ## Adaptive foreground admission ([#138](https://github.com/Danceiny/harness/issues/138))
 
 Use `harness resource run --adaptive -- pnpm run build` for an opt-in trial. Unset both
@@ -305,3 +318,41 @@ everywhere and four fixed slots gave direct/fixed/adaptive medians of 0.147/0.23
 on Mac and 1.031/0.928/0.975 s on Linux. Reducing nested workers matters. A tuned fixed
 budget can win. The single-worker path also avoids constructing Node worker pools. These
 synthetic results include competing work, with no claim of a universal speedup.
+
+## Recover existing space
+
+Run these previews from the checkout whose data you own. Each apply scans again.
+Keep other writers stopped during maintenance, including older installations, retention
+jobs and external build tools. Use a trusted local filesystem with working advisory locks.
+A directory listing is not a promise about free blocks.
+
+```sh
+harness resource archive
+harness resource reclaim --path target
+```
+
+**Session evidence.** Review the preview before running `harness resource archive --apply`.
+It visits this project's dated sessions directories before today. It skips linked, oversized
+(over 64 MiB) and non-shrinking JSONL snapshots. Logs, indexes and retention dates stay in place.
+Each private gzip file is synced, reopened and compared byte for byte. The session pointer
+changes before the plain file is removed. If interrupted, rerun the same operation. A different
+destination stops the batch without replacing it. Earlier completed files stay committed.
+Use `harness resource archive --restore` to preview reversal, including today, and
+`harness resource archive --restore --apply` to restore before downgrading or using a
+plain-file reader. Allow enough free space for both forms during each conversion.
+
+Opt in with HARNESS_ARCHIVE_TRANSCRIPTS=1 to compress eligible new session snapshots.
+HARNESS_MIGRATE_TRANSCRIPTS=1 separately allows a session-end hook to migrate at most one
+older snapshot, considering up to 8 MiB of candidate content, minimum 1 KiB per file.
+Unset both to stop automatic changes. Use the explicit batch for larger records.
+The snapshot must be independent. A hard link to a tool's live file is skipped during
+migration while another name exists. External consumers must follow the kept path or
+read gzip directly. These options do not enable build cleanup.
+
+**Cargo.** Stop builds before `harness resource reclaim --path target --apply`.
+Select target or rust/target relative to the repository root. Only completed rustc
+incremental sessions under debug or release are eligible. Tracked outputs, busy locks,
+unrecognized files and linked directories prevent collection of the affected tree.
+Only known cache files are unlinked. The next edit may compile more slowly. Cargo locks,
+dependencies, binaries, Go modules, package stores and arbitrary paths are never collected
+by this operation. No automatic adoption of old build directories.

@@ -78,12 +78,18 @@ timeout_seconds = 15
 [auth]
 auto_after = 3               # approvals in a row before a standing grant; policy.toml can override per scenario
 request_ttl_hours = 24       # an unanswered request expires
-approval_ttl_hours = 4       # an unused approval expires
+approval_ttl_hours = 4       # an unused approval expires (a red line's after 30 minutes at most)
 native_prompt = "auto"       # Claude Code's own prompt: "auto" (only when you are there) | "always" | "never"
 chat_approval = true         # `approve R-…` sent as a message of its own in the agent's chat is your answer
 channels = []                # chat bridges allowed to relay your decisions; see "Notify" below
 protected_branches = ["main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod", "production"]
-                             # a force-push or a delete of these asks; the remote's default branch always does
+                             # a push to these asks, and a force-push or a delete is a red line;
+                             # the remote's default branch always counts
+
+# --- environments ----------------------------------------------------------------------------
+[environments]               # names of clusters, contexts, namespaces and hosts; globs
+production = []              # e.g. ["eu-*"]: production, though the name does not say `prod`
+local = []                   # e.g. ["prod-replica"]: never production, whatever the name says
 
 # --- the stop gate ---------------------------------------------------------------------------
 [stop]
@@ -158,6 +164,10 @@ dry_run = false
 [retention]
 evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 
+# --- updates -----------------------------------------------------------------------------------
+[update]
+auto = true                  # false on any engineer of this machine stops it for the one binary they share
+
 # --- harness drive -----------------------------------------------------------------------------
 [run]
 max_iterations = 6
@@ -227,6 +237,9 @@ id = "prod-ssh"
 scenario = "data-loss"
 command = '^ssh\s+(?:\S+@)?prod-'    # `^`: the program ssh, not the word in a commit message
 scope = "prod"
+
+[environments]
+production = ["shop-eu"]     # names that are production here; a project can add, only engineer.toml can exempt
 
 [state]
 dir = ".harness/tasks"       # ignored since 0.2: task records live in the engineer home only;
@@ -327,7 +340,7 @@ as `HARNESS_EVENT_<FIELD>` environment variables:
 {
   "kind": "approval",
   "title": "Approval needed: Data or history is destroyed (protected-branch:main#baadb3a010)",
-  "body": "git push --force origin main\n\nApprove: harness auth approve R-20260301-a1b2c3 ...",
+  "body": "git push --force origin main\n\nRead by harness:\n  Target: main ...",
   "urgent": true,
   "engineer": "ada-buildbox",
   "engineer_name": "Ada",
@@ -375,6 +388,7 @@ command comes out of an agent's shell.
 |---|---|
 | `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer. Hooks name no home: they inherit this from the environment the agent tool was started from, so a second engineer under the same OS user sets it there |
 | `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
+| `HARNESS_UPDATE=off` | No automatic [updates](updates.md) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
 | `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |

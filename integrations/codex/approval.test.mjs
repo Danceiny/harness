@@ -23,6 +23,27 @@ for (const [index, answer, state] of [[0,'approve','approved'],[1,'deny','denied
     assert.deepEqual([clicks,writes],[1,1]);
   });
 }
+test('a red line is approved by what the human typed, never by the button alone', async () => {
+  const red = {...pending, action:{...pending.action, level:'red', target:'publish'}};
+  for (const [reply, sent] of [
+    [({buttons}) => buttons[0], null],
+    [({buttons}) => ({button:buttons[0]}), null],
+    [({buttons}) => ({button:buttons[0], typed:' '}), null],
+    [({buttons,target}) => ({button:buttons[0], typed:target}), ['approve','--target=publish']],
+    [({buttons}) => ({button:buttons[0], typed:'--other'}), ['approve','--target=--other']],
+    [({buttons}) => buttons[1], ['deny']],
+  ]) {
+    let card = red, written = null;
+    const run = approvalFlow(async args => {
+      if (args[0] === 'codex') return card;
+      written = [args[2], ...args.slice(5)];
+      card = {...card, state: args[2] === 'approve' ? 'approved' : 'denied', via:'channel:codex', once:true};
+    }, reply);
+    const receipt = await run(id);
+    assert.deepEqual(written, sent);
+    if (!sent) assert.equal(receipt.next, 'dismissed');
+  }
+});
 test('dismissal, quoted decisions and untrusted objects never submit', async () => {
   for (const input of [null,'approve '+id,{label:'Approve once'}]) {
     const run=approvalFlow(async args => {assert.equal(args[0],'codex'); return pending;},()=>input);
@@ -83,6 +104,7 @@ test('host callback → real CLI → one retry in an isolated checkout',
     run(binary,['init','--id','fixture','--verify','true']);
     const request=['auth','request','publish','--what','Synthetic draft, no network'];
     const rid=run(binary,request,3).match(/R-\d{8}-[0-9a-f]{6}/)[0];
+    run(binary,['auth','plan',rid,'--impact','Synthetic readers only','--rollback','Withdraw the draft'],3);
     const config=join(home,'engineers','default','engineer.toml');
     appendFileSync(config,'\n[auth]\nchannels = ["codex"]\n');
     // Only the throwaway host fixture runs in this separate process.
@@ -92,7 +114,10 @@ test('host callback → real CLI → one retry in an isolated checkout',
       let clicks=0;
       const present=codexPresenter(async ({questions})=>{
         clicks++;
-        return {callId:'call_fixture',response:selection(questions,'call_fixture',0)};
+        const response=selection(questions,'call_fixture',0);
+        if (questions[0].options.join()!=='Deny') throw Error('a red line offers no approving option');
+        response[0].answer='publish';
+        return {callId:'call_fixture',response};
       });
       const decide=codexApprovalHost({binary:process.argv[1],cwd:process.cwd(),present});
       const receipt=await decide(process.argv[2]);

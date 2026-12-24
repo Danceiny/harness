@@ -289,8 +289,8 @@ pub fn work_order(
         "## Rules".to_string(),
         "- Workspace-relative paths only. Stay inside the files the order implies.".to_string(),
         "- Do not commit, push or close the task unless the order says so.".to_string(),
-        "- Anything that cannot be undone (money, messages to people, deleting data, exposing data, publishing): \
-         stop and say so."
+        "- Anything that cannot be undone (money, messages to people, deleting data, exposing data, publishing, \
+         changing access) or that changes production or a protected branch: stop and say so."
             .to_string(),
         "- Run what counts through `harness prove -- <command>` and cite the evidence id.".to_string(),
         String::new(),

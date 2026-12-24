@@ -45,6 +45,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "report",
     "brief",
     "run",
+    "update",
     "profiles",
 ];
 const PROJECT_TABLES: &[&str] = &[
@@ -251,6 +252,19 @@ impl Default for Retention {
         Self {
             evidence_days: EVIDENCE_FLOOR_DAYS,
         }
+    }
+}
+
+/// Whether an installed release keeps itself current. Read before any project is known (`update.rs`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateConfig {
+    pub auto: bool,
+}
+
+impl Default for UpdateConfig {
+    fn default() -> Self {
+        Self { auto: true }
     }
 }
 
@@ -505,6 +519,7 @@ pub struct EngineerConfig {
     pub archive: ArchiveConfig,
     pub retention: Retention,
     pub auth: AuthConfig,
+    pub environments: Environments,
     pub stop: StopConfig,
     pub memory: MemoryConfig,
     pub loopx: LoopxConfig,
@@ -513,6 +528,7 @@ pub struct EngineerConfig {
     pub brief: BriefConfig,
     pub run: RunConfig,
     pub task_recall: TaskRecallConfig,
+    pub update: UpdateConfig,
     /// Channel grades by domain × stack (P5–P9 profiles).
     #[serde(default)]
     pub profiles: Vec<GradeProfile>,
@@ -586,6 +602,8 @@ impl Default for EngineerConfig {
             archive: ArchiveConfig::default(),
             retention: Retention::default(),
             auth: AuthConfig::default(),
+            environments: Environments::default(),
+            update: UpdateConfig::default(),
             stop: StopConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty
@@ -757,6 +775,22 @@ impl Default for Tool {
             rest: Map::new(),
         }
     }
+}
+
+/// Names of clusters, namespaces and hosts, beyond the ones that say `prod` themselves.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Environments {
+    pub production: Vec<String>,
+    /// Never production, whatever the name says.
+    pub local: Vec<String>,
+}
+
+/// A project can say that a name is production; only the engineer can say that one is not.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectEnvironments {
+    pub production: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -962,6 +996,7 @@ pub struct ProjectConfig {
     pub dod: DodConfig,
     pub tools: BTreeMap<String, Tool>,
     pub auth: ProjectAuth,
+    pub environments: ProjectEnvironments,
     pub state: StateConfig,
     pub sync: SyncConfig,
     pub core: CoreConfig,
@@ -988,6 +1023,7 @@ impl Default for ProjectConfig {
             dod: DodConfig::default(),
             tools: BTreeMap::new(),
             auth: ProjectAuth::default(),
+            environments: ProjectEnvironments::default(),
             state: StateConfig::default(),
             sync: SyncConfig::default(),
             core: CoreConfig::default(),

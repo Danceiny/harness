@@ -15,11 +15,12 @@ auth approve	--always --note --once
 auth check	--json --path --tool
 auth codex	
 auth codex-dialog	
-auth codex-reply	--binding
+auth codex-reply	--binding --target
 auth deny	--note
 auth grant	--all-projects --expires --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
+auth plan	--evidence --impact --no-rollback --rollback
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t
 auth revoke	
@@ -124,7 +125,9 @@ queue status
 record	--json --period --project
 report	--for --task -t
 resource	
+resource archive	--apply --restore
 resource disk	--apply --path
+resource reclaim	--apply --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene -a
@@ -138,7 +141,7 @@ rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
-self	
+self	--short
 setup	--bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	
@@ -154,7 +157,7 @@ task fork	--check --dod --due --goal --important --no-focus --not-important --no
 task import	--root --to
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
-task new	--check --dod --due --from --goal --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent
+task new	--check --dod --due --expect --from --goal --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent
 task output	--revision --task -t
 task pause	--from --task --why -t
 task relate	

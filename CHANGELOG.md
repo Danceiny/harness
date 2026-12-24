@@ -8,6 +8,41 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
+  hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
+  says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and
+  `[update] auto = false` stops it. A harness up to 0.2.7 needs the installer once more
+  (→ [updates](docs/updates.md)). **If you relied on it:** harness made no network request of its own; an
+  installed release now asks GitHub for the latest one.
+- **Credentials, permissions and shared environments are asked about.** Two new scenarios. `access` is a red
+  line: cloud roles and secrets, a repository's secrets, members and branch protection, a production cluster's
+  secrets and roles. `shared-change` covers writes to a production cluster or host, `terraform apply` and its
+  kind, deploy scripts pointed at production, image pushes, merging a pull request and pushing straight to a
+  protected branch. Three approvals make it automatic for that target, whatever the pull request number or image tag.
+  Pushing to another owner's repository is now a `publish` red line, and dropping a column or an `UPDATE`
+  without a filter on a remote database is `data-loss`. **If this is too much:** switch off one rule with
+  `disable = ["shared-change.image-push"]`.
+- **`[environments]` names what is production.** harness reads names only (`--context`, namespace, host, the current
+  kubeconfig context). Add the ones that do not say `prod`, and exempt the ones that do but are not. A command
+  whose cluster cannot be told runs, and `harness retro` counts it.
+- **See which scripts hide a command that asks.** harness reads what `make <target>`, `npm run <script>` and shell
+  scripts of the project would run. It does not ask yet: `harness doctor` names the entry points that hold such a
+  command, `harness retro` counts the ones that ran, and you decide which get a rule.
+
+### Changed
+
+- **Long command lines are checked faster.** What each built-in tripwire can begin with is worked out once, not for
+  every command on the line. 14,000 chained commands: 2.4 s to 0.35 s in a debug build.
+- **A red line is explained before you are asked, and approved by naming its target.** The agent first files
+  `harness auth plan <id> --impact … --rollback …` (or `--no-rollback "<why>"`). The notification keeps what
+  harness read itself, such as the commits a force-push drops, apart from what the agent says. You answer
+  `approve <id> <target>`; a wrong or missing target approves nothing, on a Codex card and in its dialog too.
+  The yes is for one use within thirty minutes, and lapses when the commits to be pushed change.
+  **If you relied on it:** a script or chat bridge that answers red lines with `harness auth approve <id>` has
+  to pass the target as well.
+
 ## [0.2.7] - 2026-12-23
 
 ### Added
@@ -79,6 +114,8 @@ All notable changes to this project are recorded here. The format follows
   verdicts, waiting requests and asks. `auth list`, `auth show`, `ask list`, `evidence list` and `evidence show`
   take `--json` too. They run no check and write nothing. Each verdict says whether the tree has changed since.
 - **Review linked outputs automatically.** In an adopted project, supported local files under Downloads and office documents in the checkout trigger a file-bound review at Stop or in a completion summary. Structured writes in Downloads can open it earlier. A different identified session must attest. Ordinary answers and source links need no new steps.
+
+- Require expected outputs at task creation. Missing writes and unchanged files keep the task open.
 
 - Track remote delivery links per task and require matching readback for selected providers. Stop catches missing entries even on retry.
 

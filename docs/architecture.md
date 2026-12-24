@@ -3,7 +3,8 @@
 [简体中文](architecture.zh-CN.md)
 
 harness is a command-line program and a set of plain files. There is no daemon, no database and no network
-service of its own. This page explains how the parts fit and why they are built this way.
+service of its own. An installed release looks for a newer one while it is used, in a process that ends when it has
+(→ [updates](updates.md)). This page explains how the parts fit and why they are built this way.
 
 See [host resources](host-resources.md) for optional, machine-local admission and scratch ownership;
 heavy commands are scheduled by pressure, priority and parent budget (P1-2).
@@ -325,3 +326,36 @@ The org object those parts form — leaders, seats, institution, sites — is [O
 - **Not a sandbox.** Use the agent tool's sandbox and least-privilege credentials for isolation.
 - **Not a tracker.** Tasks are local to a repository; link them to your issue tracker in the task goal.
 - **Not a CI system.** It records what was run on this machine; your CI still decides what merges.
+
+## Disk budget across worktrees
+
+Development and test builds keep compiled dependencies and skip the per-crate incremental
+cache. Editing a crate costs a full rebuild of that crate. On a long-lived checkout with
+space to spare, set `CARGO_INCREMENTAL=1` for that build. Changing the default leaves old
+caches on disk. With builds stopped, only the `debug/incremental` subtree of a known Cargo
+target directory needs removing to reclaim that cache.
+
+For evidence, attach the smallest independently verifiable output. For tracked inputs record
+the reachable Git commit and a binary-capable diff, including staged changes. Include required
+untracked inputs separately. Keep a complete snapshot when the base cannot be retained.
+Never hard-link a mutable source into evidence. A storage optimization must preserve independent
+reads after the source changes or an older record expires.
+
+### Proposed host policy for Rust, Go and TypeScript
+
+Budget by filesystem across all workers. Count allocated bytes once per device and inode,
+report shared clone sizes as estimates, and verify reclaimed space with free-space readings.
+Before admitting a build, reserve its recent peak growth plus a free-space floor. If the
+estimate is unknown, run one measured build. Under pressure, stop speculative builds, evict
+cold reproducible caches to a higher free-space watermark, then recheck before admitting work.
+
+| Stack | Reuse | Reclaim first when idle |
+| --- | --- | --- |
+| Rust | Registry and compatible compiler outputs | Per-worktree incremental sessions |
+| Go | The build and module caches reported by Go | Cold build entries through Go tooling |
+| TypeScript | Package store and immutable task results | Tool caches and regenerable build metadata |
+
+Keep mutable outputs isolated. Key reusable results by toolchain, platform, flags, dependency
+lock, inputs and relevant environment. Exclude active leases, installed dependencies, offline
+sources, release outputs and evidence from eviction. Unknown paths are report-only. Require
+a dry run with reasons and estimated bytes before enabling a new cleanup adapter.

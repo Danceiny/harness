@@ -118,6 +118,18 @@ Rust 集成测试在临时主目录中执行真实命令。Linux CI 通过 make 
 
 单线程时由主线程压缩，省去启动线程池的开销。覆盖写仍然重新生成每个文件。8 个槽位允许 8 个工作区同时运行。这次主要收益来自减少内部并行，不能将首行 47.1% 的降幅归功于槽位准入。单线程对照耗时只差 6%，CPU 增加了 1.7%。更紧的限额降低了峰值内存，但推迟了整批完成。初期的双槽位试验也拖慢了短命令。测量期间有其他任务竞争，系统时钟出现跳变。样本有限，无法推断通用加速比或 VPS 表现。
 
+拟议协议与上线门槛详见[磁盘预算设计](disk-budget.zh-CN.md)。
+
+## 存量空间盘点
+
+通过 `harness resource disk --path target` 传入已有 Cargo 构建目录。检测到普通文件
+.rustc_info.json 时，分别测量 debug 和 release 下的 deps、incremental 和 build。
+子项已包含在父目录总量中。自定义配置和交叉编译目录只计入父目录总量。每项单独执行 du，
+硬链接和并发改动都会影响计量，不能据此预测实际可释放空间。
+
+外部路径即使传入 --apply 仍为 observe_only。受管临时目录显示 idle、busy 或 removed。
+removed 表示已删除目录，不能保证磁盘可用块数增加。
+
 ## 自适应前台调度（[#138](https://github.com/Danceiny/harness/issues/138)）
 
 用 `harness resource run --adaptive -- pnpm run build` 显式启用。建议先取消
@@ -160,3 +172,30 @@ python3 scripts/resource-bench.py target/debug/harness --agents 4 --packages 2 -
 0.147、0.234、0.152 秒，在 Linux 上分别为 1.031、0.928、0.975 秒。减少内层并发很重要，
 手调预算也可能胜出。单 worker 路径还省去了创建 Node 线程池的开销。机器上有其他任务运行，
 合成负载的数据无法外推到所有项目。
+
+## 回收存量空间
+
+在有权管理的工作树内先预览。每次执行都会重新扫描。维护期间停止其他写入者，包括旧版程序、
+保留期清理任务和外部构建工具。仅使用支持可靠文件锁的可信本地文件系统。目录大小不能保证实际释放量。
+
+```sh
+harness resource archive
+harness resource reclaim --path target
+```
+
+**会话证据**。查看预览后执行 `harness resource archive --apply`。仅处理本项目前一天及更早的日期目录下
+的 sessions。跳过链接、超过 64 MiB 及压缩无收益的 JSONL 快照。保留日志、索引和保留期。
+私有 gzip 文件同步后重新读取并逐字节比对，更新会话指针后才移除明文。中断后重跑同一操作。
+若已有目标内容不一致则停止，保留该源文件，已完成的其他记录保持已提交状态。
+用 `harness resource archive --restore` 预览还原（含当天），降级或使用只支持明文的读取器前执行
+`harness resource archive --restore --apply`。每次转换需容纳新旧两份文件。
+
+设置 HARNESS_ARCHIVE_TRANSCRIPTS=1 可为新会话启用快照压缩。另设 HARNESS_MIGRATE_TRANSCRIPTS=1
+可在每次会话结束时迁移至多一份旧记录，候选内容合计不超过 8 MiB，单文件至少 1 KiB。
+取消两个变量停止自动操作。较大记录请用显式批处理。旧快照须可独立处理，仍与工具原文件共享
+硬链接时跳过迁移。外部读取器需跟随 kept 路径或直接读取 gzip。上述选项不会启用构建清理。
+
+**Cargo**。停止构建后执行 `harness resource reclaim --path target --apply`。可选仓库根目录下的
+target 或 rust/target。仅回收 debug 或 release 下已完成的 rustc 增量会话。跟踪文件、锁占用、
+未知内容和链接目录会阻止相应范围的回收。仅移除已识别的缓存文件，下次编辑可能增加编译耗时。
+该操作保留 Cargo 锁、依赖、二进制、Go 模块、共享包存储和任意外部路径。旧构建目录不会自动纳管。

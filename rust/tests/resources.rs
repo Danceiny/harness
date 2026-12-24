@@ -176,6 +176,26 @@ fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
 }
 
 #[test]
+fn inventory_existing_outputs_without_adopting_them() {
+    let tmp = TempDir::new("resource-stock-").unwrap();
+    let h = tmp.path();
+    let root = h.join("target");
+    fs::create_dir_all(root.join("debug/deps")).unwrap();
+    fs::write(root.join(".rustc_info.json"), "{}").unwrap();
+    let keep = root.join("debug/deps/existing");
+    fs::write(&keep, vec![42u8; 65536]).unwrap();
+    symlink(h, root.join("debug/incremental")).unwrap();
+    let external = report(h, &["disk", "--path", "target", "--apply"]);
+    let entry = &external["entries"][0];
+    assert_eq!(entry["disposition"], "observe_only");
+    assert_eq!(entry["removed"], false);
+    let parts = &entry["cargo_components"];
+    assert!(parts[0]["kib"].as_u64().unwrap() > 0);
+    assert_eq!(parts[1]["skipped"], true);
+    assert_eq!(fs::read(keep).unwrap(), vec![42u8; 65536]);
+}
+
+#[test]
 fn adaptive_uses_existing_locks_and_respects_ceilings() {
     let tmp = TempDir::new("adaptive-").unwrap();
     let home = tmp.path();
@@ -902,4 +922,36 @@ fn an_adaptive_job_still_queues_under_pressure_and_keeps_its_priority() {
     assert_eq!(owner["adaptive"], true);
     // An interactive one is not held.
     assert!(run(&["--interactive"]) < 1000);
+}
+
+#[test]
+fn reclaim_only_recognized_idle_sessions_in_the_selected_checkout() {
+    use std::os::unix::io::AsRawFd;
+    let tmp = TempDir::new("reclaim-").unwrap();
+    let h=tmp.path();
+    assert!(Command::new("git").args(["init","-q"]).current_dir(h).status().unwrap().success());
+    fs::write(h.join("Cargo.toml"),"[workspace]").unwrap();
+    let profile=h.join("target/debug");
+    let unit=profile.join("incremental/pkg-0y0pepe56rahy");
+    let cache=unit.join("s-hpcvftagcs-1tfe39u-b6xuwf0kyaiu2ivb7d3z55isy");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(h.join("target/.rustc_info.json"),"{}").unwrap();
+    fs::write(unit.join("s-hpcvftagcs-1tfe39u.lock"),"").unwrap();
+    fs::write(cache.join("dep-graph.bin"),"old").unwrap();
+    let lock=fs::File::create(profile.join(".cargo-lock")).unwrap();
+    let apply=["reclaim","--apply","--path","target"];
+    // SAFETY: the lock file stays open until drop below.
+    assert_eq!(unsafe{libc::flock(lock.as_raw_fd(),libc::LOCK_EX)},0);
+    assert_eq!(report(h,&apply)["entries"][0]["action"],"busy");
+    drop(lock);
+    symlink(h,cache.join("other")).unwrap();
+    assert_eq!(report(h,&apply)["entries"][0]["action"],"unknown_contents");
+    fs::remove_file(cache.join("other")).unwrap();
+    assert_eq!(report(h,&["reclaim","--path","target"])["entries"][0]["action"],"preview");
+    assert!(cache.exists());
+    assert_eq!(report(h,&apply)["entries"][0]["action"],"removed");
+    assert!(!cache.exists());
+    assert!(profile.join(".cargo-lock").exists());
+    assert_eq!(report(h,&apply)["entries"],serde_json::json!([]));
+    assert!(!cli(h).args(["reclaim","--path","../target","--apply"]).output().unwrap().status.success());
 }

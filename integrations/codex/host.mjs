@@ -9,7 +9,7 @@ const [binary, cwd] = process.argv.slice(2);
 const server = new McpServer({name:'harness-approval', version:'1.0.0'});
 const decide = codexApprovalHost({
   binary, cwd,
-  async present({text, buttons}) {
+  async present({text, buttons, target}) {
     const capability = server.server.getClientCapabilities()?.elicitation;
     if (!capability || (!capability.form && Object.keys(capability).length)) {
       throw Error('Client does not support inline form elicitation');
@@ -17,9 +17,15 @@ const decide = codexApprovalHost({
     const response = await server.server.elicitInput({
       mode:'form',
       message:'Approve this operation once? Decline denies it. Cancel leaves it pending.\n' + text,
-      requestedSchema:{type:'object', properties:{}},
+      requestedSchema: target === undefined
+        ? {type:'object', properties:{}}
+        : {type:'object', required:['target'], properties:{target:{type:'string',
+            title:'Target', description:`A red line: type ${target} to approve it`}}},
     });
     if (response.action === 'decline') return buttons[1];
+    if (response.action === 'accept' && target !== undefined) {
+      return {button: buttons[0], typed: response.content?.target};
+    }
     if (response.action === 'accept' && !Object.keys(response.content ?? {}).length) {
       return buttons[0];
     }

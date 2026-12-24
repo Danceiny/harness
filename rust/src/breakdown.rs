@@ -270,7 +270,8 @@ pub fn suggestion(task: &Task) -> Option<String> {
     let files = tasks::changed_files(&root, task).ok().flatten().unwrap_or_default();
     let owners = crate::paths::Project::new(&root).config().ok()?.owners.clone();
     let repositories: Vec<String> = tasks::baselines(&root).into_iter().map(|one| one.path).collect();
-    let (layer, why) = seen(task, &files, &owners, &repositories, &tasks::all_tasks().ok()?)?;
+    let (layer, why) = seen(task, &files, &owners, &repositories, &tasks::all_tasks().ok()?)
+        .or_else(|| fundamentals::large(task, &files).map(|why| ("module", why)))?;
     let above = if position::above(layer) {
         format!(" That is above what you own ({}): bring in who does.", layer_code(&position::owns()))
     } else {

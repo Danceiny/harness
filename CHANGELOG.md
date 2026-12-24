@@ -47,6 +47,10 @@ All notable changes to this project are recorded here. The format follows
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
   `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
   **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **A release and a large change are noticed.** A change that gives a package a new version owes how it goes out, how it is
+  taken back and who looks afterwards, at every layer. `harness dod check` proposes P6 for a new component, or for eight
+  files of code and 400 new lines, when nobody stated a layer. **If your project releases often:**
+  `[dod] disable = ["rollout"]` switches one of the three off.
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.

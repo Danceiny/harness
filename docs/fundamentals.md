@@ -18,10 +18,10 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
 | `reviewed` | from `system` (P7) up; on any layer for weighty changes | another agent session, or the human, read the change |
 | `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
-| `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files | `## Rollback` in the handoff |
-| `rollout` | from `system` (P7) up | `## Rollout` in the handoff: version, steps, what goes first, who is told |
+| `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files, or is [a release](#a-release) | `## Rollback` in the handoff |
+| `rollout` | from `system` (P7) up; on any layer for [a release](#a-release) | `## Rollout` in the handoff: version, steps, what goes first, who is told |
 | `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, or `## Decisions` in the handoff |
-| `observed` | from `system` (P7) up | a task left by `harness task watch` |
+| `observed` | from `system` (P7) up; on any layer for [a release](#a-release) | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
 | `adoption` | `platform` (P9) | `## Adoption` in the handoff |
 | `worth` | `platform` (P9) | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
@@ -40,9 +40,18 @@ try the rollback once and record it with `harness prove`.
 ### When nobody stated a layer
 
 `harness dod check` proposes one when the change points above a single task: two owners' areas (P8), a contract others
-call, several repositories or several parts (P7), data structure or infrastructure (P6). It is one line, and nothing
+call, several repositories or several parts (P7), data structure or infrastructure, a new component, or eight files of code
+and 400 new lines (P6). It is one line, and nothing
 is asked until somebody sets the layer. An agent can raise a layer. To lower one it names the message in which the
 human said so: `harness task edit --layer task --from M-4`.
+
+### A release
+
+A change that gives a package a new version is a release. It owes `rollout`, `rollback` and `observed` at every layer:
+how it goes out, how it is taken back, and who looks afterwards. harness reads the version in `Cargo.toml`,
+`pyproject.toml`, `package.json`, `plugin.json`, `manifest.json`, `composer.json`, `pubspec.yaml`, `Chart.yaml`,
+`setup.cfg`, `gradle.properties`, `build.gradle` and `VERSION`. A dependency's version, a `-SNAPSHOT` or `dev` version
+and a package among tests or examples are not releases. A release made only by a Git tag, or from `pom.xml`, is not seen.
 
 ## What you work as
 

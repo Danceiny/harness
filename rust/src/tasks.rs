@@ -4889,6 +4889,59 @@ pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemR
     Ok(outcome)
 }
 
+/// What a run of the gate on a LayerFS tree answers for, wherever it ran.
+fn tree_key(root: &Path, command: &str, tree: &str, terms: &str) -> String {
+    util::digest(&[command, &paths::place(root), tree, terms].join("\0"), 24)
+}
+
+/// What `publish` has to say to publish exactly what was verified, or why nothing may be. The last run on
+/// the tree has to have passed, under the accepted contract, with main as the Branch took it in. LayerFS
+/// holds main to `--expected` when it publishes, so nothing slips in after this looked.
+pub fn publishable(publish: &crate::layerfs::Publish) -> Result<crate::layerfs::Publish> {
+    let (project, branch) = (&publish.project, &publish.branch);
+    if [project, branch, &publish.at, &publish.expected].iter().any(|word| word.contains(['$', '`'])) {
+        bail!("write the project, the Branch and the Commits out: harness cannot read what the shell fills in");
+    }
+    let Some(found) = crate::layerfs::candidate(project, branch, &publish.at)? else {
+        return Ok(publish.clone());
+    };
+    if found.commit == found.main {
+        bail!("{} is main's head already: there is nothing to publish", found.commit);
+    }
+    let root = found.dir();
+    let here = Project::new(&root);
+    let verdict = contract::review(&here, &get_focus_in(&root), &current_session())?;
+    if verdict.get("state").and_then(Value::as_str) != Some("ok") {
+        bail!("{}", contract::describe(&verdict));
+    }
+    let Some(command) = stated_gate(&root) else {
+        bail!("{project} says no verification command: set [gates] verify in .harness/project.toml");
+    };
+    let terms = util::digest(&contract::in_force(&here).to_string(), 16);
+    let key = tree_key(&root, &command, &found.root, &terms);
+    if evidence::passed_for(&here, &key).is_none() {
+        bail!(
+            "the last verification of Commit {} did not pass, or there is none: run \
+             `harness verify --workspace <sandbox>:<name> --whole` where {branch} is mounted",
+            found.commit
+        );
+    }
+    if !publish.force && found.base != found.main {
+        bail!(
+            "main has moved to {} since {branch} took it in: `layerfs branch merge {project} {branch} main`, \
+             mount it again, then verify the new Commit",
+            found.main
+        );
+    }
+    Ok(crate::layerfs::Publish {
+        project: project.clone(),
+        branch: branch.clone(),
+        at: found.commit.clone(),
+        expected: found.main.clone(),
+        force: publish.force,
+    })
+}
+
 /// Run the verification gate on the head Commit of a LayerFS Workspace, in that Workspace: on this computer
 /// or in a Sandbox, through the same two or three `layerfs` commands. The evidence names the Commit, and
 /// answers for the same tree in the same environment from then on.
@@ -4899,7 +4952,43 @@ pub fn verify_workspace(
     task_id: Option<&str>,
     whole: bool,
 ) -> Result<(ItemResult, String)> {
+    verify_subject(&crate::layerfs::subject(workspace)?, task_id, whole)
+}
+
+/// [`verify_workspace`], and then whether that Commit may become main's next head: the note is the command
+/// that publishes it.
+pub fn verify_publishable(
+    workspace: &str,
+    task_id: Option<&str>,
+    whole: bool,
+) -> Result<(ItemResult, String)> {
     let subject = crate::layerfs::subject(workspace)?;
+    let (mut outcome, note) = verify_subject(&subject, task_id, whole)?;
+    if outcome.status != "pass" {
+        return Ok((outcome, note));
+    }
+    let wanted = crate::layerfs::Publish {
+        project: subject.project.clone(),
+        branch: subject.branch.clone(),
+        at: subject.commit.clone(),
+        ..Default::default()
+    };
+    match publishable(&wanted) {
+        Ok(exact) => Ok((outcome, format!("to publish it: {}", exact.command()))),
+        Err(why) => {
+            outcome.status = "fail".to_string();
+            outcome.detail = format!("verified, and cannot be published: {}", why.message);
+            Ok((outcome, note))
+        }
+    }
+}
+
+fn verify_subject(
+    subject: &crate::layerfs::Subject,
+    task_id: Option<&str>,
+    whole: bool,
+) -> Result<(ItemResult, String)> {
+    let workspace = subject.workspace.as_str();
     let root = subject.dir();
     let project = Project::new(&root);
     let task_id = match task_id {
@@ -4924,12 +5013,8 @@ pub fn verify_workspace(
         );
     };
     let terms = util::digest(&contract::in_force(&project).to_string(), 16);
-    let key = util::digest(
-        &[&command, &paths::place(&root), &subject.root, &subject.environment, &terms]
-            .map(String::as_str)
-            .join("\0"),
-        24,
-    );
+    let anywhere = tree_key(&root, &command, &subject.root, &terms);
+    let key = util::digest(&format!("{anywhere}\0{}", subject.environment), 24);
     let rest = subject.at_rest()?;
     if !whole {
         if let Some(last) = evidence::passed_for(&project, &key) {
@@ -4968,6 +5053,7 @@ pub fn verify_workspace(
         return Ok((answer("fail", &detail, &meta.id), String::new()));
     }
     evidence::answers_for(&project, &key, &meta.id)?;
+    evidence::answers_for(&project, &anywhere, &meta.id)?;
     let tail = meta.tail.clone().unwrap_or_default();
     if meta.exit_code != 0 {
         let why = if meta.timed_out { "timed out".to_string() } else { format!("exit {}", meta.exit_code) };
@@ -8409,6 +8495,72 @@ mod tests {
         let request = request.split(' ').next().unwrap();
         crate::auth::approve_as_human(request);
         assert_eq!(verify().unwrap().0.status, "pass");
+    }
+
+    #[test]
+    fn only_a_verified_commit_on_an_accepted_contract_and_a_current_main_is_publishable() {
+        let mut home = Home::new("tasks-layerfs-publish-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        computer.mount_in_sandbox("shop/api", "b");
+        computer.say("sandbox-get", json!({"image": "sha256:one"}));
+        computer.say("file_.git_HEAD", json!({"text": "ref: x"}));
+        computer.gate("test -f dep");
+        computer.stand("c1", &[]);
+        let there = computer.dir.path().join("there");
+        let wanted = |force: bool| crate::layerfs::Publish {
+            project: "shop/api".into(),
+            branch: "b".into(),
+            force,
+            ..Default::default()
+        };
+        let refused = |force: bool| publishable(&wanted(force)).unwrap_err().message;
+
+        // A Commit that lost its contract is refused; a project that never had one is not harness's to hold.
+        let contract = computer.dir.path().join("file_.harness_project.toml");
+        std::fs::rename(&contract, computer.dir.path().join("main_.harness_project.toml")).unwrap();
+        assert!(refused(false).contains("has no .harness/project.toml"));
+        std::fs::remove_file(computer.dir.path().join("main_.harness_project.toml")).unwrap();
+        assert_eq!(publishable(&wanted(false)).unwrap(), wanted(false));
+        computer.gate("test -f dep");
+
+        assert!(refused(false).contains("there is none"));
+        assert_eq!(verify_workspace("box:b", None, false).unwrap().0.status, "fail");
+        assert!(refused(false).contains("did not pass"));
+        std::fs::write(there.join("dep"), "").unwrap();
+        let (passed, note) = verify_publishable("box:b", None, false).unwrap();
+        assert_eq!(passed.status, "pass", "{}", passed.detail);
+        assert_eq!(note, "to publish it: layerfs branch publish shop/api b --at c1 --expected m1");
+        assert_eq!(publishable(&wanted(false)).unwrap().expected, "m1");
+
+        computer.say("main", json!({"commit": "c1"}));
+        assert!(refused(false).contains("nothing to publish"));
+
+        // Main moved: merging it in and verifying again is the way, and only --force goes past it.
+        computer.say("main", json!({"commit": "m2"}));
+        assert!(refused(false).contains("main has moved to m2"));
+        assert!(publishable(&wanted(true)).is_ok());
+        let (held, _) = verify_publishable("box:b", None, false).unwrap();
+        assert_eq!(held.status, "fail");
+        assert!(held.detail.contains("cannot be published"), "{}", held.detail);
+        computer.say("main", json!({"commit": "m1"}));
+
+        // A failure in another environment is the last word on the tree, whatever passed before.
+        computer.say("sandbox-get", json!({"image": "sha256:two"}));
+        std::fs::remove_file(there.join("dep")).unwrap();
+        assert_eq!(verify_workspace("box:b", None, false).unwrap().0.status, "fail");
+        assert!(refused(true).contains("did not pass"));
+        std::fs::write(there.join("dep"), "").unwrap();
+        assert_eq!(verify_workspace("box:b", None, true).unwrap().0.status, "pass");
+        assert!(publishable(&wanted(false)).is_ok());
+
+        // A looser contract is held even when the same tree passed under it, and with --force too.
+        computer.gate("true");
+        for force in [false, true] {
+            assert!(refused(force).contains("weakens the accepted contract"), "{}", refused(force));
+        }
+        let unread = crate::layerfs::Publish { at: "$C".into(), ..wanted(false) };
+        assert!(publishable(&unread).unwrap_err().message.contains("write the project"));
     }
 
     #[test]

@@ -398,7 +398,8 @@ pub(crate) fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
     }
 
     let current = || -> String {
-        if !segment.remote.is_empty() || directory.is_empty() {
+        let elsewhere = directory.starts_with(crate::layerfs::WORKSPACES) && !Path::new(&directory).is_dir();
+        if !segment.remote.is_empty() || directory.is_empty() || elsewhere {
             return "?".to_string(); // another machine, or a directory the line does not name: assume the worst
         }
         context.git(&directory, &["symbolic-ref", "--short", "-q", "HEAD"])
@@ -1201,7 +1202,7 @@ pub fn live_payment_key(segment: &Segment, _context: &Context) -> Option<Hit> {
 pub type Detector = fn(&Segment, &Context) -> Option<Hit>;
 
 /// Every built-in detector, by name.
-pub const DETECTOR_NAMES: [&str; 17] = [
+pub const DETECTOR_NAMES: [&str; 18] = [
     "git-force-push",
     "git-delete-branch",
     "rm-root",
@@ -1219,7 +1220,14 @@ pub const DETECTOR_NAMES: [&str; 17] = [
     "foreign-push",
     "protected-push",
     "pull-request-merge",
+    "layerfs-publish",
 ];
+
+/// A LayerFS Branch published to its project's main. Whether it may be is asked of LayerFS, by
+/// [`crate::auth::unpublishable`]: a detector only reads.
+pub fn layerfs_publish(segment: &Segment, _context: &Context) -> Option<Hit> {
+    crate::layerfs::Publish::of(segment).map(|publish| Hit::new(publish.project, ""))
+}
 
 /// The detector a rule names, or `None` when the name is not one of [`DETECTOR_NAMES`].
 pub fn detector(name: &str) -> Option<Detector> {
@@ -1241,6 +1249,7 @@ pub fn detector(name: &str) -> Option<Detector> {
         "foreign-push" => Some(environments::foreign_push),
         "protected-push" => Some(environments::protected_push),
         "pull-request-merge" => Some(environments::pull_request_merge),
+        "layerfs-publish" => Some(layerfs_publish),
         _ => None,
     }
 }
@@ -1614,7 +1623,7 @@ mod tests {
 
     #[test]
     fn detector_names_are_the_built_ones() {
-        assert_eq!(DETECTOR_NAMES.len(), 17);
+        assert_eq!(DETECTOR_NAMES.len(), 18);
         assert!(DETECTOR_NAMES.iter().all(|name| detector(name).is_some()));
         assert!(detector("not-a-detector").is_none());
     }

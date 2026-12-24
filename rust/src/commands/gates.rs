@@ -1234,14 +1234,21 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
         let task = args.given("task").filter(|task| !task.is_empty());
         let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
-        let (result, note) =
-            tasks::verify_workspace(workspace, task.as_deref(), args.flag("whole"))?;
+        let verify = if args.flag("publishable") {
+            tasks::verify_publishable
+        } else {
+            tasks::verify_workspace
+        };
+        let (result, note) = verify(workspace, task.as_deref(), args.flag("whole"))?;
         let code = say_verdict(&result);
         say(&format!("  {}", result.text));
         if !note.is_empty() {
             say(&format!("  {note}"));
         }
         return Ok(code);
+    }
+    if args.flag("publishable") {
+        bail!("--publishable is about a LayerFS Workspace: add --workspace <sandbox>:<name>");
     }
     let project = project()?;
     let mut task: Option<Task> = None;

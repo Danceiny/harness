@@ -71,6 +71,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `evidence`、`seal` | 记录下来的运行、保留期，以及记录是否仍是当时的内容 |
 | `handoff` | 交接文档及其可移植性检查 |
 | `inbox` | 人的消息及其归类 |
+| `boundaries` | 起草归属区域和架构检查；让规则先在样例上运行 |
 | `brief` | 会话简报与每条消息上的时间行 |
 | `snapshot` | 面板或 app 读取的、带版本的只读 JSON |
 | `hooks` | `harness hook` 背后的事件处理器 |

@@ -76,6 +76,8 @@ impl Home {
             ("HARNESS_HOME", home),
             ("HARNESS_NOW", ""),
             ("HARNESS_ENGINEER", ""),
+            // A hook sets it for its whole process: the next test must not inherit a session.
+            ("HARNESS_SESSION", ""),
         ];
         // Agent markers from the shell that started `cargo test` must not decide
         // whether a scratch engineer is the human.

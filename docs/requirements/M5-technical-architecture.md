@@ -7,12 +7,12 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#186](https://github.com/Danceiny/harness/issues/186) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `e9b8b17` with the change for #186, 2026-12-24 |
 
-**The gate for an architecture rule exists; the rules do not.** A project can already make any command a required
-check on the paths it protects, and an agent cannot quietly weaken it. Nothing offers such rules, nothing shows
-that a new rule catches a violation, and domain-driven design is still a playbook. The plan is to run the
-architecture tool a project already has, not to write one.
+**A project can state an architecture rule that proves itself, run by the tool it already has.** The rule has to fail on
+a violating sample and pass on a clean one before it counts, and an agent cannot quietly weaken it. harness drafts the
+check for a tool it knows and writes no import checker of its own. A path that needs approval can still be changed
+through the shell.
 
 ## Requirement and scope
 
@@ -34,9 +34,11 @@ and choosing the architecture itself.
   A shell command that edits the same file is not asked about.
 - The technical architecture playbook covers domain, repository, service and cluster, the entity gate, and one
   writer per datum. Nothing checks that it was followed.
-- `harness init` leaves a commented sample of a project check in the file. It does not look for an architecture tool.
-- `harness correct` and `harness evolve keep` prove a check on a failing and a passing run. An item typed into the
-  project file by hand needs no such proof.
+- An item with `path`, `bad` and `good` is a rule. `run` holds `{path}` and is run on the violating sample, on the clean
+  one, and then on the code. A rule that passes on the first or fails on the second is not proven, and the item fails.
+- `harness init` and `harness doctor` recognize a configured architecture tool: import-linter, dependency-cruiser,
+  go-arch-lint, deptrac, packwerk, ArchUnit. `harness bootstrap --boundaries` prints a check for it. A repository
+  without one is told nothing by them.
 
 ### Target
 
@@ -44,17 +46,15 @@ and choosing the architecture itself.
 [[dod.item]]
 id = "arch-domain"
 text = "The domain does not import infrastructure"
-run = "make arch-check"
-when = ["domain/**"]
+run = "npx --no-install depcruise {path}"
+path = "src/domain"
+bad = "tests/architecture/bad"
+good = "tests/architecture/good"
+when = ["src/domain/**"]
 ```
 
-1. **Find, then propose.** `harness init` and `harness doctor` recognize the configuration of an architecture tool the
-   repository already uses, such as import-linter, dependency-cruiser or ArchUnit, and print an item like the one
-   above. A person accepts it.
-2. **Prove before trust.** The proposal comes with a violating sample and a clean one. The rule counts as proven when
-   it fails on the first and passes on the second, through the replay that exists.
-3. **Name the place.** The verdict shows the rule id and the first lines of the tool's output, which carry the file.
-4. **Hold the shell to path rules at the stop.** A file under a protected path that changed without an approval is
+1. **Built:** find the tool and draft the check; prove the rule on two samples; name the rule and the file.
+2. **Hold the shell to path rules at the stop.** A file under a protected path that changed without an approval is
    refused at the stop, as `[core]` lines are today.
 
 ### Decisions and alternatives
@@ -84,17 +84,13 @@ when = ["domain/**"]
 | Running it on matching changes | [tasks.rs](../../rust/src/tasks.rs) | `applies`, `evaluate` |
 | No quiet weakening | [contract.rs](../../rust/src/contract.rs) | `weakenings`, `in_force` |
 | Approval by path | [auth.rs](../../rust/src/auth.rs) | `on_path` |
-| Proving a check on a bad and a good run | [correct.rs](../../rust/src/correct.rs) | `replay`, `prove_then_promote` |
+| Finding the tool, and the proof on two samples | [boundaries.rs](../../rust/src/boundaries.rs) | `tools`, `proven` |
 | The method | [technical-architecture.md](../../rust/data/playbooks/technical-architecture.md) | `Entity gate`, `Blast radius` |
 
 ### What is left
 
-1. Recognize existing architecture tools and print the item. Done when one tool each for two languages is found, and a
-   repository without one is told nothing.
-2. Ship one example of a layer rule and one of a schema rule, each with its bad and good sample. Done when both are
-   replayed by a test.
-3. Check protected paths at the stop as well. Done when a schema file edited through the shell is refused.
-4. Decide on one rule for this repository, and prove it the same way.
+1. Check protected paths at the stop as well. Done when a schema file edited through the shell is refused.
+2. Try the drafts of go-arch-lint, deptrac, packwerk and ArchUnit against the real tools.
 
 ## Evaluation
 
@@ -120,18 +116,22 @@ when = ["domain/**"]
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: 30 contract unit tests and 2 of `correct` passed, among them
-`removing_or_rewriting_a_project_check_needs_a_yes` and `refuses_when_check_passes_on_bad_tree`. In a scratch
-repository with a rule that searches `domain/` for an infrastructure import, the built binary skipped it for an
-unrelated change, failed it for a violation, and kept the old command after a rewrite to `true`. A path rule on
-`migrations/` asked for a file write and let a `sed -i` through.
+On 2026-12-24 on Linux the unit tests passed, among them `an_architecture_rule_proves_itself_and_names_the_file` and
+`a_rule_is_run_on_its_samples_first`. `rust/tests/architecture.rs` replays the two
+[examples](../../examples/architecture/project.toml), one for layers and one for who writes a table, and the rule of this
+repository, `base-modules`, on their samples.
+
+In a scratch repository the built binary ran the real import-linter and dependency-cruiser. Both rules were proven,
+passed on clean code, and failed on a violation with the importing file and the imported one. Both checks together took
+2.5 seconds, for three runs of each tool.
 
 ### What this cannot show
 
-The scratch rule is a one-line search. No architecture tool has been run through harness yet, so neither the false
-refusals nor the time added is known. A passing rule says nothing about boundaries nobody declared.
+The scratch repository had a few files, so neither the false refusals nor the time added in a large project is known. The
+examples search text: a table name built at run time escapes them. A passing rule says nothing about boundaries nobody
+declared.
 
 ## Open questions
 
-- Should an unproven architecture item be refused, or only marked? Proposed: marked. Adding a check should stay
-  cheap, and a mark in `harness doctor` is enough to act on.
+- Should a check without samples be marked when it looks like an architecture rule? Proposed: no. Adding a check should
+  stay cheap, and only a rule that names its samples claims to be proven.

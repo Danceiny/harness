@@ -4197,7 +4197,8 @@ impl<'a> Evaluation<'a> {
         let detail = format!(
             "{} — `{}`\n{}",
             reason,
-            util::one_line(command, 120),
+            // A rule that proves itself is a script; its first line says what it runs.
+            util::one_line(command.strip_prefix("# ").and_then(|script| script.lines().next()).unwrap_or(command), 120),
             meta.tail.unwrap_or_default()
         );
         Ok(ItemResult {
@@ -4499,8 +4500,9 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     // one that declares them under `[[owners.area]]` demands an owner map in the handoff when the
     // change crosses two owners or more — the system mirrors the organization, so a change that
     // crosses an owner boundary is agreed, not stumbled across.
-    if !disabled.contains(&"owners".to_string()) && !cfg.owners.areas.is_empty() {
-        results.push(owners_result(task, &cfg.owners, ev.changed()));
+    let owners = contract::owners(&terms);
+    if !disabled.contains(&"owners".to_string()) && !owners.areas.is_empty() {
+        results.push(owners_result(task, &owners, ev.changed()));
     }
 
     // The basics this layer, this change or this incident asks for.
@@ -4724,6 +4726,14 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             .and_then(Value::as_f64)
             .filter(|minutes| *minutes != 0.0)
             .unwrap_or(cfg.gates.timeout_minutes as f64);
+        let command = match crate::boundaries::proven(item_id, extra) {
+            None => command,
+            Some(Ok(proof)) => proof,
+            Some(Err(why)) => {
+                results.push(result(item_id, &text, "project", "fail", &why, ""));
+                continue;
+            }
+        };
         results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes))?);
     }
 
@@ -4905,6 +4915,11 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "",
         );
     };
+    let unowned = match crate::boundaries::uncovered(owners, &changed).as_slice() {
+        [] => String::new(),
+        [first] => format!("; no area covers {first}"),
+        [first, rest @ ..] => format!("; no area covers {first} and {} more", rest.len()),
+    };
     // In the order the project declared them, whatever order the files came in.
     let touched: Vec<&str> = owners
         .areas
@@ -4926,7 +4941,7 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             text,
             "generic",
             "pass",
-            &format!("this change {}", what),
+            &format!("this change {}{}", what, unowned),
             "",
         );
     }
@@ -4936,13 +4951,30 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         .copied()
         .filter(|owner| !named.iter().any(|name| name.eq_ignore_ascii_case(owner)))
         .collect();
-    if missing.is_empty() {
+    let gaps: Vec<String> = handoff::owner_map_gaps(task)
+        .into_iter()
+        .filter(|(owner, _)| touched.iter().any(|name| name.eq_ignore_ascii_case(owner)))
+        .map(|(owner, cells)| format!("{owner} ({})", cells.join(", ")))
+        .collect();
+    if missing.is_empty() && !gaps.is_empty() {
+        result(
+            OWNERS_ITEM,
+            text,
+            "generic",
+            "fail",
+            &format!(
+                "the owner map leaves cells open: {}. Fill them; what nobody knows yet is `unknown:` and how to find out",
+                gaps.join("; ")
+            ),
+            "",
+        )
+    } else if missing.is_empty() {
         result(
             OWNERS_ITEM,
             text,
             "generic",
             "pass",
-            &format!("owner map names {}", touched.join(", ")),
+            &format!("owner map names {}{}", touched.join(", "), unowned),
             "",
         )
     } else {
@@ -7214,6 +7246,62 @@ mod tests {
         let mapped = verdicts(&results, OWNERS_ITEM);
         assert_eq!(mapped.status, "pass", "{}", mapped.detail);
         assert!(mapped.detail.contains("owner map names payments, platform"), "{}", mapped.detail);
+    }
+
+    #[test]
+    fn an_owner_map_with_open_cells_is_no_map_and_uncovered_files_are_named() {
+        let (home, _root) = sandbox("tasks-owners-cells-");
+        let root = owners_repo(&home, "");
+        let task = new_task(&root, "Charge through the platform", NewTask::default());
+        for path in ["payments/charge.go", "infra/queue.go", "web/a.ts", "web/b.ts"] {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), "x\n").unwrap();
+        }
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(
+            &task,
+            handoff::OWNER_MAP,
+            "| behavior | owner | consumers | decider | evidence |\n|---|---|---|---|---|\n\
+             | charge | payments | platform | lead | E-1 |\n| | platform | unknown | lead | |\n",
+        );
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), OWNERS_ITEM).detail.clone();
+        assert!(open.contains("platform (behavior, consumers, evidence)") && !open.contains("payments ("), "{open}");
+        let text = std::fs::read_to_string(handoff::path_for(&task)).unwrap();
+        let filled = text.replace("| | platform | unknown | lead | |", "| queue | platform | unknown: ask the platform lead | lead | E-2 |");
+        std::fs::write(handoff::path_for(&task), filled).unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        let mapped = verdicts(&results, OWNERS_ITEM);
+        assert_eq!(mapped.status, "pass", "{}", mapped.detail);
+        assert!(mapped.detail.contains("no area covers"), "{}", mapped.detail);
+    }
+
+    #[test]
+    fn an_architecture_rule_proves_itself_and_names_the_file() {
+        let (home, _root) = sandbox("tasks-rule-");
+        let rule = |bad: &str| format!(
+            "\n[[dod.item]]\nid = \"layer\"\ntext = \"No infrastructure in the domain\"\n\
+             run = \"test -d {{path}} && ! grep -rn infra {{path}}\"\npath = \"domain\"\nbad = \"{bad}\"\ngood = \"samples/good\"\n\
+             when = [\"domain/**\"]\n"
+        );
+        let root = repo(&home, "root", &rule("samples/bad"));
+        for (path, text) in [("samples/bad/a", "infra\n"), ("samples/good/a", "ok\n")] {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), text).unwrap();
+        }
+        let task = new_task(&root, "Domain", NewTask::default());
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status, "skip");
+        std::fs::create_dir_all(root.join("domain")).unwrap();
+        std::fs::write(root.join("domain/order"), "x\nuse infra\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        let broken = verdicts(&results, "layer");
+        assert_eq!(broken.status, "fail");
+        assert!(broken.detail.contains("domain/order:2:") && broken.detail.contains("rule layer is broken"), "{}", broken.detail);
+        std::fs::write(root.join("domain/order"), "x\n").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status, "pass");
+        // A sample that no longer breaks the rule: the rule says nothing about the code any more.
+        std::fs::write(root.join("samples/bad/a"), "ok\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        assert!(verdicts(&results, "layer").detail.contains("not proven"), "{}", verdicts(&results, "layer").detail);
     }
 
     #[test]

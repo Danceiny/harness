@@ -8,6 +8,7 @@ pub mod archive;
 pub mod asks;
 pub mod auth;
 pub mod bootstrap;
+pub mod boundaries;
 pub mod bridge;
 pub mod brief;
 pub mod bundle;

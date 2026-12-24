@@ -79,6 +79,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
+| `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
 | `brief` | The session brief and the per-message line |
 | `snapshot` | The versioned, read-only JSON a panel or an app reads |
 | `hooks` | The event handlers behind `harness hook` |

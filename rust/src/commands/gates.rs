@@ -3405,6 +3405,11 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
         say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
         return Ok(EXIT_OK);
     }
+    if args.flag("boundaries") {
+        let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
+        say(&crate::boundaries::render(&root, &owners));
+        return Ok(EXIT_OK);
+    }
     if args.flag("write") {
         if tools::write(&root)?.is_some() {
             say("Wrote .harness/tools.toml and the tools under .harness/tools/. Review them, adjust them, and commit them with your change.");

@@ -20,6 +20,10 @@
 - **很长的命令行检查得更快。** 每条内置绊线能匹配的开头只计算一次，不再对行内每条命令重算。14,000 条串联命令在 debug 版里从 2.4 秒降到 0.35 秒。
 - **红线先说明再问你，批准时要写出目标名。** Agent 先提交 `harness auth plan <id> --impact … --rollback …`（或 `--no-rollback "<原因>"`）。通知里把 harness 自己读到的内容（例如强推会丢掉的提交）和 Agent 的说法分开。你答复 `approve <id> <目标名>`；写错或没写都不算批准，Codex 卡片和对话框里也一样。同意只管一次，30 分钟内有效，要推送的提交变了就失效。**如果你依赖旧行为：** 用 `harness auth approve <id>` 答复红线的脚本或聊天桥，现在要一并传入目标名。
 
+### Fixed
+
+- **连接器工具与命令行一样会询问（#232）。** 通过连接器合并 PR 或 MR，现在和 `gh pr merge` 一样询问，并按仓库记住。飞书/Lark 的 `im_v1_message_create`、Twilio 的 `CreateMessage`、Resend、Postmark、Brevo 发消息，以及发出已保存的草稿也会询问。飞书按接收方累计三次批准。**如果觉得太多：** `disable = ["shared-change.pull-request-merge"]` 会关掉合并询问，命令行也一并关掉。
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

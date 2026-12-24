@@ -356,3 +356,44 @@ unrecognized files and linked directories prevent collection of the affected tre
 Only known cache files are unlinked. The next edit may compile more slowly. Cargo locks,
 dependencies, binaries, Go modules, package stores and arbitrary paths are never collected
 by this operation. No automatic adoption of old build directories.
+
+## Automatic Go and TypeScript cache reclamation
+
+Preview existing entries first. Select either compiler or both. The explicit apply
+rescans before removal. It never needs a prior inventory or a managed scratch marker.
+
+```sh
+harness resource prune --go --ts
+harness resource prune --go --ts --apply
+```
+
+To enable automatic collection, set HARNESS_RESOURCE_AUTOCLEAN to go, ts or go,ts
+on the outer resource run process. Leave it unset to disable it. For example:
+
+```sh
+HARNESS_RESOURCE_AUTOCLEAN=go harness resource run -- go test ./...
+HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
+```
+
+Only successful foreground jobs trigger a scan. Allow one completed sweep per selection
+and resolved roots per 24 hours. A batch stops after 512 entries or once the selected
+logical size reaches 256 MiB. A full batch can continue on the next success.
+Automatic errors do not change the build exit code. The admission lock excludes new
+cooperating jobs during removal. Any busy slot, including an inherited slot, defers it.
+All writers must share the same local HARNESS_HOME and use the wrapper. Leave automation
+off for caches used by independent writers. Stop such writers before manual apply.
+
+* Go uses GOCACHE or the local Go tool's cache setting. Require a Go cache marker and
+  matching two-digit shard. Check action keys and data SHA-256. Skip custom cache
+  programs, executable directories, data files above 256 MiB, modules and fuzz inputs.
+* TypeScript considers ignored, untracked .tsbuildinfo files in the current Git checkout.
+  Check compiler metadata and skip files above 16 MiB, node_modules, vendor, dist and
+  release directories. No package manager prune, dependency uninstall or output cleanup.
+* Both use a seven-day modification age. Go refreshes timestamps on use, while TypeScript
+  metadata may be read without being rewritten. The next build may rebuild metadata.
+  Skip links and recheck file identity and timestamps before unlinking individual files.
+  Report logical bytes, which may differ from free-space changes. Rerun after interruption.
+
+Run tests/go-ts-stock.sh from the repository root after building the debug binary.
+It needs Go, Node and tsc (or an absolute TSC path). It ages only disposable fixtures,
+then proves offline reconstruction and compares application outputs.

@@ -54,6 +54,14 @@ All notable changes to this project are recorded here. The format follows
   **If you relied on it:** a script or chat bridge that answers red lines with `harness auth approve <id>` has
   to pass the target as well.
 
+### Fixed
+
+- **Connector tools are asked about like the command line (#232).** Merging a pull or merge request through a
+  connector now asks as `gh pr merge` does, and is remembered per repository. So do messages sent with Feishu/Lark's
+  `im_v1_message_create`, Twilio's `CreateMessage`, Resend, Postmark and Brevo, and sending a saved draft. For Feishu
+  three approvals count for that recipient. **If this is too much:** `disable = ["shared-change.pull-request-merge"]`
+  switches merges off, on the command line too.
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

@@ -81,6 +81,10 @@ const WALK_VISITS: usize = 20_000;
 pub struct Task {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub outputs: crate::remote::Catalog,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expected: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub expected_baselines: std::collections::BTreeMap<String, String>,
     pub id: String,
     pub title: String,
     pub goal: String,
@@ -311,6 +315,8 @@ impl Default for Task {
             title: String::new(),
             goal: String::new(),
             outputs: Default::default(),
+            expected: Vec::new(),
+            expected_baselines: Default::default(),
             state: "queued".to_string(),
             urgent: None,
             important: true,
@@ -383,7 +389,7 @@ impl Review {
     }
 }
 
-fn snapshot(root: &Path, file: &str) -> Result<String> {
+pub(crate) fn snapshot(root: &Path, file: &str) -> Result<String> {
     use sha2::Digest;
     let path = root.join(file);
     if !path.is_file() {
@@ -1856,6 +1862,7 @@ fn spawn_lineage(
         }
         _ => {}
     }
+    let expected = crate::expected::infer(&format!("{title}\n{goal}\n{}", dod.join("\n")));
     let title = util::one_line(title, 160);
     if title.is_empty() {
         bail!("a lineage task needs a title (the question or thread name)");
@@ -1875,6 +1882,8 @@ fn spawn_lineage(
     let current = focused_in(&root);
     let take_focus = focus.unwrap_or(true);
     let mut child = Task {
+        expected: Vec::new(),
+        expected_baselines: Default::default(),
         outputs: Default::default(),
         id: task_id.clone(),
         title: title.clone(),
@@ -1943,6 +1952,7 @@ fn spawn_lineage(
         rest: Map::new(),
         loaded: None,
     };
+    expect(&mut child, expected);
     if kind == LineageKind::Inquiry {
         child.context_tasks = inquiry_context_ids(parent, extra_context)?;
     }
@@ -2183,6 +2193,7 @@ pub fn create(
     origin: &[&str],
     focus: Option<bool>,
 ) -> Result<Task> {
+    let expected = crate::expected::infer(&format!("{title}\n{goal}\n{}", dod.join("\n")));
     let title = util::one_line(title, 160);
     if title.is_empty() {
         bail!("a task needs a title");
@@ -2212,6 +2223,8 @@ pub fn create(
             .is_none_or(|current| current.state != "active")
     });
     let mut task = Task {
+        expected: Vec::new(),
+        expected_baselines: Default::default(),
         outputs: Default::default(),
         id: task_id.clone(),
         title: title.clone(),
@@ -2291,6 +2304,7 @@ pub fn create(
         }
         add_item(&mut task, text, command, &[])?;
     }
+    expect(&mut task, expected);
     let created_note = if task.baselines.is_empty() {
         "created — no git repository under the root"
     } else {
@@ -4373,6 +4387,16 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         !(generic.iter().any(|known| known == base) && disabled.iter().any(|off| off == base))
     });
 
+    for gap in crate::expected::gaps(task) {
+        results.push(result(
+            &format!("expected-{}", util::digest(&gap, 12)),
+            &gap,
+            "task",
+            "fail",
+            "The required deliverable is still open. Do not repeat an external action blindly.",
+            "",
+        ));
+    }
     for (key, output) in &task.outputs {
         let pending =
             output.url.is_empty() || (output.required(&cfg.delivery) && !output.read_back);
@@ -8713,5 +8737,18 @@ mod tests {
         assert_eq!(get_focus_in(&root), task.id);
         set_focus_in(&root, &other.id).unwrap();
         assert_eq!(get_focus_in(&root), other.id);
+    }
+}
+
+/// Freeze the original bytes once, before an agent can replace the file.
+pub(crate) fn expect(task: &mut Task, specs: Vec<String>) {
+    for spec in specs {
+        if task.expected.contains(&spec) {
+            continue;
+        }
+        if let Some(before) = crate::expected::baseline(&spec) {
+            task.expected_baselines.insert(spec.clone(), before);
+        }
+        task.expected.push(spec);
     }
 }

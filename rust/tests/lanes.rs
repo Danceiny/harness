@@ -398,6 +398,30 @@ fn the_board_decides_who_of_the_waiting_goes_first() {
     assert_eq!(order.lines().collect::<Vec<_>>(), expected);
 }
 
+/// Reading the lanes must not lock a worker's index: `git status` writes a refreshed index under
+/// `index.lock` when it can, and a worker's `git add` or `git commit` that meets that lock fails, so its
+/// pass is lost and the lane pays for another one.
+#[test]
+fn reading_the_lanes_leaves_a_working_lane_s_index_alone() {
+    let world = World::new("index");
+    let task = world.task("take long");
+    world.sh(&format!("\"$HARNESS\" lane start {task}"));
+    let end = Instant::now() + Duration::from_secs(30);
+    while !world.dir.join("worker.pid").exists() {
+        assert!(Instant::now() < end, "{}", world.list());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let tree = world.lane(&task);
+    let index = PathBuf::from(world.sh(&format!("git -C '{}' rev-parse --path-format=absolute --git-path index", tree.display())).trim());
+    // A tracked file whose time changed and whose content did not: what a refresh would write down.
+    world.sh(&format!("touch -d '2001-01-01 00:00:00' '{}/.harness/project.toml'", tree.display()));
+    let before = std::fs::read(&index).unwrap();
+    world.list();
+    world.hook("prompt");
+    assert!(std::fs::read(&index).unwrap() == before, "reading the lanes rewrote the index of {task}");
+    world.sh(&format!("\"$HARNESS\" lane stop {task}"));
+}
+
 #[test]
 fn a_stopped_lane_is_resumed_as_ordered_and_dropped_only_when_nothing_is_lost() {
     let world = World::new("resume");

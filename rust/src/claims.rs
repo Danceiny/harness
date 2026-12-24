@@ -539,6 +539,20 @@ fn stale(meta: &Evidence, project: &Project) -> Option<String> {
     ))
 }
 
+fn changed(id: &str, why: &str) -> String {
+    format!("cites {id}, and its record is not what was written when it ran ({why}): run the check again")
+}
+
+/// The runs `text` names whose records changed after they were made: an attestation that rests on one
+/// rests on nothing.
+pub fn altered(text: &str, task: &Task) -> Vec<String> {
+    found(&rules().evidence, text)
+        .iter()
+        .filter_map(|id| Some((id, crate::seal::altered(&find(task, id)?.1)?)))
+        .map(|(id, why)| changed(id, &why))
+        .collect()
+}
+
 /// What is wrong with the claims of `message`, for `task`: empty when each is supported by a run
 /// that exists, passed, and was made on the tree as it stands.
 pub fn problems(message: &str, task: &Task) -> Vec<String> {
@@ -567,6 +581,8 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
                     "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
                     meta.exit_code
                 ));
+            } else if let Some(why) = crate::seal::altered(&meta) {
+                out.push(changed(id, &why));
             } else if let Some(why) = stale(&meta, &project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"
@@ -616,6 +632,8 @@ pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
                     "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
                     meta.exit_code
                 ));
+            } else if let Some(why) = crate::seal::altered(&meta) {
+                out.push(changed(id, &why));
             } else if let Some(why) = stale(&meta, project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"

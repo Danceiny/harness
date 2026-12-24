@@ -206,7 +206,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "echo receipt (<ID:E>) PASS <DUR> @d7f2c4626d\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.4.0 / rust 1.96.0\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nreceipt\n(the end of the output; `harness evidence show <ID:E> --log` prints all of it)\n",
+          "out": "echo receipt (<ID:E>) PASS <DUR> @d7f2c4626d\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.4.0 / rust 1.96.0\nunchanged since it was recorded; seal: <SEAL>\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nreceipt\n(the end of the output; `harness evidence show <ID:E> --log` prints all of it)\n",
           "err": ""
         }
       ],
@@ -229,7 +229,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "echo full (<ID:E>) PASS <DUR> @d7f2c4626d\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.4.0 / rust 1.96.0\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nfull\n",
+          "out": "echo full (<ID:E>) PASS <DUR> @d7f2c4626d\ncwd: .\nstarted: 2026-12-18T10:00:00Z\nbranch: main\nengineer: ada-test\nplatform: Darwin 27.4.0 / rust 1.96.0\nunchanged since it was recorded; seal: <SEAL>\nkept in: <ROOT>/engineer/evidence/demo/2026-12-18/<ID:E>\n\nfull\n",
           "err": ""
         }
       ],

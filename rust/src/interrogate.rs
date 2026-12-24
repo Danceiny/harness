@@ -135,7 +135,7 @@ fn write_report(task: &Task, report: &Report) -> Result<()> {
 }
 
 fn load_failure(project: &Project, task: &Task, evidence_id: &str) -> Result<Evidence> {
-    let meta = evidence::load(project, evidence_id)?;
+    let meta = evidence::load_intact(project, evidence_id)?;
     if meta.exit_code == 0 {
         bail!(
             "evidence {} passed (exit 0) — a challenge needs a failing run",

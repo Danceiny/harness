@@ -30,6 +30,12 @@ All notable changes to this project are recorded here. The format follows
 - **See which scripts hide a command that asks.** harness reads what `make <target>`, `npm run <script>` and shell
   scripts of the project would run. It does not ask yet: `harness doctor` names the entry points that hold such a
   command, `harness retro` counts the ones that ran, and you decide which get a rule.
+- **A changed evidence record no longer counts as a pass (#181).** The log, metadata and artifacts of each run are
+  digested, and the digests chained. When a file differs, `harness evidence show` names it and exits 2,
+  `harness dod check` and `harness done` run the check again, and an attestation or claim that cites the run is
+  refused. Older records are shown as not verified and keep working. An artifact that could not be kept is listed
+  with the reason instead of vanishing. Whoever can write the store can still rebuild the whole chain: quote a
+  seal elsewhere to show that (→ [architecture](docs/architecture.md#evidence-is-sealed-in-a-chain)).
 - **Work follows a LayerFS Branch, not the path it is mounted at.** In a LayerFS Workspace mounted on this
   computer, approvals and the accepted contract cover the whole LayerFS project, and the task in hand stays with
   its Branch when the Branch is mounted somewhere else. A Workspace harness cannot identify waits for your

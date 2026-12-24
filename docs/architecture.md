@@ -73,7 +73,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `layerfs` | Which LayerFS project and Branch a mounted Workspace is |
 | `contract` | The project contract an engineer accepted, and what counts as loosening it |
 | `lineage` | Process ancestry: is this shell an agent tool's? |
-| `evidence` | Recorded runs, retention |
+| `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `brief` | The session brief and the per-message line |
@@ -316,6 +316,24 @@ is unchanged. Failures are never cached.
 
 **Why.** It makes `harness dod check` cheap enough to run often, which removes the incentive to skip it —
 and removes the opposite failure, running a thirty-minute gate after every small edit.
+
+### Evidence is sealed in a chain
+
+**Decision.** Recording a run adds a line to `evidence/<project>/seals.jsonl`: the SHA-256 of `meta.json`,
+`output.log` and every artifact, and a seal over those digests and the seal of the line before. Whatever is
+about to conclude something from a run compares it first. Retention drops the digests of a removed record and
+keeps its line, because the lines after it build on it.
+
+**What it catches.** A changed, removed or added file; a line rewritten to match a changed file; a line removed
+while the record is still there. When the chain itself is broken, every record before the break stops counting,
+because nothing tells which of them was rewritten. Running the checks again is the way out.
+
+**What it cannot catch.** Harness runs as the user, and so does the agent. Whoever can write the store can
+rebuild the chain from a line to its end, and for the newest record that is one line. Somebody who removes a
+record's line and the mark in its `meta.json` turns it into one that was never digested. A key would not help: it would lie beside
+the store. What helps is a copy out of reach: a seal covers every line before it, so one seal quoted in a pull
+request shows any later rewrite of what it covers. Nothing is copied off the machine yet, so a lost disk is a
+lost record. Session transcripts are not sealed: they are links to files the agent tool still writes.
 
 ### One portable hook dialect
 

@@ -55,6 +55,10 @@ pub struct Ask {
     pub why: String,
     /// When it is needed, as the record keeps it (ISO 8601); empty is "as soon as possible".
     pub by: Option<String>,
+    /// What is done when nobody answers: it makes the ask a question somebody else decides, and the
+    /// work goes on meanwhile. Empty for anything the task has to wait for.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub default: String,
     pub created: String,
     pub status: String,
     pub sent: Option<Sent>,
@@ -78,6 +82,9 @@ pub struct Sent {
 pub struct Answer {
     pub at: String,
     pub what: String,
+    /// The human's message that carries it, when there is one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub from: String,
 }
 
 impl Default for Ask {
@@ -89,6 +96,7 @@ impl Default for Ask {
             needed_for: String::new(),
             why: String::new(),
             by: None,
+            default: String::new(),
             created: String::new(),
             status: DRAFT.to_string(),
             sent: None,
@@ -262,6 +270,19 @@ pub fn add(
     why: &str,
     by: Option<&str>,
 ) -> Result<Ask> {
+    question(task_id, what, who, needed_for, why, by, "")
+}
+
+/// Record a question somebody else decides, with what is done until they do.
+pub fn question(
+    task_id: &str,
+    what: &str,
+    who: &str,
+    needed_for: &str,
+    why: &str,
+    by: Option<&str>,
+    default: &str,
+) -> Result<Ask> {
     let what = one_line(what, 300);
     let who = one_line(who, 120);
     if what.is_empty() || who.is_empty() {
@@ -279,6 +300,7 @@ pub fn add(
         needed_for: one_line(needed_for, 160),
         why: one_line(why, 300),
         by,
+        default: one_line(default, 300),
         created: util::iso(moment),
         ..Ask::default()
     };
@@ -314,6 +336,9 @@ pub fn render(task_id: &str, ask: &Ask) -> String {
     }
     if !ask.why.is_empty() {
         lines.push(format!("  why it cannot be done here: {}", ask.why));
+    }
+    if !ask.default.is_empty() {
+        lines.push(format!("  without an answer: {}", ask.default));
     }
     match &ask.by {
         Some(by) if !by.is_empty() => lines.push(format!("  needed by: {}", by)),
@@ -569,6 +594,11 @@ pub fn send_all(task_id: &str, channel: &str, reference: &str, note: &str) -> Re
 
 /// The answer came.
 pub fn answer(task_id: &str, ask_id: &str, what: &str) -> Result<Ask> {
+    answer_from(task_id, ask_id, what, "")
+}
+
+/// The answer came, in the human's message `from`.
+pub fn answer_from(task_id: &str, ask_id: &str, what: &str, from: &str) -> Result<Ask> {
     let what = one_line(what, 300);
     if what.is_empty() {
         bail!(
@@ -584,6 +614,7 @@ pub fn answer(task_id: &str, ask_id: &str, what: &str) -> Result<Ask> {
     done.answer = Some(Answer {
         at: util::iso(util::now()),
         what,
+        from: from.to_string(),
     });
     edit(task_id, |asks| {
         *find_mut(asks, ask_id)? = done.clone();

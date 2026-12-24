@@ -11,7 +11,7 @@ Done means every acceptance item is proven on the final SHA and no unknown is le
 1. **Define the DoD at creation**: `harness task new "<title>" --goal "<observable outcome>" --due <when> --dod "<acceptance item>" --check "<item> :: <command>"`. Cover the task's own acceptance (what a user or caller can observe) and the generic items (tests at the right level pass, nothing regresses in touched areas, the handoff is current). Give every item a check command when one can exist. Produces: DoD list in `harness task show`.
 2. **Amend in the open**: new scope → `harness dod add "<item>" --check "<command>"`; an item that no longer applies → `harness dod waive <id> --why "<reason>"`, and tell the human. Never reword an item into something weaker. Produces: visible amendments.
 3. **Drive by gaps**: after each step run `harness dod check`, take the first failing item and work it. Do not ask the human what to do next when the DoD already says. Produces: a shrinking gap list.
-4. **Attest what no command can check**: `harness dod attest <id> --evidence "<what was checked; E-… of a passing run, or the human's M-…>"`; prose alone is refused. If `checks` appears, the change loosened its own gate or tests: restore them, or another session looks. Produces: attested items.
+4. **Attest what no command can check**: `harness dod attest <id> --evidence "<what was checked; E-… of a passing run, or the human's M-…>"`; prose alone is refused, and so is a message that says no. `--quote "<words>"` shows where the run or message covers this item (asked from P6 up for runs). A later `change` message opens it again. If `checks` appears, the change loosened its own gate or tests: restore them, or another session looks. Produces: attested items.
 5. **Bind evidence to the SHA**: a commit after a verification invalidates it; re-run with `harness verify` on the final SHA. Produces: evidence ids at the final SHA.
 6. **Raise the bar beyond minimum pass**: passing unit tests is the floor, not the ceiling. For high-risk or `system`/`cross_org`/`platform` (`P7`–`P9` / `2-2`–`3-2`) changes, run an adversarial counterexample pass (`harness interrogate`) before claiming done; never game a check while leaving the root cause intact. Produces: interrogate report or negative probe evidence.
 7. **Run the pre-claim ritual** and record the answers with `harness checkpoint -m`. Produces: ritual record.
@@ -37,8 +37,6 @@ Leave the item open on a material mismatch. Fix and reopen review on the new fil
 
 ## Checks
 - Is each DoD item an observable outcome, with a check command where one can exist?
-- Is every scope change recorded with `harness dod add` or `harness dod waive` and a reason?
-- Is every passing claim backed by evidence from the current SHA?
 - Did I run something that could have proven me wrong?
 - Does this turn end with work done or a recorded block, not an announced next step?
 - Is every remaining unknown written down?
@@ -47,7 +45,6 @@ Leave the item open on a material mismatch. Fix and reopen review on the new fil
 - Ending a turn with "next I will run the tests" → run them now.
 - "Done" followed by a to-do list → it is TODO; finish the items or say TODO.
 - Quietly downgrading "the API returns the refund" to "the code compiles" → `harness dod waive` with a reason, and tell the human.
-- "Tests pass" from a run before the last commit → re-run on the final SHA.
 - Waiting for the human on something the DoD already decides → proceed.
 - Closing a task any way other than `harness done` → only `harness done` closes.
 - "Blocked: waiting on human" with no facts → a reason that is a fact and a need only the human can meet.

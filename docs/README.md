@@ -24,6 +24,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 
 | [Data organization](data-organization.md) · [中文](data-organization.zh-CN.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
 | [Org](org.md) · [中文](org.zh-CN.md) | How founders assign responsibility, budget work and preserve decisions across tools |
+| [Engineering basics](fundamentals.md) · [中文](fundamentals.zh-CN.md) | You want to know which habits harness asks for at each layer, and how an incident runs |
 | [Operating Principles & Leadership](principles.md) · [中文](principles.zh-CN.md) | Six operating principles, five leadership principles, Context not Control, and the anti-bureaucracy invariant |
 | [Meta harness](meta-harness.md) · [中文](meta-harness.zh-CN.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
 | [Org layers](org-layers.md) · [中文](org-layers.zh-CN.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |

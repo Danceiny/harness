@@ -33,6 +33,16 @@
 - **Codex 决策卡必须有真实选择（Refs #108）。** 内嵌表单有一个必填字段，缺少它的接受不构成决定，因为设为不询问任何人的客户端可能自行发送。通过 `CODEX_THREAD_ID` 也能识别 Codex 的 shell，门禁也能识别以参数列表传入的仅限人执行的命令。**如果装过这套桥接：** 请重新运行 `sh integrations/codex/install.sh`。
 - **连接器工具与命令行一样会询问（#232）。** 通过连接器合并 PR 或 MR，现在和 `gh pr merge` 一样询问，并按仓库记住。飞书/Lark 的 `im_v1_message_create`、Twilio 的 `CreateMessage`、Resend、Postmark、Brevo 发消息，以及发出已保存的草稿也会询问。飞书按接收方累计三次批准。**如果觉得太多：** `disable = ["shared-change.pull-request-merge"]` 会关掉合并询问，命令行也一并关掉。
 
+- **连接器调用按收到的内容判断（#250）。** 通过 GitHub 或 GitLab 连接器推文件到 `main`、带生产 context 的 `kubectl` 和 Helm 工具、发给 Supabase 或 Neon 的 `DROP TABLE`，现在和同样的命令一样询问，红线和长期授权也相同。自己的分支、其他集群和只读操作照常执行（→ [连接器工具](docs/authorization.zh-CN.md#连接器工具)）。**如果觉得太多：** 把沙箱项目或连接器写进 `[environments] local`。
+
+- **按层级要求工程基本功，开箱即用。** P6 及以上，或改动涉及数据库迁移和基础设施时，要写回滚方案；P7 起要记录决定，并在上线后回来看；P8 起要写明受影响的团队；P9 要写明谁迁移、淘汰什么。`harness task watch` 把上线后的观察留成独立任务（→ [工程基本功](docs/fundamentals.zh-CN.md)）。**如果觉得太多：** 用 `[dod] disable` 逐项关闭。
+- **从提出疑问到签收。** `harness ask add … --default` 记录由别人拍板的疑问，以及答复前先怎么做；报告会写明是谁定的，或注明只是假设。`harness task card` 用一页显示整个需求。P6 及以上要写明给谁用、不做什么。修缺陷的任务要有同一条命令先失败、后通过的记录。
+- **变更：`harness dod attest` 会核对依据。** 消息说这一项没测，就不能再用来签收。P6 及以上引用运行记录时要带 `--quote`，写出能说明这一项的原文。之后有消息改了需求，在它之前签收的条目会重新打开。
+- **事故处理。** `harness incident` 新建事故并请人宣布。宣布后最长四小时内，事先用 `harness auth grant --incident` 批准的步骤直接执行。红线照样询问。
+- **手工改动生产现在会询问。** 改生产数据库的行、结构或会话，以及打印生产 Pod 的环境变量或 Secret，以前直接执行。**如果觉得太多：** `disable = ["shared-change.sql-production"]`。
+- **变更：`kubectl rollout` 和 `helm rollback` 的长期授权只覆盖一个工作负载上的一个动作。** 以前的授权只区分到命名空间，所以会重新询问。
+- 修复：删除的验收项编号不再分给下一项；`harness report` 会显示签收依据的内容。
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

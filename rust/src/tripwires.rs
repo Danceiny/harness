@@ -941,6 +941,11 @@ fn fed(segment: &Segment, flags: &[&str]) -> (String, String) {
     (parts.join("\n"), contents.join("\0"))
 }
 
+/// Whether these statements drop, empty or overwrite what is there.
+pub fn destroys_data(text: &str) -> bool {
+    destroys().is_match(text) || rewrites(text)
+}
+
 /// DROP, TRUNCATE or an unfiltered DELETE sent to a database that is not on this machine.
 pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
     let name = segment.name();
@@ -956,8 +961,7 @@ pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
     let (text, basis) = fed(segment, &["-f", "--file", "--queries-file"]);
     if name == "dropdb"
         || (name == "mysqladmin" && segment.args().iter().any(|word| word == "drop"))
-        || destroys().is_match(&text)
-        || rewrites(&text)
+        || destroys_data(&text)
     {
         // The command shows its own SQL; what comes from a file it does not.
         let sent = (!basis.is_empty())
@@ -967,6 +971,30 @@ pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
         return Some(hit);
     }
     None
+}
+
+/// Whether these statements change data, structure or somebody's session.
+fn writes_data(text: &str) -> bool {
+    static WRITES: OnceLock<Regex> = OnceLock::new();
+    WRITES
+        .get_or_init(|| {
+            Regex::new(r"(?im)(?:^|;)\s*(?:with\b[^;]*\)\s*)?(?:update\s|insert\s+into\b|replace\s+into\b|delete\s+from\b|merge\s+into\b|alter\s|create\s|grant\s|revoke\s|kill\s+(?:query\s+|connection\s+)?\d)|\bpg_(?:terminate|cancel)_backend\s*\(")
+                .expect("writing statement pattern")
+        })
+        .is_match(text)
+}
+
+/// A change by hand to a production database: rows, structure or somebody's session.
+pub fn sql_production(segment: &Segment, context: &Context) -> Option<Hit> {
+    if !SQL_CLIENTS.contains(&segment.name()) || sql_destructive(segment, context).is_some() {
+        return None; // not a database, or the red line's question
+    }
+    let target = server(segment);
+    if target.is_empty() || !crate::environments::is_production(&target, context) {
+        return None;
+    }
+    let (text, basis) = fed(segment, &["-f", "--file", "--queries-file"]);
+    writes_data(&text).then(|| Hit::new(target, basis))
 }
 
 /// FLUSHALL or FLUSHDB sent to a Redis that is not on this machine.
@@ -1173,7 +1201,7 @@ pub fn live_payment_key(segment: &Segment, _context: &Context) -> Option<Hit> {
 pub type Detector = fn(&Segment, &Context) -> Option<Hit>;
 
 /// Every built-in detector, by name.
-pub const DETECTOR_NAMES: [&str; 15] = [
+pub const DETECTOR_NAMES: [&str; 17] = [
     "git-force-push",
     "git-delete-branch",
     "rm-root",
@@ -1185,6 +1213,8 @@ pub const DETECTOR_NAMES: [&str; 15] = [
     "cluster-change",
     "host-change",
     "infra-apply",
+    "cluster-secrets",
+    "sql-production",
     "production-script",
     "foreign-push",
     "protected-push",
@@ -1205,6 +1235,8 @@ pub fn detector(name: &str) -> Option<Detector> {
         "cluster-change" => Some(environments::cluster_change),
         "host-change" => Some(environments::host_change),
         "infra-apply" => Some(environments::infra_apply),
+        "cluster-secrets" => Some(environments::cluster_secrets),
+        "sql-production" => Some(sql_production),
         "production-script" => Some(environments::production_script),
         "foreign-push" => Some(environments::foreign_push),
         "protected-push" => Some(environments::protected_push),
@@ -1582,7 +1614,7 @@ mod tests {
 
     #[test]
     fn detector_names_are_the_built_ones() {
-        assert_eq!(DETECTOR_NAMES.len(), 15);
+        assert_eq!(DETECTOR_NAMES.len(), 17);
         assert!(DETECTOR_NAMES.iter().all(|name| detector(name).is_some()));
         assert!(detector("not-a-detector").is_none());
     }

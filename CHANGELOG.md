@@ -98,6 +98,33 @@ All notable changes to this project are recorded here. The format follows
   three approvals count for that recipient. **If this is too much:** `disable = ["shared-change.pull-request-merge"]`
   switches merges off, on the command line too.
 
+- **Connector calls are weighed by what they are given (#250).** Pushing a file to `main` through GitHub's or GitLab's
+  connector, `kubectl` and Helm tools with a production context, and `DROP TABLE` sent to Supabase or Neon now ask as
+  the same command does, with the same red lines and grants. Your own branch, other clusters and reads still run
+  (→ [connector tools](docs/authorization.md#connector-tools)). **If this is too much:** list a sandbox project or
+  connector under `[environments] local`.
+
+- **Engineering basics are asked for by layer, out of the box.** A rollback plan from P6 up or when a change touches
+  migrations or infrastructure; a recorded decision and a look after release from P7; the teams affected from P8; who
+  moves and what retires at P9. `harness task watch` leaves the look after release as a task of its own.
+  (→ [engineering basics](docs/fundamentals.md)). **If this is too much:** `[dod] disable`, item by item.
+- **From question to sign-off.** `harness ask add … --default` records a question somebody else decides and what is done
+  meanwhile; the report then says who decided it, or that it was assumed. `harness task card` shows the requirement on
+  one page. From P6 up a task says who it is for and what it leaves out. A task that fixes a defect shows one command
+  failing, then passing.
+- **Changed: `harness dod attest` reads what it is given.** A message that says the item is untested no longer signs it
+  off. From P6 up a run is cited with `--quote`, the words that show the item. When a later message changes the
+  requirement, what was attested before it opens again.
+- **Incidents.** `harness incident` opens one and asks the human to declare it. While it is declared, for at most four
+  hours, steps approved beforehand with `harness auth grant --incident` run without asking. Red lines still ask.
+- **Production by hand now asks.** Changing rows, structure or sessions of a production database, and printing a
+  production pod's environment or a secret, used to run. **If this is too much:** `disable =
+  ["shared-change.sql-production"]`.
+- **Changed: a standing grant for `kubectl rollout` or `helm rollback` covers one action on one workload.** Grants made
+  before named only the namespace, so these ask again.
+- Fixed: a removed acceptance item's number is no longer given to the next one, and `harness report` shows what an
+  attested item rests on.
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

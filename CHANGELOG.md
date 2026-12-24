@@ -14,6 +14,11 @@ All notable changes to this project are recorded here. The format follows
   **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
   counts only for the request as it was shown, and an app that an agent started is refused. Off by default
   (→ [allow the buttons](docs/desktop.md#allow-the-buttons)).
+- **Credentials by name (#198).** You register a credential once, with the place you already keep it: the system keychain,
+  an environment variable, or a tool such as 1Password. `harness secret run --use <name> -- <command>` hands the value to
+  that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
+  how wide a yes holds; your words change it while the work goes on, and an agent can only take less. Production
+  credentials ask every time (→ [credentials by name](docs/authorization.md#credentials-by-name)).
 - **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
   worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
   queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the
@@ -76,6 +81,8 @@ All notable changes to this project are recorded here. The format follows
   included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
   still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
   `engineer.toml`.
+- **`harness prove -- npm publish` asks like `npm publish` does.** A command behind `harness prove`, `harness queue run` or
+  `harness resource run` was not looked at, so a red line could be crossed unasked.
 
 ## [0.2.8] - 2026-12-24
 

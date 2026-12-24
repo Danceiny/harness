@@ -53,6 +53,7 @@ const ENGINEER_TABLES: &[&str] = &[
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
     "packs", "owners", "priority", "delivery", "risk", "lanes",
+    "secrets",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -1122,6 +1123,32 @@ pub struct ProjectConfig {
     pub risk: RiskConfig,
     #[serde(default, skip_serializing_if = "LanesConfig::unset")]
     pub lanes: LanesConfig,
+    #[serde(default, skip_serializing_if = "SecretsConfig::unset")]
+    pub secrets: SecretsConfig,
+}
+
+/// `[secrets]`: the project's baseline for what a yes to a credential is good for (`harness secret run`). The
+/// human sees the terms in every request, and changes them there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecretsConfig {
+    /// `once`, `task`, `today`, a duration or a time.
+    #[serde(rename = "for")]
+    pub lasts: String,
+    /// `one` or `any` command of the task.
+    pub commands: String,
+}
+
+impl Default for SecretsConfig {
+    fn default() -> Self {
+        Self { lasts: "task".to_string(), commands: "one".to_string() }
+    }
+}
+
+impl SecretsConfig {
+    fn unset(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// `[lanes]` of a project: its own baseline for work in the background ([`crate::lanes`]).
@@ -1159,6 +1186,7 @@ impl Default for ProjectConfig {
             priority: PriorityConfig::default(),
             risk: RiskConfig::default(),
             lanes: LanesConfig::default(),
+            secrets: SecretsConfig::default(),
         }
     }
 }

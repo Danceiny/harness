@@ -1582,6 +1582,46 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
         );
 
+        entry(&mut all, "secret", "Credentials by name: harness hands the value to one command, and nobody sees it.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "secret run",
+            "Run a command with a credential in its environment and out of its output. Asks the human first.",
+            false,
+            vec![
+                append("use", "NAME", "the credential, by its registered name (repeatable)"),
+                opt("for", "how long the yes holds: once, task, today, 2h or 18:30 (default: the project's [secrets])"),
+                opt("commands", "one (this command) or any (of this task)").with_choices(&["one", "any"]),
+                opt("said", "the human message that said how long or how wide").with_long("from").with_value_name("M-n"),
+                task_opt(),
+            ],
+            vec![tail("command", "-- <command> [args]")],
+        );
+        entry(
+            &mut all,
+            "secret list",
+            "The registered credentials, what each is for, and what the human allowed. Never a value.",
+            false,
+            vec![flag("json", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "secret check",
+            "Read a credential to see that it is there (the human's, in their own terminal). Prints no value.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "secret revoke",
+            "Ask again from now on.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+
         // --- expression ---
         entry(
             &mut all,
@@ -3088,6 +3128,7 @@ Prove
   tool         what was learned the hard way: learn · note · check · generate
 
 Authorize
+  secret       use a credential by name, without anybody seeing it
   auth         for what cannot be undone: request · wait · withdraw · list · show · check · policy
                the human's: approve · deny · grant · revoke · grants
 

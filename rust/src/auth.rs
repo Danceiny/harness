@@ -951,7 +951,7 @@ fn scenario_title(policy: &Policy, name: &str) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
-fn read_policy_file(path: &Path, problems: &mut Vec<String>) -> Map<String, Value> {
+pub(crate) fn read_policy_file(path: &Path, problems: &mut Vec<String>) -> Map<String, Value> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Map::new(),
@@ -1121,6 +1121,8 @@ fn build_policy(project: Option<&Project>) -> Policy {
     };
     let builtin = builtin_policy();
     let user = read_policy_file(&paths::policy_file(), &mut policy.problems);
+    let (credentials, wrong) = crate::secrets::parse(&Value::Object(user.clone()));
+    policy.problems.extend(wrong);
     let settings: AuthConfig = match config::load_engineer() {
         Ok(config) => {
             policy.environments = config.environments;
@@ -1263,6 +1265,7 @@ fn build_policy(project: Option<&Project>) -> Policy {
         }
         red
     });
+    add_rules(&mut policy, Some(&crate::secrets::rules(&credentials)), "policy.toml", &mut user_rules, false);
     // Asked about in this order: the human's own rules, the built-ins, then the project's.
     let mut rules = user_rules;
     rules.extend(builtin_rules);
@@ -1471,7 +1474,7 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
-const AUTHORITY_FILES: [&str; 3] = ["auth.json", "policy.toml", "engineer.toml"];
+const AUTHORITY_FILES: [&str; 4] = ["auth.json", "policy.toml", "engineer.toml", "secret-leases.json"];
 const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
 const HUMAN_VERBS: [(&str, &str); 8] = [
     ("auth", "approve"),
@@ -2276,8 +2279,8 @@ pub fn project_name(key: &str) -> String {
 
 /// Which kind of question a request is: a tripwire's (the native prompt included), the agent's own, the contract's.
 fn kind_of(origin: &str) -> String {
-    if origin == INCIDENT {
-        "contract".to_string() // answered each time: no count and no grant stands for a declaration
+    if origin == INCIDENT || origin == SECRET {
+        "contract".to_string() // answered each time: no count and no grant stands for it
     } else if origin == "declared" || origin == "contract" {
         origin.to_string()
     } else {
@@ -2322,6 +2325,8 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
 /// The origin of a request that asks the human to declare an incident, and of a grant that holds
 /// only during one: a harness that does not know the word matches neither.
 pub const INCIDENT: &str = "incident";
+/// The origin of a request to use a credential ([`crate::secrets`]), which keeps how long a yes holds.
+pub const SECRET: &str = "secret";
 const INCIDENT_HOURS: i64 = 4;
 
 /// The incident the human declared here, while its task is open and for at most four hours. Only the
@@ -5909,6 +5914,41 @@ mod tests {
             assert_eq!(decision.rule, rule, "{}", command);
             assert_eq!(decision.action, if rule.is_empty() { ALLOW } else { ASK }, "{}", command);
         }
+    }
+
+    #[test]
+    fn reading_a_registered_credential_asks_and_using_it_by_name_does_not() {
+        let home = Home::new("auth-credentials-");
+        let (_dir, work) = work_dir("auth-credentials-");
+        write_policy(
+            &home,
+            "[secret.db]\nfrom = \"keychain:harness/db\"\n[secret.api]\nfrom = \"command:op read op://team/api/key\"\n\
+             [secret.live]\nfrom = \"command:vault kv get -field=key secret/live\"\nproduction = true\n",
+        );
+        for (command, rule) in [
+            ("security find-generic-password -s harness -a db -w", "secret.db"),
+            ("security find-generic-password -ws harness -a db", "secret.db"),
+            ("security find-generic-password -s harness -a db", ""),
+            ("security find-generic-password -s other -a db -w", ""),
+            ("DB=$(secret-tool lookup service harness account db) make migrate", "secret.db"),
+            ("op read op://team/api/key", "secret.api"),
+            ("op read op://team/api/key-id", ""),
+            ("vault kv get -field=key secret/live | cut -c1-8", "secret.live"),
+            // Nobody registered these: reading is not asked about.
+            ("vault kv get secret/x", ""),
+            ("git commit -m 'op read op://team/api/key'", ""),
+            ("harness secret run --use db -- make migrate", ""),
+            // What harness runs for somebody is judged like any other command.
+            ("harness secret run --use npm -- npm publish", "publish.registry"),
+            ("harness prove --label release -- npm publish", "publish.registry"),
+            ("harness queue run -- npm publish", "publish.registry"),
+            ("harness auth check -- npm publish", ""),
+            ("harness -C sub secret run --use npm --for today -- sh -c 'npm publish'", "publish.registry"),
+        ] {
+            let decision = decide_at(&work, command);
+            assert_eq!(decision.rule, rule, "{}", command);
+        }
+        assert_eq!(decide_at(&work, "harness secret run --use x -- harness auth approve R-20260101-abcdef").action, DENY);
     }
 
     #[test]

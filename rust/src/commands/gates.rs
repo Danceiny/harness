@@ -189,7 +189,7 @@ fn source_root() -> PathBuf {
 }
 
 /// `HARNESS_SESSION`, as the Python read it for every request it filed.
-fn session() -> String {
+pub(crate) fn session() -> String {
     std::env::var("HARNESS_SESSION").unwrap_or_default()
 }
 
@@ -581,7 +581,7 @@ fn plan_help(request: &Value) {
     say(&format!("  {}", crate::hooks::plan_command(&text_of(request, "id"))));
 }
 
-fn approval_help(request: &Value) {
+pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
     }

@@ -23,6 +23,7 @@
   没有任何东西提到。新增的 `verifiable-environment` 手册讲做法：从断言倒推它在哪一级出错，先找再搭，证明检查打到了目标、也确实会失败，
   那一级在别人手里时尽早请示。
 - **设计、评审和测试按改动对象来要求。** 改数据结构、接口契约、基础设施、钱或权限，或项目自己的 `[core]` 路径，任何层级都要由别人读过，每条意见都是一个验收项。改数据结构和契约还要记录决定，改迁移不能只靠单元测试。新增的 `TODO` 要写明归属，`harness task debt` 可以建一个有期限的任务。改文案和日常代码不受影响。**如果觉得太多：** `[dod] disable = ["reviewed"]`，或 `tested`、`debt`。
+- **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
 - **七类角色、拆解和层级建议。** 用 `harness engineer as`（或 `harness setup --as`）选择角色，它决定哪些条目更早要求、报告写给谁看。拆出的每一块写明承接哪些验收项（`harness task fork --carries`），`harness task plan` 显示没人承接的、有风险的和等人答复的。改动超出单个任务时，`harness dod check` 会建议层级。P9 要写明这件事值不值得做。**如果你让 Agent 调低过层级：** 现在要写明你的消息，`harness task edit --layer … --from M-n`。
 - **从上线到复盘。** `harness task rollout` 列出这次发什么、还缺什么。`harness retro -t` 用一页复盘一个任务：计划和实际用时、变更、返工、之后的修复和改进项。修缺陷的任务会连到之前改过同一份代码的任务。`harness task improve` 留下有负责人、有期限的改进项。P7 及以上要写明怎么上线（`rollout`）。**如果有未关闭的事故：** 负责根因的任务现在必须有期限。
 - **风险多大，就验多深（#185）。** `.harness/project.toml` 的 `[risk.low]` 写明哪些路径的改动只跑自己的轻量检查、不跑门禁；`[risk.high]` 写明哪些改动除门禁外还要多跑检查。高风险检查只有人能豁免，并留下记录。Agent 要扩大 `low` 或缩小 `high` 必须先问。人发话时，`harness task depth` 可以临时调整单个任务。两个表都不写时，行为不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
@@ -31,6 +32,7 @@
 
 ### Fixed
 
+- **写在模板空白小节之后的同名交接小节现在能读到。** 以前会被当成没写。
 - **仓库不能再不经询问就去掉自己操作的审批。** 以前已接受的契约不包括 `[tools.<name>]`，从 `project.toml` 删掉 `scenario` 一行，`harness x` 就会不问直接执行。现在去掉或更改审批、删掉这个操作，都算削弱契约：会先问你，你同意之前已接受的审批继续有效。**如果你依赖旧行为：** 用 `harness init --accept` 接受这类改动。
 - **仓库不能再取消你要求的审批。** 以前 `engineer.toml` 和仓库的 `project.toml` 声明同名操作时，仓库条目会整个取代你的条目，连 `scenario` 也一起换掉，于是你标明要先批准的操作，`harness x` 可能不问就执行。现在 `run` 仍以仓库为准，两边的审批要求累加。**如果你依赖旧行为：** 从自己的 `engineer.toml` 里删掉那条 `scenario`。
 - **`harness prove -- npm publish` 和 `npm publish` 一样会先问你。** 以前写在 `harness prove`、`harness queue run`、`harness resource run` 后面的命令没有被检查，红线操作可能不经询问就执行。

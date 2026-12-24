@@ -161,6 +161,22 @@ harness task improve "Refunds are rehearsed on staging" --in 14d -t T-20260301-r
 
 `harness task improve` 留下一个有负责人、有期限的任务。过期后会出现在看板和复盘里。事故需要有一个这样的任务，或者另一个负责根因、有期限的任务。
 
+## 只给你自己看的成果
+
+```sh
+harness growth                       # a draft from the last 180 days
+harness growth --gaps --layer P7     # what the record does not show yet
+harness growth --out ~/half-year.md
+```
+
+`harness growth` 把平时的记录整理成草稿，用于述职或晋升。每件事列出：要解决什么问题、谁做了什么决定、做成了什么、结果如何、之后有没有返修、学到什么。每一行末尾都写明出处：任务、疑问、运行记录或教训。没人记录的内容会列为未记录，缺结果就空着，不会替你补。日常小事只报数量。过期删除的证据日志会标出来，所以请提前设置 `[retention] evidence_days`。
+
+`--gaps` 拿记录和某一层级对照，默认是你负责层级的上一层。它列出哪类经历有记录（附最近的任务），哪类没有。不打分，也没有百分比。没有记录，也可能是做了但没写下来。
+
+- 只读你自己目录里你自己的任务。没有查看别人的选项，也不会发送到任何地方。但能读你文件的人，仍然能读到这些记录。
+- `--out` 写出的文件只有你能读，并且拒绝写进 git 仓库。
+- 记录分不清哪些是你做的、哪些是 Agent 或同事做的。请自己写明你的贡献，并检查有没有不能外传的人名和数字。
+
 ## 事故期间
 
 ```sh

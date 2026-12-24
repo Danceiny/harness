@@ -47,6 +47,9 @@ All notable changes to this project are recorded here. The format follows
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
   `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
   **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
+  result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
+  score.
 - **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
   work as: which items are asked earlier and who reports are written for. A part says what it carries
   (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
@@ -71,6 +74,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A handoff section added below the template's empty one is read.** It used to count as empty.
 - **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
   `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
   operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of

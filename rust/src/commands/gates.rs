@@ -2016,6 +2016,21 @@ pub fn cmd_lesson_rm(args: &Args) -> Result<i32> {
 
 // --- retro ---------------------------------------------------------------------------------------
 
+pub fn cmd_growth(args: &Args) -> Result<i32> {
+    let days = args.number("days").unwrap_or(180.0) as i64;
+    let page = if args.flag("gaps") || !args.opt("layer").is_empty() {
+        crate::growth::gaps(days, args.opt("layer"))?
+    } else {
+        crate::growth::draft(days)?
+    };
+    if args.opt("out").is_empty() {
+        say(&page);
+    } else {
+        say(&format!("Written to {}, readable by you alone.", crate::growth::write(args.opt("out"), &page)?.display()));
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
         say(&crate::lifecycle::retro(&tasks::resolve(args.opt("task"))?)?);
@@ -3429,6 +3444,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "x" => cmd_x,
         "report" => cmd_report,
         "retro" => cmd_retro,
+        "growth" => cmd_growth,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

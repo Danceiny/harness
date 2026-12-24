@@ -38,6 +38,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "archive",
     "retention",
     "resources",
+    "lanes",
     "auth",
     "stop",
     "memory",
@@ -51,7 +52,7 @@ const ENGINEER_TABLES: &[&str] = &[
 ];
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority", "delivery", "risk",
+    "packs", "owners", "priority", "delivery", "risk", "lanes",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -94,6 +95,8 @@ pub struct Identity {
     pub name: String,
     /// backend, frontend, fullstack, sre, qa, data, mobile, architect … any role you can name
     pub role: String,
+    /// One of `position::POSITIONS`, or empty: which basics are asked earlier, and who reads reports.
+    pub works_as: String,
     /// What this engineer is strongest at.
     pub focus: Vec<String>,
     /// Display shorthand (e.g. `P5`); structured grade lives in [`IdentityLevel`] / profiles.
@@ -113,6 +116,7 @@ impl Default for Identity {
             id: String::new(),
             name: String::new(),
             role: "fullstack".to_string(),
+            works_as: String::new(),
             focus: Vec::new(),
             level: String::new(),
             grade: IdentityLevel::default(),
@@ -253,6 +257,22 @@ impl Default for Retention {
         Self {
             evidence_days: EVIDENCE_FLOOR_DAYS,
         }
+    }
+}
+
+/// Tasks worked on in the background, each in its own worktree ([`crate::lanes`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lanes {
+    /// How many work at once on this machine; 0 goes by the time mode of the task.
+    pub most: usize,
+    /// Let Orca make the worktree and show the lane, when the front session runs in Orca.
+    pub orca: bool,
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self { most: 0, orca: true }
     }
 }
 
@@ -549,6 +569,7 @@ pub struct EngineerConfig {
     pub task_recall: TaskRecallConfig,
     pub update: UpdateConfig,
     pub resources: Resources,
+    pub lanes: Lanes,
     /// Channel grades by domain × stack (P5–P9 profiles).
     #[serde(default)]
     pub profiles: Vec<GradeProfile>,
@@ -625,6 +646,7 @@ impl Default for EngineerConfig {
             environments: Environments::default(),
             update: UpdateConfig::default(),
             resources: Resources::default(),
+            lanes: Lanes::default(),
             stop: StopConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty
@@ -1098,6 +1120,22 @@ pub struct ProjectConfig {
     #[serde(default)]
     pub priority: PriorityConfig,
     pub risk: RiskConfig,
+    #[serde(default, skip_serializing_if = "LanesConfig::unset")]
+    pub lanes: LanesConfig,
+}
+
+/// `[lanes]` of a project: its own baseline for work in the background ([`crate::lanes`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LanesConfig {
+    /// Fewer at once than the time mode or the engineer allows; 0 states nothing.
+    pub limit: i64,
+}
+
+impl LanesConfig {
+    fn unset(&self) -> bool {
+        self.limit == 0
+    }
 }
 
 impl Default for ProjectConfig {
@@ -1120,6 +1158,7 @@ impl Default for ProjectConfig {
             owners: OwnersConfig::default(),
             priority: PriorityConfig::default(),
             risk: RiskConfig::default(),
+            lanes: LanesConfig::default(),
         }
     }
 }
@@ -1504,6 +1543,8 @@ pub fn engineer_toml(identity: &Identity) -> String {
         format!("name = {}", value(&identity.name)),
         "# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name".to_string(),
         format!("role = {}", value(if identity.role.is_empty() { "fullstack" } else { &identity.role })),
+        "# founder, ic, owner, lead, field, cio or device: `harness engineer as` says what each changes".to_string(),
+        format!("works_as = {}", value(&identity.works_as)),
         "# what this engineer is strongest at".to_string(),
         format!("focus = {}", focus),
         "# language for reports to people; empty follows the person".to_string(),

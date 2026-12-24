@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use crate::handoff;
+use crate::position::{asked_from, Position};
 use crate::tasks::{layer_code, layer_rank, ItemResult, Task};
 
 /// One of the basics.
@@ -29,7 +30,7 @@ pub const ROLLOUT_ASKS: &str = "which version, the steps and the number checked 
 pub const ROLLBACK: &str = "## Rollback";
 pub const ROLLBACK_ASKS: &str = "the step that undoes it, what tells you to take it, and what it does not undo (data, messages already sent)";
 
-pub const FUNDAMENTALS: [Fundamental; 13] = [
+pub const FUNDAMENTALS: [Fundamental; 17] = [
     Fundamental {
         id: "scope",
         text: "Who it is for, what shows it worked and what is left out are written down",
@@ -108,6 +109,34 @@ pub const FUNDAMENTALS: [Fundamental; 13] = [
         asks: "who has to move and by when, how they are helped, and what is switched off at the end",
     },
     Fundamental {
+        id: "worth",
+        text: "What it is worth, and what would stop it, is written down",
+        from: "platform",
+        section: "## Worth",
+        asks: "what it brings and costs, what is not done because of it, and the number and date at which it is stopped",
+    },
+    Fundamental {
+        id: "parts",
+        text: "Every acceptance item has a part that carries it, and the parts are done",
+        from: "",
+        section: "",
+        asks: "",
+    },
+    Fundamental {
+        id: "accepted",
+        text: "The customer confirmed this version",
+        from: "",
+        section: "## Acceptance",
+        asks: "who at the customer confirmed, which version, in which environment, when, and each change they agreed to",
+    },
+    Fundamental {
+        id: "versions",
+        text: "The versions that were tried together are written down",
+        from: "",
+        section: "## Versions",
+        asks: "which device, firmware, app and service versions were tried together, and which were not",
+    },
+    Fundamental {
         id: "timeline",
         text: "The incident has a timeline and an impact",
         from: "",
@@ -178,6 +207,30 @@ pub fn is_product_code(path: &str) -> bool {
 /// What in a change costs more than a revert when it is wrong.
 pub fn weights(changed: &[String], core: &[String]) -> Vec<String> {
     changed.iter().filter_map(|path| weight(path, core)).map(|(_, why)| why).collect()
+}
+
+/// The contract others call by that is among these files, said as a reason.
+pub fn contract_in(changed: &[String]) -> Option<String> {
+    changed.iter().filter_map(|path| weight(path, &[])).find(|(weight, _)| *weight == Weight::Contract).map(|(_, why)| why)
+}
+
+/// The data structure or infrastructure among these files, said as a reason.
+pub fn structure_in(changed: &[String]) -> Option<String> {
+    changed.iter().filter_map(|path| weight(path, &[])).find(|(weight, _)| matches!(weight, Weight::Data | Weight::Infrastructure)).map(|(_, why)| why)
+}
+
+/// The basics a layer asks for of this engineer.
+pub fn added_at(layer: &str) -> String {
+    asked_at(layer).join(", ")
+}
+
+fn asked_at(layer: &str) -> Vec<&'static str> {
+    let position = crate::position::current();
+    let asked = |known: &&Fundamental| {
+        let from = asked_from(position, known.id, known.from);
+        !from.is_empty() && layer_rank(layer) >= layer_rank(from)
+    };
+    FUNDAMENTALS.iter().filter(asked).map(|known| known.id).collect()
 }
 
 fn is_code(path: &str) -> bool {
@@ -283,7 +336,7 @@ fn failed_then_passed(task: &Task) -> Option<String> {
 }
 
 /// Why this basic is asked of this task, or None when it is not.
-fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String]) -> Option<String> {
+fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>) -> Option<String> {
     if matches!(known.id, "timeline" | "aftermath") {
         return is_incident(task).then(|| "this is an incident".to_string());
     }
@@ -291,7 +344,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     // Prose alone is decided on and agreed; it is not run, so there is nothing to roll back or watch.
     if let Some(paths) = changed {
         let runs = paths.iter().any(|path| !is_prose(path));
-        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollout" | "rollback" | "observed" | "adoption" | "tested" | "reviewed")) {
+        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollout" | "rollback" | "observed" | "adoption" | "tested" | "reviewed" | "accepted" | "versions")) {
             return None;
         }
     }
@@ -303,7 +356,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     let weights: Vec<(Weight, String)> = changed.iter().flatten().filter_map(|path| weight(path, core)).collect();
     let heavy = |wanted: &[Weight]| weights.iter().find(|(weight, _)| wanted.contains(weight)).map(|(_, why)| why.clone());
     match known.id {
-        "debt" => return None, // read from the lines themselves, in `results`
+        "debt" | "parts" => return None, // read from the lines and the parts themselves, in `results`
         "tested" => {
             let structure = heavy(&[Weight::Data]);
             if structure.is_some() {
@@ -324,8 +377,9 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
         }
         _ => {}
     }
-    if layer_rank(&task.layer)? >= layer_rank(known.from)? {
-        return Some(format!("asked from {} up", layer_code(known.from)));
+    let from = asked_from(position, known.id, known.from);
+    if !from.is_empty() && layer_rank(&task.layer)? >= layer_rank(from)? {
+        return Some(format!("asked from {} up", layer_code(from)));
     }
     if known.id == "rollback" {
         let path = changed.as_ref()?.iter().find(|path| hard_to_undo(path))?;
@@ -335,12 +389,13 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
 }
 
 /// The basics this task owes, each with its verdict.
-pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core: &[String]) -> Vec<ItemResult> {
+pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
     let mut found = Vec::new();
     for known in &FUNDAMENTALS {
         let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) { unowned(task) } else { Vec::new() };
-        let why = if unowned.is_empty() { because(known, task, changed, core) } else { Some(unowned.join("; ")) };
-        let Some(why) = why else { continue };
+        let why = if unowned.is_empty() { because(known, task, changed, core, position) } else { Some(unowned.join("; ")) };
+        let split = if known.id == "parts" { crate::breakdown::verdict(task, others) } else { None };
+        let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
         let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
         let related = |other: &&Task| other.related.contains(&task.id) && other.state != "cancelled";
         let (pass, detail) = match known.id {
@@ -392,6 +447,7 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 Some(watch) => (true, format!("watched by {}", watch.id)),
                 None => (false, format!("{}: {}", why, known.asks)),
             },
+            "parts" => split.unwrap_or_default(),
             "aftermath" => {
                 let dated = |other: &&Task| other.state == "done" || other.deadline.is_some();
                 let owner = others.iter().filter(related).filter(dated).find(|other| !is_watch(other));
@@ -438,12 +494,7 @@ fn is_watch(task: &Task) -> bool {
 
 /// What each layer adds, for `harness dod list`.
 pub fn by_layer(task: &Task) -> String {
-    let rank = layer_rank(&task.layer).unwrap_or(0);
-    let mut owed: Vec<&str> = FUNDAMENTALS
-        .iter()
-        .filter(|known| layer_rank(known.from).is_some_and(|from| !known.from.is_empty() && rank >= from))
-        .map(|known| known.id)
-        .collect();
+    let mut owed = asked_at(&task.layer);
     if is_fix(task) {
         owed.push("reproduced");
     }
@@ -461,7 +512,7 @@ mod tests {
 
     fn owed(task: &Task, changed: &[&str]) -> Vec<(String, String)> {
         let changed = Some(changed.iter().map(|path| path.to_string()).collect());
-        results(task, &changed, &tasks::all_tasks().unwrap(), &["src/trade/**".to_string()])
+        results(task, &changed, &tasks::all_tasks().unwrap(), &["src/trade/**".to_string()], None)
             .into_iter()
             .map(|item| (item.id, item.status))
             .collect()
@@ -484,7 +535,7 @@ mod tests {
             ("module", "scope tested rollback"),
             ("system", "scope tested reviewed rollback rollout decided observed"),
             ("cross_org", "scope tested reviewed rollback rollout decided observed agreed"),
-            ("platform", "scope tested reviewed rollback rollout decided observed agreed adoption"),
+            ("platform", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
         ] {
             task.layer = layer.to_string();
             let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
@@ -493,8 +544,8 @@ mod tests {
         }
         assert!(owed(&task, &[]).is_empty(), "work that changed nothing");
         let ids = |paths: &[&str]| owed(&task, paths).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
-        assert_eq!(ids(&["docs/design.md"]), ["decided", "agreed"], "prose is not rolled back or watched");
-        assert_eq!(ids(&["requirements.txt"]).len(), 8, "a dependency list is not prose");
+        assert_eq!(ids(&["docs/design.md"]), ["decided", "agreed", "worth"], "prose is not rolled back or watched");
+        assert_eq!(ids(&["requirements.txt"]).len(), 9, "a dependency list is not prose");
         task.layer = String::new();
         for (path, asked) in [("db/migrations/7_drop.sql", true), ("infra/main.tf", true), ("docs/migration.md", false), ("src/helm.rs", false)] {
             assert_eq!(!owed(&task, &[path]).is_empty(), asked, "{}", path);

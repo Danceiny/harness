@@ -14,6 +14,11 @@ All notable changes to this project are recorded here. The format follows
   **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
   counts only for the request as it was shown, and an app that an agent started is refused. Off by default
   (→ [allow the buttons](docs/desktop.md#allow-the-buttons)).
+- **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
+  worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
+  queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the
+  final tree. A lane that died is shown as interrupted and `harness lane resume` goes on. Inside Orca, Orca makes the worktree and shows the
+  lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
 - **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
   done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON
   and comes with an example recorded from a real run. Run on Linux only; macOS is untested
@@ -37,6 +42,11 @@ All notable changes to this project are recorded here. The format follows
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
   `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
   **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
+  work as: which items are asked earlier and who reports are written for. A part says what it carries
+  (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
+  answer. `harness dod check` proposes a layer when a change outgrows one task. P9 writes down what the work is worth.
+  **If an agent lowered layers for you:** it now needs your message, `harness task edit --layer … --from M-n`.
 - **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
   one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
   earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.

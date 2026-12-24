@@ -1901,7 +1901,9 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
         say("A pyramid: conclusion first, key points marked, inside the budget.");
         return Ok(EXIT_OK);
     }
-    if args.opt("audience").is_empty() {
+    let usual = crate::position::current().map_or("", |known| known.reader);
+    let reader = if args.opt("audience").is_empty() { usual } else { args.opt("audience") };
+    if reader.is_empty() {
         say("Who reads it decides what goes in. `harness report --for <audience>`:");
         for (name, audience) in crate::report::AUDIENCES {
             say(&format!(
@@ -1925,7 +1927,7 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
             facts = Some(built);
         }
     }
-    say(&crate::report::skeleton(args.opt("audience"), facts.as_ref())?);
+    say(&crate::report::skeleton(reader, facts.as_ref())?);
     Ok(EXIT_OK)
 }
 

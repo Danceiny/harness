@@ -64,7 +64,8 @@ economics score	--json --layer --task -t
 economics settle	--actual-cost --attempt --cache-read --cache-write --call --candidate --event --event-id --input --json --mainline --model --note --output --reservation --round --run --session --usage-unknown
 economics void	--json --reason --round --target
 engineer	
-engineer add	--bio --focus --force --id --language --name --role
+engineer add	--as --bio --focus --force --id --language --name --role
+engineer as	--from
 engineer default	
 engineer list	
 engineer remove	--yes
@@ -97,6 +98,15 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+lane	
+lane drop	
+lane limit	--from
+lane list	--all --json -a
+lane resume	
+lane run	
+lane start	--max-iterations --role --time-limit --worktree -r
+lane stop	--all -a
+lane wait	--timeout
 lease	
 lease add	--cleanup --env --note --task --ttl -t
 lease list	--all -a
@@ -145,7 +155,7 @@ rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
 self	--short
-setup	--bio --focus --force --id --language --name --role
+setup	--as --bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
@@ -155,19 +165,21 @@ task debt	--cost --in --task -t
 task depth	--from --task -t
 task detach	--session
 task due	--task -t
-task edit	--goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
+task edit	--from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
 task export	--out
 task focus	--from
-task fork	--check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
+task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
 task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
+task needs	--drop --task -t
 task new	--check --dod --due --expect --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent --why-important --why-urgent
 task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t
+task plan	--all --task -a -t
 task relate	
 task rollout	--task -t
 task show	--json

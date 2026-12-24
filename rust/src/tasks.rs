@@ -1342,6 +1342,26 @@ fn clear_focus_for(task: &Task) -> Result<()> {
     Ok(())
 }
 
+/// Give the task to the checkout at `root`, waiting to be taken up there and in hand nowhere else.
+pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
+    let mut task = load(&task.id)?;
+    clear_focus_for(&task)?;
+    if util::realpath(Path::new(&task.root)) != util::realpath(root) {
+        task.root = root.to_string_lossy().into_owned();
+        task.branch = util::git_branch(root);
+        if task.started.is_none() {
+            // Nothing was done yet: what counts as changed starts here.
+            task.base = util::git_head(root);
+            task.baselines = baselines(root);
+        }
+    }
+    task.session = String::new();
+    if task.state == "active" {
+        return set_state(&mut task, "paused", "handed to a lane", None);
+    }
+    save(&mut task)
+}
+
 /// A task by id, by a unique fragment of its id or title, or the focus task.
 pub fn resolve(reference: &str) -> Result<Task> {
     if reference.is_empty() {

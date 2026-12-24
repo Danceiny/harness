@@ -2,15 +2,21 @@
 //! `harness delegate`, `harness drive`. Ported from `commands.py`'s `cmd_route`, `cmd_delegate` and
 //! `cmd_drive`. Harness starts the agent tool's own CLI with a work order and records what comes
 //! back as a claim; it is never the worker ([`crate::route`]).
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
 use crate::cli::Args;
 use crate::commands::{say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
 use crate::evidence;
 use crate::integrations;
+use crate::lanes;
 use crate::paths::{self, Project};
 use crate::route::{self, Delegation};
 use crate::shell;
 use crate::tasks;
-use crate::util::{HarnessError, Result};
+use crate::util::{self, HarnessError, Result};
 
 /// The task a command is about: `--task`, or the task in hand.
 fn task_for(args: &Args) -> Result<tasks::Task> {
@@ -193,11 +199,115 @@ pub fn cmd_drive(args: &Args) -> Result<i32> {
     })
 }
 
+/// The tasks named on the command line; an error names the one that does not resolve.
+fn named_tasks(args: &Args) -> Result<Vec<tasks::Task>> {
+    args.list("tasks").iter().map(|name| tasks::resolve(name)).collect()
+}
+
+fn cmd_lane_start(args: &Args) -> Result<i32> {
+    let project = contracted_project()?;
+    let orders = lanes::Orders {
+        role: args.opt("role").to_string(),
+        max_iterations: args.number("max_iterations").unwrap_or(0.0) as i64,
+        time_limit: args.opt("time_limit").to_string(),
+    };
+    if !orders.time_limit.is_empty() {
+        util::parse_duration(&orders.time_limit)?;
+    }
+    let mut code = EXIT_OK;
+    for task in named_tasks(args)? {
+        match lanes::start(&project, &task, &orders) {
+            Ok(line) => say(&line),
+            Err(error) => {
+                say(&format!("{} was not started: {}", task.id, error.message));
+                code = EXIT_ERROR;
+            }
+        }
+    }
+    say("The next prompt in this checkout brings each result once; `harness lane wait` in the background brings it sooner.");
+    Ok(code)
+}
+
+fn front_lanes(everywhere: bool) -> Result<Vec<lanes::Lane>> {
+    let here = util::realpath(&paths::require_project(None, true)?.root);
+    Ok(lanes::all()?.into_iter().filter(|lane| everywhere || Path::new(&lane.front) == here).collect())
+}
+
+fn cmd_lane_list(args: &Args) -> Result<i32> {
+    let found = front_lanes(args.flag("all"))?;
+    if args.flag("json") {
+        let rows: Vec<Value> = found
+            .iter()
+            .map(|lane| {
+                let at = lanes::standing(lane);
+                json!({
+                    "task": lane.task, "standing": at.word, "detail": at.detail, "questions": at.questions,
+                    "open": lane.open, "branch": lane.branch, "worktree": lane.worktree, "front": lane.front,
+                    "host": lane.host, "files": lanes::changed(lane),
+                })
+            })
+            .collect();
+        say(&serde_json::to_string_pretty(&rows).map_err(|error| HarnessError::new(error.to_string()))?);
+        return Ok(EXIT_OK);
+    }
+    if found.is_empty() {
+        say("No lanes. `harness lane start <task>` works on a task in the background.");
+    }
+    for lane in &found {
+        say(&lanes::line(lane));
+    }
+    for (file, tasks) in lanes::overlaps(&found) {
+        say(&format!("{file} is changed in {}", tasks.join(" and ")));
+    }
+    Ok(EXIT_OK)
+}
+
+fn cmd_lane_wait(args: &Args) -> Result<i32> {
+    let project = paths::require_project(None, true)?;
+    let limit = args.number("timeout").filter(|minutes| *minutes > 0.0).map(|minutes| Duration::from_secs_f64(minutes * 60.0));
+    let news = lanes::wait(&project.root, limit)?;
+    for line in &news {
+        say(line);
+    }
+    if news.is_empty() {
+        say("Nothing new from the lanes of this checkout.");
+    }
+    Ok(EXIT_OK)
+}
+
+fn cmd_lane_stop(args: &Args) -> Result<i32> {
+    let named = named_tasks(args)?;
+    if named.is_empty() != args.flag("all") {
+        crate::bail!("name the tasks to stop, or --all");
+    }
+    for lane in lanes::all()? {
+        let chosen = if args.flag("all") {
+            front_lanes(false)?.iter().any(|mine| mine.task == lane.task)
+        } else {
+            named.iter().any(|task| task.id == lane.task)
+        };
+        if chosen {
+            say(&lanes::stop(&lane)?);
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+fn cmd_lane_run(args: &Args) -> Result<i32> {
+    let at = lanes::run(args.opt("task"), &mut |line| say(line))?;
+    Ok(if at.word == "done" { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
 /// The commands of this file, by the path typed on the command line; `None` when it is another
 /// file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "route" => cmd_route,
+        "lane start" => cmd_lane_start,
+        "lane list" => cmd_lane_list,
+        "lane wait" => cmd_lane_wait,
+        "lane stop" => cmd_lane_stop,
+        "lane run" => cmd_lane_run,
         "delegate" => cmd_delegate,
         "drive" => cmd_drive,
         _ => return None,

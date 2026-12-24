@@ -9,10 +9,10 @@
 | Tracked by | [#194](https://github.com/Danceiny/harness/issues/194), [#103](https://github.com/Danceiny/harness/issues/103) |
 | Read against | `0491cb0`, 2026-12-24 |
 
-**No message gets lost, and several tasks can run side by side, but the human has to arrange that.** Every message is
-logged and must be classified before a turn ends. Each worktree can hold its own task. Nobody opens the
-worktrees, starts the workers or gathers the results, and what the human said about a task is not shown when
-it is taken up again.
+**No message gets lost, and the front session can hand tasks to background lanes.** Every message is logged and must be
+classified before a turn ends. `harness lane start` gives each task a worktree and a headless agent, queues what exceeds
+the limit and reports what the checks say. What the human said about a task is still not shown when it is taken up again,
+and no live agent or real Orca has run a lane yet.
 
 ## Requirement and scope
 
@@ -30,14 +30,18 @@ Out of scope: which task comes first ([M1](M1-priority.md)), order between parts
   seven kinds, the task and a note. The `inbox` item keeps a task open while the session has unclassified ones.
 - **Tasks.** Each checkout has one task in hand. In two worktrees of a scratch repository both tasks were active at once, and
   neither saw the other as in hand. A second session in the same checkout is told that no task is in hand.
-- **Workers.** `harness delegate` runs one bounded order and returns. `harness drive` holds one agent on one task until its
-  checks pass. Both block the caller; there is no list of workers.
+- **Lanes.** `harness lane start` makes a worktree on its own branch and a process that holds `harness drive` on the task
+  there. The hooks of the front checkout tell each result once. *Done* needs a closed task whose Definition of Done passes
+  again on the final tree. A lane whose process is gone is interrupted and can go on from its handoff.
+- **Limit of lanes.** By the time mode of the task, one fewer under elevated machine pressure, none started under critical.
 - **Limits that exist.** At most two gates of one repository run at once by default. `harness resource run` queues heavy
   commands by pressure and priority.
 - **The gap in recall.** `for_task_in` finds the messages of a task. The closing check and the record use it; the
   brief, the handoff and the switch to a task do not.
 
 ### Target
+
+Dispatch is built as described here; recall is not.
 
 **Dispatch.** For each independent task the front desk prepares a lane and starts the existing loop in it:
 
@@ -82,6 +86,7 @@ A constraint ("never call the supplier twice") is a decision that stays valid un
 | Message log and triage | [inbox.rs](../../rust/src/inbox.rs) | `add`, `triage_scoped`, `untriaged`, `for_task_in` |
 | One task per checkout | [tasks.rs](../../rust/src/tasks.rs) | `focus_in`, `focused_in`, `in_checkout` |
 | Which session owns a task | [hooks.rs](../../rust/src/hooks.rs) | `session_task`, `task_owned_by_session`, `background_waits` |
+| Lanes | [lanes.rs](../../rust/src/lanes.rs) | `start`, `run`, `turn`, `standing`, `news` |
 | Workers | [route.rs](../../rust/src/route.rs) | `delegate`, `drive`, `work_order` |
 | Gate slots per repository | [place_slots.rs](../../rust/src/place_slots.rs) | `admit`, `slot_limit`, `DEFAULT_SLOTS` |
 | Machine pressure queue | [resource.rs](../../rust/src/commands/resource.rs) | `heavy_limit`, `observe_pressure` |
@@ -89,10 +94,7 @@ A constraint ("never call the supplier twice") is a decision that stays valid un
 ### What is left
 
 1. Print a task's messages when it is taken up. Small, useful alone. Done when a constraint given 50 messages ago is shown.
-2. Prepare and start a lane, with Orca and without. Done when two tasks close in two worktrees and neither diff shows in
-   the other.
-3. Limit, queue and return. Done when a third lane waits with a stated reason and each result appears once.
-4. Interrupted lanes. Done when a killed worker is shown as interrupted and its worktree with changes is kept.
+2. A lane with a live agent and with a real Orca. Done when both are recorded with their versions.
 
 ## Evaluation
 
@@ -124,12 +126,16 @@ built binary. An earlier result shows that parallel checking pays off: on 2026-1
 time in 10.66–11.63 minutes, where the second one in a series waited about 10 minutes first, three runs each
 ([RSI-006](../../experiments/rsi-006/measurement.md)).
 
+The dispatch cases above, except the last two, are tests ([lanes.rs](../../rust/tests/lanes.rs)): the real binary, real
+worktrees and processes, and a script in place of the agent.
+
 ### What this cannot show
 
-No worker was started from a front desk, and no live Orca session was used. The earlier result measures gates, not agents:
+No live agent has run a lane, and Orca was a stand-in that takes its documented commands. The earlier result measures gates, not agents:
 model quotas and merge conflicts may eat the gain.
 
 ## Open questions
 
-- Who merges the lanes? Proposed: the front desk, one at a time, and the whole gate runs after each merge.
-- Should a lane end when its front desk is told to stop? Proposed: yes, a stop from the human reaches every lane.
+- Should harness check the gate after each merge itself? Today the playbook asks the front desk to merge one lane at a time
+  and run the gate after each.
+- Should a stop from the human end every lane without the front desk? Today the playbook asks for `harness lane stop --all`.

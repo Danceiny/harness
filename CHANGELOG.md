@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
+  worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
+  queue and say why. The next prompt tells each result once, and a task counts as done only when its checks pass on the
+  final tree. A lane that died is shown as interrupted and can go on. Inside Orca, Orca makes the worktree and shows the
+  lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
+
 ## [0.2.8] - 2026-12-24
 
 ### Added

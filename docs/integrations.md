@@ -387,6 +387,12 @@ id was `<repo-id>::<checkout-path>`; the harness task for that checkout lives in
 A live Claude Code session inside an Orca pane was not started. Completion stays with
 `harness dod check`; Orca's working/waiting/done is UI state.
 
+**Lanes in Orca.** When `ORCA_WORKTREE_ID` is set and Orca's command line is on `PATH`, `harness lane start` asks Orca for
+the worktree (`orca worktree create`) and for a terminal in it that runs the lane (`orca terminal create`). harness
+believes what git lists and what the lane's own process writes down, not Orca's answer; when either is missing it makes the
+worktree or starts the process itself and says why. `[lanes] orca = false` never asks Orca. This was run against a stand-in
+that takes the documented commands, not against a real Orca.
+
 **CC Switch** decides which provider and model sit behind a model alias. harness routes by alias (`opus`,
 `haiku`, …) and never writes CC Switch's files — so switching providers there changes what the tiers run on
 without touching harness. `harness doctor` shows what the aliases currently point at, because "flash" quietly

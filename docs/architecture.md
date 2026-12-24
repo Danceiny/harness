@@ -81,6 +81,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `hooks` | The event handlers behind `harness hook` |
 | `route` | Tiers, work orders, `delegate`, `drive` |
 | `memory` | Memory files, lessons and their promotion |
+| `lanes` | Tasks worked on in the background, one worktree each: turn, process, standing, news |
 | `leases`, `reclaim` | What tasks start, finding it, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
 | `bridge::{loopx,openviking}`, `notify` | Bridges (module boundary for Wave-5 extraction; see [landscape](integrations-landscape.md)) |

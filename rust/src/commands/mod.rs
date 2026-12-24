@@ -12,7 +12,7 @@ pub mod loopx;
 pub mod memory;
 pub mod poteto;
 pub mod route;
-mod resource;
+pub(crate) mod resource;
 pub mod work;
 pub mod worker;
 

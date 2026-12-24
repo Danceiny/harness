@@ -1,0 +1,761 @@
+//! Lanes: tasks worked on in the background, each in a worktree of its own, for one front session.
+//!
+//! A lane is a task, a worktree and a process of harness that holds [`route::drive`] on that task there.
+//! There is no service: each lane's process waits for its own turn, works, and writes down how it ended;
+//! the hooks of the front session read that. What is reported comes from the task record and from the
+//! Definition of Done run once more on the final tree, never from what a worker says.
+//!
+//! Orca makes the worktree and shows the lane in a terminal when the front session runs inside it. Whether
+//! that worked is judged by git and by the lane's own process, not by Orca's answer; when it did not, plain
+//! `git worktree` and a background process do the same.
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::bail;
+use crate::clock;
+use crate::config;
+use crate::journal;
+use crate::leases;
+use crate::paths::{self, Project};
+use crate::route;
+use crate::tasks::{self, Task};
+use crate::util::{self, HarnessError, Result};
+
+/// How long a lane's process may take to say that it is there.
+const LAUNCH: Duration = Duration::from_secs(15);
+const POLL: Duration = Duration::from_secs(1);
+/// A finished lane whose result was told is forgotten after this.
+const KEEP: chrono::TimeDelta = chrono::TimeDelta::days(7);
+
+const WAITING: &str = "waiting";
+const RUNNING: &str = "running";
+const ENDED: &str = "ended";
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lane {
+    pub task: String,
+    /// The checkout it was started from: its sessions are told the result.
+    pub front: String,
+    pub worktree: String,
+    pub branch: String,
+    /// The commit the lane started from.
+    pub base: String,
+    pub role: String,
+    pub max_iterations: i64,
+    pub time_limit: String,
+    pub created: String,
+    pub phase: String,
+    /// Why it waits.
+    pub waits: String,
+    pub pid: u32,
+    pub started: String,
+    /// Who shows it: `orca`, or empty for a background process.
+    pub host: String,
+    pub ended: String,
+    /// Why the work stopped.
+    pub reason: String,
+    /// What the Definition of Done still lacked on the final tree.
+    pub open: Vec<String>,
+    /// What the front session was last told.
+    pub told: String,
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
+}
+
+fn file() -> PathBuf {
+    paths::home().join("lanes.json")
+}
+
+/// The name its worktree's lease goes by: it is over with the lane, not with a session.
+fn mark(task: &str) -> String {
+    format!("{}{task}", leases::LANE)
+}
+
+/// Every lane, oldest first: the order in which they get their turn.
+pub fn all() -> Result<Vec<Lane>> {
+    let book = util::read_json_or(&file(), json!({}))?;
+    let mut out: Vec<Lane> = Vec::new();
+    for value in book.as_object().into_iter().flat_map(|book| book.values()) {
+        out.push(serde_json::from_value(value.clone()).map_err(|error| HarnessError::new(error.to_string()))?);
+    }
+    out.sort_by(|a, b| (&a.created, &a.task).cmp(&(&b.created, &b.task)));
+    Ok(out)
+}
+
+pub fn of(task: &str) -> Result<Option<Lane>> {
+    Ok(all()?.into_iter().find(|lane| lane.task == task))
+}
+
+fn put(lane: &Lane) -> Result<()> {
+    change(&lane.task, |entry| *entry = lane.clone())
+}
+
+fn change(task: &str, edit: impl FnOnce(&mut Lane)) -> Result<()> {
+    util::update_json(&file(), json!({}), util::DEFAULT_MODE, |book| {
+        let known = book.get(task).cloned().unwrap_or_else(|| json!({}));
+        let mut lane: Lane = serde_json::from_value(known).map_err(|error| HarnessError::new(error.to_string()))?;
+        edit(&mut lane);
+        book[task] = serde_json::to_value(&lane).map_err(|error| HarnessError::new(error.to_string()))?;
+        Ok(())
+    })
+}
+
+fn alive(lane: &Lane) -> bool {
+    lane.pid != 0 && !lane.started.is_empty() && leases::process_start(lane.pid) == lane.started
+}
+
+/// A lane whose process has not had the time to report itself yet.
+fn launching(lane: &Lane) -> bool {
+    lane.pid == 0
+        && util::parse_iso(&lane.created)
+            .is_ok_and(|made| (util::now() - made).num_seconds().unsigned_abs() < LAUNCH.as_secs())
+}
+
+// --- how it stands --------------------------------------------------------------------------------
+
+/// Where a lane is, in one word, and what goes with it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Standing {
+    /// queued | running | done | not done | blocked | stopped | interrupted
+    pub word: &'static str,
+    pub detail: String,
+    /// Questions that wait for somebody while the work may go on.
+    pub questions: Vec<String>,
+}
+
+pub fn standing(lane: &Lane) -> Standing {
+    let task = tasks::load(&lane.task).ok();
+    let state = task.as_ref().map(|task| task.state.as_str()).unwrap_or("");
+    let blocked = task.as_ref().and_then(|task| task.blocked.as_ref()).filter(|_| state == "blocked");
+    let at_work = alive(lane) || launching(lane);
+    let (word, detail) = if lane.phase != ENDED {
+        match (at_work, lane.phase.as_str()) {
+            (true, RUNNING) => ("running", String::new()),
+            (true, _) => ("queued", lane.waits.clone()),
+            (false, _) => ("interrupted", "its process is gone".to_string()),
+        }
+    } else if let Some(blocked) = blocked {
+        ("blocked", format!("{} — needs: {}", blocked.reason, blocked.need))
+    } else if state == "done" && lane.open.is_empty() {
+        ("done", String::new())
+    } else if lane.reason == STOPPED {
+        ("stopped", String::new())
+    } else {
+        // A task that says done counts for nothing when its checks do not pass on what it left.
+        let open = if lane.open.is_empty() { "; its checks pass, but the task was not closed".to_string() } else { format!("; open: {}", lane.open.join(", ")) };
+        ("not done", format!("{}{open}", lane.reason))
+    };
+    Standing { word, detail, questions: if state == "done" { Vec::new() } else { questions(lane) } }
+}
+
+const STOPPED: &str = "stopped with `harness lane stop`";
+
+fn questions(lane: &Lane) -> Vec<String> {
+    let mut out = Vec::new();
+    let project = Project::new(Path::new(&lane.worktree));
+    for request in crate::auth::unanswered_for(Some(&project)).unwrap_or_default() {
+        let field = |key: &str| request[key].as_str().unwrap_or_default().to_string();
+        out.push(format!("approval {} ({})", field("id"), util::one_line(&field("what"), 100)));
+    }
+    for ask in crate::asks::open(&lane.task).unwrap_or_default() {
+        out.push(format!("{} asks {}: {}", ask.id, ask.who, util::one_line(&ask.what, 100)));
+    }
+    out
+}
+
+/// The files a lane has changed so far, committed or not.
+pub fn changed(lane: &Lane) -> BTreeSet<String> {
+    let front = Path::new(&lane.front);
+    let tree = Path::new(&lane.worktree);
+    let committed = util::git(front, &["diff", "--name-only", &format!("{}...{}", lane.base, lane.branch)]);
+    let mut out: BTreeSet<String> = committed.1.lines().map(str::to_string).collect();
+    out.extend(uncommitted(tree));
+    out
+}
+
+fn uncommitted(tree: &Path) -> Vec<String> {
+    if !tree.is_dir() {
+        return Vec::new();
+    }
+    let text = util::git(tree, &["status", "--porcelain", "--untracked-files=all"]).1;
+    text.lines().filter_map(|line| line.get(3..)).map(str::to_string).collect()
+}
+
+/// Files more than one unmerged lane of this checkout has changed, with the lanes.
+pub fn overlaps(lanes: &[Lane]) -> Vec<(String, Vec<String>)> {
+    let mut by_file: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for lane in lanes.iter().filter(|lane| !merged(lane)) {
+        for file in changed(lane) {
+            by_file.entry(file).or_default().push(lane.task.clone());
+        }
+    }
+    by_file.into_iter().filter(|(_, tasks)| tasks.len() > 1).collect()
+}
+
+/// Its commits are in the checkout it was started from.
+fn merged(lane: &Lane) -> bool {
+    let front = Path::new(&lane.front);
+    let tip = util::git(front, &["rev-parse", "--verify", "-q", &format!("refs/heads/{}", lane.branch)]);
+    tip.0 != 0
+        || (tip.1.trim() != lane.base
+            && util::git(front, &["merge-base", "--is-ancestor", tip.1.trim(), "HEAD"]).0 == 0)
+}
+
+/// One lane as the front session reads it.
+pub fn line(lane: &Lane) -> String {
+    let at = standing(lane);
+    let title = tasks::load(&lane.task).map(|task| task.title).unwrap_or_default();
+    let mut out = format!("{} {} — {}", lane.task, at.word, util::one_line(&title, 80));
+    if !at.detail.is_empty() {
+        out += &format!(" ({})", util::one_line(&at.detail, 300));
+    }
+    if at.word == "done" {
+        let files = changed(lane).len();
+        let left = uncommitted(Path::new(&lane.worktree)).len();
+        out += &if left > 0 {
+            format!(". Its checks passed, but {left} file(s) are not committed in {}", lane.worktree)
+        } else if files == 0 {
+            ". Its checks passed; no file changed".to_string()
+        } else {
+            format!(". Its checks passed; {files} file(s) on branch {}, not merged by harness", lane.branch)
+        };
+    } else if matches!(at.word, "interrupted" | "not done" | "stopped" | "blocked") {
+        let first = if at.word == "blocked" { format!("`harness task unblock --task {}`, then ", lane.task) } else { String::new() };
+        out += &format!(". Work kept in {}; {first}`harness lane start {}` goes on from the handoff", lane.worktree, lane.task);
+    }
+    if !at.questions.is_empty() {
+        out += &format!(". Waits for an answer: {}", at.questions.join("; "));
+    }
+    out
+}
+
+/// What the sessions of this checkout have not been told yet; from here on they have. Each result once.
+pub fn news(root: &Path) -> Result<Vec<String>> {
+    let here = util::realpath(root).to_string_lossy().into_owned();
+    if !file().exists() {
+        return Ok(Vec::new());
+    }
+    let mine: Vec<Lane> = all()?.into_iter().filter(|lane| lane.front == here).collect();
+    let mut out = Vec::new();
+    for lane in &mine {
+        settle(lane)?;
+        let at = standing(lane);
+        let quiet = matches!(at.word, "queued" | "running") && at.questions.is_empty();
+        let key = if quiet { String::new() } else { format!("{} {} {}", at.word, lane.ended, at.questions.join(" ")) };
+        if quiet || key == lane.told {
+            continue;
+        }
+        let mut first = false;
+        change(&lane.task, |entry| {
+            first = entry.told != key;
+            entry.told = key.clone();
+        })?;
+        if first {
+            out.push(line(lane));
+        }
+    }
+    if !out.is_empty() {
+        for (file, tasks) in overlaps(&mine).into_iter().take(10) {
+            out.push(format!("{file} is changed in {}: merge one, then check the other against it", tasks.join(" and ")));
+        }
+        journal::log("lane.told", Some(&Project::new(root)), vec![("lanes", json!(out))]);
+    }
+    Ok(out)
+}
+
+/// The worktree of a closed task is due: what is committed stays on its branch, and a worktree with
+/// anything else in it is kept by the rules for giving back ([`crate::reclaim`]).
+fn settle(lane: &Lane) -> Result<()> {
+    let closed = tasks::load(&lane.task).is_ok_and(|task| matches!(task.state.as_str(), "done" | "cancelled"));
+    if closed && !alive(lane) && (lane.phase == ENDED && lane.open.is_empty()) {
+        leases::end_session(&mark(&lane.task))?;
+    }
+    Ok(())
+}
+
+// --- starting -------------------------------------------------------------------------------------
+
+/// How a lane is to work.
+#[derive(Debug, Clone, Default)]
+pub struct Orders {
+    pub role: String,
+    pub max_iterations: i64,
+    pub time_limit: String,
+}
+
+/// Start, or start again, a lane for `task` from the checkout at `project`. Says what it did in one line.
+pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> {
+    if std::env::var("HARNESS_DRIVEN").is_ok_and(|value| value == "1")
+        || std::env::var("HARNESS_DELEGATED").is_ok_and(|value| value == "1")
+    {
+        bail!("this session is a worker itself: only the front session starts lanes");
+    }
+    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+        bail!("{} is {}: a lane needs a task that can be worked on", task.id, task.state);
+    }
+    if !task.workspace.is_empty() {
+        bail!("{} works on a LayerFS Branch: mount a Branch per task there, lanes are for git worktrees", task.id);
+    }
+    let front = util::realpath(&project.root);
+    route::resolve(&orders.role)?; // an unknown role is told here, not in a log
+    let _turn = util::locked(&paths::home().join("lane-start"), Duration::from_secs(60))?;
+    let before = of(&task.id)?;
+    if let Some(lane) = &before {
+        if lane.phase != ENDED && (alive(lane) || launching(lane)) {
+            bail!("{} already has a lane: {}", task.id, line(lane));
+        }
+    }
+    forget_old()?;
+    let mut lane = Lane {
+        task: task.id.clone(),
+        front: front.to_string_lossy().into_owned(),
+        created: util::iso(util::now()),
+        role: orders.role.clone(),
+        max_iterations: orders.max_iterations,
+        time_limit: orders.time_limit.clone(),
+        phase: WAITING.to_string(),
+        ..Lane::default()
+    };
+    let orca = Orca::here();
+    let mut notes = Vec::new();
+    match before.filter(|lane| util::git(&front, &["rev-parse", "-q", "--verify", &format!("refs/heads/{}", lane.branch)]).0 == 0) {
+        Some(old) => {
+            // The work that is there goes on where it is.
+            lane.branch = old.branch;
+            lane.base = old.base;
+            lane.worktree = old.worktree;
+            let tree = PathBuf::from(&lane.worktree);
+            if tree.is_dir() {
+                if let Some(who) = crate::reclaim::stood_in(&tree) {
+                    bail!("{who}: a second worker beside it would undo its work. End it first");
+                }
+            } else {
+                util::git(&front, &["worktree", "prune"]);
+                add_worktree(&front, &tree, &[lane.worktree.as_str(), lane.branch.as_str()])?;
+            }
+        }
+        None => {
+            lane.base = util::git_head(&front);
+            if lane.base.is_empty() {
+                bail!("a lane starts from a commit, and there is none here");
+            }
+            if !uncommitted(&front).is_empty() {
+                notes.push("what is not committed here is not in it".to_string());
+            }
+            match orca.as_ref().map(|orca| orca.worktree(&front, &task.id, &lane.base)) {
+                Some(Ok((tree, branch))) => (lane.worktree, lane.branch) = (tree, branch),
+                other => {
+                    if let Some(Err(why)) = other {
+                        notes.push(format!("Orca did not make the worktree ({why}), git did"));
+                    }
+                    lane.branch = format!("lane/{}", task.id);
+                    lane.worktree = place(&front, &task.id).to_string_lossy().into_owned();
+                    add_worktree(
+                        &front,
+                        Path::new(&lane.worktree),
+                        &["-b", &lane.branch, &lane.worktree, &lane.base],
+                    )?;
+                }
+            }
+        }
+    }
+    let tree = Project::new(Path::new(&lane.worktree));
+    if !tree.initialized() {
+        util::git(&front, &["worktree", "remove", &lane.worktree]);
+        util::git(&front, &["branch", "-d", &lane.branch]);
+        bail!("the project's harness files are not committed, so a worktree does not have them: commit `.harness/` first");
+    }
+    if !leases::all_leases(None, "")?.iter().any(|lease| lease.reference == lane.worktree) {
+        leases::add_found(&tree, "worktree", &lane.worktree, &task.id, "lane", &mark(&task.id), "", Some(&front))?;
+    }
+    tasks::move_to(task, &tree.root)?;
+    put(&lane)?;
+    if let Some(Err(why)) = orca.as_ref().map(|orca| orca.terminal(&lane)) {
+        notes.push(format!("Orca did not open a terminal ({why}), it runs in the background"));
+    } else if orca.is_some() && reported(&lane.task) {
+        lane.host = "orca".to_string();
+        change(&lane.task, |entry| entry.host = "orca".to_string())?;
+    } else if orca.is_some() {
+        notes.push("Orca's terminal did not start it, it runs in the background".to_string());
+    }
+    if lane.host.is_empty() {
+        launch(&lane)?;
+        if !reported(&lane.task) {
+            bail!("the lane of {} did not start: see {}", lane.task, log_file(&lane.task).display());
+        }
+    }
+    journal::log(
+        "lane.start",
+        Some(project),
+        vec![("task", json!(lane.task)), ("worktree", json!(lane.worktree)), ("host", json!(lane.host))],
+    );
+    let note = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
+    Ok(format!("{} works in {} on branch {}{note}", lane.task, lane.worktree, lane.branch))
+}
+
+/// `<repository>-lanes/<task>`, beside the main checkout: inside it, every search and check would find a
+/// second copy of the project.
+fn place(front: &Path, task: &str) -> PathBuf {
+    let common = util::git(front, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).1;
+    let main = Path::new(common.trim()).parent().unwrap_or(front).to_path_buf();
+    let name = main.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    main.with_file_name(format!("{name}-lanes")).join(task)
+}
+
+fn add_worktree(front: &Path, tree: &Path, args: &[&str]) -> Result<()> {
+    if let Some(parent) = tree.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let (code, _, err) = util::git(front, &[&["worktree", "add", "-q"], args].concat());
+    if code != 0 {
+        bail!("git could not make the worktree: {}", util::one_line(&err, 300));
+    }
+    Ok(())
+}
+
+fn log_file(task: &str) -> PathBuf {
+    tasks::task_dir(task).join("lane.log")
+}
+
+/// The process that holds the lane. It belongs to no session: the front session may end, and nothing it
+/// passes on may make the worker look like that session, or like an agent inside another.
+fn launch(lane: &Lane) -> Result<()> {
+    let log = std::fs::File::create(log_file(&lane.task))?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .args(["lane", "run", &lane.task])
+        .current_dir(&lane.worktree)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
+    for name in FRONT_ONLY {
+        command.env_remove(name);
+    }
+    // SAFETY: `setsid` is async-signal-safe, and nothing else runs between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    // Reaped when it ends while this process still runs.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// What a front session has in its environment that is not true of its lanes.
+const FRONT_ONLY: [&str; 9] = [
+    "HARNESS_SESSION",
+    "HARNESS_PROJECT",
+    "HARNESS_ENV",
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_ENV_FILE",
+    "CLAUDE_PROJECT_DIR",
+    "ORCA_PANE_KEY",
+];
+
+/// Wait until the lane's own process has written itself down.
+fn reported(task: &str) -> bool {
+    let until = Instant::now() + LAUNCH;
+    while Instant::now() < until {
+        if of(task).ok().flatten().is_some_and(|lane| lane.pid != 0) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+// --- Orca -----------------------------------------------------------------------------------------
+
+/// Orca's command line, when this session runs in one of its worktrees.
+struct Orca {
+    program: &'static str,
+    repository: String,
+}
+
+impl Orca {
+    fn here() -> Option<Self> {
+        if !config::load_engineer().is_ok_and(|engineer| engineer.lanes.orca) {
+            return None;
+        }
+        // `<repo-id>::<checkout-path>`
+        let id = std::env::var("ORCA_WORKTREE_ID").ok()?;
+        let repository = id.split_once("::")?.0.to_string();
+        let program = ["orca", "orca-ide"].into_iter().find(|program| route::which(program).is_some())?;
+        Some(Self { program, repository })
+    }
+
+    fn call(&self, args: &[&str]) -> std::result::Result<(), String> {
+        let argv = [&[self.program], args].concat();
+        let (code, out, err) = util::capture(&util::strings(&argv), Path::new("/"), Duration::from_secs(60), &[]);
+        let said = if err.trim().is_empty() { out } else { err };
+        (code == 0).then_some(()).ok_or_else(|| util::one_line(&said, 160))
+    }
+
+    /// The worktree and the branch Orca made: whatever git lists now and did not before.
+    fn worktree(&self, front: &Path, task: &str, base: &str) -> std::result::Result<(String, String), String> {
+        let before = worktrees(front);
+        let repository = format!("id:{}", self.repository);
+        self.call(&["worktree", "create", "--repo", &repository, "--name", task, "--json"])?;
+        let made: Vec<(String, String)> = worktrees(front).into_iter().filter(|one| !before.contains(one)).collect();
+        let [(tree, branch)] = made.as_slice() else {
+            return Err(format!("git lists {} new worktrees", made.len()));
+        };
+        if branch.is_empty() {
+            return Err("its worktree has no branch".to_string());
+        }
+        // Orca starts from the branch of its own settings. Nobody has worked here yet.
+        let (code, _, err) = util::git(Path::new(tree), &["reset", "-q", "--keep", base]);
+        if code != 0 {
+            return Err(util::one_line(&err, 160));
+        }
+        Ok((tree.clone(), branch.clone()))
+    }
+
+    fn terminal(&self, lane: &Lane) -> std::result::Result<(), String> {
+        let program = std::env::current_exe().map_err(|error| error.to_string())?;
+        let mut words = vec!["env".to_string()];
+        words.extend(FRONT_ONLY.iter().flat_map(|name| ["-u".to_string(), name.to_string()]));
+        for name in ["HARNESS_HOME", "HARNESS_ENGINEER"] {
+            if let Ok(value) = std::env::var(name) {
+                words.push(format!("{name}={value}"));
+            }
+        }
+        words.extend([program.to_string_lossy().into_owned(), "lane".into(), "run".into(), lane.task.clone()]);
+        let command = words.iter().map(|word| crate::shell::quote(word)).collect::<Vec<_>>().join(" ");
+        let tree = format!("id:{}::{}", self.repository, lane.worktree);
+        self.call(&["terminal", "create", "--worktree", &tree, "--title", &lane.task, "--command", &command, "--json"])
+    }
+}
+
+/// (path, branch) of every worktree git knows of.
+fn worktrees(root: &Path) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in util::git(root, &["worktree", "list", "--porcelain"]).1.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            out.push((path.to_string(), String::new()));
+        } else if let (Some(branch), Some(last)) = (line.strip_prefix("branch refs/heads/"), out.last_mut()) {
+            last.1 = branch.to_string();
+        }
+    }
+    out
+}
+
+// --- the lane's own process -----------------------------------------------------------------------
+
+/// Hold one lane: wait for the turn, work, check what came out.
+pub fn run(task_id: &str, say: &mut dyn FnMut(&str)) -> Result<Standing> {
+    let Some(lane) = of(task_id)? else {
+        bail!("{task_id} has no lane: `harness lane start {task_id}`");
+    };
+    let me = std::process::id();
+    let mut taken = false;
+    change(task_id, |entry| {
+        // Orca's terminal may come up after it was given up on: the first one holds the lane.
+        if entry.phase == WAITING && !alive(entry) {
+            entry.pid = me;
+            entry.started = leases::process_start(me);
+            taken = true;
+        }
+    })?;
+    if !taken {
+        bail!("another process holds the lane of {task_id}");
+    }
+    let outcome = work(&lane, say);
+    let reason = match &outcome {
+        Ok(reason) => reason.clone(),
+        Err(error) => error.message.clone(),
+    };
+    let open = left_open(&lane);
+    change(task_id, |entry| {
+        entry.phase = ENDED.to_string();
+        entry.waits.clear();
+        entry.ended = util::iso(util::now());
+        entry.reason = util::one_line(&reason, 300);
+        entry.open = open;
+        entry.pid = 0;
+    })?;
+    let lane = of(task_id)?.unwrap_or(lane);
+    settle(&lane)?;
+    let at = standing(&lane);
+    journal::log(
+        "lane.end",
+        Some(&Project::new(Path::new(&lane.worktree))),
+        vec![("task", json!(lane.task)), ("standing", json!(at.word)), ("open", json!(lane.open))],
+    );
+    say(&line(&lane));
+    Ok(at)
+}
+
+fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
+    let mut last = String::new();
+    while let Some(why) = turn(&lane.task)? {
+        if why != last {
+            say(&format!("waiting: {why}"));
+            change(&lane.task, |entry| entry.waits = why.clone())?;
+            last = why;
+        }
+        std::thread::sleep(POLL);
+    }
+    let project = Project::new(Path::new(&lane.worktree));
+    let mut task = tasks::load(&lane.task)?;
+    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+        return Ok(format!("task is {}", task.state));
+    }
+    tasks::focus_in(&project.root, &mut task, "")?;
+    let limit = (lane.max_iterations > 0).then_some(lane.max_iterations);
+    Ok(route::drive(&project, &task, &lane.role, limit, &lane.time_limit, true, say)?.reason)
+}
+
+/// The Definition of Done once more, on the tree the work ended with.
+fn left_open(lane: &Lane) -> Vec<String> {
+    let checked = tasks::load(&lane.task).and_then(|task| {
+        let results = tasks::evaluate(Path::new(&lane.worktree), &task, true)?;
+        Ok(tasks::gaps(&results).iter().map(|gap| format!("{} {}", gap.id, util::one_line(&gap.text, 80))).collect())
+    });
+    checked.unwrap_or_else(|error| vec![format!("the checks could not run: {}", error.message)])
+}
+
+/// Take a place among the lanes at work, or say why not yet.
+fn turn(task_id: &str) -> Result<Option<String>> {
+    let task = tasks::load(task_id)?;
+    let mode = clock::status(Some(route::times_of(&task)), None)?.mode;
+    let most = config::load_engineer()?.lanes.most;
+    let pressure = crate::commands::resource::pressure_level()?;
+    let (limit, by) = limit(mode, most, &pressure);
+    let mut why = None;
+    util::update_json(&file(), json!({}), util::DEFAULT_MODE, |book| {
+        let mut lanes: Vec<Lane> = Vec::new();
+        for value in book.as_object().into_iter().flat_map(|book| book.values()) {
+            lanes.push(serde_json::from_value(value.clone()).map_err(|error| HarnessError::new(error.to_string()))?);
+        }
+        lanes.retain(|lane| lane.phase != ENDED && alive(lane));
+        let at_work = lanes.iter().filter(|lane| lane.phase == RUNNING).count();
+        let me = lanes.iter().find(|lane| lane.task == task_id).map(|lane| (lane.created.clone(), lane.task.clone()));
+        let ahead = lanes
+            .iter()
+            .filter(|lane| lane.phase == WAITING)
+            .filter(|lane| me.as_ref().is_some_and(|me| (&lane.created, &lane.task) < (&me.0, &me.1)))
+            .count();
+        if at_work + ahead < limit {
+            book[task_id]["phase"] = json!(RUNNING);
+            book[task_id]["waits"] = json!("");
+        } else {
+            let line = if ahead > 0 { format!(", {ahead} ahead in the queue") } else { String::new() };
+            why = Some(format!("{at_work} at work{line}, at most {limit}: {by}"));
+        }
+        Ok(())
+    })?;
+    Ok(why)
+}
+
+/// How many lanes may work at once on this machine, and what says so.
+fn limit(mode: clock::Mode, most: usize, pressure: &str) -> (usize, String) {
+    let (base, by) = if most > 0 {
+        (most, "`[lanes] most` in the configuration".to_string())
+    } else {
+        (clock::lanes(mode), format!("time mode {mode}"))
+    };
+    match pressure {
+        "critical" => (0, "machine pressure is critical".to_string()),
+        "elevated" if base > 1 => (base - 1, format!("{by}, one less while machine pressure is elevated")),
+        _ => (base, by),
+    }
+}
+
+// --- stopping and waiting -------------------------------------------------------------------------
+
+/// End a lane's process and what it started. Its work stays, and the task waits.
+pub fn stop(lane: &Lane) -> Result<String> {
+    if lane.phase == ENDED {
+        return Ok(format!("{} has already ended", lane.task));
+    }
+    if alive(lane) {
+        let (ok, message) = leases::stop_family(lane.pid, &lane.started);
+        if !ok {
+            bail!("the lane of {} was not stopped: {message}", lane.task);
+        }
+    }
+    let open = tasks::load(&lane.task)
+        .and_then(|task| tasks::evaluate(Path::new(&lane.worktree), &task, false))
+        .map(|results| tasks::gaps(&results).iter().map(|gap| gap.id.clone()).collect())
+        .unwrap_or_default();
+    change(&lane.task, |entry| {
+        entry.phase = ENDED.to_string();
+        entry.ended = util::iso(util::now());
+        entry.reason = STOPPED.to_string();
+        entry.open = open;
+        entry.pid = 0;
+    })?;
+    if let Ok(mut task) = tasks::load(&lane.task) {
+        if task.state == "active" {
+            tasks::set_state(&mut task, "paused", STOPPED, None)?;
+        }
+    }
+    let lane = of(&lane.task)?.unwrap_or_default();
+    let now = line(&lane);
+    let at = standing(&lane);
+    change(&lane.task, |entry| entry.told = format!("{} {} {}", at.word, lane.ended, at.questions.join(" ")))?;
+    Ok(now)
+}
+
+/// Wait until a lane of this checkout has something to tell. Nothing when none is at work or time is up.
+pub fn wait(root: &Path, limit: Option<Duration>) -> Result<Vec<String>> {
+    let here = util::realpath(root).to_string_lossy().into_owned();
+    let started = Instant::now();
+    loop {
+        let news = news(root)?;
+        let at_work = all()?.iter().any(|lane| lane.front == here && lane.phase != ENDED);
+        if !news.is_empty() || !at_work || limit.is_some_and(|limit| started.elapsed() >= limit) {
+            return Ok(news);
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Drop what is over, told and old.
+fn forget_old() -> Result<()> {
+    let old = |lane: &Lane| {
+        lane.phase == ENDED
+            && !lane.told.is_empty()
+            && !Path::new(&lane.worktree).exists()
+            && util::parse_iso(&lane.ended).is_ok_and(|ended| util::now() - ended > KEEP)
+    };
+    let gone: Vec<String> = all()?.into_iter().filter(old).map(|lane| lane.task).collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    util::update_json(&file(), json!({}), util::DEFAULT_MODE, |book| {
+        if let Some(book) = book.as_object_mut() {
+            book.retain(|task, _| !gone.contains(task));
+        }
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_number_at_work_goes_by_time_mode_configuration_and_pressure() {
+        assert_eq!(limit(clock::Mode::Deep, 0, "ok"), (4, "time mode deep".to_string()));
+        assert_eq!(limit(clock::Mode::Open, 0, "ok").0, 2);
+        assert_eq!(limit(clock::Mode::Open, 6, "ok").0, 6, "the configuration wins");
+        let (count, why) = limit(clock::Mode::Sprint, 0, "elevated");
+        assert!(count == 2 && why.contains("elevated"), "{why}");
+        assert_eq!(limit(clock::Mode::Open, 1, "elevated").0, 1, "one always gets on");
+        assert_eq!(limit(clock::Mode::Deep, 9, "critical").0, 0);
+    }
+}

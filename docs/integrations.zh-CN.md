@@ -245,6 +245,8 @@ harness verify --workspace box:b        # 挂载在 Sandbox `box` 里
 
 2026-12-20，本机运行着 Orca `1.4.315`。Claude Code 的设置里同时有 harness hook 和 Orca 状态 hook（7 条 harness 命令，16 条 Orca 命令）。harness 工作树里的探测终端能看到 `ORCA_PANE_KEY` 和 `ORCA_WORKTREE_ID`。在该面板下、隔离的 `HARNESS_HOME` 中运行 `harness hook session-start --agent claude`，把面板键写入了会话文件。工作树 id 是 `<repo-id>::<checkout-path>`；该检出的 harness 任务位于工程师主目录（任务记录唯一存放的地方），不在仓库里。Orca 面板内的真实 Claude Code 会话未启动。完成仍由 `harness dod check` 决定；Orca 的 working/waiting/done 是 UI 状态。
 
+**在 Orca 里运行通道。** 设置了 `ORCA_WORKTREE_ID` 且 `PATH` 上有 Orca 命令行时，`harness lane start` 请 Orca 建工作树（`orca worktree create`），并在里面打开运行通道的终端（`orca terminal create`）。harness 只认 git 列出的工作树和通道进程自己写下的记录，不认 Orca 的回答；缺了哪个，就自己建工作树或启动进程，并说明原因。`[lanes] orca = false` 从不找 Orca。目前只对着接受文档所列命令的替身跑过，没有对真实的 Orca 跑过。
+
 **CC Switch** 决定某个模型别名背后是哪个 provider 和模型。harness 按别名（`opus`、`haiku`、……）路由，从不写 CC Switch 的文件——所以在那里切换 provider 会改变各层级运行的模型，而不用碰 harness。`harness doctor` 显示别名当前指向什么，因为 "flash" 悄悄指向旗舰（或反过来）是值得知道的事。
 
 ## Key — `channel`

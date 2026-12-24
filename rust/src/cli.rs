@@ -1946,6 +1946,55 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "resource prune", "Preview cold Go build entries and ignored TypeScript build metadata.", false, vec![flag("go", "inspect the effective Go build cache"), flag("ts", "inspect this Git checkout for TypeScript metadata"), flag("apply", "remove eligible cold entries while idle")],vec![]);
         entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
+        entry(&mut all, "lane", "Work on tasks in the background, each in a worktree of its own.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "lane start",
+            "Hand tasks to headless agents; what exceeds the limit waits its turn. Again on a lane that ended: go on.",
+            false,
+            vec![
+                ArgSpec {
+                    default: Some("coder"),
+                    ..opt("role", "")
+                }
+                .with_short('r'),
+                int("max_iterations", "0", "").with_long("max-iterations"),
+                opt("time_limit", "").with_long("time-limit").with_value_name("DURATION"),
+            ],
+            vec![words_required("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane list",
+            "How each lane stands, by its task record and checks.",
+            false,
+            vec![flag("json", ""), flag("all", "every checkout").with_short('a')],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lane wait",
+            "Return when a lane has something to tell, or none is at work.",
+            false,
+            vec![float("timeout", "MINUTES", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lane stop",
+            "End lanes; their worktrees and handoffs stay.",
+            false,
+            vec![flag("all", "every lane of this checkout").with_short('a')],
+            vec![words("tasks", "task ids")],
+        );
+        entry(
+            &mut all,
+            "lane run",
+            "What `lane start` starts: hold one lane until it ends.",
+            false,
+            vec![],
+            vec![text("task", "")],
+        );
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -2899,6 +2948,7 @@ Think and delegate
   route        which model tier does what
   delegate     hand one bounded piece of work to a tier
   drive        hold a headless agent on the task until it is done
+  lane         work on tasks in the background, a worktree each
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
   comments     Comment Sicko: scan · apply

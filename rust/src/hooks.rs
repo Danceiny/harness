@@ -390,6 +390,13 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             run.say(&format!("{MARK} {notice}"));
         }
     }
+    if matches!(run.event.as_str(), "session-start" | "prompt") && !run.delegated() && !run.driven() {
+        if let Some(project) = run.project.as_ref() {
+            for line in quiet("lanes", || crate::lanes::news(&project.root)).unwrap_or_default() {
+                run.say(&format!("{MARK} Lane {line}. Tell the human."));
+            }
+        }
+    }
     if run.event == "session-start" && !run.delegated() && !run.driven() {
         if let Some(notice) = crate::update::take_notice() {
             // Claude Code shows `systemMessage` to the person; elsewhere the agent passes it on.

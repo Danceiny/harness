@@ -83,9 +83,10 @@ Flagship thinks (design, review, hard bugs); fast tier executes bounded work ord
 what comes back is a claim checked independently:
 
 ```
-harness route                                   # which tier does what, here
+harness route   # which tier does what, here
 harness delegate --role coder "<one bounded instruction>"
-harness drive                                   # hold a headless agent on the task until it is done
+harness drive   # hold a headless agent on the task until done
+harness lane start <task> ...   # the same in the background
 ```
 
 ## Evidence, high bar and the machine

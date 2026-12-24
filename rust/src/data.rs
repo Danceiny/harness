@@ -77,6 +77,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/time-sense.md"),
     ),
     (
+        "incident.md",
+        include_str!("../data/playbooks/incident.md"),
+    ),
+    (
         "timeline-rca.md",
         include_str!("../data/playbooks/timeline-rca.md"),
     ),

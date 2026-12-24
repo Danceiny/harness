@@ -147,7 +147,7 @@ fn advice(obstacle: &str, command: impl FnOnce() -> String) -> String {
     }
 }
 
-fn disk_space(path: &Path) -> Option<(u64, u64)> {
+pub(crate) fn disk_space(path: &Path) -> Option<(u64, u64)> {
     let target = CString::new(path.as_os_str().as_bytes()).ok()?;
     #[cfg(target_os = "macos")]
     {

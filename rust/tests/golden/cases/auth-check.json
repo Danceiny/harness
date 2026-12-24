@@ -789,7 +789,7 @@
             "auth",
             "check",
             "--",
-            "psql -h db.prod -c 'delete from users where id = 3'"
+            "psql -h db.staging -c 'delete from users where id = 3'"
           ]
         }
       ]

@@ -51,9 +51,24 @@
 | `cluster-change`, `cluster-access` | `kubectl` 或 `helm` 的写操作是否到达[生产环境](#判断环境)，以及是否涉及密钥或角色。读取和 `--dry-run` 不询问。 |
 | `host-change` | 是否通过 `ssh` 在生产主机上重启、停止或删除。 |
 | `infra-apply` | `terraform`、`tofu`、`terragrunt`、`pulumi` 或 `cdk` 应用到哪里：目录，以及 workspace 或 stack。 |
+| `sql-production` | 是否手工改动生产数据库的行、结构或会话。只读不问；看不出是生产的数据库也不问。 |
+| `cluster-secrets` | 是否会把生产 Pod 的环境变量或 Secret 的内容打印到会话里。 |
 | `production-script` | 名字表示部署、发布或迁移的入口是否指向生产：`./deploy.sh prod`、`make deploy-prod`、`ENV=prod scripts/migrate.py`。`make publish` 和 `npm run publish` 总是询问。 |
 | `foreign-push` | 推送的目标仓库是否与 `origin` 属于不同的所有者。 |
 | `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。 |
+
+### 连接器工具
+
+连接器调用做的事如果和某条命令一样，就当作那条命令来判断，规则、红线和长期授权都相同。请求里会写明它被当作了什么命令。
+
+| 调用 | 当作 |
+|---|---|
+| 在 GitHub 或 GitLab 上写文件、删分支（`push_files`、`create_or_update_file`、`update_file_patch`、`delete_file`、`delete_branch`） | 对该仓库该分支的 `git push` |
+| `create_repository` | `gh repo create --public`，私有仓库除外。GitHub 默认公开，所以没写 `private` 也会询问 |
+| `kubectl_apply`、`kubectl_create`、`kubectl_delete`、`kubectl_patch`、`kubectl_scale`、`kubectl_rollout`、`kubectl_generic`、`node_management` 和 Helm chart 工具 | 带该 context 和 namespace 的 `kubectl` 或 `helm` |
+| `execute_sql`、`run_sql`、`apply_migration` 等 | 发往 Supabase 或 Neon 上该项目的 `psql`；连接器名表明是生产时同样如此 |
+
+调用没写 context 时，名字表明是生产的连接器（`k8s-prod`）按生产处理。输入字段取自已发布的服务端，没有跑过真实的连接器会话。
 
 绊线只抓住机械性场景。其余情况，Agent 被要求先问：
 
@@ -304,7 +319,8 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 - **识别 Agent 的 shell 是尽力而为。** 它依赖环境标记和进程祖先关系。集成终端是运行 hook 的进程的子进程的 IDE 会被当作 Agent：换一个终端，或在聊天里批准。
 - **名字看不出身份的环境。** 名为 `eu-1` 的生产集群，在你写进 `[environments] production` 之前不会被认出来。
 - **PR 会合并到哪个分支。** 这个信息在服务器上，所以每次合并都按共享改动处理，走命令行或连接器都一样。
-- **连接器工具收到的内容。** 内置规则只看工具名，输入只用来识别接收方。发给数据库连接器的 SQL、通过 GitHub 连接器推到 `main` 的文件、带生产 context 的 `kubectl_apply` 都会直接执行，不询问。用到哪个，就用 `tool` 为它写一条规则。
+- **不认识的连接器工具。** 只有[连接器工具](#连接器工具)列出的调用会当作命令判断。其他的用 `tool` 写一条规则。
+- **连接器连的是哪里。** harness 只看得到这次调用，看不到连接器自己的配置。没写 `context` 的 `kubectl` 调用按你本机当前的 context 判断，它不一定是连接器实际使用的。破坏性语句发往哪个数据库看不出来时会放行，由 `harness retro` 计数。把连接器名写进 `[environments] production`，就会询问。
 
 面对敌意输入，把 harness 与 Agent 工具自己的沙箱和权限系统结合，并使用按工作需要限定的凭据。见 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md)。
 

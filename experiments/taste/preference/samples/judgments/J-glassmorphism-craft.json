@@ -1,0 +1,21 @@
+{
+  "basis": "strong visual hierarchy and contrast; blur overlay is well controlled",
+  "blind": true,
+  "id": "J-glassmorphism-craft",
+  "judges": [
+    "judge:panel-a",
+    "judge:panel-b"
+  ],
+  "metric": "craft_score",
+  "notes": "synthetic sample; independent of any user preference",
+  "recorded_at": "2026-11-01T09:00:00Z",
+  "schema": "harness.taste.professional_judgment/v1",
+  "score": 78.0,
+  "score_scale": "0-100",
+  "source": {
+    "kind": "independent_judge",
+    "ref": "judge:round:1"
+  },
+  "subject": "glassmorphism",
+  "synthetic": true
+}

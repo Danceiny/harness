@@ -1,0 +1,31 @@
+{
+  "action": "shown",
+  "authorization_ref": "auth:u1:synthetic-grant",
+  "authorized": true,
+  "brand_consistent": true,
+  "confidence": null,
+  "context": {
+    "project": "proj-a",
+    "task": null
+  },
+  "counts_as_exposure": true,
+  "decay": {
+    "half_life_days": 30.0,
+    "mode": "exponential"
+  },
+  "id": "E-shown-brand-consistent",
+  "notes": "synthetic sample; brand consistent",
+  "owner_id": "u1",
+  "project_id": "proj-a",
+  "reason": null,
+  "scene": "settings_page",
+  "schema": "harness.taste.exposure/v1",
+  "scope": "user",
+  "shown_at": "2026-11-08T09:00:00Z",
+  "source": {
+    "kind": "shown",
+    "ref": "render:u1:brand-1"
+  },
+  "subject": "brand-system",
+  "synthetic": true
+}

@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.taste.exposure/v1",
+  "title": "Taste exposure record: one actual display, selection, modification or rejection of a subject in a scene; only shown events count as exposure (Taste RSI T08, issue #148)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "subject",
+    "scene",
+    "shown_at",
+    "action",
+    "counts_as_exposure",
+    "scope",
+    "owner_id",
+    "project_id",
+    "context",
+    "decay",
+    "source",
+    "authorized",
+    "synthetic"
+  ],
+  "properties": {
+    "schema": { "const": "harness.taste.exposure/v1" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$" },
+    "subject": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9:._-]*$",
+      "description": "Style id or concrete work/variant id that was shown/selected/modified/rejected/generated"
+    },
+    "scene": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "description": "Scene the exposure happened in, e.g. web_hero, settings_page, mobile_sheet"
+    },
+    "shown_at": { "$ref": "#/$defs/instant" },
+    "action": {
+      "enum": ["shown", "selected", "modified", "rejected", "generated"],
+      "description": "shown: actually displayed; selected/modified/rejected: interaction with a displayed item; generated: produced but NOT displayed (never counts as exposure)"
+    },
+    "reason": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "null" }
+      ],
+      "description": "Why: required for rejected, optional otherwise"
+    },
+    "counts_as_exposure": {
+      "type": "boolean",
+      "description": "True only for an actually shown event; generated-but-not-displayed and interaction events are false"
+    },
+    "scope": {
+      "enum": ["user", "project", "public_sample"],
+      "description": "Isolation boundary, same as preference records"
+    },
+    "owner_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9:._-]*$"
+    },
+    "project_id": {
+      "oneOf": [
+        { "type": "string", "pattern": "^[a-z0-9][a-z0-9:._-]*$|^\\*$" },
+        { "type": "null" }
+      ]
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project"],
+      "properties": {
+        "project": { "type": "string", "pattern": "^[a-z0-9][a-z0-9:._-]*$", "description": "Anonymized project label, e.g. proj:alpha" },
+        "task": {
+          "oneOf": [
+            { "type": "string", "pattern": "^[a-z0-9][a-z0-9:._-]*$" },
+            { "type": "null" }
+          ],
+          "description": "Anonymized task label, e.g. task:t-001"
+        }
+      },
+      "description": "Anonymized task/project context; never carries a user id, path, e-mail or credential"
+    },
+    "confidence": {
+      "oneOf": [
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "null" }
+      ],
+      "description": "Optional confidence of the signal attributed to this event (for inferred items)"
+    },
+    "decay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["none", "exponential"] },
+        "half_life_days": {
+          "oneOf": [
+            { "type": "number", "exclusiveMinimum": 0 },
+            { "type": "null" }
+          ]
+        }
+      },
+      "description": "Recency decay rule used when summing weighted exposure"
+    },
+    "brand_consistent": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when the displayed work follows the brand's own style guide/standard; repeated consistent brand styling never becomes fatigue by itself"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "properties": {
+        "kind": {
+          "enum": ["shown", "choice", "modification", "rejection", "generation", "inbox_feedback", "test"]
+        },
+        "ref": { "type": "string", "minLength": 1 },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "authorized": { "type": "boolean" },
+    "authorization_ref": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "null" }
+      ]
+    },
+    "synthetic": { "type": "boolean" },
+    "notes": { "type": "string" }
+  },
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "RFC 3339 instant with an explicit offset"
+    }
+  }
+}

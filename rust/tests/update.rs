@@ -26,8 +26,18 @@ impl Drop for World {
     }
 }
 
-fn executable(path: &Path, text: &str) {
-    std::fs::write(path, text).unwrap();
+/// Copied by a process of its own. Were this one to hold the file open for writing, a child another
+/// test starts just then would hold it too, and the system refuses to run a file somebody is writing.
+fn copy(from: &Path, to: &Path) {
+    let copied = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(copied.success());
+}
+
+fn executable(path: &Path, bytes: impl AsRef<[u8]>) {
+    let written = path.with_extension("written");
+    std::fs::write(&written, bytes).unwrap();
+    copy(&written, path);
+    std::fs::remove_file(&written).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -49,7 +59,7 @@ impl World {
         }
         let base = base.canonicalize().unwrap();
         let binary = base.join("inst/bin/harness");
-        std::fs::copy(env!("CARGO_BIN_EXE_harness"), &binary).unwrap();
+        copy(Path::new(env!("CARGO_BIN_EXE_harness")), &binary);
         std::fs::write(
             base.join("inst/.install"),
             format!(
@@ -276,8 +286,7 @@ fn going_back_lasts_until_the_next_release() {
     // The version taken back is the latest: the check leaves it, the person can ask for it.
     let binary = world.base.join("inst/bin/harness");
     std::fs::remove_file(&binary).unwrap();
-    std::fs::write(&binary, real).unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    executable(&binary, real);
     std::fs::write(
         world.base.join("inst/update.json"),
         format!("{{\"skip\": \"{NEW}\"}}"),

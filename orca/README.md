@@ -63,6 +63,8 @@ git worktree remove "$dir"
 printf 'Tag this release commit %s\n' "$release"
 ```
 
+Then start the `Release` workflow on main with the reviewed commit's full id (`gh workflow run release.yml --ref main -f commit=<id>`, or Actions → Release → Run workflow). It builds every platform, and only when all are there makes this same child commit, tags it and publishes the release. Without an id it only tries the build. Pushing the tag by hand still works.
+
 After the tag and release assets exist, run `cd orca && node smoke.mjs && node smoke.mjs --source` with Node 24+ and rustup. These tests use temporary homes.
 
 Edit the fixture in `orca/handoff.sh`, then run `node orca/embed-demo.mjs` to refresh the worker copy. Run `node orca/demo-smoke.mjs` with the CLI on PATH or add `--download` to exercise temporary installation. Both paths use Node 24+ for the test runner only.

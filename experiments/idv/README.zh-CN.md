@@ -2,7 +2,7 @@
 
 2026-12-23 · 基于 Danceiny/harness 主线 906ee78 · V01–V05 已在 `codex/idv-pilot` 实现并离线验证（已合并主线 72448a6），尚未真实独立验收，工期和阈值均为建议值
 
-**状态：V01–V05 已实现并通过离线验证；这不是真实的独立验收。** 签定身份、探针、时钟和摘要均为模拟；盲测是在同一仓库内运行的离线合成留出集。V06+（#128–#132）尚未开始。
+**状态：V01–V05 已实现并通过离线验证；这不是真实的独立验收。** 签定身份、探针、时钟和摘要均为模拟；盲测是在同一仓库内运行的离线合成留出集。V06（#128）已在同一台机器的两个隔离目录之间完成交接与重放；两种真实 Agent 工具之间的交接**未验证**。V07+（#129–#132）尚未开始。
 
 **先做一张能被另一位工程师复验的交付单。** 首位用户是同时管理多个编码 Agent、负责跨仓库发布的工程负责人。他要知道哪条承诺未被证明、由谁补证、是否需要自己介入。首期只读，原有合并、部署和关闭流程照常运行。
 
@@ -62,7 +62,7 @@
 ## 验收方与执行方分工
 
 - **验收方（`verifier/`）**：冻结契约记录（`frozen-contract.json`，由 `freeze.py` 写入）、12 例留出集与答案（`holdout/`）、模拟只读探针（`probe.py`）、盲测脚本（`blind.py`、`blind.sh`）、人读交付单（`report.py`）与结果记录（`results/`）。
-- **执行方（`pilot.py`、`fixture.py`、`contract.json`、`samples/`）**：只看到声明、契约、摘要 `(digest(contract), digest(manifest))` 和目标清单，返回 `idv.report/v1`。执行方不读取 `verifier/`；`blind.py` 在仅含 `pilot.py`、`contract.json`、`fixture.py` 与一个薄驱动的全新临时目录中运行 `evaluate`。
+- **执行方（`pilot.py`、`handoff.py`、`fixture.py`、`contract.json`、`samples/`）**：只看到声明、契约、摘要 `(digest(contract), digest(manifest))` 和目标清单，返回 `idv.report/v1`。执行方不读取 `verifier/`；`blind.py` 在仅含 `pilot.py`、`contract.json`、`fixture.py` 与一个薄驱动的全新临时目录中运行 `evaluate`。
 
 ## V01–V05 状态
 
@@ -71,8 +71,25 @@
 | V01 冻结契约 | #123 | `verifier/frozen-contract.json` 记录版本 `v1`、`sha256(contract.json)`、签定角色 `independent verifier`（姓名模拟）、固定 `frozen_at`、原因与所钉条件（任务、预期报价 200、严重度、来源、max_age 300 秒、离线预算）。`freeze.py freeze` 拒绝覆盖；`--amend --reason ... --version vN+1` 写新版本并保留旧记录。`freeze.py check` 在 `contract.json` 或冻结记录被改动时失败；被改动的契约返回 `insufficient`、`reason: binding`。剩余限制与失败样本见 `verifier/README.md`。 |
 | V02 留出集与探针 | #124 | `verifier/holdout/cases.json` 用同一双仓样例构造 12 例：3 正常（正常、有效期边界、重新部署修复）、3 明确错误（后端版本错、报价错、前后端不兼容）、6 证据不足（缺失、过期、错环境、冲突重复、同人自签、契约被替换）。答案只由 `verifier/blind.py` 读取；测试在不含 `verifier/` 的执行方副本中运行 `evaluate` 得到同一报告。`verifier/probe.py` 为模拟只读探针。 |
 | V03 声明、清单与观察 | #125 | `manifest.json`（`idv.manifest/v1`）与观察分开保存并单独钉住；`pins = (digest(contract), digest(manifest))`，声明中的 `targets` 必须等于被钉清单。`samples/` 保存版本化声明（v1 兼容与 v2）、清单、报告、复查与未评估样例及解析测试。改动目标 SHA、清单字段、观察或契约会改变摘要或绑定失败。报告只含证据 ID 与摘要，不含来源/身份/环境原文。 |
-| V04 判定与失效传播 | #126 | 三态优先级 不通过 > 证据不足 > 通过；依赖传播；版本变化只失效相关条件（后端与依赖它的报价，前端保持通过）；缺证不能通过；判定只读并保持 `closed_state_unchanged: true`；`recheck_only(report, fixed_versions)` 只重跑 `recheck` 项并保留 `first_failure`。 |
+| V04 判定与失效传播 | #126 | 三态优先级 不通过 > 证据不足 > 通过；依赖传播；版本变化只失效相关条件（后端与依赖它的报价，前端保持通过）；缺证不能通过；判定只读并保持 `closed_state_unchanged: true`；`recheck_only(report, claim, contract, pins, now, manifest)` 用 `evaluate` 对新声明判定，要求契约和清单与首次报告一致，且每个 `recheck` 项的观察时间晚于首次报告，并保留 `first_failure`。 |
 | V05 交付单与盲测 | #127 | `verifier/report.py` 输出中文摘要（条件/期望/独立观察/判定与动作、总体结论、最小复查范围、谁处理）与配套 JSON。`verifier/blind.py` / `blind.sh` 在全新隔离进程中跑两轮 12 例，对照答案并运行修复场景。结果：第 1 轮 12/12、第 2 轮 12/12，两轮一致，修复场景通过（`idv-blind-ok cases=12 rounds=2 hits=24/24`）；记录于 `verifier/results/blind-round1.json`、`blind-round2.json`、`blind-summary.json` 与 `repair.json`。 |
+
+## V06 交接与重放（#128）
+
+`handoff.py export` 打包契约、目标清单、声明、摘要和导出方自己的报告，该报告只是历史。`import` 校验交接包并恢复历史，结论为 `unverified`（未验证）。`replay` 校验交接包，在全新进程和临时目录中通过 `verifier/probe.py` 重新读取运行版本，只用新的观察判定。接收方在交接包之外单独持有契约、清单和交接包的摘要。
+
+| 场景 | 结论 | 原因 |
+|---|---|---|
+| 正常重放 | `pass` | 三项条件均重新观察 |
+| 交接后后端版本改变 | `fail` | 复查 `api, quote`；`version_changes` 列出新旧版本 |
+| 交接包被篡改 | `refused` | 某部分与其摘要不符 |
+| 换成另一个自洽的交接包 | `refused` | 与单独持有的交接包摘要不符 |
+| 旧结论通过，但探针不可用 | `insufficient` | 不继承旧通过 |
+| 没有第二执行端 | `unverified` | `no-second-executor` |
+
+执行端 ID 为空，或重放时间早于交接时间，都会被拒绝。ID 比较时去除首尾空白且不区分大小写。
+
+`verifier/handoff_run.py` 为每个场景在两个临时目录中各启动一个全新 Python 进程，结果记录于 `verifier/results/handoff.json`。**这是两个隔离目录，不是两台机器，也不是两种 Agent 工具。** 每条记录列出参与的执行端（只有 `python-process`），并写明 `cross_tool: unverified`。执行端 ID 为自行声明。因此任务清单中 V06 的产出“两种执行端交接记录”仍未完成。
 
 ## 本地复现
 
@@ -82,6 +99,8 @@
 python3 -B verifier/freeze.py check
 sh verifier/blind.sh
 python3 -B verifier/tests/test_verifier.py
+python3 -B verifier/handoff_run.py
+python3 -B verifier/tests/test_handoff.py
 python3 -B -m unittest -v test_pilot
 ```
 

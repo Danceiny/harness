@@ -306,3 +306,29 @@ fn a_missing_value_says_what_the_human_runs_and_keeps_the_yes() {
     // Reading one to look at it is the human's, in their own terminal.
     assert_eq!(world.run(&["secret", "check", "db"]).0, 4);
 }
+
+#[test]
+fn a_value_is_masked_however_the_command_spells_or_cuts_it() {
+    let world = World::new("spelled");
+    let key = ["-----BEGIN KEY-----", "MIIEvQIBADANBgkqhkiG9w0B", "AAAAbbbbCCCCddddEEEE1234", "-----END KEY-----"];
+    fs::write(world.base.join("key"), key.join("\n")).unwrap();
+    let policy = world.base.join("engineer/engineers/default/policy.toml");
+    let more = format!("\n[secret.key]\nfrom = \"command:cat {}\"\nenv = \"KEY\"\n", world.base.join("key").display());
+    fs::OpenOptions::new().append(true).open(policy).unwrap().write_all(more.as_bytes()).unwrap();
+    for (name, script, leaks) in [
+        // VALUE after `u:`, `us:` and `use:`, in Base64: the three ways it can fall.
+        ("db", r#"for p in u: us: use:; do printf %s "$p$DB" | base64; done"#, &["RrZS9DcmVkK2VudGlhb", "Y0a2UvQ3JlZCtlbnRpY", "ZjRrZS9DcmVkK2VudGlhb"][..]),
+        ("db", r#"printf %s "$DB" | od -An -v -tx1 | tr -d ' \n'"#, &["66346b652f437265642b"]),
+        ("db", r#"printf %s "$DB" | sed 's/+/%2B/;s/\//%2F/;s/=/%3D/g'"#, &["f4ke%2FCred%2Bential"]),
+        ("db", r#"printf %s "${DB%ential*}"; sleep 0.2; echo "${DB#*Cred+}""#, &["f4ke", "ential"]),
+        ("db", "set -x; : \"$DB\"", &["Cred+ential"]),
+        ("key", r#"echo "$KEY"; echo "$KEY" | tail -n 2"#, &key[1..3]),
+    ] {
+        world.allow(name, &[], script);
+        let (_, text) = world.uses(name, &[], script);
+        assert!(text.contains(&format!("[secret:{name}]")), "{script}: {text}");
+        for leak in leaks {
+            assert!(!text.contains(leak), "{script}: {leak} in {text}");
+        }
+    }
+}

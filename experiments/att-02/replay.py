@@ -33,7 +33,7 @@ def simulate(events, policy, config, human):
     heapq.heapify(clock)
     waiting = list(events)
     spans = {}          # (key, revision) -> {start, end, notified, how}
-    answered, served, harmed = set(), {}, {}
+    answered, served, harmed, arrived = set(), {}, {}, {}
     count = {"interruptions": 0, "digests": 0, "sessions": 0, "decision_minutes": 0,
              "digest_minutes": 0, "decisions": 0}
     session, ready, reading, current = False, 0, 0, None
@@ -50,6 +50,7 @@ def simulate(events, policy, config, human):
             if before.get(key) != row["revision"]:
                 spans[key, row["revision"]] = dict(start=now, end=None, notified=None, how="open",
                                                    deadline=row["deadline"])
+                arrived.setdefault(key, now)
                 if row["active_harm"]:
                     harmed.setdefault(key, now)
 
@@ -113,7 +114,8 @@ def simulate(events, policy, config, human):
                                  + count["decision_minutes"])
     return dict(count, missed_deadlines=sorted(late), omitted=sorted(omitted),
                 gone_before_notified=unseen, urgent_items=len(harmed),
-                urgent_unserved=len(harmed) - len(latency), urgent_latency=latency)
+                urgent_unserved=len(harmed) - len(latency), urgent_latency=latency,
+                other_wait=[served[key] - arrived[key] for key in served if key not in harmed])
 
 
 def compare(events, config, human):
@@ -134,6 +136,7 @@ def totals(pairs):
     for policy in (PER_ITEM, BATCH):
         runs = [pair[policy] for pair in pairs]
         latency = sorted(x for run in runs for x in run["urgent_latency"])
+        waits = [x for run in runs for x in run["other_wait"]]
         out[policy] = {name: sum(run[name] for run in runs) for name in (
             "interruptions", "digests", "sessions", "decisions", "decision_minutes",
             "digest_minutes", "switch_minutes", "handling_minutes", "gone_before_notified",
@@ -142,7 +145,9 @@ def totals(pairs):
             missed_deadlines=sum(len(run["missed_deadlines"]) for run in runs),
             omitted=sum(len(run["omitted"]) for run in runs),
             urgent_latency_mean=round(sum(latency) / len(latency), 1) if latency else None,
-            urgent_latency_max=latency[-1] if latency else None)
+            urgent_latency_max=latency[-1] if latency else None,
+            # Added after the first run, to show what batching costs; not part of the verdict.
+            post_hoc_other_wait_mean=round(sum(waits) / len(waits), 1) if waits else None)
     for name in ("interruptions", "sessions", "handling_minutes"):
         out[name + "_reduction_percent"] = reduction(out[PER_ITEM][name], out[BATCH][name])
     out["newly_missed"] = sum(len(pair["newly_missed"]) for pair in pairs)

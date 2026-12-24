@@ -543,6 +543,16 @@ pub fn run(project: Option<&Project>) -> Report {
                             }
                         }
                     }
+                    if let Some((count, at, why)) = crate::audit::on(project)
+                        .then(|| crate::audit::failed(project))
+                        .flatten()
+                    {
+                        report.add(
+                            WARN,
+                            format!("the audit could not write {count} entries, last {at}: {why}"),
+                            "make its directory writable, or switch it off: harness auth audit off",
+                        );
+                    }
                     let loosened = contract::dispute(project);
                     if !loosened.is_empty() {
                         report.add(

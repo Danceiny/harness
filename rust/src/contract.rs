@@ -174,6 +174,9 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
+    if config.audit.on {
+        terms.insert("audit".to_string(), Value::Bool(true));
+    }
     sort_keys(Value::Object(terms))
 }
 
@@ -455,6 +458,9 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
         }
     }
+    if audit_of(old) && !audit_of(new) {
+        out.push("the audit of what ran without a question switched off".to_string());
+    }
     for name in new
         .get("disable")
         .and_then(Value::as_array)
@@ -591,11 +597,21 @@ fn parts_of(terms: &Value) -> Vec<Value> {
     terms.get("parts").and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
+/// Absent in a record means off: most projects never switch it on.
+fn audit_of(terms: &Value) -> bool {
+    terms.get("audit") == Some(&Value::Bool(true))
+}
+
 fn risk_of(terms: &Value) -> config::RiskConfig {
     terms
         .get("risk")
         .and_then(|risk| serde_json::from_value(risk.clone()).ok())
         .unwrap_or_default()
+}
+
+/// Whether the project writes down what ran without a question, as accepted.
+pub fn audited(project: &Project) -> bool {
+    audit_of(&in_force(project))
 }
 
 /// The low and high risk levels, as accepted.
@@ -751,6 +767,9 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     let low = if old_verify.is_empty() || is.low.run.is_empty() { is.low } else { was.low };
     put(&mut terms, "risk", serde_json::json!(config::RiskConfig { low, high }));
+    if audit_of(old) || audit_of(new) {
+        put(&mut terms, "audit", Value::Bool(true));
+    }
     Value::Object(terms)
 }
 

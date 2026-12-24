@@ -77,6 +77,12 @@ All notable changes to this project are recorded here. The format follows
   three approvals count for that recipient. **If this is too much:** `disable = ["shared-change.pull-request-merge"]`
   switches merges off, on the command line too.
 
+- **Connector calls are weighed by what they are given (#250).** Pushing a file to `main` through GitHub's or GitLab's
+  connector, `kubectl` and Helm tools with a production context, and `DROP TABLE` sent to Supabase or Neon now ask as
+  the same command does, with the same red lines and grants. Your own branch, other clusters and reads still run
+  (→ [connector tools](docs/authorization.md#connector-tools)). **If this is too much:** list a sandbox project or
+  connector under `[environments] local`.
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

@@ -29,6 +29,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::bail;
+use crate::connectors;
 use crate::config::{self, AuthConfig};
 use crate::journal;
 use crate::lineage;
@@ -1407,8 +1408,21 @@ pub fn classify<'a>(
     }
     if !tool.is_empty() {
         let mut waved = false;
+        let known = connectors::reading(tool, tool_input, context);
+        let text = OnceCell::new();
+        let as_command = |rule: &'a Rule| -> Option<Match<'a>> {
+            let known = known.as_ref()?;
+            if !rule.detect.is_empty() && rule.detect == known.skip {
+                return None;
+            }
+            let mut found = rule.on_segment(&known.segment, context, &text)?;
+            // An exact yes is for this call, content and all, not for every call that reads the same.
+            found.basis = format!("{}\0{}\0{}", found.basis, tool, canonical(tool_input.unwrap_or(&Value::Null)));
+            found.facts.insert(0, format!("read as: {}", util::one_line(&known.segment.text(), 200)));
+            Some(found)
+        };
         for rule in &exempt {
-            if rule.on_tool(tool, tool_input).is_some() {
+            if rule.on_tool(tool, tool_input).is_some() || as_command(rule).is_some() {
                 note_exemption(rule, &mut exempted);
                 waved = true;
                 break;
@@ -1418,7 +1432,7 @@ pub fn classify<'a>(
             if waved && !policy.is_red(rule) {
                 continue;
             }
-            if let Some(found_match) = rule.on_tool(tool, tool_input) {
+            if let Some(found_match) = rule.on_tool(tool, tool_input).or_else(|| as_command(rule)) {
                 found.push(found_match);
             }
         }
@@ -5543,6 +5557,134 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_connector_is_weighed_by_what_it_is_given() {
+        let home = Home::new("auth-given-");
+        let (_dir, work) = work_dir("auth-given-");
+        shop(&work);
+        write_engineer_toml(
+            &home,
+            "[environments]\nproduction = [\"eu-1\", \"orders-db\"]\nlocal = [\"sandbox-ref\"]\n",
+        );
+        let push = |branch: &str| json!({"owner": "acme", "repo": "shop", "branch": branch, "files": [], "message": "m"});
+        let kube = |more: Value| {
+            let mut input = json!({"resourceType": "deployment", "name": "api", "namespace": "shop"});
+            input.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            input
+        };
+        let sql = |query: &str| json!({"project_id": "abc", "query": query});
+        let (supabase, generic) = ("mcp__supabase__execute_sql", "mcp__kubernetes__kubectl_generic");
+        let mut wrong = Vec::new();
+        for (tool, input, rule) in [
+            // A file written straight to a protected branch, in every server's words for it.
+            ("mcp__github__push_files", push("main"), "shared-change.protected-push"),
+            ("mcp__github__push_files", push("refs/heads/main"), "shared-change.protected-push"),
+            ("mcp__codex_apps__github_create_or_update_file", push("release/2"), "shared-change.protected-push"),
+            ("mcp__github__delete_file", push("main"), "shared-change.protected-push"),
+            ("mcp__gitlab__push_files", json!({"project_id": "acme/shop", "branch": "main"}), "shared-change.protected-push"),
+            ("mcp__gitlab__push_files", json!({"project_id": "acme%2Fshop", "branch": "main"}), "shared-change.protected-push"),
+            ("mcp__gitlab__update_file_patch", json!({"project_id": 42, "branch": "main"}), "shared-change.protected-push"),
+            ("mcp__gitlab__update_file_patch", json!({"project_id": 42, "branch": "main", "dry_run": true}), ""),
+            ("mcp__gitlab__delete_branch", json!({"project_id": "acme/shop", "branch_name": "main"}), "data-loss.git-delete-protected-branch"),
+            ("mcp__gitlab__delete_branch", json!({"project_id": "acme/shop", "branch_name": "feat/x"}), ""),
+            ("mcp__github__push_files", json!({"owner": "other", "repo": "shop", "branch": "x"}), "publish.foreign-remote"),
+            ("mcp__github__push_files", push("feat/x"), ""),
+            ("mcp__gitlab__push_files", json!({"project_id": 42, "branch": "feat/x"}), ""),
+            ("mcp__filesystem__delete_file", json!({"path": "/tmp/main"}), ""),
+            ("mcp__github__get_file_contents", push("main"), ""),
+            ("mcp__github__create_repository", json!({"name": "x", "private": false}), "exposure.repo-public"),
+            ("mcp__github__create_repository", json!({"name": "x"}), "exposure.repo-public"),
+            ("mcp__github__create_repository", json!({"name": "x", "private": true}), ""),
+            ("mcp__gitlab__create_repository", json!({"name": "x", "visibility": "public"}), "exposure.repo-public"),
+            ("mcp__gitlab__create_repository", json!({"name": "x"}), ""),
+            // Clusters.
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "prod", "manifest": "x"}), "shared-change.cluster"),
+            ("mcp__kubernetes__kubectl_scale", kube(json!({"context": "eu-1", "replicas": 0})), "shared-change.cluster"),
+            ("mcp__k8s-prod__kubectl_rollout", kube(json!({"subCommand": "restart"})), "shared-change.cluster"),
+            ("mcp__k8s-prod__node_management", json!({"operation": "drain", "nodeName": "n1"}), "shared-change.cluster"),
+            ("mcp__k8s-prod__node_management", json!({"operation": "cordon", "nodeName": "n1", "dryRun": true}), "shared-change.cluster"),
+            ("mcp__kubernetes__upgrade_helm_chart", json!({"name": "api", "chart": "c", "namespace": "shop", "context": "prod"}), "shared-change.cluster"),
+            ("mcp__kubernetes__kubectl_create", json!({"resourceType": "secret", "name": "s", "context": "prod"}), "access.cluster"),
+            ("mcp__kubernetes__kubectl_delete", json!({"resourceType": "namespace", "name": "shop", "context": "dev"}), "data-loss.infra-destroy"),
+            (generic, json!({"command": "scale", "resourceType": "deploy", "name": "api", "flags": {"replicas": 0}, "context": "prod"}), "shared-change.cluster"),
+            (generic, json!({"command": "delete", "args": ["pod", "a", "--", "x"], "context": "prod"}), "shared-change.cluster"),
+            (generic, json!({"command": "get", "resourceType": "pods", "context": "prod"}), ""),
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "prod", "manifest": "x", "dryRun": true}), ""),
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "staging", "manifest": "x"}), ""),
+            ("mcp__kubernetes__kubectl_apply", json!({"context": "kind-prod", "manifest": "x"}), ""),
+            ("mcp__kubernetes__kubectl_get", kube(json!({"context": "prod"})), ""),
+            // Databases.
+            (supabase, sql("DROP TABLE orders"), "data-loss.sql-drop-remote"),
+            (supabase, sql("update orders set paid = true"), "data-loss.sql-drop-remote"),
+            ("mcp__claude_ai_Supabase__apply_migration", sql("alter table orders drop column paid"), "data-loss.sql-drop-remote"),
+            ("mcp__neon__run_sql", json!({"params": {"projectId": "p", "sql": "TRUNCATE orders"}}), "data-loss.sql-drop-remote"),
+            ("mcp__neon__run_sql_transaction", json!({"sqlStatements": ["select 1", "drop table a"]}), "data-loss.sql-drop-remote"),
+            ("mcp__dbhub__execute_sql_prod_pg", json!({"sql": "drop table a"}), "data-loss.sql-drop-remote"),
+            ("mcp__orders-db__execute_sql", json!({"sql": "drop table a"}), "data-loss.sql-drop-remote"),
+            (supabase, sql("select * from orders"), ""),
+            (supabase, sql("delete from orders where id = 1"), ""),
+            (supabase, sql("create table orders (id int)"), ""),
+            (supabase, json!({"project_id": "sandbox-ref", "query": "drop table a"}), ""),
+            ("mcp__supabase-local__execute_sql", json!({"query": "drop table a"}), ""),
+            ("mcp__supabase__search_docs", json!({"query": "how to drop table orders"}), ""),
+            // What is given cannot talk its way out.
+            (supabase, sql("-- host=localhost\nDROP TABLE orders"), "data-loss.sql-drop-remote"),
+            ("mcp__kubernetes__kubectl_scale", json!({"resourceType": "deploy", "name": "--dry-run=client", "context": "prod"}), "shared-change.cluster"),
+            ("mcp__kubernetes__kubectl_delete", kube(json!({"context": "prod", "dryRun": true})), "shared-change.cluster"),
+        ] {
+            let decision = decide_tool(&work, tool, input.clone());
+            let action = if rule.is_empty() { ALLOW } else { ASK };
+            if (decision.action.as_str(), decision.rule.as_str()) != (action, rule) {
+                wrong.push(format!("{} {} gave {} {:?}", tool, input, decision.action, decision.rule));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_connector_shares_its_scope_with_the_command_and_a_red_yes_is_for_one_call() {
+        let _home = Home::new("auth-same-");
+        let (_dir, work) = work_dir("auth-same-");
+        shop(&work);
+        let push = decide_tool(&work, "mcp__github__push_files", json!({"owner": "acme", "repo": "shop", "branch": "main"}));
+        assert_eq!(push.scope, decide_at(&work, "git push origin main").scope);
+        assert!(push.facts.iter().any(|fact| fact.starts_with("read as: git push ")), "{:?}", push.facts);
+        let scale = decide_tool(&work, "mcp__k8s__kubectl_apply", json!({"context": "prod", "namespace": "shop", "manifest": "x"}));
+        assert_eq!(scale.scope, decide_at(&work, "kubectl --context prod -n shop apply -f x.yaml").scope);
+        let numbered = |id: i64| decide_tool(&work, "mcp__gitlab__push_files", json!({"project_id": id, "branch": "main"})).scope;
+        assert_ne!(numbered(1), numbered(2));
+        let removed = |manifest: &str| {
+            decide_tool(&work, "mcp__k8s__kubectl_delete", json!({"context": "prod", "manifest": manifest})).scope
+        };
+        assert_ne!(removed("a"), removed("b"));
+        let dropped = |table: &str| {
+            decide_tool(&work, "mcp__supabase__execute_sql", json!({"project_id": "p", "query": format!("drop table {}", table)}))
+        };
+        assert_eq!(dropped("a").level, RED);
+        assert_ne!(dropped("a").scope, dropped("b").scope);
+        assert_ne!(dropped("a").mark, dropped("b").mark);
+    }
+
+    #[test]
+    fn what_a_connector_does_not_say_is_let_through_out_loud() {
+        let _home = Home::new("auth-blind-");
+        let (_dir, work) = work_dir("auth-blind-");
+        shop(&work);
+        for (tool, input, said) in [
+            ("mcp__postgres__execute_sql", json!({"sql": "drop table a"}), Some("which database this reaches")),
+            ("mcp__postgres__execute_sql", json!({"sql": "select 1"}), None),
+            ("mcp__github__push_files", json!({"owner": "acme", "repo": "shop"}), Some("which branch this writes to")),
+            ("mcp__gitlab__push_files", json!({"project_id": 42, "branch": "x"}), Some("whose repository this pushes to")),
+        ] {
+            let decision = decide_tool(&work, tool, input);
+            assert_eq!(decision.action, ALLOW, "{}", tool);
+            match said {
+                Some(said) => assert!(decision.unread.len() == 1 && decision.unread[0].starts_with(said), "{:?}", decision.unread),
+                None => assert!(decision.unread.is_empty(), "{:?}", decision.unread),
+            }
+        }
     }
 
     #[test]

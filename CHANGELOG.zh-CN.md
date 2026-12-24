@@ -27,6 +27,8 @@
 
 - **连接器工具与命令行一样会询问（#232）。** 通过连接器合并 PR 或 MR，现在和 `gh pr merge` 一样询问，并按仓库记住。飞书/Lark 的 `im_v1_message_create`、Twilio 的 `CreateMessage`、Resend、Postmark、Brevo 发消息，以及发出已保存的草稿也会询问。飞书按接收方累计三次批准。**如果觉得太多：** `disable = ["shared-change.pull-request-merge"]` 会关掉合并询问，命令行也一并关掉。
 
+- **连接器调用按收到的内容判断（#250）。** 通过 GitHub 或 GitLab 连接器推文件到 `main`、带生产 context 的 `kubectl` 和 Helm 工具、发给 Supabase 或 Neon 的 `DROP TABLE`，现在和同样的命令一样询问，红线和长期授权也相同。自己的分支、其他集群和只读操作照常执行（→ [连接器工具](docs/authorization.zh-CN.md#连接器工具)）。**如果觉得太多：** 把沙箱项目或连接器写进 `[environments] local`。
+
 ## [0.2.7] - 2026-12-23
 
 ### Added

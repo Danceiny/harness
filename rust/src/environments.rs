@@ -50,7 +50,7 @@ pub fn is_production(name: &str, context: &Context) -> bool {
     (has(&PRODUCTION) || live) && !has(&NOT_PRODUCTION)
 }
 
-fn is_local(name: &str, context: &Context) -> bool {
+pub fn is_local(name: &str, context: &Context) -> bool {
     LOCAL.iter().any(|pattern| fnmatch_case(name, pattern))
         || context.local.iter().any(|pattern| fnmatch_case(name, pattern))
 }

@@ -941,6 +941,11 @@ fn fed(segment: &Segment, flags: &[&str]) -> (String, String) {
     (parts.join("\n"), contents.join("\0"))
 }
 
+/// Whether these statements drop, empty or overwrite what is there.
+pub fn destroys_data(text: &str) -> bool {
+    destroys().is_match(text) || rewrites(text)
+}
+
 /// DROP, TRUNCATE or an unfiltered DELETE sent to a database that is not on this machine.
 pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
     let name = segment.name();
@@ -956,8 +961,7 @@ pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
     let (text, basis) = fed(segment, &["-f", "--file", "--queries-file"]);
     if name == "dropdb"
         || (name == "mysqladmin" && segment.args().iter().any(|word| word == "drop"))
-        || destroys().is_match(&text)
-        || rewrites(&text)
+        || destroys_data(&text)
     {
         // The command shows its own SQL; what comes from a file it does not.
         let sent = (!basis.is_empty())

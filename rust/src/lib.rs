@@ -20,6 +20,7 @@ pub mod clock;
 pub mod commands;
 pub mod comments;
 pub mod config;
+pub mod connectors;
 pub mod contract;
 pub mod core;
 pub mod correct;

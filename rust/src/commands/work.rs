@@ -1841,17 +1841,24 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_add(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_add(
+    let item = tasks::dod_add_on(
         &mut task,
         &args.first(""),
         args.opt("check"),
         &args.list("when"),
+        &args.list("on"),
     )?;
     say(&format!(
         "{} {}{}",
         item.id,
         item.text,
-        if item.check.is_empty() {
+        if !item.on.is_empty() {
+            format!(
+                " — on {}: attest it with a passing run that recorded those values, `harness dod attest {} --evidence E-…`",
+                tasks::wanted_text(&item.on),
+                item.id
+            )
+        } else if item.check.is_empty() {
             format!(
                 " — no check command: it will need `harness dod attest {} --evidence ...`",
                 item.id

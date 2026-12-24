@@ -117,6 +117,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
 
+`harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
+
 When the command exactly matches the project gate, `harness prove` runs it with the project time limit or a shorter requested timeout. A pass on an unchanged checkout supplies the evidence for `harness verify` and `harness done`. Run the gate directly. A wrapper that also runs other commands keeps its own evidence only.
 
 ## Authorize

@@ -1067,6 +1067,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
+                append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),
                 task_opt(),
             ],
             vec![text("text", "")],
@@ -1447,6 +1448,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("label", ""),
                 float("timeout", "MINUTES", ""),
                 append("artifact", "PATH", "a file to keep with the run (repeatable)"),
+                append("on", "KEY=VALUE", "what the run is about beyond the commit, as you state it (repeatable)"),
+                append("on_read", "KEY=COMMAND", "what the run is about, read from the first line a command prints just before (repeatable)").with_long("on-read"),
                 task_opt(),
             ],
             vec![tail("command", "-- <command> [args]")],

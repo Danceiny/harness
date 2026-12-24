@@ -10,6 +10,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
+  hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
+  keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
+  hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
+  on. Runs and items that name nothing are unchanged on disk.
 - **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
   done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
   has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested

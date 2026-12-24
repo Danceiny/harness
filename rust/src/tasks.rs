@@ -465,6 +465,10 @@ pub struct Item {
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub waive_because: String,
+    /// What the run that attests it must have been about, `hw` → `B` (#236): a run about anything
+    /// else, or about nothing named, does not attest it. Omitted when empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub on: BTreeMap<String, String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -485,6 +489,7 @@ impl Default for Item {
             waived_until: String::new(),
             waive_compensate: String::new(),
             waive_because: String::new(),
+            on: BTreeMap::new(),
             rest: Map::new(),
         }
     }
@@ -2555,6 +2560,7 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         waived_until: String::new(),
         waive_compensate: String::new(),
         waive_because: String::new(),
+        on: BTreeMap::new(),
         rest: Map::new(),
     };
     task.dod.push(item.clone());
@@ -2562,7 +2568,30 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
 }
 
 pub fn dod_add(task: &mut Task, text: &str, command: &str, when: &[String]) -> Result<Item> {
-    let item = add_item(task, text, command, when)?;
+    dod_add_on(task, text, command, when, &[])
+}
+
+/// [`dod_add`] for an item that names what its run must be about: `--on hw=B` (#236). Such an item is
+/// attested with a run that recorded those values, so it takes no check command.
+pub fn dod_add_on(task: &mut Task, text: &str, command: &str, when: &[String], on: &[String]) -> Result<Item> {
+    let mut wanted = BTreeMap::new();
+    for pair in on {
+        let (key, value) = evidence::split_pair(pair)?;
+        if wanted.insert(key.clone(), value).is_some() {
+            bail!("{key} is given twice");
+        }
+    }
+    if !wanted.is_empty() && !command.trim().is_empty() {
+        bail!(
+            "an item that names what it runs on is attested with a run that recorded it: drop --check, run              `harness prove --on-read KEY=COMMAND -- <check>` and attest with the id it prints"
+        );
+    }
+    let mut item = add_item(task, text, command, when)?;
+    if !wanted.is_empty() {
+        let at = item_index(task, &item.id)?;
+        task.dod[at].on = wanted;
+        item = task.dod[at].clone();
+    }
     note(task, &format!("dod.add {}: {}", item.id, item.text));
     save(task)?;
     Ok(item)
@@ -3046,6 +3075,18 @@ pub fn attest_review(
             task.dod[at].id
         );
     }
+    let wanted = task.dod[at].on.clone();
+    if !wanted.is_empty() {
+        let wrong = crate::claims::not_about(&wanted, evidence_text, task);
+        if !wrong.is_empty() {
+            bail!(
+                "{} must be attested by a passing run about {}: {}",
+                task.dod[at].id,
+                wanted_text(&wanted),
+                wrong.join("; ")
+            );
+        }
+    }
     let root = PathBuf::from(&task.root);
     let item = &mut task.dod[at];
     if let Some(review) = &mut item.review {
@@ -3070,6 +3111,15 @@ pub fn attest_review(
     note(task, &format!("dod.attest {}", item.id));
     save(task)?;
     Ok(item)
+}
+
+/// `hw=B, fw=2.1`: what an item's run must be about.
+pub fn wanted_text(wanted: &BTreeMap<String, String>) -> String {
+    wanted
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn project_of(task: &Task) -> Option<Project> {
@@ -4750,8 +4800,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             let since = changes.get_or_insert_with(|| crate::requirements::changes(task));
             let (status, detail) = if let Some(change) = crate::requirements::changed_since(&item.at, since) {
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
+            } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
+                ("fail", format!(
+                    "attested, but no cited run is about {}: {}",
+                    wanted_text(&item.on),
+                    crate::claims::not_about(&item.on, &item.evidence, task).join("; ")
+                ))
             } else if changed.is_empty() {
-                ("pass", format!("attested: {}", util::one_line(&item.evidence, 140)))
+                let on = if item.on.is_empty() { String::new() } else { format!(" (on {})", wanted_text(&item.on)) };
+                ("pass", format!("attested{on}: {}", util::one_line(&item.evidence, 140)))
             } else {
                 ("fail", format!("attested, but it {}", changed.join("; ")))
             };
@@ -5023,11 +5080,24 @@ pub fn prove(
     timeout: Option<f64>,
     artifacts: &[&str],
 ) -> Result<evidence::Evidence> {
+    prove_on(project, spec, label, task_id, timeout, artifacts, &BTreeMap::new())
+}
+
+/// [`prove`] for a run that names what it was about beyond the commit (#236).
+pub fn prove_on(
+    project: &Project,
+    spec: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    under_test: &BTreeMap<String, evidence::UnderTest>,
+) -> Result<evidence::Evidence> {
     let root = &project.root;
     let command = gate_for(root).unwrap_or_default();
     if command.is_empty() || evidence::shown_command(spec) != command {
-        return evidence::run_recorded(
-            project, spec, label, task_id, timeout, artifacts, true, None,
+        return evidence::run_recorded_on(
+            project, spec, label, task_id, timeout, artifacts, true, None, &[], None, under_test,
         );
     }
     let slot = crate::place_slots::admit(root, &command, task_id)?;
@@ -5041,7 +5111,7 @@ pub fn prove(
     } else {
         timeout
     };
-    let meta = evidence::run_recorded_env(
+    let meta = evidence::run_recorded_on(
         project,
         spec,
         label,
@@ -5051,6 +5121,8 @@ pub fn prove(
         true,
         None,
         &slot.child_env(),
+        None,
+        under_test,
     )?;
     if !ev.content.is_empty() && !head.is_empty() {
         let parts = contract::gate_parts(project, &command);

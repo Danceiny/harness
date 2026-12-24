@@ -11,8 +11,9 @@
 
 **The trail of a recorded run is kept and a later change to it is noticed. Artifacts still depend on somebody
 naming them, and nothing leaves the machine.** Since #248 every record has digests in a chain, and an artifact
-that was not kept is listed with the reason. Left are a copy off the machine, artifacts declared by the
-project, a floor that covers three calendar months, and the subject a run was made on.
+that was not kept is listed with the reason. A run can name what it was made on, and an item can require it.
+Left are a copy off the machine, artifacts declared by the project, a floor that covers three calendar months, and
+subjects on the project's own items.
 
 ## Requirement and scope
 
@@ -37,6 +38,14 @@ against somebody who controls the user account.
   Named artifacts have no size limit. The 64 MB limit is for a session transcript that cannot be hard-linked, and
   its reason goes to the journal.
 - The floor is 90 days, and a smaller setting is raised to it. Only `harness gc` deletes.
+- A run names what it was made on beyond the commit. `harness prove --on-read hw='cat /sys/…/revision'` runs the
+  command just before and keeps the first line it prints, with the command: `read`. `--on env=staging` keeps what
+  the person or agent stated: `declared`, checked by nobody. A value that cannot be read (the command fails, prints
+  nothing or takes over a minute) stops the run. The receipt ends `on hw=B`, and `harness evidence show` prints each
+  value with its source. A run that names nothing has no `under_test` key, so older records read as before.
+- `harness dod add "…" --on hw=B` makes a task item that only a passing run about `hw=B` attests. `harness dod
+  attest` refuses any other run and says what it ran on; `harness dod check` checks again. Such an item takes no
+  `--check`: a check that harness runs itself would only restate what it was told.
 
 ### Target
 
@@ -80,6 +89,8 @@ carries the original chain lines and its own digest of what was sent, and says w
 | Digest chain | [seal.rs](../../rust/src/seal.rs) | `add`, `forget`, `standing`, `altered` |
 | Floor | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | Attestations and claims that cite a run | [claims.rs](../../rust/src/claims.rs) | `altered`, `problems` |
+| What a run was made on | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test` |
+| Items that require it | [tasks.rs](../../rust/src/tasks.rs), [claims.rs](../../rust/src/claims.rs) | `dod_add_on`, `wanted_text`, `not_about` |
 
 ### What is left
 
@@ -87,7 +98,8 @@ carries the original chain lines and its own digest of what was sent, and says w
    failed copy is sent later, and a restored record is checked line by line.
 2. Declared artifacts and the 100-day floor ([#265](https://github.com/Danceiny/harness/issues/265)). Done when the cases below pass, and taking a path off the
    list is asked about like any other weakening of the contract.
-3. The tested subject on the record (#236). Done when a pass on hardware A cannot close an item for hardware B.
+3. Subjects on the project's own `[[dod.item]]`, and on items decided by a check (#236 follow-up). A pass on
+   hardware A can no longer close a task item for hardware B; a project item cannot yet ask for B.
 4. The check for sensitive data before a task bundle leaves (#235). The mirror reuses it.
 
 ## Evaluation
@@ -109,6 +121,8 @@ carries the original chain lines and its own digest of what was sent, and says w
 | `--artifact nope.txt` | The run is recorded, the artifact is listed as not kept with the reason. Holds today |
 | The log and its digest are rewritten together | The next line of the chain gives it away. Holds today |
 | A record from before digests | Shown as unverified, neither altered nor verified. Holds today |
+| A pass read as `hw=A` is cited for an item that wants `hw=B` | Refused, naming `hw=A` and the command that read it. Holds today |
+| `--on-read` with a command that fails | No run is recorded. Holds today |
 | The gate writes a report into a declared directory | Kept without `--artifact` |
 | A report older than the run lies in that directory | Not taken for this run's artifact |
 | The mirror is unreachable | The run still passes; the record waits in the queue |
@@ -119,6 +133,11 @@ On 2026-12-24, at `0491cb0` on Linux: the 7 tests of `seal::tests`, the 24 of `e
 `golden_evidence_v1` passed. With the built binary in a throwaway home, appending a line to a log made
 `harness evidence show` print `ALTERED` and exit 2, and `harness dod check --no-run` failed the item that cited the
 run; restoring the file made it verified again. A 70 MB artifact was kept and a missing one was listed.
+
+On 2026-12-24, on Linux, on top of `b7a532c`: `a_run_on_hardware_a_cannot_attest_an_item_that_wants_hardware_b` and
+`what_a_run_is_about_is_refused_when_it_cannot_be_read_or_is_given_twice` passed. With the built binary in a
+throwaway home, a run that read `hw=A` from a file was refused for an item wanting `hw=B`, and after the file said
+`B` a new run attested it. The values came from a file, not from real hardware.
 
 ### What this cannot show
 

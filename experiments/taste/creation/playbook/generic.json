@@ -1,0 +1,40 @@
+{
+  "schema": "harness.taste.creation.playbook/v1",
+  "name": "generic",
+  "title": "通用 playbook（未匹配领域时的回退）",
+  "load_when": {
+    "domains": ["*"],
+    "tags": ["*"],
+    "rule": "仅在没有任何领域 playbook 匹配时作为回退加载；加载时必须记录 fallback_reason=playbook_missing_fallback_generic"
+  },
+  "audience": ["any"],
+  "lifetime": ["one_off", "campaign", "product_surface", "long_lived_system"],
+  "usage_frequency": ["rare", "occasional", "daily", "high_frequency"],
+  "rules": [
+    {
+      "id": "R-EXPLICIT-FIRST",
+      "zh": "显式用户要求优先：流行不能覆盖用户要求。",
+      "en": "Explicit user requirements come FIRST and cannot be overridden by popularity.",
+      "text": "显式用户要求第一：流行不能覆盖用户要求。"
+    },
+    {
+      "id": "R-PRESERVE-AND-ELEVATE",
+      "zh": "默认保留偏好并提升；重要任务提供延续、提升和探索方案。",
+      "en": "Preserve and elevate by default; important tasks get continue, elevate and explore.",
+      "text": "默认保留偏好并提升。"
+    },
+    {
+      "id": "R-NO-PROFILE",
+      "zh": "无授权时只使用当次任务的显式约束。",
+      "en": "Without authorization use the current task's explicit constraints only.",
+      "text": "无授权可走无画像路径。"
+    }
+  ],
+  "variants": {
+    "continue": {"zh": "延续", "intent": "preserve existing preference"},
+    "elevate": {"zh": "提升", "intent": "preserve and improve craft"},
+    "explore": {"zh": "探索", "intent": "try a new direction inside explicit constraints"}
+  },
+  "synthetic": true,
+  "notes": "Generic fallback playbook; used only with a recorded fallback_reason when no domain playbook matches."
+}

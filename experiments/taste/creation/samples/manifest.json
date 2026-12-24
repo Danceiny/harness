@@ -1,0 +1,44 @@
+{
+  "files": [
+    {
+      "bytes": 13835,
+      "path": "protocol.json",
+      "sha256": "68d69775dc315140ce72074b08655e88671af13c76dab8833270e193b8da5309"
+    },
+    {
+      "bytes": 4502,
+      "path": "playbook/web-ui.json",
+      "sha256": "4478b317870784594c705399692106b2290352b7a2b395c1e29753fdfb6f7520"
+    },
+    {
+      "bytes": 1771,
+      "path": "playbook/generic.json",
+      "sha256": "16fc2813303fd7dd8ae94df384fb7e14fd5fbb9ef13d20b6685051495bf7947e"
+    },
+    {
+      "bytes": 5385,
+      "path": "tasks/tasks.json",
+      "sha256": "53a4fd608bf9d75e89bf8ef8fff8bdc2272d588da58019a8bf87277502a01aee"
+    },
+    {
+      "bytes": 3977,
+      "path": "tasks/preferences.json",
+      "sha256": "421d4a056c5b1917ad0562c0f9f63bb6b91ed4c9a9a76b0acd66a95d4b43e93b"
+    },
+    {
+      "bytes": 31888,
+      "path": "samples/trend_glassmorphism.json",
+      "sha256": "cdc1f56e7bc86e9f93f7a4583e09aab127d9b9cca6f11c4e1873a848dd452be8"
+    },
+    {
+      "bytes": 25461,
+      "path": "samples/trend_over_adoption.json",
+      "sha256": "d41ecbb5dd09b145631809fb84a79c87087bada7e9b72cf23e7795af0eb800ee"
+    }
+  ],
+  "frozen_at": "2026-12-24T15:00:00Z",
+  "id": "taste-t11-creation-inputs",
+  "note": "Frozen inputs for T11 (#151). samples/trend_glassmorphism.json is the T07 judgment for glassmorphism (judgment_digest 50055342ca47282847e7ea1a1dfa58e43f58fb5fc965e85c8c1aadccfe43977d, assessed_at 2026-12-24T12:00:00Z) frozen verbatim; samples/trend_over_adoption.json is the T07 over_adoption sample judgment (judgment_digest d66ae44b957478293f0145a11747d9c90ee6e2ad6c219c203a28a1cb9ee336fd, fatigue_risk leads_only). Any sha256 mismatch refuses the run.",
+  "schema": "harness.taste.creation.manifest/v1",
+  "synthetic": true
+}

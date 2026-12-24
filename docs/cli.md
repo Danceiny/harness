@@ -34,6 +34,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists; `--force` (*human*) rewrites the identity |
+| `harness engineer as` | What this engineer works as; choosing is *human* (an agent adds `--from M-n`) → [engineering basics](fundamentals.md#what-you-work-as) |
 | `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
 | `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired |
 | `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Reports Claude Code `disableAllHooks: true` when that key is readable. Exit 1 on a failure |
@@ -55,6 +56,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness incident` | Open an incident with a fact and ask the human to declare it; with no argument, what is in force and which steps are prepared → [engineering basics](fundamentals.md#during-an-incident) |
 | `harness task debt` | Leave something for later as a task with a date and a cost; it closes when its marker is gone from the code → [engineering basics](fundamentals.md#something-left-for-later) |
 | `harness task improve` | Leave what will be done differently as a task with a date → [engineering basics](fundamentals.md#looking-back) |
+| `harness task needs` | Say that a task waits until another is done; `--drop` takes it back |
+| `harness task plan` | A split task: who carries what, what decides the date, what is at risk; `--all` shows what needs you over all open tasks → [engineering basics](fundamentals.md#splitting-work) |
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |

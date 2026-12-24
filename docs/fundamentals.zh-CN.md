@@ -21,12 +21,54 @@
 | `observed` | `system`（P7）及以上 | 用 `harness task watch` 留下的任务 |
 | `agreed` | `cross_org`（P8）及以上 | 交接里的 `## Owner map` |
 | `adoption` | `platform`（P9） | 交接里的 `## Adoption` |
+| `worth` | `platform`（P9） | 交接里的 `## Worth`：带来什么、花多少、因此不做什么、什么情况下停 |
+| `parts` | 任务[拆成了几块](#拆解) | 每个验收项都有人承接、有命令检查或已签收，且每一块都已完成 |
+| `accepted` | 只对 [`field`](#选择角色) | 交接里的 `## Acceptance`：谁在何时、什么环境确认了哪个版本 |
+| `versions` | 只对 [`device`](#选择角色) | 交接里的 `## Versions`：哪些版本一起试过、哪些没试 |
 | `timeline` | 事故 | 交接里的 `## Timeline` |
 | `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因、有期限的关联任务 |
 
-按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollout`、`rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
+按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollout`、`rollback`、`observed`、`adoption`、`accepted` 和 `versions`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
 
 harness 只能看到这一节写了内容，判断不了方案是否可行。请在评审时读一遍，或者真的演练一次回滚，用 `harness prove` 记录。
+
+### 没写层级时
+
+如果改动明显超出单个任务，`harness dod check` 会建议一个层级：涉及两个负责人的范围（P8）；改了别人调用的契约、改了多个仓库或拆成了几块（P7）；改了数据结构或基础设施（P6）。它只有一行，设置层级之前不会多要求什么。Agent 可以调高层级；要调低，必须写明人在哪条消息里同意：`harness task edit --layer task --from M-4`。
+
+## 选择角色
+
+```sh
+harness engineer as            # the seven, and what each changes
+harness engineer as founder    # human: choose one; an agent adds --from M-n
+```
+
+也可以一开始就用 `harness setup --as founder` 选好。角色会改变三件事：某些条目从哪一层开始要求，`harness report` 没写 `--for` 时写给谁看，以及你最高负责到哪一层。
+
+| 角色 | 适合 | 更早要求 | 不按层级要求 | 报告读者 |
+|---|---|---|---|---|
+| `founder` | 五人以内团队的创始工程师 | `observed` P6 | `reviewed`、`agreed`；`rollout` 到 P8 才要求 | business |
+| `ic` | 大团队里的工程师 | | | lead |
+| `owner` | 方向负责人 | `decided`、`observed` P6 | | lead |
+| `lead` | 团队 leader | `decided` P6、`agreed` P7 | | business |
+| `field` | 在客户现场交付的工程师 | `accepted` P6 | | business |
+| `cio` | 对整个组织的技术负责的人 | `decided` P6、`worth` P7 | | business |
+| `device` | 软件运行在设备上的研发 | `versions`、`rollout`、`observed` P6 | | quality |
+
+改动本身触发的要求对所有人都一样：创始工程师改表结构，照样要另一个会话读过。没有哪个角色会去掉 `tested`。角色不是职级，也不用来排名。
+
+## 拆解
+
+```sh
+harness task fork "Refund service" --carries D1 --due 2d --no-focus
+harness task needs refund-service -t ledger-export
+harness task plan
+harness task plan --all
+```
+
+每一块写明自己承接整体的哪些验收项。它一开始没有层级，只按自己的改动来要求。`harness task plan` 显示各块、互相等待的最长一串、哪里有风险、等谁答复，以及没人承接的验收项。各块完成之前，整体不能关闭。没拆过的任务不受影响。
+
+有风险是指：已经延期、没有日期、比整体还晚、比它要等的那块还早，或时间过半却没有一个验收项有结论。`--all` 只列出你所有未关闭任务里的风险和待答复的问题，其余只报数量。harness 不估算工作量：最长一串按块数算，不按天数算。
 
 ## 从提出疑问到签收
 

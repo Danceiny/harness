@@ -94,6 +94,8 @@ pub struct Identity {
     pub name: String,
     /// backend, frontend, fullstack, sre, qa, data, mobile, architect … any role you can name
     pub role: String,
+    /// One of `position::POSITIONS`, or empty: which basics are asked earlier, and who reads reports.
+    pub works_as: String,
     /// What this engineer is strongest at.
     pub focus: Vec<String>,
     /// Display shorthand (e.g. `P5`); structured grade lives in [`IdentityLevel`] / profiles.
@@ -113,6 +115,7 @@ impl Default for Identity {
             id: String::new(),
             name: String::new(),
             role: "fullstack".to_string(),
+            works_as: String::new(),
             focus: Vec::new(),
             level: String::new(),
             grade: IdentityLevel::default(),
@@ -1504,6 +1507,8 @@ pub fn engineer_toml(identity: &Identity) -> String {
         format!("name = {}", value(&identity.name)),
         "# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name".to_string(),
         format!("role = {}", value(if identity.role.is_empty() { "fullstack" } else { &identity.role })),
+        "# founder, ic, owner, lead, field, cio or device: `harness engineer as` says what each changes".to_string(),
+        format!("works_as = {}", value(&identity.works_as)),
         "# what this engineer is strongest at".to_string(),
         format!("focus = {}", focus),
         "# language for reports to people; empty follows the person".to_string(),

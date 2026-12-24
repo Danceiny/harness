@@ -159,6 +159,12 @@ pub struct Task {
     /// somebody did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks_review: Option<crate::loosened::Looked>,
+    /// The parent's acceptance items this part carries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<String>,
+    /// Tasks that have to be done first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
     /// Somebody else read the change itself, as it stood then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub change_review: Option<crate::loosened::Looked>,
@@ -374,6 +380,8 @@ impl Default for Task {
             session: String::new(),
             checks_review: None,
             change_review: None,
+            carries: Vec::new(),
+            needs: Vec::new(),
             escalation: None,
             severity: String::new(),
             severity_evidence: String::new(),
@@ -2114,6 +2122,8 @@ fn spawn_lineage(
         escalation: None,
         checks_review: None,
         change_review: None,
+        carries: Vec::new(),
+        needs: Vec::new(),
         severity: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
@@ -2451,6 +2461,8 @@ pub fn create(
         escalation: None,
         checks_review: None,
         change_review: None,
+        carries: Vec::new(),
+        needs: Vec::new(),
         severity: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
@@ -4474,7 +4486,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
-    results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path));
+    results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
 
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the

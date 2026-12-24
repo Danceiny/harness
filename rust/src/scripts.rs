@@ -14,10 +14,10 @@ const LARGEST: u64 = 512 * 1024;
 /// An entry point that calls another one is followed this far.
 pub const LEVELS: usize = 2;
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
-const MAKEFILES: [&str; 3] = ["GNUmakefile", "makefile", "Makefile"];
+pub(crate) const MAKEFILES: [&str; 3] = ["GNUmakefile", "makefile", "Makefile"];
 
 /// The text of a file of this project; nothing outside it, nothing large.
-fn text_of(path: &str, context: &Context) -> Option<String> {
+pub(crate) fn text_of(path: &str, context: &Context) -> Option<String> {
     let root = if context.root.is_empty() { context.cwd } else { context.root };
     let path = shell::realpath(path);
     if root.is_empty() || !Path::new(&path).starts_with(shell::realpath(root)) {
@@ -36,12 +36,21 @@ pub fn body(segment: &Segment, context: &Context) -> Option<(String, Vec<Segment
         return None; // the file is on the other machine
     }
     let directory = if segment.cwd.is_empty() { context.cwd } else { &segment.cwd };
-    let (name, text, directory) = match segment.name() {
-        "make" | "gmake" => make(segment.args(), directory, context)?,
-        "npm" | "pnpm" | "yarn" | "bun" => package_script(segment, directory, context)?,
-        _ => script(segment, directory, context)?,
-    };
+    let (name, text, directory) = read(segment, directory, context)?;
     Some((name, shell::parse(&text, &directory, Some(&segment.variables))))
+}
+
+/// What an entry point is called, the text it runs and the directory it runs in.
+pub(crate) fn read(
+    segment: &Segment,
+    directory: &str,
+    context: &Context,
+) -> Option<(String, String, String)> {
+    match segment.name() {
+        "make" | "gmake" => make(segment.args(), directory, context),
+        "npm" | "pnpm" | "yarn" | "bun" => package_script(segment, directory, context),
+        _ => script(segment, directory, context),
+    }
 }
 
 fn make(args: &[String], directory: &str, context: &Context) -> Option<(String, String, String)> {

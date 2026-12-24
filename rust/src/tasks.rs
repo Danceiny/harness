@@ -155,6 +155,10 @@ pub struct Task {
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
+    /// Who looked at a change to what verifies this work, and at which change. Absent until
+    /// somebody did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks_review: Option<crate::loosened::Looked>,
     /// The task's class on the project's priority ladder (`[priority] ladder` in
     /// `.harness/project.toml`; the default is `incident > exposure > gate > hygiene`). Empty means
     /// not stated, and is kept out of the record so older records stay byte for byte as they were.
@@ -351,6 +355,7 @@ impl Default for Task {
             context_tasks: Vec::new(),
             layer: String::new(),
             session: String::new(),
+            checks_review: None,
             escalation: None,
             severity: String::new(),
             severity_evidence: String::new(),
@@ -1983,6 +1988,7 @@ fn spawn_lineage(
             String::new()
         },
         escalation: None,
+        checks_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
@@ -2194,7 +2200,7 @@ fn me() -> Result<String> {
     Ok(config::load_engineer()?.engineer.id)
 }
 
-fn note(task: &mut Task, what: &str) {
+pub(crate) fn note(task: &mut Task, what: &str) {
     task.history.push(HistoryEntry {
         at: util::iso(util::now()),
         by: me().unwrap_or_default(),
@@ -2312,6 +2318,7 @@ pub fn create(
             String::new()
         },
         escalation: None,
+        checks_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
         rest: Map::new(),
@@ -2891,7 +2898,7 @@ pub fn attest_review(
     digest: &str,
 ) -> Result<Item> {
     if evidence_text.trim().is_empty() {
-        bail!("an attestation needs --evidence: what you did and where the proof is");
+        bail!("an attestation needs --evidence: what was checked, and the run (E-…) or human message (M-…) that shows it");
     }
     let at = item_index(task, item_id)?;
     if !task.dod[at].check.is_empty() {
@@ -4133,6 +4140,26 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // The work must not be verified by checks it loosened itself.
+    if !disabled.iter().any(|id| id == crate::loosened::ITEM) {
+        if let Some(found) = crate::loosened::found(root, task)? {
+            let (status, detail) = match &task.checks_review {
+                Some(looked) if looked.digest == found.digest => {
+                    ("pass", format!("attested: {}", util::one_line(&looked.evidence, 200)))
+                }
+                _ => ("fail", found.ask()),
+            };
+            results.push(result(
+                crate::loosened::ITEM,
+                crate::loosened::TEXT,
+                "generic",
+                status,
+                &detail,
+                "",
+            ));
+        }
+    }
+
     // Who owns what this change touches (M4). A project that declares no owners is asked nothing;
     // one that declares them under `[[owners.area]]` demands an owner map in the handoff when the
     // change crosses two owners or more — the system mirrors the organization, so a change that
@@ -4412,7 +4439,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "task",
                 "fail",
                 &format!(
-                    "no check command: `harness dod attest {} --evidence \"<what you did, where the proof is>\"`",
+                    "no check command: `harness dod attest {} --evidence \"<what was checked: E-… of a run that passed, or M-…>\"`",
                     item.id
                 ),
                 "",
@@ -4435,6 +4462,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .map(|(id, _)| id.to_string())
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
+        .chain(std::iter::once(crate::loosened::ITEM.to_string()))
         .collect();
     results.retain(|item| {
         // A per-repository verdict carries its repository as a suffix: `pushed@api`.

@@ -45,12 +45,14 @@ fn expected_delivery_requires_a_write_to_the_requested_target() {
         );
     };
     let attest = || {
+        let shown = cli(&["prove", "--", "test", "-d", "."]);
+        let shown = &shown[shown.find("E-").unwrap()..][..17];
         cli(&[
             "dod",
             "attest",
             "D1",
             "--evidence",
-            "Reviewed the release notes",
+            shown,
         ]);
         cli(&["checkpoint", "-m", "Release notes reviewed"]);
     };

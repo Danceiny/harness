@@ -1013,9 +1013,9 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required(
                     "evidence",
-                    "what you observed, and where (an evidence id, a URL, a file)",
+                    "what was checked, naming a run that passed (E-…) or the human's message that confirms it (M-…)",
                 ),
-                opt("review", "digest from dod review, required for a reviewed item"),
+                opt("review", "digest from dod review (or, for checks, from dod check), required for a reviewed item"),
                 task_opt(),
             ],
             vec![text("item", "")],

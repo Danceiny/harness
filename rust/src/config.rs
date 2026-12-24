@@ -38,6 +38,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "archive",
     "retention",
     "resources",
+    "lanes",
     "auth",
     "stop",
     "memory",
@@ -253,6 +254,22 @@ impl Default for Retention {
         Self {
             evidence_days: EVIDENCE_FLOOR_DAYS,
         }
+    }
+}
+
+/// Tasks worked on in the background, each in its own worktree ([`crate::lanes`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lanes {
+    /// How many work at once on this machine; 0 goes by the time mode of the task.
+    pub most: usize,
+    /// Let Orca make the worktree and show the lane, when the front session runs in Orca.
+    pub orca: bool,
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self { most: 0, orca: true }
     }
 }
 
@@ -549,6 +566,7 @@ pub struct EngineerConfig {
     pub task_recall: TaskRecallConfig,
     pub update: UpdateConfig,
     pub resources: Resources,
+    pub lanes: Lanes,
     /// Channel grades by domain × stack (P5–P9 profiles).
     #[serde(default)]
     pub profiles: Vec<GradeProfile>,
@@ -625,6 +643,7 @@ impl Default for EngineerConfig {
             environments: Environments::default(),
             update: UpdateConfig::default(),
             resources: Resources::default(),
+            lanes: Lanes::default(),
             stop: StopConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty

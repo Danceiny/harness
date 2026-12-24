@@ -337,6 +337,26 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 
 `harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
 
+### 通道：同时在后台做几个任务
+
+一个会话可以继续和你对话，其他任务在后台推进：
+
+```sh
+harness task new "Export as CSV" --no-focus --check "exports :: make test-export"
+harness lane start T-export T-retry     # a worktree, a branch and a headless agent for each
+harness lane list                       # how each stands
+harness lane wait                       # returns when one has something to tell; run it in the background
+harness lane stop T-retry               # ends the worker, keeps its work
+```
+
+- **互相隔离。** 每条通道有自己的工作树和分支（在检出旁边的 `<仓库>-lanes/` 里）、自己的 Agent 会话和交接。通道从最近一次提交开始，这里没提交的改动不在其中。
+- **数量有限。** 同时运行几条由任务的时间模式决定：没有截止时间为 2 条，超过一天为 4 条，其余为 3 条（[配置](configuration.zh-CN.md#engineertoml)里的 `[lanes] most` 可以固定这个数）。机器压力偏高时少一条，压力严重时不启动新的。其余排队，`harness lane list` 写明原因。
+- **按记录汇报。** 在这个检出里下一次发消息或开始会话时，每条通道的结果说一次：完成、未完成、受阻、中断，或有问题待答。「完成」指任务已关闭，并且完成标准在最终代码上重新检查通过；后台自己说完成不算。
+- **可以接着做。** 进程已经不在的通道显示为中断。再次运行 `harness lane start` 会在同一个工作树里从交接继续。
+- **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。
+
+前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
+
 因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 
 ## 记忆与教训

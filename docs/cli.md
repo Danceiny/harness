@@ -146,6 +146,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
 | `harness drive` | Hold a headless agent on the task until it is done, blocked or out of budget |
+| `harness lane start` | Work on tasks in the background, each in its own worktree; what exceeds the limit queues |
+| `harness lane list` | How each lane stands, by its task record and checks; `--all` for every checkout, `--json` |
+| `harness lane wait` | Return when a lane has something to tell |
+| `harness lane stop` | End lanes and keep their work |
 | `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft |
 
 ## Remember

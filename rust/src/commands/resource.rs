@@ -769,6 +769,12 @@ fn public_pressure(state: &Value, cfg: &PressureConfig) -> Value {
     })
 }
 
+/// `ok`, `elevated` or `critical`, as `harness resource status` shows it.
+pub(crate) fn pressure_level() -> Result<String> {
+    let state = observe_pressure(&root()?, &config(false)?.pressure)?;
+    Ok(state["level"].as_str().unwrap_or("ok").to_string())
+}
+
 /// Sample pressure, apply hysteresis and persist the state. Missing data reads as `ok`.
 fn observe_pressure(root: &Path, cfg: &PressureConfig) -> Result<Value> {
     let path = pressure_path(root);

@@ -1150,6 +1150,9 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
         let applied = apply_chat_decisions(run, &text, &mut notes);
+        if !applied && crate::correction::challenged(&text) {
+            notes.push(crate::correction::ADVICE.to_string());
+        }
         let added = inbox::add(
             run.project.as_ref().expect("the project is found"),
             &text,
@@ -1787,8 +1790,12 @@ fn task_in_scope(task: &Task, cwd: &Path, project_root: &Path) -> bool {
     if task.root.is_empty() {
         return true;
     }
-    if tasks::in_checkout(&task.root, project_root) {
+    if tasks::in_checkout(task, project_root) {
         return true;
+    }
+    // The path a LayerFS task was recorded at counts for as long as its Branch is the one mounted there.
+    if !task.workspace.is_empty() && !tasks::in_checkout(task, Path::new(&task.root)) {
+        return false;
     }
     util::realpath(cwd).starts_with(util::realpath(Path::new(&task.root)))
 }
@@ -1873,7 +1880,7 @@ fn next_in_queue(
     let mut runnable: Vec<Task> = tasks::all_tasks()?
         .into_iter()
         .filter(|other| {
-            tasks::in_checkout(&other.root, root)
+            tasks::in_checkout(other, root)
                 && !state.is_detached(&other.id)
                 && (other.state == "queued"
                     || (other.state == "paused" && other.hold.is_none()))
@@ -1910,7 +1917,11 @@ fn closed_done_this_session(project: &Project, state: &SessionState) -> bool {
     all.iter().any(|task| {
         task.state == "done"
             && task.closed.as_deref().is_some_and(|closed| closed >= since)
-            && util::realpath(Path::new(&task.root)) == here
+            && if task.workspace.is_empty() {
+                util::realpath(Path::new(&task.root)) == here
+            } else {
+                tasks::in_checkout(task, &project.root)
+            }
     })
 }
 
@@ -2956,6 +2967,24 @@ fn when_broken(run: &mut Run, error: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_layerfs_task_over_several_repositories_is_in_scope_only_on_its_branch() {
+        let mut home = crate::testutil::Home::new("hooks-layerfs-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        let (mounted, repo) = (computer.dir.path().join("m"), computer.dir.path().join("m/repo"));
+        crate::testutil::repository(&repo);
+        computer.mount(&[(&mounted, "shop/api", "a")]);
+        let mut task = super::Task {
+            root: mounted.to_string_lossy().into_owned(),
+            workspace: crate::tasks::workspace_of(&mounted),
+            ..super::Task::default()
+        };
+        assert!(super::task_in_scope(&task, &repo, &repo), "a repository under the task's root");
+        task.workspace = "another".into();
+        assert!(!super::task_in_scope(&task, &repo, &repo), "another Branch was mounted there");
+    }
+
     use std::fs;
 
     use serde_json::json;
@@ -4985,6 +5014,28 @@ mod tests {
         assert!(auth::requests(None, &["pending", "approved", "used"])
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn challenge_guidance_is_conditional_and_only_triaged_feedback_survives() {
+        let mut world = world();
+        let task = world.make_task("Check import", "3h", &["Existing rows survive"], &[]);
+        let project = Project::new(world.repo());
+        let first = world.hook("prompt", json!({"prompt": "怎么还会覆盖原有记录？"}));
+        assert!(first.stdout.contains("challenged assumption"), "{}", first.stdout);
+        assert_eq!(inbox::untriaged(&project, None).len(), 1);
+        let ordinary = world.hook("prompt", json!({"prompt": "Show the status"}));
+        assert!(!ordinary.stdout.contains("challenged assumption"));
+        assert!(!ordinary.stdout.contains("Task feedback ("));
+        inbox::triage_scoped(&project, "M-1", "feedback", &task, "Keep existing rows", "task", &[]).unwrap();
+        for event in ["prompt", "session-start"] {
+            let next = world.hook(event, json!({"prompt":"Continue", "source":"resume"}));
+            assert!(next.stdout.contains("Keep existing rows"), "{}", next.stdout);
+            assert!(!next.stdout.contains("怎么还会覆盖"));
+        }
+        inbox::triage(&project, "M-2", "change", &task, "New requirement").unwrap();
+        let after = world.hook("prompt", json!({"prompt":"Review"}));
+        assert!(!after.stdout.contains("Keep existing rows"));
     }
 
     #[test]

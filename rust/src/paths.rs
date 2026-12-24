@@ -156,7 +156,7 @@ impl Project {
     }
 }
 
-/// ``owner-repo`` from the origin URL, else the directory name.
+/// ``owner-repo`` from the origin URL, else the LayerFS project's name, else the directory name.
 pub fn derive_project_id(root: &Path) -> String {
     static ORIGIN: OnceLock<Regex> = OnceLock::new();
     let (code, url, _) = util::git(root, &["config", "--get", "remote.origin.url"]);
@@ -170,6 +170,9 @@ pub fn derive_project_id(root: &Path) -> String {
             return util::slugify(&format!("{}-{}", &found[1], &found[2]), 60);
         }
     }
+    if let Some(project) = crate::layerfs::project(root) {
+        return util::slugify(&project, 60);
+    }
     util::slugify(
         &util::realpath(root)
             .file_name()
@@ -182,6 +185,7 @@ pub fn derive_project_id(root: &Path) -> String {
 /// Where a checkout lives on this machine, as a short digest.
 ///
 /// Worktrees of one repository share a place; a copy of the repository somewhere else is another place.
+/// Every LayerFS Workspace of one project shares a place too, wherever it is mounted ([`crate::layerfs`]).
 /// What this engineer remembers about a project (standing grants, the accepted contract) is tied to the
 /// place, so a repository cannot inherit it by copying a file that names another project.
 pub fn place(root: &Path) -> String {
@@ -204,9 +208,18 @@ pub fn place(root: &Path) -> String {
                     Path::new(key).join(common)
                 };
             }
-            util::digest(&util::realpath(&anchor).to_string_lossy(), 8)
+            anchor_digest(&anchor, crate::layerfs::place)
         })
         .clone()
+}
+
+/// The digest that names `anchor`: its LayerFS name when it lies in a Workspace, else its path.
+fn anchor_digest(anchor: &Path, name: fn(&Path) -> Option<String>) -> String {
+    let path = util::realpath(anchor);
+    match name(&path) {
+        Some(name) => util::digest(&name, 8),
+        None => util::digest(&path.to_string_lossy(), 8),
+    }
 }
 
 /// Which checkout of a repository `root` is, as a short digest of its git directory.
@@ -214,7 +227,7 @@ pub fn place(root: &Path) -> String {
 /// The main checkout (`.git`) and every linked worktree (`.git/worktrees/<name>`) have their own
 /// git directory, so sibling worktrees of one repository get distinct ids while sharing the same
 /// engineer home and the same [`place`]. A directory outside any repository is its own checkout,
-/// identified by its path.
+/// identified by its path. In a LayerFS Workspace the Branch is the checkout, not the path it is mounted at.
 pub fn checkout(root: &Path) -> String {
     static CHECKOUTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     let key = root.to_string_lossy().into_owned();
@@ -237,7 +250,7 @@ pub fn checkout(root: &Path) -> String {
             } else {
                 dir.to_path_buf()
             };
-            util::digest(&util::realpath(&anchor).to_string_lossy(), 8)
+            anchor_digest(&anchor, crate::layerfs::checkout)
         })
         .clone()
 }

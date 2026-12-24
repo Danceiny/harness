@@ -84,6 +84,14 @@ every hook is silent. `HARNESS_HOOKS=off` silences them everywhere.
 | before compaction | Says what must survive the summary (Claude Code) |
 | session end | Keeps the transcript with the evidence |
 
+On hosts that forward prompt hook output, some Chinese and English challenges (such as “Are you sure?”)
+ask the agent to check the premise, explain the evidence and impact, and fix and verify mistakes within
+the existing authorization. A question grants no permission. Block quotes and fenced examples are skipped.
+
+When the agent records confirmed feedback for the active task with `--kind feedback --scope task --note`,
+subsequent prompts and briefs include a short excerpt of the latest task note. A later change, decision
+or stop triaged for that task retires the reminder. Ordinary questions need no feedback note.
+
 A hook written at user or local scope starts the binary that wrote it, by absolute path, never whichever
 `harness` comes first on a PATH: the agent tool's PATH is often not your shell's. The skill a tool gets is a
 file harness writes from the skill compiled into the binary; it ends with harness's mark, so the next harness
@@ -321,6 +329,20 @@ goes through `curl` on PATH (no Rust TLS dependency) — covered by
 `rust/tests/openviking_live.sh` against `OPENVIKING_URL` (official container
 `ghcr.io/volcengine/openviking`); not part of default `make verify`. Mem0 is reserved as an
 experimental second backend only; see [landscape](integrations-landscape.md).
+
+## LayerFS — workspace identity
+
+In a LayerFS Workspace mounted on this computer (`layerfs workspace mount <project> <branch> --host`),
+standing grants and the accepted contract follow the LayerFS project, and the task in hand follows the
+Branch, whatever path it is mounted at. There is nothing to install: harness asks `layerfs workspace list`
+when the directory is a LayerFS mount. `layerfs` has to be on the `PATH` and see the same `LAYERFS_ROOT` as
+the mount; when it does not, the contract waits for your approval instead of being trusted.
+
+**What was run.** LayerFS 2.0.0 built from source, on Linux: two Branches of one project mounted at once, one
+moved to another path, a third mounted at the path it left, and a mount whose records could not be read.
+**Not run:** macOS (the code there is untested), and harness inside a LayerFS Sandbox, where this computer's
+records are out of reach and every Workspace is expected to ask. Evidence is still bound to the git tree, not to a LayerFS
+Commit, and LayerFS's own destructive commands have no tripwires.
 
 ## Orca and CC Switch — `coexist`
 

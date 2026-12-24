@@ -318,7 +318,9 @@ remembers the contract it accepted for each checkout, and compares:
   dispute keeps the task from closing.
 - `harness init --accept`, run by you, takes the file as it stands.
 
-The first time harness sees a checkout it accepts what it finds: there is nothing earlier to compare with.
+The first time harness sees a repository it accepts what it finds: there is nothing earlier to compare with.
+A worktree seen later is compared with what was accepted in its siblings: the same terms or stricter ones are
+taken at once, and looser ones are a question. The Branches of one LayerFS project are siblings in the same way.
 
 The accepted contract is kept per checkout: accepting or tightening it in one worktree does not change what
 is accepted in a sibling worktree, and a weakening asked in one worktree is a question for that checkout —

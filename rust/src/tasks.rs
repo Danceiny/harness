@@ -116,6 +116,10 @@ pub struct Task {
     /// when the work spans repositories. Never a file inside a repository — the record lives in the
     /// engineer home.
     pub root: String,
+    /// The LayerFS Branch the task works on, as [`paths::checkout`] names it: there `root` is only where
+    /// the Branch was last mounted. Empty, and kept out of the record, everywhere else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub workspace: String,
     /// Where every git repository under the root stood when the task began.
     pub baselines: Vec<Baseline>,
     /// Parent task when this record was created with `harness task fork`.
@@ -341,6 +345,7 @@ impl Default for Task {
             hold: None,
             removed: Vec::new(),
             root: String::new(),
+            workspace: String::new(),
             baselines: Vec::new(),
             parent: None,
             forks: Vec::new(),
@@ -901,7 +906,32 @@ pub fn load(task_id: &str) -> Result<Task> {
     let mut task: Task = serde_json::from_value(value.clone())
         .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     task.loaded = Some(value);
+    follow_mount(std::slice::from_mut(&mut task));
     Ok(task)
+}
+
+/// What [`Task::workspace`] records for a task that works at `root`.
+pub fn workspace_of(root: &Path) -> String {
+    if crate::layerfs::known(root) {
+        paths::checkout(root)
+    } else {
+        String::new()
+    }
+}
+
+/// A LayerFS Branch is mounted where its user likes, and elsewhere the next time: a task whose Branch is
+/// the one this process is in works here, whatever path its record last had.
+fn follow_mount(tasks: &mut [Task]) {
+    if tasks.iter().all(|task| task.workspace.is_empty()) {
+        return;
+    }
+    let here = cwd_root();
+    let checkout = paths::checkout(&here);
+    for task in tasks {
+        if task.workspace == checkout {
+            task.root = here.to_string_lossy().into_owned();
+        }
+    }
 }
 
 fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
@@ -965,6 +995,7 @@ pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
             }
         }
     }
+    follow_mount(&mut found);
     Ok(found)
 }
 
@@ -1255,14 +1286,18 @@ pub fn focus_problem() -> String {
     focus_problem_in(&cwd_root())
 }
 
-/// Whether a task rooted at `task_root` belongs to the checkout at `root`: the same directory, or
-/// another directory of the same git checkout. The main checkout and its linked worktrees are
-/// different checkouts of one repository, so neither takes the other's work.
-pub fn in_checkout(task_root: &str, root: &Path) -> bool {
-    if task_root.is_empty() {
+/// Whether `task` belongs to the checkout at `root`: rooted at the same directory, or at another
+/// directory of the same git checkout. The main checkout and its linked worktrees are different
+/// checkouts of one repository, so neither takes the other's work. A task of a LayerFS Branch belongs
+/// to that Branch, not to whatever is mounted at its old path now.
+pub fn in_checkout(task: &Task, root: &Path) -> bool {
+    if !task.workspace.is_empty() {
+        return task.workspace == paths::checkout(root);
+    }
+    if task.root.is_empty() {
         return false;
     }
-    let task_root = Path::new(task_root);
+    let task_root = Path::new(&task.root);
     if util::realpath(task_root) == util::realpath(root) {
         return true;
     }
@@ -1932,6 +1967,7 @@ fn spawn_lineage(
         hold: None,
         removed: Vec::new(),
         root: parent.root.clone(),
+        workspace: parent.workspace.clone(),
         baselines: parent.baselines.clone(),
         parent: Some(parent.id.clone()),
         forks: Vec::new(),
@@ -2267,6 +2303,7 @@ pub fn create(
         hold: None,
         removed: Vec::new(),
         root: chosen.to_string_lossy().into_owned(),
+        workspace: workspace_of(&chosen),
         baselines: baselines(&chosen),
         parent: None,
         forks: Vec::new(),
@@ -3185,9 +3222,16 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
             )?;
         }
     }
+    // Taking a task in hand on another LayerFS Branch moves the work there: that is where it is checked.
+    let workspace = workspace_of(root);
+    let moved = !workspace.is_empty() && workspace != task.workspace;
+    if moved {
+        task.workspace = workspace;
+        task.root = root.to_string_lossy().into_owned();
+    }
     set_focus_in(root, &task.id)?;
     let session = current_session();
-    let session_changed = task.session != session;
+    let session_changed = moved || task.session != session;
     if session_changed {
         task.session = session;
     }
@@ -3927,6 +3971,13 @@ fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
 /// With `run=false` nothing is executed: command items pass only from a receipt for exactly this
 /// tree, which is what the stop hook needs.
 pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> {
+    if !task.workspace.is_empty() && !in_checkout(task, root) {
+        bail!(
+            "{} works on a LayerFS Branch that is not mounted at {}: run this in that Branch's workspace",
+            task.id,
+            root.display()
+        );
+    }
     let project = Project::new(root);
     let cfg = project.config()?;
     let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
@@ -7894,6 +7945,49 @@ mod tests {
     }
 
     #[test]
+    fn a_layerfs_branch_keeps_its_place_and_its_task_wherever_it_is_mounted() {
+        let mut home = Home::new("tasks-layerfs-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        // The names are kept per process and path: each step of the story has paths of its own.
+        let at = |name: &str| {
+            let path = computer.dir.path().join(name);
+            crate::testutil::repository(&path);
+            util::realpath(&path)
+        };
+        let (a, b, moved) = (at("a"), at("b"), at("moved"));
+        computer.mount(&[(&a, "shop/api", "a"), (&b, "shop/api", "b"), (&moved, "shop/api", "a")]);
+        assert_eq!(paths::place(&a), paths::place(&b), "one project is one place");
+        assert_ne!(paths::checkout(&a), paths::checkout(&b), "a Branch is a checkout");
+        assert_eq!(paths::checkout(&a), paths::checkout(&moved), "wherever it is mounted");
+        assert!(!paths::is_main_checkout(&a));
+        let key = |root: &Path| crate::auth::project_key(Some(&Project::new(root)));
+        assert_eq!(key(&a), key(&b), "a standing grant covers every Branch of the project");
+
+        home.set_more("HARNESS_PROJECT", a.to_str().unwrap());
+        let task = create(&a, None, "On a", "", "", None, true, &[], &[], &[], None).unwrap();
+        assert_eq!(task.workspace, paths::checkout(&a));
+        assert_eq!(get_focus_in(&moved), task.id, "the focus follows the Branch");
+        assert_eq!(get_focus_in(&b), "");
+        // The path the record names now holds another Branch.
+        let stale = Task {
+            root: b.to_string_lossy().into_owned(),
+            ..task.clone()
+        };
+        assert!(!in_checkout(&stale, &b), "a path does not make another Branch's task this one's");
+        let error = evaluate(&b, &stale, false).unwrap_err();
+        assert!(error.message.contains("not mounted at"), "{}", error.message);
+        // Read in the Branch's new Workspace, the record works there.
+        home.set_more("HARNESS_PROJECT", moved.to_str().unwrap());
+        assert_eq!(Path::new(&load(&task.id).unwrap().root), moved);
+        // Taken in hand on another Branch, it moves there.
+        home.set_more("HARNESS_PROJECT", b.to_str().unwrap());
+        let mut taken = load(&task.id).unwrap();
+        focus_in(&b, &mut taken, "").unwrap();
+        assert!(in_checkout(&load(&task.id).unwrap(), &b));
+    }
+
+    #[test]
     fn sibling_worktrees_are_distinct_checkouts_of_one_place() {
         let (_home, root) = sandbox("tasks-checkout-");
         let wt = linked_worktree(&root, "sibling");
@@ -7920,9 +8014,13 @@ mod tests {
             wt_id,
             "a subdirectory belongs to the same checkout"
         );
-        assert!(in_checkout(&root.to_string_lossy(), &root));
-        assert!(!in_checkout(&root.to_string_lossy(), &wt));
-        assert!(in_checkout(&wt.to_string_lossy(), &wt));
+        let rooted = |root: &Path| Task {
+            root: root.to_string_lossy().into_owned(),
+            ..Task::default()
+        };
+        assert!(in_checkout(&rooted(&root), &root));
+        assert!(!in_checkout(&rooted(&root), &wt));
+        assert!(in_checkout(&rooted(&wt), &wt));
     }
 
     #[test]

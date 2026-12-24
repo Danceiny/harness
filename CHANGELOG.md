@@ -30,6 +30,11 @@ All notable changes to this project are recorded here. The format follows
 - **See which scripts hide a command that asks.** harness reads what `make <target>`, `npm run <script>` and shell
   scripts of the project would run. It does not ask yet: `harness doctor` names the entry points that hold such a
   command, `harness retro` counts the ones that ran, and you decide which get a rule.
+- **Work follows a LayerFS Branch, not the path it is mounted at.** In a LayerFS Workspace mounted on this
+  computer, approvals and the accepted contract cover the whole LayerFS project, and the task in hand stays with
+  its Branch when the Branch is mounted somewhere else. A Workspace harness cannot identify waits for your
+  approval of its contract. Run on Linux with LayerFS 2.0.0; macOS and LayerFS Sandboxes are not tested
+  (→ [LayerFS](docs/integrations.md#layerfs--workspace-identity)).
 
 ### Changed
 
@@ -44,6 +49,10 @@ All notable changes to this project are recorded here. The format follows
   the change has fewer tests or assertions or more skipped ones. A separate agent session or the human looks, and
   `harness dod attest checks --review <digest>` records it. **If you relied on it:** `[dod] disable = ["checks"]` turns
   the item off (→ [concepts](docs/concepts.md)).
+- **A new worktree no longer gets around the accepted contract.** Its first contract used to be trusted whatever it
+  said, so weakening `verify` in a fresh worktree passed without a question. It is now compared with what you
+  accepted in the repository's other checkouts: the same or stricter is taken at once, looser asks you.
+  **If you relied on it:** a worktree whose `.harness/project.toml` demands less than its siblings' needs one approval.
 - **Long command lines are checked faster.** What each built-in tripwire can begin with is worked out once, not for
   every command on the line. 14,000 chained commands: 2.4 s to 0.35 s in a debug build.
 - **A red line is explained before you are asked, and approved by naming its target.** The agent first files

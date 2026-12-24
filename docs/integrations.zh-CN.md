@@ -54,6 +54,10 @@ hook **默认放行**：畸形输入、未知事件或 harness 内部崩溃永�
 | 压缩前 | 说明摘要中必须保留什么（Claude Code） |
 | 会话结束 | 把会话记录与证据一同保存 |
 
+在会把提示词钩子输出交给助手的宿主里，部分中英文质疑（如“怎么还会覆盖原有记录？”）会触发核实提示。助手应核对前提，说明依据和影响。若有错误，在已授权范围内修复并验证。反问本身不构成授权。引用行和围栏代码块中的示例不触发这条提示。
+
+助手把已确认的反馈归到当前任务（`--kind feedback --scope task --note`）后，后续提示和简报会带上最近一条任务备注的摘要。同一任务后续归类为变更、决定或停止时，旧提示失效。普通提问无需这样记录。
+
 在 user 或 local 范围写入的 hook 用绝对路径启动写它的二进制，绝不使用 PATH 上碰巧排在前面的 `harness`：Agent 工具的 PATH 经常不是你的 shell 的。工具拿到的 skill 是 harness 用编译进二进制的 skill 写出的文件；它以 harness 的标记结尾，所以下一个 harness 会替换它，别人写的文件永不被触碰。
 
 Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `install.sh` 放置的位置（`~/.local/share/harness/bin/harness`；`HARNESS_BIN` 可指定别处），再找 `PATH`。都没有时，hook 什么也不做：在 stderr 上说如何安装，并以 0 退出——hook 默认放行。
@@ -210,6 +214,12 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 `backend = "auto"` 且没有 `url` 时，harness 使用 `ov` CLI 配置的服务器。服务器宕机从不阻止工作：文件仍然是事实来源。
 
 **已验证（契约 mock）：** 公开 HTTP API 由 `bridge::openviking` 测试中的 crate 内替身服务器演练（find/sessions/commit）。普通 `http://` 用 std 客户端；`https://` 通过 PATH 上的 `curl`（无 Rust TLS 依赖）——由 `https_urls_are_routed_through_curl_on_path` 覆盖。**真实服务器：** 针对 `OPENVIKING_URL` 的可选 `rust/tests/openviking_live.sh`（官方容器 `ghcr.io/volcengine/openviking`）；不属于默认 `make verify`。Mem0 仅保留为试验性第二后端；见[全景](integrations-landscape.zh-CN.md)。
+
+## LayerFS — 工作区身份
+
+在本机挂载的 LayerFS Workspace（`layerfs workspace mount <project> <branch> --host`）里，常设授权和已接受的契约跟随 LayerFS 项目，手头任务跟随分支，与挂载路径无关。不需要安装什么：目录是 LayerFS 挂载时，harness 会询问 `layerfs workspace list`。`layerfs` 要在 `PATH` 上，并且看到与挂载时相同的 `LAYERFS_ROOT`；否则契约会等你批准，而不是直接被信任。
+
+**跑过什么。** 从源码构建的 LayerFS 2.0.0，Linux：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试），以及在 LayerFS Sandbox 内运行 harness——那里读不到本机记录，预计每个 Workspace 都会询问。证据仍绑定 git 树，不绑定 LayerFS Commit；LayerFS 自己的破坏性命令还没有绊线。
 
 ## Orca 与 CC Switch — `coexist`
 

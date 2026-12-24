@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.taste.exposure.dataset/v1",
+  "title": "Taste T10 participant-level exposure dataset (synthetic rehearsal or imported)",
+  "description": "A participant x arm x timepoint dataset. Synthetic rehearsal data is always marked synthetic=true and simulated=true and can never be reported as human results.",
+  "type": "object",
+  "required": ["schema", "id", "synthetic", "status", "protocol_sha256", "seed", "n_per_arm", "arms", "timepoints", "participants"],
+  "properties": {
+    "schema": {"const": "harness.taste.exposure.dataset/v1"},
+    "id": {"type": "string", "minLength": 1},
+    "synthetic": {"const": true},
+    "simulated": {"type": "boolean"},
+    "source": {"type": "string", "minLength": 1},
+    "status": {"enum": ["pending_real_audience"]},
+    "protocol_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "seed": {"type": "integer"},
+    "n_per_arm": {"type": "integer", "minimum": 1},
+    "arms": {"type": "array", "minItems": 3, "uniqueItems": true, "items": {"enum": ["full_screen_glass", "partial_glass", "no_glass"]}},
+    "timepoints": {"type": "array", "minItems": 5, "uniqueItems": true, "items": {"enum": ["T0", "T1", "T2", "T3", "T_re"]}},
+    "participants": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/participant"}}
+  },
+  "$defs": {
+    "participant": {
+      "type": "object",
+      "required": ["participant_id", "arm", "synthetic", "exposures"],
+      "properties": {
+        "participant_id": {"type": "string", "pattern": "^[a-z_]+-p[0-9]+$"},
+        "arm": {"enum": ["full_screen_glass", "partial_glass", "no_glass"]},
+        "synthetic": {"const": true},
+        "simulated": {"type": "boolean"},
+        "churned": {"type": "boolean"},
+        "exposures": {"type": "array", "minItems": 5, "items": {"$ref": "#/$defs/exposure"}}
+      }
+    },
+    "exposure": {
+      "type": "object",
+      "required": ["timepoint", "day", "missing", "churned", "completed", "synthetic"],
+      "properties": {
+        "timepoint": {"enum": ["T0", "T1", "T2", "T3", "T_re"]},
+        "day": {"type": "integer", "minimum": 0},
+        "missing": {"type": "boolean"},
+        "churned": {"type": "boolean"},
+        "completed": {"type": "boolean"},
+        "synthetic": {"const": true},
+        "choice_gap": {"type": ["integer", "null"]},
+        "task_time_s": {"type": ["number", "null"]},
+        "readability_rating": {"type": ["number", "null"]},
+        "readability_errors": {"type": ["integer", "null"]},
+        "fatigue_reason_text": {"type": ["string", "null"]},
+        "fatigue_reason_cause": {"type": "string"},
+        "fatigue_reason_classified": {"type": ["object", "null"]}
+      }
+    }
+  }
+}

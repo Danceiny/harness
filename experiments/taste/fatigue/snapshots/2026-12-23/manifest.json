@@ -1,0 +1,497 @@
+{
+  "api": "https://hn.algolia.com/api/v1",
+  "as_of": "2026-12-24T00:24:53Z",
+  "entries": [
+    {
+      "bytes": 3186,
+      "fetched_at": "2026-12-24T00:23:52Z",
+      "http_status": 200,
+      "id": "item-49044238",
+      "item_id": 49044238,
+      "kind": "item",
+      "raw_path": "raw/item-49044238.json.txt",
+      "role": "reference: notch/Liquid Glass negativity is not glassmorphism fatigue; children 49044499 and 49045145 travel with it",
+      "sha256": "bd63527d5c54bca3e0ff50b00a41be30bbf27008e348494c63c8da6202f2d708",
+      "url": "https://hn.algolia.com/api/v1/items/49044238",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:23:54 GMT"
+      }
+    },
+    {
+      "bytes": 440,
+      "fetched_at": "2026-12-24T00:23:56Z",
+      "http_status": 200,
+      "id": "item-47807730",
+      "item_id": 47807730,
+      "kind": "item",
+      "raw_path": "raw/item-47807730.json.txt",
+      "role": "reference: template/sameness (cliché) about glassmorphism",
+      "sha256": "09e077987065bfefe90e07ffdc58155f91cdb17d352fda9d6840cb4a7ab862a8",
+      "url": "https://hn.algolia.com/api/v1/items/47807730",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:23:57 GMT"
+      }
+    },
+    {
+      "bytes": 297,
+      "fetched_at": "2026-12-24T00:23:59Z",
+      "http_status": 200,
+      "id": "item-45690934",
+      "item_id": 45690934,
+      "kind": "item",
+      "raw_path": "raw/item-45690934.json.txt",
+      "role": "reference: positive preference for glassmorphism",
+      "sha256": "3540bf0b17a6bf0967eb70e9468f49695729d2bd3972f24e386ac74a83285bf6",
+      "url": "https://hn.algolia.com/api/v1/items/45690934",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:01 GMT"
+      }
+    },
+    {
+      "bytes": 5579,
+      "fetched_at": "2026-12-24T00:24:03Z",
+      "http_status": 200,
+      "id": "search-2024",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 4,
+        "nbHits": 4,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": "created_at_i>=1704067200,created_at_i<1735689600",
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2024-01-01T00:00:00Z..2024-12-31T23:59:59Z"
+      },
+      "raw_path": "raw/search-2024.json.txt",
+      "sha256": "fbac5a05af333877b481482f8b3be81b8269e45cab76cd590d4f0b970924c09d",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0&numericFilters=created_at_i%3E%3D1704067200%2Ccreated_at_i%3C1735689600",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:05 GMT"
+      }
+    },
+    {
+      "bytes": 41226,
+      "fetched_at": "2026-12-24T00:24:07Z",
+      "http_status": 200,
+      "id": "search-2025",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 17,
+        "nbHits": 17,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": "created_at_i>=1735689600,created_at_i<1767225600",
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2025-01-01T00:00:00Z..2025-12-31T23:59:59Z"
+      },
+      "raw_path": "raw/search-2025.json.txt",
+      "sha256": "c7712fd10f781cefcd5bcfd19222ccd79e8b85f83b5a4b3776cb97a1409160b6",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0&numericFilters=created_at_i%3E%3D1735689600%2Ccreated_at_i%3C1767225600",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:09 GMT"
+      }
+    },
+    {
+      "bytes": 52362,
+      "fetched_at": "2026-12-24T00:24:12Z",
+      "http_status": 200,
+      "id": "search-2026",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 19,
+        "nbHits": 19,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": "created_at_i>=1767225600,created_at_i<1798045200",
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2026-01-01T00:00:00Z..2026-12-23T17:00:00Z"
+      },
+      "raw_path": "raw/search-2026.json.txt",
+      "sha256": "75fe6a5fee0cb0ec52fa1ddf29b1867d9063b44066be1fba785d193a8fb68b6c",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0&numericFilters=created_at_i%3E%3D1767225600%2Ccreated_at_i%3C1798045200",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:13 GMT"
+      }
+    },
+    {
+      "bytes": 107980,
+      "fetched_at": "2026-12-24T00:24:16Z",
+      "http_status": 200,
+      "id": "search-2024-2026-freeze",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 43,
+        "nbHits": 43,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": "created_at_i>=1704067200,created_at_i<1798045200",
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2024-01-01T00:00:00Z..2026-12-23T17:00:00Z"
+      },
+      "raw_path": "raw/search-2024-2026-freeze.json.txt",
+      "sha256": "2010f4f15dfeea905b5ff13349716edeb9a29b7d12895db6bcc8716a94b00ba0",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0&numericFilters=created_at_i%3E%3D1704067200%2Ccreated_at_i%3C1798045200",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:20 GMT"
+      }
+    },
+    {
+      "bytes": 99083,
+      "fetched_at": "2026-12-24T00:24:22Z",
+      "http_status": 200,
+      "id": "search-2024-2026-1224",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 39,
+        "nbHits": 39,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": "created_at_i>=1704067200,created_at_i<1798070400",
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2024-01-01T00:00:00Z..2026-12-24T00:00:00Z"
+      },
+      "raw_path": "raw/search-2024-2026-1224.json.txt",
+      "sha256": "56c42fb3c4b8ac33937b42ef1f5030737bc6f44f30b996a21bef0bb079d0c568",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0&numericFilters=created_at_i%3E%3D1704067200%2Ccreated_at_i%3C1798070400",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:23 GMT"
+      }
+    },
+    {
+      "bytes": 124757,
+      "fetched_at": "2026-12-24T00:24:26Z",
+      "http_status": 200,
+      "id": "search-alltime",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 50,
+        "nbHits": 50,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": null,
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "all-time (no created_at_i filter)"
+      },
+      "raw_path": "raw/search-alltime.json.txt",
+      "sha256": "f85f247268a293b14b292bc8e54008cf02257333b06af6f3c73fcf5cc8106596",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:27 GMT"
+      }
+    },
+    {
+      "bytes": 57277,
+      "fetched_at": "2026-12-24T00:24:30Z",
+      "http_status": 200,
+      "id": "search-2024-2026-freeze-p0",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 20,
+        "hits_returned": 20,
+        "nbHits": 42,
+        "nbPages": 3,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 20,
+        "numericFilters": "created_at_i>=1704067200,created_at_i<1798045200",
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2024-01-01T00:00:00Z..2026-12-23T17:00:00Z"
+      },
+      "raw_path": "raw/search-2024-2026-freeze-p0.json.txt",
+      "sha256": "cb6c133c342a3a71e6ba444b0b587623a9d97d65bc03775f7372fd6d8d95a712",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=20&page=0&numericFilters=created_at_i%3E%3D1704067200%2Ccreated_at_i%3C1798045200",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:36 GMT"
+      }
+    },
+    {
+      "bytes": 47235,
+      "fetched_at": "2026-12-24T00:24:38Z",
+      "http_status": 200,
+      "id": "search-2024-2026-freeze-p1",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 20,
+        "hits_returned": 20,
+        "nbHits": 43,
+        "nbPages": 3,
+        "page": 1
+      },
+      "query": {
+        "hitsPerPage": 20,
+        "numericFilters": "created_at_i>=1704067200,created_at_i<1798045200",
+        "page": 1,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2024-01-01T00:00:00Z..2026-12-23T17:00:00Z"
+      },
+      "raw_path": "raw/search-2024-2026-freeze-p1.json.txt",
+      "sha256": "63ae3785bf31dedcfd61cc605eb2a3ce1cc504f5e23fcd8d9f6cc3b386f32f22",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=20&page=1&numericFilters=created_at_i%3E%3D1704067200%2Ccreated_at_i%3C1798045200",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:39 GMT"
+      }
+    },
+    {
+      "bytes": 4540,
+      "fetched_at": "2026-12-24T00:24:41Z",
+      "http_status": 200,
+      "id": "search-2024-2026-freeze-p2",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 20,
+        "hits_returned": 3,
+        "nbHits": 43,
+        "nbPages": 3,
+        "page": 2
+      },
+      "query": {
+        "hitsPerPage": 20,
+        "numericFilters": "created_at_i>=1704067200,created_at_i<1798045200",
+        "page": 2,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "2024-01-01T00:00:00Z..2026-12-23T17:00:00Z"
+      },
+      "raw_path": "raw/search-2024-2026-freeze-p2.json.txt",
+      "sha256": "3ac4c786ac29e876fa7c7724bd45e5878c243eca6752efde8b3e486e577a1d64",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=20&page=2&numericFilters=created_at_i%3E%3D1704067200%2Ccreated_at_i%3C1798045200",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:42 GMT"
+      }
+    },
+    {
+      "bytes": 103023,
+      "fetched_at": "2026-12-24T00:24:45Z",
+      "http_status": 200,
+      "id": "search-alltime-hpp40",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 40,
+        "hits_returned": 40,
+        "nbHits": 43,
+        "nbPages": 2,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 40,
+        "numericFilters": null,
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "all-time (no created_at_i filter)"
+      },
+      "raw_path": "raw/search-alltime-hpp40.json.txt",
+      "sha256": "3352ac800d13e21483fa2a367ea6c118ce20bbc7876acc0e9c6d770f6e1a2b54",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=40&page=0",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:47 GMT"
+      }
+    },
+    {
+      "bytes": 120584,
+      "fetched_at": "2026-12-24T00:24:49Z",
+      "http_status": 200,
+      "id": "search-upper-1224",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 48,
+        "nbHits": 48,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": "created_at_i<1798070400",
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "..2026-12-24T00:00:00Z (upper bound only)"
+      },
+      "raw_path": "raw/search-upper-1224.json.txt",
+      "sha256": "1c2cb5f06dde435b0130e84493c58e5a4b572568dd6081f3d7548ffc49f9a4bc",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0&numericFilters=created_at_i%3C1798070400",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:50 GMT"
+      }
+    },
+    {
+      "bytes": 124757,
+      "fetched_at": "2026-12-24T00:24:53Z",
+      "http_status": 200,
+      "id": "search-alltime-repeat",
+      "kind": "search",
+      "pagination": {
+        "exhaustive": {
+          "nbHits": false,
+          "typo": false
+        },
+        "exhaustiveNbHits": false,
+        "hitsPerPage": 100,
+        "hits_returned": 50,
+        "nbHits": 50,
+        "nbPages": 1,
+        "page": 0
+      },
+      "query": {
+        "hitsPerPage": 100,
+        "numericFilters": null,
+        "page": 0,
+        "query": "glassmorphism",
+        "tags": "comment",
+        "window": "all-time (no created_at_i filter); identical query re-fetched to record non-exhaustive drift"
+      },
+      "raw_path": "raw/search-alltime-repeat.json.txt",
+      "sha256": "f85f247268a293b14b292bc8e54008cf02257333b06af6f3c73fcf5cc8106596",
+      "url": "https://hn.algolia.com/api/v1/search_by_date?query=glassmorphism&tags=comment&hitsPerPage=100&page=0",
+      "version": {
+        "date": "Thu, 24 Dec 2026 00:24:54 GMT"
+      }
+    }
+  ],
+  "issue": 145,
+  "notes": [
+    "HN Algolia search is non-exhaustive: exhaustiveNbHits false means the count is a lead, not a total.",
+    "Public HN comment text only; no profiles, no e-mails, no personal data beyond the public author handle.",
+    "Non-exhaustive counts drift between requests: during reconnaissance (2026-12-24T02:50Z..04:20Z) these queries returned nbHits 49 at least once; the locked fetch saw 43/48/50 for the same queries, so 49 is recorded in reconnaissance_readings and not claimed as a locked page."
+  ],
+  "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "reconnaissance_readings": [
+    {
+      "exhaustiveNbHits": false,
+      "hits_per_page": 40,
+      "nbHits": 49,
+      "nbPages": 2,
+      "note": "all-time query, hitsPerPage=40; returned 49 once, 46/50 on other requests",
+      "numeric_filters": null,
+      "observed_at": "2026-12-24T03:02:00Z",
+      "query": "glassmorphism",
+      "tags": "comment"
+    },
+    {
+      "exhaustiveNbHits": false,
+      "hits_per_page": 100,
+      "nbHits": 49,
+      "nbPages": 1,
+      "note": "upper bound 2026-12-24T00:00:00Z only; returned 49 once, 43/48/50 on other requests",
+      "numeric_filters": "created_at_i<1798070400",
+      "observed_at": "2026-12-24T03:07:00Z",
+      "query": "glassmorphism",
+      "tags": "comment"
+    },
+    {
+      "exhaustiveNbHits": false,
+      "hits_per_page": 100,
+      "nbHits": 49,
+      "nbPages": 1,
+      "note": "all-time query, hitsPerPage=100; returned 49 once, 43/45/46/50 on other requests",
+      "numeric_filters": null,
+      "observed_at": "2026-12-24T04:17:00Z",
+      "query": "glassmorphism",
+      "tags": "comment"
+    }
+  ],
+  "reference_items": [
+    49044238,
+    47807730,
+    45690934
+  ],
+  "schema": "harness.taste.hn-manifest/v1",
+  "sleep_seconds": 1.2,
+  "user_agent": "harness-taste-t05/1.0 (+https://github.com/Danceiny/harness issue 145; public read-only)"
+}

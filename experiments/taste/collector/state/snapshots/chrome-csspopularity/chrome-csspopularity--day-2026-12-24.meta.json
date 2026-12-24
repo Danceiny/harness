@@ -1,0 +1,31 @@
+{
+  "bytes": 98358,
+  "committed_at": "2026-12-24T10:00:00Z",
+  "fetched_at": "2026-12-24T10:00:00Z",
+  "http_status": 200,
+  "issue": 143,
+  "items_omitted": 0,
+  "key": "chrome-csspopularity--day-2026-12-24",
+  "kind": "chrome_status_csspopularity",
+  "query": {
+    "method": "GET",
+    "params": {}
+  },
+  "raw_bytes": 98358,
+  "schema": "harness.taste.collector.snapshot/v1",
+  "series": "chrome-csspopularity",
+  "sha256": "90c5d33f95fd29ab502faf469ba3e75161d7db3dc35cb6b98b2fbfaa348016de",
+  "source_id": "chrome-csspopularity",
+  "url": "https://chromestatus.com/data/csspopularity",
+  "value": {
+    "bucket_id": 508,
+    "latest_date": "2026-12-22",
+    "latest_day_percentage": 0.38865407,
+    "property_name": "backdrop-filter",
+    "unit": "share_of_page_loads_ratio"
+  },
+  "version": {
+    "date": "locked"
+  },
+  "window": "day-2026-12-24"
+}

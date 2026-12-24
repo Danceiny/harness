@@ -488,3 +488,334 @@ fn the_taste_preference_replay_runs_end_to_end() {
         assert!(stdout.contains(line), "missing {line:?} in:\n{stdout}");
     }
 }
+
+#[test]
+fn the_taste_fatigue_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T05 fatigue tests");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/fatigue/tests/test_fatigue.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(&root)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/fatigue/tests/test_fatigue.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste fatigue tests:"))
+        .unwrap_or_else(|| panic!("no fatigue summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste fatigue tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T05 test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 36,
+        "expected at least 36 Taste T05 tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_49044238_notch_tiredness_is_not_liquid_glass_fatigue",
+        "test_49044499_redesign_disorientation_is_not_glassmorphism_fatigue",
+        "test_47807730_template_sameness_not_pure_fatigue",
+        "test_45690934_positive_preference_not_fatigue",
+        "test_47807730_and_45690934_keep_different_causes_and_contexts",
+        "test_each_cause_class_has_a_synthetic_rule_case",
+        "test_liquid_glass_is_never_folded_into_glassmorphism",
+        "test_ambiguous_items_are_flagged_unknown_and_never_a_verdict",
+        "test_model_pass_refused_without_declared_caps",
+        "test_model_stub_called_only_for_ambiguous_samples",
+        "test_duplicate_item_is_not_paid_twice",
+        "test_per_call_and_per_run_caps_are_enforced",
+        "test_precision_recall_agreement_and_abstentions_on_tiny_fixture",
+        "test_simulated_labels_never_calibrate_even_when_mmi_is_met",
+        "test_replay_references_pass_the_three_acceptances",
+        "test_replay_is_offline_no_sockets_no_urlopen",
+        "test_non_exhaustive_counts_are_leads_not_growth",
+        "test_missing_pages_are_unknown_never_zero_and_not_growth",
+        "test_dedupe_by_object_id_across_pages",
+        "test_t01_records_validate_and_keep_unknown_denominator_and_exhaustive_false",
+        "test_private_data_scan_passes_on_records_and_raw",
+        "test_replay_cli_prints_assertable_last_line",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+
+    // The replay shell script prints one assertable last line.
+    let replay_script = root.join("experiments/taste/fatigue/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&replay_script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/fatigue/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-fatigue-ok "),
+        "the fatigue replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=36/36"), "unexpected test count: {last}");
+    assert!(last.contains("refs=3"), "missing refs: {last}");
+    assert!(last.contains("exhaustive=false"), "missing exhaustive flag: {last}");
+    assert!(last.contains("windows="), "missing windows: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    assert!(
+        stdout.contains("ok - ref 49044238 object=notch attitude=negative cause=unrelated rule=R-NOTCH"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - ref 47807730 object=glassmorphism attitude=negative cause=template_sameness"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - ref 45690934 object=glassmorphism attitude=positive cause=preference"),
+        "{stdout}"
+    );
+}
+
+// --- Taste RSI T03 (#143): resumable, rate-limited incremental collector ---------------------
+// Runs `experiments/taste/collector/tests/test_collector.py` (offline: fake fetcher, fake clock,
+// fake sleep; zero network) and `experiments/taste/collector/replay.sh` (offline replay of the
+// committed demo state) with `PYTHONDONTWRITEBYTECODE=1`; asserts the summary lines, the
+// assertable last line and the required test names. Skipped with a message when no python3.
+
+#[test]
+fn the_taste_collector_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T03 collector tests");
+        return;
+    };
+    let script = root().join("experiments/taste/collector/tests/test_collector.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/collector/tests/test_collector.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste collector tests:"))
+        .unwrap_or_else(|| panic!("no collector summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste collector tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T03 collector test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 37,
+        "expected at least 37 Taste T03 collector tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_two_runs_in_the_same_window_second_does_zero_requests",
+        "test_crash_after_snapshot_before_cursor_adopts_without_refetch",
+        "test_403_disables_source_reports_it_and_other_sources_continue",
+        "test_403_after_good_snapshot_keeps_old_value_and_marks_stale",
+        "test_429_retry_after_sleeps_given_seconds_and_retry_succeeds",
+        "test_429_then_success_on_attempt_two",
+        "test_persistent_429_after_good_snapshot_keeps_old_value_and_marks_stale",
+        "test_empty_202_is_stale_with_reason_never_zero",
+        "test_empty_body_on_200_is_empty_202_and_never_zero",
+        "test_structure_drift_missing_day_percentage_is_refused_old_value_kept",
+        "test_structure_drift_renamed_property_is_refused",
+        "test_structure_drift_on_github_missing_total_count_is_refused",
+        "test_failed_fetch_keeps_old_value_and_marks_stale",
+        "test_incomplete_results_keeps_old_value_marks_stale_never_counts_partial",
+        "test_max_requests_one_stops_after_first_and_reports_budget_exhausted",
+        "test_max_requests_one_with_prior_value_keeps_old_value_stale",
+        "test_budget_exhausted_keeps_old_values_not_zero",
+        "test_zero_model_calls_zero_tokens_zero_cost_zero_human_minutes",
+        "test_daily_skips_fresh_weekly_refreshes_metrics_monthly_rechecks_history",
+        "test_monthly_reverify_against_locked_snapshot_reports_no_drift_and_is_deterministic",
+        "test_monthly_reverify_reports_changed_live_value_as_drift",
+        "test_run_writes_no_background_task_files",
+        "test_collector_has_no_scheduler_installation_code",
+        "test_replay_reads_only_state_and_snapshots_with_zero_fetcher_calls",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_collector_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T03 collector replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/collector/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/collector/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-collector-ok "),
+        "the collector replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=37/37"), "unexpected test count: {last}");
+    assert!(last.contains("requests=3"), "unexpected demo request count: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    assert!(
+        stdout.contains("ok - demo replay counts={'ok': 3} requests=3 bytes=16206 recovered=1"),
+        "missing demo replay line:\n{stdout}"
+    );
+}
+
+// --- T10 (#150): pre-registered repeated-exposure protocol with offline synthetic rehearsal ----
+// Runs `experiments/taste/exposure/tests/test_exposure.py` and `experiments/taste/exposure/replay.sh`
+// with `PYTHONDONTWRITEBYTECODE=1`; asserts the summary lines, the assertable last line and the
+// required test names. Standard library Python only; offline (no network, no model calls, no real
+// participants); rehearsal only — status stays pending_real_audience. Skipped with a message when
+// no python3 is on PATH.
+
+#[test]
+fn the_taste_exposure_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T10 exposure tests");
+        return;
+    };
+    let script = root().join("experiments/taste/exposure/tests/test_exposure.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/exposure/tests/test_exposure.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste exposure tests:"))
+        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste exposure tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T10 exposure test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 41,
+        "expected at least 41 Taste T10 exposure tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_protocol_is_frozen_and_hashed",
+        "test_editing_protocol_changes_hash_and_check_fails",
+        "test_protocol_has_required_preregistration_fields",
+        "test_sample_size_follows_the_declared_power_formula",
+        "test_three_arms_hold_content_and_interactions_equal",
+        "test_schedule_has_first_sight_repeat_and_delayed_retest",
+        "test_protocol_status_is_pending_real_audience",
+        "test_input_versions_match_samples_manifest",
+        "test_did_and_paired_bootstrap_on_tiny_fixture",
+        "test_missing_retest_is_unknown_not_zero",
+        "test_all_five_scenarios_are_recovered_by_the_predeclared_rules",
+        "test_fatigue_scenario_has_negative_did_ci",
+        "test_synthetic_status_never_verified",
+        "test_rehearsal_is_deterministic",
+        "test_t08_decay_weights_match_exposure_decay_factor",
+        "test_t05_taxonomy_classifies_reason_texts",
+        "test_simulated_judge_check_is_independent_and_marked_simulated",
+        "test_private_data_scan_passes_on_outputs_and_sources",
+        "test_no_network_or_model_imports",
+        "test_cli_protocol_prints_summary_and_pending_status",
+        "test_cli_rehearse_scenario_json_has_required_fields",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_exposure_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T10 exposure replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/exposure/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/exposure/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-exposure-ok "),
+        "the exposure replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=41/41"), "unexpected test count: {last}");
+    assert!(last.contains("scenarios=5"), "missing scenarios: {last}");
+    assert!(last.contains("recovered=5"), "missing recovered: {last}");
+    assert!(
+        last.contains("status=pending_real_audience"),
+        "missing pending status: {last}"
+    );
+    assert!(last.contains("synthetic=true"), "missing synthetic flag: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    for line in [
+        "ok - scenario first_sight_dislike  expected=first_sight_dislike  classified=first_sight_dislike",
+        "ok - scenario usability_issue      expected=usability_issue      classified=usability_issue",
+        "ok - scenario familiarity_gain     expected=familiarity_gain     classified=familiarity_gain",
+        "ok - scenario fatigue              expected=fatigue              classified=fatigue",
+        "ok - scenario null_effect          expected=null_effect          classified=null_effect",
+        "ok - states pending_real_audience synthetic=true simulated=true not_human_results=true",
+        "ok - deterministic replay: bundle identical across two runs",
+    ] {
+        assert!(stdout.contains(line), "missing {line:?} in:\n{stdout}");
+    }
+}

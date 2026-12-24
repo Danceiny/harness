@@ -16,6 +16,10 @@ All notable changes to this project are recorded here. The format follows
   hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
   on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
   before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
+- **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
+  **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
+  counts only for the request as it was shown, and an app that an agent started is refused. Off by default
+  (→ [allow the buttons](docs/desktop.md#allow-the-buttons)).
 - **Credentials by name (#198).** You register a credential once, with the place you already keep it: the system keychain,
   an environment variable, or a tool such as 1Password. `harness secret run --use <name> -- <command>` hands the value to
   that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
@@ -27,8 +31,8 @@ All notable changes to this project are recorded here. The format follows
   final tree. A lane that died is shown as interrupted and `harness lane resume` goes on. Inside Orca, Orca makes the worktree and shows the
   lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
 - **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
-  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
-  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
+  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON
+  and comes with an example recorded from a real run. Run on Linux only; macOS is untested
   (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
   nothing.
 - **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
@@ -76,6 +80,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Your approvals are protected under every path an agent may write.** With `HARNESS_HOME` set, a command could write
+  `$HARNESS_HOME/engineers/<name>/auth.json` and so approve itself. A program that named `~/.harness/…/secret-leases.json`
+  could allow itself a credential. Both are refused now.
 - **A handoff section added below the template's empty one is read.** It used to count as empty.
 - **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
   `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the

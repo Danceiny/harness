@@ -128,6 +128,7 @@ harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 - **在聊天里**，决定必须是整条消息：`approve R-…`、`deny R-…`，后面可选 `once` 或 `always`（`批准`、`同意`、`拒绝` 等也可用）。「approve R-… 然后部署」不算批准，系统会告诉你。「聊天只答复在它所在项目中提出的请求。没人正在输入的会话——无头运行、另一个 Agent 启动的 worker——永远不算你。`[auth] chat_approval = false` 可关闭聊天批准。
 - **在终端里**，命令必须由你运行。当 shell 属于 Agent 工具时 harness 以退出码 4 拒绝——见 [Agent 不能做什么](#agent-不能做什么)。
 - **通过你注册的桥**（`[auth] channels = ["…"]`）：从手机转发消息的聊天桥设置 `HARNESS_HUMAN_CHANNEL=<name>` 后，可以代表你决定。默认不注册任何桥。
+- **在[桌面 app](desktop.zh-CN.md) 里**，先在你自己的终端运行一次 `harness auth channel desktop`，之后按按钮即可批准一次或拒绝。红线仍要输入目标名。
 
 一次批准恰好覆盖那个请求，并在相同动作再次运行时消耗：同目录、同项目、同命令。未使用的批准四小时后过期（红线为三十分钟），未答复的请求二十四小时后过期（`approval_ttl_hours`、`request_ttl_hours`）。
 

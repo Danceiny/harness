@@ -157,6 +157,8 @@ or, for what is not a red line, the native prompt. The last word is the target, 
 - **Through a bridge** you registered (`[auth] channels = ["…"]`): a chat bridge that relays your messages
   from a phone sets `HARNESS_HUMAN_CHANNEL=<name>` and may then decide on your behalf. None is registered by
   default.
+- **In the [desktop app](desktop.md)**, once you have run `harness auth channel desktop` in your own terminal: a
+  button approves once or denies. A red line still needs its target typed.
 
 An approval covers exactly that request and is spent when the same action runs again: the same command, from
 the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request

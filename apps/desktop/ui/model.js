@@ -45,8 +45,19 @@ export function span(minutes) {
 
 export const minutesBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / 60_000
 
-/** The message that answers a request. Harness counts it only from the human, as a message of its own. */
-export function answer(word, id) {
+/** Whether the human has let this app pass on their answers. A CLI from before that has no such list. */
+export const mayAnswer = board => Boolean(board.channels?.includes('desktop')) && board.requests.every(one => one.digest)
+
+/** A credential's yes lasts as long as its title says, which may be longer than one use. */
+export const holds = one => one.origin === 'secret'
+
+/** A red line is approved by typing what it is about. */
+export const mustName = one => (one.level === 'red' ? one.target : '')
+
+export const named = (one, typed) => !mustName(one) || typed.trim().toLowerCase() === one.target.toLowerCase()
+
+/** The message that answers a request, for the chat. Harness counts it only as a message of its own. */
+export function answer(word, id, target = '') {
   if (!/^R-[\w-]+$/.test(id)) throw new Error(`not a request: ${id}`)
-  return word === 'approve' ? `approve ${id} once` : `deny ${id}`
+  return word === 'approve' ? ['approve', id, target, 'once'].filter(Boolean).join(' ') : `deny ${id}`
 }

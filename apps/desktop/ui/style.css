@@ -36,6 +36,9 @@ p { margin: 4px 0; overflow-wrap: anywhere; }
 button { font: inherit; font-size: 14px; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
 button:hover { border-color: var(--dim); }
 :focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+button.yes:not(:disabled) { background: var(--text); color: var(--ground); border-color: var(--text); }
+input { font: inherit; font-size: 14px; color: inherit; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; flex: 1 1 200px; min-width: 0; }
 button[aria-current] { border-color: var(--text); font-weight: 600; }
 ul { list-style: none; margin: 0; padding: 0; }
 code, pre, .id { font-family: ui-monospace, 'SF Mono', Menlo, 'DejaVu Sans Mono', monospace; font-size: 13px; overflow-wrap: anywhere; }
@@ -48,7 +51,7 @@ pre { margin: 8px 0; padding: 10px 12px; max-height: 320px; overflow: auto; whit
 .card.warn { border-color: var(--warn); }
 .card.bad { border-color: var(--bad); }
 .card > footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.card > footer .id { flex: 1; }
+.card > footer .id { flex: 1 0 auto; }
 nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 aside.card > button { margin-top: 10px; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 10px 0; }

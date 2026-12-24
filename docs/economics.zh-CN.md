@@ -104,7 +104,7 @@ judged_at       = closed | result.at | updated | created, for a closed task; els
 wall_total      = judged_at − created
 ask_open_sum    = union of sent-ask open spans, clipped at judged_at (`asks::waiting`)
 wall_reachable  = max(0, wall_total − ask_open_sum)
-clock_ok        = budget is neither or wall_reachable ≤ budget
+clock_ok        = budget is uncapped or wall_reachable ≤ budget
 ```
 
 **选了哪种口径，为什么。** 两种做法都行：按创建时的模式选预算，或直接与截止时间比较。评分直接与截止时间比较：预算是 `deadline − created`，任务创建时就固定。旧口径按**剩余时间**选模式，再拿**创建以来的时长**和该模式的小时数（blitz 1h、sprint 4h、standard 24h）比；三天的任务进入最后半小时会落到 blitz，却拿 71 小时的已用时长去比，于是明明按时也得到 `clock=FAIL`。按创建时的模式选预算能修掉这个例子，但 `deep`（超过一天）会没有上限（长任务永远抓不到超时），没有截止时间的任务也没有上限。截止时间才是任务被实际给予的时间，是否按时到达是任务开着时不会改变的事实。

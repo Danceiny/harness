@@ -132,7 +132,7 @@ judged_at       = closed | result.at | updated | created, for a closed task; els
 wall_total      = judged_at − created
 ask_open_sum    = union of sent-ask open spans, clipped at judged_at (`asks::waiting`)
 wall_reachable  = max(0, wall_total − ask_open_sum)
-clock_ok        = budget is neither or wall_reachable ≤ budget
+clock_ok        = budget is uncapped or wall_reachable ≤ budget
 ```
 
 **Which rule, and why.** Two readings were possible: pick a budget from the time mode at creation, or

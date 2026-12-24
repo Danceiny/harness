@@ -59,6 +59,8 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `cli`, `commands` | 参数解析；每个命令一个函数；退出码 |
 | `paths`, `config` | 东西放在哪；三个 TOML 文件及其默认值 |
 | `tasks` | 任务记录、状态、优先级、完成标准及其评估 |
+| `order` | 看板的顺序：损害、人说过的顺序、优先级，以及什么变了 |
+| `risk` | 按改动的风险决定最低检查 |
 | `clock` | 时间模式、等待预算、在场状态 |
 | `auth` | 策略、请求、连续批准、长期授权、谁在答复、自我保护 |
 | `shell`, `tripwires` | 按 shell 实际执行的方式读取命令行；模式无法表达的检测器 |

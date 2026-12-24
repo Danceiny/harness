@@ -569,6 +569,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let ladder = tasks::ladder_for(&project);
     let (severity, severity_evidence) =
         tasks::normalize_severity(&ladder, args.opt("severity"), args.opt("severity_evidence"))?;
+    let (why_urgent, why_important) =
+        (util::one_line(args.opt("why_urgent"), 200), util::one_line(args.opt("why_important"), 200));
+    let harm = tasks::normalize_harm(args.opt("harm"), &[&why_urgent, &severity_evidence])?;
     let title = args.first("");
     let mut task = tasks::create(
         &project.root,
@@ -608,7 +611,8 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         }
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    if !layer.is_empty() || !severity.is_empty() {
+    let reasons = [("why_urgent", &why_urgent), ("why_important", &why_important), ("harm", &harm)];
+    if !layer.is_empty() || !severity.is_empty() || reasons.iter().any(|(_, value)| !value.is_empty()) {
         let mut fields: Vec<(&str, Value)> = Vec::new();
         let mut what: Vec<String> = Vec::new();
         if !layer.is_empty() {
@@ -619,6 +623,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             fields.push(("severity", Value::String(severity.clone())));
             fields.push(("severity_evidence", Value::String(severity_evidence.clone())));
             what.push(format!("severity {severity}"));
+        }
+        for (key, value) in reasons.iter().filter(|(_, value)| !value.is_empty()) {
+            fields.push((*key, Value::String(value.to_string())));
+            what.push(format!("{}: {value}", key.replace('_', " ")));
         }
         tasks::amend(&mut task, &what.join(", "), &fields)?;
     }
@@ -638,6 +646,15 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     ));
     if !task.severity.is_empty() {
         say(&format!("  severity: {}", tasks::severity_text(&task)));
+    }
+    let why = tasks::why_text(&task, None);
+    if !why.is_empty() {
+        let hint = if why.contains("no reason given") {
+            " — say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)"
+        } else {
+            ""
+        };
+        say(&format!("  why: {why}{hint}"));
     }
     say(&format!(
         "  handoff: {}",
@@ -1077,8 +1094,7 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
         .into_iter()
         .filter(|task| all || tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    listed.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+    crate::order::sort(&mut listed, moment);
     if args.flag("json") {
         let value =
             serde_json::to_value(&listed).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -1218,6 +1234,14 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     }
     if !task.severity.is_empty() {
         say(&format!("Severity: {}", tasks::severity_text(&task)));
+    }
+    let why = tasks::why_text(&task, None);
+    if !why.is_empty() {
+        say(&format!("Why: {why}"));
+    }
+    if let Some(depth) = &task.depth {
+        let who = if depth.by.is_empty() { "the agent" } else { &depth.by };
+        say(&format!("Verification depth: {} (asked for by {who})", depth.to));
     }
     if let Some(escalation) = &task.escalation {
         say(&format!(
@@ -1582,11 +1606,25 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
             format!("layer {layer}")
         });
     }
+    for (key, name) in [("why_urgent", "why urgent"), ("why_important", "why important")] {
+        if let Some(why) = args.given(key) {
+            let why = util::one_line(why, 200);
+            what.push(if why.is_empty() { format!("{name} cleared") } else { format!("{name}: {why}") });
+            fields.push((key, Value::String(why)));
+        }
+    }
+    if let Some(raw) = args.given("harm") {
+        let why = args.given("why_urgent").unwrap_or(&task.why_urgent);
+        let evidence = args.given("severity_evidence").unwrap_or(&task.severity_evidence);
+        let harm = tasks::normalize_harm(raw, &[why, evidence])?;
+        what.push(format!("harm {}", if harm.is_empty() { "cleared" } else { &harm }));
+        fields.push(("harm", Value::String(harm)));
+    }
     let severity_given = args.given("severity").is_some() || args.given("severity_evidence").is_some();
     if fields.is_empty() && !severity_given {
         return Err(HarnessError::new(
             "nothing to change: pass --title, --goal, --urgent/--not-urgent, \
-             --important/--not-important or --layer",
+             --important/--not-important, --why-urgent, --why-important, --harm or --layer",
         ));
     }
     if severity_given {
@@ -1612,6 +1650,49 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
         task.named(),
         tasks::priority(&task, None)
     ));
+    Ok(EXIT_OK)
+}
+
+/// Put the human's own order on the board: `harness task order <id> <id> ...`.
+/// Whose word a command carries: the human's message named with `--from`, the human at their own terminal, or
+/// nobody's (empty).
+fn human_word(args: &Args) -> Result<String> {
+    let said = args.opt("said");
+    if said.is_empty() {
+        let here = !commands::is_agent() && !auth::human_channel().is_empty();
+        return Ok(if here { "the human".to_string() } else { String::new() });
+    }
+    if inbox::get(&cwd_project(), said)?.source == "manual" {
+        bail!("{said} is a summary an agent wrote, not the human's own message");
+    }
+    Ok(said.to_string())
+}
+
+pub fn cmd_task_depth(args: &Args) -> Result<i32> {
+    let mut task = task_for(args)?;
+    let to = args.first("");
+    crate::risk::set_depth(&mut task, &cwd_project(), &to, &human_word(args)?)?;
+    say(&format!("{}: verification depth is {to}", task.named()));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_task_order(args: &Args) -> Result<i32> {
+    let ids: Vec<String> = args
+        .positionals
+        .iter()
+        .map(|reference| tasks::resolve(reference).map(|task| task.id))
+        .collect::<Result<_>>()?;
+    if ids.is_empty() != args.flag("clear") {
+        bail!("name the tasks, first to last, or pass --clear to go back to the computed order");
+    }
+    let by = human_word(args)?;
+    if by.is_empty() {
+        bail!("the order is the human's: name the message in which they said it (--from M-n)");
+    }
+    let open = crate::order::state(ids, &by)?;
+    for (at, task) in open.iter().enumerate() {
+        say(&format!("{}. {} [{} {}]", at + 1, task.named(), task.state, tasks::priority(task, None)));
+    }
     Ok(EXIT_OK)
 }
 
@@ -1780,6 +1861,19 @@ pub fn cmd_dod_rm(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    if args.first("").eq_ignore_ascii_case(crate::risk::ITEM) {
+        if ["until", "compensate", "because"].iter().any(|key| !args.opt(key).is_empty()) {
+            bail!("a waiver of the high-risk checks holds for the change as it stands: it takes --why only");
+        }
+        let human = !commands::is_agent() && !auth::human_channel().is_empty();
+        let waiver = crate::risk::waive(&mut task, &cwd_project(), args.opt("why"), human)?;
+        say(&format!(
+            "Waived the high-risk checks: {} [{}]. The waiver is on record and belongs in your final report; it ends \
+             when the change touches another high-risk file.",
+            waiver.why, waiver.by
+        ));
+        return Ok(EXIT_OK);
+    }
     let item = tasks::dod_waive_with(
         &mut task,
         &args.first(""),
@@ -2202,8 +2296,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
                 && (other.state == "queued" || other.state == "paused")
         })
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    following.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment), &mut ladders));
+    crate::order::sort(&mut following, moment);
     if let Some(next) = following.first() {
         say(&format!(
             "Next by priority: {} ({}) (`harness task focus {}`)",
@@ -2558,6 +2651,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task cancel" => cmd_task_cancel,
         "task due" => cmd_task_due,
         "task escalate" => cmd_task_escalate,
+        "task order" => cmd_task_order,
+        "task depth" => cmd_task_depth,
         "task edit" => cmd_task_edit,
         "dod list" => cmd_dod_list,
         "dod add" => cmd_dod_add,

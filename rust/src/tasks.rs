@@ -171,6 +171,20 @@ pub struct Task {
     /// impact, a failing check. Required for every class but the ladder's lowest (`hygiene`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub severity_evidence: String,
+    /// Why the task cannot wait, and why it matters, in the words of whoever set it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why_urgent: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why_important: String,
+    /// `now` when the damage is under way, `possible` when it is only a risk; empty when not stated.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub harm: String,
+    /// The human's word that this change's high-risk checks need not run ([`crate::risk`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk_waiver: Option<crate::risk::Waiver>,
+    /// How deep this task is verified when somebody moved it off the project's levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<crate::risk::Depth>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -363,6 +377,11 @@ impl Default for Task {
             escalation: None,
             severity: String::new(),
             severity_evidence: String::new(),
+            why_urgent: String::new(),
+            why_important: String::new(),
+            harm: String::new(),
+            risk_waiver: None,
+            depth: None,
             rest: Map::new(),
             loaded: None,
         }
@@ -1419,6 +1438,68 @@ pub fn priority(task: &Task, moment: Option<DateTime<Utc>>) -> &'static str {
     }
 }
 
+/// Why the task is as urgent as it is: what was said, else its deadline.
+pub fn urgency_reason(task: &Task, moment: Option<DateTime<Utc>>) -> String {
+    if !task.why_urgent.is_empty() {
+        task.why_urgent.clone()
+    } else if task.urgent.is_none() && is_urgent(task, moment) {
+        "it is due within 24h".to_string()
+    } else if !task.why_important.is_empty() {
+        task.why_important.clone()
+    } else {
+        "somebody set it so".to_string()
+    }
+}
+
+/// The reasons behind the priority, for whoever reads it; what was claimed without one is named.
+/// Not urgent and not important need no reason: they are what is left.
+pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
+    let mut parts = Vec::new();
+    let mut missing = Vec::new();
+    match task.harm.as_str() {
+        "now" => parts.push("harm under way".to_string()),
+        "possible" => parts.push("harm possible, not under way".to_string()),
+        _ => {}
+    }
+    if is_urgent(task, moment) {
+        if !task.why_urgent.is_empty() {
+            parts.push(format!("urgent: {}", task.why_urgent));
+        } else if task.urgent == Some(true) {
+            missing.push("urgent");
+        }
+    }
+    if task.important {
+        if !task.why_important.is_empty() {
+            parts.push(format!("important: {}", task.why_important));
+        } else if task.severity_evidence.is_empty() {
+            missing.push("important");
+        }
+    }
+    if !missing.is_empty() {
+        parts.push(format!("no reason given for {}", missing.join(" or ")));
+    }
+    parts.join("; ")
+}
+
+/// Check a stated harm: `now`, `possible`, or empty (`none`). Harm that is under way is a fact, so it
+/// comes with one: why the task cannot wait, or the evidence of its severity.
+pub fn normalize_harm(raw: &str, facts: &[&str]) -> Result<String> {
+    let harm = raw.trim().to_lowercase();
+    match harm.as_str() {
+        "" | "none" => Ok(String::new()),
+        "possible" => Ok(harm),
+        "now" if facts.iter().any(|fact| !fact.trim().is_empty()) => Ok(harm),
+        "now" => bail!("harm under way needs a fact: pass --why-urgent \"<what is failing or being lost now>\""),
+        _ => bail!("unknown harm `{}`: use now, possible or none", raw.trim()),
+    }
+}
+
+/// Whether damage is under way: stated as such, or the task is in the ladder's highest class
+/// (`incident` by default), which means the same.
+pub fn harm_under_way(task: &Task, ladder: &[String]) -> bool {
+    task.harm == "now" || (ladder.len() > 1 && !task.severity.is_empty() && severity_rank(&task.severity, ladder) == 0)
+}
+
 /// The precedence ladder in force for a project: `[priority] ladder` from `.harness/project.toml`
 /// (highest class first), or the default `incident > exposure > gate > hygiene` when it states none.
 pub fn ladder_for(project: &Project) -> Vec<String> {
@@ -2031,6 +2112,11 @@ fn spawn_lineage(
         change_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
+        why_urgent: String::new(),
+        why_important: String::new(),
+        harm: String::new(),
+        risk_waiver: None,
+        depth: None,
         rest: Map::new(),
         loaded: None,
     };
@@ -2190,7 +2276,7 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
     Ok(())
 }
 
-/// Severity class first (a higher class outranks a lower one whatever the quadrant — an `incident`
+/// Harm under way first ([`harm_under_way`]), then severity class (a higher class outranks a lower one whatever the quadrant — an `incident`
 /// P1 sorts before a `hygiene` P0; a task that states no severity sits with the ladder's lowest
 /// class, so a board where no task states a severity sorts exactly as it did before severities
 /// existed), then priority, then deadline (none last), then age — and the id last, so that two
@@ -2199,7 +2285,7 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
 pub fn sort_key(
     task: &Task,
     moment: Option<DateTime<Utc>>,
-) -> (usize, String, DateTime<Utc>, String, String) {
+) -> (bool, usize, String, DateTime<Utc>, String, String) {
     let ladder = ladder_of(task);
     sort_key_in(task, moment, &ladder)
 }
@@ -2210,9 +2296,10 @@ pub fn sort_key_in(
     task: &Task,
     moment: Option<DateTime<Utc>>,
     ladder: &[String],
-) -> (usize, String, DateTime<Utc>, String, String) {
+) -> (bool, usize, String, DateTime<Utc>, String, String) {
     let rank = severity_rank(&task.severity, ladder);
     (
+        !harm_under_way(task, ladder),
         rank,
         priority(task, moment).to_string(),
         deadline_of(task).unwrap_or(DateTime::<Utc>::MAX_UTC),
@@ -2227,7 +2314,7 @@ pub fn sort_key_cached(
     task: &Task,
     moment: Option<DateTime<Utc>>,
     ladders: &mut std::collections::HashMap<String, Vec<String>>,
-) -> (usize, String, DateTime<Utc>, String, String) {
+) -> (bool, usize, String, DateTime<Utc>, String, String) {
     let ladder = ladders
         .entry(task.root.clone())
         .or_insert_with(|| ladder_of(task));
@@ -2362,6 +2449,11 @@ pub fn create(
         change_review: None,
         severity: String::new(),
         severity_evidence: String::new(),
+        why_urgent: String::new(),
+        why_important: String::new(),
+        harm: String::new(),
+        risk_waiver: None,
+        depth: None,
         rest: Map::new(),
         loaded: None,
     };
@@ -3743,6 +3835,69 @@ impl<'a> Evaluation<'a> {
             .unwrap_or_default()
     }
 
+    /// What one repository changed, by path from its own root. None when git cannot say.
+    fn changed_in(&self, repo: &Path) -> Option<Vec<String>> {
+        util::git_changed_files(repo, &change_base(repo, self.task))
+    }
+
+    /// The `verify` item at the depth the change's risk asks for: the checks of a low-risk change stand in
+    /// for the gate, unless the gate already passed on this tree.
+    #[allow(clippy::too_many_arguments)]
+    fn verify(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        command: &str,
+        minutes: f64,
+        risk: Option<&crate::risk::Verdict>,
+    ) -> Result<ItemResult> {
+        let known = self.command_key(command);
+        self.distrust(project, &known);
+        let low = risk.filter(|risk| risk.level == crate::risk::Level::Low);
+        if let Some(risk) = low.filter(|_| !self.whole && !self.cache.contains_key(&known)) {
+            return self.checks(project, item_id, crate::risk::LOW_TEXT, risk, "low risk", minutes);
+        }
+        let text = "The project's verification passes on this tree";
+        let mut outcome = self.gate(project, item_id, text, "generic", command, Some(minutes))?;
+        if let Some(risk) = risk.filter(|risk| risk.level == crate::risk::Level::Normal && !risk.why.is_empty()) {
+            if outcome.status == "pass" {
+                outcome.detail.push_str(&format!("; the gate ran: {}", risk.why));
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// Every check a risk level names, as one verdict. A red one hides no other.
+    fn checks(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        risk: &crate::risk::Verdict,
+        level: &str,
+        minutes: f64,
+    ) -> Result<ItemResult> {
+        let mut last = String::new();
+        let mut failed: Option<ItemResult> = None;
+        for command in &risk.run {
+            let outcome = self.command(project, item_id, text, "generic", command, Some(minutes))?;
+            if outcome.status == "pass" {
+                last = outcome.evidence;
+            } else if failed.is_none() {
+                let detail = if outcome.evidence.is_empty() {
+                    format!("`{}`: {}", util::one_line(command, 120), outcome.detail)
+                } else {
+                    outcome.detail.clone()
+                };
+                failed = Some(ItemResult { detail: format!("{level} ({}): {detail}", risk.why), ..outcome });
+            }
+        }
+        Ok(failed.unwrap_or_else(|| {
+            let detail = format!("{level} ({}): `{}` passed", risk.why, risk.run.join("`, `"));
+            result(item_id, text, "generic", "pass", &detail, &last)
+        }))
+    }
+
     /// The verification gate: the whole command, or only the parts whose files changed since each
     /// passed. Nothing remembered for any part, or a changed file no part reads, runs the whole command.
     fn gate(
@@ -4324,6 +4479,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     let repos = ev.repos.clone();
     if repos.is_empty() {
         let command = gate_for(root)?;
+        // Without git nothing says what changed: the gate runs, whatever the risk levels are.
         if command.is_empty() {
             results.push(result(
                 "verify",
@@ -4384,6 +4540,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             .map(|config| config.gates.timeout_minutes as f64)
             .unwrap_or(30.0);
         let command = gate_for(&repo.path)?;
+        let risk = crate::risk::of(&repo_project, task, || ev.changed_in(&repo.path));
         if command.is_empty() {
             results.push(result(
                 &format!("verify{}", suffix),
@@ -4394,14 +4551,22 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "",
             ));
         } else {
-            results.push(ev.gate(
-                &repo_project,
-                &format!("verify{}", suffix),
-                text_of("verify"),
-                "generic",
-                &command,
-                Some(minutes),
-            )?);
+            let id = format!("verify{}", suffix);
+            results.push(ev.verify(&repo_project, &id, &command, minutes, risk.as_ref())?);
+        }
+        if let Some(risk) = risk.filter(|risk| risk.level == crate::risk::Level::High) {
+            let id = format!("{}{}", crate::risk::ITEM, suffix);
+            let waiver = task
+                .risk_waiver
+                .as_ref()
+                .filter(|waiver| waiver.digest.split(' ').any(|digest| digest == risk.digest));
+            results.push(match waiver {
+                Some(waiver) => {
+                    let detail = format!("high risk ({}): {} [{}]", risk.why, waiver.why, waiver.by);
+                    result(&id, crate::risk::TEXT, "generic", "waived", &detail, "")
+                }
+                None => ev.checks(&repo_project, &id, crate::risk::TEXT, &risk, "high risk", minutes)?,
+            });
         }
         let mut committed = committed_result(
             &format!("committed{}", suffix),
@@ -4618,6 +4783,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
+        .chain(std::iter::once(crate::risk::ITEM.to_string()))
         .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))
         .collect();
     results.retain(|item| {
@@ -4657,6 +4823,22 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     ev.finish(root)?;
     remember(root, task, &results, &with_unseen(ev.content.clone(), &ev.unseen))?;
     Ok(results)
+}
+
+/// What a waiver of the high-risk checks has to stand for: the digests of the changes that owe them now.
+/// Empty when no repository of the task does.
+pub fn high_risk(task: &Task) -> Result<String> {
+    let root = PathBuf::from(&task.root);
+    let ev = Evaluation::new(&root, task, false)?;
+    Ok(ev
+        .repos
+        .iter()
+        .filter(|repo| repo.moved)
+        .filter_map(|repo| crate::risk::of(&Project::new(&repo.path), task, || ev.changed_in(&repo.path)))
+        .filter(|risk| risk.level == crate::risk::Level::High)
+        .map(|risk| risk.digest)
+        .collect::<Vec<_>>()
+        .join(" "))
 }
 
 /// The Definition-of-Done item id of the owner map: `owners`.
@@ -4907,14 +5089,13 @@ pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemR
     };
     let mut ev = Evaluation::new(root, task, true)?;
     ev.whole = whole;
-    let outcome = ev.gate(
-        &project,
-        "verify",
-        "The project's verification passes on this tree",
-        "generic",
-        &command,
-        Some(minutes),
-    )?;
+    // Without a task nothing says where the change began.
+    let risk = if whole || task.id.is_empty() {
+        None
+    } else {
+        crate::risk::of(&project, task, || ev.changed_in(root))
+    };
+    let outcome = ev.verify(&project, "verify", &command, minutes, risk.as_ref())?;
     ev.finish(root)?;
     Ok(outcome)
 }

@@ -924,12 +924,13 @@ pub struct StatusEntry {
 /// Read from ``--porcelain -z``: paths arrive unquoted, a rename names its new path, and the leading
 /// blank of a status code is not lost to trimming.
 pub fn git_status(root: &Path) -> Option<Vec<StatusEntry>> {
-    let captured = git_raw(
-        root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-        GIT_TIMEOUT,
-        &[],
-    );
+    status_with(root, &[])
+}
+
+fn status_with(root: &Path, options: &[&str]) -> Option<Vec<StatusEntry>> {
+    let mut words = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
+    words.extend(options);
+    let captured = git_raw(root, &words, GIT_TIMEOUT, &[]);
     if captured.code != 0 {
         return None;
     }
@@ -1009,7 +1010,8 @@ pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
     }
     let captured = git_raw(
         root,
-        &["diff", "--name-only", "-z", &format!("{}...HEAD", base)],
+        // A file that moved changed both places.
+        &["diff", "--name-only", "--no-renames", "-z", &format!("{}...HEAD", base)],
         GIT_TIMEOUT,
         &[],
     );
@@ -1021,7 +1023,7 @@ pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
         .filter(|path| !path.is_empty())
         .map(|path| path.to_string())
         .collect();
-    files.extend(git_status(root)?.into_iter().map(|entry| entry.path));
+    files.extend(status_with(root, &["--no-renames"])?.into_iter().map(|entry| entry.path));
     files.sort();
     files.dedup();
     Some(files)

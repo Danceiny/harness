@@ -96,6 +96,43 @@ fn in_window(event: &Value, since: &str, project_id: Option<&str>) -> bool {
     }
 }
 
+/// How much of the time at work went to checks: (percent, seconds of checks, seconds at work).
+///
+/// At work is every turn, from the human's message to the end of the answer, and every check, wherever it
+/// ran. Turns or checks side by side count once. None when no turn was recorded: a tool whose hooks do not
+/// report the end of a turn has nothing to compare with.
+fn verification_share(runs: &[&Value], turns: &[&Value]) -> Option<(i64, i64, i64)> {
+    let span = |event: &&Value| -> Option<(i64, i64)> {
+        let end = util::parse_iso(field(event, "ts")?).ok()?.timestamp();
+        let took = event.get("duration_s").and_then(Value::as_f64)?.max(0.0).round() as i64;
+        Some((end - took, end))
+    };
+    let checks: Vec<(i64, i64)> = runs
+        .iter()
+        .filter(|event| field(event, "label") != Some("lease-cleanup"))
+        .filter_map(span)
+        .collect();
+    let turns: Vec<(i64, i64)> = turns.iter().filter_map(span).collect();
+    if turns.is_empty() {
+        return None;
+    }
+    let checked = covered(checks.clone());
+    let worked = covered(checks.into_iter().chain(turns).collect());
+    (worked > 0).then(|| (100 * checked / worked, checked, worked))
+}
+
+/// The seconds a set of spans covers, overlaps once.
+fn covered(mut spans: Vec<(i64, i64)>) -> i64 {
+    spans.sort_unstable();
+    let mut until = i64::MIN;
+    let mut total = 0;
+    for (start, end) in spans {
+        total += (end - start.max(until)).max(0);
+        until = until.max(end);
+    }
+    total
+}
+
 /// Where the engineer's time went (Python defaults: `days=7`, `project=None`): the same lines the
 /// Python prints, in the same order.
 pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
@@ -234,6 +271,20 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
             failed.len(),
             most
         ));
+        if let Some((share, checked, worked)) = verification_share(&runs, &of("turn")) {
+            lines.push(format!(
+                "Time on verification: {share}% ({} of {} at work)",
+                util::human_delta(util::time_delta(checked)?),
+                util::human_delta(util::time_delta(worked)?)
+            ));
+            if share > 50 {
+                suggestions.push(
+                    "More than half the time went to checks: name what is low-risk under `[risk.low]` in \
+                     .harness/project.toml, or split the gate into `[[gates.part]]`."
+                        .to_string(),
+                );
+            }
+        }
         if failing.get("verify") >= 3 {
             suggestions.push(format!(
                 "The project gate failed {} times: run the narrowest check that proves a change first, \
@@ -688,6 +739,23 @@ mod tests {
         ] {
             assert!(suggestions.contains(&&expected.to_string()), "{:?}\nmissing: {}", suggestions, expected);
         }
+    }
+
+    #[test]
+    fn the_share_of_time_on_checks_counts_overlaps_once() {
+        let (_dir, mut env) = sandbox("retro-share-");
+        let mut log = |at: &str, kind: &str, took: i64| {
+            env.set_more("HARNESS_NOW", at);
+            journal::log(kind, None, vec![("duration_s", json!(took)), ("exit_code", json!(0)), ("label", json!("verify"))]);
+        };
+        log("2026-06-08T09:50:00Z", "evidence", 600); // inside the turn
+        log("2026-06-08T09:55:00Z", "evidence", 600); // half of it beside the one above
+        assert!(!summarize(7, None).unwrap().iter().any(|line| line.contains("Time on")), "no turn, no share");
+        log("2026-06-08T10:00:00Z", "turn", 3600);
+        log("2026-06-08T11:00:00Z", "evidence", 1200); // the human's own, between turns
+        let lines = summarize(7, None).unwrap();
+        // 15 + 20 minutes of checks in 60 + 20 at work.
+        assert!(lines.contains(&"Time on verification: 43% (35m of 1h20m at work)".to_string()), "{lines:?}");
     }
 
     #[test]

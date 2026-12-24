@@ -4,7 +4,7 @@
 //! task. `harness dod check --no-run` is not such a reader: it journals and files the follow-up of
 //! an expired waiver. The last verdicts are shown with the tree they were reached on, because a pass
 //! on an older tree is not a pass now.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -35,8 +35,7 @@ pub fn board() -> Result<Value> {
         .iter()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    let mut ladders = HashMap::new();
-    open.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+    crate::order::sort(&mut open, moment);
 
     let mut closed: Vec<&Task> = everything
         .iter()
@@ -89,6 +88,8 @@ fn task_entry(task: &Task, moment: Moment) -> Value {
         "state": task.state,
         "priority": tasks::priority(task, Some(moment)),
         "severity": task.severity,
+        "harm": task.harm,
+        "why": tasks::why_text(task, Some(moment)),
         "root": task.root,
         "branch": task.branch,
         "in_hand": !task.root.is_empty() && tasks::get_focus_in(root) == task.id,

@@ -81,6 +81,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Your approvals are protected under every path an agent may write.** With `HARNESS_HOME` set, a command could write
+  `$HARNESS_HOME/engineers/<name>/auth.json` and so approve itself. A program that named `~/.harness/…/secret-leases.json`
+  could allow itself a credential. Both are refused now.
 - **A handoff section added below the template's empty one is read.** It used to count as empty.
 - **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
   `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the

@@ -81,8 +81,9 @@ RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任
 
 - `[gates] verify`——说「这棵树没问题」的那一条命令。`init` 会找到它（`make verify`、`npm run test`、`cargo test`、`go test ./...`、`pytest`、……），你也可以修改。
 - `[[gates.part]]`——这条命令的一个部分，以及它读取的文件：见下文。
+- `[risk.low]`、`[risk.high]`——哪些改动可以少验，哪些必须多验：见下文。
 - `[[dod.item]]`——这里每个任务额外的完成标准项。
-- `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。
+- `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。`engineer.toml` 里的同名条目让位于它，但其中要求的审批仍然保留。
 - `[[auth.rule]]`——项目专属的不可撤销操作。
 
 在仓库拥有这个文件之前，harness 在那里保持沉默：没有 hook 会说什么或阻止什么。
@@ -111,6 +112,25 @@ reads = ["**", "!web/**"]
 - git 忽略的文件和仓库之外的工具不在比较范围内（在挂载的 [LayerFS Workspace](integrations.zh-CN.md#layerfs--工作区身份) 里，被忽略的文件会被比较）。`harness verify --whole` 运行全部；如果失败，会丢弃为这棵代码树记住的结果。CI 里请保留整条命令。
 - 新增或修改部分会让门禁少跑一些检查，所以和其他削弱一样，要先问人。
 
+**风险多大，就验多深。** 写明每个等级包含哪些路径，以及至少要跑哪些检查：
+
+```toml
+[risk.low]
+path = ["docs/**", "*.md"]          # when nothing else changed,
+run = "make docs-check"             # this runs instead of the gate
+
+[risk.high]
+path = ["payments/**", "migrations/**"]   # when any of these changed,
+run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
+```
+
+等级由任务开始以来的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
+
+- **等级只是基准，单个任务可以在运行时调整。** 你说「快速验一下就行」或「这个要仔细测」，Agent 就用 `harness task depth light|full|deep --from M-n` 记录下来，`auto` 恢复基准。Agent 可以自己要求多验；少验必须有你的消息，而且高风险文件的检查仍然保留。
+- 高风险检查只有人能豁免：人在自己的终端运行 `harness dod waive risk --why "<why>"`，或由 Agent 在 `--why` 里写明人的那条消息（`M-…`）。豁免会留下记录；改动又涉及别的高风险文件时，豁免失效。
+- 新增或修改 `low`，以及从 `high` 里拿掉路径或检查，都要先问人。增加 `high` 立即生效。这些检查背后的脚本和门禁脚本一样受到监视。
+- `harness retro` 显示检查占用的工作时间比例。工具的 hook 要能报告回合结束，才有这个数字。
+
 项目可以让工程师更严格。它不能授予权限：`decision = "allow"` 的项目规则会被忽略并报告。它也不能悄悄放松自己：工程师记住每个检出接受的契约，削弱它的改动——换一个 `verify` 命令、移除检查或绊线、关闭通用项——会变成向人的提问，未经同意不生效（→ [项目契约](authorization.zh-CN.md#项目契约)）。
 
 ## 任务
@@ -124,6 +144,10 @@ harness task new "Add retry to the payment client" --due 3h \
 ```
 
 **优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
+
+**说明理由。** `harness task new` 和 `harness task edit` 的 `--why-urgent`、`--why-important` 记录为什么紧急、为什么重要。看板会显示理由，也会指出哪一项没有理由。`--harm now` 表示损害正在发生（必须用 `--why-urgent` 写出事实），`--harm possible` 表示只是可能发生。
+
+**谁排在前面。** 首先是正在发生的损害：`--harm now`，或阶梯最高级。其次是人说过的顺序：`harness task order <id> <id>`（Agent 要用 `--from M-n` 写明是哪条消息）让这些任务在它们占据的位置上按此排列，直到换成新的顺序或用 `--clear` 取消。其余按 severity、优先级和截止时间排，都相同时，人最近提到的任务在前。新消息、截止时间或损害让某个任务前移时，下一次提示会说明是哪个、为什么。如果某个任务变得更紧迫，但人定的顺序把它留在后面，也会说明。
 
 **优先级阶梯与 `severity`。** 象限回答「什么时候」，`severity` 回答「哪种伤害已经在发生」。每个项目都在 `.harness/project.toml` 里有一条优先级阶梯（`[priority] ladder`），默认是 `incident > exposure > gate > hygiene`：已经发生的生产故障排在暴露风险、流程门禁与一般卫生之前。任务用 `--severity <class>` 声明自己的等级（`harness task edit` 修改），并且除阶梯最低级（默认 `hygiene`）之外，必须用 `--severity-evidence "<错误信息、数据差异、客户影响或失败检查>"` 说出把它放进该等级的事实——没有事实的等级会被拒绝，不在阶梯上的等级也会被拒绝。等级会显示在 `harness task show`、会话简报（同时打印阶梯）和交接中，写入关闭记录（`harness record` 按 severity 统计关闭任务），`harness board` 先按等级排序——`incident` P1 排在 `hygiene` P0 之前；未声明等级的任务与最低级同列。
 

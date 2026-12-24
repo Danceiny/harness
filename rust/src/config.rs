@@ -52,7 +52,7 @@ const ENGINEER_TABLES: &[&str] = &[
 ];
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority", "delivery",
+    "packs", "owners", "priority", "delivery", "risk",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -709,9 +709,7 @@ pub struct GatePart {
 
 impl GatePart {
     pub fn covers(&self, path: &str) -> bool {
-        let matches = |pattern: &str| util::glob_match(path, pattern);
-        self.reads.iter().any(|glob| !glob.starts_with('!') && matches(glob))
-            && !self.reads.iter().any(|glob| glob.strip_prefix('!').is_some_and(matches))
+        covers(&self.reads, path)
     }
 }
 
@@ -940,6 +938,48 @@ impl Default for OrgConfig {
     }
 }
 
+/// `[risk.low]` and `[risk.high]`: the checks a change owes by what it touches (M2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RiskConfig {
+    pub low: RiskLevel,
+    pub high: RiskLevel,
+}
+
+/// One risk level: the paths that put a change there, and the commands it owes. A level without
+/// both is not declared.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RiskLevel {
+    /// Globs against a file's path from the repository's root; `!` in front leaves files out again.
+    #[serde(deserialize_with = "crate::rules::one_or_many::deserialize")]
+    pub path: Vec<String>,
+    #[serde(deserialize_with = "crate::rules::one_or_many::deserialize")]
+    pub run: Vec<String>,
+}
+
+impl RiskLevel {
+    pub fn covers(&self, path: &str) -> bool {
+        covers(&self.path, path)
+    }
+
+    /// As it is compared and used: trimmed, no blanks; nothing at all when half of it is missing.
+    pub fn neat(&self) -> Self {
+        let neat = |values: &[String]| -> Vec<String> {
+            values.iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect()
+        };
+        let level = Self { path: neat(&self.path), run: neat(&self.run) };
+        if level.path.is_empty() || level.run.is_empty() { Self::default() } else { level }
+    }
+}
+
+/// Whether one of `globs` matches `path` and none with a `!` in front does.
+fn covers(globs: &[String], path: &str) -> bool {
+    let matches = |pattern: &str| util::glob_match(path, pattern);
+    globs.iter().any(|glob| !glob.starts_with('!') && matches(glob))
+        && !globs.iter().any(|glob| glob.strip_prefix('!').is_some_and(matches))
+}
+
 /// The project's precedence classes for task severity (`[priority] ladder`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1052,6 +1092,7 @@ pub struct ProjectConfig {
     pub owners: OwnersConfig,
     #[serde(default)]
     pub priority: PriorityConfig,
+    pub risk: RiskConfig,
 }
 
 impl Default for ProjectConfig {
@@ -1073,6 +1114,7 @@ impl Default for ProjectConfig {
             packs: PacksConfig::default(),
             owners: OwnersConfig::default(),
             priority: PriorityConfig::default(),
+            risk: RiskConfig::default(),
         }
     }
 }

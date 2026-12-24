@@ -90,9 +90,16 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
             path => format!("{path}/{file}"),
         };
         let gate = tasks::gate_for(&repo)?;
-        for (name, now) in gate_changes(&repo, &base, &gate)? {
-            lines.push(format!("the gate `{gate}` does not run what it ran: {} changed", label(&name)));
-            seen.push_str(&now);
+        let (low, high) = crate::contract::risk(&Project::new(&repo));
+        for command in std::iter::once(&gate).chain(&low.run).chain(&high.run) {
+            for (name, now) in gate_changes(&repo, &base, command)? {
+                let line = format!("the gate `{command}` does not run what it ran: {} changed", label(&name));
+                // The gate and a risk level often share a makefile: one change is one thing to look at.
+                if !lines.iter().any(|known: &String| known.ends_with(&format!(": {} changed", label(&name)))) {
+                    lines.push(line);
+                }
+                seen.push_str(&now);
+            }
         }
         for (file, line, now) in fewer_tests(&repo, &base, &changed) {
             lines.push(format!("{}: {line}", label(&file)));

@@ -221,6 +221,15 @@ disable = []                 # generic items to switch off here, e.g. ["pushed"]
 [priority]
 ladder = ["incident", "exposure", "gate", "hygiene"]   # highest class first; the default when absent
 
+# How deeply a change is verified, by what it touches. Neither level is declared by default.
+[risk.low]
+path = ["docs/**", "*.md"]   # a change to nothing else runs these checks instead of the gate
+run = "make docs-check"
+
+[risk.high]
+path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
+run = ["make e2e"]
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -303,6 +312,8 @@ rev = ""                     # tag or commit on the org-packs repo
 → [组织分层](org-layers.zh-CN.md)
 
 `[priority] ladder` 是项目给任务 `severity` 用的优先级阶梯，最高级在前。默认是 `["incident", "exposure", "gate", "hygiene"]`；项目也可以列出自己的等级（小写单词、不重复、至少一个）。`--severity` 必须是阶梯上的等级，并且除阶梯最后一级（默认 `hygiene`）之外，每一级都需要 `--severity-evidence "<事实>"`。`harness doctor` 打印当前生效的阶梯，会话简报打印阶梯与门禁冲突规则，`harness board` 先按等级排序。→ [优先级阶梯与 severity](concepts.zh-CN.md#任务)
+
+`[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
 
 ### 契约是接受，不只是阅读
 

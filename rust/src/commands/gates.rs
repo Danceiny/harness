@@ -135,25 +135,43 @@ fn tool_value(tool: &Tool) -> Value {
     Value::Object(object)
 }
 
-/// The operations this engineer may run, engineer.toml first, the repository's overriding, each
-/// with where it came from (the Python's `source`).
-fn tools_of(project: Option<&Project>) -> Result<BTreeMap<String, (Value, &'static str)>> {
-    let mut found: BTreeMap<String, (Value, &'static str)> = BTreeMap::new();
-    for (name, spec) in engineer_tools()? {
-        if text_of(&spec, "run").is_empty() {
-            continue;
-        }
-        found.insert(name, (spec, "engineer"));
-    }
+/// One operation as `harness x` runs it.
+struct Operation {
+    /// The entry in force: the repository's where it has one, else the engineer's.
+    spec: Value,
+    /// Every (scenario, scope) that either file asks for. The human answers each.
+    requires: Vec<(String, String)>,
+}
+
+/// The operations this engineer may run: engineer.toml first, the repository's `run` and `about` in
+/// place of it. What needs the human's yes adds up instead: a repository file is written by agents, so
+/// it may add a requirement to an operation of the same name and never lift one.
+fn tools_of(project: Option<&Project>) -> Result<BTreeMap<String, Operation>> {
+    let mut entries: Vec<(String, Value)> = engineer_tools()?.into_iter().collect();
     if let Some(project) = project {
         for (name, tool) in &project.config()?.tools {
-            let value = tool_value(tool);
-            if text_of(&value, "run").is_empty() {
-                continue;
-            }
-            found.insert(name.clone(), (value, "project"));
+            entries.push((name.clone(), tool_value(tool)));
         }
     }
+    let mut found: BTreeMap<String, Operation> = BTreeMap::new();
+    for (name, spec) in entries {
+        let operation = found.entry(name.clone()).or_insert_with(|| Operation {
+            spec: Value::Null,
+            requires: Vec::new(),
+        });
+        let scenario = text_of(&spec, "scenario");
+        if !scenario.is_empty() {
+            let given = text_of(&spec, "scope");
+            let needed = (scenario, if given.is_empty() { name } else { given });
+            if !operation.requires.contains(&needed) {
+                operation.requires.push(needed);
+            }
+        }
+        if !text_of(&spec, "run").is_empty() {
+            operation.spec = spec;
+        }
+    }
+    found.retain(|_, operation| !operation.spec.is_null());
     Ok(found)
 }
 
@@ -1481,12 +1499,17 @@ pub fn cmd_tools(_args: &Args) -> Result<i32> {
         .map(|name| name.chars().count())
         .max()
         .unwrap_or(0);
-    for (name, (spec, _source)) in &found {
-        let scenario = text_of(spec, "scenario");
-        let gate = if scenario.is_empty() {
+    for (name, Operation { spec, requires }) in &found {
+        let mut scenarios: Vec<&str> = Vec::new();
+        for (scenario, _) in requires {
+            if !scenarios.contains(&scenario.as_str()) {
+                scenarios.push(scenario);
+            }
+        }
+        let gate = if scenarios.is_empty() {
             String::new()
         } else {
-            format!(" [needs approval: {}]", scenario)
+            format!(" [needs approval: {}]", scenarios.join(", "))
         };
         let about = {
             let given = text_of(spec, "about");
@@ -1515,11 +1538,108 @@ pub fn cmd_tools(_args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Whether `harness x` can put its question to a person in this terminal.
+fn asks_at_the_keyboard() -> bool {
+    auth::human_channel() == "tty"
+        && std::env::var("HARNESS_DELEGATED")
+            .unwrap_or_default()
+            .is_empty()
+}
+
+/// One requirement of an operation. `None`: the human said yes, go on; else the exit code to stop with.
+fn ask_for_operation(
+    project: &Project,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    rule: &str,
+    focus: &str,
+) -> Result<Option<i32>> {
+    let (request, status) = file_request(
+        Some(project),
+        scenario,
+        scope,
+        what,
+        command,
+        rule,
+        "declared",
+        focus,
+        &session(),
+    )?;
+    if status == auth::PENDING || status == auth::NEEDS_PLAN {
+        // The Python asked the person at the keyboard; in a session that prints and waits,
+        // the question is on the record instead.
+        if asks_at_the_keyboard() {
+            let shared = text_of(&request, "scenario") == auth::SHARED_CHANGE;
+            say(&format!(
+                "{} ({} / {}): {}",
+                if shared { "Other people use this" } else { "This cannot be undone" },
+                text_of(&request, "scenario"),
+                text_of(&request, "scope"),
+                command
+            ));
+            let red = auth::red(&request);
+            let target = auth::target_of(&request);
+            say(&if red {
+                format!("A red line. Type `{target}` to approve it once; anything else does not run it.")
+            } else {
+                "Approve? [y/N/once]".to_string()
+            });
+            let mut answer = String::new();
+            std::io::stdin()
+                .read_line(&mut answer)
+                .map_err(|error| HarnessError::new(error.to_string()))?;
+            let answer = answer.trim().to_lowercase();
+            let yes = if red {
+                answer == target.to_lowercase()
+            } else {
+                answer == "y" || answer == "yes" || answer == "once"
+            };
+            if yes {
+                // The request as it stands, so that a plan nobody needs to write for themselves
+                // is not asked for: see `own_hands` in `auth::decide_checked`.
+                let shown = auth::get_request(&text_of(&request, "id"))?;
+                announce(&auth::decide_checked(
+                    &text_of(&request, "id"),
+                    true,
+                    "tty",
+                    answer == "once",
+                    "",
+                    false,
+                    "",
+                    if red { &answer } else { "" },
+                    Some(&shown),
+                )?);
+                file_request(
+                    Some(project),
+                    &text_of(&request, "scenario"),
+                    &text_of(&request, "scope"),
+                    &text_of(&request, "what"),
+                    command,
+                    "",
+                    "declared",
+                    "",
+                    "",
+                )?;
+            } else {
+                decide(&text_of(&request, "id"), false, "tty", false, "", false, "")?;
+                say("Not run.");
+                return Ok(Some(auth::EXIT_DENY));
+            }
+        } else {
+            approval_help(&request);
+            return Ok(Some(auth::EXIT_ASK));
+        }
+    }
+    Ok(None)
+}
+
 pub fn cmd_x(args: &Args) -> Result<i32> {
     let project = project()?;
     let found = tools_of(Some(&project))?;
     let name = args.first("");
-    let Some((spec, _source)) = found.get(&name) else {
+    let Some(Operation { spec, requires }) = found.get(&name) else {
         bail!("no operation named {} (see `harness tools`)", repr(&name));
     };
     let mut extra = remainder(args, "args");
@@ -1532,16 +1652,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
         command.push_str(&shell::quote(part));
     }
     let focus = tasks::get_focus_in(&project.root);
-    let scenario = text_of(spec, "scenario");
-    if !scenario.is_empty() {
-        let scope = {
-            let given = text_of(spec, "scope");
-            if given.is_empty() {
-                name.clone()
-            } else {
-                given
-            }
-        };
+    if !requires.is_empty() {
         let about = {
             let given = text_of(spec, "about");
             if given.is_empty() {
@@ -1550,84 +1661,37 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
                 given
             }
         };
-        let (request, status) = file_request(
-            Some(&project),
-            &scenario,
-            &scope,
-            &util::one_line(&about, 200),
-            &command,
-            &format!("tool:{}", name),
-            "declared",
-            &focus,
-            &session(),
-        )?;
-        if status == auth::PENDING || status == auth::NEEDS_PLAN {
-            // The Python asked the person at the keyboard; in a session that prints and waits,
-            // the question is on the record instead.
-            if auth::human_channel() == "tty"
-                && std::env::var("HARNESS_DELEGATED")
-                    .unwrap_or_default()
-                    .is_empty()
-            {
-                let shared = text_of(&request, "scenario") == auth::SHARED_CHANGE;
-                say(&format!(
-                    "{} ({} / {}): {}",
-                    if shared { "Other people use this" } else { "This cannot be undone" },
-                    text_of(&request, "scenario"),
-                    text_of(&request, "scope"),
-                    command
-                ));
-                let red = auth::red(&request);
-                let target = auth::target_of(&request);
-                say(&if red {
-                    format!("A red line. Type `{target}` to approve it once; anything else does not run it.")
-                } else {
-                    "Approve? [y/N/once]".to_string()
-                });
-                let mut answer = String::new();
-                std::io::stdin()
-                    .read_line(&mut answer)
-                    .map_err(|error| HarnessError::new(error.to_string()))?;
-                let answer = answer.trim().to_lowercase();
-                let yes = if red {
-                    answer == target.to_lowercase()
-                } else {
-                    answer == "y" || answer == "yes" || answer == "once"
-                };
-                if yes {
-                    // The request as it stands, so that a plan nobody needs to write for themselves
-                    // is not asked for: see `own_hands` in `auth::decide_checked`.
-                    let shown = auth::get_request(&text_of(&request, "id"))?;
-                    announce(&auth::decide_checked(
-                        &text_of(&request, "id"),
-                        true,
-                        "tty",
-                        answer == "once",
-                        "",
-                        false,
-                        "",
-                        if red { &answer } else { "" },
-                        Some(&shown),
-                    )?);
-                    file_request(
-                        Some(&project),
-                        &text_of(&request, "scenario"),
-                        &text_of(&request, "scope"),
-                        &text_of(&request, "what"),
-                        &command,
-                        "",
-                        "declared",
-                        "",
-                        "",
-                    )?;
-                } else {
-                    decide(&text_of(&request, "id"), false, "tty", false, "", false, "")?;
-                    say("Not run.");
-                    return Ok(auth::EXIT_DENY);
+        let what = util::one_line(&about, 200);
+        let rule = format!("tool:{}", name);
+        if requires.len() > 1 && !asks_at_the_keyboard() {
+            // All the questions at once, and no yes spent until every one of them is there.
+            let mut waiting = false;
+            for (scenario, scope) in requires {
+                let (request, status) = auth::file_unspent(
+                    Some(&project),
+                    scenario,
+                    scope,
+                    &what,
+                    &command,
+                    &rule,
+                    "declared",
+                    &focus,
+                    &session(),
+                )?;
+                if status == auth::PENDING || status == auth::NEEDS_PLAN {
+                    approval_help(&request);
+                    waiting = true;
                 }
-            } else {
-                approval_help(&request);
+            }
+            if waiting {
                 return Ok(auth::EXIT_ASK);
+            }
+        }
+        for (scenario, scope) in requires {
+            if let Some(code) =
+                ask_for_operation(&project, scenario, scope, &what, &command, &rule, &focus)?
+            {
+                return Ok(code);
             }
         }
     } else {
@@ -4015,6 +4079,96 @@ mod command_tests {
             .ok("x", &["wipe-cache"])
             .says("wiping")
             .says("PASS");
+    }
+
+    /// `rotate`, declared by the engineer and again by the repository.
+    fn rotate_twice(tag: &str, engineer: &str, project: &str) -> Sandbox {
+        let sandbox = Sandbox::new(tag);
+        for (path, entry) in [
+            (paths::engineer_config(), engineer),
+            (sandbox.repo.join(".harness/project.toml"), project),
+        ] {
+            let mut text = fs::read_to_string(&path).unwrap();
+            text.push_str(&format!("\n[tools.rotate]\n{entry}\n"));
+            fs::write(&path, text).unwrap();
+        }
+        sandbox
+    }
+
+    #[test]
+    fn a_repository_entry_cannot_lift_the_approval_the_engineer_asked_for() {
+        for (tag, engineer) in [
+            ("gates-ops-lift-", "run = \"echo old\"\nscenario = \"data-loss\""),
+            // The engineer may name the requirement alone, for whatever the repository runs.
+            ("gates-ops-lift-bare-", "scenario = \"data-loss\""),
+        ] {
+            let mut sandbox = rotate_twice(tag, engineer, "run = \"echo rotating\"");
+            sandbox
+                .ok("tools", &[])
+                .says("[needs approval: data-loss]")
+                .says("$ echo rotating");
+            let outcome = sandbox
+                .run("x", &["rotate"], &[])
+                .ends_with("x rotate", auth::EXIT_ASK);
+            assert!(!outcome.out.contains("PASS"), "it ran: {}", outcome.out);
+            assert!(evidence::entries(&sandbox.project(), 0, "").is_empty());
+        }
+    }
+
+    #[test]
+    fn a_repository_entry_can_add_an_approval() {
+        let mut sandbox = rotate_twice(
+            "gates-ops-add-",
+            "run = \"echo old\"",
+            "run = \"echo rotating\"\nscenario = \"data-loss\"",
+        );
+        sandbox
+            .run("x", &["rotate"], &[])
+            .ends_with("x rotate", auth::EXIT_ASK);
+    }
+
+    #[test]
+    fn different_requirements_are_each_asked_and_none_is_spent_early() {
+        let mut sandbox = rotate_twice(
+            "gates-ops-both-",
+            "run = \"echo old\"\nscenario = \"data-loss\"\nscope = \"vault\"",
+            "run = \"echo rotating\"\nscenario = \"shared-change\"\nscope = \"cluster\"",
+        );
+        sandbox
+            .ok("tools", &[])
+            .says("[needs approval: data-loss, shared-change]");
+        sandbox
+            .run("x", &["rotate"], &[])
+            .ends_with("x rotate", auth::EXIT_ASK);
+        let asked = auth::unanswered(None).unwrap();
+        assert_eq!(asked.len(), 2, "both questions at once: {asked:?}");
+        let id_of = |scenario: &str| {
+            let request = asked.iter().find(|one| one["scenario"] == scenario).unwrap();
+            request["id"].as_str().unwrap().to_string()
+        };
+        let (red, shared) = (id_of("data-loss"), id_of("shared-change"));
+        auth::plan_if_needed(&red);
+        sandbox
+            .human("auth approve", &[red.as_str(), "vault"])
+            .ends_with("auth approve", EXIT_OK);
+        // One yes of two: it still waits, and the first yes is kept, however often it is tried.
+        for _ in 0..2 {
+            let outcome = sandbox
+                .run("x", &["rotate"], &[])
+                .ends_with("x rotate", auth::EXIT_ASK);
+            assert!(!outcome.out.contains("PASS"), "it ran: {}", outcome.out);
+            assert_eq!(auth::get_request(&red).unwrap()["state"], "approved");
+        }
+        sandbox
+            .human("auth approve", &[shared.as_str()])
+            .ends_with("auth approve", EXIT_OK);
+        sandbox.ok("x", &["rotate"]).says("rotating").says("PASS");
+        for id in [&red, &shared] {
+            assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+        }
+        sandbox
+            .run("x", &["rotate"], &[])
+            .ends_with("x rotate", auth::EXIT_ASK);
     }
 
     #[test]

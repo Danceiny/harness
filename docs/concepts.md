@@ -99,8 +99,10 @@ A repository joins with `harness init`, which writes `.harness/project.toml` —
 - `[gates] verify` — the one command that says "this tree is good". `init` finds it (`make verify`,
   `npm run test`, `cargo test`, `go test ./...`, `pytest`, …) and you can change it.
 - `[[gates.part]]` — a part of that command, and the files it reads: see below.
+- `[risk.low]`, `[risk.high]` — which changes owe less than the gate, and which owe more: see below.
 - `[[dod.item]]` — extra Definition-of-Done items for every task here.
-- `[tools.<name>]` — the project's operations, runnable with `harness x <name>`.
+- `[tools.<name>]` — the project's operations, runnable with `harness x <name>`. An entry of the same name in
+  `engineer.toml` gives way to it, except for the approval it asks for: that is kept.
 - `[[auth.rule]]` — project-specific irreversible actions.
 
 Until a repository has this file, harness is silent there: no hook says or blocks anything.
@@ -134,6 +136,34 @@ runs again only when a file it reads differs from the tree it last passed on. `h
   `harness verify --whole` runs everything, and if it fails, what was remembered for this tree is dropped. Keep the whole command in CI.
 - Adding or changing parts lets the gate skip work, so it is a question for the human like any other weakening.
 
+**Verify as deeply as the change is risky.** Name the paths of each level, and the checks it owes at least:
+
+```toml
+[risk.low]
+path = ["docs/**", "*.md"]          # when nothing else changed,
+run = "make docs-check"             # this runs instead of the gate
+
+[risk.high]
+path = ["payments/**", "migrations/**"]   # when any of these changed,
+run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
+```
+
+The level comes from what changed since the task began, committed or not. One file outside `low` and the gate
+runs; one file in `high` and the task has a `risk` item. What is at stake counts too: a task whose severity is
+above the ladder's lowest class is never low-risk, and one at layer `system` or above is high-risk. A project
+that declares no level is verified as before.
+
+- **The levels are a baseline; one task can leave it while it runs.** When you say "just the quick checks" or "test this
+  one thoroughly", the agent records it: `harness task depth light|full|deep --from M-n`, and `auto` goes back. An agent may
+  ask for more on its own. Less takes your message, and even then a high-risk file keeps its checks.
+- Only the human waives the high-risk checks: `harness dod waive risk --why "<why>"` in their own terminal, or by an
+  agent that names their message (`M-…`) in `--why`. The waiver is on the record, and ends when the change
+  touches another high-risk file.
+- Adding or changing `low`, and taking a path or a check out of `high`, is a question for the human. More
+  `high` applies at once. A script behind any of these checks is watched like the gate's own.
+- `harness retro` shows the share of working time that went to checks. It needs a tool whose hooks report the end
+  of a turn.
+
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
 is ignored and reported. And it cannot quietly loosen itself: the engineer remembers the contract it accepted
 for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, a
@@ -153,6 +183,17 @@ harness task new "Add retry to the payment client" --due 3h \
 **Priority** is the urgent/important quadrant, not a number someone made up: urgent and important is P0,
 important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
 you say `--not-urgent`. `harness board` lists everything open in that order.
+
+**Say why.** `--why-urgent` and `--why-important` record the reason, on `harness task new` and `harness task edit`; the
+board shows it, and names what was claimed without one. `--harm now` says damage is under way (it needs a
+fact: `--why-urgent`), `--harm possible` that it is a risk.
+
+**What goes first.** Harm under way: `--harm now`, or the ladder's highest class. Then the order the human stated:
+`harness task order <id> <id>` (an agent names the message, `--from M-n`) puts those tasks in that order, in the places
+they hold on the board, until it is replaced or taken back with `--clear`. The rest goes by severity, priority and
+deadline, and between equals the task the human spoke about last. When a message, a deadline or stated harm
+moves a task up, the next prompt says which and why. When the human's order holds back a task that became more
+pressing, it says that too.
 
 **Priority ladder and `severity`.** The quadrant says when; a `severity` says what kind of harm is already
 happening. Every project has a precedence ladder in `.harness/project.toml` (`[priority] ladder`); the default

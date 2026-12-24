@@ -224,6 +224,15 @@ disable = []                 # generic items to switch off here, e.g. ["pushed"]
 [priority]
 ladder = ["incident", "exposure", "gate", "hygiene"]   # highest class first; the default when absent
 
+# How deeply a change is verified, by what it touches. Neither level is declared by default.
+[risk.low]
+path = ["docs/**", "*.md"]   # a change to nothing else runs these checks instead of the gate
+run = "make docs-check"
+
+[risk.high]
+path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
+run = ["make e2e"]
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -327,6 +336,10 @@ duplicates, at least one). `--severity` must name a class on the ladder, and eve
 last one (`hygiene` by default) requires `--severity-evidence "<the fact>"`. `harness doctor` prints the
 ladder in force, the session brief prints it with the gate-conflict rule, and `harness board` sorts by class
 first. → [Priority ladder and severity](concepts.md#task)
+
+`[risk.low]` and `[risk.high]` take a `path` (globs from the repository's root, `!` in front leaves files out
+again) and a `run` (commands), one or a list each. A level missing either is not declared.
+→ [Verify as deeply as the change is risky](concepts.md#project)
 
 ### The contract is accepted, not just read
 

@@ -56,13 +56,13 @@ install() {  # install DIR [HUMAN=1] -- args…
   [ "${1:-}" = -- ] && shift
   # shellcheck disable=SC2086 # each of the toolchain's homes is one `NAME=directory` word
   (cd "$dir" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$dir/home" HARNESS_HOME="$dir/harness" \
-    TMPDIR="$dir/tmp" HARNESS_APPLICATIONS="$dir/nowhere" HARNESS_HUMAN_CHANNEL="$human" $TOOLCHAIN sh "$INSTALL" "$@") > "$dir/install.out" 2>&1
+    TMPDIR="$dir/tmp" HARNESS_UPDATE=off HARNESS_APPLICATIONS="$dir/nowhere" HARNESS_HUMAN_CHANNEL="$human" $TOOLCHAIN sh "$INSTALL" "$@") > "$dir/install.out" 2>&1
 }
 
 harness() {  # harness DIR args…
   dir="$1"; shift
   (cd "$dir" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$dir/home" HARNESS_HOME="$dir/harness" \
-    TMPDIR="$dir/tmp" HARNESS_APPLICATIONS="$dir/nowhere" "$dir/bin/harness" "$@")
+    TMPDIR="$dir/tmp" HARNESS_UPDATE=off HARNESS_APPLICATIONS="$dir/nowhere" "$dir/bin/harness" "$@")
 }
 
 human_here() {  # human_here DIR: lets `--uninstall` run where there is no terminal, as the corpus seats do
@@ -149,7 +149,7 @@ install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/with 
 grep -q 'same task ID' "$D/install.out" || fail "missing first task check"
 git init -q "$D"
 harness "$D" init > "$D/init.out" || fail "first project"
-(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" python3 - <<'PYTEST'
+(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off python3 - <<'PYTEST'
 import json, os, subprocess
 with open(os.path.expanduser("~/.zcode/cli/config.json")) as f:
     hooks = json.load(f)["hooks"]["events"]
@@ -220,15 +220,18 @@ grep -q "nothing was removed" "$D/install.out" || fail "--uninstall without the 
 [ -L "$D/bin/harness" ] || fail "--uninstall without the human removed the command"
 ok "--uninstall is the human's to do"
 human_here "$D"
+# What updates leave beside the binary goes with it.
+touch "$D/inst/bin/harness.previous" "$D/inst/update.json" "$D/inst/update.lock" "$D/inst/.update-check"
 install "$D" HUMAN -- --uninstall --dir "$D/inst" || { cat "$D/install.out"; fail "--uninstall"; }
 [ ! -e "$D/bin/harness" ] && [ ! -e "$D/inst/bin/harness" ] && [ ! -e "$D/inst/.install" ] || fail "--uninstall left the command or the binary"
+[ ! -e "$D/inst" ] || fail "--uninstall left files of its own: $(ls -A "$D/inst")"
 [ -f "$D/harness/engineers/default/engineer.toml" ] || fail "--uninstall removed the engineer home"
 ok "--uninstall removes the command and the binary, and keeps the engineer"
 
 D="$(fresh uninstall-elsewhere)"; release "$D/rel"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/elsewhere/bin" --name "Grace" --role "SRE" --no-integrate || fail "install with another --bin"
 human_here "$D"
-(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_APPLICATIONS="$D/nowhere" HARNESS_HUMAN_CHANNEL=test sh "$D/inst/install.sh" --uninstall) > "$D/uninstall.out" 2>&1 ||
+(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off HARNESS_APPLICATIONS="$D/nowhere" HARNESS_HUMAN_CHANNEL=test sh "$D/inst/install.sh" --uninstall) > "$D/uninstall.out" 2>&1 ||
   { cat "$D/uninstall.out"; fail "--uninstall from the copy beside the binary"; }
 [ ! -e "$D/elsewhere/bin/harness" ] || fail "--uninstall did not find the command where it went"
 ok "the copy beside the binary finds the command, wherever --bin put it"
@@ -237,7 +240,7 @@ D="$(fresh standalone-script)"; release "$D/rel"
 mkdir -p "$D/elsewhere"; cp "$INSTALL" "$D/elsewhere/install.sh"
 # The installer as a file of its own — in no checkout, beside no installation — and a release from
 # somewhere that is not GitHub: later, nothing could fetch this script back to take harness out.
-(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_APPLICATIONS="$D/nowhere" \
+(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off HARNESS_APPLICATIONS="$D/nowhere" \
   sh "$D/elsewhere/install.sh" --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate) > "$D/install.out" 2>&1 ||
   { cat "$D/install.out"; fail "install from a copy of the installer that is on its own"; }
 [ -f "$D/inst/install.sh" ] || fail "a copy of the installer that is on its own is not kept beside the binary"
@@ -276,6 +279,28 @@ env -i PATH=/usr/bin:/bin HOME="$D/home" sh "$REPO/bin/harness" hook session-sta
 python3 -c 'import json,sys; assert "--no-integrate" in json.load(sys.stdin)["systemMessage"]' < "$D/out" || fail "Claude startup does not explain the missing CLI"
 ok "the plugin's launcher finds the binary, and fails open without one"
 
+# A harness from before it could update itself, and a plugin that is newer.
+D="$(fresh catch-up)"; release "$D/rel"
+P="$D/plugin"; I="$D/home/.local/share/harness"
+mkdir -p "$P/bin" "$P/.claude-plugin" "$I/bin"
+cp "$REPO/bin/harness" "$P/bin/harness"; cp "$INSTALL" "$P/install.sh"
+printf '{\n  "version": "9.9.9"\n}\n' > "$P/.claude-plugin/plugin.json"
+printf '#!/bin/sh\necho "harness 0.2.7"\n' > "$I/bin/harness"; chmod 755 "$I/bin/harness"
+printf 'version=0.2.7\nsource=release\nbin=%s\n' "$D/home/.local/bin" > "$I/.install"
+plugin_hook() {
+  env -i PATH=/usr/bin:/bin HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" "$@" \
+    HARNESS_RELEASE_URL="file://$D/rel" sh "$P/bin/harness" hook prompt --agent claude </dev/null > "$D/out" 2>&1
+}
+plugin_hook HARNESS_UPDATE=off
+[ ! -e "$I/.update-check" ] || fail "HARNESS_UPDATE=off does not hold the plugin back"
+plugin_hook A=b || fail "the hook fails while an old harness is brought up to date"
+i=0
+until grep -q '^version=' "$I/.install" && ! grep -qx version=0.2.7 "$I/.install" || cmp -s "$BINARY" "$I/bin/harness" && [ -x "$D/home/.local/bin/harness" ]; do
+  i=$((i + 1)); [ "$i" -lt 150 ] || fail "the plugin does not bring a harness from before updates up to date"
+  sleep 0.2
+done
+ok "a newer plugin brings a harness that cannot update itself up to date"
+
 # --- from the source ------------------------------------------------------------------------------------------
 
 if [ "$FAST" -eq 1 ]; then
@@ -312,14 +337,14 @@ else
     GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid \
     git commit -qm "the tree" && git push -q "$D/remote.git" HEAD:refs/heads/main)
   # shellcheck disable=SC2086 # each of the toolchain's homes is one `NAME=directory` word
-  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" $TOOLCHAIN \
+  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off $TOOLCHAIN \
     sh -s -- --source --repo "file://$D/remote.git" --ref main --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate \
     < "$INSTALL") > "$D/install.out" 2>&1 || { tail -5 "$D/install.out"; fail "the piped installer clones and builds"; }
   [ -x "$D/inst/bin/harness" ] && [ -L "$D/bin/harness" ] || fail "the piped --source installed nothing"
   ok "piped into a shell, --source clones, builds and installs"
 
   D="$(fresh piped-release)"; release "$D/rel"
-  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" \
+  (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off \
     HARNESS_VERSION=v9.9.9 HARNESS_RELEASE_URL="file://$D/rel" HARNESS_INSTALL_DIR="$D/inst" HARNESS_BIN_DIR="$D/bin" HARNESS_LANGUAGE=en \
     sh -s -- --no-setup --no-integrate < "$INSTALL") > "$D/install.out" 2>&1 || { tail -5 "$D/install.out"; fail "the piped installer downloads a release"; }
   [ -L "$D/bin/harness" ] || fail "the piped installer installed nothing"

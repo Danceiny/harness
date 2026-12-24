@@ -12,6 +12,8 @@ fn main() {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    // Using harness keeps it current: a detached check, at most hourly, that nothing here waits for.
+    harness::update::when_due(&argv);
     let outcome = harness::cli::main_outcome(&argv);
     if !outcome.stdout.is_empty() {
         let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
@@ -20,5 +22,6 @@ fn main() {
     if !outcome.stderr.is_empty() {
         let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
     }
+    harness::update::tell_terminal(&argv);
     std::process::exit(outcome.code);
 }

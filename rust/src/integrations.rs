@@ -3186,6 +3186,42 @@ pub fn wiring(_item: &ToolDef, states: &[ActionState]) -> BTreeMap<String, Strin
     out
 }
 
+/// Bring what an earlier version wrote for this user up to this one's, and return what could not be.
+/// Only what is there and out of date: a tool that is not wired is not wired by an update.
+pub fn refresh(say: &mut dyn FnMut(&str)) -> Vec<String> {
+    let mut problems = Vec::new();
+    for item in TOOLS {
+        if !item.scopes.contains(&"user") {
+            continue;
+        }
+        let actions = actions(item.name, "user", None);
+        let wired = actions
+            .first()
+            .and_then(|own| own.state().ok())
+            .is_some_and(|state| matches!(state.as_str(), "ok" | "outdated"));
+        if !wired {
+            continue;
+        }
+        for action in &actions {
+            if !action.state().is_ok_and(|state| state == "outdated") {
+                continue;
+            }
+            let obstacle = action.obstacle();
+            let outcome = if obstacle.is_empty() {
+                action.apply().map_err(|error| error.message)
+            } else {
+                Err(obstacle)
+            };
+            match outcome {
+                Ok(done) if done.is_empty() => {}
+                Ok(done) => say(&format!("{}: {done}", item.title)),
+                Err(why) => problems.push(format!("{}: {why}", item.title)),
+            }
+        }
+    }
+    problems
+}
+
 // --- the command ---------------------------------------------------------------------------
 
 /// The arguments `harness integrate` takes; the command line parses them, this runs them.

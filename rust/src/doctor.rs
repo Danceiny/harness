@@ -192,6 +192,10 @@ pub fn run(project: Option<&Project>) -> Report {
         ),
     }
 
+    if let Some((well, text, fix)) = crate::update::health() {
+        report.add(if well { OK } else { WARN }, text, fix);
+    }
+
     report.section("Machine");
     match machine::load_roster() {
         Err(error) => report.add(

@@ -37,7 +37,10 @@ harness [-C <dir>] <command> [<args>]
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行；`deliver` 在一个交付键下记录内容寻址的交付物；`check` 校验它；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
 | `harness self path` | harness 安装在哪里 |
-| `harness self update` | 更新安装 |
+| `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
+| `harness self changes` | 上次升级改了什么；`--short` 只看当时提示的那几行 |
+| `harness self rollback` | 退回上次升级之前的版本；那个版本不会再自动装上 |
+| `harness self refresh` | 把已经接入的 hook、约定和技能更新到当前版本；每次升级都会运行它 |
 
 ## 工作
 

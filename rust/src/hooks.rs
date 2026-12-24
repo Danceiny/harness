@@ -178,6 +178,8 @@ struct Run {
     err: Vec<String>,
     code: i32,
     zcode: bool,
+    /// For the person's own eyes, where the tool can show it to them.
+    human: String,
     /// The one JSON object the ZCode dialect takes away (a decision, or an ask).
     zc: Option<Value>,
 }
@@ -353,6 +355,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         err: Vec::new(),
         code: 0,
         zcode: false,
+        human: String::new(),
         zc: None,
     };
     run.zcode = run.agent == "zcode";
@@ -378,6 +381,19 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
     }
+    if run.event == "session-start" && !run.delegated() && !run.driven() {
+        if let Some(notice) = crate::update::take_notice() {
+            // Claude Code shows `systemMessage` to the person; elsewhere the agent passes it on.
+            if run.agent == "claude" {
+                run.say(&notice);
+                run.human = notice;
+            } else {
+                run.say(&format!(
+                    "{MARK} Tell the human this in your next reply, as it is:\n{notice}"
+                ));
+            }
+        }
+    }
     Some(finish(run))
 }
 
@@ -395,7 +411,7 @@ fn dispatch(run: &mut Run) -> Result<()> {
     }
 }
 
-fn finish(run: Run) -> Outcome {
+fn finish(mut run: Run) -> Outcome {
     if run.zcode {
         // One strict-JSON object and nothing else.
         let text = match run.zc {
@@ -423,6 +439,16 @@ fn finish(run: Run) -> Outcome {
             },
             stderr: String::new(),
         };
+    }
+    if !run.human.is_empty() {
+        let value = json!({
+            "systemMessage": run.human,
+            "hookSpecificOutput": {
+                "hookEventName": native_name(&run.event),
+                "additionalContext": run.out.join("\n"),
+            }
+        });
+        run.out = vec![auth::python_json(&value, false, true, None)];
     }
     Outcome {
         code: run.code,

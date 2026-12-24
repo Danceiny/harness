@@ -36,7 +36,9 @@ harness 只针对一种威胁设计：**一个有能力、出于好意、却没�
 
 ## harness 本身如何处理你的数据
 
-- 它自己不发起网络请求。例外是你要求的那些：你的 `[notify]` 命令、OpenViking 服务器、LoopX CLI、推送到你自己远端的 `git push`，以及会拉取本仓库的 `harness self update`。
+- 它自己只发起一种网络请求：在你使用期间，安装好的发布版最多每小时查一次有没有新版本，有就装上（→ [自动升级](docs/updates.zh-CN.md)）。它向 GitHub 询问最新发布在哪里并下载；除了任何下载都会暴露的信息（你的地址和下载工具的名字），不发送关于你、你的机器或你的工作的任何内容。`HARNESS_UPDATE=off` 或 `[update] auto = false` 可以关掉。
+- 升级走 HTTPS，并与发布附带的校验和核对。这能发现下载损坏，但防不住能在本仓库发布版本的人：发布没有签名。
+- 其他请求都是你要求的：你的 `[notify]` 命令、OpenViking 服务器、LoopX CLI、推送到你自己远端的 `git push`，以及 `harness self update`。
 - 没有遥测。
 - 机密：harness 从不打印 Agent 工具设置文件的内容；OpenViking 的 key 从环境变量或 OpenViking 自己的配置文件读取，harness 既不保存也不记录它。证据记录会保存你通过 `harness verify` 和 `harness prove` 运行的命令的完整输出——如果命令打印了机密，机密就在证据库里。证据库位于工程师主目录，权限 700，永不提交。
 - 任务记录和交接记录**会**提交。不要把机密写进去；`harness handoff --check` 能查出机器相关的路径，查不出凭据。

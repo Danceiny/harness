@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
+  hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
+  says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and
+  `[update] auto = false` stops it. A harness up to 0.2.7 needs the installer once more
+  (→ [updates](docs/updates.md)). **If you relied on it:** harness made no network request of its own; an
+  installed release now asks GitHub for the latest one.
 - **Credentials, permissions and shared environments are asked about.** Two new scenarios. `access` is a red
   line: cloud roles and secrets, a repository's secrets, members and branch protection, a production cluster's
   secrets and roles. `shared-change` covers writes to a production cluster or host, `terraform apply` and its

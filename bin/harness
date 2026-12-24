@@ -12,6 +12,27 @@ self_dir="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
 self=""
 [ -n "$self_dir" ] && self="$self_dir/$(basename "$0")"
 
+# From the release after 0.2.7 on, the binary keeps itself current. An older one cannot, so the plugin
+# that came after it brings it to the plugin's own version: in the background, at most once an hour.
+catch_up() {
+  dir="$HOME/.local/share/harness"
+  [ -f "$dir/.install" ] || return 0
+  read -r installed < "$dir/.install" || return 0
+  case "$installed" in version=0.[01].*|version=0.2.[0-7]) ;; *) return 0 ;; esac
+  case "${HARNESS_UPDATE:-}" in off|0|false) return 0 ;; esac
+  [ -z "${CI:-}" ] && [ -f "$self_dir/../install.sh" ] && grep -qx source=release "$dir/.install" || return 0
+  version="$(sed -n 's/^ *"version": *"\([0-9.]*\)".*/\1/p' "$self_dir/../.claude-plugin/plugin.json")"
+  [ -n "$version" ] && [ "version=$version" != "$installed" ] || return 0
+  [ -z "$(find "$dir/.update-check" -mmin -60 2>/dev/null)" ] || return 0
+  : > "$dir/.update-check" || return 0
+  bin="$(sed -n 's/^bin=//p' "$dir/.install")"
+  # shellcheck disable=SC2016 # the inner shell expands these
+  nohup sh -c 'sh "$1" --release --version "v$2" --dir "$3" --bin "$4" --no-setup --no-integrate &&
+    "$3/bin/harness" self refresh' catch-up "$self_dir/../install.sh" "$version" "$dir" \
+    "${bin:-$HOME/.local/bin}" >/dev/null 2>&1 </dev/null &
+}
+[ "${1:-}" != hook ] || [ -n "${HARNESS_BIN:-}" ] || catch_up 2>/dev/null
+
 for candidate in "${HARNESS_BIN:-}" "$HOME/.local/share/harness/bin/harness" "$(command -v harness 2>/dev/null)"; do
   # Not this file: a PATH that holds the plugin would start it again and again.
   [ -n "$candidate" ] && [ -x "$candidate" ] && [ "$candidate" != "$self" ] && exec "$candidate" "$@"

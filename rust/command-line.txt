@@ -141,7 +141,7 @@ rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
-self	
+self	--short
 setup	--bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	

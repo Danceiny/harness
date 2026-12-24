@@ -2889,12 +2889,34 @@ pub fn cmd_channel(args: &Args) -> Result<i32> {
 pub fn cmd_self(args: &Args) -> Result<i32> {
     let root = source_root();
     let action = args.first("");
-    match action.as_str() {
-        "path" => {
+    let installed = crate::update::Install::here();
+    match (action.as_str(), &installed) {
+        ("path", _) => {
             say(&root.to_string_lossy());
             Ok(EXIT_OK)
         }
-        "update" => {
+        ("changes", _) => {
+            say(&crate::update::changes(args.flag("short")));
+            Ok(EXIT_OK)
+        }
+        ("refresh", _) => {
+            crate::update::refresh(&mut say)?;
+            Ok(EXIT_OK)
+        }
+        ("update", Some(install)) => {
+            crate::update::update(install, &mut say)?;
+            Ok(EXIT_OK)
+        }
+        ("rollback", Some(install)) => {
+            crate::update::rollback(install, &mut say)?;
+            Ok(EXIT_OK)
+        }
+        ("rollback", None) => {
+            bail!(
+                "this harness was not put here by the installer: there is no earlier version kept"
+            )
+        }
+        ("update", None) => {
             if !root.join(".git").exists() {
                 bail!(
                     "{} is not a git checkout: update it the way you installed it",

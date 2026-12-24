@@ -1606,7 +1606,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -2641,7 +2641,8 @@ pub fn read(command: &str, cwd: &str) -> Vec<Segment> {
     let mut variables = shell::Bindings::new();
     variables.insert(
         "HARNESS_HOME".to_string(),
-        Value::String(paths::home().to_string_lossy().into_owned()),
+        // What the shell has: the machine home, above the engineers.
+        Value::String(machine::machine_home().to_string_lossy().into_owned()),
     );
     shell::parse(command, cwd, Some(&variables))
 }
@@ -7046,6 +7047,28 @@ mod tests {
             );
             assert_ne!(decision.rule, "self-approval", "{}", command);
         }
+    }
+
+    #[test]
+    fn a_path_from_the_variable_or_inside_a_program_is_the_same_path() {
+        let dir = TempDir::new("auth-variable-").unwrap();
+        let machine = dir.path().join("elsewhere");
+        fs::create_dir_all(machine.join("engineers/default")).unwrap();
+        let _env = testutil::Env::set(&[("HARNESS_HOME", machine.to_str().expect("utf-8"))]);
+        let at = |command: &str| inspect(None, "Bash", command, "", None, dir.path().to_str().unwrap(), None);
+        for name in AUTHORITY_FILES {
+            for command in [
+                format!("echo x > $HARNESS_HOME/engineers/default/{name}"),
+                format!("cp /tmp/x \"${{HARNESS_HOME}}/engineers/default/{name}\""),
+                format!("cd $HARNESS_HOME/engineers/default && echo x > {name}"),
+                format!("bash -c 'echo x > $HARNESS_HOME/engineers/default/{name}'"),
+                format!("python3 -c \"import os; open(os.path.expanduser('~/.harness/engineers/default/{name}'), 'w')\""),
+            ] {
+                assert_eq!(at(&command).action, DENY, "{command}");
+            }
+        }
+        assert_eq!(at("rm -rf $HARNESS_HOME").action, DENY);
+        assert_eq!(at("echo x > $HARNESS_HOME/engineers/default/memory/note.md").action, ALLOW);
     }
 
     #[test]

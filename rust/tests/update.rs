@@ -26,9 +26,28 @@ impl Drop for World {
     }
 }
 
+/// Put a file that will be run in place. A child process writes it: a program that a test on another
+/// thread starts while this process holds the file open for writing keeps a copy of that descriptor
+/// until it execs, and running the file then fails with "Text file busy" (seen in `make verify`).
+fn place(from: &Path, to: &Path) {
+    let copied = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(copied.success(), "cp {} {}", from.display(), to.display());
+    std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A script at `path`: its text goes into a file nothing runs, and [`place`] copies it.
 fn executable(path: &Path, text: &str) {
-    std::fs::write(path, text).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut source = path.as_os_str().to_owned();
+    source.push(".text");
+    let source = PathBuf::from(source);
+    std::fs::write(&source, text).unwrap();
+    place(&source, path);
+    std::fs::remove_file(&source).unwrap();
+}
+
+/// The binary this build produced.
+fn ours_binary() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_harness"))
 }
 
 /// A harness of another version: it says so, and notes what it was asked to do.
@@ -49,7 +68,7 @@ impl World {
         }
         let base = base.canonicalize().unwrap();
         let binary = base.join("inst/bin/harness");
-        std::fs::copy(env!("CARGO_BIN_EXE_harness"), &binary).unwrap();
+        place(ours_binary(), &binary);
         std::fs::write(
             base.join("inst/.install"),
             format!(
@@ -266,7 +285,6 @@ fn going_back_lasts_until_the_next_release() {
     let world = World::new("back", "release");
     let previous = world.base.join("inst/bin/harness.previous");
     executable(&previous, &stand_in("0.0.1", &world.base.join("log")));
-    let real = std::fs::read(world.base.join("inst/bin/harness")).unwrap();
     let out = world.run(&["self", "rollback"], &[]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(world.version(), "harness 0.0.1");
@@ -276,8 +294,7 @@ fn going_back_lasts_until_the_next_release() {
     // The version taken back is the latest: the check leaves it, the person can ask for it.
     let binary = world.base.join("inst/bin/harness");
     std::fs::remove_file(&binary).unwrap();
-    std::fs::write(&binary, real).unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    place(ours_binary(), &binary);
     std::fs::write(
         world.base.join("inst/update.json"),
         format!("{{\"skip\": \"{NEW}\"}}"),

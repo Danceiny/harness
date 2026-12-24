@@ -183,7 +183,7 @@ thread_local! {
     pub static TABLE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The mount `path` is on, when it is LayerFS's or may be.
 fn mount_of(path: &Path) -> Option<Mount> {
     #[cfg(test)]
     if let Some(found) = TABLE.with(|table| {
@@ -192,6 +192,11 @@ fn mount_of(path: &Path) -> Option<Mount> {
     }) {
         return found;
     }
+    kernel_mount(path)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn kernel_mount(path: &Path) -> Option<Mount> {
     in_table(&std::fs::read_to_string("/proc/self/mountinfo").ok()?, path)
 }
 
@@ -243,7 +248,7 @@ fn unescape(text: &str) -> String {
 /// On macOS LayerFS serves a Workspace over loopback NFS, which other programs do too: only a name in
 /// `workspace list` says it is one.
 #[cfg(target_os = "macos")]
-fn mount_of(path: &Path) -> Option<Mount> {
+fn kernel_mount(path: &Path) -> Option<Mount> {
     use std::ffi::{CStr, CString};
     use std::os::unix::ffi::OsStrExt;
     let path = CString::new(path.as_os_str().as_bytes()).ok()?;

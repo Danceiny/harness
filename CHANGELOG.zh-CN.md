@@ -6,9 +6,10 @@
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-24
+
 ### Added
 
-- **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，但另外 10,000 个合成日中有 10 天新增漏报或超期，因此默认仍为逐条提醒。人的处理时间是模型假设，不是实测。
 - **harness 会自己升级到最新发布版（#200）。** 只要在用就行：后台进行，最多每小时一次，下载、校验、试运行后替换，什么都不用等。下一次会话用几行话说明改了什么。`harness self changes` 看全部，`harness self rollback` 退回，`[update] auto = false` 关闭。0.2.7 及更早的版本需要再跑一次安装脚本（→ [自动升级](docs/updates.zh-CN.md)）。**如果你依赖旧行为：** harness 以前自己不发网络请求；现在安装好的发布版会向 GitHub 询问最新版本。
 - **凭据、权限和共享环境的改动会先问你。** 新增两类场景。`access` 是红线：云端角色和密钥，仓库的密钥、成员和分支保护，生产集群的密钥和角色。`shared-change` 包括写入生产集群或主机、`terraform apply` 一类命令、指向生产的部署脚本、推送镜像、合并 PR，以及直接推送受保护分支；对同一目标批准三次后自动放行，PR 编号或镜像标签不同也算同一目标。推送到其他所有者的仓库现在是 `publish` 红线，在远程数据库上删列或执行没有过滤条件的 `UPDATE` 归入 `data-loss`。**如果觉得问得太多：** 用 `disable = ["shared-change.image-push"]` 关掉单条规则。
 - **用 `[environments]` 写明哪些是生产环境。** harness 只读取名字（`--context`、命名空间、主机、当前 kubeconfig 的 context）。名字里没有 `prod` 的可以补上，有 `prod` 但不是生产的可以排除。无法判断是哪个集群的命令照常执行，由 `harness retro` 统计条数。
@@ -18,6 +19,7 @@
 - **验证一个 LayerFS Commit，本机或 Sandbox 都可以。** `harness verify --workspace <sandbox>:<name>` 在那个 Workspace 里运行项目门禁，记录 Commit、root、契约摘要和运行环境。只有文件树完全相同（包括 git 忽略的文件）才复用通过的结果。Sandbox 里不需要安装任何东西（→ [验证一个 Commit](docs/integrations.zh-CN.md#验证一个-commit本机或-sandbox)）。在本机挂载的 Workspace 里，普通的 `harness verify` 现在也会在被忽略的文件变化后重新运行。
 - **设计纲要的每条需求都有自己的文档。** 36 条需求各自写明设计、由哪段代码强制、还剩什么、怎么评测（[设计纲要](docs/design-brief.zh-CN.md)）。
   纲要已对照代码重新核对：已建成 10 条，部分建成 23 条，只有建议 3 条。由测试保证纲要、文档和点名的代码一致。
+- **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，但另外 10,000 个合成日中有 10 天新增漏报或超期，因此默认仍为逐条提醒。人的处理时间是模型假设，不是实测。
 
 ### Changed
 
@@ -338,7 +340,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5

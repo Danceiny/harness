@@ -1,5 +1,6 @@
 //! The acceptance desk: a window and a menu bar item over the harness CLI. It is not a service. It
-//! reads, and it has no way to approve, start or change anything; close it and harness works as before.
+//! reads, and it passes on one thing: the human's yes or no to a request, once they have allowed that in
+//! their own terminal. Close it and harness works as before.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod harness;
@@ -71,6 +72,13 @@ fn evidence(id: String, root: String) -> Result<Value, Problem> {
 #[tauri::command(async)]
 fn handoff(id: String) -> Result<Value, Problem> {
     harness::handoff(&binary()?, &id)
+}
+
+/// A button of the window. What it may do is harness's to say: the red line's target, the request as it
+/// was shown, the channel the human registered.
+#[tauri::command(async)]
+fn decide(id: String, digest: String, approve: bool, target: String) -> Result<(), Problem> {
+    harness::decide(&binary()?, &id, &digest, approve, &target)
 }
 
 /// The menu: what waits for the human, by name, then the window and the way out.
@@ -145,7 +153,7 @@ fn watch(app: AppHandle) {
 fn main() {
     tauri::Builder::default()
         .manage(Desk(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![board, evidence, handoff])
+        .invoke_handler(tauri::generate_handler![board, evidence, handoff, decide])
         .setup(|app| {
             let handle = app.handle().clone();
             TrayIconBuilder::with_id("desk")

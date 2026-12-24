@@ -1,6 +1,7 @@
-//! Independent reverification (RSI-011): the shipped holdout spec stays valid, and `harness rsi
-//! reverify` runs end to end on a tiny two-commit repository: accept, reject, counterexample
-//! screen, insufficient evidence, rotation and the proposer-side summary.
+//! Independent reverification (RSI-011): the shipped holdout spec stays valid, every check in it
+//! still passes against the binary this build produced, and `harness rsi reverify` runs end to end
+//! on a tiny two-commit repository: accept, reject, counterexample screen, insufficient evidence,
+//! rotation and the proposer-side summary.
 //!
 //! Every run gets its own scratch `HOME` and `HARNESS_HOME`; nothing touches the real home.
 
@@ -187,6 +188,15 @@ impl Toy {
     }
 }
 
+/// The check script one spec check runs, relative to the holdout directory.
+fn check_script(fold: &str, check_id: &str, run: &str) -> String {
+    run.split('"')
+        .find(|part| part.starts_with("$HOLDOUT_DIR/checks/"))
+        .and_then(|part| part.strip_prefix("$HOLDOUT_DIR/"))
+        .unwrap_or_else(|| panic!("{fold}: check {check_id} runs no script under $HOLDOUT_DIR"))
+        .to_string()
+}
+
 #[test]
 fn the_shipped_holdout_spec_is_frozen_and_every_script_exists() {
     let spec_path = root().join("experiments/rsi-011/holdout/holdout.json");
@@ -209,14 +219,9 @@ fn the_shipped_holdout_spec_is_frozen_and_every_script_exists() {
             );
         }
         for check in &fold.checks {
-            let script = check
-                .run
-                .split('"')
-                .find(|part| part.starts_with("$HOLDOUT_DIR/checks/"))
-                .and_then(|part| part.strip_prefix("$HOLDOUT_DIR/"))
-                .unwrap_or_else(|| panic!("{}: check {} runs no script under $HOLDOUT_DIR", fold.id, check.id));
+            let script = check_script(&fold.id, &check.id, &check.run);
             assert!(
-                holdout_dir.join(script).is_file(),
+                holdout_dir.join(&script).is_file(),
                 "{}: check {} script {} is missing",
                 fold.id,
                 check.id,
@@ -224,6 +229,44 @@ fn the_shipped_holdout_spec_is_frozen_and_every_script_exists() {
             );
         }
     }
+}
+
+/// The frozen fold only measures the product while its checks still pass on today's binary: a
+/// product change that drops what a check looks for has to fail here, not quietly stop measuring.
+/// (Found by the #14 re-verification on 2026-12-24: five checks had been failing on main because
+/// the brief's closing line fell outside its budget, and nothing in `make verify` noticed.)
+#[test]
+fn every_shipped_holdout_check_still_measures_the_built_binary() {
+    let spec_path = root().join("experiments/rsi-011/holdout/holdout.json");
+    let spec = rsi_reverify::load_spec(&spec_path)
+        .unwrap_or_else(|error| panic!("the shipped holdout spec is invalid: {}", error.message));
+    let holdout_dir = spec_path.parent().expect("the holdout directory");
+    let mut ran: Vec<String> = Vec::new();
+    for fold in &spec.folds {
+        for check in &fold.checks {
+            let script = check_script(&fold.id, &check.id, &check.run);
+            if ran.contains(&script) {
+                continue; // the same check serves both folds
+            }
+            ran.push(script.clone());
+            let output = Command::new("sh")
+                .arg(holdout_dir.join(&script))
+                .arg(env!("CARGO_BIN_EXE_harness"))
+                .env("HOLDOUT_DIR", holdout_dir)
+                .current_dir(root())
+                .output()
+                .expect("sh runs the holdout check");
+            assert!(
+                output.status.success(),
+                "{}: holdout check {} fails against the built binary ({script}):\n{}\n{}",
+                fold.id,
+                check.id,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+    assert!(ran.len() >= 10, "expected the whole shipped fold, ran {ran:?}");
 }
 
 #[test]

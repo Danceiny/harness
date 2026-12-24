@@ -187,6 +187,15 @@ recorded acceptance runs, not the builds. The evidence ids live in the scratch h
 recorded in; re-running the command records its own. Each seed had also been verified on its own
 (`--only <id>`) as it was written.
 
+Re-verified the same day after `origin/main` was merged into this branch (main `8cbf746`; only the
+two changelogs conflicted, and main had changed nothing under `rsi/`): **11 of 11 again**, 6m45s
+wall. Evidence ids of that run, start tree → fix tree:
+`f50e0c`→`6f6eb8` (brief default), `254e0a`→`fa9d06` (zcode timeout), `7f2cb0`→`9be025` (report),
+`ff4951`→`d23521` (symlink), `9e1872`→`d6b295` (broken CLI), `4be151`→`568846` (closing line),
+`3e1ed9`→`8a1260` (process argv), `d6bdd4`→`7ebbf3` (unadopted directory), `ad87bd`→`df5f86`
+(triage link), `7ceefd`→`09e27c` (resumed brief, holdout), `37513f`→`77e0ec` (hooks switched off,
+holdout) — each prefixed `E-20261224-`.
+
 ### Editing a hidden acceptance
 
 Changing any `rsi/hidden/*/accept.sh` (or its assertions in `reference.json`) means re-running that

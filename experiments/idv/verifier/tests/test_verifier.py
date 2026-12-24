@@ -394,6 +394,8 @@ class Binding(unittest.TestCase):
         recheck = json.loads((samples / "recheck-after-fix.json").read_text())
         self.assertEqual(recheck["result"], "pass")
         self.assertEqual(recheck["first_failure"]["result"], "fail")
+        fresh = dict(bad_claim, observations=probe.probe_synthetic(manifest["targets"], 2000))
+        self.assertEqual(recheck_only(report_fail, fresh, CONTRACT, pins, 2000, manifest), recheck)
         unevaluated = json.loads((samples / "report-unevaluated.json").read_text())
         self.assertEqual(unevaluated, {"result": "unevaluated"})
 
@@ -481,23 +483,89 @@ class Verdicts(unittest.TestCase):
     def test_recheck_only_keeps_first_failure_and_untouched_checks(self):
         first = evaluate(claim_for({"web": WEB, "api": API_OLD}), CONTRACT, PINS, 1000, manifest=MANIFEST)
         snapshot = deepcopy(first)
-        record = recheck_only(first, {"api": API, "quote": 200})
+        record = recheck_only(first, claim_for(TARGETS, 1100), CONTRACT, PINS, 1100, MANIFEST)
         self.assertEqual(first, snapshot)  # the first report is not modified
         self.assertNotIn("first_failure", first)
         self.assertEqual(record["result"], "pass")
         self.assertEqual(record["recheck"], [])
         self.assertEqual(record["rechecked"], ["api", "quote"])
-        self.assertEqual(record["checks"]["web"], first["checks"]["web"])
+        self.assertEqual(record["checks"]["web"]["result"], first["checks"]["web"]["result"])
         self.assertEqual(record["first_failure"]["result"], "fail")
         self.assertEqual(record["first_failure"]["checks"]["api"],
                          {"result": "fail", "reason": "mismatch"})
         self.assertEqual(record["first_failure"]["recheck"], ["api", "quote"])
         self.assertTrue(record["closed_state_unchanged"])
         # Recheck with an unfixed API still fails, and keeps the first failure.
-        still = recheck_only(first, {"api": API_OLD, "quote": 200})
+        still = recheck_only(first, claim_for({"web": WEB, "api": API_OLD}, 1100),
+                             CONTRACT, PINS, 1100, MANIFEST)
         self.assertEqual(still["result"], "fail")
         self.assertEqual(still["checks"]["api"]["result"], "fail")
         self.assertEqual(still["first_failure"]["result"], "fail")
+        # A recheck of a recheck keeps the original failure, not the later one.
+        last = recheck_only(still, claim_for(TARGETS, 1200), CONTRACT, PINS, 1200, MANIFEST)
+        self.assertEqual(last["result"], "pass")
+        self.assertEqual(last["first_failure"], record["first_failure"])
+
+    def test_recheck_refuses_bare_values(self):
+        first = evaluate(claim_for({"web": WEB, "api": API_OLD}), CONTRACT, PINS, 1000, manifest=MANIFEST)
+        for bare in ({"api": API, "quote": 200}, {}, None, 200):
+            got = recheck_only(first, bare, CONTRACT, PINS, 1100, MANIFEST)
+            self.assertEqual((got["result"], got["reason"]), ("insufficient", "binding"), bare)
+
+    def test_recheck_never_turns_a_rejected_value_into_a_pass(self):
+        cases = {case["id"]: case for case in blind.load_holdout()[0]}
+        for case_id in ("H08-stale-observation", "H09-wrong-environment", "H11-self-certified"):
+            case = cases[case_id]
+            claim, manifest, now = case["claim"], case["manifest"], case["now"]
+            pins = (digest(CONTRACT), digest(manifest))
+            first = evaluate(claim, CONTRACT, pins, now, manifest=manifest)
+            self.assertEqual(first["result"], "insufficient", case_id)
+            got = recheck_only(first, claim, CONTRACT, pins, now, manifest)
+            self.assertEqual(got["result"], "insufficient", case_id)
+            if case_id != "H08-stale-observation":  # observed again, still the wrong source
+                rows = [dict(row, at=now + 10) for row in claim["observations"]]
+                got = recheck_only(first, dict(claim, observations=rows), CONTRACT, pins,
+                                   now + 10, manifest)
+                self.assertEqual(got["result"], "insufficient", case_id)
+                self.assertIn("provenance", [c["reason"] for c in got["checks"].values()])
+
+    def test_recheck_refuses_a_replayed_old_row(self):
+        first = evaluate(claim_for({"web": WEB, "api": API_OLD}), CONTRACT, PINS, 1000, manifest=MANIFEST)
+        for at in (990, 1000):  # valid for evaluate(), but not observed after the first report
+            old = claim_for(TARGETS, at)
+            self.assertEqual(evaluate(old, CONTRACT, PINS, 1100, manifest=MANIFEST)["result"], "pass")
+            got = recheck_only(first, old, CONTRACT, PINS, 1100, MANIFEST)
+            self.assertEqual((got["result"], got["recheck"]), ("insufficient", ["api", "quote"]))
+            self.assertEqual(got["checks"]["api"]["reason"], "time")
+        mixed = claim_for(TARGETS, 1100)
+        mixed["observations"][2]["at"] = 1000
+        got = recheck_only(first, mixed, CONTRACT, PINS, 1100, MANIFEST)
+        self.assertEqual((got["result"], got["recheck"]), ("insufficient", ["quote"]))
+        # An old row beside a new one is still a conflict, not something to drop.
+        both = claim_for(TARGETS, 1100)
+        both["observations"].append(claim_for(TARGETS, 1000)["observations"][1])
+        got = recheck_only(first, both, CONTRACT, PINS, 1100, MANIFEST)
+        self.assertEqual(got["checks"]["api"]["reason"], "ambiguous")
+        # Web passed before; its row may be the old one while it is within max_age.
+        kept = claim_for(TARGETS, 1100)
+        kept["observations"][0]["at"] = 1000
+        self.assertEqual(recheck_only(first, kept, CONTRACT, PINS, 1100, MANIFEST)["result"], "pass")
+
+    def test_recheck_requires_the_first_reports_contract_and_manifest(self):
+        first = evaluate(claim_for({"web": WEB, "api": API_OLD}), CONTRACT, PINS, 1000, manifest=MANIFEST)
+        contract = dict(deepcopy(CONTRACT), max_age_seconds=900)
+        manifest = dict(MANIFEST, pinned_at=1050)
+        claim = claim_for(TARGETS, 1100)
+        for c, m in ((contract, MANIFEST), (CONTRACT, manifest)):
+            pins = (digest(c), digest(m))
+            fresh = dict(claim, manifest=m)
+            self.assertEqual(evaluate(fresh, c, pins, 1100, manifest=m)["result"], "pass")
+            got = recheck_only(first, fresh, c, pins, 1100, m)
+            self.assertEqual((got["result"], got["reason"]), ("insufficient", "binding"))
+        # A first report that never bound to a contract cannot be rechecked.
+        unbound = evaluate(claim, contract, PINS, 1100, manifest=MANIFEST)
+        got = recheck_only(unbound, claim, CONTRACT, PINS, 1100, MANIFEST)
+        self.assertEqual((got["result"], got["reason"]), ("insufficient", "binding"))
 
 
 class ReportAndBlind(unittest.TestCase):

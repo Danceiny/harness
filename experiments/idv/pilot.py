@@ -139,43 +139,41 @@ def evaluate(claim, contract, pins, now, manifest=None):
                 closed_state_unchanged=True)
 
 
-def recheck_only(report, fixed_versions):
-    """After a redeploy to the target, re-run only the checks listed in report['recheck'].
+def recheck_only(report, claim, contract, pins, now, manifest=None):
+    """Judge a fresh claim after a first report, for the checks in report['recheck'].
 
-    `fixed_versions` maps each rechecked check name to the value now observed there: the
-    target SHA for `api`, the fresh quote for `quote`. Checks that already passed stay as
-    they were; the input report is never modified; the returned delivery record preserves
-    `first_failure` from the first report and names `rechecked` and `fixed_versions`.
+    The verdict is evaluate()'s on `claim`; nothing is taken over from the first report, so
+    a check that passed before needs a row that is still valid at `now`. The contract and
+    manifest digests must be those of the first report, and every rechecked item must have
+    been observed after the first report's `at`: an older row counts as `time`. The input
+    is never modified; `first_failure` from the first report is kept.
     """
-    first = deepcopy(report)
-    kept = deepcopy(first.get("checks", {}))
-    todo = list(first.get("recheck", []))
-    checks = dict(kept)
-    for key in todo:
-        expected = kept.get(key, {}).get("expected")
-        observed = fixed_versions.get(key) if isinstance(fixed_versions, dict) else None
-        ok = (observed is not None and type(observed) is type(expected) and observed == expected)
-        checks[key] = dict(result="pass" if ok else "fail",
-                           reason="match" if ok else "mismatch",
-                           expected=expected, observed=observed,
-                           evidence=kept.get(key, {}).get("evidence"))
-    states = {c["result"] for c in checks.values()}
-    record = dict(schema="idv.report/v1", task=first.get("task"),
-                  contract=first.get("contract"), manifest=first.get("manifest"),
-                  observations=first.get("observations"), at=first.get("at"),
-                  result=next(s for s in ("fail", "insufficient", "pass") if s in states),
-                  checks=checks,
-                  recheck=[k for k in ORDER if checks[k]["result"] != "pass"],
-                  closed_state_unchanged=True,
-                  rechecked=todo,
-                  fixed_versions={k: fixed_versions[k] for k in todo if k in fixed_versions})
-    if first.get("result") != "pass":
+    todo = list(report.get("recheck", []))
+    after = report.get("at")
+    judged = claim
+    if isinstance(claim, dict) and isinstance(claim.get("observations"), list):
+        # Too old for a recheck: evaluate() sees no valid time, and its rules do the rest.
+        judged = dict(claim, observations=[
+            dict(row, at=None) if isinstance(row, dict) and row.get("id") in todo
+            and not (type(row.get("at")) is int and type(after) is int and row["at"] > after)
+            else row for row in claim["observations"]])
+    record = evaluate(judged, contract, pins, now, manifest=manifest)
+    if "checks" not in record or any(record[pin] != report.get(pin)
+                                     for pin in ("contract", "manifest")):
+        record = {"result": "insufficient", "reason": "binding", "recheck": list(ORDER),
+                  "closed_state_unchanged": True}
+    else:
+        record["observations"] = digest(claim["observations"])
+    record["rechecked"] = todo
+    if "first_failure" in report:
+        record["first_failure"] = deepcopy(report["first_failure"])
+    elif report.get("result") != "pass":
         record["first_failure"] = {
-            "result": first.get("result"),
+            "result": report.get("result"),
             "checks": {k: {"result": v.get("result"), "reason": v.get("reason")}
-                       for k, v in kept.items() if v.get("result") != "pass"},
-            "recheck": first.get("recheck", []),
-            "at": first.get("at"),
+                       for k, v in report.get("checks", {}).items() if v.get("result") != "pass"},
+            "recheck": list(todo),
+            "at": after,
         }
     return record
 

@@ -522,6 +522,18 @@ an independently registered Codex relay may launch it with the human channel. Ne
 environment with agents. The MCP client and its transport must be trusted. A caller controlling
 stdio could simulate an answer. Do not register a relay in an agent-controlled environment.
 
+Before you list `codex` under `[auth] channels`, know what that rests on:
+
+- The channel name is not a secret, and a registered channel needs no terminal. It is accepted for every
+  command that is yours to run (`harness auth approve`, `grant`), not only for a card. What still tells the
+  relay from an agent's shell is the [best-effort](#what-it-does-not-catch) reading of environment markers
+  and process ancestry.
+- A relay started by a Codex process whose harness hooks have run counts as that agent's and gets no
+  buttons (`outside_trusted_host`): answer in the chat or a terminal there.
+- The installed bundle and Codex's own configuration are ordinary files of your user. harness does not guard
+  them the way it guards the engineer home.
+- A card names the checkout, not its commit. When the commit matters, have it written in the request.
+
 From a harness checkout, the human can install or refresh the bundle in one command:
 
 ```sh
@@ -537,6 +549,7 @@ binary's sha256 and reported version. `--root <repo root>` pins another checkout
 `--binary <path>` selects the binary (default: `target/debug/harness`, else
 `target/release/harness`, else `harness` on PATH).
 
-A form-capable client displays the stored action and, for a red line, a field for its target. Accept grants once, decline denies,
-and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
+A form-capable client displays the stored action and one required field: the decision to select or, for a red line, its
+target to type. Accept with that field filled grants once; an accept without it decides nothing, because a client set to
+ask nobody may send one by itself. Decline denies, also when the client declines unasked, and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.

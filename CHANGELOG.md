@@ -10,6 +10,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
+  and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
+  it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
+  Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
+  against recorded transcript fixtures, not a live session; Codex is not read yet
+  (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
+
 - **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
   **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
   counts only for the request as it was shown, and an app that an agent started is refused. Off by default

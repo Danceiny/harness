@@ -8,6 +8,8 @@
 
 ### Added
 
+- **Claude Code 会话自己把用量结算进轮次（Refs #17）。** 用 `HARNESS_ROUND=<轮次>` 和 `HARNESS_ROUND_POOL=<rsi|seller|org>` 启动：每轮在提交提示时预留——轮次容纳不下就拒绝——每次模型调用在 Stop 时按模型和 token 结算，数据来自 Claude Code 写的转录。读不到的用量结算为未知，绝不为零；同一用量出现两次只计费一次。用录制的转录 fixture 测试，没有在真实会话上运行；Codex 还不读取（→ [把 Claude Code 会话计入轮次](docs/economics.zh-CN.md#把-claude-code-会话计入轮次)）。
+
 - **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
   即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
   （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。

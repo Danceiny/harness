@@ -1212,6 +1212,10 @@ pub fn settle(round: &str, event: &Event, moment: Option<Moment>) -> Result<Sett
     let pricing = load_pricing_in(&dir)?;
     let moment = moment.unwrap_or_else(util::now);
     let _guard = util::locked(&dir.join("calls.jsonl"), util::LOCK_TIMEOUT)?;
+    settle_in(&dir, &budget, &pricing, event, moment)
+}
+
+fn settle_in(dir: &Path, budget: &Budget, pricing: &Pricing, event: &Event, moment: Moment) -> Result<SettleOutcome> {
     if !budget.capped {
         return Ok(SettleOutcome::refused(
             REPLAY_ONLY,
@@ -1220,7 +1224,7 @@ pub fn settle(round: &str, event: &Event, moment: Option<Moment>) -> Result<Sett
             true,
         ));
     }
-    let calls = fold(&read_records(&dir)?);
+    let calls = fold(&read_records(dir)?);
     let mut event = event.clone();
     let call = if event.call_id.is_empty() && !event.reservation.is_empty() {
         calls.iter().find(|c| c.reservation == event.reservation)
@@ -1266,14 +1270,14 @@ pub fn settle(round: &str, event: &Event, moment: Option<Moment>) -> Result<Sett
     let was_unknown = was_settled
         && (call.usage_unknown || call.usage.is_none() || call.cost_unknown());
     let same_event = !event.event_id.is_empty() && event.event_id == call.event_id;
-    let mut settlement = settlement_of(&pricing, Some(&call), &event, moment, false)?;
+    let mut settlement = settlement_of(pricing, Some(&call), &event, moment, false)?;
     if was_settled {
         // Only a late event that brings known usage or cost for an unknown call is `late`; a repeat
         // of the same event (or another event for a known call) is folded into the one charge.
         let brings_known = settlement.usage.is_some() || settlement.cost_kind != COST_UNKNOWN;
         settlement.late = was_unknown && brings_known && !same_event;
     }
-    append_record(&dir, &Record::Settle(settlement.clone()))?;
+    append_record(dir, &Record::Settle(settlement.clone()))?;
     let reason = if was_unknown && (settlement.cost_kind != COST_UNKNOWN || settlement.usage.is_some()) {
         "late_settled"
     } else if was_settled && same_event {
@@ -1283,7 +1287,72 @@ pub fn settle(round: &str, event: &Event, moment: Option<Moment>) -> Result<Sett
     } else {
         "settled"
     };
-    outcome_after(&dir, &budget, &call.call_id, Some(settlement), reason)
+    outcome_after(dir, budget, &call.call_id, Some(settlement), reason)
+}
+
+/// Record a call that has already run, as an agent tool's own record of it shows (the Claude Code
+/// transcript, `economics::meter`). The spend happened, so no room is checked — refusing it would
+/// hide it; the round reads as over its cap instead, and the next reservation is refused. A call
+/// never reserved gets its hold first: the known usage and its price, or `hold` (tokens, micro-USD)
+/// when the usage or the price is unknown — never zero. An event already in the ledger for the call
+/// writes nothing (`duplicate`); a larger figure for a settled call is folded in by [`settle`]'s rules.
+pub fn observe(round: &str, event: &Event, hold: (i64, i64), moment: Option<Moment>) -> Result<SettleOutcome> {
+    let dir = round_dir(round)?;
+    let budget = load_budget(round)?;
+    let pricing = load_pricing_in(&dir)?;
+    let moment = moment.unwrap_or_else(util::now);
+    let _guard = util::locked(&dir.join("calls.jsonl"), util::LOCK_TIMEOUT)?;
+    if !budget.capped {
+        return Ok(SettleOutcome::refused(
+            REPLAY_ONLY,
+            format!("round {} has no declared cap — it is replay-only", budget.id),
+            None,
+            true,
+        ));
+    }
+    let records = read_records(&dir)?;
+    let seen = records.iter().any(|record| {
+        matches!(record, Record::Settle(s) if s.call_id == event.call_id && s.event_id == event.event_id)
+    });
+    let calls = fold(&records);
+    let call = calls.iter().find(|call| call.call_id == event.call_id);
+    if seen {
+        return Ok(SettleOutcome {
+            ok: true,
+            reason: "duplicate".to_string(),
+            detail: format!("event {} is already in the ledger; nothing written", event.event_id),
+            settlement: None,
+            budget_exceeded: over_committed(&budget, &calls),
+            call: call.cloned(),
+            replay_only: false,
+        });
+    }
+    let held = call.is_some_and(|call| call.reserved() || call.settled() || call.status == "void");
+    if !held {
+        let known = event.usage.as_ref().filter(|_| !event.usage_unknown);
+        let tokens = known.map(Usage::total).unwrap_or(hold.0);
+        let cost = event
+            .actual_cost_micro
+            .or_else(|| known.and_then(|usage| pricing.cost_micro(&event.model, usage)))
+            .unwrap_or(hold.1);
+        append_record(
+            &dir,
+            &Record::Reserve(Reservation {
+                reservation: format!("R-{}", event.call_id),
+                call_id: event.call_id.clone(),
+                run: event.run.clone(),
+                candidate: event.candidate.clone(),
+                mainline: event.mainline.clone(),
+                model: event.model.clone(),
+                session: event.session.clone(),
+                estimate_tokens: tokens.max(0),
+                estimate_cost_micro: cost.max(0),
+                created: util::iso(moment),
+                owner_pid: std::process::id(),
+            }),
+        )?;
+    }
+    settle_in(&dir, &budget, &pricing, event, moment)
 }
 
 /// Give a reservation up: the call will not happen, nothing is charged.

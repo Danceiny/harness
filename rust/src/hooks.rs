@@ -370,7 +370,14 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             Ok(())
         });
     }
-    let result = if run.event == "pre-tool" {
+    // A session bound to a round: the turn is reserved before the prompt reaches the model, and a
+    // refused turn goes no further.
+    if run.event == "prompt" {
+        meter(&mut run);
+    }
+    let result = if run.code == BLOCK && run.event == "prompt" {
+        Ok(())
+    } else if run.event == "pre-tool" {
         pre_tool(&mut run) // finds for itself where the action lands
     } else {
         run.project = Some(adopted(&run));
@@ -380,6 +387,9 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         journal::hook_error(&run.event, &format!("HarnessError: {}", error.message));
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
+    }
+    if matches!(run.event.as_str(), "stop" | "session-end") {
+        meter(&mut run);
     }
     if matches!(run.event.as_str(), "session-start" | "prompt" | "stop" | "session-end") {
         let root = run.project.as_ref().map(|project| project.root.clone());
@@ -411,6 +421,60 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         }
     }
     Some(finish(run))
+}
+
+/// Round metering (`economics::meter`), for a session whose environment names `HARNESS_ROUND`.
+/// Before a turn it reserves the turn and refuses the prompt when the round cannot hold it — a budget
+/// gate, so a round that cannot be read refuses too. After a turn it settles the calls Claude Code's
+/// transcript records; that side fails open (journaled), and keeps the turn hold while the stop gate
+/// holds the turn open.
+fn meter(run: &mut Run) {
+    use crate::economics::meter;
+    let Some(binding) = meter::binding_from_env(&run.session) else {
+        return;
+    };
+    let transcript = PathBuf::from(run.text("transcript_path"));
+    if run.event == "prompt" {
+        if run.agent != "claude" {
+            run.refuse(&format!(
+                "harness: HARNESS_ROUND={} is set, but harness reads model usage only from Claude Code's \
+                 transcript; this {} session's calls would go unmetered. Unset HARNESS_ROUND, or run the \
+                 round under Claude Code.",
+                binding.round, run.agent
+            ));
+            return;
+        }
+        match meter::before_turn(&binding, &transcript, None) {
+            Ok(None) => {}
+            Ok(Some(reason)) => run.refuse(&reason),
+            Err(error) => run.refuse(&format!(
+                "harness: round {} cannot be checked, so this turn is not dispatched: {}",
+                binding.round, error.message
+            )),
+        }
+        return;
+    }
+    if run.agent != "claude" {
+        return;
+    }
+    let release = run.code != BLOCK && run.zc.is_none();
+    if let Some(pass) = quiet("economics.meter", || {
+        meter::settle_transcript(&binding, &transcript, release, None)
+    }) {
+        if pass.settled > 0 || pass.over_cap {
+            journal::log(
+                "economics.meter",
+                run.project.as_ref(),
+                vec![
+                    ("round", Value::String(binding.round.clone())),
+                    ("settled", json!(pass.settled)),
+                    ("unknown", json!(pass.unknown)),
+                    ("duplicates", json!(pass.duplicates)),
+                    ("over_cap", Value::Bool(pass.over_cap)),
+                ],
+            );
+        }
+    }
 }
 
 fn dispatch(run: &mut Run) -> Result<()> {

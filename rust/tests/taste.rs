@@ -144,3 +144,107 @@ fn the_taste_replay_runs_end_to_end() {
         "{stdout}"
     );
 }
+
+#[test]
+fn the_taste_fatigue_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T05 fatigue tests");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/fatigue/tests/test_fatigue.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(&root)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/fatigue/tests/test_fatigue.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste fatigue tests:"))
+        .unwrap_or_else(|| panic!("no fatigue summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste fatigue tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T05 test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 36,
+        "expected at least 36 Taste T05 tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_49044238_notch_tiredness_is_not_liquid_glass_fatigue",
+        "test_49044499_redesign_disorientation_is_not_glassmorphism_fatigue",
+        "test_47807730_template_sameness_not_pure_fatigue",
+        "test_45690934_positive_preference_not_fatigue",
+        "test_47807730_and_45690934_keep_different_causes_and_contexts",
+        "test_each_cause_class_has_a_synthetic_rule_case",
+        "test_liquid_glass_is_never_folded_into_glassmorphism",
+        "test_ambiguous_items_are_flagged_unknown_and_never_a_verdict",
+        "test_model_pass_refused_without_declared_caps",
+        "test_model_stub_called_only_for_ambiguous_samples",
+        "test_duplicate_item_is_not_paid_twice",
+        "test_per_call_and_per_run_caps_are_enforced",
+        "test_precision_recall_agreement_and_abstentions_on_tiny_fixture",
+        "test_simulated_labels_never_calibrate_even_when_mmi_is_met",
+        "test_replay_references_pass_the_three_acceptances",
+        "test_replay_is_offline_no_sockets_no_urlopen",
+        "test_non_exhaustive_counts_are_leads_not_growth",
+        "test_missing_pages_are_unknown_never_zero_and_not_growth",
+        "test_dedupe_by_object_id_across_pages",
+        "test_t01_records_validate_and_keep_unknown_denominator_and_exhaustive_false",
+        "test_private_data_scan_passes_on_records_and_raw",
+        "test_replay_cli_prints_assertable_last_line",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+
+    // The replay shell script prints one assertable last line.
+    let replay_script = root.join("experiments/taste/fatigue/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&replay_script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/fatigue/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-fatigue-ok "),
+        "the fatigue replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=36/36"), "unexpected test count: {last}");
+    assert!(last.contains("refs=3"), "missing refs: {last}");
+    assert!(last.contains("exhaustive=false"), "missing exhaustive flag: {last}");
+    assert!(last.contains("windows="), "missing windows: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    assert!(
+        stdout.contains("ok - ref 49044238 object=notch attitude=negative cause=unrelated rule=R-NOTCH"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - ref 47807730 object=glassmorphism attitude=negative cause=template_sameness"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - ref 45690934 object=glassmorphism attitude=positive cause=preference"),
+        "{stdout}"
+    );
+}

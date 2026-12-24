@@ -134,11 +134,12 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
-| `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--once` keeps it out of the count, `--always` makes it a standing grant now |
+| `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--shown <digest>` refuses if the request is not the one that was displayed. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |
+| `harness auth channel` | human | Let a program of yours pass on your answers: `harness auth channel desktop` for the [desktop app](desktop.md). `--remove` ends it. Only in your own terminal |
 | `harness secret run` | agent | Run a command with a credential in its environment and out of its output: `--use <name> -- <command>`. Asks first; `--for`, `--commands` and `--from M-n` say how far the yes goes → [credentials](authorization.md#credentials-by-name) |
 | `harness secret list` | anyone | The registered credentials, what is allowed now and the last use; `--json`. Never a value |
 | `harness secret check` | human | Whether a credential can be read. Prints no value |

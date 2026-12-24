@@ -1476,8 +1476,9 @@ pub const ORDINARY: &str = "scenario";
 
 const AUTHORITY_FILES: [&str; 4] = ["auth.json", "policy.toml", "engineer.toml", "secret-leases.json"];
 const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
-const HUMAN_VERBS: [(&str, &str); 8] = [
+const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
+    ("auth", "channel"),
     ("auth", "codex-reply"),
     ("auth", "deny"),
     ("auth", "grant"),
@@ -1597,7 +1598,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -6747,6 +6748,8 @@ mod tests {
             "python3 bin/harness auth grant publish",
             "cd /tmp && harness auth approve R-1",
             "harness auth approve R-1 --always",
+            "harness auth channel desktop",
+            "HARNESS_HUMAN_CHANNEL=desktop harness auth approve R-1 main --once --shown 0",
         ] {
             assert_eq!(self_case(command).action, DENY, "{}", command);
         }

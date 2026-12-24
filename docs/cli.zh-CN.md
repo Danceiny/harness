@@ -130,11 +130,12 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
 | `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
-| `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
+| `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--shown <digest>` 在请求已不是当时显示的那条时拒绝。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |
 | `harness auth revoke` | 人 | 撤销长期授权 |
+| `harness auth channel` | 人 | 允许你的某个程序转达你的答复：[桌面 app](desktop.zh-CN.md) 用 `harness auth channel desktop`。`--remove` 取消。只能在你自己的终端运行 |
 | `harness secret run` | Agent | 运行一条命令，凭据放进它的环境变量，并从输出里换掉：`--use <名字> -- <命令>`。先问你；`--for`、`--commands`、`--from M-n` 说明同意管多远 → [按名字使用凭据](authorization.zh-CN.md#按名字使用凭据) |
 | `harness secret list` | 任何人 | 已登记的凭据、现在允许什么、最近一次使用；`--json`。从不显示真值 |
 | `harness secret check` | 人 | 凭据能否读到。不显示真值 |

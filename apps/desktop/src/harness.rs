@@ -1,4 +1,4 @@
-//! Reading harness: the CLI's versioned JSON and nothing else. Every command here is read-only.
+//! Talking to harness: its versioned JSON to read, and one answer to pass on. Nothing else is called.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -9,6 +9,9 @@ use serde_json::Value;
 
 /// Outside any repository: what is asked there is answered for the engineer, wherever the app was started.
 const ANYWHERE: &str = "/";
+/// The name this app answers under. It counts only once the human has registered it in their own
+/// terminal (`harness auth channel desktop`), and never in a process an agent started.
+const CHANNEL: &str = "desktop";
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -68,6 +71,33 @@ pub fn handoff(binary: &Path, id: &str) -> Result<Value, Problem> {
     ask(binary, ANYWHERE, &args, "harness.handoff/v1")
 }
 
+/// The human pressed a button. `digest` names the request as the window showed it: harness refuses
+/// when it is another one by now. The app keeps no rule of its own about who may approve what.
+pub fn decide(
+    binary: &Path,
+    id: &str,
+    digest: &str,
+    approve: bool,
+    target: &str,
+) -> Result<(), Problem> {
+    let shown = format!("--shown={digest}");
+    if digest.is_empty() {
+        return Err(failed("the request has no digest"));
+    }
+    let mut args = match approve {
+        true => vec!["auth", "approve", "--once", &shown, "--", named(id)?],
+        false => vec!["auth", "deny", &shown, "--", named(id)?],
+    };
+    if approve && !target.is_empty() {
+        args.push(target);
+    }
+    let said = run(binary, ANYWHERE, &args, Some(CHANNEL))?;
+    match said.success {
+        true => Ok(()),
+        false => Err(said.problem()),
+    }
+}
+
 /// No shell is involved, but an id that starts with a dash would be read as an option.
 fn named(id: &str) -> Result<&str, Problem> {
     match id.starts_with(|first: char| first.is_ascii_uppercase()) {
@@ -76,8 +106,35 @@ fn named(id: &str) -> Result<&str, Problem> {
     }
 }
 
-fn ask(binary: &Path, cwd: &str, args: &[&str], schema: &str) -> Result<Value, Problem> {
-    let mut child = Command::new(binary)
+struct Said {
+    success: bool,
+    stdout: String,
+    stderr: String,
+}
+
+impl Said {
+    fn problem(&self) -> Problem {
+        let text = self.stderr.trim();
+        Problem {
+            kind: match text.contains("unexpected argument '--") {
+                true => Kind::Old,
+                false => Kind::Failed,
+            },
+            text: match text.is_empty() {
+                true => "harness failed and did not say why".to_string(),
+                false => text.to_string(),
+            },
+        }
+    }
+}
+
+fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>) -> Result<Said, Problem> {
+    let mut command = Command::new(binary);
+    command.env_remove("HARNESS_HUMAN_CHANNEL");
+    if let Some(channel) = channel {
+        command.env("HARNESS_HUMAN_CHANNEL", channel);
+    }
+    let mut child = command
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -106,24 +163,20 @@ fn ask(binary: &Path, cwd: &str, args: &[&str], schema: &str) -> Result<Value, P
         stdout.join().unwrap_or_default(),
         stderr.join().unwrap_or_default(),
     );
+    Ok(Said {
+        success: status.success(),
+        stdout,
+        stderr,
+    })
+}
+
+fn ask(binary: &Path, cwd: &str, args: &[&str], schema: &str) -> Result<Value, Problem> {
+    let said = run(binary, cwd, args, None)?;
     // A changed record is answered in full and with a failing exit, so the document is looked at first.
-    if !status.success() && stdout.trim().is_empty() {
-        let text = stderr.trim().to_string();
-        let kind = if text.contains("unexpected argument '--json'") {
-            Kind::Old
-        } else {
-            Kind::Failed
-        };
-        return Err(Problem {
-            kind,
-            text: if text.is_empty() {
-                status.to_string()
-            } else {
-                text
-            },
-        });
+    if !said.success && said.stdout.trim().is_empty() {
+        return Err(said.problem());
     }
-    let answer: Value = serde_json::from_str(&stdout)
+    let answer: Value = serde_json::from_str(&said.stdout)
         .map_err(|error| failed(format!("harness {}: {error}", args[0])))?;
     match answer["schema"].as_str() {
         Some(given) if given == schema => Ok(answer),
@@ -212,6 +265,31 @@ mod tests {
             .unwrap_err()
             .text
             .contains("/no such folder"));
+    }
+
+    #[test]
+    fn an_answer_carries_what_was_shown_and_is_given_only_by_a_button() {
+        let log = std::env::temp_dir().join(format!("harness-desktop-said-{}", std::process::id()));
+        let body = format!(
+            r#"echo "$HARNESS_HUMAN_CHANNEL|$*" > {}; echo '{{"schema":"harness.board/v1"}}'"#,
+            log.display()
+        );
+        let heard = cli("heard", &body);
+        let said = || std::fs::read_to_string(&log).unwrap().trim().to_string();
+        decide(&heard, "R-1", "abc", true, "main").unwrap();
+        assert_eq!(
+            said(),
+            "desktop|auth approve --once --shown=abc -- R-1 main"
+        );
+        decide(&heard, "R-1", "abc", false, "main").unwrap();
+        assert_eq!(said(), "desktop|auth deny --shown=abc -- R-1");
+        board(&heard).unwrap();
+        assert_eq!(said(), "|board --json", "reading is nobody's answer");
+        assert!(decide(&heard, "R-1", "", true, "main").is_err());
+        assert!(decide(&heard, "--always", "abc", true, "").is_err());
+        let refused = cli("refused", "echo 'read it again' >&2; exit 4");
+        let problem = decide(&refused, "R-1", "abc", true, "").unwrap_err();
+        assert_eq!(problem, failed("read it again"));
     }
 
     #[test]

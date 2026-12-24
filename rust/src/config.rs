@@ -51,9 +51,8 @@ const ENGINEER_TABLES: &[&str] = &[
     "profiles",
 ];
 const PROJECT_TABLES: &[&str] = &[
-    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority", "delivery", "risk", "lanes",
-    "secrets",
+    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks",
+    "org", "packs", "owners", "priority", "delivery", "risk", "lanes", "secrets", "audit",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -522,7 +521,7 @@ pub struct BriefConfig {
 impl Default for BriefConfig {
     fn default() -> Self {
         Self {
-            max_chars: 2000,
+            max_chars: crate::brief::DEFAULT_MAX_CHARS as i64,
             mode: "default".to_string(),
         }
     }
@@ -1133,6 +1132,33 @@ pub struct ProjectConfig {
     pub lanes: LanesConfig,
     #[serde(default, skip_serializing_if = "SecretsConfig::unset")]
     pub secrets: SecretsConfig,
+    #[serde(default, skip_serializing_if = "AuditConfig::unset")]
+    pub audit: AuditConfig,
+}
+
+/// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuditConfig {
+    pub on: bool,
+    pub days: i64,
+    pub megabytes: i64,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            days: 30,
+            megabytes: 5,
+        }
+    }
+}
+
+impl AuditConfig {
+    fn unset(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// `[secrets]`: the project's baseline for what a yes to a credential is good for (`harness secret run`). The
@@ -1195,6 +1221,7 @@ impl Default for ProjectConfig {
             risk: RiskConfig::default(),
             lanes: LanesConfig::default(),
             secrets: SecretsConfig::default(),
+            audit: AuditConfig::default(),
         }
     }
 }

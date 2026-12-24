@@ -16,6 +16,10 @@ All notable changes to this project are recorded here. The format follows
   hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
   on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
   before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
+- **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
+  authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
+  since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
+  can switch it on; switching it off takes your word (→ [what ran without a question](docs/authorization.md#what-ran-without-a-question)).
 - **Approve or deny in the desktop app.** Run `harness auth channel desktop` once in your own terminal, then press
   **Approve once** or **Deny**: no more copying a sentence. A red line still needs its target typed, an answer
   counts only for the request as it was shown, and an app that an agent started is refused. Off by default
@@ -25,75 +29,49 @@ All notable changes to this project are recorded here. The format follows
   that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
   how wide a yes holds; your words change it while the work goes on, and an agent can only take less. Production
   credentials ask every time (→ [credentials by name](docs/authorization.md#credentials-by-name)).
-- **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
-  worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
-  queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the
-  final tree. A lane that died is shown as interrupted and `harness lane resume` goes on. Inside Orca, Orca makes the worktree and shows the
-  lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
-- **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
-  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON
-  and comes with an example recorded from a real run. Run on Linux only; macOS is untested
-  (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
-  nothing.
-- **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
-  Commit has no passing verification, its contract was weakened or main moved, and no approval gets past that. It
-  has to name the Commit and the main it was verified against, and asks you until three approvals.
-  `harness verify --workspace <sandbox>:<name> --publishable` is the same check for scripts, and prints the command.
-  Deleting a LayerFS Store or project and publishing with `--force` ask every time, and commands inside
-  `layerfs workspace exec` are read by the usual rules. LayerFS does not enforce any of it
-  (→ [Check before a publish](docs/integrations.md#check-before-a-publish)).
-- **Finding where a claim can be checked (Refs #189).** `harness bootstrap --environments` lists, without running
-  anything, the test levels a repository's Makefile targets and package scripts name, browser-test configurations,
-  Testcontainers, CI pipelines, compose services and fixture directories, and says which of unit, integration, API and
-  end to end nothing names. The new `verifiable-environment` playbook is the method: from the claim to the level where it
-  fails, find before building, prove the check reached its target and could fail, and ask early when that level is
-  someone else's.
-- **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
-  money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
-  an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
-  `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
-  **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
-- **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
-  work as: which items are asked earlier and who reports are written for. A part says what it carries
-  (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
-  answer. `harness dod check` proposes a layer when a change outgrows one task. P9 writes down what the work is worth.
-  **If an agent lowered layers for you:** it now needs your message, `harness task edit --layer … --from M-n`.
-- **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
-  one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
-  earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.
-  P7 and up write down how a change goes out (`rollout`). **If you have an incident open:** the task that owns its
-  cause now needs a deadline.
-- **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
-  changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
-  of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
-  `harness task depth` moves one task off that baseline when the human says so. Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
-- **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
-  `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
-  order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next
-  prompt says so. **If you relied on it:** between equal tasks the one the human spoke about last now comes first,
-  instead of the oldest.
-- **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
-  report the end of one.
+
+### Changed
+
+- **Another organization's peer mail stays out (#29, ORG-02).** A worker no longer sends an ask to, reads, replies to or
+  is briefed with the peer mail of a worker in another organization: `harness ask send --channel engineer` to one is
+  refused (exit 4, the ask stays a draft), mail another organization left in the mailbox is not listed, `harness brief`
+  says only how many were withheld, and `harness ask reply` to it is refused (exit 4). Engineers without a worker record
+  have no organization, and their mail reads as before (→ [worker record](docs/worker-record.md#three-guarantees)).
+- **`harness worker use` finds the session itself (#29).** When `HARNESS_SESSION` is empty, as in a command an agent runs
+  itself, the step records the session the agent's session-start hook noted for the agent process above the command.
+  When there is none, the step is recorded without a session and says so; it is never guessed
+  (→ [worker record](docs/worker-record.md#commands)).
+- **One delivery, booked in both places (#29).** `harness worker deliver` marks its delivery key effective in the
+  worker's round, which `harness economics reconcile` counts, and refuses when that round does not exist. A key is marked
+  once, whichever of `worker deliver` and `harness economics round --effective` came first
+  (→ [economics](docs/economics.md#round-budgets-reserve-settle-reconcile-a3-accounting)).
 
 ### Fixed
 
+- **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front
+  session's hooks that report lanes, ran `git status` in each lane's worktree, and git then briefly locks that
+  worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was
+  lost, and the lane ran the agent once more on the same task: a second paid run. harness no longer takes that
+  lock for any git command it only reads with. Agents' own commits in your checkout can no longer fail on it either.
+- **A blind seed bundle no longer hands out an answer as a diff (#16).** `harness rsi seeds --blind` bundled a task
+  whose starting commit is another bundled task's fix, so diffing the two starting trees gave that fix away. It now
+  holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the
+  bundle's manifest too. The ZCode replay seed's hidden acceptance had been edited to follow main and failed on its
+  own fix; it checks the wiring again, and `--verify` is 4 of 4.
+- **`harness rsi sample` takes a relative directory.** `harness rsi sample ./dir` failed at `git init`.
+- **The session brief keeps its closing line again (#15).** The brief grew (the priority ladder, the approval
+  in the authorization line, the task's priority and time used) until a full task filled the 2000-character
+  budget and its last line, ``Method: … Done is `harness done`, never a sentence.``, was the first to go, as before
+  RSI-000's fix. That line now keeps its room: an optional line above it is left out first. The default
+  `[brief] max_chars` is 2400, so a full task's handoff, ladder and closing line fit. **If you relied on it:** set
+  `[brief] max_chars = 2000` in `engineer.toml`.
 - **Your approvals are protected under every path an agent may write.** With `HARNESS_HOME` set, a command could write
   `$HARNESS_HOME/engineers/<name>/auth.json` and so approve itself. A program that named `~/.harness/…/secret-leases.json`
   could allow itself a credential. Both are refused now.
 - **A handoff section added below the template's empty one is read.** It used to count as empty.
-- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
-  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
-  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
-  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
-  accept such an edit with `harness init --accept`.
-- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
-  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
-  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
-  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
-  `engineer.toml`.
 - **`harness prove -- npm publish` asks like `npm publish` does.** A command behind `harness prove`, `harness queue run` or
   `harness resource run` was not looked at, so a red line could be crossed unasked.
 
@@ -149,6 +127,55 @@ All notable changes to this project are recorded here. The format follows
 - **Every requirement of the design brief has its own page.** Each of the 36 states its design, what enforces it and
   where, what is left and how it is evaluated ([design brief](docs/design-brief.md)). The brief was read against the
   code again: 10 requirements are built, 23 partial, 3 only advice. A test holds rows, pages and named code together.
+- **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
+  money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
+  an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
+  `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
+  **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
+  one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
+  earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.
+  P7 and up write down how a change goes out (`rollout`). **If you have an incident open:** the task that owns its
+  cause now needs a deadline.
+- **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
+  changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
+  of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
+  `harness task depth` moves one task off that baseline when the human says so. Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
+- **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
+  `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
+  order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next
+  prompt says so. **If you relied on it:** between equal tasks the one the human spoke about last now comes first,
+  instead of the oldest.
+- **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
+  report the end of one.
+- **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
+  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
+  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
+  (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
+  nothing.
+- **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
+  Commit has no passing verification, its contract was weakened or main moved, and no approval gets past that. It
+  has to name the Commit and the main it was verified against, and asks you until three approvals.
+  `harness verify --workspace <sandbox>:<name> --publishable` is the same check for scripts, and prints the command.
+  Deleting a LayerFS Store or project and publishing with `--force` ask every time, and commands inside
+  `layerfs workspace exec` are read by the usual rules. LayerFS does not enforce any of it
+  (→ [Check before a publish](docs/integrations.md#check-before-a-publish)).
+- **Finding where a claim can be checked (Refs #189).** `harness bootstrap --environments` lists, without running
+  anything, the test levels a repository's Makefile targets and package scripts name, browser-test configurations,
+  Testcontainers, CI pipelines, compose services and fixture directories, and says which of unit, integration, API and
+  end to end nothing names. The new `verifiable-environment` playbook is the method: from the claim to the level where it
+  fails, find before building, prove the check reached its target and could fail, and ask early when that level is
+  someone else's.
+- **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
+  worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
+  queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the
+  final tree. A lane that died is shown as interrupted and `harness lane resume` goes on. Inside Orca, Orca makes the worktree and shows the
+  lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
+- **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
+  work as: which items are asked earlier and who reports are written for. A part says what it carries
+  (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
+  answer. `harness dod check` proposes a layer when a change outgrows one task. P9 writes down what the work is worth.
+  **If an agent lowered layers for you:** it now needs your message, `harness task edit --layer … --from M-n`.
 - **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
   refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
   machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
@@ -158,6 +185,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **An RSI source candidate reaches an owner decision only behind an independent verifier (Refs #21 #19).**
+  `harness rsi adopt <dir>` used to file the owner-decision ask for a source candidate on its own validation alone.
+  It now refuses unless a reverification report accepts exactly that candidate: same `base_sha`, `candidate_sha` and
+  diff hash, produced by a verifier other than the candidate's author (`parties.author` / `parties.verifier` in the
+  report), with `verdict.decision` `accept`. The refusal names the report it read — missing, stale, about another
+  candidate, or rejecting — and quotes a reject's reasons and evidence ids. `harness rsi reverify` now also
+  demonstrates the rollback on every run and records it in the report: a demonstration that does not restore the
+  base tree is a reject reason the verifier reads. **If you relied on it:** pass the verifier's report with
+  `harness rsi adopt <dir> --reverify <report.json>`, or leave it at `<dir>/reverify/report.json`; v0 candidates
+  (`playbook:` / `tool:` / `check:` / `config:`) are unchanged
+  (→ [the adoption gate](docs/rsi-adapter.md#the-adoption-gate-rsi-011--rsi-004)).
 - **An agent's word alone no longer closes an acceptance item.** `harness dod attest` used to take any text, so "looks good
   to me" was enough. The evidence now names a run that passed since the task began (`E-…`) or the human's own message
   (`M-…`), and their words are quoted on the record. **If you relied on it:** a URL, a file or a commit alone is refused, and so is a
@@ -185,6 +223,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
+  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
+  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
+  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
+  accept such an edit with `harness init --accept`.
+- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
+  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
+  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
+  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
+  `engineer.toml`.
 - **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
   signal when a lease named it. It is refused under every identity now, as is any process that runs the command
   itself. Stopping a leased process also stops what it started.

@@ -8,7 +8,8 @@
 # Never touches the real harness home: assert_brief.py builds its own worlds under --root;
 # builds go to ${SELL01_DEMO_DIR:-/tmp/sell-01-demo} (keep it short: the handoff path is printed in the
 # brief, and a long root such as macOS $TMPDIR pushes the tail over the 1500-char budget).
-# No network: --offline --locked.
+# No network: --offline --locked; the start commit is fetched from this checkout (file://, --depth=1),
+# so a shallow clone works as long as it reaches back to cb50517.
 #
 # Expected (exit 0 when the demo reproduces the recorded result, 1 otherwise):
 #   old        exit 1, 20/23 passed (fails long/tail.skills, long/tail.method, long/tail.done)
@@ -40,11 +41,22 @@ now() { echo "[$(( $(date +%s) - T0 ))s] $*"; }
 rm -rf "$WORK"
 mkdir -p "$WORK" || exit 2
 
+# A shallow checkout refuses to hand a commit to a plain `git fetch <path>` ("shallow roots are not
+# allowed to be updated", exit 0, no FETCH_HEAD), so fetch the one commit by depth over file://: that
+# works from a shallow and from a full clone alike. The checkout must still contain cb50517 and 2b710a9^.
+for need in "$START_SHA" "${REF_FIX}^"; do
+  git -C "$REPO" rev-parse -q --verify "$need^{commit}" >/dev/null 2>&1 || {
+    echo "demo: $REPO does not contain $need (a shallow clone cut too short?): git fetch --unshallow, then rerun"
+    exit 2
+  }
+done
+
 build_tree() {  # $1 = name, $2 = 1 to apply the candidate diff; prints the binary path
   dir="$WORK/$1"
   git init -q "$dir" || return 1
-  git -C "$dir" fetch -q "$REPO" "$START_SHA" || return 1
-  git -C "$dir" checkout -q -b "$1" FETCH_HEAD || return 1
+  git -C "$dir" fetch -q --depth=1 "file://$REPO" "$START_SHA" 2>> "$WORK/$1-build.log" || return 1
+  [ "$(git -C "$dir" rev-parse -q --verify 'FETCH_HEAD^{commit}')" = "$START_SHA" ] || return 1
+  git -C "$dir" checkout -q -b "$1" FETCH_HEAD 2>> "$WORK/$1-build.log" || return 1
   if [ "$2" = "1" ]; then
     git -C "$dir" apply "$CAND_DIFF" || return 1
   fi

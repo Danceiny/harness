@@ -115,7 +115,7 @@ max_highlights = 5           # bold key points: more than this and nothing is ke
 check_hedging = true         # flag vague hedging ("probably", "mostly done", "基本完成") in the opening conclusion
 
 [brief]
-max_chars = 2000             # budget of the session brief
+max_chars = 2400             # budget of the session brief
 mode = "default"             # "default"（已录制版式）| "trimmed"（必须项优先；RSI-008）
 
 # --- memory ------------------------------------------------------------------------------------
@@ -238,6 +238,12 @@ limit = 2                    # background lanes at once: lowers what the time mo
 [secrets]
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
 commands = "one"             # or any: every command of the task
+
+# Write down what ran without a question (`harness auth audit`). Off by default; switching it off again asks the human.
+[audit]
+on = true
+days = 30
+megabytes = 5
 
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]

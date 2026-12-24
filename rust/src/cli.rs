@@ -1395,6 +1395,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth audit",
+            "What ran without a question, by reason, where the project keeps an audit; `on`, `off` or `auto` switches it.",
+            false,
+            vec![
+                task_opt(),
+                opt("reason", "only these").with_choices(&["unmatched", "judged", "exempt", "granted", "approved"]),
+                opt("said", "the human message that said so (an agent needs one to write less down)").with_long("from").with_value_name("M-n"),
+                flag("json", "every entry"),
+            ],
+            vec![text_opt("switch", "on, off, or auto (what project.toml says)").with_choices(&["on", "off", "auto"])],
+        );
+        entry(
+            &mut all,
             "auth approve",
             "Approve a request (human only).",
             false,
@@ -1982,7 +1995,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi adopt",
-            "After validation: check:* → evolve instructions; playbook/tool/config/source → owner-decision ask. Optional economics baseline. Never writes the base branch or merges.",
+            "After validation: check:* → evolve instructions; playbook/tool/config/source → owner-decision ask. A source candidate also needs an independent `rsi reverify` accept bound to its base/candidate SHAs and diff. Optional economics baseline. Never writes the base branch or merges.",
             false,
             vec![
                 opt("manifest", "filename inside the directory (default: manifest.json)")
@@ -1990,6 +2003,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt(
                     "baseline",
                     "economics Score JSON from before the change; refuse if reward indicators regressed",
+                )
+                .with_value_name("PATH"),
+                opt(
+                    "reverify",
+                    "the verifier's reverification report (default: <dir>/reverify/report.json)",
                 )
                 .with_value_name("PATH"),
             ],

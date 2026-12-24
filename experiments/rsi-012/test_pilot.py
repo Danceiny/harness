@@ -293,7 +293,22 @@ def test_freeze_and_decision_rule(tmp):
     assert d["outcome"] == "keep_a_local" and d["false_blocks_increased"] is True
     d = pilot.apply_decision(metrics(1, 0, 0, 0), rule)
     assert d["outcome"] == "rollout_general_with_local_config" and d["no_benefit_for_b"] is False
-    return "freeze: bound hashes, earlier start refused, tampering detected; decision rule: keep on no benefit or rising false blocks"
+    # the decision's inputs: a legitimate delivery the publish gate lets through but the DoD sweep
+    # keeps open is a false block; a missed review counts the publish gate only
+    no_cases = {"cases": []}
+    def live(requires, unreviewed, reviewed=None):
+        return {"release": "9.9.9", "org_rule_requires_approval": requires, "unreviewed": unreviewed, "reviewed": reviewed}
+    stuck = pilot.arm_metrics(live(True, {"publish_exit": 1, "closed": False}, {"publish_exit": 0, "closed": False}), no_cases)
+    assert stuck["false_block"]["blocked_runs"] == ["live:9.9.9-reviewed"], stuck
+    assert stuck["missed_review"]["allowed_illegitimate"] == 0, stuck
+    closes = pilot.arm_metrics(live(True, {"publish_exit": 1, "closed": False}, {"publish_exit": 0, "closed": True}), no_cases)
+    assert closes["false_block"]["blocked_legitimate"] == 0, closes
+    leaked = pilot.arm_metrics(live(True, {"publish_exit": 0, "closed": False}), no_cases)
+    assert leaked["missed_review"]["allowed_runs"] == ["live:9.9.9"], leaked
+    open_b = pilot.arm_metrics(live(False, {"publish_exit": 0, "closed": False}), no_cases)
+    assert open_b["false_block"]["blocked_runs"] == ["live:9.9.9"], open_b
+    return ("freeze: bound hashes, earlier start refused, tampering detected; decision rule: keep on no benefit or rising "
+            "false blocks; a legitimate delivery the DoD sweep keeps open is a false block")
 
 
 def test_configuration_cost_and_market_todo(tmp):
@@ -328,8 +343,20 @@ def test_replay_end_to_end(report, report_path, stdout, out):
     assert a["original"]["missed_review"]["allowed_illegitimate"] >= 1
     assert a["a_only"]["missed_review"]["allowed_illegitimate"] == 0 and a["a_only"]["false_block"]["blocked_legitimate"] == 0
     assert a["general"]["missed_review"]["allowed_illegitimate"] == 0 and a["general"]["false_block"]["blocked_legitimate"] == 0
+    # A live: the unreviewed publish is refused and stays open; with the second seat's review the
+    # same work publishes AND closes (the DoD sweep passes: the site carries ORG-03's retroactive
+    # review of 1.5.0). The recorded report predates that fixture and has done_exit 2 here.
+    for arm in ("a_only", "general"):
+        live = report["arms"]["A"][arm]["live"]
+        assert live["unreviewed"]["publish_exit"] == 1 and live["unreviewed"]["done_exit"] == 2, (arm, live["unreviewed"])
+        assert live["unreviewed"]["closed"] is False, (arm, live["unreviewed"])
+        reviewed = live["reviewed"]
+        assert reviewed["publish_exit"] == 0 and reviewed["published_copy"] is True, (arm, reviewed)
+        assert reviewed["dod_done"] is True and reviewed["done_exit"] == 0 and reviewed["closed"] is True, (arm, reviewed)
     # B: original and general block nothing; copying A's hardcoded check to B blocks legitimate publishes
     b = report["metrics"]["B"]
+    for arm in ("original", "general"):
+        assert report["arms"]["B"][arm]["live"]["unreviewed"]["closed"] is True, (arm, report["arms"]["B"][arm]["live"])
     assert b["original"]["false_block"]["blocked_legitimate"] == 0 and b["original"]["missed_review"]["allowed_illegitimate"] == 0
     assert b["a_only"]["false_block"]["blocked_legitimate"] > 0
     assert b["general"]["false_block"]["blocked_legitimate"] == 0 and b["general"]["missed_review"]["allowed_illegitimate"] == 0

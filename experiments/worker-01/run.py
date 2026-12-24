@@ -582,6 +582,14 @@ def live(args):
         work = scratch / "work" / task["name"]
         shutil.copytree(HERE / "workspaces" / task["name"], work)
         env = {"HARNESS_HOME": str(machine), "HARNESS_ENGINEER": task["engineer"], "HARNESS_SESSION": ""}
+        # Initialise the checkout before the task exists, so the task baseline is a clean commit.
+        # The task in hand is kept per checkout, keyed by the checkout's git directory (since
+        # 0f04650): a `git init` after `task new` gives the directory a new key and the task is
+        # no longer in focus there ("no task in focus here" at the next checkpoint).
+        for git_args in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"],
+                         ["git", "-c", "user.name=worker-01", "-c", "user.email=worker-01@example.invalid",
+                          "commit", "-q", "-m", "workspace start"]):
+            subprocess.run(git_args, cwd=str(work), capture_output=True, text=True)
         args_new = ["task", "new", task["title"], "--due", "4h", "--layer", "task"]
         for dod in task["dods"]:
             args_new += ["--dod", dod]
@@ -593,11 +601,6 @@ def live(args):
         results["tasks"][key] = {"id": task_id, "title": task["title"], "org": task["org"],
                                  "owner": task["owner"], "engineer": task["engineer"], "round": task["round"],
                                  "delivery": task["delivery"], "work": str(work), "home": str(home)}
-        # Initialise the checkout so the task baseline is a clean commit.
-        for git_args in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"],
-                         ["git", "-c", "user.name=worker-01", "-c", "user.email=worker-01@example.invalid",
-                          "commit", "-q", "-m", "workspace start"]):
-            subprocess.run(git_args, cwd=str(work), capture_output=True, text=True)
         harness.check(["checkpoint", "-m", "workspace prepared · no step executed yet · next: step 1 (Claude Code)"],
                       env=env, cwd=work)
 

@@ -119,7 +119,28 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
     let (_manifest, joined) = rsi_seeds::validate_catalog(&dir).unwrap();
     let out = scratch("bundle").join("blind");
     let bundle = rsi_seeds::write_blind(&out, &joined, "exploration").unwrap();
-    assert_eq!(bundle.tasks.len(), 3, "exploration only: the holdout is not in the generator bundle");
+    assert_eq!(
+        bundle.tasks.len(),
+        2,
+        "exploration minus the holdout and minus the task held back as another task's answer"
+    );
+    // The history is a chain: the report seed starts at the commit that fixes the ZCode seed, and
+    // both are exploration seeds — two start trees whose diff is the ZCode fix. The report seed is
+    // held back from the bundle for it, and the bundle says how many, never which.
+    assert_eq!(bundle.withheld.len(), 1, "{:?}", bundle.withheld);
+    assert_eq!(bundle.withheld[0].0, "report-pyramid-defaults");
+    assert!(
+        bundle.withheld[0].1.contains("seed zcode-integrate-timeout-ms"),
+        "{:?}",
+        bundle.withheld
+    );
+    assert!(
+        !bundle
+            .tasks
+            .iter()
+            .any(|task| task.card.id == "report-pyramid-defaults"),
+        "the held-back task is not written"
+    );
     let mut all = String::new();
     let mut files = vec![out.join("manifest.json"), out.join("README.md")];
     for sub in ["tasks", "start"] {
@@ -127,10 +148,10 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
             files.push(entry.path());
         }
     }
-    assert_eq!(files.len(), 8, "manifest, README, 3 tasks, 3 start scripts");
-    // The history is a chain: the report seed starts at the commit that fixes the ZCode seed, so
-    // a start SHA may equal another seed's fix SHA. The bundle's own start SHAs are visible by
-    // design; every other fix SHA, tree hash and commit is not.
+    assert_eq!(files.len(), 6, "manifest, README, 2 tasks, 2 start scripts");
+    // A task's own start SHA is visible by design (the generator must export that tree); every
+    // other fix SHA, tree hash and commit is not — including the ZCode fix, which is only a start
+    // SHA of the seed that was just held back.
     let bundle_starts: Vec<String> = bundle
         .tasks
         .iter()
@@ -145,6 +166,17 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
         .filter(|sha| !bundle_starts.iter().any(|start| start.starts_with(sha)))
         .collect();
     assert!(!withheld_fixes.is_empty(), "some fix SHAs are withheld");
+    let zcode_fix = joined
+        .iter()
+        .find(|seed| seed.card.id == "zcode-integrate-timeout-ms")
+        .expect("the zcode seed")
+        .reference
+        .fix_sha[..12]
+        .to_string();
+    assert!(
+        withheld_fixes.contains(&zcode_fix),
+        "the ZCode fix is no longer any bundled task's start SHA: {withheld_fixes:?}"
+    );
     for file in &files {
         let text = fs::read_to_string(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
         all.push_str(&text);
@@ -229,7 +261,9 @@ fn rsi_seeds_blind_writes_the_bundle_and_refuses_a_leaking_catalog() {
         &["rsi", "seeds", "--dir", rsi.to_str().unwrap(), "--blind", out.to_str().unwrap()],
     );
     assert_eq!(code, 0, "{err}");
-    assert!(stdout.contains("blind bundle: 3 task(s) for exploration"), "{stdout}");
+    // Two of the three exploration seeds: the third starts at the commit that fixes one of these
+    // two, so the bundle holds it back rather than hand the generator that fix as a diff.
+    assert!(stdout.contains("blind bundle: 2 task(s) for exploration"), "{stdout}");
     assert!(stdout.contains("no reference fix, no hidden assertions"), "{stdout}");
     assert!(out.join("tasks").is_dir() && out.join("start").is_dir());
     // The holdout bundle carries only the held-out seed.

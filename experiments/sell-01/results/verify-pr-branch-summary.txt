@@ -1,2 +1,32 @@
-# make verify summary — sell-01 PR branch (rsi/30-stories)
-# (filled in after the locked make verify on this branch completes)
+# make verify summary — sell-01 PR branch (rsi/30-stories, PR #57)
+#
+# Re-verification note, 2026-12-24 (main ec499cd, harness 0.2.8). This file was a placeholder
+# ("filled in after the locked make verify on this branch completes"). That locked local run,
+# meant to be recorded with `harness prove`, never reported: there is no evidence id for it, and
+# PR #57 was merged at 2026-12-21T07:55:00Z with no comment adding one. Nothing below comes from it.
+#
+# What was recorded instead is GitHub CI on the PR, read back on 2026-12-24 from the check-runs
+# API for the PR head de1d21e327dc061f9d962755f03256b1daf4a0ef and from the job logs. CI checked
+# out refs/pull/57/merge = 1147dba ("Merge de1d21e… into c3e1032…", the PR on top of main) and ran
+# `make verify` (.github/workflows/ci.yml at de1d21e). Run: actions/runs/50752924914.
+#
+# verify (Linux), job 156613748335 — conclusion success, 07:38:35Z–07:48:15Z
+test result: ok. 980 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 333.09s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 206.87s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+#
+# verify and installer (macOS), job 156613748718 — conclusion success, 07:38:22Z–07:54:38Z
+test result: ok. 980 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 648.36s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.47s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 261.75s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+#
+# installer (Linux), job 156613748472 — conclusion success, 07:38:22Z–07:41:27Z
+#
+# Order of the lines in each job: lib unit tests, main.rs, tests/docs.rs, tests/golden.rs,
+# tests/rsi_seeds.rs, harness-bridge lib.

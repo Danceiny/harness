@@ -25,7 +25,10 @@ Commands:
              and after (whether the outcome changed the next schedule)
   batch      run validate + decide + enqueue + close over a samples directory (and the committed
              `samples/timing.json` through the real `harness evolve queue --timing` when --bin is
-             given); write deterministic results and an overview
+             given); write deterministic results, the deferring decision's RSI-014 (#88) deferral
+             record and an overview. `--upstream real` (default) checks the declared upstream commit
+             against this checkout's history; `--upstream fixture` checks the same rule against a
+             fixture repository built offline in a temporary directory
 
 Exit codes: 0 ok, 1 refused (a check failed), 2 unreadable file or bad usage.
 Python 3 standard library only.
@@ -453,7 +456,7 @@ def _deepen_history(root, detail):
     return True
 
 
-def verify_upstream(request, repo_root=None):
+def verify_upstream(request, repo_root=None, stand_in=None):
     """Check that the declared upstream change is verifiable:
       * the declared commit must exist: locally in a complete repository, or fetched by SHA from
         the repository's own `origin` when the checkout is shallow (CI's depth-1 clone). A commit
@@ -461,12 +464,18 @@ def verify_upstream(request, repo_root=None):
       * the commit must be an ancestor of HEAD: in a shallow clone the history is deepened once so
         the ancestry can be judged, and when it still cannot be judged the change is not verifiable;
       * the symbol must be present in the declared path at the commit and at HEAD (or in the
-        working file when HEAD has no such path, e.g. an exported tree)."""
+        working file when HEAD has no such path, e.g. an exported tree).
+    `stand_in`: a commit of a fixture repository (`build_upstream_fixture`) checked in place of
+    the declared one; the record keeps the declared commit and names the stand-in."""
     upstream = request["need"].get("upstream_change") or {}
-    commit, path, symbol = upstream.get("commit", ""), upstream.get("path", ""), upstream.get("symbol", "")
+    declared, path, symbol = upstream.get("commit", ""), upstream.get("path", ""), upstream.get("symbol", "")
+    commit = stand_in or declared
     root = repo_root or REPO_ROOT
-    detail = {"commit": commit, "path": path, "symbol": symbol, "ancestry": "unavailable",
+    detail = {"commit": declared, "path": path, "symbol": symbol, "ancestry": "unavailable",
               "symbol_present": False, "checks": []}
+    if stand_in:
+        detail["stand_in"] = {"commit": stand_in, "repository": "fixture built in a temporary directory",
+                              "note": "the rule is checked against a fixture; `replay_sell08.sh --upstream real` checks the declared commit against this checkout's history"}
     if not (len(commit) == 40 and path and symbol):
         detail["reason"] = "upstream_change needs commit, path and symbol"
         return False, detail
@@ -556,6 +565,95 @@ def verify_upstream(request, repo_root=None):
     return True, detail
 
 
+# Fixed identity, dates and no user/system git config: the fixture's commits hash the same on
+# every machine, and no signing or hook from the caller's configuration runs.
+FIXTURE_GIT_ENV = {
+    "GIT_AUTHOR_NAME": "sell08-fixture", "GIT_AUTHOR_EMAIL": "sell08-fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "sell08-fixture", "GIT_COMMITTER_EMAIL": "sell08-fixture@example.invalid",
+    "GIT_AUTHOR_DATE": "2026-12-22T12:00:00+08:00", "GIT_COMMITTER_DATE": "2026-12-22T12:00:00+08:00",
+    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
+}
+
+
+def build_upstream_fixture(directory, upstream):
+    """A small complete git repository in `directory` that carries the declared upstream change:
+    a base commit, a commit adding `path` with `symbol` (the stand-in for the declared commit) and
+    a later HEAD that keeps it. Built offline with git alone and deterministic (fixed identity,
+    dates and contents), so the tests and the replay check the upstream rule without the network
+    and without touching this checkout's own .git. Returns the stand-in commit."""
+    path, symbol = upstream.get("path", ""), upstream.get("symbol", "")
+    _require(path and symbol and not os.path.isabs(path) and ".." not in path.split("/"),
+             "upstream_change needs a relative path and a symbol to build a fixture")
+    os.makedirs(directory, exist_ok=True)
+    env = dict(os.environ)
+    env.update(FIXTURE_GIT_ENV)
+
+    def git(*args):
+        proc = subprocess.run(["git", "-C", directory] + list(args), capture_output=True, text=True, env=env, timeout=60)
+        if proc.returncode != 0:
+            raise InputError("fixture: git %s failed: %s" % (" ".join(args), (proc.stderr or proc.stdout).strip()[:200]))
+        return proc.stdout.strip()
+
+    def write(rel, text):
+        full = os.path.join(directory, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+
+    git("init", "-q")
+    write("README", "SELL-08 upstream fixture: stands in for the declared upstream change\n")
+    git("add", "-A")
+    git("commit", "-q", "--no-verify", "-m", "fixture base")
+    write(path, "// stand-in for the declared upstream change %s\n%s\n" % (upstream.get("commit", ""), symbol))
+    git("add", "-A")
+    git("commit", "-q", "--no-verify", "-m", "fixture: the declared upstream change")
+    stand_in = git("rev-parse", "HEAD")
+    write("README", "SELL-08 upstream fixture: stands in for the declared upstream change\nlater commit on main\n")
+    git("add", "-A")
+    git("commit", "-q", "--no-verify", "-m", "fixture: a later commit keeps the change")
+    return stand_in
+
+
+class UpstreamFixtures:
+    """Fixture repositories for the upstream changes a set of requests declares, built in one
+    temporary directory: `for_request` maps a request to (repo_root, stand_in) when its declared
+    commit is one the fixtures were built for, else (first fixture root, None) so any other commit
+    is checked as written (and is not found)."""
+
+    def __init__(self, requests):
+        self.directory = tempfile.mkdtemp(prefix="sell08-upstream-")
+        self.by_commit = {}
+        try:
+            for request in requests:
+                upstream = (request.get("need") or {}).get("upstream_change") or {}
+                key = (upstream.get("commit", ""), upstream.get("path", ""), upstream.get("symbol", ""))
+                if key[0] and key not in self.by_commit:
+                    root = os.path.join(self.directory, "repo-%d" % len(self.by_commit))
+                    self.by_commit[key] = (root, build_upstream_fixture(root, upstream))
+        except BaseException:
+            self.close()
+            raise
+
+    def for_request(self, request):
+        upstream = (request.get("need") or {}).get("upstream_change") or {}
+        for (commit, path, _symbol), (root, stand_in) in self.by_commit.items():
+            if upstream.get("commit") == commit and upstream.get("path") == path:
+                return root, stand_in
+        first = next(iter(self.by_commit.values()), (self.directory, None))
+        return first[0], None
+
+    def close(self):
+        import shutil
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
 # --- decision -----------------------------------------------------------------------------------
 
 def _understanding_gap(need, thresholds):
@@ -615,7 +713,7 @@ def _timedelta(**kwargs):
     return timedelta(**kwargs)
 
 
-# --- #88 deferral clock (compatible fields; issue #88 is not merged yet) ------------------------
+# --- #88 deferral clock (RSI-014, merged in PR #98; `rsi014_deferral` emits its record) ---------
 
 DEFERRAL_REQUIRED = (
     "org", "candidate_id", "hypothesis_version", "owner",
@@ -726,8 +824,80 @@ def assess_deferral(deferral, now, latest_start, opportunity_id, window_end):
     }
 
 
-def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_root=None):
-    """Evaluate one request. `upstream_verified`: True/False forces the check; None runs verify_upstream."""
+RSI014_SCHEMA = "harness.rsi014.deferral/v1"
+RSI014_STATUS = {"strategic_wait": "strategic_wait", "human_pause": "manual_pause",
+                 "awaiting_authorization": "awaiting_authorization"}
+
+
+def rsi014_deferral(request):
+    """The request's `need.deferral` as an RSI-014 (#88) deferral record, `harness.rsi014.deferral/v1`,
+    which `experiments/rsi-014/clock.py check` reads. Every field comes from the request:
+    `wait_cap_at` is the wait deadline, `fallback_executor` is the deferral's owner (SELL-08 hands an
+    expired deferral to its owner, who executes the fallback), the commitment back-schedules from the
+    window end with the prep, re-verify and rollback minutes (SELL-08's latest start). SELL-08 caps a
+    deferral in reviews and human minutes, not money: the three micro-USD budget fields have no
+    recorded value and are written `{"unknown": ...}`, never 0, so RSI-014 names them as gaps.
+    Returns None when the request has no deferral."""
+    need = request.get("need") or {}
+    deferral = need.get("deferral")
+    if not isinstance(deferral, dict):
+        return None
+    window = request.get("observation_window") or {}
+    candidate = str(deferral.get("candidate_id") or "")
+    no_money = ("SELL-08 caps this deferral in reviews (review_limit %s) and human minutes (cost_limit_minutes %s), "
+                "not money; no micro-USD figure was recorded" % (deferral.get("review_limit"), deferral.get("cost_limit_minutes")))
+
+    def hours(key):
+        value = need.get(key, 0)
+        return value / 60.0 if isinstance(value, (int, float)) and not isinstance(value, bool) else {"unknown": "need.%s is not a number" % key}
+
+    return {
+        "schema": RSI014_SCHEMA,
+        "id": "D-sell08-%s-%s" % (candidate[2:] if candidate.startswith("Q-") else candidate, request.get("sample_id", "")),
+        "org": deferral.get("org"),
+        "candidate_id": deferral.get("candidate_id"),
+        "hypothesis_version": deferral.get("hypothesis_version"),
+        "owner": deferral.get("owner"),
+        "status": RSI014_STATUS.get(deferral.get("wait_kind", "strategic_wait"), deferral.get("wait_kind")),
+        "started_at": deferral.get("started_at"),
+        "waiting_for": deferral.get("waiting_for"),
+        "trigger": deferral.get("trigger"),
+        "next_review_at": deferral.get("next_review_at"),
+        "wait_cap_at": deferral.get("wait_deadline"),
+        "cadence_days": 7,
+        "reviews_used": deferral.get("reviews_used", 0),
+        "review_budget": {
+            "max_reviews": deferral.get("review_limit"),
+            "max_cost_micro": {"unknown": no_money},
+            "per_review_micro": {"unknown": no_money},
+            "wait_per_hour_micro": {"unknown": no_money},
+        },
+        "fallback": deferral.get("fallback"),
+        "fallback_executor": deferral.get("fallback_executor") or deferral.get("owner"),
+        "commitment": {
+            "delivery_at": window.get("end"),
+            "implementation_hours": hours("prep_minutes"),
+            "reverify_hours": hours("verify_minutes"),
+            "rollback_hours": hours("rollback_minutes"),
+        },
+        "sell08": {
+            "source": "experiments/sell-08/samples/requests/%s.json need.deferral" % request.get("sample_id", ""),
+            "cost_limit_minutes": deferral.get("cost_limit_minutes"),
+            "cost_used_minutes": deferral.get("cost_used_minutes", 0),
+            "window": {"start": window.get("start"), "end": window.get("end"), "timezone": window.get("timezone")},
+            "notes": [
+                "fallback_executor: the deferral's owner; SELL-08 hands an expired deferral to its owner (hand_to_owner)",
+                "commitment.delivery_at is the window end; no window_start_at because the reversible trial runs inside the window, "
+                "so SELL-08's latest start is the window end minus prep, re-verify and rollback",
+                "review_budget money fields are unknown: " + no_money,
+            ],
+        },
+    }
+
+
+def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_root=None, stand_in=None):
+    """Evaluate one request. `upstream_verified`: True/False forces the check; None runs verify_upstream
+    (against `repo_root`, with `stand_in` checked in place of the declared commit when given)."""
     checked = validate_request(request, freeze_path=freeze_path)
     thresholds = checked["thresholds"]
     need = request["need"]
@@ -740,7 +910,7 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
     latest_start = _latest_start(checked["window"], need)
 
     if upstream_verified is None:
-        upstream_ok, upstream_detail = verify_upstream(request, repo_root=repo_root)
+        upstream_ok, upstream_detail = verify_upstream(request, repo_root=repo_root, stand_in=stand_in)
     else:
         upstream_ok = bool(upstream_verified)
         upstream_detail = {"forced": upstream_ok, "commit": (need.get("upstream_change") or {}).get("commit")}
@@ -821,9 +991,10 @@ def decide(request, as_of=None, upstream_verified=None, freeze_path=None, repo_r
             full_build = "wait"
     elif upstream_ok:
         decision = DEFER_FULL_BUILD
-        reason = ("the window ends after the next review (%s > %s), there is room until %s, and the upstream change is verifiable on main (%s): "
+        where = "in a fixture repository standing in for main" if isinstance(upstream_detail, dict) and upstream_detail.get("stand_in") else "on main"
+        reason = ("the window ends after the next review (%s > %s), there is room until %s, and the upstream change is verifiable %s (%s): "
                   "defer the full build; re-verify when the window closes"
-                  % (window["end"], need["next_review_at"], latest_start.isoformat(),
+                  % (window["end"], need["next_review_at"], latest_start.isoformat(), where,
                      upstream_detail.get("commit", "")[:12] if isinstance(upstream_detail, dict) else ""))
         next_step = "defer the full build; re-check the upstream change and the window at the next review on %s" % need["next_review_at"]
         full_build = "wait"
@@ -982,10 +1153,11 @@ def enqueue(request, queue_path, freeze_path=None):
 
 # --- close: outcome + next-round check + before/after schedule ----------------------------------
 
-def close(request, outcome, upstream_verified=None, freeze_path=None, repo_root=None):
+def close(request, outcome, upstream_verified=None, freeze_path=None, repo_root=None, stand_in=None):
     """Save what happened when the window closed (missed / on_time / unknown), check the expected
     waiting loss with the same trial action next round, and record the schedule before and after."""
-    before_doc = decide(request, upstream_verified=upstream_verified, freeze_path=freeze_path, repo_root=repo_root)
+    before_doc = decide(request, upstream_verified=upstream_verified, freeze_path=freeze_path, repo_root=repo_root,
+                        stand_in=stand_in)
     need = request["need"]
     window = request["observation_window"]
     _require(outcome.get("schema") == SCHEMA_OUTCOME, "outcome schema is %r, want %r" % (outcome.get("schema"), SCHEMA_OUTCOME))
@@ -1099,16 +1271,37 @@ def run_timing(binary, timing_path, repo_root=None):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def batch(samples_dir, results_dir, binary=None, freeze_path=None, repo_root=None):
+UPSTREAM_MODES = ("real", "fixture")
+
+
+def batch(samples_dir, results_dir, binary=None, freeze_path=None, repo_root=None, upstream="real"):
+    """`upstream`: "real" checks each declared upstream commit against this checkout's history (in a
+    shallow clone it fetches from origin, see verify_upstream); "fixture" checks it against a fixture
+    repository built in a temporary directory (git only, offline, the checkout's .git untouched)."""
+    _require(upstream in UPSTREAM_MODES, "upstream must be one of %s, got %r" % (list(UPSTREAM_MODES), upstream))
+    requests_dir = os.path.join(samples_dir, "requests")
+    names = sorted(name[:-5] for name in os.listdir(requests_dir) if name.endswith(".json"))
+    if upstream == "real":
+        return _batch(samples_dir, results_dir, names, binary, freeze_path, lambda request: (repo_root, None))
+    requests = [read_json(os.path.join(requests_dir, name + ".json")) for name in names]
+    with UpstreamFixtures(requests) as fixtures:
+        return _batch(samples_dir, results_dir, names, binary, freeze_path, fixtures.for_request)
+
+
+def _batch(samples_dir, results_dir, names, binary, freeze_path, upstream_for):
     requests_dir = os.path.join(samples_dir, "requests")
     outcomes_dir = os.path.join(samples_dir, "outcomes")
     schedule = read_json(os.path.join(samples_dir, "schedule.json"))
-    names = sorted(name[:-5] for name in os.listdir(requests_dir) if name.endswith(".json"))
     decisions = {}
     for name in names:
         request = read_json(os.path.join(requests_dir, name + ".json"))
-        decisions[name] = decide(request, freeze_path=freeze_path, repo_root=repo_root)
+        root, stand_in = upstream_for(request)
+        decisions[name] = decide(request, freeze_path=freeze_path, repo_root=root, stand_in=stand_in)
         write_json(os.path.join(results_dir, "decision-%s.json" % name), decisions[name])
+        # The deferral as an RSI-014 (#88) record, for the decision that defers the full build.
+        record = rsi014_deferral(request)
+        if record is not None and decisions[name]["decision"] == DEFER_FULL_BUILD:
+            write_json(os.path.join(results_dir, "rsi014-deferral-%s.json" % name), record)
 
     # Queue all requests: the same opportunity must stay one entry.
     queue_path = os.path.join(results_dir, "queue.jsonl")
@@ -1137,13 +1330,14 @@ def batch(samples_dir, results_dir, binary=None, freeze_path=None, repo_root=Non
     for name in outcome_names:
         outcome = read_json(os.path.join(outcomes_dir, name + ".json"))
         request = read_json(os.path.join(requests_dir, outcome["request_sample_id"] + ".json"))
-        outcomes[name] = close(request, outcome, freeze_path=freeze_path, repo_root=repo_root)
+        root, stand_in = upstream_for(request)
+        outcomes[name] = close(request, outcome, freeze_path=freeze_path, repo_root=root, stand_in=stand_in)
         write_json(os.path.join(results_dir, "outcome-%s.json" % name), outcomes[name])
 
     timing_result = None
     timing_path = os.path.join(samples_dir, "timing.json")
     if binary and os.path.exists(timing_path):
-        timing = run_timing(binary, timing_path, repo_root=repo_root)
+        timing = run_timing(binary, timing_path)
         timing_result = {"schema": SCHEMA_TIMING, "experiment": EXPERIMENT, "issue": ISSUE,
                          "input": "experiments/sell-08/samples/timing.json", "as_of": timing.get("as_of"),
                          "decisions": [{"id": row["id"], "decision": row["decision"], "reason": row["reason"]}
@@ -1263,7 +1457,7 @@ def cmd_close(args):
 
 
 def cmd_batch(args):
-    overview = batch(args.samples, args.results, binary=args.bin or None)
+    overview = batch(args.samples, args.results, binary=args.bin or None, upstream=args.upstream)
     print(json.dumps({"ok": overview["ok"], "entry_count": overview["queue"]["entry_count"],
                       "decisions": overview["decisions"]}, ensure_ascii=False))
     return 0
@@ -1301,6 +1495,9 @@ def build_parser():
     p.add_argument("--samples", required=True)
     p.add_argument("--results", required=True)
     p.add_argument("--bin", default="", help="harness binary for the RSI-013 timing replay (optional)")
+    p.add_argument("--upstream", choices=UPSTREAM_MODES, default="real",
+                   help="real: check the declared upstream commit against this checkout's history (a shallow clone fetches "
+                        "from origin); fixture: check it against a fixture repository built offline in a temporary directory")
     p.set_defaults(handler=cmd_batch)
     return parser
 

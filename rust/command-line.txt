@@ -12,6 +12,7 @@ ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
 auth approve	--always --note --once --shown
+auth audit	--from --json --reason --task -t
 auth channel	--remove
 auth check	--json --path --tool
 auth codex	
@@ -147,7 +148,7 @@ resource status
 retro	--all --days --hygiene --task -a -t
 route	
 rsi	
-rsi adopt	--baseline --manifest
+rsi adopt	--baseline --manifest --reverify
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out

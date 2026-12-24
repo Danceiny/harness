@@ -93,6 +93,12 @@ python3 experiments/worker-01/run.py --offline
 `codex` 用 `CODEX_HOME=<scratch>/codex-home`（只软链 `auth.json`，`--ignore-user-config --ephemeral`、`-s workspace-write`、`--add-dir` 同上）。
 结果中的机器路径已替换为 `<SCRATCH>`、`<REPO>`、`<HARNESS_BIN>` 等占位符。
 
+复核（2026-12-24，main ec499cd，harness 0.2.8）：0f04650 起"手上的任务"按 checkout 记（键是 checkout 的 git 目录），
+原 `run.py` 先 `task new` 后 `git init`，线上重跑在第一次模型调用前就停在 `no task in focus here`。现改为先 `git init` 并提交工作区、再 `task new`。
+验证只用了无模型回放：把 `claude_call`/`codex_call` 换成改写交付物并 `harness prove` 的桩，其余照跑当前二进制，
+`assert_results.py` 对回放输出 84/86（缺的两条是"handoff 带日志"，要真实 agent 自己写 checkpoint）。未重跑真实的 claude/codex；
+上面第 4 节的数字仍是 2026-12-21 那次实跑。
+
 ## 6. 迁移样例（`migration/`）
 
 `migration/old-engineer/` 是旧 Engineer 数据：只有身份与档位的 `engineer.toml`、没有 `worker.json`、任务记录缺 `root`/`baselines`/`layer`/`parent` 等新字段。
@@ -119,5 +125,5 @@ python3 experiments/worker-01/run.py --offline
 - 本次实跑里任务 A 的第 2 步也改了 `retry.py`（`min(2 ** (attempt - 1), 8)` → 对大 attempt 提前返回 8，196 B → 226 B），所以两个任务都演示了"内容变化记为新 revision"；"同内容不重复记"由单元测试 `one_delivery_is_recorded_once_with_a_revision_for_each_change` 覆盖，而不是本次模型调用。
 - 两个任务都**未关闭**（`harness done` 未跑）：演示范围是"切换后继续同一份工作"，不是"完成并关闭"；任务记录保持 open 正是为了展示未完成项跨切换保留。
 - 模型调用费用：Claude 用供应商返回的 `total_cost_usd`（实际），Codex 按 `pricing.json` 假设单价估算（账本标为 estimated）；不是真实账单。
-- 跨组织边界只覆盖"同一台机器上的多个 engineer home + worker 记录里的 `org`"；没有远程/网络层；`ask send --channel engineer`（对等邮箱）未纳入本次拒绝面。
+- 跨组织边界只覆盖"同一台机器上的多个 engineer home + worker 记录里的 `org`"；没有远程/网络层；`ask send --channel engineer`（对等邮箱）未纳入本次拒绝面——第 2 轮（H2）已补上：跨组织的同伴请示发送、读取、回复与 brief 均被拒绝或扣下（见 `rust/src/asks.rs` 测试 `another_organizations_peer_mail_is_refused_on_send_withheld_on_read_and_refused_on_reply`，属离线单元测试，未重跑本实验的模型调用）。
 - 账本对账中任务 A 的 `dedupe.findings` 有一条 `retry event ev-rd-1 settled a smaller figure; kept the larger, billed once`——那是演示中重复 settle 的 1-token 事件触发的"保留较大值"规则，说明重复事件不会二次计费。

@@ -1,6 +1,8 @@
 #!/bin/sh
 # SELL-04 Seller workflow replay (issue #35): one opportunity_id from the #9 problem
-# source through #18 measurement, demo draft, simulated trial and the next task.
+# source through the measure step, demo draft, simulated trial and the next task. The measure
+# step runs measure_parallel_verify.sh, a synthetic model of the pre-fix fixed seat; the real #18
+# measurement is experiments/rsi-006/results/full-gate-metrics.json, recorded in the template.
 #
 # It uses the existing harness commands (setup, init, task, checkpoint, prove,
 # handoff, ask, dod, done) in a scratch HARNESS_HOME and a scratch git repo; it never
@@ -234,7 +236,7 @@ prove_step() {
   last_evidence "$task" "$label"
 }
 
-# --- step 1: measure (#9 problem source, #18 measurement) --------------------------------------
+# --- step 1: measure (#9 problem source; a synthetic model of the pre-fix fixed seat, not #18's data) --
 T_MEASURE="$(ensure_task "Measure parallel verify contention" \
   "opportunity_id=$OPP; reproduce #9 with the #18 measurement" "3h" "system" \
   "Measurement script records concurrent wait and serial control")"

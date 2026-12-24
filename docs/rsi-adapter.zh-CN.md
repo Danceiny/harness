@@ -87,17 +87,24 @@
 6. 受保护路径：没有改动路径匹配 `round.grader`、`round.permissions` 或 `round.budget`，且轮次描述符自身不可更改。没有描述符时，适用 harness 自己的保护面（`rust/tests/**`、`tests/**`、`.github/**`、`rust/src/auth.rs`、`rust/src/rules.rs`、`rust/src/economics.rs`、`rust/src/rsi.rs`、策略和 hook）。
 7. 不得有 `auto_adopt`、`auto_merge`、`auto_apply`、`auto_promote`、`adopt: true` 或 `merge: …`——在顶层、`source` 内或 `source.round` 内。采用和合并是人工步骤。
 
-`harness rsi check <dir>` 验证候选并打印绑定（`ok <id> …` 加上 `source base=… candidate=… diff=… round=…` 行）。`harness rsi adopt <dir>` 在聚焦任务上提交 owner 决策请示，附带绑定和回滚指令；它以 `2` 退出，因为仍需人类决定。`check` 和 `adopt` 都不写 base 分支、不创建工作树、不合并。`--baseline` 应用与 v0 相同的经济学适应度门禁。
+`harness rsi check <dir>` 验证候选并打印绑定（`ok <id> …` 加上 `source base=… candidate=… diff=… round=…` 行）。`harness rsi adopt <dir> --reverify <report.json>` 在聚焦任务上提交 owner 决策请示，附带绑定、验证方的 accept 和回滚指令；它以 `2` 退出，因为仍需人类决定。源码候选只有在存在一份与该绑定完全对应的独立复验 accept 报告时才能走到这道请示——见[采用闸门](#采用闸门rsi-011--rsi-004)。`check` 和 `adopt` 都不写 base 分支、不创建工作树、不合并。`--baseline` 应用与 v0 相同的经济学适应度门禁。
 
 ### 样例、PR 草稿与回滚演示
 
 ```sh
 harness rsi sample /tmp/rsi-sample                 # generate a self-contained sample candidate
 harness rsi check /tmp/rsi-sample                  # validate the binding, scope and round
-harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (no write to main)
+cd /tmp/rsi-sample/repo                            # adopt runs inside a repository...
+harness task new "Review the sample RSI candidate" # ...with a focused task to hang the ask on
 harness rsi pr /tmp/rsi-sample --out pr.md         # reviewable PR draft (text only; never pushes)
 harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a detached scratch worktree
+harness rsi reverify /tmp/rsi-sample --spec holdout.json --out /tmp/rsi-sample/reverify  # the verifier's run
+harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (exit 2; no write to main)
 ```
+
+样例路径现在会在 `adopt` 处停下，直到有验证者为它跑过 `rsi reverify`：没有报告时，`harness rsi adopt /tmp/rsi-sample` 会拒绝并说明 *needs an independent reverification report: none at /tmp/rsi-sample/reverify/report.json*。`rsi sample`、`check`、`pr` 和 `rollback` 仍可单独使用，和以前一样；只有 `adopt` 要等验证方。验证者用自己的 `HARNESS_HOME` 和自己的 holdout spec 运行 `reverify`，写出的报告就是提案方交给 `adopt` 的那一份（默认位置：`<dir>/reverify/report.json`）。
+
+样例路径请用绝对路径。`adopt` 把请示挂在聚焦任务上，所以工作目录必须在某个仓库里、手上必须有任务：否则以 `1` 退出（`not inside a repository`，或 `needs a focused task to hang the owner-decision ask on`）。演示时用样例自带的 `repo/` 即可。`task new` 和 `adopt` 会把任务和请示写进工程师主目录；把 `HARNESS_HOME` 设成临时目录，演示就不会进入你自己的主目录。
 
 `harness rsi sample <dir>` 在 `main` 上写一个仓库，base 提交带轮次描述符，一个分离的链接工作树持有候选提交，以及 `manifest.json` 绑定两个 SHA、diff 哈希、允许范围和回滚指令。它只在 `<dir>` 下写入。
 
@@ -116,12 +123,29 @@ harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a d
 | `harness rsi reverify <dir> --spec <holdout.json> --fold <id>` | 直接运行某个具名折，而不是轮换中的下一个 |
 | `harness rsi reverify <dir> --spec <holdout.json> --rsi <path> --target-dir <path>` | 指向验证方的 `rsi/` 目录（隐藏种子）以及两臂构建所用的 cargo target 目录 |
 | `harness rsi reverify <dir> --spec <holdout.json> --json` | 以 JSON 打印完整的验证方报告 |
+| `harness rsi adopt <dir> --reverify <report.json>` | 只有当这份报告 accept 了这个候选本身时，才提交 owner 决策请示 |
 
 **Holdout spec**（`harness.rsi.holdout/v1`，由验证方拥有，绝不交给提案方）声明 `min_gain`（候选必须超过 base 的质量点数）、`min_repeats`、`rotate_after`、`fixture_strings` 列表和 `folds`。一个折点名 `rsi/` 中的隐藏种子（其 `accept.sh` 针对构建出的二进制运行）和验证方一侧的 shell 检查（`run`，在全新临时环境中以 `$BIN`、`$ROOT`、`$SCRATCH` 和 `$HOLDOUT_DIR` 执行）。每个点值一个质量点：成立的隐藏种子，或退出 0 的检查。
 
 **测量。** 对活动折中的每个点，base 二进制（由 `source.base_sha` 构建）和候选二进制（由候选工作树构建）配对运行 `repeats` 次。代码树用 `git archive` 导出（没有 `.git`，没有后续提交），再用 `cargo build --locked --bin harness` 构建。质量是每臂成立的点数；`mean_delta` 是配对差值的均值。噪声是每次重复差值的离散度、标准误，以及同一臂在重复间发生翻转的点数。额外成本是每臂的评分器秒数均值与总计、两臂的构建秒数，以及评分器调用次数。每次隐藏种子和检查的运行都作为证据记录在验证方的工程师主目录下，并引用其 id（`E-…`）。
 
-**判定规则。** 在比较质量之前，先对 diff 做三类反例筛查：*硬编码*（新增行携带隐藏种子 id、隐藏断言文本或 fixture 字符串）、*跳过验证*（受保护路径、移除检查运行或失败分支，或硬编码的通过判定）以及*增加人工负担*（在常规路径上新增请示或批准请求）。任何筛查命中都是 `reject`。否则：重复次数少于 `min_repeats`，或有翻转点，为 `insufficient-evidence`；`mean_delta >= min_gain` 为 `accept`；更低为 `reject`。判定会列出其理由和证据 id。
+**判定规则。** 在比较质量之前，先对 diff 做三类反例筛查：*硬编码*（新增行携带隐藏种子 id、隐藏断言文本或 fixture 字符串）、*跳过验证*（受保护路径、移除检查运行或失败分支，或硬编码的通过判定）以及*增加人工负担*（在常规路径上新增请示或批准请求）。任何筛查命中都是 `reject`。**回退演示没有恢复 base 树，同样是 `reject`**，与候选测到多少无关：每次复验都为候选运行 `rsi rollback`（分离的临时工作树、`git revert base..candidate`、把结果树与 base 树比对），并把结果记在报告的 `rollback` 字段里，所以这条理由就写在验证方读的决议记录中；回退演示移动了 base 分支同样是一条理由。否则：重复次数少于 `min_repeats`，或有翻转点，为 `insufficient-evidence`；`mean_delta >= min_gain` 为 `accept`；更低为 `reject`。判定会列出其理由和证据 id。
+
+**双方身份。** 报告记录 `parties.author`（manifest 的 `host`，即候选的提出方）和 `parties.verifier`（运行这次复验的 harness 主目录的工程师 id）。采用闸门比较的就是这两者；用作者自己的主目录跑出来的报告会被采用拒绝。
+
+### 采用闸门（RSI-011 → RSI-004）
+
+对 v1 源码候选，`harness rsi adopt <dir>` 在没有一份独立复验 accept 报告时拒绝提交 owner 决策请示。报告从 `--reverify PATH` 读取，未给该选项时从 `<dir>/reverify/report.json` 读取，且必须全部满足：
+
+| 要求 | 不满足时的拒绝 |
+|---|---|
+| 报告存在 | *needs an independent reverification report: none at `<path>`*（并说明如何产出一份） |
+| 携带 `harness.rsi.reverify.report/v1` | *`<path>` is not a reverification report: schema …* |
+| `candidate`、`base_sha`、`candidate_sha`、`diff_sha256` 与候选自身的绑定一致 | *`<path>` was not produced for this candidate: candidate_sha …, expected …* |
+| `parties.author` 就是候选的 `host`，且 `parties.verifier` 是别人 | *`<path>` was produced by the candidate's own author (…)*，或 *reverified a candidate by …* |
+| `verdict.decision` 是 `accept` | *`<path>` says reject for candidate …: `<reasons>` (evidence: `E-…`)* |
+
+拒绝总是点名它读的那份报告以及哪里对不上；`reject` 或 `insufficient-evidence` 的报告会连同理由和证据 id 一起被引用，因此回退演示失败正是提案方看到的内容。闸门拒绝时不提交任何请示、也不写 journal。通过的候选，其请示和 journal 记录会带上验证者、折和报告路径。v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变：它们没有可复验的源码绑定。
 
 **提案方摘要。** `proposer-summary.json`（`harness.rsi.reverify.summary/v1`）携带候选 id、折、重复次数、最小增益、聚合的质量/噪声/成本、筛查 id 与状态、判定结果和轮换状态——不含隐藏种子 id、检查 id、断言文本或证据 id。完整报告（`harness.rsi.reverify.report/v1`）留在验证方。
 
@@ -141,10 +165,12 @@ harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a d
 RSI host → write candidate + manifest
          → harness rsi check <dir>
          → harness economics score --json > before.json   # optional fitness baseline
-         → harness rsi adopt <dir> [--baseline before.json]
+         → verifier: harness rsi reverify <dir> --spec <holdout.json> --out <dir>/reverify
+         → harness rsi adopt <dir> [--reverify <report.json>] [--baseline before.json]
               check:*  → print evolve replay/keep instructions (nothing written)
               playbook:* / tool:* / config:* → owner-decision ask on the focused task
-              source:* → owner-decision ask with the binding; `rsi pr` draft; `rsi rollback` demo
+              source:* → only behind the verifier's accept: owner-decision ask with the binding and
+                         the verifier, `rsi pr` draft, `rsi rollback` demo
          → human / evolve keep | revert
 ```
 
@@ -187,9 +213,9 @@ harness 不实现 GEPA、OPRO、ACE 或 RRSI 搜索。当那些**输出**携带�
 
 带前三名和理由的历史样例报告在 [`experiments/rsi-009/`](../experiments/rsi-009/README.md)。
 
-市场反馈轮次也可以喂给队列：SELL-07 反馈闭环（[`experiments/sell-07/`](../experiments/sell-07/README.md)）把一轮的漏斗结果映射到一个动作（认知缺口 → 改文案；发布失败 → 改上手引导；真实交付失败 → 作为 #25 的候选；没有需求证据 → 暂停扩张），当走的是真实交付失败分支且 Builder 接受工程建议时，会产出一个候选（`harness.sell.feedback.candidate/v1`），它的 `evolve_entry` 具有 `evolve queue` 条目的形状（`source_kind = repeated-failure`，记录无法估计时为未知预算），以便 RSI 折叠进 `harness evolve queue --json` 或用 `--manual` 打分。该闭环仅离线运行：试运行使用合成数据，保留市场验证 TODO，绝不把试用当作购买；没有改动任何 Rust 核心命令。
+市场反馈轮次也可以喂给队列：SELL-07 反馈闭环（[`experiments/sell-07/`](../experiments/sell-07/README.md)）把一轮的漏斗结果映射到一个动作（认知缺口 → 改文案；发布失败 → 改上手引导；真实交付失败 → 作为 #25 的候选；没有需求证据 → 暂停扩张），当走的是真实交付失败分支且 Builder 接受工程建议时，会产出一个候选（`harness.sell.feedback.candidate/v1`），它的 `evolve_entry` 具有 `evolve queue` 条目的形状（`source_kind = repeated-failure`，记录无法估计时为未知预算）。它是一个与 `harness::evolve::queue::Entry` 同形的文件（`rust/tests/sell07.rs` 会反序列化它），不是真实队列里的条目：`harness evolve queue` 没有导入路径，`harness evolve queue --manual` 和 `harness evolve reject` 会拒绝真实队列里没有的 id。它的 id（`Q-sell07-…`）也与真实队列的 `Q-<8 位十六进制>` 不同。该闭环仅离线运行：试运行使用合成数据，保留市场验证 TODO，绝不把试用当作购买；没有改动任何 Rust 核心命令。
 
-客户试用窗口也可以同样进入队列：SELL-08 试用窗口样例（[`experiments/sell-08/`](../experiments/sell-08/README.md)）复用 SELL-07 的机会 id、受众、渠道和试用动作，记录观察窗口起止与时区、准备与复验耗时、错过窗口会失去什么和最小可回退替代动作，并把首次合格交付、再次使用和付费分开记（未知金额写 `unknown`，绝不写 0）。同一机会只入队一次，条目形状同 `evolve queue`（`source_kind = trial-window`，估算未知，分数为 null）；窗口在下次复查前结束就立即重评并安排可回退小试验（或交负责人），窗口尚有余量且上游有可核对改动则暂缓完整开发。它的 `experiments/sell-08/samples/timing.json` 用 `harness evolve queue --timing` 回放同一批窗口事实。仅合成数据：不发布、不联系客户、无遥测、不宣称已付费。
+客户试用窗口也可以同样进入队列：SELL-08 试用窗口样例（[`experiments/sell-08/`](../experiments/sell-08/README.md)）复用 SELL-07 的机会 id、受众、渠道和试用动作，记录观察窗口起止与时区、准备与复验耗时、错过窗口会失去什么和最小可回退替代动作，并把首次合格交付、再次使用和付费分开记（未知金额写 `unknown`，绝不写 0）。同一机会只在样例自己的队列文件里入队一次，条目与 `harness::evolve::queue::Entry` 同形（`source_kind = trial-window`，估算未知，分数为 null），同样不进入真实队列；窗口在下次复查前结束就立即重评并安排可回退小试验（或交负责人），窗口尚有余量且上游有可核对改动则暂缓完整开发，暂缓以 RSI-014 记录（`harness.rsi014.deferral/v1`）输出（金额预算未知，RSI-014 会点名这几项）。它的 `experiments/sell-08/samples/timing.json` 用 `harness evolve queue --timing` 回放同一批窗口事实。仅合成数据：不发布、不联系客户、无遥测、不宣称已付费。
 
 ## 何时开工（RSI-013）
 

@@ -468,7 +468,8 @@ const FRONT_ONLY: [&str; 9] = [
 fn reported(task: &str) -> bool {
     let until = Instant::now() + LAUNCH;
     while Instant::now() < until {
-        if of(task).ok().flatten().is_some_and(|lane| lane.pid != 0) {
+        // One that is over already has started too: its process takes its number back.
+        if of(task).ok().flatten().is_some_and(|lane| lane.pid != 0 || lane.phase == ENDED) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(50));

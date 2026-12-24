@@ -307,6 +307,20 @@ fn inside_orca_its_worktree_and_terminal_are_used() {
     assert!(log.contains("worktree create --repo id:repo1 --name") && log.contains("--worktree id:repo1::"), "{log}");
 }
 
+/// Orca's command may return only when the lane is over: that lane did start.
+#[test]
+fn a_lane_that_ended_before_orca_answered_has_started() {
+    let mut world = World::new("orca-late");
+    world.env.push(("ORCA_WORKTREE_ID".into(), format!("repo1::{}/repo", world.dir.display())));
+    let late = ORCA.replace("nohup sh -c \"$2\" >/dev/null 2>&1 &", "sh -c \"$2\" >/dev/null 2>&1");
+    assert_ne!(late, ORCA);
+    world.program("orca", &late);
+    let task = world.task("make alpha");
+    let said = world.sh(&format!("\"$HARNESS\" lane start {task}"));
+    assert!(!said.contains("did not start"), "{said}");
+    world.until(|now| says(now, &task, "done"));
+}
+
 #[test]
 fn when_orca_refuses_git_and_a_background_process_do_the_same() {
     let mut world = World::new("no-orca");

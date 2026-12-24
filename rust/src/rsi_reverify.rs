@@ -19,8 +19,12 @@
 //! * **counterexample screens** that must reject: a candidate tuned to the sample (hardcoded
 //!   answers), one that skips verification (weakens the DoD / gate), and one that adds human
 //!   burden (asks / approvals on the routine path);
-//! * **rollback**: a candidate accepted by the verifier is demonstrated reversible
-//!   (`rsi::rollback_demo`, `git revert` in a detached scratch worktree restoring the base tree);
+//! * **rollback**: every verification demonstrates the candidate reversible (`rsi::rollback_demo`,
+//!   `git revert` in a detached scratch worktree restoring the base tree); a demonstration that
+//!   does not restore the base tree is a **reject** reason recorded in the report;
+//! * **parties**: the report records who proposed the candidate (the manifest's `host`) and who
+//!   verified it (the engineer id of the verifier's harness home); `harness rsi adopt` refuses a
+//!   report whose verifier is the candidate's own author;
 //! * **isolation & rotation**: holdout data is read only by the verifier side, the proposer gets a
 //!   summary (`proposer_summary`, no hidden ids, scripts or assertion text); every completed
 //!   verification increments a per-seed usage counter on the verifier side and rotates the holdout
@@ -887,6 +891,22 @@ pub struct FoldReport {
     pub candidate_seconds_total: f64,
 }
 
+/// The rollback demonstration the verifier ran for this candidate: `rsi rollback` in a detached
+/// scratch worktree. A demonstration that does not restore the base tree is a reject reason.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RollbackCheck {
+    pub restored: bool,
+    #[serde(default)]
+    pub base_tree: String,
+    #[serde(default)]
+    pub reverted_tree: String,
+    #[serde(default)]
+    pub base_ref_unchanged: bool,
+    /// Why the demonstration did not restore the base tree; empty when it did.
+    #[serde(default)]
+    pub problem: String,
+}
+
 /// The verdict of a reverification run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Verdict {
@@ -923,6 +943,11 @@ pub fn proposer_summary(report: &Value) -> Value {
     let summary = json!({
         "schema": SUMMARY_SCHEMA,
         "candidate": report.get("candidate").cloned().unwrap_or(Value::Null),
+        "parties": report.get("parties").cloned().unwrap_or(Value::Null),
+        "rollback": json!({
+            "restored": report.pointer("/rollback/restored").cloned().unwrap_or(Value::Null),
+            "problem": report.pointer("/rollback/problem").cloned().unwrap_or(Value::Null),
+        }),
         "fold": report.get("fold").cloned().unwrap_or(Value::Null),
         "repeats": report.get("repeats").cloned().unwrap_or(Value::Null),
         "min_gain": report.get("min_gain").cloned().unwrap_or(Value::Null),
@@ -1144,6 +1169,7 @@ fn decide(
     min_gain: f64,
     min_repeats: usize,
     build_ok: bool,
+    rollback: &RollbackCheck,
 ) -> Verdict {
     let mut reasons = Vec::new();
     let mut evidence = Vec::new();
@@ -1170,6 +1196,22 @@ fn decide(
             reasons.push(format!("counterexample screen {} hit: {}", screen.id, screen.detail));
         }
     }
+    let rollback_failed = !rollback.restored;
+    if rollback_failed {
+        reasons.push(format!(
+            "rollback demonstration did not restore the base tree: {}",
+            if rollback.problem.is_empty() {
+                "`harness rsi rollback` did not report a restored base tree".to_string()
+            } else {
+                util::one_line(&rollback.problem, 200)
+            }
+        ));
+    }
+    if !rollback.base_ref_unchanged && !rollback.base_tree.is_empty() {
+        reasons.push(
+            "the rollback demonstration moved the base branch; it must leave it alone".to_string(),
+        );
+    }
     if fold.repeats < min_repeats {
         reasons.push(format!(
             "only {} paired repeat(s); the pre-declared minimum is {min_repeats}",
@@ -1182,7 +1224,7 @@ fn decide(
             fold.flips
         ));
     }
-    if !hit.is_empty() {
+    if !hit.is_empty() || rollback_failed {
         return Verdict {
             decision: "reject".to_string(),
             reasons,
@@ -1223,6 +1265,10 @@ fn decide(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReverifyReport {
     pub candidate_id: String,
+    /// Who proposed the candidate: the manifest's `host`.
+    pub author: String,
+    /// Who verified it: the engineer id of the verifier's harness home.
+    pub verifier: String,
     pub fold: String,
     pub repeats: usize,
     pub min_gain: f64,
@@ -1235,6 +1281,7 @@ pub struct ReverifyReport {
     pub base_build_seconds: f64,
     pub candidate_build_seconds: f64,
     pub screens: Vec<Screen>,
+    pub rollback: RollbackCheck,
     pub pairs: Vec<Pair>,
     pub mean_delta: f64,
     pub delta_spread: f64,
@@ -1261,6 +1308,10 @@ impl ReverifyReport {
         json!({
             "schema": REPORT_SCHEMA,
             "candidate": self.candidate_id,
+            "parties": {
+                "author": self.author,
+                "verifier": self.verifier,
+            },
             "candidate_sha": self.candidate_sha,
             "base_sha": self.base_sha,
             "diff_sha256": self.diff_sha256,
@@ -1295,6 +1346,7 @@ impl ReverifyReport {
                 "grader_invocations": self.grader_invocations,
             },
             "screens": self.screens,
+            "rollback": self.rollback,
             "pairs": self.pairs,
             "verdict": {
                 "decision": self.decision,
@@ -1499,7 +1551,25 @@ pub fn reverify(
     let _ = fs::remove_dir_all(out_root.join("bin"));
     let fold_report = measured?;
 
-    let verdict = decide(&fold_report, &screens, min_gain, spec.min_repeats, true);
+    // The rollback demonstration is part of the decision record: a candidate whose rollback does
+    // not restore the base tree is rejected, whatever it measured.
+    let rollback = match rsi::rollback_demo(&dir, manifest_name) {
+        Ok(demo) => RollbackCheck {
+            restored: demo.restored,
+            base_tree: demo.base_tree.clone(),
+            reverted_tree: demo.reverted_tree.clone(),
+            base_ref_unchanged: demo.base_ref_unchanged,
+            problem: demo.problem.clone(),
+        },
+        Err(error) => RollbackCheck {
+            restored: false,
+            base_ref_unchanged: true,
+            problem: util::one_line(&error.message, 200),
+            ..RollbackCheck::default()
+        },
+    };
+
+    let verdict = decide(&fold_report, &screens, min_gain, spec.min_repeats, true, &rollback);
     let next_fold = record_use(&spec, &fold)?;
     let rotation_uses = load_usage()?.uses.get(&fold.id).copied().unwrap_or(1);
 
@@ -1507,6 +1577,8 @@ pub fn reverify(
     let summary_path = out_dir.join("proposer-summary.json");
     let report = ReverifyReport {
         candidate_id: candidate.id.clone(),
+        author: candidate.host.trim().to_string(),
+        verifier: crate::worker::engineer_id_of(&paths::home()),
         fold: fold.id.clone(),
         repeats,
         min_gain,
@@ -1519,6 +1591,7 @@ pub fn reverify(
         base_build_seconds: (base_build_seconds * 100.0).round() / 100.0,
         candidate_build_seconds: (candidate_build_seconds * 100.0).round() / 100.0,
         screens,
+        rollback,
         pairs: fold_report.pairs,
         mean_delta: fold_report.mean_delta,
         delta_spread: fold_report.delta_spread,
@@ -1558,6 +1631,166 @@ pub fn reverify(
     Ok(report)
 }
 
+// --- the adoption gate ---------------------------------------------------------------------------
+
+/// Where `harness rsi adopt` looks for the verifier's report when `--reverify` is not given,
+/// relative to the candidate directory.
+pub const DEFAULT_REPORT_PATH: &str = "reverify/report.json";
+
+/// An independent reverification report that is bound to this candidate and says **accept**.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Accepted {
+    pub path: String,
+    pub candidate_id: String,
+    pub author: String,
+    pub verifier: String,
+    pub fold: String,
+    pub repeats: usize,
+    pub min_gain: f64,
+    pub mean_delta: f64,
+    pub rollback_restored: bool,
+    pub reasons: Vec<String>,
+    pub evidence: Vec<String>,
+}
+
+fn text_at(report: &Value, pointer: &str) -> String {
+    report
+        .pointer(pointer)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn list_at(report: &Value, pointer: &str) -> Vec<String> {
+    report
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Read the verifier's report at `path` and refuse unless it accepts **this** candidate:
+///
+/// * the file exists and carries [`REPORT_SCHEMA`];
+/// * `candidate`, `base_sha`, `candidate_sha` and `diff_sha256` match the candidate's own binding;
+/// * `parties.author` matches the candidate's `host` and `parties.verifier` names somebody else;
+/// * `verdict.decision` is `accept` (a `reject` or `insufficient-evidence` report is cited).
+///
+/// Every refusal names the report path and what did not match, so the proposer can see which
+/// report is missing or stale without reading the verifier's holdout.
+pub fn accepted_report(
+    path: &Path,
+    candidate_id: &str,
+    author: &str,
+    base_sha: &str,
+    candidate_sha: &str,
+    diff_sha256: &str,
+) -> Result<Accepted> {
+    let shown = path.display().to_string();
+    if !path.is_file() {
+        bail!(
+            "adopting source candidate {candidate_id} needs an independent reverification report: \
+             none at {shown}. Have a verifier other than {} run \
+             `harness rsi reverify <dir> --spec <holdout.json> --out <dir>`, then \
+             `harness rsi adopt <dir> --reverify <report.json>`",
+            if author.is_empty() { "the candidate's author" } else { author }
+        );
+    }
+    let report = load_report(path)?;
+    let schema = text_at(&report, "/schema");
+    if schema != REPORT_SCHEMA {
+        bail!("{shown} is not a reverification report: schema {schema:?}, expected {REPORT_SCHEMA:?}");
+    }
+    let mut mismatches = Vec::new();
+    let reported_candidate = text_at(&report, "/candidate");
+    if reported_candidate != candidate_id {
+        mismatches.push(format!("candidate {reported_candidate:?}, expected {candidate_id:?}"));
+    }
+    for (label, pointer, want) in [
+        ("base_sha", "/base_sha", base_sha),
+        ("candidate_sha", "/candidate_sha", candidate_sha),
+        ("diff_sha256", "/diff_sha256", diff_sha256),
+    ] {
+        let got = text_at(&report, pointer);
+        if got != want {
+            mismatches.push(format!("{label} {got:?}, expected {want:?}"));
+        }
+    }
+    if !mismatches.is_empty() {
+        bail!(
+            "{shown} was not produced for this candidate: {}. Reverify the candidate as it stands",
+            mismatches.join("; ")
+        );
+    }
+    let reported_author = text_at(&report, "/parties/author");
+    let verifier = text_at(&report, "/parties/verifier");
+    if verifier.is_empty() {
+        bail!("{shown} names no verifier (parties.verifier): adoption needs an independent verifier");
+    }
+    if !author.is_empty() && !reported_author.eq_ignore_ascii_case(author) {
+        bail!(
+            "{shown} reverified a candidate by {reported_author:?}, but this candidate's author is {author:?}"
+        );
+    }
+    if verifier.eq_ignore_ascii_case(&reported_author) {
+        bail!(
+            "{shown} was produced by the candidate's own author ({verifier}): adoption needs a \
+             verifier other than the author"
+        );
+    }
+    let decision = text_at(&report, "/verdict/decision");
+    let reasons = list_at(&report, "/verdict/reasons");
+    let evidence = list_at(&report, "/verdict/evidence");
+    if decision != "accept" {
+        let cited = if reasons.is_empty() {
+            "no reasons recorded".to_string()
+        } else {
+            reasons.join("; ")
+        };
+        bail!(
+            "{shown} says {} for candidate {candidate_id}: {cited}{}",
+            if decision.is_empty() { "nothing" } else { &decision },
+            if evidence.is_empty() {
+                String::new()
+            } else {
+                format!(" (evidence: {})", evidence.join(", "))
+            }
+        );
+    }
+    Ok(Accepted {
+        path: shown,
+        candidate_id: reported_candidate,
+        author: reported_author,
+        verifier,
+        fold: text_at(&report, "/fold"),
+        repeats: report
+            .pointer("/repeats")
+            .and_then(Value::as_u64)
+            .unwrap_or_default() as usize,
+        min_gain: report
+            .pointer("/min_gain")
+            .and_then(Value::as_f64)
+            .unwrap_or_default(),
+        mean_delta: report
+            .pointer("/quality/mean_delta")
+            .and_then(Value::as_f64)
+            .unwrap_or_default(),
+        rollback_restored: report
+            .pointer("/rollback/restored")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        reasons,
+        evidence,
+    })
+}
+
 /// Machine-readable report for a previous run: `report.json` read back as JSON.
 pub fn load_report(path: &Path) -> Result<Value> {
     let text = fs::read_to_string(path)
@@ -1589,6 +1822,20 @@ pub fn render_report(report: &ReverifyReport) -> Vec<String> {
     for screen in &report.screens {
         lines.push(format!("  screen {}: {} — {}", screen.id, screen.status, screen.detail));
     }
+    lines.push(format!(
+        "  rollback demo: {}{}",
+        if report.rollback.restored { "restored (identical)" } else { "NOT restored" },
+        if report.rollback.problem.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", report.rollback.problem)
+        }
+    ));
+    lines.push(format!(
+        "  parties: author {} · verifier {}",
+        if report.author.is_empty() { "(unnamed)" } else { &report.author },
+        if report.verifier.is_empty() { "(unnamed)" } else { &report.verifier }
+    ));
     for reason in &report.reasons {
         lines.push(format!("  reason: {reason}"));
     }
@@ -1781,17 +2028,18 @@ mod tests {
             base_seconds_total: 1.0,
             candidate_seconds_total: 1.2,
         };
-        assert_eq!(decide(&fold, &screens_ok, 1.0, 2, true).decision, "accept");
+        let rolled_back = restored_rollback();
+        assert_eq!(decide(&fold, &screens_ok, 1.0, 2, true, &rolled_back).decision, "accept");
         let low = FoldReport { mean_delta: 0.5, ..fold.clone() };
-        assert_eq!(decide(&low, &screens_ok, 1.0, 2, true).decision, "reject");
+        assert_eq!(decide(&low, &screens_ok, 1.0, 2, true, &rolled_back).decision, "reject");
         let one_repeat = FoldReport { repeats: 1, ..fold.clone() };
         assert_eq!(
-            decide(&one_repeat, &screens_ok, 1.0, 2, true).decision,
+            decide(&one_repeat, &screens_ok, 1.0, 2, true, &rolled_back).decision,
             "insufficient-evidence"
         );
         let flipped = FoldReport { flips: 1, ..fold.clone() };
         assert_eq!(
-            decide(&flipped, &screens_ok, 1.0, 2, true).decision,
+            decide(&flipped, &screens_ok, 1.0, 2, true, &rolled_back).decision,
             "insufficient-evidence"
         );
         let mut screens_hit = screens_ok.clone();
@@ -1800,9 +2048,71 @@ mod tests {
             status: "hit".to_string(),
             detail: "literal".to_string(),
         });
-        let verdict = decide(&fold, &screens_hit, 1.0, 2, true);
+        let verdict = decide(&fold, &screens_hit, 1.0, 2, true, &rolled_back);
         assert_eq!(verdict.decision, "reject");
         assert!(verdict.reasons.iter().any(|reason| reason.contains("hardcoding")));
+    }
+
+    /// A rollback demonstration that restores the base tree: the normal case.
+    fn restored_rollback() -> RollbackCheck {
+        RollbackCheck {
+            restored: true,
+            base_tree: "a".repeat(40),
+            reverted_tree: "a".repeat(40),
+            base_ref_unchanged: true,
+            problem: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_failed_rollback_demonstration_is_a_reject_reason() {
+        let screens_ok = vec![Screen {
+            id: "hardcoding".to_string(),
+            status: "pass".to_string(),
+            detail: String::new(),
+        }];
+        let fold = FoldReport {
+            fold: "f".to_string(),
+            repeats: 2,
+            pairs: Vec::new(),
+            mean_delta: 4.0,
+            delta_spread: 0.0,
+            flips: 0,
+            stderr: 0.0,
+            base_mean_quality: 0.0,
+            candidate_mean_quality: 4.0,
+            extra_seconds_mean: 0.1,
+            extra_seconds_total: 0.2,
+            base_seconds_total: 1.0,
+            candidate_seconds_total: 1.2,
+        };
+        // The gain clears the pre-declared minimum, but the candidate cannot be undone.
+        let failed = RollbackCheck {
+            restored: false,
+            base_tree: "a".repeat(40),
+            reverted_tree: "b".repeat(40),
+            base_ref_unchanged: true,
+            problem: "reverted tree bbb differs from base tree aaa".to_string(),
+        };
+        let verdict = decide(&fold, &screens_ok, 1.0, 2, true, &failed);
+        assert_eq!(verdict.decision, "reject");
+        assert!(
+            verdict
+                .reasons
+                .iter()
+                .any(|reason| reason.contains("rollback demonstration did not restore the base tree")
+                    && reason.contains("differs from base tree")),
+            "{:?}",
+            verdict.reasons
+        );
+        // And a demonstration that moved the base branch is refused too.
+        let moved = RollbackCheck { restored: true, base_ref_unchanged: false, ..failed.clone() };
+        let verdict = decide(&fold, &screens_ok, 1.0, 2, true, &moved);
+        assert!(
+            verdict.reasons.iter().any(|reason| reason.contains("moved the base branch")),
+            "{:?}",
+            verdict.reasons
+        );
     }
 
     #[test]
@@ -1812,6 +2122,8 @@ mod tests {
         assert_eq!(spec.rotate_after, 2);
         let report = ReverifyReport {
             candidate_id: "cand_1".to_string(),
+            author: "gear".to_string(),
+            verifier: "verifier-1".to_string(),
             fold: "fold-a".to_string(),
             repeats: 2,
             min_gain: 1.0,
@@ -1824,6 +2136,7 @@ mod tests {
             base_build_seconds: 1.0,
             candidate_build_seconds: 2.0,
             screens: vec![],
+            rollback: restored_rollback(),
             pairs: vec![],
             mean_delta: 2.0,
             delta_spread: 0.0,
@@ -1845,7 +2158,10 @@ mod tests {
             summary_path: "/tmp/s.json".to_string(),
         };
         let text = render_report(&report).join("\n");
-        for needle in ["accept", "fold-a", "quality", "noise", "extra cost", "E-1", "next fold"] {
+        for needle in [
+            "accept", "fold-a", "quality", "noise", "extra cost", "E-1", "next fold",
+            "rollback demo: restored (identical)", "author gear", "verifier verifier-1",
+        ] {
             assert!(text.contains(needle), "missing {needle}: {text}");
         }
     }

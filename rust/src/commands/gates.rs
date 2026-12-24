@@ -2180,12 +2180,13 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH]");
+        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH]");
     }
     let project = project()?;
     let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
     let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
-    let report = rsi::adopt_checked(&project, &checked, baseline)?;
+    let reverify = args.given("reverify").filter(|path| !path.is_empty()).map(Path::new);
+    let report = rsi::adopt_checked(&project, &checked, baseline, reverify)?;
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
         say(&format!("  · {step}"));
@@ -5456,10 +5457,39 @@ mod command_tests {
                     "PR draft reviewed",
                 ],
             );
+        // Without an independent reverification report the owner-decision ask is refused, and the
+        // refusal names the report it looked for.
+        sandbox
+            .run("rsi adopt", &["rsi", "adopt", &sample], &[])
+            .ends_with("rsi adopt", EXIT_ERROR)
+            .refuses_with("needs an independent reverification report");
+
+        // The verifier's accept report, bound to this candidate's base/candidate SHAs and diff.
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(sample_dir.join("manifest.json")).unwrap())
+                .unwrap();
+        let accept = json!({
+            "schema": crate::rsi_reverify::REPORT_SCHEMA,
+            "candidate": "cand_sample_v1",
+            "parties": {"author": "example", "verifier": "owl"},
+            "base_sha": manifest["source"]["base_sha"],
+            "candidate_sha": manifest["source"]["candidate_sha"],
+            "diff_sha256": manifest["source"]["diff_sha256"],
+            "fold": "fold-a",
+            "repeats": 2,
+            "min_gain": 1.0,
+            "quality": {"mean_delta": 4.0, "min_gain": 1.0},
+            "rollback": {"restored": true, "problem": ""},
+            "verdict": {"decision": "accept", "reasons": ["gain 4.00 >= 1.00"], "evidence": ["E-1"]}
+        });
+        let report_path = sample_dir.join("reverify").join("report.json");
+        fs::create_dir_all(report_path.parent().unwrap()).unwrap();
+        fs::write(&report_path, serde_json::to_string_pretty(&accept).unwrap()).unwrap();
         sandbox
             .run("rsi adopt", &["rsi", "adopt", &sample], &[])
             .ends_with("rsi adopt", EXIT_NOT_DONE)
             .says("adopted prep for cand_sample_v1")
+            .says("independent reverification")
             .says("owner decision still required — harness did not write the base branch and did not merge");
         assert_eq!(util::git_head(&candidate_repo), main_sample_before, "adopt did not write main");
         assert_ne!(

@@ -163,6 +163,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **An RSI source candidate reaches an owner decision only behind an independent verifier (Refs #21 #19).**
+  `harness rsi adopt <dir>` used to file the owner-decision ask for a source candidate on its own validation alone.
+  It now refuses unless a reverification report accepts exactly that candidate: same `base_sha`, `candidate_sha` and
+  diff hash, produced by a verifier other than the candidate's author (`parties.author` / `parties.verifier` in the
+  report), with `verdict.decision` `accept`. The refusal names the report it read — missing, stale, about another
+  candidate, or rejecting — and quotes a reject's reasons and evidence ids. `harness rsi reverify` now also
+  demonstrates the rollback on every run and records it in the report: a demonstration that does not restore the
+  base tree is a reject reason the verifier reads. **If you relied on it:** pass the verifier's report with
+  `harness rsi adopt <dir> --reverify <report.json>`, or leave it at `<dir>/reverify/report.json`; v0 candidates
+  (`playbook:` / `tool:` / `check:` / `config:`) are unchanged
+  (→ [the adoption gate](docs/rsi-adapter.md#the-adoption-gate-rsi-011--rsi-004)).
 - **An agent's word alone no longer closes an acceptance item.** `harness dod attest` used to take any text, so "looks good
   to me" was enough. The evidence now names a run that passed since the task began (`E-…`) or the human's own message
   (`M-…`), and their words are quoted on the record. **If you relied on it:** a URL, a file or a commit alone is refused, and so is a

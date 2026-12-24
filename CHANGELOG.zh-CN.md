@@ -63,6 +63,8 @@
 
 ### Changed
 
+- **RSI 源码候选只有经独立复验才能走到 owner 决策（Refs #21 #19）。** 以前 `harness rsi adopt <dir>` 只凭自身校验就为源码候选提交 owner 决策请示。现在，除非有一份复验报告 accept 了这个候选本身——`base_sha`、`candidate_sha` 和 diff 哈希完全一致，由候选作者之外的验证者产出（报告里的 `parties.author` / `parties.verifier`），且 `verdict.decision` 为 `accept`——否则一律拒绝。拒绝会点名它读的那份报告（缺失、过期、属于别的候选，或是 reject），并引用 reject 的理由与证据 id。`harness rsi reverify` 现在每次运行都演示一次回退并记入报告：没有恢复 base 树的演示，就是验证方读到的一条 reject 理由。**如果你依赖旧行为：** 用 `harness rsi adopt <dir> --reverify <report.json>` 传入验证方报告，或把它放在 `<dir>/reverify/report.json`；v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变（→ [采用闸门](docs/rsi-adapter.zh-CN.md#采用闸门rsi-011--rsi-004)）。
+
 - **只凭 agent 一句话，不再能关闭验收项。** `harness dod attest` 以前接受任何文字，写「看起来没问题」就够了。现在证据要指明任务开始后一次通过的运行（`E-…`），或人自己的消息（`M-…`），原话会引在记录里。**如果你依赖旧行为：** 只给 URL、文件或提交会被拒绝，做事的会话自己给自己做的 `dod review` 也不算；用 `harness prove -- <command>` 记录一次运行，或在你自己的终端里证明，那里写什么都可以。以前已证明的项仍然有效。
 - **改动不能再靠自己放松过的检查来验证。** 契约以前只记住 `make verify` 这条命令，背后的脚本被清空也看不出来。现在，门禁实际运行的内容变了，或改动里测试、断言变少、跳过的测试变多，任务就会多出 `checks` 项。由另一个 agent 会话或人看过后，用 `harness dod attest checks --review <digest>` 记录。**如果你依赖旧行为：** `[dod] disable = ["checks"]` 可关闭该项（→ [概念](docs/concepts.zh-CN.md)）。
 - **新建工作树不能再绕过已接受的契约。** 以前新工作树的第一份契约写什么都被信任，在里面放宽 `verify` 不会被问就能通过。现在会和你在该仓库其他检出里接受的内容比较：相同或更严直接接受，更松就问你。**如果你依赖旧行为：** `.harness/project.toml` 比兄弟检出要求更低的工作树，需要批准一次。

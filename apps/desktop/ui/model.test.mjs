@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { answer, counts, mayAnswer, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { answer, counts, holds, mayAnswer, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const item = (status, more = {}) => ({ id: status, text: status, source: 'task', status, evidence: '', why: '', waived_until: '', ...more })
@@ -47,6 +47,7 @@ test('the app answers only when the human allowed it, and a red line only by nam
   assert.equal(mayAnswer({ requests, channels: ['codex'] }), false)
   assert.equal(mayAnswer({ requests }), false, 'a CLI from before channels were listed')
   assert.equal(mayAnswer({ requests: [{ id: 'R-1' }], channels: ['desktop'] }), false)
+  assert.deepEqual([holds({ origin: 'secret' }), holds({ origin: 'declared' })], [true, false])
   const red = { level: 'red', target: 'Main' }
   assert.deepEqual([named(red, ''), named(red, 'dev'), named(red, ' main ')], [false, false, true])
   assert.equal(named({ level: 'scenario', target: 'x' }, ''), true)

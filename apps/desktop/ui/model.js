@@ -48,6 +48,9 @@ export const minutesBetween = (from, to) => (Date.parse(to) - Date.parse(from)) 
 /** Whether the human has let this app pass on their answers. A CLI from before that has no such list. */
 export const mayAnswer = board => Boolean(board.channels?.includes('desktop')) && board.requests.every(one => one.digest)
 
+/** A credential's yes lasts as long as its title says, which may be longer than one use. */
+export const holds = one => one.origin === 'secret'
+
 /** A red line is approved by typing what it is about. */
 export const mustName = one => (one.level === 'red' ? one.target : '')
 

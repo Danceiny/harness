@@ -35,7 +35,8 @@ recorded from the real binary by `apps/desktop/record-demo.py`.
 
 - **A pass only when it still holds.** If the code changed since the check, or git cannot tell, the item reads
   "Passed before the last change", not passed. Waived items are never green.
-- **Decisions.** **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). Until then the app
+- **Decisions.** Each request shows what harness read itself, apart from what the agent says, which nobody checked.
+  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). Until then the app
   copies the sentence, and you send it to the agent as a message of its own.
 - **Menu bar.** The number is what waits for you: requests and blocked tasks. With none, there is no number.
 - **Trouble.** A missing or old CLI, or a record that cannot be read, is said as such. The last board stays on
@@ -57,7 +58,8 @@ After that the app shows **Approve once** and **Deny**. harness checks each answ
 
 - A red line, such as a publication or a deletion, needs its target typed first.
 - An answer counts only for the request as the app showed it. If it is another one by now, you read it again.
-- An approval is for one use. It never adds up to a standing grant.
+- An approval is for one use and never adds up to a standing grant. A [credential](authorization.md#credentials-by-name)
+  is the exception: its yes holds as long as the request says, and the button reads **Approve as described**.
 - An app that an agent started is refused.
 
 `harness auth channel desktop --remove` takes it back.

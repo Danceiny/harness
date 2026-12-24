@@ -1,6 +1,6 @@
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
-import { answer, counts, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { answer, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -63,7 +63,7 @@ async function decide(one, approve) {
   draw()
   try {
     await tauri.core.invoke('decide', { id: one.id, digest: one.digest, approve, target: approve ? (state.typed[one.digest] ?? '').trim() : '' })
-    say(approve ? w.approved(one.what) : w.denied(one.what))
+    say(!approve ? w.denied(one.what) : holds(one) ? w.approvedTerms(one.what) : w.approved(one.what))
   } catch (error) {
     say(wrong(error))
   }
@@ -165,7 +165,7 @@ function answers(one) {
   }
   const busy = state.deciding !== ''
   const typed = () => state.typed[one.digest] ?? ''
-  const yes = button(`approve-${one.id}`, w.approve, () => decide(one, true), { class: 'yes', disabled: busy || !named(one, typed()) })
+  const yes = button(`approve-${one.id}`, holds(one) ? w.approveTerms : w.approve, () => decide(one, true), { class: 'yes', disabled: busy || !named(one, typed()) })
   const field = mustName(one) && el('input', {
     type: 'text', 'data-key': `target-${one.id}`, value: typed(), autocomplete: 'off', spellcheck: 'false',
     placeholder: w.typeTarget(one.target), 'aria-label': w.typeTarget(one.target),
@@ -183,10 +183,16 @@ function requestCard(one) {
   return el('article', { class: 'card warn' },
     el('h3', {}, one.what),
     el('p', { class: 'dim' }, dot(one.project_name, task?.title, ago(one.created))),
+    // What harness read itself, apart from what the asker says: nobody checked the second part.
     fields([
-      [w.why, one.reason], [w.impact, one.plan?.impact],
+      [w.why, one.reason], [w.target, one.target], [w.command, one.command && el('code', {}, one.command)],
+      ...(one.facts ?? []).map(fact => [w.read, fact]),
+    ]),
+    one.plan && el('p', { class: 'dim' }, w.unchecked),
+    fields([
+      [w.impact, one.plan?.impact],
       [w.rollback, one.plan?.rollback || (one.plan?.no_rollback && `${w.noUndo}: ${one.plan.no_rollback}`)],
-      [w.target, one.target], [w.command, one.command && el('code', {}, one.command)],
+      [w.evidence, one.plan?.evidence],
     ]),
     el('footer', {},
       el('span', { class: 'id' }, one.id),

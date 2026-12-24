@@ -14,7 +14,14 @@ Covers every acceptance point of issue #89:
   * timezone and boundary checks (window start/end, DST, missing offset, mismatched offset, label);
   * idempotent queue: one entry per opportunity, shaped like a #25 queue Entry;
   * closing a window: missed / on_time / unknown, the next-round same-action check of the expected
-    waiting loss, and whether the outcome changed the next schedule (before/after records).
+    waiting loss, and whether the outcome changed the next schedule (before/after records);
+  * the #88 deferral clock emitted as an RSI-014 record and read by RSI-014's own validator.
+
+The upstream-change rule is checked against a fixture repository built offline in a temporary
+directory (`trial_window.build_upstream_fixture`), never against this checkout's history: the tests
+need git but no network, and never fetch into, unshallow or lock this checkout's .git. The
+declared commit itself is checked read-only in this checkout only when it is already present in a
+complete (not shallow) clone; `replay_sell08.sh --upstream real` checks it on purpose.
 
 Python 3 standard library only.
 
@@ -62,11 +69,51 @@ def load_outcome(name):
     return read_json(os.path.join(OUTCOMES, name + ".json"))
 
 
+_ENGINE = None
+_FIXTURES = None
+
+
+def _engine():
+    global _ENGINE
+    if _ENGINE is None:
+        _ENGINE = _load_engine()
+    return _ENGINE
+
+
+def upstream_for(request):
+    """(repo_root, stand_in) for a request: a fixture repository built once per run, offline, for the
+    upstream change the committed samples declare. Another commit is checked as written (not found)."""
+    global _FIXTURES
+    if _FIXTURES is None:
+        _FIXTURES = _engine().UpstreamFixtures([load_request("same-need-slack")])
+    return _FIXTURES.for_request(request)
+
+
+def _in_process(call):
+    engine = _engine()
+    try:
+        return 0, call(engine), ""
+    except engine.Refused as error:
+        return 1, None, "trial_window.py: refused: %s" % error
+    except engine.InputError as error:
+        return 2, None, "trial_window.py: %s" % error
+
+
 def decide_doc(request, tmp, extra_args=()):
-    path = os.path.join(tmp, "request-%s.json" % request.get("sample_id", "x"))
-    write_json(path, request)
-    code, stdout, stderr = run_engine("decide", "--request", path, *extra_args)
-    return code, (json.loads(stdout) if code == 0 else None), stderr
+    """`decide` on a request, with the upstream rule checked against the fixture (see upstream_for).
+    extra_args take the CLI's --as-of and --upstream-verified."""
+    options = dict(zip(extra_args[::2], extra_args[1::2]))
+    forced = {"yes": True, "no": False}.get(options.get("--upstream-verified", "auto"))
+    root, stand_in = upstream_for(request)
+    return _in_process(lambda engine: engine.decide(json.loads(json.dumps(request)), as_of=options.get("--as-of"),
+                                                    upstream_verified=forced, repo_root=root, stand_in=stand_in))
+
+
+def close_doc(request, outcome):
+    """`close` on a request and an outcome, with the upstream rule checked against the fixture."""
+    root, stand_in = upstream_for(request)
+    return _in_process(lambda engine: engine.close(json.loads(json.dumps(request)), json.loads(json.dumps(outcome)),
+                                                   repo_root=root, stand_in=stand_in))
 
 
 def validate_cli(request, tmp):
@@ -274,22 +321,31 @@ def test_counter_builder_only_when_reproducible_real_delivery_blocker(tmp):
 
 def test_upstream_change_must_be_verifiable(tmp):
     request = load_request("same-need-slack")
+    # The declared change, checked against the fixture, is verifiable.
+    code, doc, stderr = decide_doc(request, tmp)
+    assert code == 0 and doc["signals"]["upstream_verified"] is True, (stderr, doc and doc["signals"]["upstream_check"])
+    check = doc["signals"]["upstream_check"]
+    assert check["commit"] == request["need"]["upstream_change"]["commit"] and check["stand_in"]["commit"] != check["commit"], check
     # A bogus commit is not verifiable -> ask the owner instead of deferring.
     bogus = json.loads(json.dumps(request))
     bogus["need"]["upstream_change"]["commit"] = "0" * 40
     code, doc, stderr = decide_doc(bogus, tmp)
     assert code == 0, stderr
     assert doc["signals"]["upstream_verified"] is False
+    assert doc["signals"]["upstream_check"]["ancestry"] == "commit_not_found", doc["signals"]["upstream_check"]
     assert doc["decision"] == "owner_review", doc["decision"]
     assert doc["full_build"] == "wait"
-    # A missing symbol in the real file at the real commit is not verifiable either.
+    # A symbol missing from the declared file at the declared commit is not verifiable either.
     missing_symbol = json.loads(json.dumps(request))
     missing_symbol["need"]["upstream_change"]["symbol"] = "fn not_a_real_symbol_xyz"
     code, doc, _ = decide_doc(missing_symbol, tmp)
     assert code == 0 and doc["signals"]["upstream_verified"] is False and doc["decision"] == "owner_review", doc["decision"]
-    # A forced unverified check behaves the same.
-    code, doc, _ = decide_doc(request, tmp, ("--upstream-verified", "no"))
-    assert code == 0 and doc["decision"] == "owner_review", doc["decision"]
+    # A forced unverified check behaves the same — through the CLI, which then runs no git at all.
+    path = os.path.join(tmp, "request-forced.json")
+    write_json(path, request)
+    code, stdout, stderr = run_engine("decide", "--request", path, "--upstream-verified", "no")
+    assert code == 0 and json.loads(stdout)["decision"] == "owner_review", (code, stdout, stderr)
+    assert json.loads(stdout)["signals"]["upstream_check"] == {"forced": False, "commit": request["need"]["upstream_change"]["commit"]}
     # A commit that is not 40 hex is refused by validation.
     bad = json.loads(json.dumps(request))
     bad["need"]["upstream_change"]["commit"] = "abc123"
@@ -509,14 +565,8 @@ def test_queue_entry_is_shaped_like_an_evolve_entry(tmp):
 def test_close_saves_missed_on_time_unknown_with_schedule_change(tmp):
     slack = load_request("same-need-slack")
     urgent = load_request("same-need-urgent")
-    missed_outcome = load_outcome("same-need-urgent-missed")
-    missed_path = os.path.join(tmp, "out-missed.json")
-    urgent_path = os.path.join(tmp, "req-urgent.json")
-    write_json(missed_path, missed_outcome)
-    write_json(urgent_path, urgent)
-    code, stdout, stderr = run_engine("close", "--request", urgent_path, "--outcome", missed_path)
+    code, missed, stderr = close_doc(urgent, load_outcome("same-need-urgent-missed"))
     assert code == 0, stderr
-    missed = json.loads(stdout)
     assert missed["result"] == "missed"
     assert missed["expected_wait_loss"]["value"] == 13860
     assert missed["observed_wait_loss"] == {"unit": "minutes", "value": 13860}
@@ -529,14 +579,8 @@ def test_close_saves_missed_on_time_unknown_with_schedule_change(tmp):
     assert missed["changed_next_schedule"] is True
     assert missed["schedule_after"]["full_build"] == "wait"
 
-    on_time_outcome = load_outcome("same-need-slack-on-time")
-    on_time_path = os.path.join(tmp, "out-ontime.json")
-    slack_path = os.path.join(tmp, "req-slack.json")
-    write_json(on_time_path, on_time_outcome)
-    write_json(slack_path, slack)
-    code, stdout, stderr = run_engine("close", "--request", slack_path, "--outcome", on_time_path)
+    code, on_time, stderr = close_doc(slack, load_outcome("same-need-slack-on-time"))
     assert code == 0, stderr
-    on_time = json.loads(stdout)
     assert on_time["result"] == "on_time"
     assert on_time["observed_wait_loss"] == {"unit": "minutes", "value": 0}
     assert on_time["next_round_check"]["verdict"] == "not_incurred"
@@ -545,12 +589,8 @@ def test_close_saves_missed_on_time_unknown_with_schedule_change(tmp):
     assert on_time["schedule_after"]["decision"] == "defer_full_build"
     assert on_time["changed_next_schedule"] is False
 
-    unknown_outcome = load_outcome("same-need-slack-unknown")
-    unknown_path = os.path.join(tmp, "out-unknown.json")
-    write_json(unknown_path, unknown_outcome)
-    code, stdout, stderr = run_engine("close", "--request", slack_path, "--outcome", unknown_path)
+    code, unknown, stderr = close_doc(slack, load_outcome("same-need-slack-unknown"))
     assert code == 0, stderr
-    unknown = json.loads(stdout)
     assert unknown["result"] == "unknown"
     assert isinstance(unknown["observed_wait_loss"]["value"], dict) and "unknown" in unknown["observed_wait_loss"]["value"]
     assert unknown["next_round_check"]["verdict"] == "unknown"
@@ -561,38 +601,27 @@ def test_close_saves_missed_on_time_unknown_with_schedule_change(tmp):
 
 def test_close_refuses_bad_outcomes_and_reports_mismatch(tmp):
     urgent = load_request("same-need-urgent")
-    urgent_path = os.path.join(tmp, "req-urgent.json")
-    write_json(urgent_path, urgent)
     base = load_outcome("same-need-urgent-missed")
     # A different next-round action is refused: the check needs the same trial action.
     other_action = json.loads(json.dumps(base))
     other_action["next_action"]["action"] = "sh experiments/sell-05/other.sh"
-    path = os.path.join(tmp, "out-other.json")
-    write_json(path, other_action)
-    code, _, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    code, _, stderr = close_doc(urgent, other_action)
     assert code == 1 and "same trial action" in stderr, (code, stderr)
     # An outcome observed before the window ended is refused.
     early = json.loads(json.dumps(base))
     early["observed_at"] = "2026-12-25T17:59:00+08:00"
-    path = os.path.join(tmp, "out-early.json")
-    write_json(path, early)
-    code, _, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    code, _, stderr = close_doc(urgent, early)
     assert code == 1 and "before the window end" in stderr, (code, stderr)
     # An unknown result string is refused.
     bad = json.loads(json.dumps(base))
     bad["result"] = "maybe"
-    path = os.path.join(tmp, "out-bad.json")
-    write_json(path, bad)
-    code, _, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    code, _, stderr = close_doc(urgent, bad)
     assert code == 1 and "missed, on_time or unknown" in stderr, (code, stderr)
     # A window that reopens later than predicted is a recorded mismatch, not silently accepted.
     later = json.loads(json.dumps(base))
     later["next_window_start"] = "2027-01-05T09:00:00+08:00"
-    path = os.path.join(tmp, "out-later.json")
-    write_json(path, later)
-    code, stdout, stderr = run_engine("close", "--request", urgent_path, "--outcome", path)
+    code, record, stderr = close_doc(urgent, later)
     assert code == 0, stderr
-    record = json.loads(stdout)
     assert record["observed_wait_loss"]["value"] == 13860 + 1440
     assert record["next_round_check"]["verdict"] == "mismatch"
     assert record["next_round_check"]["matches_prediction"] is False
@@ -601,7 +630,7 @@ def test_close_refuses_bad_outcomes_and_reports_mismatch(tmp):
 
 def test_batch_replay_overview(tmp):
     results = os.path.join(tmp, "results")
-    code, stdout, stderr = run_engine("batch", "--samples", SAMPLES, "--results", results)
+    code, stdout, stderr = run_engine("batch", "--samples", SAMPLES, "--results", results, "--upstream", "fixture")
     assert code == 0, stderr
     overview = read_json(os.path.join(results, "overview.json"))
     schedule = read_json(SCHEDULE)
@@ -615,9 +644,18 @@ def test_batch_replay_overview(tmp):
         assert got["changed_next_schedule"] == expected["changed_next_schedule"]
         assert got["decision_after"] == expected["decision_after"]
     assert overview["outcomes"]["same-need-urgent-missed"]["observed_wait_loss"] == 13860
-    for name in ("decision-same-need-slack.json", "outcome-same-need-urgent-missed.json", "queue.json", "overview.json"):
+    for name in ("decision-same-need-slack.json", "outcome-same-need-urgent-missed.json", "queue.json", "overview.json",
+                 "rsi014-deferral-same-need-slack.json"):
         assert os.path.exists(os.path.join(results, name)), name
-    return "batch replay passes its expectations: 5 decisions, 1 queue entry, missed/on_time/unknown outcomes"
+    # The fixture run decides exactly what the committed (real-history) run decided; only the
+    # upstream check names its stand-in.
+    committed = read_json(os.path.join(HERE, "results", "decision-same-need-slack.json"))
+    fixture = read_json(os.path.join(results, "decision-same-need-slack.json"))
+    assert fixture["decision"] == committed["decision"] and fixture["signals"]["upstream_check"]["stand_in"], fixture["signals"]
+    for name in ("queue.jsonl", "outcome-same-need-urgent-missed.json", "rsi014-deferral-same-need-slack.json"):
+        with open(os.path.join(HERE, "results", name), "rb") as a, open(os.path.join(results, name), "rb") as b:
+            assert a.read() == b.read(), "%s differs from the committed result" % name
+    return "batch replay (upstream fixture) passes its expectations: 5 decisions, 1 queue entry, missed/on_time/unknown outcomes, one RSI-014 deferral record"
 
 
 def test_batch_replay_with_the_timing_cli_when_a_binary_is_given(tmp):
@@ -632,7 +670,7 @@ def test_batch_replay_with_the_timing_cli_when_a_binary_is_given(tmp):
     if not binary:
         return "skipped: no harness binary with `evolve queue --timing` available"
     results = os.path.join(tmp, "results")
-    code, stdout, stderr = run_engine("batch", "--samples", SAMPLES, "--results", results, "--bin", binary)
+    code, stdout, stderr = run_engine("batch", "--samples", SAMPLES, "--results", results, "--bin", binary, "--upstream", "fixture")
     assert code == 0, stderr
     timing = read_json(os.path.join(results, "timing.json"))
     schedule = read_json(SCHEDULE)
@@ -705,6 +743,84 @@ def test_deferral_clock_names_gaps_and_expires_to_the_owner(tmp):
     return "deferral clock: complete on slack (planned review 2026-12-28), gaps named -> owner_review, deadline/review-limit/cost-limit expiry -> hand_to_owner with no auto-renewal"
 
 
+def _load_rsi014_clock():
+    import importlib.util
+    path = os.path.join(HERE, "..", "rsi-014", "clock.py")
+    spec = importlib.util.spec_from_file_location("rsi014_clock", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_deferral_is_an_rsi014_record_its_validator_reads(tmp):
+    """The #88 deferral clock (RSI-014, merged in PR #98): the deferral SELL-08 emits is a
+    `harness.rsi014.deferral/v1` record, checked by RSI-014's own validator (experiments/rsi-014/clock.py)."""
+    engine = _engine()
+    clock = _load_rsi014_clock()
+    slack = load_request("same-need-slack")
+    record = engine.rsi014_deferral(slack)
+    assert record["schema"] == clock.SCHEMA == "harness.rsi014.deferral/v1", record["schema"]
+    assert record["id"] == "D-sell08-aefc97d3-same-need-slack" and record["candidate_id"] == "Q-aefc97d3", record["id"]
+    deferral = slack["need"]["deferral"]
+    assert record["wait_cap_at"] == deferral["wait_deadline"] and record["fallback_executor"] == deferral["owner"], record
+    assert record["review_budget"]["max_reviews"] == deferral["review_limit"] == 4, record["review_budget"]
+    money = ("max_cost_micro", "per_review_micro", "wait_per_hour_micro")
+    for key in money:  # SELL-08 caps in reviews and minutes; money stays unknown, never 0
+        assert set(record["review_budget"][key]) == {"unknown"} and record["review_budget"][key]["unknown"].strip(), key
+    # RSI-014 names exactly the three money fields SELL-08 never recorded, and nothing else:
+    # schema, id, fallback_executor, wait_cap_at, the review count and every timestamp pass.
+    gaps = clock.validate(record)
+    assert sorted(gaps) == sorted("review_budget.%s: required integer >= 0" % key for key in money), gaps
+    # The committed record is what the engine emits now, and the RSI-014 CLI says the same.
+    committed = os.path.join(HERE, "results", "rsi014-deferral-same-need-slack.json")
+    assert read_json(committed) == record, "results/rsi014-deferral-same-need-slack.json is stale"
+    proc = subprocess.run([sys.executable, os.path.join(HERE, "..", "rsi-014", "clock.py"), "check", "--record", committed],
+                          capture_output=True, text=True)
+    assert proc.returncode == 1 and json.loads(proc.stdout)["gaps"] == gaps, (proc.returncode, proc.stdout, proc.stderr)
+    # With the money fields filled for the probe only, every other rule holds: no gap, RSI-014's
+    # latest start equals SELL-08's (window end - prep - verify - rollback), and it is still waiting.
+    probe = json.loads(json.dumps(record))
+    for key in money:
+        probe["review_budget"][key] = 0
+    assert clock.validate(probe) == [], clock.validate(probe)
+    code, doc, stderr = decide_doc(slack, tmp)
+    assert code == 0 and doc["decision"] == "defer_full_build", stderr
+    sell08_latest = datetime.fromisoformat(doc["window"]["latest_start"]).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert clock.schedule(probe)["latest_start_at"] == sell08_latest == "2027-01-08T09:10:00Z", clock.schedule(probe)
+    assert clock.status_at(probe, slack["as_of"])["state"] == "strategic_wait"
+    # The urgent window: RSI-014 refuses to defer past the latest start, as SELL-08 refuses (it schedules the small trial).
+    urgent = json.loads(json.dumps(engine.rsi014_deferral(load_request("same-need-urgent"))))
+    for key in money:
+        urgent["review_budget"][key] = 0
+    assert any(gap.startswith("next_review_at:") and "later than the planned review bound" in gap
+               for gap in clock.validate(urgent)), clock.validate(urgent)
+    return "deferral -> harness.rsi014.deferral/v1; RSI-014 names only the 3 unknown money fields; otherwise valid, same latest start; urgent refused by both"
+
+
+def test_declared_upstream_commit_in_this_checkout_read_only(tmp):
+    """The declared commit against this checkout's own history, only when that needs no fetch: a
+    complete clone that already has the commit (read-only git: cat-file, merge-base, show)."""
+    if shutil.which("git") is None:
+        return "skipped: git not on PATH"
+
+    def git(*args):
+        return subprocess.run(["git", "-C", REPO_ROOT] + list(args), capture_output=True, text=True)
+
+    request = load_request("same-need-slack")
+    commit = request["need"]["upstream_change"]["commit"]
+    shallow = git("rev-parse", "--is-shallow-repository")
+    if shallow.returncode != 0:
+        return "skipped: %s is not a git checkout" % REPO_ROOT
+    if shallow.stdout.strip() == "true":
+        return "skipped: shallow clone (checking needs a fetch; replay_sell08.sh --upstream real does it on purpose)"
+    if git("cat-file", "-e", commit + "^{commit}").returncode != 0:
+        return "skipped: %s is not in this clone" % commit[:12]
+    ok, detail = _engine().verify_upstream(request, repo_root=REPO_ROOT)
+    assert ok is True and detail["ancestry"] == "ancestor" and detail["symbol_present"], detail
+    assert not any(check.startswith("git fetch") for check in detail["checks"]), detail["checks"]
+    return "declared commit %s is an ancestor of HEAD with %r present (read-only; no fetch)" % (commit[:12], detail["symbol"])
+
+
 TESTS = [
     test_samples_regenerate_identically,
     test_request_contract_and_separate_count_blocks,
@@ -724,6 +840,8 @@ TESTS = [
     test_close_saves_missed_on_time_unknown_with_schedule_change,
     test_close_refuses_bad_outcomes_and_reports_mismatch,
     test_deferral_clock_names_gaps_and_expires_to_the_owner,
+    test_deferral_is_an_rsi014_record_its_validator_reads,
+    test_declared_upstream_commit_in_this_checkout_read_only,
     test_batch_replay_overview,
     test_batch_replay_with_the_timing_cli_when_a_binary_is_given,
 ]
@@ -748,6 +866,8 @@ def main():
                 failed_cases.append(test.__name__)
                 print("not ok - %s: %s: %s" % (test.__name__, type(error).__name__, error))
     finally:
+        if _FIXTURES is not None:
+            _FIXTURES.close()
         shutil.rmtree(tmp, ignore_errors=True)
     total = passed + len(failed_cases)
     print("trial-window tests: %d/%d passed" % (passed, total))

@@ -23,8 +23,19 @@
     "runner": "sh accept.sh <path-to-harness-binary>",
     "assertions": [
       "the first integrate zcode exits 0 and writes ~/.zcode/cli/config.json",
-      "doctor reports 'ZCode [documented]: wired in (user)' and not 'out of date (user)'",
+      "doctor reports ZCode 'wired in (user)' and not 'out of date (user)' (the policy level in brackets is not asserted)",
       "a second integrate zcode exits 0, reports config.json up to date, and leaves the file byte for byte"
     ]
-  }
+  },
+  "amendments": [
+    {
+      "date": "2026-12-24",
+      "at": "main ec499cd, harness 0.2.8",
+      "assertion_was": "doctor reports 'ZCode [enforced]: wired in (user)' and not 'out of date (user)'",
+      "then": "commit 2b7097b rewrote the frozen script and this sentence to 'ZCode [documented]: …' to follow main",
+      "why": "the seed's own fixing tree 709453da52ec prints '[enforced]', so following main broke the seed: harness rsi seeds --verify reported 3 of 4 (the fixing tree failed the hidden acceptance). The seed is about the hook timeout being read in the right field, not about the policy level main later lowered.",
+      "now": "accept.sh matches a doctor line that holds both 'ZCode' and 'wired in (user)', with no bracketed level; the base tree still fails (it reports 'out of date (user)') and the fixing tree passes",
+      "verified": "harness rsi seeds --verify --only zcode-integrate-timeout-ms against a local clone of main ec499cd: base exit 1, fix exit 0 — 1 of 1 verified; all four seeds re-verified 4 of 4"
+    }
+  ]
 }

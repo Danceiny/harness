@@ -872,7 +872,12 @@ fn git_raw(
 ) -> Captured {
     let mut argv = strings(&["git", "-C", &root.to_string_lossy()]);
     argv.extend(strings(args));
-    capture_raw(&argv, root, timeout, extra_env)
+    // What harness reads must not lock what others write: `git status` would otherwise take `index.lock`
+    // to write a refreshed index, and an agent's or a lane worker's `git add` or `git commit` that meets
+    // it fails. Writes take their own locks all the same.
+    let mut env = vec![("GIT_OPTIONAL_LOCKS".to_string(), "0".to_string())];
+    env.extend_from_slice(extra_env);
+    capture_raw(&argv, root, timeout, &env)
 }
 
 /// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.

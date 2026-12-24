@@ -1500,8 +1500,10 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
-    // The ordinary case: nothing irreversible, nothing to record.
-    if preview.action == auth::ALLOW && preview.grants.is_empty() {
+    let audited = run.project.as_ref().is_some_and(crate::audit::on);
+    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
+    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
+    if ordinary && !audited {
         return Ok(());
     }
     let task = if is_adopted(run) {
@@ -1510,6 +1512,24 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     } else {
         None
     };
+    let note = |run: &Run, decision: &auth::Decision| {
+        if let Some(project) = run.project.as_ref().filter(|_| audited) {
+            let task = task.as_ref().map(|task| task.id.as_str()).unwrap_or("");
+            let passed = crate::audit::Passed {
+                task,
+                tool: &tool,
+                command: &command,
+                path: &path,
+                segments: &segments,
+                decision,
+            };
+            crate::audit::note(project, &passed);
+        }
+    };
+    if ordinary {
+        note(run, &preview);
+        return Ok(());
+    }
     // One click in the tool's own prompt is too little for a red line: that is answered in words.
     let native =
         preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
@@ -1528,6 +1548,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         Some(preview),
     )?;
     if decision.action == auth::ALLOW {
+        note(run, &decision);
         return Ok(());
     }
     if decision.action == auth::DENY {

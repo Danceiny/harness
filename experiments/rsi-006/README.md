@@ -68,6 +68,33 @@ python3 experiments/rsi-006/run.py old-concurrent --base /tmp/rsi-006 --old-rev 
 
 ## 仍须同步的信息与后续瓶颈
 
+> **2026-12-24 复核（main `ec499cd`，harness 0.2.8）**：本节下面是 2026-12-21 的原文，保留不改。
+> 原文列为“无锁整文件覆盖/追加”的写入，在 main 上都已处理（行号为 `ec499cd` 时的位置）：
+>
+> - `dod-cache.json` / `dod-last.json`：每个 checkout 一份，在 `projects/<id>/checkouts/<checkout>/` 下
+>   （`rust/src/tasks.rs:718-722` `workspace_state_dir`），在锁内读改写（`util::update_json`：
+>   `tasks.rs:4214-4241` 合并 `dod-cache.json`，`tasks.rs:5332-5340` 替换 `dod-last.json`）。
+>   来自 `fd5200e`（2026-12-22，#9 第 3 步）；回归测试 `tasks::tests::a_dod_cache_entry_in_one_worktree_is_not_visible_in_a_sibling`、
+>   `tasks::tests::concurrent_finishes_keep_both_cache_entries`。
+> - `tasks/<id>/task.json`：仍是每个任务一份（不按 checkout 分），写入时在 `util::locked` 内与磁盘上的版本合并
+>   （`tasks.rs:972-990` `save_touch`）。来自 `29c388c`（2026-12-22）；回归测试 `tasks::tests::concurrent_saves_of_one_task_keep_both_writers_fields`。
+> - `focus`：每个 checkout 一个文件 `tasks/focus-<checkout>`（`tasks.rs:1153-1155`），在 `util::locked` 内写
+>   （`tasks.rs:1249-1265` `set_focus_in`）。来自 `0f04650`（2026-12-21）与 `29c388c`；回归测试
+>   `tasks::tests::a_task_focused_in_one_worktree_is_not_in_hand_in_a_sibling`。
+> - `journal/*.jsonl`：仍是工程师 home 里共用的按月文件，也不加锁；每条事件是一次 `O_APPEND` 整行写入
+>   （`rust/src/util.rs` `append_text`），`journal::tests::concurrent_appends_keep_every_line_intact`
+>   （4 个进程各并发写 40 条，160 行都完整可读）说明不会撕行。来自 `29c388c`。
+> - 另外，`harness verify` 与 `make verify` 现在自带排队：每个 place（一个仓库及其 worktree）有门禁槽，默认 2 个
+>   （`rust/src/place_slots.rs`；`harness queue run`、`harness queue status`），来自 `18efbb9`（2026-12-23，#113）。
+>
+> 以上 5 个回归测试在本次复核中用当前构建跑过：5 passed。没有重测的：门禁已换成
+> `harness queue run -- make rust-test`（`scripts/rust-test.sh`，按核数并行跑各部分），本文和
+> [measurement.md](measurement.md) 里的门禁时长、lib/golden 比例都是在旧的串行 cargo 门禁上测的；
+> 并发冷编译时 cargo package cache 锁的秒级等待也没有复核。同日修复了脚本对新输出的解析
+> （`harness prove` 回执改成 `… (E-…) PASS` 之后，旧正则取不到证据 id）：`run.py evidence` 重跑得到
+> `E-20261224-5a9369`（exit 0）与 `E-20261224-6999b0`（exit 3），head 都是 `ec499cd8021d`，`ids_distinct: true`、
+> `all_match: true`；解析的回归测试为 `python3 experiments/rsi-006/test_parsers.py`。
+
 - **共享工程师 home（`~/.harness/engineers/<name>/`）仍是单点**：`evidence/…/index.jsonl` 是追加写（单行原子），
   `evidence/<project>/<day>/<E-id>/` 每次用随机 id 不冲突；`auth.json`、`tasks/index.json`、`leases.json` 用 `util::locked`（15 s 超时）；
   但 `dod-cache.json` / `dod-last.json`（`projects/<id>/`）、`tasks/<id>/task.json`、`focus`、`journal/*.jsonl` 仍是无锁整文件覆盖/追加——

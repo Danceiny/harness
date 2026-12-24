@@ -2146,16 +2146,24 @@ fn effective_from_file(dir: &Path) -> BTreeSet<String> {
     effective
 }
 
-/// Mark a delivery (`run:candidate` or `mainline:run`) as effective: persisted with the round.
-pub fn mark_effective(round: &str, delivery: &str) -> Result<()> {
-    if delivery.trim().is_empty() {
+/// Mark a delivery (`run:candidate` or `mainline:run`) as effective: persisted with the round,
+/// once. `Ok(false)` when the round already counted that delivery: marking it again (from
+/// `harness economics round --effective` or `harness worker deliver`) writes nothing, so whichever
+/// place books a delivery first, it is one effective delivery.
+pub fn mark_effective(round: &str, delivery: &str) -> Result<bool> {
+    let delivery = delivery.trim();
+    if delivery.is_empty() {
         bail!("name the delivery that is effective: `run:candidate` or `mainline:run`");
     }
     let dir = round_dir(round)?;
     let _ = load_budget(round)?;
     let _guard = util::locked(&dir.join("effective.jsonl"), util::LOCK_TIMEOUT)?;
+    if effective_from_file(&dir).contains(delivery) {
+        return Ok(false);
+    }
     let line = util::json_line(&json!({"delivery": delivery}))?;
-    util::append_text(&dir.join("effective.jsonl"), &line)
+    util::append_text(&dir.join("effective.jsonl"), &line)?;
+    Ok(true)
 }
 
 // --- rounds -------------------------------------------------------------------------------------------

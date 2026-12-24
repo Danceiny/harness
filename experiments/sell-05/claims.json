@@ -2,6 +2,7 @@
   "schema": "harness.sell.claims/v1",
   "issue": "Danceiny/harness#36",
   "version": "harness 0.2.0",
+  "release_note": "2026-12-24: the claims were measured on the harness 0.2.0 development tree. The private-seat fix (first commit 4c53dae, merged in d5cb9de) was not in the v0.2.0 tag (b48e1bb); it shipped in release 0.2.1 (CHANGELOG.md, section 0.2.1). The copy now says so instead of 'unreleased'.",
   "note": "Every claim tag used in experiments/sell-05/variants/*/ is defined here. kind=measured needs a commit, a harness version, at least one evidence id with a meta.json copy under experiments/, and a source file whose JSON contains every value in values. kind=example is arithmetic only; kind=hypothesis needs a falsifier and is never a performance promise.",
   "claims": {
     "C1": {
@@ -84,17 +85,31 @@
       "kind": "measured",
       "statement": "killing one lane with SIGKILL lets the other finish, exit 0; the next replay sweeps the stale seat roots",
       "version": "0.2.0",
-      "commit": "4c53dae",
+      "commit": "8eee4dc",
       "merged_in": "d5cb9de",
-      "evidence_ids": [],
-      "no_evidence_id_reason": "experiments/rsi-006/run.py interrupt mode runs cargo directly and appends results.jsonl without harness prove, so no E-id was minted",
-      "source_file": "experiments/rsi-006/results/results.jsonl",
+      "evidence_ids": [
+        "E-20261221-8d4417"
+      ],
+      "source_file": "experiments/rsi-006/results/full-gate-metrics.json",
       "values": [
         "interrupt",
-        70.2
+        "E-20261221-8d4417",
+        242.02
       ],
       "n": 1,
-      "limits": "golden_tasks_v1 area only (1 of 17 cases); killed after 8.01 s"
+      "limits": "full make verify, one 10-core macOS arm64 machine, n=1; lane A killed with SIGKILL once its golden phase started, survivor (lane B, a scratch marker commit d3b21bd on top of 8eee4dc) exit 0, 242.02 s from the kill to done; the killed lane's private seat roots were swept by the next replay (stale_reclaimed)",
+      "rebound": "2026-12-24: bound to E-20261221-8d4417 (#18's full-gate interrupt, experiments/rsi-006/results/full-gate-metrics.json other_experiments mode interrupt; meta copy experiments/rsi-006/results/evidence-full/E-20261221-8d4417.meta.json). The statement and the copy are unchanged (qualitative, no duration cited).",
+      "binding_v1": {
+        "commit": "4c53dae",
+        "evidence_ids": [],
+        "no_evidence_id_reason": "experiments/rsi-006/run.py interrupt mode runs cargo directly and appends results.jsonl without harness prove, so no E-id was minted",
+        "source_file": "experiments/rsi-006/results/results.jsonl",
+        "values": [
+          "interrupt",
+          70.2
+        ],
+        "limits": "golden_tasks_v1 area only (1 of 17 cases); killed after 8.01 s"
+      }
     },
     "C6": {
       "kind": "measured",
@@ -175,6 +190,7 @@
   "literals": {
     "0.2": "harness version short form (rust/Cargo.toml version 0.2.0)",
     "0.2.0": "harness version (rust/Cargo.toml)",
+    "0.2.1": "first harness release that contains the private-seat fix (CHANGELOG.md, section 0.2.1)",
     "05": "directory name sell-05 (experiments/sell-05)",
     "24": "clock minutes inside 24 min 08 s, from C3 (1447.92 s)",
     "08": "clock seconds inside 24 min 08 s, from C3 (1447.92 s)",

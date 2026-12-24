@@ -344,7 +344,7 @@
         "fact": "rsi012.A.a_only.check_ms"
       },
       "count_in_category_total": false,
-      "note": "A 的 11 个用例上的中位检查耗时。",
+      "note": "A 的 11 个用例上的中位检查耗时（单次记录运行里每个用例一次进程启动的墙钟中位，随负载变化，不是重复测量，也不是收益结论）。2026-12-24 复测（main ec499cd，harness 0.2.8）：41.43 ms；低负载 10.13 ms。",
       "source": "experiments/rsi-012/results/report.json#/arms/A/a_only/cases"
     },
     {
@@ -363,7 +363,7 @@
         "fact": "rsi012.A.general.check_ms"
       },
       "count_in_category_total": false,
-      "note": "通用检查 + A 的本地策略，在 A 的 11 个用例上的中位耗时。",
+      "note": "通用检查 + A 的本地策略，在 A 的 11 个用例上的中位耗时（单次记录运行里每个用例一次进程启动的墙钟中位，随负载变化，不是重复测量，也不是收益结论）。2026-12-24 复测（main ec499cd，harness 0.2.8）：137.65 ms；低负载 60.91 ms。",
       "source": "experiments/rsi-012/results/report.json#/arms/A/general/cases"
     },
     {
@@ -382,7 +382,7 @@
         "fact": "rsi012.B.general.check_ms"
       },
       "count_in_category_total": false,
-      "note": "通用检查 + B 的本地策略（requires_approval=false，空操作），在 B 的 6 个用例上的中位耗时。",
+      "note": "通用检查 + B 的本地策略（requires_approval=false，空操作），在 B 的 6 个用例上的中位耗时（单次记录运行里每个用例一次进程启动的墙钟中位，随负载变化，不是重复测量，也不是收益结论）。",
       "source": "experiments/rsi-012/results/report.json#/arms/B/general/cases"
     },
     {
@@ -401,7 +401,7 @@
         "fact": "derived.check_ms_reduction_pct"
       },
       "count_in_category_total": false,
-      "note": "由 A 的 a_only 中位 196.91 ms 与 general 中位 49.35 ms 算出。",
+      "note": "由 A 的 a_only 中位 196.91 ms 与 general 中位 49.35 ms 算出：两个单次、随负载变化的墙钟样本之比，不是节省结论。2026-12-24 复测（main ec499cd，harness 0.2.8）方向相反：手写 41.43 ms、复用 137.65 ms；低负载 10.13 ms 对 60.91 ms。保留 74.94 仅作为记录值。",
       "source": "experiments/rsi-012/results/report.json#/arms/A"
     },
     {

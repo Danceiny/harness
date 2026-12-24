@@ -10,6 +10,10 @@
 //!   recorded outcome is `not_met`: the character proxy clears 30% but the real first-call input
 //!   tokens do not, while every cost gate (veto, resume success, re-reads, whole-session tokens,
 //!   human interventions) holds.
+//! * round 2 (2026-12-24, offline): the committed upper bound on moving harness's resident text
+//!   (the CLAUDE.md contract, the skill listing, the prompt hook line) out of the first turn
+//!   equals a fresh computation from the recorded tokens and the captured texts, and stays under
+//!   30% at the densest recorded tokens-per-character ratio: `falsified_offline`, no paid run.
 //!
 //! Standard library Python only; skipped with a message when no python3 is on PATH. Nothing here
 //! touches the network or the real home.
@@ -94,4 +98,20 @@ fn the_rsi008_results_and_frozen_rule_hold() {
     assert_eq!(passed, total, "not every RSI-008 result test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(passed >= 8, "expected at least 8 result tests, got {passed}");
+}
+
+#[test]
+fn the_rsi008_round2_offline_bound_holds() {
+    let summary = run_python(
+        &root().join("experiments/rsi-008/tests/test_round2.py"),
+        "rsi008 round2 tests:",
+    );
+    if summary.is_empty() {
+        return;
+    }
+    let counts = summary.trim_start_matches("rsi008 round2 tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    assert_eq!(passed, total, "not every RSI-008 round 2 test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(passed >= 10, "expected at least 10 round 2 tests, got {passed}");
 }

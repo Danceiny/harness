@@ -84,7 +84,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 - 真实 Claude Code 客户端（2.1）针对脚本化的替身模型端点运行，一次把 hook 放在设置里，一次把本仓库作为插件加载（`claude --plugin-dir`）：简报进入模型的上下文；`git push --force origin main` 在运行前被拒绝并提交请求；带着未完成项结束回合被拒绝，会话继续；无进展的重复停止以 `stalled` 加通知结束而非死循环；可撤销命令无需提示即运行；作为插件，skill 提供给了模型；
 - `claude plugin validate .` 通过。上面的客户端运行针对的是 Python 版 harness；使用二进制时，同一契约通过插件启动器回放，客户端运行尚未重做。通过上面 marketplace 一行安装未经演练：需要客户端能访问该仓库。
 
-当你在交互式会话中时，不可撤销操作会变成 Claude Code 自己的权限提示；在那里允许即算批准。在无头运行中，或你离开时，操作被拒绝并提交请求——没人会点的提示会挂住整个运行。
+当你在交互式会话中时，不属于[红线](authorization.zh-CN.md#红线)的不可撤销操作会变成 Claude Code 自己的权限提示；在那里允许即算批准。红线无论你在不在都不会变成这个提示：它被拒绝，请求一直等到 Agent 提交 `harness auth plan`，然后你通过写出目标名来批准。在无头运行中，或你离开时，这类操作都被拒绝并提交请求——没人会点的提示会挂住整个运行。
 
 **`disableAllHooks`。** 若 Claude Code 能在设置里读到 `disableAllHooks: true`，它不运行 hook，包括 harness 装上的那些。从 Claude Code 2.1.353 起，用户设置里的 `true` 优先于项目的 `.claude/settings.json`；`settings.local.json` 仍可覆盖。`harness doctor` 在能读到用户设置、用户 `settings.local.json` 或本仓库 Claude 设置中的该键时报告它。hook 已安装却被这项关掉时，并没有在强制。
 

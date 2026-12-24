@@ -1,0 +1,128 @@
+{
+  "draft": "harness-rd",
+  "proposed": "experiments/org-01/drafts/harness-rd/site.project.toml",
+  "current": ".harness/project.toml",
+  "add": [
+    "dod.item[allowed-paths]",
+    "domains",
+    "packs",
+    "stacks"
+  ],
+  "change": [],
+  "drop": [
+    "dod.item[installer]",
+    "dod.item[plugin-manifest]",
+    "gates.part[code]",
+    "gates.part[docs]",
+    "gates.timeout_minutes",
+    "project"
+  ],
+  "changes": [
+    {
+      "change": "add",
+      "path": "dod.item[allowed-paths]",
+      "proposed": {
+        "id": "allowed-paths",
+        "text": "Changed paths are only under rust/, docs/, experiments/, examples/, or CHANGELOG.md",
+        "run": "sh -c 'test -z \"$(git diff --name-only origin/main...HEAD | grep -vE \"^(rust/|docs/|experiments/|examples/|CHANGELOG\\.md)\")\"'"
+      }
+    },
+    {
+      "change": "drop",
+      "path": "dod.item[installer]",
+      "current": {
+        "id": "installer",
+        "text": "The installer passes its tests (without building from source)",
+        "run": "sh tests/installer.sh --fast",
+        "when": [
+          "install.sh",
+          "bin/harness",
+          "tests/installer.sh"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "dod.item[plugin-manifest]",
+      "current": {
+        "id": "plugin-manifest",
+        "text": "The Claude Code plugin manifest validates",
+        "run": "make plugin-check",
+        "when": [
+          ".claude-plugin/**",
+          "hooks/**",
+          "skills/**"
+        ]
+      }
+    },
+    {
+      "change": "add",
+      "path": "domains",
+      "proposed": {
+        "ids": [
+          "review-gate",
+          "release-safety",
+          "data-boundaries",
+          "kernel-boundary",
+          "rd-delivery",
+          "rd-experiments"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "gates.part[code]",
+      "current": {
+        "id": "code",
+        "run": "make verify",
+        "reads": [
+          "**",
+          "!docs/**",
+          "!*.md"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "gates.part[docs]",
+      "current": {
+        "id": "docs",
+        "run": "make docs-check",
+        "reads": [
+          "**"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "gates.timeout_minutes",
+      "current": 30
+    },
+    {
+      "change": "add",
+      "path": "packs",
+      "proposed": {
+        "remote": "https://github.com/Danceiny/harness-org.git",
+        "rev": "draft"
+      }
+    },
+    {
+      "change": "drop",
+      "path": "project",
+      "current": {
+        "id": "harness",
+        "name": "harness"
+      }
+    },
+    {
+      "change": "add",
+      "path": "stacks",
+      "proposed": {
+        "ids": [
+          "rust-1-85",
+          "make-verify"
+        ]
+      }
+    }
+  ]
+}

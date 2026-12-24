@@ -24,13 +24,13 @@ Builder 接受工程建议，RSI 复核确认，生成候选 **`Q-sell07-6551e9c
 | [rules.json](rules.json) | 决策规则（`harness.sell.feedback.rules/v1`）：7 种结果到具名动作/负责人/排期影响/反例的映射、评估顺序、主优先级、下一轮判定规则、护栏；哈希写入 `FREEZE.json` |
 | [feedback.py](feedback.py) | 标准库脚本：`check-freeze`（冻结校验）、`digest`、`decide`（应用规则并写决策记录 + #25 候选）、`remeasure`（同指标复测 → keep / revert / insufficient）；退出码 0 正常、1 拒绝、2 文件不可读或参数错 |
 | [check_freeze.py](check_freeze.py) | 薄包装：`python3 experiments/sell-07/check_freeze.py` 校验冻结与“冻结早于演练” |
-| [run_dry_run.sh](run_dry_run.sh) | 离线演练：冻结校验 → 重新生成样例并逐字节比对 → 3 份 SELL-06 漏斗报表 → SELL-05 计时试用（临时目录）→ 决策记录 + 候选 → 下一轮复测 → 冻结早于运行检查；末行 `sell07-dry-run-ok …` |
+| [run_dry_run.sh](run_dry_run.sh) | 离线演练：冻结校验 → 重新生成样例并逐字节比对 → 3 份 SELL-06 漏斗报表 → SELL-05 计时试用（临时目录）→ 决策记录 + 候选 → 下一轮复测 → 冻结早于运行检查；末行 `sell07-dry-run-ok …`。结果默认写到 `<out>/results`，只有显式 `--results experiments/sell-07/results` 才刷新提交的 `results/` |
 | [samples/make_sample.py](samples/make_sample.py) | 合成样例生成器（确定性）：round-a / round-b / next-round 事件与聚合曝光、`round.json`、`next-round/round.json` |
 | [samples/](samples/) | 提交的合成样例（全部 `source: synthetic: …`）：`round.json`、`round-a/`、`round-b/`、`next-round/` |
 | [next-round-template.md](next-round-template.md) | 下一轮复测模板：同指标、同冻结阈值、输入格式、命令、记录格式（keep / revert / insufficient）与真实（经授权）轮次的操作步骤 |
-| [test_feedback.py](test_feedback.py) | 15 条测试：样例可复现、冻结校验与篡改检测、冻结早于演练、演练决策/候选/复测、7 条规则分支、Builder 驳回与 RSI 质疑、来源护栏、确定性、三种复测判定、跨冻结拒绝 |
+| [test_feedback.py](test_feedback.py) | 17 条测试（2026-12-24 起；原为 15 条）：样例可复现、冻结校验与篡改检测、冻结早于演练、试用的 harness 版本与冻结版本不符记为偏差、演练默认只写临时目录、演练决策/候选/复测、7 条规则分支、Builder 驳回与 RSI 质疑、来源护栏、确定性、三种复测判定、跨冻结拒绝 |
 | [results/decision.json](results/decision.json) · [results/decision.md](results/decision.md) | 演练产生的决策记录（`harness.sell.feedback.decision/v1`）与 Markdown 版 |
-| [results/candidate-for-25.json](results/candidate-for-25.json) | 真实交付失败分支生成的 #25 候选（`harness.sell.feedback.candidate/v1`），含 `evolve_entry`（与 `harness::evolve::queue::Entry` 同形，`rust/tests/sell07.rs` 校验） |
+| [results/candidate-for-25.json](results/candidate-for-25.json) | 真实交付失败分支生成的 #25 候选（`harness.sell.feedback.candidate/v1`），含 `evolve_entry`（与 `harness::evolve::queue::Entry` 同形，`rust/tests/sell07.rs` 校验；它是一个文件，没有进入真实队列，见下文） |
 | [results/remeasure.json](results/remeasure.json) · [results/remeasure.md](results/remeasure.md) | 下一轮复测记录（`harness.sell.feedback.remeasure/v1`），判定 `keep` |
 | [results/dry-run.json](results/dry-run.json) · [results/trial-signal.json](results/trial-signal.json) · [results/trial.log](results/trial.log) | 演练记录（起止时间、冻结摘要、结果、`frozen_before_dry_run: true`）、SELL-05 计时试用信号与脱敏日志 |
 | [results/evidence/](results/evidence/) | `harness prove` 证据元数据副本（临时 `HARNESS_HOME`，head `7062178`，dirty=false）：`E-20261221-b610a9`（冻结校验 + 15 条测试，1.95 s，exit 0）、`E-20261221-10cd05`（`--no-trial` 演练重放，0.5 s，exit 0） |
@@ -80,6 +80,8 @@ Builder 接受工程建议，RSI 复核确认，生成候选 **`Q-sell07-6551e9c
 sh experiments/sell-07/run_dry_run.sh --out /tmp/sell07-dry-run
 ```
 
+（2026-12-24 起这条命令把结果写到 `/tmp/sell07-dry-run/results`；当时的默认是直接覆盖提交的 `results/`，下面记录的输出即那次刷新。）
+
 本次实跑输出（`results/dry-run.json` 记录 `started_at=2026-12-21T18:20:38Z`，`duration_s=16`，exit 0）：
 
 ```text
@@ -98,8 +100,21 @@ sell07-dry-run-ok started_at=2026-12-21T18:20:38Z frozen_at=2026-12-21T16:54:00Z
 出 3 份报表（A、B 的 `as_of=2026-12-21T12:00:00Z`，下一轮的 `as_of=2026-12-28T12:00:00Z`）；④ 跑 **SELL-05 计时试用**
 `try.sh`（临时 `--root`，热构建复用仓库 `target/`，末行 `sell05-try-ok`，本次 15 s，trial 日志记录的 commit 为 `dedfc0a`），把结果写成 `trial_runs` 信号；
 ⑤ `feedback.py decide` 写决策记录与 #25 候选；⑥ `feedback.py remeasure` 写下一轮复测；⑦ 复查冻结早于演练。
-`--no-trial` 跳过第 ④ 步并用已记录的 `results/trial-signal.json`；`--results DIR` 把结果写到别处（不覆盖提交的
-`results/`）。
+`--no-trial` 跳过第 ④ 步并用已记录的 `results/trial-signal.json`；`--results DIR` 指定结果目录。
+
+**2026-12-24 复核（main `ec499cd`，harness 0.2.8）**：
+
+- **默认不再改动已提交文件**：此前 `--results` 默认是 `experiments/sell-07/results`，照上面的命令跑一遍会重写
+  `decision.json`、`decision.md`、`dry-run.json`、`remeasure.json`、`remeasure.md`（跑试用时还有 `trial-signal.json`、
+  `trial.log`），只变时间戳。现在默认写到 `<out>/results`；要刷新提交的副本须显式传 `--results experiments/sell-07/results`。
+- **冻结的版本与实际试用的版本**：`FREEZE.json` 固定 `harness_version: 0.2.0`，而试用跑的是当前检出的构建。现在
+  `trial-signal.json` 记录试用构建的版本（`try.sh` 打印的 `version=`，即 `rust/Cargo.toml`，golden 测试跑的就是这次构建），
+  `dry-run.json` 的 `trial_action.harness_version` 记下它；`check-freeze --dry-run` 输出 `trial_harness_version` 与 `deviations`，
+  版本不符记为**偏差**（不判失败：冻结的阈值与规则照样适用，但这次试用没有在冻结的构建上跑）。末行多了
+  `harness_version=… deviations=N`，每条偏差另起一行 `sell07-deviation …`。提交的 `dry-run.json` 早于这个字段，
+  `check-freeze` 退回读同目录 `trial.log` 的 `version=0.2.0`：与冻结一致，无偏差。在今天的构建上跑完整演练：
+  `step=trial_action status=pass … harness_version=0.2.8`，末行 `… verdict=keep trial=pass … harness_version=0.2.8 deviations=1`，
+  `sell07-deviation harness_version: the trial built 0.2.8, the freeze fixed 0.2.0`，退出 0。
 
 ### 合成样例（`samples/`）与结果
 
@@ -121,9 +136,13 @@ sell07-dry-run-ok started_at=2026-12-21T18:20:38Z frozen_at=2026-12-21T16:54:00Z
 - **#25 候选** `Q-sell07-6551e9c5`（[results/candidate-for-25.json](results/candidate-for-25.json)）：
   `source_kind = repeated-failure`，`impact = 18`（不合格尝试数），`repeat = 3`（出现不合格尝试的成熟队列
   W48/W49/W50），`budget` 为 1 worker-session 且验证时间/Token/费用均为 `unknown`，带可证伪条件；
-  `evolve_entry` 与 `harness::evolve::queue::Entry` 同形（`rust/tests/sell07.rs` 反序列化校验），RSI 可直接把它
-  并入 `harness evolve queue --json` 的 `ranked` 列表，或作为 `harness evolve queue --manual` 的人工评分输入；
-  本轮未改 Rust 核心。
+  `evolve_entry` 与 `harness::evolve::queue::Entry` 同形（`rust/tests/sell07.rs` 反序列化校验），但它只是一个文件，
+  **没有进入真实队列**：`harness evolve queue` 没有导入路径；`harness evolve queue --manual` 与 `harness evolve reject`
+  自 RSI-009 起拒绝真实队列里没有的 id。本轮未改 Rust 核心。（2026-12-24 更正：此前这里写的是「RSI 可直接把它并入
+  `harness evolve queue --json` 的 `ranked` 列表，或作为 `--manual` 的人工评分输入」，在 main 上不成立。）
+  候选 id 的格式也不同：真实队列的 id 是 `Q-` 加 `<source_kind>|<key>` 的 SHA-256 前 8 位；这里是 `Q-sell07-` 加
+  `sell07|<变体>|<campaign>|unqualified=…|eligible=…|qualified=…` 的前 8 位。记录里的 `Q-sell07-6551e9c5` 保持原样，
+  因为改格式就要重写已记录的演练结果，而它反正不进真实队列。
 - **下一轮复测**（[results/remeasure.md](results/remeasure.md)）：同一指标
   `first_qualified_delivery_rate_within_7d`，基线 B 0/40（0.00%）→ 当前 12/40（30.00%），**+30.00 pp ≥ 10 pp**
   → **keep**（保留该变体）；记录含反例与 `market_validation.todo = true`。
@@ -136,14 +155,17 @@ sell07-dry-run-ok started_at=2026-12-21T18:20:38Z frozen_at=2026-12-21T16:54:00Z
 # 0. 冻结校验（含“冻结早于演练”检查）
 python3 experiments/sell-07/check_freeze.py
 
-# 1. 全部 15 条测试（规则分支、冻结篡改检测、来源护栏、复测判定）
+# 1. 全部 17 条测试（规则分支、冻结篡改检测、版本偏差、来源护栏、复测判定）
 python3 experiments/sell-07/test_feedback.py
 
-# 2. 完整离线演练（含 SELL-05 计时试用；约 20 s 热构建）
+# 2. 完整离线演练（含 SELL-05 计时试用；约 20 s 热构建；结果写到 /tmp/sell07-dry-run/results）
 sh experiments/sell-07/run_dry_run.sh --out /tmp/sell07-dry-run
 
 # 3. 不跑试用、复用已记录试用信号（约 1 s）
 sh experiments/sell-07/run_dry_run.sh --no-trial --out /tmp/sell07-notrial --results /tmp/sell07-results
+
+# 3b. 只有要刷新提交的结果时才写进仓库
+sh experiments/sell-07/run_dry_run.sh --out /tmp/sell07-dry-run --results experiments/sell-07/results
 
 # 4. 单独应用决策规则 / 下一轮复测（读提交的合成样例）
 python3 experiments/sell-07/feedback.py decide --freeze experiments/sell-07/FREEZE.json --rules experiments/sell-07/rules.json --round experiments/sell-07/samples/round.json
@@ -177,8 +199,9 @@ Rust 侧测试 `rust/tests/sell07.rs` 在 `make verify` 里运行：跑 `test_fe
   数据估出的统计功效；真实试点前若需调整，应另立新冻结（新 `frozen_at` 与新 `freeze_digest`），不能事后修改。
 - 复述测试（SELL-05 `restatement-test.md`）与真实计时试用都未对真人执行；`understanding_gap` 与
   `launch_failure` 规则只在测试夹具与 `--trial-signal` 路径上验证过。
-- `feedback.py decide` 不调用 `harness evolve queue`：候选以 `evolve_entry` JSON 输出，由 RSI 并入 #25 队列；
-  合并脚本留待 #25 的下一轮。
+- `feedback.py decide` 不调用 `harness evolve queue`：候选以 `evolve_entry` JSON 输出，形状与真实队列的条目相同，
+  但 `harness evolve queue` 没有导入路径，这个候选进不了真实队列，也不能用 `--manual` 打分（2026-12-24 更正此前
+  「由 RSI 并入 #25 队列」的说法）；要进队列，得先有导入路径或由 RSI 在真实记录里复现这次失败。
 - 计时试用的时长（热构建约 15–20 s）来自本机 14 核 macOS、n=1；冷构建更慢。
 
 ## 实耗

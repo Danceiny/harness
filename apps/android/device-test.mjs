@@ -62,14 +62,21 @@ const has = selector => `!!document.querySelector('${selector}')`
 const said = `document.getElementById('said').textContent`
 
 shell('svc power stayon true')
-// A device that has just started shows its lock screen, and the app would be behind it.
-const behind = () => /isKeyguardShowing=true|mKeyguardShowing=true|KeyguardShowing=true/.test(shell('dumpsys activity activities') + shell('dumpsys window'))
-await until('the lock screen is gone', () => {
+// The app must not be behind the lock screen. A device that has just started says for a while that it shows none, and
+// then does: so lock it, see that it is locked, and unlock it as a person would.
+const behind = () => /isKeyguardShowing=true/.test(shell('dumpsys window'))
+shell('locksettings set-pin 1234')
+shell('input keyevent KEYCODE_SLEEP')
+await until('the device is locked', behind)
+await until('the device is unlocked', async () => {
   shell('input keyevent KEYCODE_WAKEUP')
   shell('wm dismiss-keyguard')
+  await sleep(2000)
+  shell('input text 1234')
+  shell('input keyevent KEYCODE_ENTER')
+  await sleep(2000)
   return !behind()
-})
-shell('locksettings set-pin 1234')
+}, 5)
 shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
 shell(`am start -W -n ${APP}/.MainActivity`)
 on = await page()

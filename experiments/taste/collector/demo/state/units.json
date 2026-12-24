@@ -1,0 +1,101 @@
+{
+  "schema": "harness.taste.collector.units/v1",
+  "units": {
+    "github-search--created-2026-julnov@day-2026-12-24": {
+      "bytes": 58,
+      "cost_usd": 0.0,
+      "first_committed_at": "2026-12-24T10:05:51Z",
+      "http_status": 200,
+      "human_minutes": 0,
+      "key": "github-search--created-2026-julnov@day-2026-12-24",
+      "last_checked_at": "2026-12-24T10:05:51Z",
+      "reason": null,
+      "requests": 1,
+      "series": "github-search:created-2026-julnov",
+      "snapshot": {
+        "bytes": 58,
+        "fetched_at": "2026-12-24T10:05:51Z",
+        "key": "github-search--created-2026-julnov@day-2026-12-24",
+        "sha256": "6580a5302c06624d5ec159248b9d08ef70a053848664e576b550ed14ff58d2de"
+      },
+      "source": "github-search",
+      "stale": false,
+      "status": "ok",
+      "tokens": 0,
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2026-07-01..2026-11-30&per_page=1",
+      "value": {
+        "created": "2026-07-01..2026-11-30",
+        "incomplete_results": false,
+        "q": "glassmorphism in:name,description fork:false created:2026-07-01..2026-11-30",
+        "total_count": 4708,
+        "unit": "repo_count"
+      },
+      "window": "created-2026-julnov@day-2026-12-24"
+    },
+    "github-search--created-2026-julnov@day-2026-12-25": {
+      "bytes": 58,
+      "cost_usd": 0.0,
+      "first_committed_at": "2026-12-25T10:05:51Z",
+      "http_status": 200,
+      "human_minutes": 0,
+      "key": "github-search--created-2026-julnov@day-2026-12-25",
+      "last_checked_at": "2026-12-25T10:05:51Z",
+      "reason": null,
+      "requests": 1,
+      "series": "github-search:created-2026-julnov",
+      "snapshot": {
+        "bytes": 58,
+        "fetched_at": "2026-12-25T10:05:51Z",
+        "key": "github-search--created-2026-julnov@day-2026-12-25",
+        "sha256": "6580a5302c06624d5ec159248b9d08ef70a053848664e576b550ed14ff58d2de"
+      },
+      "source": "github-search",
+      "stale": false,
+      "status": "ok",
+      "tokens": 0,
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2026-07-01..2026-11-30&per_page=1",
+      "value": {
+        "created": "2026-07-01..2026-11-30",
+        "incomplete_results": false,
+        "q": "glassmorphism in:name,description fork:false created:2026-07-01..2026-11-30",
+        "total_count": 4708,
+        "unit": "repo_count"
+      },
+      "window": "created-2026-julnov@day-2026-12-25"
+    },
+    "github-search--created-2026-julnov@day-2026-12-26": {
+      "bytes": 58,
+      "cost_usd": 0.0,
+      "first_committed_at": "2026-12-26T10:05:51Z",
+      "http_status": 200,
+      "human_minutes": 0,
+      "key": "github-search--created-2026-julnov@day-2026-12-26",
+      "last_checked_at": "2026-12-26T10:10:51Z",
+      "reason": null,
+      "recovered": true,
+      "recovered_at": "2026-12-26T10:10:51Z",
+      "requests": 1,
+      "series": "github-search:created-2026-julnov",
+      "snapshot": {
+        "bytes": 58,
+        "fetched_at": "2026-12-26T10:05:51Z",
+        "key": "github-search--created-2026-julnov@day-2026-12-26",
+        "sha256": "6580a5302c06624d5ec159248b9d08ef70a053848664e576b550ed14ff58d2de"
+      },
+      "source": "github-search",
+      "stale": false,
+      "status": "ok",
+      "tokens": 0,
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2026-07-01..2026-11-30&per_page=1",
+      "value": {
+        "created": "2026-07-01..2026-11-30",
+        "incomplete_results": false,
+        "q": "glassmorphism in:name,description fork:false created:2026-07-01..2026-11-30",
+        "total_count": 4708,
+        "unit": "repo_count"
+      },
+      "window": "created-2026-julnov@day-2026-12-26"
+    }
+  },
+  "updated_at": "2026-12-26T10:10:51Z"
+}

@@ -225,6 +225,10 @@ megabytes = 5    # so do the oldest beyond this
 
 工作进行中可以用 `harness auth audit on` 或 `off` 调整，`auto` 回到项目的设定。Agent 可以多记，少记要有你的话（`--from M-n`）；从 `project.toml` 删掉 `[audit]`，会像其他放松[契约](#项目契约)的改动一样先问你。
 
+### 由操作自己声明
+
+带 `scenario` 的 `[tools.<name>]` 条目本身就是一条绊线：审批以声明为准，不靠猜命令文本。`harness x <name>` 和直接输入同样的命令都受它约束。组织、工程师、项目三级的要求累加（[配置](configuration.zh-CN.md#projecttoml)）。
+
 ### 按名字使用凭据
 
 有的命令需要凭据。Agent 只写名字，harness 把真值交给那一条命令。真值不进入对话、证据、交接和任务导出包。harness 自己不保存真值，只从你已有的地方读取。每个凭据由你在 `policy.toml` 里登记（`harness auth policy --edit`）：

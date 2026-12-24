@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
 - **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent

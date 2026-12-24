@@ -203,7 +203,7 @@ tool check
 tool generate	
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
-tools	
+tools	--json
 verify	--publishable --task --whole --workspace -t
 version	
 whoami	
@@ -214,4 +214,4 @@ worker init	--force --id --org --owner --round
 worker migrate	--force --from --org --owner --round --write
 worker show	--json --worker
 worker use	--evidence --model --note --round --task --version -t
-x	
+x	--dry-run

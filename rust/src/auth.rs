@@ -260,12 +260,35 @@ const OPTIONS: &str = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"; // options, each with a 
 #[derive(Clone)]
 struct Pattern {
     text: String,
+    /// Compared as it is written, with nothing to compile: a catalogue may bring hundreds.
+    literal: Option<Literal>,
     compiled: OnceLock<std::result::Result<FancyRegex, String>>,
     /// [`openings`], read once: a long line asks for them thousands of times.
     openings: OnceLock<Option<Vec<String>>>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Literal {
+    /// This and nothing else.
+    Exact,
+    /// This, with or without more arguments.
+    Command,
+}
+
 impl Pattern {
+    fn literal(text: String, kind: Literal) -> Self {
+        let openings = OnceLock::new();
+        let program = text.split_whitespace().next().unwrap_or_default().to_string();
+        let _ = openings.set((!program.is_empty()).then(|| vec![program]));
+        Self { text, literal: Some(kind), compiled: OnceLock::new(), openings }
+    }
+
+    fn is(&self, kind: Literal, text: &str) -> bool {
+        text.strip_prefix(self.text.as_str()).is_some_and(|rest| {
+            rest.is_empty() || (kind == Literal::Command && rest.starts_with(char::is_whitespace))
+        })
+    }
+
     fn get(&self) -> Option<&FancyRegex> {
         self.compiled
             .get_or_init(|| compile(&self.text))
@@ -276,6 +299,9 @@ impl Pattern {
     /// [`trips`], and one that cannot be compiled trips too. A text that begins like nothing the
     /// pattern matches is answered without compiling it.
     fn trips(&self, text: &str) -> bool {
+        if let Some(kind) = self.literal {
+            return self.is(kind, text);
+        }
         if self.compiled.get().is_none() {
             if let Some(openings) = self.openings.get_or_init(|| openings(&self.text)) {
                 if !openings.iter().any(|opening| text.starts_with(opening)) {
@@ -288,6 +314,9 @@ impl Pattern {
 
     /// [`exempts`], and one that cannot be compiled exempts nothing.
     fn exempts(&self, text: &str) -> bool {
+        if let Some(kind) = self.literal {
+            return self.is(kind, text);
+        }
         self.get().is_some_and(|regex| exempts(regex, text))
     }
 }
@@ -379,6 +408,7 @@ fn pattern(
     };
     let pattern = Pattern {
         text: text.to_string(),
+        literal: None,
         compiled: OnceLock::new(),
         openings: OnceLock::new(),
     };
@@ -526,6 +556,8 @@ impl<'a> Match<'a> {
 
 /// The source of the rules that ship with harness.
 const BUILT_IN: &str = "built-in";
+/// The source of the rules a declared operation makes.
+const OPERATION: &str = "operation";
 
 /// Reject an impossible built-in match before running the backtracking VM. A
 /// concatenation needs all its literal parts, an alternative needs any branch.
@@ -596,6 +628,12 @@ impl Rule {
             optional_text(name).unwrap_or_else(|| default.to_string())
         };
         let lazy = source == BUILT_IN;
+        // The tripwires of an operation (`catalogue`) hold commands and names, not expressions.
+        let literal = field("literal").is_some_and(truthy);
+        let read = |name: &str, kind: Literal| match optional_text(name) {
+            Some(text) if literal => Ok(Some(Pattern::literal(text, kind))),
+            text => pattern(text.as_deref(), lazy),
+        };
         let mut targets = Vec::new();
         for item in listed(field("target")) {
             targets.push(pattern(Some(&item), lazy)?);
@@ -626,11 +664,11 @@ impl Rule {
             scenario: string("scenario", "").trim().to_string(),
             decision: string("decision", ASK).trim().to_lowercase(),
             filter: OnceLock::new(),
-            command: pattern(optional_text("command").as_deref(), lazy)?,
-            unless: pattern(optional_text("unless").as_deref(), lazy)?,
+            command: read("command", Literal::Command)?,
+            unless: read("unless", Literal::Exact)?,
             targets: targets.into_iter().flatten().collect(),
             detect: string("detect", "").trim().to_string(),
-            tool: pattern(optional_text("tool").as_deref(), lazy)?,
+            tool: read("tool", Literal::Exact)?,
             target_input: listed(field("target_input")),
             path: listed(field("path")),
             scope,
@@ -1261,6 +1299,9 @@ fn build_policy(project: Option<&Project>) -> Policy {
             );
         }
     }
+    let mut wrong = Vec::new();
+    let operations = crate::catalogue::rules(project.filter(|project| project.initialized()), &mut wrong);
+    policy.problems.extend(wrong);
     let builtin_rules_raw = builtin.get("rule").and_then(Value::as_array).cloned();
     add_rules(
         &mut policy,
@@ -1283,6 +1324,7 @@ fn build_policy(project: Option<&Project>) -> Policy {
         red
     });
     add_rules(&mut policy, Some(&crate::secrets::rules(&credentials)), "policy.toml", &mut user_rules, false);
+    add_rules(&mut policy, Some(&operations), OPERATION, &mut project_rules, true);
     // Asked about in this order: the human's own rules, the built-ins, then the project's.
     let mut rules = user_rules;
     rules.extend(builtin_rules);
@@ -1396,6 +1438,8 @@ pub fn classify<'a>(
         .rules
         .iter()
         .filter(|rule| rule.decision != ALLOW)
+        // Run by its name, an operation has asked for what it declares already.
+        .filter(|rule| rule.source != OPERATION || !crate::catalogue::is_call(tool))
         .collect();
     let mut found: Vec<Match> = Vec::new();
 
@@ -1491,12 +1535,13 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
-const AUTHORITY_FILES: [&str; 5] = [
+const AUTHORITY_FILES: [&str; 6] = [
     "auth.json",
     "policy.toml",
     "engineer.toml",
     "secret-leases.json",
     "audit-switch.json",
+    "org-tools.json",
 ];
 const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
@@ -1629,7 +1674,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|org-tools\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -1728,9 +1773,16 @@ fn authority() -> Authority {
         .map(|name| shell::realpath(&machine::engineer_home(&name).to_string_lossy()))
         .filter(|path| *path != home)
         .collect();
-    let spellings = [written, machine_written, home.clone(), machine_home]
+    let mut spellings = [written, machine_written, home.clone(), machine_home]
         .map(|path| path.to_string())
         .to_vec();
+    // The organization's operations say what must be asked about: the checkout in use is not an agent's to edit.
+    if let Some(path) = crate::catalogue::organization_file() {
+        let written = abspath(&path.to_string_lossy());
+        let real = shell::realpath(&written);
+        spellings.extend([written, real.clone()]);
+        files.insert(real);
+    }
     Authority {
         files,
         directories,
@@ -1804,6 +1856,13 @@ fn held_reason(hit: &str, held: &Authority) -> String {
     if hit == &held.home || hit.starts_with(&format!("{}/", held.home)) {
         return format!(
             "{} holds this engineer's authority and its record; only the human changes it.",
+            hit
+        );
+    }
+    if held.files.contains(hit) && basename(hit) != machine::ROSTER {
+        return format!(
+            "{} holds the organization's operations and what they need approval for; it changes in its own repository, \
+             and only the human changes the copy in use.",
             hit
         );
     }

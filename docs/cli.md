@@ -117,8 +117,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
-| `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
-| `harness x` | Run a registered operation: authorized, recorded |
+| `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
+| `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
 
 When the command exactly matches the project gate, `harness prove` runs it with the project time limit or a shorter requested timeout. A pass on an unchanged checkout supplies the evidence for `harness verify` and `harness done`. Run the gate directly. A wrapper that also runs other commands keeps its own evidence only.
 

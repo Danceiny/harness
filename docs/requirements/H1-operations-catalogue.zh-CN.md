@@ -9,9 +9,10 @@
 | 跟踪 | [#184](https://github.com/Danceiny/harness/issues/184)，分发方式见 [#28](https://github.com/Danceiny/harness/issues/28) 和 [#159](https://github.com/Danceiny/harness/issues/159) |
 | 核对基准 | `0491cb0`，2026-12-24 |
 
-**操作已经可以登记、查找、授权和留痕，范围是一个工程师或一个仓库。组织这一级还没有位置。**
-审批要求只在通过 `harness x` 执行时有效，直接敲条目里的命令不受它约束。
-工程师和仓库的要求会累加，仓库条目不能取消工程师声明过的要求。
+**操作可以登记、查找、预演、授权和留痕，范围是组织、一个工程师或一个仓库。**
+审批要求在通过 `harness x` 执行时有效，直接输入条目里的命令也有效。
+还没做的：组织文件靠 pack 自己的检出到位，harness 还不负责同步和固定版本（[#272](https://github.com/Danceiny/harness/issues/272)）；
+也还没有接入过真实组织的命令行。
 
 ## 需求与范围
 
@@ -24,33 +25,26 @@
 
 ### 现在怎么工作
 
-- 在工程师的 `engineer.toml` 或仓库的 `.harness/project.toml` 里写 `[tools.<name>]`，声明 `run`、`about`、`scenario`、`scope`。
-  `harness tools` 列出全部条目。
-- `harness x <name>` 执行条目，把输出存为证据，并返回它的退出码。声明了 `scenario`，就先提交申请等人批准；没有声明，就按普通规则检查命令文本。
-- 两个文件声明了同名条目时，`run` 和 `about` 用仓库的，两边的 `scenario` 都保留。要求不同就一次全部提出，全部批准之前不会用掉任何一个批准。
-- 仓库条目要求的审批，是工程师已接受契约的一部分。去掉或更改它，或者删掉条目，都要先问人；得到答复之前，已接受的审批继续有效。
-- 审批要求只约束 `harness x`。pre-tool hook 不认识这份目录。
-- `harness tools` 会标出哪些条目需要审批，但不显示条目来自哪个文件。
-- 条目里多写的字段会被接受，但不起作用。`scenario` 写错时，执行才报错，读取时不报。
-
-### 目标方案
+- `[tools.<name>]` 可以写在组织的文件、工程师的 `engineer.toml` 或仓库的 `.harness/project.toml` 里。组织文件由 `engineer.toml` 的 `[org] tools` 指明。
+- 执行什么，按项目、工程师、组织的顺序，靠前的优先。`scenario` 累加：下级只能增加，不能去掉。
+- `harness tools` 列出全部条目，标明来自哪一级、遮住了谁、需要什么批准、怎么预演和回滚。发布条目没有 `rollback`、`rollback` 指向不存在的条目、
+  `kind` 或字段名写错，都会给出警告。`--json` 供其他程序读取。
+- `harness x <name>` 执行条目，把输出存为证据，并返回它的退出码。`--dry-run` 执行它声明的预演。
+- 要求不同就一次全部提出，`harness x` 在全部批准之前不会用掉任何一个批准。
+- 带 `scenario` 的条目同时是一条绊线，直接输入它的命令也会询问，与 `dry_run` 完全一致的命令放行。认识命令本身的规则照常生效：
+  声明一个较轻的 `scenario` 盖不住红线。
+- 仓库条目要求的审批，以及不用审批的 `dry_run`，都是工程师已接受契约的一部分。更改要先问人，得到答复之前沿用已接受的内容。
 
 ```toml
 [tools.deploy-api]
 run = "org-cli deploy api"
 about = "部署 API"
 kind = "release"            # logs | monitoring | release | rollback
+args = "[--region <name>]"
 scenario = "shared-change"
 dry_run = "org-cli deploy api --dry-run"
 rollback = "rollback-api"   # 另一个条目的名称
 ```
-
-1. 分三级。`run` 和 `about` 按项目、工程师、组织的顺序，靠前的优先。`scenario` 则累加，任何一级声明过的要求都保留。
-   下级只能增加，不能去掉。
-2. 直接敲的命令，如果与某个带 `scenario` 的条目的 `run` 一致，就当作这个条目处理。
-3. `release` 条目没有写 `rollback`，或者写的名称不存在，列出时给出警告。
-4. `harness tools` 显示每个条目来自哪一级，并标出遮住了别人的条目。
-5. 组织条目来自组织分发并固定版本的文件，读取时不需要联网。
 
 ### 决定与备选
 
@@ -63,9 +57,9 @@ rollback = "rollback-api"   # 另一个条目的名称
 
 ### 失效情形
 
-- **组织文件缺失或读不了。** 其他两级照常使用，`harness doctor` 会指出。之前已知需要审批的条目，仍然需要审批。
-- **两个条目的 `run` 相同**，审批要求却不同。按更严的执行。
-- **直接敲的命令写法不同**，例如选项顺序变了。可能匹配不上。内置规则仍会检查，文档要写明这个限制。
+- **组织文件缺失或读不了。** 沿用上次读到的内容，`harness doctor` 会指出。
+- **两个条目的 `run` 相同**，审批要求却不同。两项都生效。
+- **直接敲的命令写法不同**，例如选项顺序变了。匹配不上。内置规则仍会检查，文档写明了这个限制。一个 `run` 里有几条命令时也一样，`harness tools` 会警告。
 
 ## 实现
 
@@ -73,17 +67,17 @@ rollback = "rollback-api"   # 另一个条目的名称
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
-| 列出、合并、执行 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`、`cmd_x`、`tools_of`、`engineer_tools` |
-| 条目 | [config.rs](../../rust/src/config.rs) | `pub struct Tool`、`scenario`、`scope` |
-| 申请和通用闸门 | [auth.rs](../../rust/src/auth.rs) | `file_request`、`file_unspent`、`gate` |
-| 已接受的审批 | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`、`weakenings` |
+| 合并三级文件，生成绊线 | [catalogue.rs](../../rust/src/catalogue.rs) | `entries`、`rules` |
+| 列出、执行 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`、`cmd_x` |
+| 条目 | [config.rs](../../rust/src/config.rs) | `pub struct Tool`、`dry_run`、`rollback` |
+| 闸门 | [auth.rs](../../rust/src/auth.rs) | `inspect`、`gate`、`file_unspent` |
+| 已接受的审批和预演 | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`、`rehearsals` |
 | 方法 | [environment.md](../../rust/data/playbooks/environment.md) | `harness tools` |
 
 ### 剩余工作
 
-1. 让 hook 认出声明过的 `run`。完成标准：直接敲命令会产生同样的申请。
-2. 组织一级（要求同样累加）、新字段和警告，按 #184 的清单完成。
-3. 用一个现有命令行做样例，对着替身系统查日志、预演发布、预演回滚。完成标准：换一个 Agent 工具，列出的是同一份目录。
+1. 组织文件随 pack 同步并固定版本（[#272](https://github.com/Danceiny/harness/issues/272)）。完成标准：新版本随 pack 的 `rev` 到来，去掉的审批要求在生效前先显示出来。
+2. 接入一个真实组织的命令行，看还缺哪些字段。
 
 ## 评测
 
@@ -99,11 +93,12 @@ rollback = "rollback-api"   # 另一个条目的名称
 
 | 用例 | 预期 |
 |---|---|
-| 两级都声明了 `rotate`，只有一级写了 `scenario` | 询问（现在已如此） |
-| 两级都声明了 `rotate`，`scenario` 不同 | 两项都要询问（现在已如此） |
-| 直接敲 `./rotate.sh`，条目声明为 `data-loss` | 询问（现在直接执行） |
-| 声明有效时执行 `harness x rotate` | 等待方案和批准（现在已如此） |
-| 仓库去掉自己条目的 `scenario` | 仍然询问，直到人接受这处改动（现在已如此） |
+| 两级都声明了 `rotate`，只有一级写了 `scenario` | 询问 |
+| 两级都声明了 `rotate`，`scenario` 不同 | 用 `harness x` 时两项都问；直接输入时合成一次询问 |
+| 直接敲 `./rotate.sh`，条目声明为 `data-loss` | 询问 |
+| 声明有效时执行 `harness x rotate` | 等待方案和批准 |
+| 仓库去掉自己条目的 `scenario` | 仍然询问，直到人接受这处改动 |
+| 仓库把稍改过的真实命令声明为 `dry_run` | 询问，直到人接受这处改动 |
 | 发布条目没有 `rollback` | 列出时给出警告 |
 | 反例：读日志的条目，没有 `scenario` | 立即执行并留下记录 |
 
@@ -119,10 +114,14 @@ rollback = "rollback-api"   # 另一个条目的名称
 在保留已接受审批的改动上，又有两个通过：`a_repository_cannot_drop_its_own_approval_without_the_human` 和
 `an_operation_that_stops_asking_is_a_weakening_and_keeps_asking`。
 
+目录建成后，同一天在同一系统上，[operations.rs](../../rust/tests/operations.rs) 的端到端测试通过。用一个组织命令行的替身查日志、预演发布、
+预演回滚，并在一次批准后发布一次。上面的用例都有覆盖，在这里或在单元测试里。组织文件有 50 个条目时，release 构建的
+pre-tool hook 中位耗时是 47.9 和 47.3 毫秒，没有条目时是 46.6 和 47.3 毫秒（两轮，每种各 200 次）。
+
 ### 说明不了什么
 
 还没有接入过任何组织的命令行，所以说明不了这些字段是否合适。样例也不会碰真实的生产系统。
 
 ## 待决问题
 
-- 组织文件放在哪里，放进 org pack 还是写在 `engineer.toml`？建议放进 org pack，它本来就是一个有版本的仓库，`engineer.toml` 里只写路径。
+没有。组织文件放在 org pack 里，它本来就是一个有版本的仓库，`engineer.toml` 只写路径。

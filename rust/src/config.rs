@@ -802,6 +802,14 @@ pub struct Tool {
     /// The scenario when the operation cannot be undone; empty is "it can".
     pub scenario: String,
     pub scope: String,
+    /// `logs`, `monitoring`, `release` or `rollback`.
+    pub kind: String,
+    /// What it takes, in words: `<service> [--since 1h]`.
+    pub args: String,
+    /// The command that rehearses it and changes nothing.
+    pub dry_run: String,
+    /// The operation that undoes it.
+    pub rollback: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -813,6 +821,10 @@ impl Default for Tool {
             about: String::new(),
             scenario: String::new(),
             scope: String::new(),
+            kind: String::new(),
+            args: String::new(),
+            dry_run: String::new(),
+            rollback: String::new(),
             rest: Map::new(),
         }
     }

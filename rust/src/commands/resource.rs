@@ -27,20 +27,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     match name {
         "resource run" => Some(cmd_run(args)),
         "resource status" => Some(cmd_status(args)),
-        "resource archive" => {
-            let run = || {
-                let project = super::project()?;
-                let rows = crate::transcript_archive::migrate(
-                    &project,
-                    args.flag("apply"),
-                    args.flag("restore"),
-                )?;
-                say(&json!({"entries":rows}).to_string());
-                Ok(0)
-            };
-            Some(run())
-        }
-        "resource reclaim" => Some(reclaim(args)),
+        "resource archive" => Some(cmd_archive(args)),
+        "resource reclaim" => Some(cmd_reclaim(args)),
         "resource disk" => Some(cmd_disk(args)),
         _ => None,
     }
@@ -1485,28 +1473,20 @@ fn report(disk: Option<&Args>) -> Result<i32> {
     Ok(0)
 }
 
-#[cfg(test)]
-mod adaptive_tests {
-    use super::*;
-
-    #[test]
-    fn budgets_respond_to_pressure_and_never_stop_progress() {
-        let cap = Plan { slots: 8, jobs: 2 };
-        assert_eq!(plan(16, 0., 8, cap), Plan { slots: 8, jobs: 2 });
-        assert_eq!(plan(16, 17., 8, cap), Plan { slots: 8, jobs: 1 });
-        assert_eq!(plan(4, 9., 8, cap), Plan { slots: 2, jobs: 1 });
-        assert_eq!(plan(4, 1., 0, cap), Plan { slots: 1, jobs: 1 });
-        assert_eq!(plan(8, 0., 2, cap), Plan { slots: 2, jobs: 1 });
-        assert_eq!(
-            plan(8, 0., 8, Plan { slots: 3, jobs: 1 }),
-            Plan { slots: 3, jobs: 1 }
-        );
-    }
+fn cmd_archive(args: &Args) -> Result<i32> {
+    let project = super::project()?;
+    let rows = crate::transcript_archive::migrate(
+        &project,
+        args.flag("apply"),
+        args.flag("restore"),
+    )?;
+    say(&json!({"entries":rows}).to_string());
+    Ok(0)
 }
 
 // Explicit legacy import boundary. Do not infer ownership from disk usage.
 // Only discard recognized rustc session files, never an entire target tree.
-fn reclaim(args: &Args) -> Result<i32> {
+fn cmd_reclaim(args: &Args) -> Result<i32> {
     let root = super::project()?.root.canonicalize()?;
     let paths = args.list("path");
     if paths.is_empty()
@@ -1649,4 +1629,23 @@ fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>)
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod adaptive_tests {
+    use super::*;
+
+    #[test]
+    fn budgets_respond_to_pressure_and_never_stop_progress() {
+        let cap = Plan { slots: 8, jobs: 2 };
+        assert_eq!(plan(16, 0., 8, cap), Plan { slots: 8, jobs: 2 });
+        assert_eq!(plan(16, 17., 8, cap), Plan { slots: 8, jobs: 1 });
+        assert_eq!(plan(4, 9., 8, cap), Plan { slots: 2, jobs: 1 });
+        assert_eq!(plan(4, 1., 0, cap), Plan { slots: 1, jobs: 1 });
+        assert_eq!(plan(8, 0., 2, cap), Plan { slots: 2, jobs: 1 });
+        assert_eq!(
+            plan(8, 0., 8, Plan { slots: 3, jobs: 1 }),
+            Plan { slots: 3, jobs: 1 }
+        );
+    }
 }

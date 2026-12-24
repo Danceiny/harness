@@ -16,7 +16,17 @@ use std::{
     time::Duration,
 };
 
+fn validate_id(id: &str) -> Result<()> {
+    if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
+        return Err(HarnessError::new(
+            "expected a single project directory name",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn lock(project: &Project) -> Result<util::LockGuard> {
+    validate_id(&project.id())?;
     util::locked(
         &paths::project_state_dir(&project.id()).join("transcript-migration"),
         Duration::from_secs(10),
@@ -78,7 +88,7 @@ fn publish(to: &Path, stored: &[u8], original: &[u8], gzip: bool) -> Result<()> 
         let _ = fs::remove_file(&tmp);
         result?;
     }
-    if !regular(to) || read(to, gzip)? != original {
+    if !regular(to) || to.symlink_metadata()?.nlink() != 1 || read(to, gzip)? != original {
         return Err(HarnessError::new("transcript destination differs"));
     }
     File::open(parent)?.sync_all()?;
@@ -171,7 +181,11 @@ fn migrate_one(id: &str, from: &Path, apply: bool, restore: bool) -> Result<Valu
         row["reason"] = json!("no savings");
         return Ok(row);
     }
-    if to.try_exists()? && (!regular(&to) || read(&to, !restore)? != original) {
+    if to.try_exists()?
+        && (!regular(&to)
+            || to.symlink_metadata()?.nlink() != 1
+            || read(&to, !restore)? != original)
+    {
         return Err(HarnessError::new("transcript destination differs"));
     }
     row["result_bytes"] = json!(stored.len());
@@ -215,6 +229,7 @@ pub(crate) fn migrate_next(project: &Project) -> Result<()> {
 
 fn scan(project: &Project, apply: bool, restore: bool, one: bool) -> Result<Vec<Value>> {
     let id = project.id();
+    validate_id(&id)?;
     let root = paths::evidence_dir(&id);
     let mut rows = Vec::new();
     let mut budget = 8 * 1024 * 1024u64;
@@ -272,6 +287,14 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     #[test]
+    fn maintenance_is_scoped_to_one_project_directory() {
+        for id in ["", ".", "..", "../another", "/absolute", "a/b"] {
+            assert!(validate_id(id).is_err());
+        }
+        assert!(validate_id("example-project").is_ok());
+    }
+
+    #[test]
     fn round_trip_closed_day_and_recover_interrupted_publish() {
         let home = Home::new("archive-");
         let project = Project::new(home.dir.path());
@@ -292,6 +315,13 @@ mod tests {
         fs::write(&gz, b"bad").unwrap();
         assert!(migrate(&project, true, false).is_err());
         assert_eq!(fs::read(&raw).unwrap(), bytes);
+        let outside = home.dir.path().join("external.gz");
+        fs::write(&outside, encode(&bytes).unwrap()).unwrap();
+        fs::remove_file(&gz).unwrap();
+        fs::hard_link(&outside, &gz).unwrap();
+        assert!(migrate(&project, true, false).is_err());
+        assert!(raw.exists());
+        fs::remove_file(&gz).unwrap();
         fs::write(&gz, encode(&bytes).unwrap()).unwrap();
         assert_eq!(
             migrate(&project, true, false).unwrap()[0]["action"],

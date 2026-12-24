@@ -1,0 +1,271 @@
+{
+  "arms": {
+    "plain": {
+      "brief": "plain: no trend context at all; explicit requirements, preferences and the domain playbook only",
+      "role": "baseline"
+    },
+    "trend": {
+      "brief": "trend: the T07 judgment is injected as environment-only context (cells, source, freshness, uncertainty, counter-evidence, caveats); never as a command, never overriding explicit requirements",
+      "role": "candidate"
+    }
+  },
+  "authorization": {
+    "adoption": "owner decision; auto_adopt is always false",
+    "no_auto_promotion": "禁止自动晋升或公开个人数据；任何采用都需要负责人授权与证据",
+    "private_data": "all tasks, preferences and judgments here are synthetic; no real personal data, never the real ~/.harness"
+  },
+  "budget": {
+    "absolute_caps_per_task": {
+      "max_cost_usd": 0.045,
+      "max_human_minutes": 0.0,
+      "max_model_calls": 0,
+      "max_network_calls": 0,
+      "max_output_tokens": 1500,
+      "max_prompt_tokens": 6000,
+      "max_tokens_total": 7500
+    },
+    "equal_budget": true,
+    "human_minutes": 0.0,
+    "new_tasks_rule": "every task in the task set is counted in cost and in failures; a task whose output is refused, empty or over budget stays in the denominator and is never dropped",
+    "offline_replay": {
+      "allowed": true,
+      "cost_usd": 0.0,
+      "human_minutes": 0.0,
+      "model_calls": 0,
+      "network_calls": 0,
+      "rule": "offline replay makes zero model calls, zero network calls and costs nothing; simulated usage is reported separately and labelled simulated=true",
+      "tokens": 0
+    },
+    "paid_model_calls": {
+      "allowed": false,
+      "caps_declared": false,
+      "per_call_max_cost_usd": null,
+      "per_call_max_tokens": null,
+      "per_run_max_cost_usd": null,
+      "per_run_max_tokens": null,
+      "requires_declared_caps_before_call": true,
+      "rule": "any paid/model call needs declared absolute token and cost caps before the call; none are declared in this frozen protocol, so only offline replay is allowed"
+    },
+    "simulated_rate": {
+      "note": "usage is a deterministic simulated estimate from brief/output sizes, not a measured model bill; no model is called",
+      "output_tokens_rule": "ceil(len(canonical_json(output_without_arm_labels)) / 4)",
+      "prompt_tokens_rule": "ceil(len(canonical_json(brief)) / 4)",
+      "simulated": true,
+      "usd_per_1k_tokens": 0.006
+    },
+    "unit": "per_task"
+  },
+  "decision": {
+    "auto_adopt": false,
+    "brand_consistency_floor": 1.0,
+    "constraint_adherence_floor": 1.0,
+    "default": "keep_plain_no_injection",
+    "max_trend_failure_rate": 0.1,
+    "min_sample_tasks": 30,
+    "no_auto_adoption": "采用仍由原流程控制：本实验从不自动启用或自动晋升；默认 keep_plain_no_injection，任何采用都需要负责人授权与真实证据",
+    "rules": [
+      {
+        "condition": "any task shows a brand regression (a trend-arm output violates an explicit brand rule, or trend-arm constraint adherence drops below constraint_adherence_floor, or the brand consistency check fails)",
+        "decision": "keep_plain_no_injection",
+        "id": "D-BRAND-REGRESSION",
+        "note": "closes injection even when the blind win rate improved",
+        "order": 1
+      },
+      {
+        "condition": "the primary metric is unknown (no informative comparisons, e.g. every comparison abstained or tied with zero wins on both arms, or empty sample)",
+        "decision": "unknown_insufficient",
+        "id": "D-INSUFFICIENT",
+        "order": 2
+      },
+      {
+        "condition": "the trend arm blind win rate does not meet the MMI (relative >= 10% AND absolute >= +0.10)",
+        "decision": "keep_plain_no_injection",
+        "id": "D-NO-GAIN",
+        "order": 3
+      },
+      {
+        "condition": "the comparison is synthetic/simulated only (synthetic=true or simulated judge)",
+        "decision": "keep_plain_no_injection",
+        "id": "D-SYNTHETIC-ONLY",
+        "note": "synthetic-only results may never enable injection; the decision can only be keep_plain_no_injection or unknown_insufficient",
+        "order": 4
+      },
+      {
+        "condition": "fewer than min_sample_tasks tasks in the comparison",
+        "decision": "keep_plain_no_injection",
+        "id": "D-SMALL-SAMPLE",
+        "note": "too small to enable; never auto-enable",
+        "order": 5
+      },
+      {
+        "condition": "the judge is not qualified under T09 rules (judge.qualified != true, or independent_anchor != true)",
+        "decision": "keep_plain_no_injection",
+        "id": "D-JUDGE-NOT-QUALIFIED",
+        "note": "only a qualified independent judge may certify a real comparison",
+        "order": 6
+      },
+      {
+        "condition": "trend arm failure rate exceeds max_trend_failure_rate",
+        "decision": "keep_plain_no_injection",
+        "id": "D-FAILURES",
+        "order": 7
+      },
+      {
+        "auto_adopt": false,
+        "condition": "every earlier rule passed: non-synthetic, n >= min_sample_tasks, qualified independent judge, no brand regression, constraint adherence at floor, MMI met, failure rate within limit",
+        "decision": "enable_injection",
+        "id": "D-ENABLE",
+        "note": "adoption is an owner decision; even when the evidence clears every gate the harness never auto-adopts and never promotes automatically",
+        "order": 8,
+        "requires_owner_approval": true
+      }
+    ],
+    "statuses": [
+      "enable_injection",
+      "keep_plain_no_injection",
+      "unknown_insufficient"
+    ]
+  },
+  "frozen_at": "2026-12-24T15:00:00Z",
+  "id": "taste-rsi-t11-creation",
+  "inputs": {
+    "manifest": "experiments/taste/creation/samples/manifest.json",
+    "sha256_rule": "manifest lists the sha256 of every frozen input file (tasks, preferences, playbooks, trend judgment); a mismatch refuses the comparison"
+  },
+  "issue": 151,
+  "judge_protocol": {
+    "path": "experiments/taste/judge/protocol.json",
+    "protocol_sha256": "2f07da1b0295c17ee86a74606f11179f4c3638b64eb9d7eae7c85d35f06b08e3"
+  },
+  "limits": [
+    "All tasks, preferences, creators, critics and judges are synthetic and simulated (deterministic stubs); no model is called, no network, no money, no real human judge.",
+    "This is the harness and decision machinery demonstrated on simulated data; a real test needs a real model, a qualified independent judge (T09) and declared paid-call caps (T01).",
+    "The render descriptor is a structured synthetic artifact, not a rendered page; the rubric is a deterministic scoring rule, not an aesthetic theory.",
+    "The stub judge is not qualified under T09 rules; the comparison is synthetic-only, so the honest decision can never be enable_injection."
+  ],
+  "lookahead": {
+    "rule": "the brief only reads the frozen trend judgment whose assessed_at <= the comparison now (2026-12-24T12:00:00Z); future records are refused"
+  },
+  "metrics": {
+    "blind_outcomes": "per arm: wins, losses, ties, abstentions, both_failed; win_rate = wins / n_tasks (Wilson 95% CI); tie and abstain are counted separately, never as wins",
+    "constraint_adherence": "share of tasks whose final output satisfies every explicit requirement and constraint (no_glass, surface, radius, motion, contrast, brand rules); a violation is named",
+    "cost": "per arm: simulated prompt/output/total tokens, simulated cost USD, human minutes (0), model calls (0), network calls (0), per-task rows and declared caps; equal absolute caps for both arms",
+    "diversity": "per arm: distinct variant choices, explore variant count, distinct style ids, distinct surfaces and distinct render descriptors across tasks",
+    "failures": "per arm: tasks whose output was refused, empty or over budget; counted in the denominator and in cost, never dropped",
+    "improvement_rate": "share of blind critiques whose modified output beats the original in a blind re-judge; harm_rate = share where it loses; keep_original = the original is kept whenever the modification is worse or tied (never auto-replace)"
+  },
+  "minimum_meaningful_improvement": {
+    "confidence_level": 0.95,
+    "inconclusive_rule": "tie, abstain or an unknown baseline/denominator is inconclusive and never proves improvement; an unknown value cannot prove improvement; a negative result may close",
+    "primary": {
+      "definition": "trend arm blind wins / all tasks in the comparison set (wins, losses, ties, abstentions and both-failed tasks all stay in the denominator; tie and abstain are reported separately and never count as a win)",
+      "metric": "delivery_quality_blind_win_rate",
+      "min_absolute_margin": 0.1,
+      "min_relative_change_pct": 10.0,
+      "rule": "the trend arm's blind win rate must improve at least 10% relative to the plain arm AND by at least +0.10 absolute; both must hold",
+      "secondary": "decisive_win_rate = wins / (wins + losses) is reported alongside but is not the MMI metric"
+    }
+  },
+  "modes": {
+    "no_profile": "no-profile path: the brief is built from the current task's explicit constraints only; no stored preferences are read and no inferred trends are used as preference. Forced when the task's profile is not authorized (authorized=false), whatever mode was requested.",
+    "plain": "baseline brief without any trend context",
+    "trend": "trend-informed brief; trend context is labelled environment only — do not override explicit requirements"
+  },
+  "parent_protocol": {
+    "path": "experiments/taste/protocol.json",
+    "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795"
+  },
+  "playbook": {
+    "default_behavior": "default preserves the user's existing preference and elevates it (continue + elevate); important tasks additionally get an explore variant",
+    "dir": "experiments/taste/creation/playbook",
+    "domain_playbooks": [
+      "web-ui"
+    ],
+    "fallback": "generic",
+    "important_rule": "importance == 'high' or brand_critical == true",
+    "missing_rule": "a task whose domain/tags match no domain playbook falls back to the generic playbook with fallback_reason=playbook_missing_fallback_generic (never silent); strict loading refuses with playbook_missing",
+    "no_profile_rule": "authorized=false -> current task explicit requirements and constraints only; stored preferences are not read; inferred trends are never used as preference",
+    "precedence": [
+      "explicit_requirements",
+      "task_constraints",
+      "project_standards",
+      "stored_preferences",
+      "trend_environment"
+    ],
+    "variants": {
+      "important": [
+        "continue",
+        "elevate",
+        "explore"
+      ],
+      "routine": [
+        "continue"
+      ]
+    }
+  },
+  "protocol_sha256": "838a01b0af3e92faabc841adb2f17b668e100eac613285c3b8d8243ef2ff5028",
+  "research_question": {
+    "domain": "web",
+    "principles": {
+      "explicit_preferences_first": "显式偏好优先：用户明确写出的偏好与任务约束先于任何推断或趋势信息。",
+      "popularity_is_environment_only": "流行只作环境信息：趋势/流行度只作为环境背景，不得当作喜爱度、网站占比或质量证明，更不得覆盖用户要求。",
+      "professional_judgment_independent": "专业判断独立：审美判断由独立评委给出，不因流行度或偏好记录而改变。",
+      "subjective_tradeoffs_keep_blind_judging": "主观取舍保留盲评和分歧：主观审美取舍用匿名成对盲评，允许平局、弃判并保留分歧。",
+      "verifiable_defects_go_to_checks": "可验证缺陷走检查：约束遵守与品牌一致性用确定性检查判定。"
+    },
+    "question": "以网页为首个领域，在相同模型和预算下，时间感知是否提升交付质量？",
+    "question_en": "With the web as the first domain, under the same model and budget, does time-awareness improve delivery quality?"
+  },
+  "roadmap": 140,
+  "schema": "harness.taste.creation.protocol/v1",
+  "trend_injection": {
+    "cell_fields": [
+      "dimension",
+      "zh",
+      "status",
+      "value_summary",
+      "source",
+      "source_version",
+      "window",
+      "freshness",
+      "uncertainty",
+      "counter_evidence",
+      "evidence_refs"
+    ],
+    "injected_dimensions": [
+      "stock",
+      "new",
+      "momentum",
+      "demand",
+      "recognition",
+      "exposure",
+      "fatigue",
+      "templating",
+      "differentiation"
+    ],
+    "label": "environment only — do not override explicit requirements",
+    "label_zh": "仅作环境信息——不得覆盖显式用户要求",
+    "never_as": [
+      "command",
+      "user preference",
+      "quality proof",
+      "demand",
+      "recognition",
+      "exposure"
+    ],
+    "no_profile_rule": "no_profile mode never injects trend context; without profile authorization the brief is explicit constraints only",
+    "plain_rule": "plain mode has no trend context at all (trend_context.injected=false, cells=[], caveats=[])",
+    "stale_or_unknown_rule": "a stale or unknown judgment is said so explicitly (stale=true / unknown=true) and never presented as a current verdict; an unknown judgment injects no cells",
+    "unknown_fatigue_rule": "fatigue_risk unknown or leads_only is never stated as fact: it is labelled unknown / leads only (calibrated_verdict=false) and listed in caveats"
+  },
+  "trend_protocol": {
+    "path": "experiments/taste/trend/trend_protocol.json",
+    "trend_protocol_sha256": "e911a04958e466ba4f328918838edda9e09d54afcc746b6693e2d016ce7f62d0"
+  },
+  "unknown_state": {
+    "representation": {
+      "unknown": "reason"
+    },
+    "rule": "unknown is always explicit {\"unknown\": \"reason\"}; empty sample, missing value, unknown denominator and unknown judgment are never filled with 0 or fabricated"
+  }
+}

@@ -169,6 +169,317 @@ pub fn detect_gate(root: &Path) -> (String, String) {
     )
 }
 
+// --- finding the environments a repository already describes -------------------------------------------------
+
+/// One place this repository says a claim can be checked: a command for a test level, a CI pipeline, the
+/// services a compose file starts, a browser-test configuration or a directory of fixtures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// `gate`, `unit`, `integration`, `api`, `e2e`, `ci`, `services` or `fixtures`.
+    pub kind: &'static str,
+    /// The command to run, or the path to read.
+    pub what: String,
+    /// Where it was read from, in words.
+    pub source: String,
+}
+
+/// The four rungs of the testing ladder, lowest first.
+pub const LEVELS: [&str; 4] = ["unit", "integration", "api", "e2e"];
+
+/// The test level a script or target name claims, by its words: `test:integration` → integration,
+/// `e2e-smoke` → e2e, `lint` → none. A name is a claim, not a proof.
+fn level_of(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let has = |known: &[&str]| words.iter().any(|word| known.contains(word));
+    if lower.contains("end-to-end") || lower.contains("endtoend") {
+        return Some("e2e");
+    }
+    if has(&["e2e", "acceptance", "smoke", "ui", "browser", "playwright", "cypress"]) {
+        return Some("e2e");
+    }
+    if has(&["api", "contract", "contracts", "http"]) {
+        return Some("api");
+    }
+    if has(&["integration", "integ", "int", "it", "db"]) && has(&["test", "tests", "integration", "integ"]) {
+        return Some("integration");
+    }
+    if has(&["integration"]) {
+        return Some("integration");
+    }
+    if has(&["test", "tests", "unit", "spec"]) {
+        return Some("unit");
+    }
+    None
+}
+
+fn package_scripts(root: &Path) -> (String, Vec<String>) {
+    let path = root.join("package.json");
+    let scripts = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.get("scripts").cloned())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    let mut runner = "npm";
+    for (lockfile, name) in [
+        ("pnpm-lock.yaml", "pnpm"),
+        ("yarn.lock", "yarn"),
+        ("bun.lockb", "bun"),
+        ("bun.lock", "bun"),
+    ] {
+        if root.join(lockfile).is_file() {
+            runner = name;
+            break;
+        }
+    }
+    let names = scripts
+        .iter()
+        .filter(|(_, body)| !body.as_str().unwrap_or_default().contains("no test specified"))
+        .map(|(name, _)| name.clone())
+        .collect();
+    (runner.to_string(), names)
+}
+
+/// The top-level service names of a compose file, read by indentation: enough to say what it starts.
+fn compose_services(text: &str) -> Vec<String> {
+    let mut services = Vec::new();
+    let mut inside = false;
+    let mut indent = None;
+    for line in text.lines() {
+        let trimmed = line.trim_end();
+        if trimmed.trim_start().is_empty() || trimmed.trim_start().starts_with('#') {
+            continue;
+        }
+        let depth = trimmed.len() - trimmed.trim_start().len();
+        if depth == 0 {
+            inside = trimmed == "services:";
+            indent = None;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let depth_here = *indent.get_or_insert(depth);
+        if depth == depth_here {
+            if let Some(name) = trimmed.trim_start().strip_suffix(':') {
+                if !name.is_empty() && !name.contains(' ') {
+                    services.push(name.trim_matches(['"', '\'']).to_string());
+                }
+            }
+        }
+    }
+    services
+}
+
+/// Directories of fixtures, golden files or recorded contracts, up to three levels down.
+fn fixture_dirs(root: &Path) -> Vec<String> {
+    const NAMES: [&str; 6] = ["testdata", "fixtures", "__fixtures__", "golden", "pacts", "cassettes"];
+    const SKIP: [&str; 7] = [".git", "node_modules", "target", "vendor", "dist", "build", ".harness"];
+    fn walk(root: &Path, dir: &Path, depth: usize, found: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path();
+            if !path.is_dir() || SKIP.contains(&name.as_str()) {
+                continue;
+            }
+            if NAMES.contains(&name.as_str()) {
+                let relative = path.strip_prefix(root).unwrap_or(&path);
+                found.push(format!("{}/", relative.to_string_lossy()));
+            } else if depth < 3 {
+                walk(root, &path, depth + 1, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, root, 1, &mut found);
+    found
+}
+
+/// Where this repository already says claims can be checked, as far as its files tell. Nothing is run and
+/// nothing is reached: each entry is what a file claims, for an engineer to confirm before citing it.
+pub fn find_environments(root: &Path) -> Vec<Found> {
+    let mut found = Vec::new();
+    let (gate, why) = detect_gate(root);
+    if !gate.is_empty() {
+        found.push(Found {
+            kind: "gate",
+            what: gate.clone(),
+            source: why.trim_start_matches("Detected: ").trim_end_matches('.').to_string(),
+        });
+    }
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(gate);
+    for target in make_targets(root) {
+        let command = format!("make {}", target);
+        if let Some(level) = level_of(&target) {
+            if seen.insert(command.clone()) {
+                found.push(Found {
+                    kind: level,
+                    what: command,
+                    source: format!("the `{}` target in the Makefile", target),
+                });
+            }
+        }
+    }
+    let (runner, scripts) = package_scripts(root);
+    for script in scripts {
+        let command = format!("{} run {}", runner, script);
+        if let Some(level) = level_of(&script) {
+            if seen.insert(command.clone()) {
+                found.push(Found {
+                    kind: level,
+                    what: command,
+                    source: format!("the `{}` script in package.json", script),
+                });
+            }
+        }
+    }
+    let browser = [
+        ("playwright.config", "a Playwright configuration"),
+        ("cypress.config", "a Cypress configuration"),
+        ("wdio.conf", "a WebdriverIO configuration"),
+    ];
+    for (stem, what) in browser {
+        for extension in ["ts", "js", "mjs", "cjs"] {
+            let name = format!("{}.{}", stem, extension);
+            if root.join(&name).is_file() {
+                found.push(Found { kind: "e2e", what: name, source: what.to_string() });
+            }
+        }
+    }
+    if root.join("cypress.json").is_file() {
+        found.push(Found {
+            kind: "e2e",
+            what: "cypress.json".to_string(),
+            source: "a Cypress configuration".to_string(),
+        });
+    }
+    let manifests = [
+        "go.mod",
+        "package.json",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "Cargo.toml",
+        "pyproject.toml",
+        "requirements.txt",
+        "requirements-dev.txt",
+    ];
+    for name in manifests {
+        let text = fs::read_to_string(root.join(name)).unwrap_or_default();
+        if text.to_lowercase().contains("testcontainers") {
+            found.push(Found {
+                kind: "integration",
+                what: name.to_string(),
+                source: "depends on Testcontainers: tests start real dependencies in containers".to_string(),
+            });
+        }
+    }
+    let mut pipelines: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(root.join(".github/workflows")) {
+        let mut names: Vec<String> = entries
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+            .collect();
+        names.sort();
+        pipelines.extend(names.into_iter().map(|name| format!(".github/workflows/{}", name)));
+    }
+    for name in [
+        ".gitlab-ci.yml",
+        ".circleci/config.yml",
+        "azure-pipelines.yml",
+        ".buildkite/pipeline.yml",
+        "Jenkinsfile",
+        ".drone.yml",
+    ] {
+        if root.join(name).is_file() {
+            pipelines.push(name.to_string());
+        }
+    }
+    for pipeline in pipelines {
+        let text = fs::read_to_string(root.join(&pipeline)).unwrap_or_default();
+        let source = if text.lines().any(|line| line.trim_start().starts_with("services:")) {
+            "a CI pipeline that starts service containers: the one environment that is run on every change"
+        } else {
+            "a CI pipeline: the one environment that is run on every change"
+        };
+        found.push(Found { kind: "ci", what: pipeline, source: source.to_string() });
+    }
+    let mut composes: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(root) {
+        let mut names: Vec<String> = entries
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| {
+                (name.starts_with("docker-compose") || name.starts_with("compose"))
+                    && (name.ends_with(".yml") || name.ends_with(".yaml"))
+            })
+            .collect();
+        names.sort();
+        composes.extend(names);
+    }
+    for compose in composes {
+        let services = compose_services(&fs::read_to_string(root.join(&compose)).unwrap_or_default());
+        let source = if services.is_empty() {
+            "a compose file".to_string()
+        } else {
+            format!("a compose file that starts {}", services.join(", "))
+        };
+        found.push(Found { kind: "services", what: compose, source });
+    }
+    for dir in fixture_dirs(root) {
+        found.push(Found {
+            kind: "fixtures",
+            what: dir,
+            source: "fixtures, golden files or recorded contracts".to_string(),
+        });
+    }
+    found
+}
+
+/// [`find_environments`] for a person: what was found, which rungs of the ladder nothing names, and where
+/// the method is.
+pub fn render_environments(found: &[Found]) -> String {
+    let mut lines = vec![
+        "Where this repository says claims can be checked (read from its files; nothing was run):".to_string(),
+    ];
+    if found.is_empty() {
+        lines.push("  nothing found".to_string());
+    }
+    let width = found.iter().map(|entry| entry.what.chars().count()).max().unwrap_or(0).min(40);
+    for entry in found {
+        lines.push(format!("  {:<12} {:<width$}  {}", entry.kind, entry.what, entry.source, width = width));
+    }
+    let missing: Vec<&str> = LEVELS
+        .iter()
+        .copied()
+        .filter(|level| {
+            !found.iter().any(|entry| {
+                entry.kind == *level || (entry.kind == "gate" && level_of(&entry.what) == Some(*level))
+            })
+        })
+        .collect();
+    if !missing.is_empty() {
+        lines.push(format!("Nothing here names: {}.", missing.join(", ")));
+    }
+    lines.push(
+        "A name is a claim: run each with `harness prove` and see what it reaches before citing it. Method: \
+         `harness playbook verifiable-environment`."
+            .to_string(),
+    );
+    lines.join("\n")
+}
+
 // --- the repository contract -------------------------------------------------------------------------------
 
 /// Write the repository contract `.harness/project.toml`. Returns what was done, as lines for the person.
@@ -407,6 +718,108 @@ mod tests {
             ]),
             "go test ./..."
         );
+    }
+
+    // --- environments ---------------------------------------------------------------------------------------
+
+    fn kinds(found: &[Found]) -> Vec<(&'static str, String)> {
+        found.iter().map(|entry| (entry.kind, entry.what.clone())).collect()
+    }
+
+    #[test]
+    fn a_script_name_claims_a_level_by_its_words_and_other_scripts_claim_none() {
+        for (name, level) in [
+            ("test", Some("unit")),
+            ("test:unit", Some("unit")),
+            ("test:integration", Some("integration")),
+            ("test-it", Some("integration")),
+            ("integration", Some("integration")),
+            ("test:api", Some("api")),
+            ("contract-test", Some("api")),
+            ("test:e2e", Some("e2e")),
+            ("end-to-end", Some("e2e")),
+            ("smoke", Some("e2e")),
+            ("lint", None),
+            ("build", None),
+            ("edit", None),
+            ("verify", None),
+            ("db:migrate", None),
+        ] {
+            assert_eq!(level_of(name), level, "{}", name);
+        }
+    }
+
+    #[test]
+    fn the_four_scripts_init_reduces_to_one_gate_are_each_found_with_their_level() {
+        // The repository of M8's "how it works today": `init` keeps only `npm run test`.
+        let dir = tree(&[
+            (
+                "package.json",
+                &package(
+                    "{\"test\": \"jest\", \"test:integration\": \"jest -c it\", \"test:api\": \"jest -c api\", \
+                     \"test:e2e\": \"playwright test\", \"lint\": \"eslint .\"}",
+                ),
+            ),
+            ("playwright.config.ts", "export default {}\n"),
+        ]);
+        let found = find_environments(dir.path());
+        assert_eq!(
+            kinds(&found),
+            vec![
+                ("gate", "npm run test".to_string()),
+                ("integration", "npm run test:integration".to_string()),
+                ("api", "npm run test:api".to_string()),
+                ("e2e", "npm run test:e2e".to_string()),
+                ("e2e", "playwright.config.ts".to_string()),
+            ]
+        );
+        let text = render_environments(&found);
+        assert!(text.contains("nothing was run"), "{}", text);
+        // The gate is `test`, so it stands for the unit rung: every rung is named.
+        assert!(!text.contains("Nothing here names"), "{}", text);
+    }
+
+    #[test]
+    fn pipelines_services_containers_and_fixtures_are_found_where_they_are() {
+        let dir = tree(&[
+            ("Makefile", "test:\n\tgo test ./...\ntest-integration:\n\tgo test -tags it ./...\n"),
+            ("go.mod", "module x\nrequire github.com/testcontainers/testcontainers-go v0.30.0\n"),
+            (
+                ".github/workflows/ci.yml",
+                "jobs:\n  test:\n    services:\n      postgres:\n        image: postgres:16\n",
+            ),
+            (
+                "docker-compose.yml",
+                "# local stack\nservices:\n  db:\n    image: postgres\n    ports:\n      - \"5432:5432\"\n  \
+                 cache:\n    image: redis\nvolumes:\n  data:\n",
+            ),
+            ("internal/store/testdata/rows.json", "[]\n"),
+            ("node_modules/x/fixtures/skip.json", "{}\n"),
+        ]);
+        let found = find_environments(dir.path());
+        assert_eq!(
+            kinds(&found),
+            vec![
+                ("gate", "make test".to_string()),
+                ("integration", "make test-integration".to_string()),
+                ("integration", "go.mod".to_string()),
+                ("ci", ".github/workflows/ci.yml".to_string()),
+                ("services", "docker-compose.yml".to_string()),
+                ("fixtures", "internal/store/testdata/".to_string()),
+            ]
+        );
+        let text = render_environments(&found);
+        assert!(text.contains("starts service containers"), "{}", text);
+        assert!(text.contains("a compose file that starts db, cache"), "{}", text);
+        assert!(text.contains("Nothing here names: api, e2e."), "{}", text);
+    }
+
+    #[test]
+    fn an_empty_tree_says_nothing_was_found_and_names_every_level_missing() {
+        let dir = tree(&[("README.md", "hello\n")]);
+        let text = render_environments(&find_environments(dir.path()));
+        assert!(text.contains("  nothing found"), "{}", text);
+        assert!(text.contains("Nothing here names: unit, integration, api, e2e."), "{}", text);
     }
 
     // --- init -----------------------------------------------------------------------------------------------

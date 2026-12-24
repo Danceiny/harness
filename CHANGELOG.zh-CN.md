@@ -26,6 +26,15 @@
 - **风险多大，就验多深（#185）。** `.harness/project.toml` 的 `[risk.low]` 写明哪些路径的改动只跑自己的轻量检查、不跑门禁；`[risk.high]` 写明哪些改动除门禁外还要多跑检查。高风险检查只有人能豁免，并留下记录。Agent 要扩大 `low` 或缩小 `high` 必须先问。人发话时，`harness task depth` 可以临时调整单个任务。两个表都不写时，行为不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
 - **优先级写明理由，人定的顺序有效（#185）。** `harness task new` 和 `harness task edit` 新增 `--why-urgent`、`--why-important` 和 `--harm now|possible`；看板会指出缺少理由的任务。`harness task order` 记录人说过的顺序，只有正在发生的损害能排到它前面。新消息或截止时间让任务前移时，下一次提示会说明。**如果你依赖旧行为：** 条件相同的任务，现在人最近提到的排在前面，以前是最早创建的在前。
 - **`harness retro` 显示检查占用的时间比例（#185）。** 从现在起统计每个回合，工具的 hook 要能报告回合结束。
+- **桌面 app 预览版，需从源码构建。** `apps/desktop` 显示什么在等你决定、哪些任务 Agent 说做完了但仍有未通过项、
+  每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，不能批准，并内置一个录自真实运行的示例。
+  只在 Linux 上运行过，macOS 未测试（→ [桌面 app](docs/desktop.zh-CN.md)）。为此新增 `harness handoff --json`：
+  输出上次写入的交接，不写入任何内容。
+- **LayerFS 分支验证过才能发布。** Agent 运行 `layerfs branch publish` 时，如果 Commit 没有通过的验证、契约被放宽或 main 已前进，会被拒绝，批准也不能绕过。命令必须写明 Commit 和验证时的 main；通过检查后会询问你，直到三次批准。`harness verify --workspace <sandbox>:<name> --publishable` 是给脚本用的同一检查，并给出命令。删除 LayerFS Store 或项目、用 `--force` 发布，每次都询问；`layerfs workspace exec` 里的命令按平常的规则读取。LayerFS 本身不强制这些（→ [发布前检查](docs/integrations.zh-CN.md#发布前检查)）。
+- **找到能验证断言的地方（Refs #189）。** `harness bootstrap --environments` 不运行任何东西，列出仓库的 Makefile 目标和 package
+  脚本声明的测试级别、浏览器测试配置、Testcontainers、CI 流水线、compose 服务和 fixture 目录，并指出单元、集成、API、端到端里哪几级
+  没有任何东西提到。新增的 `verifiable-environment` 手册讲做法：从断言倒推它在哪一级出错，先找再搭，证明检查打到了目标、也确实会失败，
+  那一级在别人手里时尽早请示。
 - **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，但另外 10,000 个合成日中有 10 天新增漏报或超期，因此默认仍为逐条提醒。人的处理时间是模型假设，不是实测。
 
 ### Changed

@@ -224,6 +224,18 @@ ignores, so a pass cannot outlive a dependency it read. One path for both kinds 
 no hooks. In a mounted Workspace, every new Commit runs the gate once more, because which ignored files it
 changed is not known.
 
+### A LayerFS publish is refused, not asked about
+
+**Decision.** `layerfs branch publish` without a passing verification, on a weakened contract or behind main is
+refused by the hook, whatever was approved. harness checks and LayerFS publishes: the command has to name the
+Commit and the main it was verified against, and LayerFS holds main to that name.
+
+**Why.** An approval says that publishing is wanted. It cannot make an unverified Commit verified. Naming both
+ends closes the gap between the check and the publish without a lock.
+
+**Cost.** Seven or so `layerfs` commands before a publish, about a tenth of a second on a local Store. Only agents
+with harness's hooks are held to it; holding everyone needs a check inside LayerFS.
+
 ### The task in hand belongs to a checkout
 
 **Decision.** Focus is stored per checkout — `tasks/focus-<checkout>`, keyed by a digest of the checkout's

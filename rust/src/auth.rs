@@ -2698,6 +2698,42 @@ fn describe(
     util::one_line(&format!("{} {}", tool, tail), 300)
 }
 
+/// Why a `layerfs branch publish` among these commands may not run, whoever approves it: the Commit has no
+/// passing evidence, its contract is not accepted, or main moved. Turning the rule off turns this off.
+pub fn unpublishable(project: Option<&Project>, segments: &[Segment]) -> Option<Decision> {
+    let rule_id = "shared-change.layerfs-publish";
+    let publishes: Vec<_> = segments
+        .iter()
+        .filter_map(|segment| Some((segment, crate::layerfs::Publish::of(segment)?)))
+        .collect();
+    if publishes.is_empty() || !load_policy(project, false).rules.iter().any(|rule| rule.id == rule_id) {
+        return None;
+    }
+    let why = publishes.iter().find_map(|(segment, publish)| {
+        if !crate::layerfs::asks_the_same(segment) {
+            return Some(
+                "it goes to another computer or another LAYERFS_ROOT, where harness cannot look: run it \
+                 on this computer, with LAYERFS_ROOT set for the whole session"
+                    .to_string(),
+            );
+        }
+        match crate::tasks::publishable(publish) {
+            Err(error) => Some(error.message),
+            Ok(exact) if exact != *publish => Some(format!(
+                "name what was verified, and the main it was verified against: `{}`",
+                exact.command()
+            )),
+            Ok(_) => None,
+        }
+    })?;
+    let mut decision = Decision::new(DENY);
+    decision.reason = format!("This cannot be published: {why}");
+    decision.scenario = SHARED_CHANGE.to_string();
+    decision.scope = "layerfs-publish".to_string();
+    decision.rule = rule_id.to_string();
+    Some(decision)
+}
+
 /// Classify without side effects: what would happen, and why.
 #[allow(clippy::too_many_arguments)]
 pub fn inspect(
@@ -5290,6 +5326,9 @@ mod tests {
             "data-loss.block-device",
             "data-loss.sql-drop-remote",
             "data-loss.redis-flush-remote",
+            "data-loss.layerfs-delete",
+            "data-loss.layerfs-force-publish",
+            "shared-change.layerfs-publish",
             "data-loss.infra-destroy",
             "data-loss.cloud-delete",
             "data-loss.repo-delete",
@@ -5916,6 +5955,28 @@ mod tests {
     }
 
     #[test]
+    fn layerfs_deletes_and_what_runs_inside_a_workspace_are_asked_about() {
+        let _home = Home::new("auth-layerfs-");
+        let (_dir, work) = work_dir("auth-layerfs-");
+        for (command, rule) in [
+            ("layerfs store remove shop", "data-loss.layerfs-delete"),
+            ("layerfs project delete shop/web --json", "data-loss.layerfs-delete"),
+            ("layerfs branch publish shop/web work --force", "data-loss.layerfs-force-publish"),
+            ("layerfs branch publish shop/web work", "shared-change.layerfs-publish"),
+            ("layerfs workspace exec box:b 'git push --force origin main'", "data-loss.git-force-push-protected"),
+            ("layerfs workspace exec box:b --cwd web --env A=1 'git push --force'", "data-loss.git-force-push-protected"),
+            ("layerfs workspace exec --caller me host:a 'cd x && npm publish'", "publish.registry"),
+            ("layerfs workspace exec box:b 'layerfs store remove shop'", "data-loss.layerfs-delete"),
+        ] {
+            let decision = decide_at(&work, command);
+            assert_eq!(decision.action, ASK, "{command}");
+            assert_eq!(decision.rule, rule, "{command}");
+        }
+        let inside = decide_at(&work, "layerfs workspace exec box:b 'harness auth approve R-1'");
+        assert_eq!(inside.action, DENY, "an approval is not to be had from inside either");
+    }
+
+    #[test]
     fn everyday_reversible_work_is_never_asked_about() {
         let _home = Home::new("auth-rev-");
         let (_dir, work) = work_dir("auth-rev-");
@@ -5942,6 +6003,11 @@ mod tests {
             "python3 scripts/migrate.py --dry-run",
             "aws s3 cp build.zip s3://artifacts/",
             "ssh staging 'systemctl restart app'",
+            "layerfs workspace exec box:b 'rm -rf node_modules && make test' --cwd web",
+            "layerfs workspace exec box:b 'git push --force origin feature/x'",
+            "layerfs workspace commit box:b -m 'store remove'",
+            "layerfs store remove --help",
+            "layerfs branch remove shop/web work",
             "harness dod check",
             "harness task new 'publish the package' --dod 'npm publish succeeded'",
         ] {

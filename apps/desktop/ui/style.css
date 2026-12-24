@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light dark;
+  --ground: #f7f7f5;
+  --card: #ffffff;
+  --line: #e2e2dd;
+  --text: #1d1e20;
+  --dim: #63666b;
+  --good: #1a7442;
+  --bad: #b3352b;
+  --warn: #8a5a00;
+  font: 15px/1.5 system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #18191b;
+    --card: #212326;
+    --line: #33363a;
+    --text: #e9e9e6;
+    --dim: #a0a4a9;
+    --good: #6cc894;
+    --bad: #f0897f;
+    --warn: #e3b45c;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 60px; }
+body { margin: 0; background: var(--ground); color: var(--text); }
+#bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 20px; background: var(--ground); border-bottom: 1px solid var(--line); }
+#bar > .dim { flex: 1; text-align: right; font-size: 13px; }
+#view { max-width: 780px; margin: 0 auto; padding: 20px 20px 72px; outline: none; }
+h1 { font-size: 24px; line-height: 1.3; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 32px 0 10px; }
+#view > section:first-child h2 { margin-top: 0; }
+h3 { font-size: 16px; margin: 0 0 4px; }
+p { margin: 4px 0; overflow-wrap: anywhere; }
+button { font: inherit; font-size: 14px; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+button[aria-current] { border-color: var(--text); font-weight: 600; }
+ul { list-style: none; margin: 0; padding: 0; }
+code, pre, .id { font-family: ui-monospace, 'SF Mono', Menlo, 'DejaVu Sans Mono', monospace; font-size: 13px; overflow-wrap: anywhere; }
+pre { margin: 8px 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; }
+.dim, .id { color: var(--dim); }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.warn { color: var(--warn); }
+.card { color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 0 0 12px; }
+.card.warn { border-color: var(--warn); }
+.card.bad { border-color: var(--bad); }
+.card > footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.card > footer .id { flex: 1; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+aside.card > button { margin-top: 10px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 10px 0; }
+dl:empty { display: none; }
+dt { color: var(--dim); }
+dd { margin: 0; overflow-wrap: anywhere; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; width: 100%; padding: 12px 16px; margin-bottom: 8px; text-align: left; border-radius: 10px; }
+.row .title { font-size: 15px; font-weight: 600; }
+.row .dim { font-size: 13px; }
+.row .missing { grid-column: 1 / -1; color: var(--dim); font-size: 13px; }
+.row progress { grid-column: 1 / -1; }
+progress { width: 100%; height: 4px; margin-top: 6px; appearance: none; border: 0; border-radius: 2px; background: var(--line); }
+progress::-webkit-progress-bar { background: var(--line); border-radius: 2px; }
+progress::-webkit-progress-value { background: var(--dim); border-radius: 2px; }
+.plain li { padding: 6px 0; }
+.item { display: grid; grid-template-columns: 20px 1fr auto; gap: 4px 8px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.item .how { margin-left: 8px; font-size: 13px; color: var(--dim); }
+.item.pass .sign { color: var(--good); }
+.item.fail .sign, .item.fail .how { color: var(--bad); }
+.item.waived .sign, .item.waived .how { color: var(--warn); }
+.run { grid-column: 2 / -1; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+summary { cursor: pointer; padding: 8px 0; color: var(--dim); }
+blockquote { margin: 0; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+#said { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 12px 20px; background: var(--text); color: var(--ground); }
+#said:empty { display: none; }
+@media (max-width: 520px) { .row { grid-template-columns: 1fr; } }

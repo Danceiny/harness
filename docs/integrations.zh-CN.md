@@ -235,9 +235,33 @@ harness verify --workspace box:b        # 挂载在 Sandbox `box` 里
 - **总是运行整条命令。** 这里不使用 `[[gates.part]]`。
 - `--task` 把证据记到任务名下，但不会勾掉任务的 `verify` 条目；那一条要在本机挂载着任务文件的地方检查。
 
+### 发布前检查
+
+```sh
+harness verify --workspace box:b --publishable
+```
+
+只有这个 Commit 可以成为 main 的下一个头时才通过，并给出要运行的命令：
+
+- 这棵文件树最近一次验证是通过的，不论在哪里运行；
+- 项目契约没有比已接受的更松；
+- 分支已合入 main 的头。如果 main 已前进：`layerfs branch merge <project> <branch> main`，重新挂载，再验证。
+
+命令写明两端：`layerfs branch publish <project> <branch> --at <Commit> --expected <main>`。分支上后来的 Commit 不会被顺带发布；检查之后 main 又前进时，LayerFS 会拒绝。
+
+在有 harness 钩子的地方，Agent 自己运行 `layerfs branch publish` 也要过同样的检查，批准也不能绕过。通过检查后，每个项目会询问你，直到[连续三次批准](authorization.zh-CN.md#持续授权连续三次)变为长期授权。`--force` 只跳过“main 是否前进”这一项，并且每次都询问；`layerfs store remove` 和 `layerfs project delete` 也是每次都询问。分支和 main 上都没有 `.harness/project.toml` 的项目只询问，不检查。
+
+Agent 通过 `layerfs workspace exec` 运行的内容，按与本机命令相同的规则读取。没有写明分支的 push 会询问，因为 harness 看不到里面检出的是哪个分支。服务端名称包含 `layerfs` 时，LayerFS 的 MCP 工具 `branch_publish`、`store_remove`、`project_delete` 和 `workspace_exec` 会当作对应的命令。
+
+**这是协作式检查，不是 main 上的锁。** LayerFS 不知道它的存在：脚本、SDK、终端前的人，或没有 harness 钩子的 Agent，照样可以发布。
+
+### git 忽略的文件
+
 在本机挂载的 Workspace 里，普通的 `harness verify`、`harness dod check` 和停止钩子也会看到 git 忽略的文件：这类文件变了就重新运行门禁，有新的 LayerFS Commit 也会。门禁自己写出的文件不会触发重跑。门禁运行期间如果别人改了被忽略的文件，harness 无法把它和门禁自己的写入区分开。
 
-**跑过什么。** 从源码构建的 LayerFS 2.0.0，Linux，`host` 挂载和 namespaces 后端的 Sandbox：两边走同样的步骤（通过、复用、改坏被忽略的依赖、提交、修好、放宽契约）；在 Sandbox 里还跑了一次超时的门禁，它被停止，Agent 自己的命令继续运行。身份部分：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试）、其他 Sandbox 后端、PostgreSQL 存储和多台机器。Sandbox 里的 Agent 没有 harness 钩子：没有绊线，也没有停止闸门。LayerFS 自己的破坏性命令也还没有绊线。
+### 跑过什么
+
+从源码构建的 LayerFS 2.0.0，Linux，`host` 挂载和 namespaces 后端的 Sandbox：两边走同样的步骤（通过、复用、改坏被忽略的依赖、提交、修好、放宽契约）；在 Sandbox 里还跑了一次超时的门禁，它被停止，Agent 自己的命令继续运行。发布检查也在两边跑过，用手写事件经由本程序的 Claude Code 钩子：无证据、契约被放宽、main 已前进都被拒绝，LayerFS 自己也拒绝了那条过期命令；合并并重新验证后，给出的命令发布成功。身份部分：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试）、其他 Sandbox 后端、PostgreSQL 存储、多台机器、真实的 Agent 会话，以及 LayerFS 的 MCP 服务端。Sandbox 里的 Agent 没有 harness 钩子：没有绊线，也没有停止闸门。
 
 ## Orca 与 CC Switch — `coexist`
 

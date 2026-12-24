@@ -14,7 +14,8 @@ All notable changes to this project are recorded here. The format follows
   hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
   keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
   hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
-  on. Runs and items that name nothing are unchanged on disk.
+  on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
+  before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
 - **Credentials by name (#198).** You register a credential once, with the place you already keep it: the system keychain,
   an environment variable, or a tool such as 1Password. `harness secret run --use <name> -- <command>` hands the value to
   that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and

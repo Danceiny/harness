@@ -11,9 +11,9 @@
 
 **The trail of a recorded run is kept and a later change to it is noticed. Artifacts still depend on somebody
 naming them, and nothing leaves the machine.** Since #248 every record has digests in a chain, and an artifact
-that was not kept is listed with the reason. A run can name what it was made on, and an item can require it.
-Left are a copy off the machine, artifacts declared by the project, a floor that covers three calendar months, and
-subjects on the project's own items.
+that was not kept is listed with the reason. A run can name what it was made on, and a task or project item can
+require it. Left are a copy off the machine, artifacts declared by the project, and a floor that covers three
+calendar months.
 
 ## Requirement and scope
 
@@ -46,6 +46,11 @@ against somebody who controls the user account.
 - `harness dod add "…" --on hw=B` makes a task item that only a passing run about `hw=B` attests. `harness dod
   attest` refuses any other run and says what it ran on; `harness dod check` checks again. Such an item takes no
   `--check`: a check that harness runs itself would only restate what it was told.
+- A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`. Before its `run`,
+  harness reads each value; on anything else the check is not started and the item fails, naming what it found. A key
+  of `on` without a `read` fails the item: in the contract a value is read, never stated. The run records the values,
+  and a pass is remembered for the tree and the values wanted together, so swapping the board later does not undo
+  it and a changed tree runs again. Changing `on` or `read` is asked about like any other change to an accepted check.
 
 ### Target
 
@@ -90,7 +95,8 @@ carries the original chain lines and its own digest of what was sent, and says w
 | Floor | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | Attestations and claims that cite a run | [claims.rs](../../rust/src/claims.rs) | `altered`, `problems` |
 | What a run was made on | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test` |
-| Items that require it | [tasks.rs](../../rust/src/tasks.rs), [claims.rs](../../rust/src/claims.rs) | `dod_add_on`, `wanted_text`, `not_about` |
+| Items that require it | [tasks.rs](../../rust/src/tasks.rs), [claims.rs](../../rust/src/claims.rs) | `dod_add_on`, `wanted_text`, `not_about`, `command_on` |
+| Changing it is asked about | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 
 ### What is left
 
@@ -98,9 +104,7 @@ carries the original chain lines and its own digest of what was sent, and says w
    failed copy is sent later, and a restored record is checked line by line.
 2. Declared artifacts and the 100-day floor ([#265](https://github.com/Danceiny/harness/issues/265)). Done when the cases below pass, and taking a path off the
    list is asked about like any other weakening of the contract.
-3. Subjects on the project's own `[[dod.item]]`, and on items decided by a check (#236 follow-up). A pass on
-   hardware A can no longer close a task item for hardware B; a project item cannot yet ask for B.
-4. The check for sensitive data before a task bundle leaves (#235). The mirror reuses it.
+3. The check for sensitive data before a task bundle leaves (#235). The mirror reuses it.
 
 ## Evaluation
 
@@ -123,6 +127,8 @@ carries the original chain lines and its own digest of what was sent, and says w
 | A record from before digests | Shown as unverified, neither altered nor verified. Holds today |
 | A pass read as `hw=A` is cited for an item that wants `hw=B` | Refused, naming `hw=A` and the command that read it. Holds today |
 | `--on-read` with a command that fails | No run is recorded. Holds today |
+| A project item `on = { hw = "B" }` while the board reads `A` | Fails, not run, naming `hw=A`. Holds today |
+| The same item passed on `B`, then the board is swapped to `A` | Still passes for that tree; a changed tree runs again. Holds today |
 | The gate writes a report into a declared directory | Kept without `--artifact` |
 | A report older than the run lies in that directory | Not taken for this run's artifact |
 | The mirror is unreachable | The run still passes; the record waits in the queue |
@@ -138,6 +144,9 @@ On 2026-12-24, on Linux, on top of `b7a532c`: `a_run_on_hardware_a_cannot_attest
 `what_a_run_is_about_is_refused_when_it_cannot_be_read_or_is_given_twice` passed. With the built binary in a
 throwaway home, a run that read `hw=A` from a file was refused for an item wanting `hw=B`, and after the file said
 `B` a new run attested it. The values came from a file, not from real hardware.
+`a_project_item_on_hardware_b_reads_the_board_first_and_is_not_run_on_a`,
+`a_project_item_on_something_it_cannot_read_fails_without_running` and
+`what_a_project_check_must_run_on_is_held_like_its_command` passed as well; the board was a file there too.
 
 ### What this cannot show
 

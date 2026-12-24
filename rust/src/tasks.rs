@@ -4041,7 +4041,7 @@ impl<'a> Evaluation<'a> {
                 let label = format!("{item_id}:{}", part.id.trim());
                 let env = slot.child_env();
                 let outcome =
-                    self.execute(project, &label, text, source, &part.run, timeout_minutes, &env)?;
+                    self.execute(project, &label, text, source, &part.run, timeout_minutes, &env, &BTreeMap::new())?;
                 ran.push(part.id.trim());
                 evidence = outcome.evidence.clone();
                 // Every part runs, whatever another says: a red one hides no other.
@@ -4193,6 +4193,7 @@ impl<'a> Evaluation<'a> {
             command,
             timeout_minutes,
             &slot_env,
+            &BTreeMap::new(),
         )?;
         drop(slot);
         if outcome.status == "pass" && !key.is_empty() {
@@ -4204,6 +4205,101 @@ impl<'a> Evaluation<'a> {
 
     /// Run one command, recorded as evidence, and say how it went.
     #[allow(clippy::too_many_arguments)]
+    /// A project check that must run on something named (#236): `on = { hw = "B" }`, with
+    /// `read = { hw = "<command>" }` printing what it runs on now. The values are read first; a run on
+    /// anything else is not started, since it would prove nothing. A pass is remembered for the tree
+    /// and the values wanted together: the tree was shown on B, whatever is plugged in later.
+    #[allow(clippy::too_many_arguments)]
+    fn command_on(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        timeout_minutes: Option<f64>,
+        wanted: &BTreeMap<String, String>,
+        reads: &BTreeMap<String, String>,
+    ) -> Result<ItemResult> {
+        let unread: Vec<String> = wanted
+            .keys()
+            .filter(|key| reads.get(*key).is_none_or(|command| command.trim().is_empty()))
+            .map(|key| format!("read.{key}"))
+            .collect();
+        if !unread.is_empty() {
+            return Ok(result(
+                item_id,
+                text,
+                source,
+                "fail",
+                &format!(
+                    "on {} needs {} in .harness/project.toml: a command that prints the value, so it is read and not stated",
+                    wanted_text(wanted),
+                    unread.join(", ")
+                ),
+                "",
+            ));
+        }
+        let key = self.command_key(&format!("{command}\0on {}", wanted_text(wanted)));
+        if !key.is_empty() {
+            self.distrust(project, &key);
+            if let Some(hit) = self.receipt(&key).cloned() {
+                self.answered.insert(key, hit.clone());
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "pass",
+                    &format!(
+                        "cached: unchanged since {}, on {}",
+                        hit.get("at").and_then(Value::as_str).unwrap_or(""),
+                        wanted_text(wanted)
+                    ),
+                    hit.get("evidence").and_then(Value::as_str).unwrap_or(""),
+                ));
+            }
+        }
+        if !self.run {
+            return Ok(result(item_id, text, source, "fail", "not run on this tree yet", ""));
+        }
+        let mut under_test = BTreeMap::new();
+        for name in wanted.keys() {
+            match evidence::UnderTest::read(&project.root, name, &reads[name]) {
+                Ok(value) => {
+                    under_test.insert(name.clone(), value);
+                }
+                Err(error) => {
+                    return Ok(result(item_id, text, source, "fail", &format!("{}; not run", error.message), ""));
+                }
+            }
+        }
+        let wrong: Vec<String> = wanted
+            .iter()
+            .filter(|(name, value)| under_test[*name].value != **value)
+            .map(|(name, value)| format!("{name}={value} wanted, found {}", under_test[name].describe(name)))
+            .collect();
+        if !wrong.is_empty() {
+            return Ok(result(
+                item_id,
+                text,
+                source,
+                "fail",
+                &format!("{}; not run: a pass there would not show this", wrong.join("; ")),
+                "",
+            ));
+        }
+        let mut outcome =
+            self.execute(project, item_id, text, source, command, timeout_minutes, &[], &under_test)?;
+        if outcome.status == "pass" {
+            outcome.detail.push_str(&format!(", on {}", wanted_text(wanted)));
+            if !key.is_empty() {
+                self.remember(&key, &outcome.evidence, item_id);
+            }
+        }
+        Ok(outcome)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn execute(
         &self,
         project: &Project,
@@ -4213,11 +4309,12 @@ impl<'a> Evaluation<'a> {
         command: &str,
         timeout_minutes: Option<f64>,
         env: &[(String, String)],
+        under_test: &BTreeMap<String, evidence::UnderTest>,
     ) -> Result<ItemResult> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
-        let meta = evidence::run_recorded_env(
+        let meta = evidence::run_recorded_on(
             project,
             &CommandSpec::Shell(command.to_string()),
             item_id,
@@ -4227,6 +4324,8 @@ impl<'a> Evaluation<'a> {
             false,
             None,
             env,
+            None,
+            under_test,
         )?;
         if meta.exit_code == 0 {
             return Ok(ItemResult {
@@ -4774,7 +4873,27 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             .and_then(Value::as_f64)
             .filter(|minutes| *minutes != 0.0)
             .unwrap_or(cfg.gates.timeout_minutes as f64);
-        results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes))?);
+        let table = |name: &str| -> BTreeMap<String, String> {
+            extra
+                .get(name)
+                .and_then(Value::as_object)
+                .map(|pairs| {
+                    pairs
+                        .iter()
+                        .map(|(key, value)| {
+                            let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+                            (key.clone(), value)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let wanted = table("on");
+        results.push(if wanted.is_empty() {
+            ev.command(&project, item_id, &text, "project", &command, Some(minutes))?
+        } else {
+            ev.command_on(&project, item_id, &text, "project", &command, Some(minutes), &wanted, &table("read"))?
+        });
     }
 
     let moment = util::now();
@@ -7380,6 +7499,64 @@ mod tests {
             verdicts(&evaluate(&root, &task, true).unwrap(), "api-docs").status,
             "pass"
         );
+    }
+
+    #[test]
+    fn a_project_item_on_hardware_b_reads_the_board_first_and_is_not_run_on_a() {
+        let (home, _root) = sandbox("tasks-item-on-");
+        let board = home.dir.path().join("board");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"hil\"\ntext = \"Passes on revision B\"\nrun = \"test -d .\"\n\
+             on = {{ hw = \"B\" }}\nread = {{ hw = \"cat {}\" }}\n",
+            board.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "On the board", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+
+        std::fs::write(&board, "A\n").unwrap();
+        let on_a = verdicts(&evaluate(&root, &task, true).unwrap(), "hil").clone();
+        assert_eq!(on_a.status, "fail");
+        assert!(on_a.detail.contains("hw=B wanted, found hw=A (read by `cat "), "{}", on_a.detail);
+        assert!(on_a.detail.contains("not run"), "{}", on_a.detail);
+        assert_eq!(on_a.evidence, "", "nothing ran, so nothing was recorded");
+
+        std::fs::write(&board, "B\n").unwrap();
+        let on_b = verdicts(&evaluate(&root, &task, true).unwrap(), "hil").clone();
+        assert_eq!(on_b.status, "pass", "{}", on_b.detail);
+        assert!(on_b.detail.contains("on hw=B"), "{}", on_b.detail);
+        let meta = evidence::load(&Project::new(&root), &on_b.evidence).unwrap();
+        assert_eq!(meta.under_test["hw"].value, "B");
+        assert_eq!(meta.under_test["hw"].source, "read");
+
+        // The tree was shown on B: swapping the board does not undo that, and nothing runs again.
+        std::fs::write(&board, "A\n").unwrap();
+        let again = verdicts(&evaluate(&root, &task, true).unwrap(), "hil").clone();
+        assert_eq!(again.status, "pass", "{}", again.detail);
+        assert!(again.detail.starts_with("cached"), "{}", again.detail);
+        assert_eq!(again.evidence, on_b.evidence);
+        // A changed tree is shown again, on what is plugged in now.
+        std::fs::write(root.join("new.txt"), "x\n").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "hil").status, "fail");
+    }
+
+    #[test]
+    fn a_project_item_on_something_it_cannot_read_fails_without_running() {
+        let (home, _root) = sandbox("tasks-item-on-unread-");
+        let root = repo(
+            &home,
+            "root",
+            "\n[[dod.item]]\nid = \"stated\"\nrun = \"test -d .\"\non = { env = \"staging\" }\n\
+             \n[[dod.item]]\nid = \"broken\"\nrun = \"test -d .\"\non = { env = \"staging\" }\nread = { env = \"false\" }\n",
+        );
+        let task = new_task(&root, "Unread", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let results = evaluate(&root, &task, true).unwrap();
+        let stated = verdicts(&results, "stated");
+        assert_eq!(stated.status, "fail");
+        assert!(stated.detail.contains("needs read.env"), "{}", stated.detail);
+        let broken = verdicts(&results, "broken");
+        assert_eq!(broken.status, "fail");
+        assert!(broken.detail.contains("cannot read env: `false` failed"), "{}", broken.detail);
+        assert_eq!(broken.evidence, "");
     }
 
     #[test]

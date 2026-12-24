@@ -29,8 +29,8 @@
 | [`demo.py`](demo.py) | 三次调度（+ 重复触发）的离线演示：真实二进制 `evolve queue --timing` + 真实 `economics round/reserve/settle/reconcile`，输出逐轮决定、被跳过的候选、实际预留与结算、有效交付、人工分钟与下一步 |
 | [`samples/`](samples/) | 隔离样本：队列日志夹具（两个真实队列条目 `Q-edb47abb`（排名）与 `Q-f03f9710`（探索位））、[`mapping.json`](samples/mapping.json)、[`timing.json`](samples/timing.json)、[`timing-s3.json`](samples/timing-s3.json)、[`events.json`](samples/events.json)、[`protocol.json`](samples/protocol.json) |
 | [`results/`](results/) | 运行产物：[`summary.json`](results/summary.json) 与逐次调度的状态/决策/账本对账快照（`results/state/`） |
-| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 38 个自动测试（纯策略 19、循环集成 18、真实二进制 1） |
-| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=38/38 schedulings=4 all_ok=true` |
+| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 42 个自动测试（纯策略 22、循环集成 19、真实二进制 1） |
+| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=42/42 schedulings=4 all_ok=true`；设 `RSI015_OUT=<目录>` 时把产物写到该目录并与 `results/` 逐字节比对（`make verify` 用这种方式，不改写被跟踪文件） |
 | [`rust/tests/rsi_015.rs`](../../rust/tests/rsi_015.rs) | 接入 `make verify`：运行上面的测试与回放，并向 Python 传入 `CARGO_BIN_EXE_harness` |
 
 `experiments/rsi-005/loop.py` 的改动只新增了开关与策略分支：`--timing-policy off|on`（默认 `off`，
@@ -51,17 +51,27 @@
 3. **显式映射**：每个候选必须由映射文件给出 `candidate_id` ↔ `queue_id`（真实 `Q-…` 或 `external:*`）
    ↔ `plan`（patch、hypothesis、reserve_tokens）。队列里出现但未映射的条目报 `missing_mapping`；映射里
    指定但不在活跃队列里的真实 id 报 `missing_key_evidence`；映射文件缺失或校验不通过时全部报
-   `missing_mapping` / 细节缺口。
-4. **关键证据**：#86 决定里缺少该 `timing_case_id` → `missing_timing_case`；`pilot` 缺
+   `missing_mapping` / 细节缺口。`timing_case_id` 必须就是该候选自己的 `queue_id`（只有独立的
+   `external:*` 案例可以不同，且不得是另一个被映射候选的 `queue_id`）：借用别人的 #86 决定在
+   `validate_mapping` 里是缺口，策略本身也以 `borrowed_timing_case` 拒绝，绝不选中。
+4. **关键证据**：#86 决定里缺少该 `timing_case_id` → `missing_timing_case`；`--timing` 文件里没有
+   显式声明该案例时同样是 `missing_timing_case`——`evolve queue --timing` 会为无人裁定的队列条目
+   合成一个默认决定（`rust/src/evolve/timing.rs` 的 `Case::default()`，表现为 `owner_review` /
+   “no demonstrated advantage”），合成的默认值不是证据，不得当成 `owner_review` 结论或放行；`pilot` 缺
    `question/max_tokens/max_cost_micro/stop_if` → `pilot_invalid`；#88 暂缓记录校验不通过（缺负责人、
    触发条件、等待上限、退路或执行人等）→ `deferral_refused`（逐条列出缺口）。这些都不是放行。
 5. **#88 暂缓时钟状态**：用持久化在 `<state-dir>/deferrals.json` 的 RSI-014 引擎状态和 `clock.status_at`：
    到计划复查点自动记一次“只看变化”的复查（没变化就不重跑，`rerun_experiment=false`，排下一次复查）；
    收到相关变化 / 触发达成（`trigger_met`）/ 最晚开工点 / 等待上限 / 复查额度耗尽 / 到期退路都在这里
-   判定。到期（`expired_overdue`）时不自动开工，报 `expired_requires_owner` 并给出退路执行人。
+   判定。到期（`expired_overdue`）时不自动开工，报 `expired_requires_owner` 并给出退路执行人；
+   到期后不再报“下次复查时间”（`next_review.at = null`），改报 `expired_at` / `overdue_by_seconds`
+   与退路执行人（原先那个已过去的复查时间只留在 `stale_review_at` 里备查）——任何上报的复查时间
+   都不会早于 `now`。
 6. **授权**：映射或时机决定里的 `authorization` 为 `required` / `unknown` → 拒绝（`authorization_required`
    / `authorization_unknown`），never default to allow。两处取更严的一方：映射写 `granted` 不能放行时机决定仍要求授权的候选。
-7. **余额与绝对上限**：`economics reconcile` 给出的 rsi 份额上限与已承诺额；没有同时设定绝对 Token 上限
+7. **余额与绝对上限**：账本读不出来（`harness economics reconcile` 失败，`{"error": ...}`）时报
+   `missing_key_evidence` 并点名该失败，不记作预算/仅回放状态（`checks.budget.reconcile_error` 保留原文）；
+   能读出来时看 `economics reconcile` 给出的 rsi 份额上限与已承诺额；没有同时设定绝对 Token 上限
    和绝对费用上限（`capped=false` 或任一为 null）→ **只允许离线回放**（`offline_only`），绝不派发付费任务。
    余额不够本次 `reserve_tokens`（含按内置价目表估算的费用）→ `budget_insufficient`。
 8. **`pilot`（先试）**：只允许执行登记的小实验，受 `max_tokens` / `max_cost_micro` 双上限约束；每一步
@@ -188,14 +198,14 @@ python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results --samples 
 | 验收项 | 落地 | 自动测试 |
 |---|---|---|
 | 真实队列输出 + 显式候选映射；在进入候选构建、预留和付费调用之前检查 #86 决定、#88 触发状态、授权、余额、人工暂停、父轮建议 | `policy.select` / `loop.py:step_select_policy` / `timing_policy_eval` | `test_policy_on_is_switchable_by_round_definition_or_flag`、`test_deferred_first_candidate_skipped_next_starts_and_nothing_reserved_for_it`、`test_authorization_required_and_unknown_never_dispatch`、`test_parent_suggestion_mismatch_is_reported`、`test_real_evolve_queue_timing_is_read_only_and_matches_policy_selection` |
-| 缺映射或关键证据时报告原因，不默认放行 | `missing_mapping` / `missing_timing_case` / `missing_key_evidence` / `deferral_refused` / `pilot_invalid` | `test_missing_mapping_and_key_evidence_are_refused_never_allowed`、`test_missing_mapping_or_evidence_refused_before_any_reserve`、`test_timing_error_is_reported_and_never_defaults_to_allow` |
+| 缺映射或关键证据时报告原因，不默认放行 | `missing_mapping` / `missing_timing_case`（含二进制合成的默认决定）/ `missing_key_evidence`（含账本读不出来）/ `borrowed_timing_case` / `deferral_refused` / `pilot_invalid` | `test_missing_mapping_and_key_evidence_are_refused_never_allowed`、`test_missing_mapping_or_evidence_refused_before_any_reserve`、`test_timing_error_is_reported_and_never_defaults_to_allow`、`test_a_default_decision_synthesized_by_the_binary_is_not_evidence`、`test_a_mapping_cannot_borrow_another_candidates_timing_decision`、`test_an_unreadable_ledger_is_missing_key_evidence_not_replay_only` |
 | 首位暂缓时选下一个符合条件且有方案的候选，保留探索位置 | `policy.select` 按 ranked → exploration → reopened 评估并记录 `slot` / `exploration_slot_preserved` | `test_first_deferred_next_eligible_selected_with_reason_and_exploration_kept`、`test_deferred_first_candidate_skipped_next_starts_and_nothing_reserved_for_it` |
 | 全都暂缓正常结束并报告下次复查时间、信号、负责人；等待不占 worker、不预留余额、不消耗实验机会 | `ScheduleEnd` → `finalize_schedule_end`；无 reserve、无 started 记录、任务不 block | `test_all_deferred_ends_scheduling_with_next_review_signal_owner`、`test_all_deferred_ends_scheduling_normally_without_reserve_or_task_work` |
 | 区分本轮暂缓、没有候选、预算不足、人工暂停 | `scheduled_deferred_this_round` / `scheduled_no_candidate` / `scheduled_budget_insufficient` / `scheduled_human_pause` | `test_four_outcomes_are_distinguished`、`test_no_candidate_and_budget_and_pause_are_distinct_in_the_loop` |
 | “先试”只执行登记的小实验，达上限或拿到答案即停；复查、失败、重试据实结算 | `pilot` 分支：`_pilot_may_reserve` / `_record_pilot_step`；真实 `economics reserve/settle` | `test_pilot_decision_requires_a_registered_cap_and_respects_caps`、`test_pilot_runs_only_registered_step_and_stops_at_question_or_cap`、`test_pilot_token_cap_stops_before_a_step_would_exceed_it` |
 | 没有绝对 Token 与费用上限时只离线回放，不派发付费任务 | `caps_absent` / `offline_only`；`--uncapped` round 仅回放 | `test_no_absolute_caps_allows_offline_only_never_paid_dispatch`、`test_no_absolute_caps_offline_only_never_dispatches_paid_task` |
 | 三次调度隔离演示：A 暂缓 B 开始；无新证据不重做 B 也不为 A 预留；A 得到证据并通过重评只启动一次 | `demo.py`、`samples/`、`results/summary.json` | `test_three_scheduling_demo_a_deferred_b_starts_then_no_redo_then_a_once`、`replay.sh` |
-| 重复触发、崩溃恢复、超预算、人工暂停、全部暂缓到期测试 | 见上；到期走 `expired_overdue` 交退路执行人 | `test_duplicate_write_trigger_does_not_add_events_or_double_count`、`test_crash_after_reserve_resumes_without_double_reserve_or_settle`、`test_interrupted_candidate_submission_resumes_without_new_reserve`、`test_expiry_hands_off_to_fallback_executor_not_auto_start`、`test_review_allowance_exhausted_expires` |
+| 重复触发、崩溃恢复、超预算、人工暂停、全部暂缓到期测试 | 见上；到期走 `expired_overdue` 交退路执行人 | `test_duplicate_write_trigger_does_not_add_events_or_double_count`、`test_crash_after_reserve_resumes_without_double_reserve_or_settle`、`test_interrupted_candidate_submission_resumes_without_new_reserve`、`test_expiry_hands_off_to_fallback_executor_not_auto_start`、`test_review_allowance_exhausted_expires`、`test_an_expired_deferral_reports_the_handoff_not_a_stale_review_time` |
 | 报告逐轮决定、被跳过的候选、实际预留与结算、有效交付、人工分钟、下一步；模拟用量与实测分开 | `results/summary.json` 每次调度的字段 | `replay.sh` 的逐条断言 + `test_three_scheduling_demo_...` |
 | 能关闭新策略复跑原 #22 路径；采用、合并和授权仍由原流程控制；不改写历史冻结结果 | `--timing-policy off` 默认；策略只选择候选，后续 `rsi compare/reverify/decide/next` 不变（`rsi adopt` 仅 owner ask） | `test_policy_off_reproduces_original_path_unchanged`；`experiments/rsi-005/tests/test_loop.py` 14/14 仍通过 |
 
@@ -223,3 +233,23 @@ python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results --samples 
   计量分开）。
 - **下一条假设**：在真实候选批上用同一份映射与时钟对比“原策略”与“允许暂缓”（#92 协议），检验
   人工分钟或总费用至少一项改善 ≥ 10% 且按期合格交付不下降；未达门槛就保留原 #22 路径。
+
+## 2026-12-24 复核与修补（main `ec499cd`，harness 0.2.8）
+
+路线图 #14 的独立复核在本实验上找到四处缺口，已按上面的规则修补并补了测试（测试数 38 → 42）：
+
+1. 映射可以借用别的候选的 #86 决定（`timing_case_id` 未校验）→ `validate_mapping` 报缺口 +
+   `borrowed_timing_case` 拒绝。
+2. 二进制为无人裁定的队列条目合成的默认决定被当作显式 #86 案例 → 按 `--timing` 文件声明的案例 id
+   判断，合成的报 `missing_timing_case`。
+3. 到期的暂缓仍上报已经过去的复查时间 → 改报退路交接（`next_review.at = null` + `expired_at` /
+   `overdue_by_seconds`）。
+4. 账本读不出来（`reconcile={"error": ...}`）被归为 `offline_only`“没有绝对上限” → 改报
+   `missing_key_evidence` 并点名该失败。
+
+**结果文件按原命令重新生成**（`python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results`，
+见“复现命令”）：唯一变化是每次调度的决策记录新增两个上报字段
+（`checks.budget.reconcile_error`、`checks.timing_cases_declared`），出现在
+`results/state/s1..s4.json`；`results/summary.json` 与全部实测数字（14,000 / 28,000 token、
+66,000 micro-USD、`effective_deliveries=0`、下次复查 `2026-12-23T09:00:00Z`）都没有变化。
+`replay.sh` 现在也可以把产物写进临时目录并与被跟踪的 `results/` 比对，`make verify` 因此不再改写它们。

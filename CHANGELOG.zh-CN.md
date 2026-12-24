@@ -8,6 +8,7 @@
 
 ### Added
 
+- **实验：交接后的独立验收与批量提醒（Refs #128、#156）。** `experiments/idv/handoff.py` 拒绝被改动的交接包，只按接收方重新取得的观察判定。两端都是同一台机器上的 Python 进程，两种真实 Agent 工具之间的交接仍未验证。`experiments/att-02` 在合成事件流上对照逐条提醒与决策窗口：主事件流的打断减少一半，另有几类没有收益。人的处理时间是模型假设，不是实测，默认仍为逐条提醒。
 - **harness 会自己升级到最新发布版（#200）。** 只要在用就行：后台进行，最多每小时一次，下载、校验、试运行后替换，什么都不用等。下一次会话用几行话说明改了什么。`harness self changes` 看全部，`harness self rollback` 退回，`[update] auto = false` 关闭。0.2.7 及更早的版本需要再跑一次安装脚本（→ [自动升级](docs/updates.zh-CN.md)）。**如果你依赖旧行为：** harness 以前自己不发网络请求；现在安装好的发布版会向 GitHub 询问最新版本。
 - **凭据、权限和共享环境的改动会先问你。** 新增两类场景。`access` 是红线：云端角色和密钥，仓库的密钥、成员和分支保护，生产集群的密钥和角色。`shared-change` 包括写入生产集群或主机、`terraform apply` 一类命令、指向生产的部署脚本、推送镜像、合并 PR，以及直接推送受保护分支；对同一目标批准三次后自动放行，PR 编号或镜像标签不同也算同一目标。推送到其他所有者的仓库现在是 `publish` 红线，在远程数据库上删列或执行没有过滤条件的 `UPDATE` 归入 `data-loss`。**如果觉得问得太多：** 用 `disable = ["shared-change.image-push"]` 关掉单条规则。
 - **用 `[environments]` 写明哪些是生产环境。** harness 只读取名字（`--context`、命名空间、主机、当前 kubeconfig 的 context）。名字里没有 `prod` 的可以补上，有 `prod` 但不是生产的可以排除。无法判断是哪个集群的命令照常执行，由 `harness retro` 统计条数。
@@ -26,6 +27,8 @@
 
 ### Fixed
 
+- **被强杀的 `harness verify` 不再占住门禁槽位（Refs #103）。** 门禁进程曾继承自身输出管道的读端，harness 被杀后可能阻塞在写满的管道上，一直占着槽位。现在它会在下一次输出时结束。仍在运行的门禁照常保留槽位。
+- **Codex 决策卡必须有真实选择（Refs #108）。** 内嵌表单有一个必填字段，缺少它的接受不构成决定，因为设为不询问任何人的客户端可能自行发送。通过 `CODEX_THREAD_ID` 也能识别 Codex 的 shell，门禁也能识别以参数列表传入的仅限人执行的命令。**如果装过这套桥接：** 请重新运行 `sh integrations/codex/install.sh`。
 - **连接器工具与命令行一样会询问（#232）。** 通过连接器合并 PR 或 MR，现在和 `gh pr merge` 一样询问，并按仓库记住。飞书/Lark 的 `im_v1_message_create`、Twilio 的 `CreateMessage`、Resend、Postmark、Brevo 发消息，以及发出已保存的草稿也会询问。飞书按接收方累计三次批准。**如果觉得太多：** `disable = ["shared-change.pull-request-merge"]` 会关掉合并询问，命令行也一并关掉。
 
 ## [0.2.7] - 2026-12-23

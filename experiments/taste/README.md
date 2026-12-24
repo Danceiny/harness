@@ -409,3 +409,7 @@ T01 协议、schema、style 定义与 `taste.py`。2026-12-23 实测基线：Chr
 在线采集：`python3 -B experiments/taste/history.py fetch --out experiments/taste/snapshots/2026-12-23`；
 在线漂移：`python3 -B experiments/taste/history.py drift --snapshot experiments/taste/snapshots/2026-12-23`。
 口径与限制（禁止推断网站占比或用户喜爱）见 [`HISTORY.md`](HISTORY.md)。
+
+## T05（#145）HN 评论疲劳信号
+
+T05 在本目录下新增 [`fatigue/`](fatigue/README.md)：HN Algolia 固定窗口评论锁定快照（离线回放，43/49 条非穷尽只作线索）、先规则后受限模型的分类器、模拟人工标注留出集与指标；未校准只输出线索。说明与复跑命令见 [`fatigue/README.md`](fatigue/README.md)。

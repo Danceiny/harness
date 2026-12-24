@@ -51,6 +51,7 @@ pub mod notify;
 pub mod paths;
 pub mod place_slots;
 mod project_rules;
+mod correction;
 mod rule_intake;
 pub mod record;
 pub mod expected;

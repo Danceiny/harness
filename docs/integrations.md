@@ -84,6 +84,14 @@ every hook is silent. `HARNESS_HOOKS=off` silences them everywhere.
 | before compaction | Says what must survive the summary (Claude Code) |
 | session end | Keeps the transcript with the evidence |
 
+On hosts that forward prompt hook output, some Chinese and English challenges (such as “Are you sure?”)
+ask the agent to check the premise, explain the evidence and impact, and fix and verify mistakes within
+the existing authorization. A question grants no permission. Block quotes and fenced examples are skipped.
+
+When the agent records confirmed feedback for the active task with `--kind feedback --scope task --note`,
+subsequent prompts and briefs include a short excerpt of the latest task note. A later change, decision
+or stop triaged for that task retires the reminder. Ordinary questions need no feedback note.
+
 A hook written at user or local scope starts the binary that wrote it, by absolute path, never whichever
 `harness` comes first on a PATH: the agent tool's PATH is often not your shell's. The skill a tool gets is a
 file harness writes from the skill compiled into the binary; it ends with harness's mark, so the next harness
